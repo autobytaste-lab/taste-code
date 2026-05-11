@@ -3,14 +3,13 @@ part of '../../main.dart';
 Future<void> bootstrapTasteCodeIosApp() async {
   await runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
-    final preferences = await SharedPreferences.getInstance();
-    final pairedUrl = preferences.getString(_pairedRuntimeUrlKey) ?? '';
-    final pairedToken = preferences.getString(_pairedRuntimeTokenKey) ?? '';
-    final baseUrl = pairedUrl.trim().isEmpty ? _defaultApiBaseUrl : pairedUrl;
-    final hasPairing = pairedToken.trim().isNotEmpty;
+    final pairing = await IosPairingStore().load();
+    final baseUrl =
+        pairing.baseUrl.trim().isEmpty ? _defaultApiBaseUrl : pairing.baseUrl;
+    final hasPairing = pairing.hasPairing;
     final api = TasteCodeApi(
       baseUrl: baseUrl,
-      pairingToken: hasPairing ? pairedToken : null,
+      pairingToken: hasPairing ? pairing.token : null,
     );
     _installTasteCodeUIErrorTracking(api);
     runApp(TasteCodeIosApp(api: api, initiallyPaired: hasPairing));

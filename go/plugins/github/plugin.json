@@ -1,0 +1,129 @@
+{
+  "name": "github",
+  "version": "0.1.0",
+  "description": "GitHub workflow guidance for issues, pull requests, release notes, and the bundled GitHub MCP server setup.",
+  "defaultEnabled": true,
+  "permissions": ["read"],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "github",
+        "title": "GitHub",
+        "icon": "web",
+        "description": "Prepare GitHub issue, pull-request, release, and MCP setup workflows for the active workspace.",
+        "renderer": "workflowPanel",
+        "tool": "github",
+        "inputLabel": "Repository or task",
+        "inputHint": "Example: owner/repo issue 123",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "issue-plan",
+            "label": "Issue Plan",
+            "action": "issue_plan",
+            "primary": true
+          },
+          {
+            "id": "pr-review",
+            "label": "PR Review",
+            "action": "pr_review"
+          },
+          {
+            "id": "release-notes",
+            "label": "Release Notes",
+            "action": "release_notes"
+          },
+          {
+            "id": "mcp-setup",
+            "label": "MCP Setup",
+            "action": "mcp_setup"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "github",
+      "description": "Prepare GitHub workflows and setup guidance for the existing github MCP server without requiring live credentials in default tests.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "guide",
+              "status",
+              "mcp_config",
+              "mcp_setup",
+              "issue_plan",
+              "pr_review",
+              "release_notes"
+            ],
+            "description": "GitHub workflow action. Use mcp_setup for auth/setup guidance, issue_plan for issue execution prompts, pr_review for pull-request review prompts, and release_notes for release drafting."
+          },
+          "repository": {
+            "type": "string",
+            "description": "Optional GitHub repository in owner/name form."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Alias for repository."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Optional GitHub owner when repository is not provided."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional repository name when owner is provided."
+          },
+          "issue": {
+            "type": "string",
+            "description": "Optional issue number, URL, or search query."
+          },
+          "pr": {
+            "type": "string",
+            "description": "Optional pull request number or URL."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Optional release tag or version."
+          },
+          "base": {
+            "type": "string",
+            "description": "Optional base branch, base tag, or comparison start."
+          },
+          "head": {
+            "type": "string",
+            "description": "Optional head branch, head tag, or comparison end."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Task objective or extra workflow context."
+          },
+          "args": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          }
+        }
+      },
+      "command": "./tools/github.py",
+      "requiredPermission": "read-only"
+    }
+  ]
+}

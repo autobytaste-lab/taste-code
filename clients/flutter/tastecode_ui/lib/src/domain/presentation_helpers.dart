@@ -319,6 +319,14 @@ List<String> extractToolPatchesForApply(
   if (structuredDiff.trim().isNotEmpty) {
     patches.add(structuredDiff);
   }
+
+  final synthesizedDiff = synthesizeToolChangeDiff(
+    tool,
+    workspacePath: workspacePath,
+  );
+  if (synthesizedDiff.trim().isNotEmpty) {
+    patches.add(synthesizedDiff);
+  }
   return patches;
 }
 
@@ -810,7 +818,7 @@ String activityToolLabel(RuntimeTool tool) {
 
 String explorationToolLabel(RuntimeTool tool) => activityToolLabel(tool);
 
-String extractToolRawDiff(RuntimeTool tool) {
+String extractToolRawDiff(RuntimeTool tool, {String workspacePath = ''}) {
   final outputMap = _decodeToolMap(tool.output);
   final gitDiff = _findNestedToolValue(outputMap, 'gitDiff');
   if (gitDiff is String && parseDiffFileSummaries(gitDiff).isNotEmpty) {
@@ -819,7 +827,96 @@ String extractToolRawDiff(RuntimeTool tool) {
   if (parseDiffFileSummaries(tool.output).isNotEmpty) {
     return tool.output;
   }
+  final synthesized =
+      synthesizeToolChangeDiff(tool, workspacePath: workspacePath);
+  if (parseDiffFileSummaries(synthesized).isNotEmpty) {
+    return synthesized;
+  }
   return '';
+}
+
+String synthesizeToolChangeDiff(
+  RuntimeTool tool, {
+  String workspacePath = '',
+}) {
+  final simple = simplifyToolName(tool.name);
+  if (simple != 'edit' && simple != 'write' && simple != 'create') {
+    return '';
+  }
+  final inputMap = _decodeToolMap(tool.input);
+  final outputMap = _decodeToolMap(tool.output);
+  final path =
+      _gitApplyRelativePath(_toolFilePath(inputMap, outputMap), workspacePath);
+  if (path.isEmpty) {
+    return '';
+  }
+  if (simple == 'edit') {
+    final oldString = _string(inputMap['old_string'],
+        fallback: _string(inputMap['oldString']));
+    final newString = _string(inputMap['new_string'],
+        fallback: _string(inputMap['newString']));
+    if (oldString.isEmpty && newString.isEmpty) {
+      return '';
+    }
+    return _simpleUnifiedDiff(
+      path: path,
+      oldContent: oldString,
+      newContent: newString,
+    );
+  }
+  final content = _string(inputMap['content']);
+  if (content.isEmpty) {
+    return '';
+  }
+  final original = _findNestedToolValue(outputMap, 'originalFile');
+  return _simpleUnifiedDiff(
+    path: path,
+    oldContent: original is String ? original : '',
+    newContent: content,
+    create: original is! String,
+  );
+}
+
+String _simpleUnifiedDiff({
+  required String path,
+  required String oldContent,
+  required String newContent,
+  bool create = false,
+}) {
+  final oldLines = _contentDiffLines(oldContent);
+  final newLines = _contentDiffLines(newContent);
+  final oldCount = create ? 0 : oldLines.length;
+  final newCount = newLines.length;
+  final buffer = StringBuffer()..writeln('diff --git a/$path b/$path');
+  if (create) {
+    buffer.writeln('new file mode 100644');
+  }
+  buffer
+    ..writeln(create ? '--- /dev/null' : '--- a/$path')
+    ..writeln('+++ b/$path')
+    ..writeln(
+        '@@ -${_gitApplyHunkRange(create ? 0 : 1, oldCount)} +${_gitApplyHunkRange(1, newCount)} @@');
+  if (!create) {
+    for (final line in oldLines) {
+      buffer.writeln('-$line');
+    }
+  }
+  for (final line in newLines) {
+    buffer.writeln('+$line');
+  }
+  return buffer.toString();
+}
+
+List<String> _contentDiffLines(String value) {
+  if (value.isEmpty) {
+    return const [];
+  }
+  final lines =
+      value.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  if (lines.isNotEmpty && lines.last.isEmpty && value.endsWith('\n')) {
+    return lines.sublist(0, lines.length - 1);
+  }
+  return lines;
 }
 
 ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
@@ -1068,6 +1165,12 @@ List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
   final outputDiffFiles = parseDiffFileSummaries(tool.output);
   if (outputDiffFiles.isNotEmpty) {
     return outputDiffFiles;
+  }
+
+  final synthesizedDiff = synthesizeToolChangeDiff(tool);
+  final synthesizedFiles = parseDiffFileSummaries(synthesizedDiff);
+  if (synthesizedFiles.isNotEmpty) {
+    return synthesizedFiles;
   }
 
   final patch = _findNestedToolValue(outputMap, 'structuredPatch');
@@ -1562,6 +1665,7 @@ List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
     if (totals.added > 0 || totals.removed > 0) {
       add('changes', '+${totals.added} -${totals.removed}');
     }
+    _addFileChangePayloadFields(add, inputMap);
     add('result', toolOutputPreview(tool),
         isError: tool.isError && !completedLegacyTimeout);
   } else if (simple == 'todo') {
@@ -1628,6 +1732,24 @@ void _addFriendlyGenericFields(
     }
     add(_humanizeToolKey(entry.key), value);
     count++;
+  }
+}
+
+void _addFileChangePayloadFields(
+  void Function(String label, String value, {bool isError}) add,
+  Map<String, dynamic> inputMap,
+) {
+  for (final item in const [
+    ('content', ['content', 'contents', 'text', 'body', 'data']),
+    ('old string', ['oldString', 'old_string', 'old']),
+    ('new string', ['newString', 'new_string', 'replacement', 'new']),
+    ('patch', ['patch', 'diff']),
+  ]) {
+    final value = _firstKnownToolString(inputMap, item.$2);
+    if (value.isEmpty) {
+      continue;
+    }
+    add(item.$1, value);
   }
 }
 

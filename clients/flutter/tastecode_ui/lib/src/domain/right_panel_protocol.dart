@@ -218,6 +218,23 @@ class RightPanelCommand {
     );
   }
 
+  factory RightPanelCommand.closeTab({
+    required String capabilityId,
+    RightPanelCommandSource source = RightPanelCommandSource.userPanel,
+    String tabId = '',
+    String id = '',
+  }) {
+    return RightPanelCommand(
+      id: id,
+      type: RightPanelCommandType.closeTab,
+      source: source,
+      payload: {
+        'capabilityId': capabilityId,
+        if (tabId.trim().isNotEmpty) 'tabId': tabId.trim(),
+      },
+    );
+  }
+
   factory RightPanelCommand.showSettingsSection({
     required String section,
     RightPanelCommandSource source = RightPanelCommandSource.agent,
@@ -415,10 +432,32 @@ String formatRightPanelSnapshotForPrompt(RightPanelSnapshot snapshot) {
   return buffer.toString();
 }
 
+const _rightPanelKnownCapabilityIds = {
+  'todos',
+  'review',
+  'settings',
+  'gsd',
+  'superpower',
+  'markdown',
+  'browser',
+  'plugin',
+};
+
 String validateRightPanelCommand(RightPanelCommand command) {
   if (command.type == RightPanelCommandType.unknown) {
     final raw = command.rawType.trim();
     return raw.isEmpty ? 'missing command type' : 'unsupported command: $raw';
+  }
+  if (command.type == RightPanelCommandType.openTab ||
+      command.type == RightPanelCommandType.focusTab ||
+      command.type == RightPanelCommandType.closeTab) {
+    final capabilityId = command.payloadString('capabilityId');
+    if (capabilityId.isEmpty) {
+      return 'missing capability id';
+    }
+    if (!_rightPanelKnownCapabilityIds.contains(capabilityId)) {
+      return 'unknown right-panel capability: $capabilityId';
+    }
   }
   if (command.type == RightPanelCommandType.openUrl) {
     final url = command.payloadString('url');

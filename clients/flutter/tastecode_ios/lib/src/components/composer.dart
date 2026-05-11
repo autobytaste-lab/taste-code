@@ -1913,7 +1913,9 @@ class _Composer extends StatelessWidget {
     required this.queuedInputs,
     required this.dropActive,
     required this.mobileLayout,
+    required this.uiMode,
     this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
+    required this.onSelectUIMode,
     required this.onInsertQuickPrompt,
     required this.onPickAttachments,
     required this.onFilesDropped,
@@ -1947,7 +1949,9 @@ class _Composer extends StatelessWidget {
   final List<QueuedChatInput> queuedInputs;
   final bool dropActive;
   final bool mobileLayout;
+  final TasteCodeUIMode uiMode;
   final EdgeInsetsGeometry padding;
+  final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final ValueChanged<String> onInsertQuickPrompt;
   final VoidCallback onPickAttachments;
   final ValueChanged<List<XFile>> onFilesDropped;
@@ -2022,6 +2026,7 @@ class _Composer extends StatelessWidget {
                         controller: controller,
                         focusNode: focusNode,
                         mobileLayout: false,
+                        uiMode: uiMode,
                         onSubmit: onSubmit,
                       ),
                       const SizedBox(height: 10),
@@ -2033,9 +2038,11 @@ class _Composer extends StatelessWidget {
                         busy: busy,
                         attachments: attachments,
                         permissionMode: permissionMode,
+                        uiMode: uiMode,
                         contextWindow: contextWindow,
                         onPickAttachments: onPickAttachments,
                         onSelectPermissionMode: onSelectPermissionMode,
+                        onSelectUIMode: onSelectUIMode,
                         onStopTurn: onStopTurn,
                         onSubmit: onSubmit,
                       ),
@@ -2147,6 +2154,7 @@ class _Composer extends StatelessWidget {
                               controller: controller,
                               focusNode: focusNode,
                               mobileLayout: true,
+                              uiMode: uiMode,
                               onSubmit: onSubmit,
                             ),
                           ),
@@ -2183,6 +2191,12 @@ class _Composer extends StatelessWidget {
                         child: _MobileQuickActionScroller(
                           onInsertQuickPrompt: onInsertQuickPrompt,
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      _WorkflowModeMenu(
+                        value: uiMode,
+                        onSelected: onSelectUIMode,
+                        compact: true,
                       ),
                       const SizedBox(width: 8),
                       _PermissionModeMenu(
@@ -2224,16 +2238,24 @@ class _ComposerTextInput extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.mobileLayout,
+    required this.uiMode,
     required this.onSubmit,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool mobileLayout;
+  final TasteCodeUIMode uiMode;
   final VoidCallback onSubmit;
 
   @override
   Widget build(BuildContext context) {
+    final superpowerMode = uiMode == TasteCodeUIMode.superpower;
+    final inputStyle = DefaultTextStyle.of(context).style.copyWith(
+          color: _text,
+          fontSize: mobileLayout ? 15 : null,
+          fontWeight: _appFontWeight,
+        );
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.enter, meta: true): ActivateIntent(),
@@ -2251,37 +2273,75 @@ class _ComposerTextInput extends StatelessWidget {
             },
           ),
         },
-        child: TextField(
-          controller: controller,
-          focusNode: focusNode,
-          minLines: 1,
-          maxLines: mobileLayout ? 4 : 5,
-          keyboardType: TextInputType.multiline,
-          textInputAction:
-              mobileLayout ? TextInputAction.send : TextInputAction.newline,
-          decoration: InputDecoration(
-            hintText: mobileLayout
-                ? 'Ask TasteCode'
-                : 'Ask for follow-up changes or drop files',
-            hintStyle: const TextStyle(color: _muted),
-            border: InputBorder.none,
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(
-              vertical: mobileLayout ? 9 : 0,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (superpowerMode) ...[
+              Padding(
+                padding: EdgeInsets.only(top: mobileLayout ? 9 : 0),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0x22f0d35a),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: _yellow.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: const Text(
+                    'superpower:',
+                    style: TextStyle(
+                      color: _yellow,
+                      fontSize: 12,
+                      fontWeight: _appStrongFontWeight,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: TextField(
+                controller: controller,
+                focusNode: focusNode,
+                minLines: 1,
+                maxLines: mobileLayout ? 4 : 5,
+                keyboardType: TextInputType.multiline,
+                textInputAction: mobileLayout
+                    ? TextInputAction.send
+                    : TextInputAction.newline,
+                style: inputStyle,
+                decoration: InputDecoration(
+                  hintText: superpowerMode
+                      ? 'Describe what Superpower should help with'
+                      : mobileLayout
+                          ? 'Ask TasteCode'
+                          : 'Ask for follow-up changes or drop files',
+                  hintStyle: const TextStyle(color: _muted),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    vertical: mobileLayout ? 9 : 0,
+                  ),
+                ),
+                onSubmitted: (_) => onSubmit(),
+                onChanged: (value) {
+                  if (!mobileLayout || !value.endsWith('\n')) {
+                    return;
+                  }
+                  final next = value.replaceFirst(RegExp(r'\n+$'), '');
+                  controller.value = TextEditingValue(
+                    text: next,
+                    selection: TextSelection.collapsed(offset: next.length),
+                  );
+                  onSubmit();
+                },
+              ),
             ),
-          ),
-          onSubmitted: (_) => onSubmit(),
-          onChanged: (value) {
-            if (!mobileLayout || !value.endsWith('\n')) {
-              return;
-            }
-            final next = value.replaceFirst(RegExp(r'\n+$'), '');
-            controller.value = TextEditingValue(
-              text: next,
-              selection: TextSelection.collapsed(offset: next.length),
-            );
-            onSubmit();
-          },
+          ],
         ),
       ),
     );
@@ -2418,9 +2478,11 @@ class _ComposerFooter extends StatelessWidget {
     required this.busy,
     required this.attachments,
     required this.permissionMode,
+    required this.uiMode,
     required this.contextWindow,
     required this.onPickAttachments,
     required this.onSelectPermissionMode,
+    required this.onSelectUIMode,
     required this.onStopTurn,
     required this.onSubmit,
   });
@@ -2428,9 +2490,11 @@ class _ComposerFooter extends StatelessWidget {
   final bool busy;
   final List<ChatAttachment> attachments;
   final String permissionMode;
+  final TasteCodeUIMode uiMode;
   final RuntimeContext? contextWindow;
   final VoidCallback onPickAttachments;
   final ValueChanged<String> onSelectPermissionMode;
+  final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
 
@@ -2440,6 +2504,10 @@ class _ComposerFooter extends StatelessWidget {
       alignment: WrapAlignment.start,
       children: [
         _attachButton(),
+        _WorkflowModeMenu(
+          value: uiMode,
+          onSelected: onSelectUIMode,
+        ),
         _PermissionModeMenu(
           value: permissionMode,
           onSelected: onSelectPermissionMode,
@@ -2646,6 +2714,92 @@ class _ComposerMetaLine extends StatelessWidget {
                 error: modelError,
                 onSelected: onSelectModel,
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkflowModeMenu extends StatelessWidget {
+  const _WorkflowModeMenu({
+    required this.value,
+    required this.onSelected,
+    this.compact = false,
+  });
+
+  final TasteCodeUIMode value;
+  final ValueChanged<TasteCodeUIMode> onSelected;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = value != TasteCodeUIMode.defaultMode;
+    final label = tasteCodeUIModeLabel(value);
+    final tooltip = tasteCodeUIModeTooltip(value);
+    return Tooltip(
+      message: tooltip,
+      child: PopupMenuButton<TasteCodeUIMode>(
+        tooltip: tooltip,
+        color: _surface,
+        elevation: 10,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        onSelected: onSelected,
+        itemBuilder: (context) => [
+          for (final mode in TasteCodeUIMode.values)
+            PopupMenuItem<TasteCodeUIMode>(
+              value: mode,
+              child: Row(
+                children: [
+                  Icon(
+                    tasteCodeUIModeIcon(mode),
+                    size: 16,
+                    color: mode == value ? _yellow : _muted,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    tasteCodeUIModeLabel(mode),
+                    style: TextStyle(
+                      color: mode == value ? _yellow : _text,
+                      fontSize: 13,
+                      fontWeight: _appFontWeight,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        child: Container(
+          height: compact ? 30 : 32,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0x22f0d35a) : const Color(0x10ffffff),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color:
+                  selected ? const Color(0x77f0d35a) : const Color(0x223b4352),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                tasteCodeUIModeIcon(value),
+                size: compact ? 14 : 15,
+                color: selected ? _yellow : _muted,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? _yellow : _muted,
+                  fontSize: compact ? 12 : 13,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, size: compact ? 14 : 15, color: _muted),
             ],
           ),
         ),
@@ -3504,13 +3658,19 @@ class _TodoPopupState extends State<_TodoPopup> {
               ],
             ),
             const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                minHeight: 5,
-                value: progress.percent,
-                backgroundColor: const Color(0x303b4352),
-                valueColor: AlwaysStoppedAnimation(progressColor),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: 128,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    minHeight: 5,
+                    value: progress.percent,
+                    backgroundColor: const Color(0x303b4352),
+                    valueColor: AlwaysStoppedAnimation(progressColor),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 8),

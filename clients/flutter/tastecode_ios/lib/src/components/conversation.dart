@@ -92,9 +92,7 @@ class _Header extends StatelessWidget {
     required this.terminalVisible,
     required this.developerLogsVisible,
     required this.titleBarInset,
-    required this.uiMode,
     required this.mobileLayout,
-    required this.onToggleMode,
     required this.onToggleLeftSidebar,
     required this.onToggleReviewPanel,
     required this.onNewChat,
@@ -120,9 +118,7 @@ class _Header extends StatelessWidget {
   final bool terminalVisible;
   final bool developerLogsVisible;
   final double titleBarInset;
-  final TasteCodeUIMode uiMode;
   final bool mobileLayout;
-  final VoidCallback onToggleMode;
   final VoidCallback onToggleLeftSidebar;
   final VoidCallback onToggleReviewPanel;
   final VoidCallback onNewChat;
@@ -262,23 +258,6 @@ class _Header extends StatelessWidget {
             ],
             if (!narrow && (superpower?.active ?? false)) ...[
               _SuperpowerGateBadge(status: superpower!),
-              const SizedBox(width: 8),
-            ],
-            if (narrow) ...[
-              _HeaderIconButton(
-                tooltip: tasteCodeUIModeTooltip(uiMode),
-                icon: switch (uiMode) {
-                  TasteCodeUIMode.gsd => Icons.route_outlined,
-                  TasteCodeUIMode.superpower => Icons.bolt_outlined,
-                  TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
-                },
-                selected: uiMode != TasteCodeUIMode.defaultMode,
-                onPressed: onToggleMode,
-              ),
-              const SizedBox(width: 6),
-            ] else ...[
-              const SizedBox(width: 8),
-              _ModeBadge(mode: uiMode, onPressed: onToggleMode),
               const SizedBox(width: 8),
             ],
             if (!narrow)
@@ -469,67 +448,6 @@ class _ServerStatusIndicator extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
           ),
           child: Icon(Icons.circle, size: dotSize, color: color),
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeBadge extends StatelessWidget {
-  const _ModeBadge({required this.mode, required this.onPressed});
-
-  final TasteCodeUIMode mode;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = mode != TasteCodeUIMode.defaultMode;
-    final mobile = _isMobileLayout(context);
-    final height = mobile ? 30.0 : 24.0;
-    final horizontalPadding = mobile ? 11.0 : 8.0;
-    final iconSize = mobile ? 14.0 : 12.0;
-    final fontSize = mobile ? 12.0 : 11.0;
-    final icon = switch (mode) {
-      TasteCodeUIMode.gsd => Icons.route_outlined,
-      TasteCodeUIMode.superpower => Icons.bolt_outlined,
-      TasteCodeUIMode.defaultMode => Icons.chat_bubble_outline,
-    };
-    return Tooltip(
-      message: tasteCodeUIModeTooltip(mode),
-      child: Listener(
-        key: const ValueKey('mode-toggle-badge'),
-        behavior: HitTestBehavior.opaque,
-        onPointerUp: (_) => onPressed(),
-        child: Container(
-          height: height,
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0x1ff0d35a) : const Color(0x0fffffff),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color:
-                  selected ? const Color(0x66f0d35a) : const Color(0x223b4352),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: iconSize,
-                color: selected ? _yellow : _muted,
-              ),
-              SizedBox(width: mobile ? 6 : 5),
-              Text(
-                tasteCodeUIModeLabel(mode),
-                style: TextStyle(
-                  color: selected ? _yellow : _muted,
-                  fontSize: fontSize,
-                  fontWeight: _appFontWeight,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

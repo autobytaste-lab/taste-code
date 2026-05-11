@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+
+TOOL = Path(__file__).with_name("github.py")
+MANIFEST = TOOL.parents[1] / "plugin.json"
+
+
+def run_tool(payload: dict, env: dict | None = None) -> dict:
+    merged_env = os.environ.copy()
+    merged_env.pop("GITHUB_PERSONAL_ACCESS_TOKEN", None)
+    if env:
+        merged_env.update(env)
+    proc = subprocess.run(
+        [sys.executable, str(TOOL)],
+        input=json.dumps(payload),
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        env=merged_env,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"tool failed: stdout={proc.stdout!r} stderr={proc.stderr!r}")
+    return json.loads(proc.stdout)
+
+
+class GitHubPluginToolTest(unittest.TestCase):
+    def test_status_does_not_print_token(self) -> None:
+        result = run_tool({"action": "status"}, {"GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_secret"})
+        self.assertTrue(result["ok"])
+        encoded = json.dumps(result)
+        self.assertNotIn("ghp_secret", encoded)
+        self.assertTrue(result["status"]["token_present"])
+        self.assertEqual(result["status"]["token_env"], "GITHUB_PERSONAL_ACCESS_TOKEN")
+
+    def test_mcp_config_matches_default_server_shape(self) -> None:
+        config = run_tool({"action": "mcp_config"})["config"]
+        github = config["mcpServers"]["github"]
+        self.assertEqual(github["type"], "stdio")
+        self.assertEqual(github["command"], "docker")
+        self.assertIn("ghcr.io/github/github-mcp-server", github["args"])
+        self.assertIn("GITHUB_PERSONAL_ACCESS_TOKEN", github["args"])
+
+    def test_issue_plan_builds_mcp_first_prompt(self) -> None:
+        workflow = run_tool({
+            "action": "issue_plan",
+            "repository": "https://github.com/example/project.git",
+            "issue": "42",
+            "objective": "fix the login bug",
+        })["workflow"]
+        self.assertEqual(workflow["workflow"], "issue_plan")
+        self.assertEqual(workflow["repository"], "example/project")
+        self.assertIn("__list_tools", workflow["prompt"])
+        self.assertIn("Ask before posting comments", workflow["prompt"])
+
+    def test_bad_repository_is_rejected_with_structured_error(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, str(TOOL)],
+            input=json.dumps({"action": "issue_plan", "repository": "not a repo"}),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        payload = json.loads(proc.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertIn("repository must be owner/name", payload["error"])
+
+
+class GitHubPluginManifestTest(unittest.TestCase):
+    def test_manifest_exposes_actions_and_read_only_permission(self) -> None:
+        manifest = json.loads(MANIFEST.read_text())
+        tool = manifest["tools"][0]
+        actions = tool["inputSchema"]["properties"]["action"]["enum"]
+        for action in ("guide", "status", "mcp_config", "mcp_setup", "issue_plan", "pr_review", "release_notes"):
+            self.assertIn(action, actions)
+        self.assertEqual(tool["requiredPermission"], "read-only")
+        self.assertEqual(manifest["permissions"], ["read"])
+
+    def test_manifest_declares_compact_right_panel_tab(self) -> None:
+        manifest = json.loads(MANIFEST.read_text())
+        tab = manifest["ui"]["rightSidebarTabs"][0]
+        self.assertEqual(tab["id"], "github")
+        self.assertEqual(tab["tool"], "github")
+        self.assertFalse(tab["defaultOpen"])
+        actions = {action["action"]: action for action in tab["actions"]}
+        self.assertTrue(actions["issue_plan"]["primary"])
+        self.assertIn("pr_review", actions)
+        self.assertIn("release_notes", actions)
+        self.assertIn("mcp_setup", actions)
+
+
+if __name__ == "__main__":
+    unittest.main()

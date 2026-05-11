@@ -32,6 +32,7 @@ part 'src/domain/presentation_helpers.dart';
 part 'src/data/runtime_models.dart';
 part 'src/data/mobile_runtime_models.dart';
 part 'src/data/ios_push_bridge.dart';
+part 'src/data/ios_pairing_store.dart';
 part 'src/core/error_reporting.dart';
 part 'src/app/app_bootstrap.dart';
 part 'src/app/ios_theme.dart';
@@ -39,6 +40,7 @@ part 'src/app/tastecode_ios_app.dart';
 part 'src/app/tastecode_ios_home.dart';
 part 'src/features/pairing/pairing_screen.dart';
 part 'src/features/chat/chat_screen.dart';
+part 'src/features/left_sidebar/mobile_left_sidebar.dart';
 part 'src/features/right_panel/mobile_right_panel.dart';
 part 'src/widgets/ios_panel.dart';
 part 'src/widgets/ios_status_banner.dart';
@@ -77,6 +79,11 @@ const _assistantBodyFontSize = 14.0;
 const _toolCallFontSize = _assistantBodyFontSize;
 const _mobileToolCallFontSize = _assistantBodyFontSize;
 const _mobileToolCallDetailFontSize = _assistantBodyFontSize;
+const _iosTinyIconSize = 14.0;
+const _iosSmallIconSize = 16.0;
+const _iosActionIconSize = 18.0;
+const _iosNavIconSize = 22.0;
+const _iosComposerIconSize = 22.0;
 const _minLeftSidebarWidth = 220.0;
 const _defaultLeftSidebarWidth = 292.0;
 const _maxLeftSidebarWidth = 520.0;
@@ -118,6 +125,7 @@ double _responsiveToolCallDetailFontSize(BuildContext context) {
 }
 
 enum TasteCodeUIMode {
+  design,
   defaultMode,
   gsd,
   superpower,
@@ -191,6 +199,8 @@ class GsdPlanningFileStatus {
 
 String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.design:
+      return 'Design';
     case TasteCodeUIMode.superpower:
       return 'Superpower';
     case TasteCodeUIMode.gsd:
@@ -201,24 +211,32 @@ String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
 }
 
 String tasteCodeUIModeTooltip(TasteCodeUIMode mode) {
+  return 'Current mode: ${tasteCodeUIModeLabel(mode)}. Change workflow mode.';
+}
+
+IconData tasteCodeUIModeIcon(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.design:
+      return Icons.design_services_outlined;
     case TasteCodeUIMode.superpower:
-      return 'Switch to default chat mode';
+      return Icons.bolt_outlined;
     case TasteCodeUIMode.gsd:
-      return 'Switch to Superpower workflow mode';
+      return Icons.route_outlined;
     case TasteCodeUIMode.defaultMode:
-      return 'Switch to GSD Product Builder mode';
+      return Icons.chat_bubble_outline;
   }
 }
 
 TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
   switch (mode) {
-    case TasteCodeUIMode.superpower:
+    case TasteCodeUIMode.design:
       return TasteCodeUIMode.defaultMode;
-    case TasteCodeUIMode.gsd:
-      return TasteCodeUIMode.superpower;
     case TasteCodeUIMode.defaultMode:
       return TasteCodeUIMode.gsd;
+    case TasteCodeUIMode.gsd:
+      return TasteCodeUIMode.superpower;
+    case TasteCodeUIMode.superpower:
+      return TasteCodeUIMode.design;
   }
 }
 
@@ -246,6 +264,49 @@ bool isSuperpowerSlashPrompt(String input) {
       trimmed.startsWith('/superpower ') ||
       trimmed == '/superpowers' ||
       trimmed.startsWith('/superpowers ');
+}
+
+bool shouldInjectSuperpowerBrainstormingPrompt({
+  required bool superpowerMode,
+  required bool chatSuperpowerBootstrapped,
+  required bool projectSuperpowerActive,
+  required String input,
+  required bool hasAttachments,
+}) {
+  final trimmed = input.trim();
+  return superpowerMode &&
+      !chatSuperpowerBootstrapped &&
+      !projectSuperpowerActive &&
+      !isSuperpowerSlashPrompt(trimmed) &&
+      (trimmed.isNotEmpty || hasAttachments);
+}
+
+String superpowerModePromptForInput(
+  String input, {
+  required bool injectBrainstorming,
+}) {
+  final trimmed = input.trim();
+  if (isSuperpowerSlashPrompt(trimmed)) {
+    return trimmed;
+  }
+  if (injectBrainstorming) {
+    return superpowerRunPrompt('brainstorming', trimmed);
+  }
+  return trimmed;
+}
+
+String superpowerModeDisplayText(
+  String input, {
+  required bool injectedBrainstorming,
+}) {
+  final trimmed = input.trim();
+  if (trimmed.isEmpty || isSuperpowerSlashPrompt(trimmed)) {
+    return trimmed;
+  }
+  if (!injectedBrainstorming) {
+    return trimmed;
+  }
+  return 'superpower: "$trimmed"';
 }
 
 String superpowerWorkflowPrompt(String action) {

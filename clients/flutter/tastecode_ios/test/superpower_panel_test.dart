@@ -86,7 +86,11 @@ void main() {
     expect(find.text('brainstorming'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
     expect(find.text('Context explored'), findsOneWidget);
-    await tester.tap(find.text('Mark complete'));
+    final markComplete = find.text('Mark complete');
+    await tester.ensureVisible(markComplete);
+    await tester.pump();
+    await tester.tap(markComplete);
+    await tester.pump();
     expect(requested, 'context_explored');
   });
 
@@ -245,6 +249,9 @@ void main() {
       connected: false,
     );
 
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pump();
+
     expect(
       find.text('Live updates disconnected. Use refresh to reload state.'),
       findsOneWidget,
@@ -262,6 +269,9 @@ void main() {
         ),
       ),
     );
+
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pump();
 
     expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
     expect(find.text('Superpower refresh failed'), findsOneWidget);

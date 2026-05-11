@@ -65,6 +65,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   late TasteCodeApi _api;
   late final ConversationStore _conversationStore;
   final _conversationSummariesRevision = ValueNotifier<int>(0);
+  final _activeConversationRevision = ValueNotifier<int>(0);
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
@@ -199,6 +200,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       return;
     }
     _conversationSummariesRevision.value += 1;
+  }
+
+  void _notifyActiveConversationChanged() {
+    if (!mounted) {
+      return;
+    }
+    _activeConversationRevision.value += 1;
   }
 
   ChatConversation _ensureLocalChat({required bool activate}) {
@@ -435,6 +443,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _focusNode.dispose();
     _sidebarSearchFocusNode.dispose();
     _conversationSummariesRevision.dispose();
+    _activeConversationRevision.dispose();
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
@@ -4400,15 +4409,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
     }
     if (activeEntries.isNotEmpty) {
-      setState(() {
-        for (final entry in activeEntries) {
-          _ensureAssistantForChat(entry.key).appendText(entry.value);
-          shouldScrollActive = true;
-        }
-      });
+      for (final entry in activeEntries) {
+        _ensureAssistantForChat(entry.key).appendText(entry.value);
+        shouldScrollActive = true;
+      }
       for (final entry in activeEntries) {
         _applyActiveAssistantTextToSummary(entry.key, entry.value);
       }
+      _notifyActiveConversationChanged();
     }
     if (shouldScrollActive) {
       _scrollToBottom(immediate: true);
@@ -5359,56 +5367,62 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     return Container(
       color: _conversationBackground,
-      child: ListView.builder(
-        controller: _scrollController,
-        padding: EdgeInsets.fromLTRB(
-          _isMobileLayout(context) ? 14 : 24,
-          _isMobileLayout(context) ? 16 : 26,
-          _isMobileLayout(context) ? 14 : 24,
-          _isMobileLayout(context) ? 12 : 18,
-        ),
-        itemCount: _messages.length,
-        itemBuilder: (context, index) {
-          final message = _messages[index];
-          return _ConversationEntrance(
-            key: ValueKey(
-              '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
+      child: ValueListenableBuilder<int>(
+        valueListenable: _activeConversationRevision,
+        builder: (context, _, __) {
+          return ListView.builder(
+            controller: _scrollController,
+            padding: EdgeInsets.fromLTRB(
+              _isMobileLayout(context) ? 14 : 24,
+              _isMobileLayout(context) ? 16 : 26,
+              _isMobileLayout(context) ? 14 : 24,
+              _isMobileLayout(context) ? 12 : 18,
             ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 850),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _MessageView(
-                      message: message,
-                      onAnswerAsk: _answerAsk,
-                      onStopTurn: _stopActiveChatTurn,
-                      workspacePath: _workspacePath,
-                      runtimeBaseUrl: _api.baseUrl,
-                      onShowArtifactInReview: (path) =>
-                          _handleRightPanelCommand(
-                        RightPanelCommand.openArtifact(path: path),
-                      ),
-                      onOpenBrowserTarget: (target) => _handleRightPanelCommand(
-                        isHttpUrl(target)
-                            ? RightPanelCommand.openUrl(url: target)
-                            : RightPanelCommand.openArtifact(
-                                path: target,
-                                preferredSurface: 'browser',
-                              ),
-                      ),
-                      onOpenArtifact: _openArtifact,
-                      turnChangeControls:
-                          _turnChangeControlsForMessage(message),
-                      isLatestAssistant:
-                          message.role == MessageRole.assistant &&
-                              index == _messages.length - 1,
-                    ),
-                  ],
+            itemCount: _messages.length,
+            itemBuilder: (context, index) {
+              final message = _messages[index];
+              return _ConversationEntrance(
+                key: ValueKey(
+                  '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
                 ),
-              ),
-            ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 850),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _MessageView(
+                          message: message,
+                          onAnswerAsk: _answerAsk,
+                          onStopTurn: _stopActiveChatTurn,
+                          workspacePath: _workspacePath,
+                          runtimeBaseUrl: _api.baseUrl,
+                          onShowArtifactInReview: (path) =>
+                              _handleRightPanelCommand(
+                            RightPanelCommand.openArtifact(path: path),
+                          ),
+                          onOpenBrowserTarget: (target) =>
+                              _handleRightPanelCommand(
+                            isHttpUrl(target)
+                                ? RightPanelCommand.openUrl(url: target)
+                                : RightPanelCommand.openArtifact(
+                                    path: target,
+                                    preferredSurface: 'browser',
+                                  ),
+                          ),
+                          onOpenArtifact: _openArtifact,
+                          turnChangeControls:
+                              _turnChangeControlsForMessage(message),
+                          isLatestAssistant:
+                              message.role == MessageRole.assistant &&
+                                  index == _messages.length - 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
           );
         },
       ),

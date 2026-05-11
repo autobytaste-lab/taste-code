@@ -2868,13 +2868,37 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool get _superpowerTabAvailable =>
       _uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active;
 
+  void _setUIMode(TasteCodeUIMode mode) {
+    setState(() {
+      _uiMode = mode;
+      _status = switch (mode) {
+        TasteCodeUIMode.design => 'design mode',
+        TasteCodeUIMode.gsd => 'gsd mode',
+        TasteCodeUIMode.superpower => 'superpower mode',
+        TasteCodeUIMode.defaultMode => 'default mode',
+      };
+      if (mode == TasteCodeUIMode.gsd) {
+        _rightPanelVisible = true;
+        _gsdTabOpen = true;
+        _reviewMode = ReviewPanelMode.gsd;
+      } else if (mode == TasteCodeUIMode.superpower) {
+        _rightPanelVisible = true;
+        _superpowerTabOpen = true;
+        _reviewMode = ReviewPanelMode.superpower;
+      }
+    });
+    if (mode == TasteCodeUIMode.superpower) {
+      unawaited(_loadProjectSuperpower());
+    }
+  }
+
   void _applyProjectSuperpowerState(ProjectSuperpowerState state) {
     _projectSuperpower = applySuperpowerRestState(_projectSuperpower, state);
     if (shouldOpenSuperpowerTabForState(state)) {
+      // Keep the Superpower tab available/open while a workflow is active, but
+      // do not force it to become the selected tab on every status refresh.
+      // Explicit Superpower starts still select the tab at the call site.
       _superpowerTabOpen = true;
-      if (_uiMode == TasteCodeUIMode.superpower) {
-        _reviewMode = ReviewPanelMode.superpower;
-      }
     }
   }
 
@@ -3683,13 +3707,36 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (typedInput.isEmpty && attachments.isEmpty) {
       return;
     }
-    final rawInput = composePromptWithAttachments(typedInput, attachments);
-    if (isSuperpowerSlashPrompt(rawInput)) {
+    final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
+    final explicitSuperpowerPrompt = isSuperpowerSlashPrompt(typedInput);
+    final projectSuperpowerActive = _projectSuperpower.active;
+    final injectBrainstorming = shouldInjectSuperpowerBrainstormingPrompt(
+      superpowerMode: superpowerMode,
+      chatSuperpowerBootstrapped: chat.superpowerBootstrapped,
+      projectSuperpowerActive: projectSuperpowerActive,
+      input: typedInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final modeInput = superpowerMode
+        ? superpowerModePromptForInput(
+            typedInput,
+            injectBrainstorming: injectBrainstorming,
+          )
+        : typedInput;
+    final rawInput = composePromptWithAttachments(modeInput, attachments);
+    if (injectBrainstorming ||
+        explicitSuperpowerPrompt ||
+        (superpowerMode && projectSuperpowerActive)) {
       chat.superpowerBootstrapped = true;
     }
     await _queueInputForActiveChat(
       input: rawInput,
-      displayText: typedInput,
+      displayText: superpowerMode
+          ? superpowerModeDisplayText(
+              typedInput,
+              injectedBrainstorming: injectBrainstorming,
+            )
+          : typedInput,
       attachments: attachments,
     );
   }
@@ -4364,7 +4411,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   void _scheduleAssistantTextFlush() {
     _streamTextFlushTimer ??= Timer(
-      const Duration(milliseconds: 32),
+      const Duration(milliseconds: 64),
       _flushPendingAssistantText,
     );
   }
@@ -4635,30 +4682,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               terminalVisible: !mobileLayout && _terminalVisible,
               developerLogsVisible: _developerLogsVisible,
               titleBarInset: titleBarInset,
-              uiMode: _uiMode,
               mobileLayout: mobileLayout,
-              onToggleMode: () {
-                setState(() {
-                  _uiMode = toggledTasteCodeUIMode(_uiMode);
-                  _status = switch (_uiMode) {
-                    TasteCodeUIMode.gsd => 'gsd mode',
-                    TasteCodeUIMode.superpower => 'superpower mode',
-                    TasteCodeUIMode.defaultMode => 'default mode',
-                  };
-                  if (_uiMode == TasteCodeUIMode.gsd) {
-                    _rightPanelVisible = true;
-                    _gsdTabOpen = true;
-                    _reviewMode = ReviewPanelMode.gsd;
-                  } else if (_uiMode == TasteCodeUIMode.superpower) {
-                    _rightPanelVisible = true;
-                    _superpowerTabOpen = true;
-                    _reviewMode = ReviewPanelMode.superpower;
-                  }
-                });
-                if (_uiMode == TasteCodeUIMode.superpower) {
-                  unawaited(_loadProjectSuperpower());
-                }
-              },
               onToggleLeftSidebar: () {
                 if (mobileLayout) {
                   _scaffoldKey.currentState?.openDrawer();
@@ -5325,7 +5349,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       queuedInputs: _queuedInputs,
       dropActive: !mobileLayout && _attachmentDropActive,
       mobileLayout: mobileLayout,
+      uiMode: _uiMode,
       padding: padding,
+      onSelectUIMode: _setUIMode,
       onInsertQuickPrompt: _insertPrompt,
       onPickAttachments: _pickAttachments,
       onFilesDropped: (files) => unawaited(_addAttachmentFiles(files)),

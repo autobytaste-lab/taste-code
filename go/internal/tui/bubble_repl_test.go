@@ -65,6 +65,35 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 40
+	model.history = append(model.history,
+		bubbleEntry{Role: "user", Content: "run background task"},
+		bubbleEntry{Role: "assistant", Streaming: true},
+	)
+	model.busy = true
+	model.turnSummaryIndex = 1
+	model.turnChangedStats = []changedFileSummary{{Path: "go/internal/tui/bubble_repl.go", Added: 3, Removed: 1}}
+	model.turnChangedFiles = []string{"go/internal/tui/bubble_repl.go"}
+
+	next, _ := model.Update(bubbleSubmitDoneMsg{Duration: time.Second})
+	model = next.(bubbleREPLModel)
+
+	view := stripANSI(model.View())
+	for _, want := range []string{"Turn completed with 1 changed file.", "file changed:", "bubble_repl.go", "+3", "-1"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view should contain %q after empty changed-file turn:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "Thinking") {
+		t.Fatalf("completed empty turn should not keep thinking placeholder:\n%s", view)
+	}
+}
+
 func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "done"}, nil
@@ -686,6 +715,7 @@ func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 	collapsed := strings.Join(renderToolBlock(entry, 100, false), "\n")
 	if !strings.Contains(collapsed, "◆ write README.md") ||
 		!strings.Contains(collapsed, "README.md  wrote 2 lines") ||
+		!strings.Contains(collapsed, "Code changes") ||
 		!strings.Contains(collapsed, "@@ -1,1 +1,3 @@") ||
 		!strings.Contains(collapsed, "+    1 | old") ||
 		!strings.Contains(collapsed, "+    2 | new") ||
@@ -696,11 +726,98 @@ func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 	expanded := strings.Join(renderToolBlock(entry, 100, true), "\n")
 	if !strings.Contains(expanded, "◆ write README.md") ||
 		!strings.Contains(expanded, "README.md  wrote 2 lines") ||
+		!strings.Contains(expanded, "Code changes") ||
 		!strings.Contains(expanded, "@@ -1,1 +1,3 @@") ||
 		!strings.Contains(expanded, "+    1 | old") ||
 		!strings.Contains(expanded, "+    2 | new") ||
 		strings.Contains(expanded, "output hidden") {
 		t.Fatalf("ctrl+o should show file-change diff details:\n%s", expanded)
+	}
+}
+
+func TestBubbleREPLDisplaysWriteFileInputFallbackWhenResultOmitsContent(t *testing.T) {
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "write_file",
+		ToolInput: `{"path":"notes/todo.md","content":"first task\nsecond task\n"}`,
+		Content:   `{"type":"text","message":"wrote file"}`,
+	}
+
+	collapsed := stripANSI(strings.Join(renderToolBlock(entry, 100, false), "\n"))
+	if !strings.Contains(collapsed, "◆ write todo.md") ||
+		!strings.Contains(collapsed, "notes/todo.md  wrote 2 lines") ||
+		strings.Contains(collapsed, "output hidden") ||
+		strings.Contains(collapsed, "first task") {
+		t.Fatalf("compact write_file should summarize path/content from input without hiding result:\n%s", collapsed)
+	}
+
+	expanded := stripANSI(strings.Join(renderToolBlock(entry, 100, true), "\n"))
+	if !strings.Contains(expanded, "◆ write todo.md") ||
+		!strings.Contains(expanded, "notes/todo.md  wrote 2 lines") ||
+		!strings.Contains(expanded, "Code changes") ||
+		!strings.Contains(expanded, "+  first task") ||
+		!strings.Contains(expanded, "+  second task") ||
+		strings.Contains(expanded, "output hidden") {
+		t.Fatalf("expanded write_file should show written content from input:\n%s", expanded)
+	}
+}
+
+func TestBubbleREPLDisplaysWriteFileDataInfoInCompactAndExpandedModes(t *testing.T) {
+	entry := bubbleEntry{
+		Role:     "tool",
+		ToolName: "write_file",
+		Content:  `{"path":"reports/out.txt","message":"wrote file","data":{"bytes":42,"encoding":"utf-8"},"info":"created from template"}`,
+	}
+
+	collapsed := stripANSI(strings.Join(renderToolBlock(entry, 100, false), "\n"))
+	for _, want := range []string{
+		"reports/out.txt  written",
+		"data 2 fields",
+		"info created from template",
+	} {
+		if !strings.Contains(collapsed, want) {
+			t.Fatalf("compact write_file should include %q from result data/info:\n%s", want, collapsed)
+		}
+	}
+	if strings.Contains(collapsed, "output hidden") {
+		t.Fatalf("compact write_file should not hide data/info result:\n%s", collapsed)
+	}
+
+	expanded := stripANSI(strings.Join(renderToolBlock(entry, 100, true), "\n"))
+	for _, want := range []string{
+		"reports/out.txt  written",
+		"data 2 fields",
+		"info created from template",
+	} {
+		if !strings.Contains(expanded, want) {
+			t.Fatalf("expanded write_file should include %q from result data/info:\n%s", want, expanded)
+		}
+	}
+	if strings.Contains(expanded, "output hidden") {
+		t.Fatalf("expanded write_file should not hide data/info result:\n%s", expanded)
+	}
+}
+
+func TestBubbleREPLEditFileInputFallbackShowsReviewStyleDiff(t *testing.T) {
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "edit_file",
+		ToolInput: `{"path":"lib/app.dart","old_string":"final mode = Design;\n","new_string":"final mode = Default;\n"}`,
+		Content:   `{"message":"updated file"}`,
+	}
+
+	collapsed := stripANSI(strings.Join(renderToolBlock(entry, 100, false), "\n"))
+	for _, want := range []string{
+		"◆ edit app.dart",
+		"lib/app.dart  updated",
+		"Code changes",
+		"@@ -1,1 +1,1 @@",
+		"-    1 | final mode = Design;",
+		"+    1 | final mode = Default;",
+	} {
+		if !strings.Contains(collapsed, want) {
+			t.Fatalf("edit_file input fallback diff missing %q:\n%s", want, collapsed)
+		}
 	}
 }
 

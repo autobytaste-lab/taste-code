@@ -85,6 +85,104 @@ void main() {
         isTrue,
       );
     });
+
+    test('separates visible and restorable descriptors', () {
+      const tabs = [
+        RightSidebarTabDescriptor(
+          id: 'todos',
+          mode: _RightSidebarTestMode.todos,
+          label: 'Todos',
+          icon: Icons.task_alt,
+          group: RightSidebarTabGroup.defaultTabs,
+          open: true,
+          pinned: true,
+        ),
+        RightSidebarTabDescriptor(
+          id: 'review',
+          mode: _RightSidebarTestMode.review,
+          label: 'Review',
+          icon: Icons.fact_check_outlined,
+          group: RightSidebarTabGroup.defaultTabs,
+          open: false,
+          restorable: true,
+        ),
+        RightSidebarTabDescriptor(
+          id: 'plugin:video',
+          mode: _RightSidebarTestMode.plugin,
+          label: 'Video',
+          icon: Icons.movie_outlined,
+          group: RightSidebarTabGroup.plugin,
+          open: false,
+        ),
+      ];
+
+      expect(visibleRightSidebarTabs(tabs).map((tab) => tab.id), ['todos']);
+      expect(restorableRightSidebarTabs(tabs).map((tab) => tab.id), [
+        'review',
+      ]);
+    });
+
+    test('groups tabs by manager group', () {
+      final grouped = rightSidebarTabsByGroup(const [
+        RightSidebarTabDescriptor(
+          id: 'todos',
+          mode: _RightSidebarTestMode.todos,
+          label: 'Todos',
+          icon: Icons.task_alt,
+          group: RightSidebarTabGroup.defaultTabs,
+        ),
+        RightSidebarTabDescriptor(
+          id: 'plugin:video',
+          mode: _RightSidebarTestMode.plugin,
+          label: 'Video',
+          icon: Icons.movie_outlined,
+          group: RightSidebarTabGroup.plugin,
+        ),
+      ]);
+
+      expect(grouped[RightSidebarTabGroup.defaultTabs]!.single.id, 'todos');
+      expect(grouped[RightSidebarTabGroup.plugin]!.single.id, 'plugin:video');
+      expect(rightSidebarTabGroupLabel(RightSidebarTabGroup.plugin), 'Plugins');
+    });
+
+    test('bulk close excludes pinned tabs and closed tabs', () {
+      var closed = false;
+      final closeable = RightSidebarTabDescriptor(
+        id: 'plugin:video',
+        mode: _RightSidebarTestMode.plugin,
+        label: 'Video',
+        icon: Icons.movie_outlined,
+        group: RightSidebarTabGroup.plugin,
+        open: true,
+        onClose: () {
+          closed = true;
+        },
+      );
+      final pinned = RightSidebarTabDescriptor(
+        id: 'todos',
+        mode: _RightSidebarTestMode.todos,
+        label: 'Todos',
+        icon: Icons.task_alt,
+        group: RightSidebarTabGroup.defaultTabs,
+        open: true,
+        pinned: true,
+        onClose: () {},
+      );
+      final closedTab = RightSidebarTabDescriptor(
+        id: 'review',
+        mode: _RightSidebarTestMode.review,
+        label: 'Review',
+        icon: Icons.fact_check_outlined,
+        open: false,
+        onClose: () {},
+      );
+
+      expect(rightSidebarCanBulkClose(closeable), isTrue);
+      closeable.onClose?.call();
+      expect(closed, isTrue);
+      expect(rightSidebarCanBulkClose(pinned), isFalse);
+      expect(rightSidebarCanBulkClose(closedTab), isFalse);
+    });
   });
 
   group('effectiveReviewPanelMode', () {
@@ -364,6 +462,51 @@ void main() {
       expect(tabs, hasLength(2));
       expect(tabs.where((tab) => tab.id == second.id), hasLength(1));
       expect(tabs.last.id, second.id);
+    });
+  });
+
+  group('Superpower right-sidebar tab ownership', () {
+    PluginSummaryItem pluginWithTab({
+      required String name,
+      required String tabId,
+      String title = 'Superpower',
+    }) {
+      return PluginSummaryItem.fromJson({
+        'id': name,
+        'name': name,
+        'enabled': true,
+        'ui': {
+          'rightSidebarTabs': [
+            {
+              'id': tabId,
+              'title': title,
+              'icon': 'bolt',
+              'renderer': 'workflowPanel',
+              'defaultOpen': true,
+            }
+          ],
+        },
+      });
+    }
+
+    test('dedicated Superpower plugin tab is filtered from plugin tabs', () {
+      final plugin = pluginWithTab(name: 'superpower', tabId: 'superpower');
+      final tab = plugin.ui.rightSidebarTabs.single;
+
+      expect(isDedicatedSuperpowerPluginTab(plugin, tab), isTrue);
+      expect(pluginRightSidebarTabs([plugin]), isEmpty);
+    });
+
+    test('non-Superpower plugin tabs are still available', () {
+      final plugin = pluginWithTab(
+        name: 'video',
+        tabId: 'studio',
+        title: 'Video Studio',
+      );
+      final tab = plugin.ui.rightSidebarTabs.single;
+
+      expect(isDedicatedSuperpowerPluginTab(plugin, tab), isFalse);
+      expect(pluginRightSidebarTabs([plugin]), hasLength(1));
     });
   });
 }

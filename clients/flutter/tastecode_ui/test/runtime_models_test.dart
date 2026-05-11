@@ -56,6 +56,39 @@ void main() {
     expect(validateRightPanelCommand(command), 'unsupported URL scheme');
   });
 
+  test('RightPanelCommand parses and validates close_tab payloads', () {
+    final command = RightPanelCommand.fromJson({
+      'id': 'cmd-close',
+      'type': 'close_tab',
+      'source': 'agent',
+      'payload': {
+        'capabilityId': 'browser',
+        'tabId': 'http://localhost:3000/',
+      },
+    });
+
+    expect(command.type, RightPanelCommandType.closeTab);
+    expect(command.payloadString('capabilityId'), 'browser');
+    expect(command.payloadString('tabId'), 'http://localhost:3000/');
+    expect(validateRightPanelCommand(command), isEmpty);
+    expect(command.toJson()['type'], 'close_tab');
+  });
+
+  test('RightPanelCommand rejects close_tab without a known capability', () {
+    expect(
+      validateRightPanelCommand(
+        RightPanelCommand.closeTab(capabilityId: ''),
+      ),
+      'missing capability id',
+    );
+    expect(
+      validateRightPanelCommand(
+        RightPanelCommand.closeTab(capabilityId: 'missing'),
+      ),
+      'unknown right-panel capability: missing',
+    );
+  });
+
   test('RightPanelCommandResult serializes command outcome', () {
     final result = RightPanelCommandResult.ok(
       commandId: 'cmd-3',
@@ -458,6 +491,31 @@ void main() {
     expect(ProjectChatHistoryItem.fromSummary(summary).running, isFalse);
   });
 
+  test('ConversationSummary ignores stale running tools on terminal chats', () {
+    final chat = ChatConversation(
+      id: 'chat-stale-tool',
+      title: 'Completed with stale tool',
+      workspacePath: '/repo',
+      status: 'ready',
+    );
+    chat.messages.add(ChatMessage.user('Run tests'));
+    final assistant = ChatMessage.assistant('Done.');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-stale',
+      name: 'bash',
+      input: '{"command":"flutter test"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    chat.messages.add(assistant);
+
+    final summary = ConversationSummary.fromChat(chat, active: false);
+
+    expect(summary.toolCount, 1);
+    expect(summary.running, isFalse);
+  });
+
   test('ConversationSummary applies background text as preview only', () {
     final summary = ConversationSummary(
       chatId: 'chat-1',
@@ -497,6 +555,34 @@ void main() {
     expect(detail.hydratedThrough, isNotEmpty);
   });
 
+  test('ConversationStore caches hydrated detail without changing active chat',
+      () {
+    final store = ConversationStore(
+      cachePolicy: const ConversationDetailCachePolicy(maxHydratedInactive: 3),
+    );
+    final active = ChatConversation(
+      id: 'chat-active',
+      title: 'Active chat',
+      workspacePath: '/repo',
+    );
+    final inactive = ChatConversation(
+      id: 'chat-inactive',
+      title: 'Inactive chat',
+      workspacePath: '/repo',
+    );
+    inactive.messages.add(ChatMessage.user('Saved question'));
+    inactive.messages.add(ChatMessage.assistant('Saved answer'));
+
+    store.activateHydrated(active);
+    store.cacheHydratedDetail(ConversationDetail(chat: inactive));
+
+    expect(store.activeChatId, 'chat-active');
+    expect(store.detailFor('chat-inactive')?.chat.messages.length, 2);
+    expect(store.summaryFor('chat-inactive')?.hydrated, isTrue);
+    expect(store.summaryFor('chat-inactive')?.active, isFalse);
+    expect(store.summaryFor('chat-active')?.active, isTrue);
+  });
+
   test('ConversationStore compacts least recently used inactive detail', () {
     final store = ConversationStore(
       cachePolicy: const ConversationDetailCachePolicy(maxHydratedInactive: 1),
@@ -527,7 +613,34 @@ void main() {
 
     expect(store.detailFor('background'), isNull);
     expect(store.summaryFor('background')!.preview, 'large streamed chunk');
+    expect(store.summaryFor('background')!.running, isTrue);
     expect(store.detailFor('active'), isNotNull);
+  });
+
+  test('ConversationStore can append late text without restarting summary', () {
+    final store = ConversationStore();
+    store.upsertSummary(ConversationSummary(
+      chatId: 'complete',
+      title: 'Complete',
+      preview: 'Done.',
+      running: false,
+      waiting: false,
+      status: 'ready',
+    ));
+
+    store.applyBackgroundText(
+      'complete',
+      'late chunk',
+      running: false,
+      waiting: false,
+      status: 'ready',
+    );
+
+    final summary = store.summaryFor('complete')!;
+    expect(summary.preview, 'Done. late chunk');
+    expect(summary.running, isFalse);
+    expect(summary.waiting, isFalse);
+    expect(summary.status, 'ready');
   });
 
   test('ConversationStore handles ten background streams compactly', () {
@@ -722,9 +835,11 @@ void main() {
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'Superpower');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.pluginMcp), 'Plugin MCP');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.design), 'Design');
     expect(
       tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),
-      'Switch to GSD Product Builder mode',
+      'Current mode: Default. Change workflow mode.',
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.defaultMode),
@@ -736,6 +851,14 @@ void main() {
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.superpower),
+      TasteCodeUIMode.pluginMcp,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.pluginMcp),
+      TasteCodeUIMode.design,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.design),
       TasteCodeUIMode.defaultMode,
     );
 
@@ -764,6 +887,49 @@ void main() {
     expect(gsdProductBuilderPrompt('continue'), '/automation continue');
     expect(gsdProductBuilderPrompt('complete'), '/gsd complete 1');
     expect(gsdProductBuilderPrompt('advanced'), '/gsd ');
+    expect(pluginMcpBuilderPrompt(),
+        '/superpower run tastecode-plugin-mcp-builder');
+    expect(
+      pluginMcpBuilderPrompt('Build a GitHub MCP workflow'),
+      '/superpower run tastecode-plugin-mcp-builder "Build a GitHub MCP workflow"',
+    );
+    expect(
+      pluginMcpModePromptForInput(
+        'build a plugin manager tab',
+        injectBuilder: true,
+      ),
+      '/superpower run tastecode-plugin-mcp-builder "build a plugin manager tab"',
+    );
+    expect(
+      pluginMcpModePromptForInput(
+        '/superpower status',
+        injectBuilder: true,
+      ),
+      '/superpower status',
+    );
+    expect(
+      pluginMcpModeDisplayText(
+        'build a plugin manager tab',
+        injectedBuilder: true,
+      ),
+      'plugin mcp: "build a plugin manager tab"',
+    );
+    expect(
+      shouldInjectPluginMcpBuilderPrompt(
+        pluginMcpMode: true,
+        input: 'review MCP config',
+        hasAttachments: false,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldInjectPluginMcpBuilderPrompt(
+        pluginMcpMode: false,
+        input: 'review MCP config',
+        hasAttachments: false,
+      ),
+      isFalse,
+    );
   });
 
   test(
@@ -1320,6 +1486,90 @@ void main() {
     expect(preview, isNot(contains('stderr')));
     expect(details, contains('result: success'));
     expect(details, isNot(contains('Command interrupted: timeout')));
+  });
+
+  test('write file tool details include content data in expanded view', () {
+    final tool = RuntimeTool(
+      id: 'call-write',
+      name: 'write_file',
+      input: jsonEncode({
+        'path': '/repo/lib/generated.dart',
+        'content': 'class Generated {\n  const Generated();\n}\n',
+      }),
+      output: jsonEncode({
+        'file': {
+          'filePath': '/repo/lib/generated.dart',
+        },
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final labels = buildToolFriendlyDetails(tool)
+        .map((detail) => '${detail.label}: ${detail.value}')
+        .toList();
+    final details = labels.join('\n');
+
+    expect(details, contains('file: /repo/lib/generated.dart'));
+    expect(details, contains('content: class Generated'));
+    expect(details, contains('const Generated();'));
+    expect(details, contains('result: /repo/lib/generated.dart · written'));
+  });
+
+  test('write file tool synthesizes review diff when output omits git diff',
+      () {
+    final tool = RuntimeTool(
+      id: 'call-write-diff',
+      name: 'write_file',
+      input: jsonEncode({
+        'path': '/repo/lib/generated.dart',
+        'content': 'class Generated {\n  const Generated();\n}\n',
+      }),
+      output: jsonEncode({
+        'file': {'filePath': '/repo/lib/generated.dart'},
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final rawDiff = extractToolRawDiff(tool, workspacePath: '/repo');
+    final files = parseReviewDiffFiles(rawDiff);
+
+    expect(rawDiff,
+        contains('diff --git a/lib/generated.dart b/lib/generated.dart'));
+    expect(rawDiff, contains('+++ b/lib/generated.dart'));
+    expect(rawDiff, contains('+class Generated {'));
+    expect(files, hasLength(1));
+    expect(files.single.path, 'lib/generated.dart');
+    expect(files.single.added, 3);
+    expect(files.single.removed, 0);
+  });
+
+  test('edit file tool synthesizes review diff from old and new strings', () {
+    final tool = RuntimeTool(
+      id: 'call-edit-diff',
+      name: 'edit_file',
+      input: jsonEncode({
+        'path': '/repo/lib/generated.dart',
+        'old_string': 'class Generated {}\n',
+        'new_string': 'class Generated {\n  const Generated();\n}\n',
+      }),
+      output: jsonEncode({
+        'file': {'filePath': '/repo/lib/generated.dart'},
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final rawDiff = extractToolRawDiff(tool, workspacePath: '/repo');
+    final files = parseReviewDiffFiles(rawDiff);
+
+    expect(rawDiff, contains('-class Generated {}'));
+    expect(rawDiff, contains('+class Generated {'));
+    expect(files, hasLength(1));
+    expect(files.single.path, 'lib/generated.dart');
+    expect(files.single.added, 3);
+    expect(files.single.removed, 1);
   });
 
   test('legacy timeout marker with python file error is not shown as timeout',
@@ -2079,6 +2329,29 @@ void main() {
     expect(chat.messages.first.role, MessageRole.user);
     expect(chat.messages.last.role, MessageRole.assistant);
     expect(chat.preview, 'Done');
+    expect(chat.superpowerBootstrapped, isFalse);
+  });
+
+  test('ProjectChatConversation infers saved Superpower bootstrap', () {
+    final slashConversation = ProjectChatConversation.fromJson({
+      'chatId': 'session-1',
+      'title': 'Superpower',
+      'messages': [
+        {'role': 'user', 'text': '/superpower run brainstorming "Build UI"'},
+      ],
+    });
+    final displayConversation = ProjectChatConversation.fromJson({
+      'chatId': 'session-2',
+      'title': 'Superpower display',
+      'messages': [
+        {'role': 'user', 'text': 'superpower: "Build UI"'},
+      ],
+    });
+
+    expect(
+        slashConversation.toChatConversation().superpowerBootstrapped, isTrue);
+    expect(displayConversation.toChatConversation().superpowerBootstrapped,
+        isTrue);
   });
 
   test('formatChatConversationTranscript copies readable chat content', () {
@@ -2261,6 +2534,126 @@ void main() {
     final visible = filterArchivedChatHistory(history, {'chat-a'});
 
     expect(visible.map((item) => item.chatId), ['chat-b']);
+  });
+
+  test('project chat history helpers keep first non-archived item per chat id',
+      () {
+    final history = [
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-a',
+        'title': 'First A',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': ' chat-a ',
+        'title': 'Duplicate A',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': '',
+        'title': 'Missing id',
+        'preview': '',
+      }),
+      ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-b',
+        'title': 'B',
+        'preview': '',
+      }),
+    ];
+
+    expect(
+      dedupeProjectChatHistory(history).map((item) => item.title),
+      ['First A', 'B'],
+    );
+    expect(
+      filterArchivedChatHistory(history, {'chat-b'}).map((item) => item.title),
+      ['First A'],
+    );
+  });
+
+  test('project chat history merge hides saved backing row for live local chat',
+      () {
+    final local = ProjectChatHistoryItem.fromJson({
+      'chatId': 'local-20260511120000-1',
+      'title': 'Build dashboard',
+      'preview': 'Using tools',
+      'turnCount': 1,
+      'userCount': 1,
+      'assistantCount': 1,
+      'messageCount': 2,
+      'active': true,
+      'running': true,
+      'status': 'running',
+    });
+    final savedBackingSession = ProjectChatHistoryItem.fromJson({
+      'chatId': 'session-generated',
+      'title': 'Build dashboard',
+      'preview': 'Build dashboard',
+      'turnCount': 1,
+      'userCount': 1,
+      'assistantCount': 0,
+      'messageCount': 1,
+      'active': false,
+      'running': false,
+      'status': 'saved',
+    });
+    final savedUnrelated = ProjectChatHistoryItem.fromJson({
+      'chatId': 'chat-b',
+      'title': 'Fix auth flow',
+      'preview': '',
+      'turnCount': 1,
+      'userCount': 1,
+      'assistantCount': 1,
+      'messageCount': 2,
+    });
+
+    final merged = mergeProjectChatHistory(
+      local: [local],
+      saved: [savedBackingSession, savedUnrelated],
+    );
+
+    expect(merged.map((item) => item.chatId), [
+      'local-20260511120000-1',
+      'chat-b',
+    ]);
+  });
+
+  test('project chat history merge keeps completed saved chats with same title',
+      () {
+    final local = ProjectChatHistoryItem.fromJson({
+      'chatId': 'local-20260511120000-1',
+      'title': 'Build dashboard',
+      'preview': 'Done',
+      'turnCount': 1,
+      'userCount': 1,
+      'assistantCount': 1,
+      'messageCount': 2,
+      'active': false,
+      'running': false,
+      'status': 'ready',
+    });
+    final saved = ProjectChatHistoryItem.fromJson({
+      'chatId': 'session-generated',
+      'title': 'Build dashboard',
+      'preview': 'Done',
+      'turnCount': 1,
+      'userCount': 1,
+      'assistantCount': 1,
+      'messageCount': 2,
+      'active': false,
+      'running': false,
+      'status': 'saved',
+    });
+
+    final merged = mergeProjectChatHistory(
+      local: [local],
+      saved: [saved],
+    );
+
+    expect(merged.map((item) => item.chatId), [
+      'local-20260511120000-1',
+      'session-generated',
+    ]);
   });
 
   test('workforce snapshot parses team agents and conversation lines', () {

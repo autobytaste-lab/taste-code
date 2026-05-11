@@ -19,6 +19,98 @@ Future<void> pumpIosApp(
 }
 
 void main() {
+  test('superpower mode injects brainstorming only for armed first input', () {
+    expect(
+      superpowerModePromptForInput(
+        'fix login flow',
+        injectBrainstorming: true,
+      ),
+      '/superpower run brainstorming "fix login flow"',
+    );
+    expect(
+      superpowerModePromptForInput(
+        'quote "this" path \\tmp',
+        injectBrainstorming: true,
+      ),
+      '/superpower run brainstorming "quote \\"this\\" path \\\\tmp"',
+    );
+    expect(
+      superpowerModeDisplayText(
+        'fix login flow',
+        injectedBrainstorming: true,
+      ),
+      'superpower: "fix login flow"',
+    );
+    expect(
+      superpowerModePromptForInput(
+        'continue with edge cases',
+        injectBrainstorming: false,
+      ),
+      'continue with edge cases',
+    );
+    expect(
+      superpowerModeDisplayText(
+        'continue with edge cases',
+        injectedBrainstorming: false,
+      ),
+      'continue with edge cases',
+    );
+    expect(
+      superpowerModePromptForInput(
+        '/superpower bootstrap',
+        injectBrainstorming: true,
+      ),
+      '/superpower bootstrap',
+    );
+    expect(
+      superpowerModePromptForInput(
+        '/superpowers status',
+        injectBrainstorming: false,
+      ),
+      '/superpowers status',
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: false,
+        projectSuperpowerActive: false,
+        input: 'fix login flow',
+        hasAttachments: false,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: true,
+        projectSuperpowerActive: false,
+        input: 'continue with edge cases',
+        hasAttachments: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: false,
+        projectSuperpowerActive: true,
+        input: 'continue current workflow',
+        hasAttachments: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldInjectSuperpowerBrainstormingPrompt(
+        superpowerMode: true,
+        chatSuperpowerBootstrapped: false,
+        projectSuperpowerActive: false,
+        input: '',
+        hasAttachments: true,
+      ),
+      isTrue,
+    );
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('first run shows iPhone pairing flow', (tester) async {
@@ -67,6 +159,90 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
   });
 
+  testWidgets('left sidebar opens simple project history drawer',
+      (tester) async {
+    await pumpIosApp(
+      tester,
+      api: _pairedApi(),
+      initiallyPaired: true,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('ios-left-sidebar')), findsOneWidget);
+    expect(find.text('PROJECTS'), findsOneWidget);
+    expect(find.text('Runtime online'), findsWidgets);
+    expect(find.text('taste-code'), findsWidgets);
+    expect(find.byKey(const ValueKey('ios-left-sidebar-new-chat')),
+        findsOneWidget);
+    expect(find.text('New Chat'), findsOneWidget);
+    expect(find.text('Plugins Manager'), findsOneWidget);
+    expect(find.text('Project Manager'), findsOneWidget);
+    expect(find.text('Build iOS shell'), findsOneWidget);
+    expect(find.text('Runtime'), findsOneWidget);
+  });
+
+  testWidgets('left sidebar opens project chat history', (tester) async {
+    await pumpIosApp(
+      tester,
+      api: _pairedApi(),
+      initiallyPaired: true,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Build iOS shell'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Restore the iOS sidebar'), findsOneWidget);
+    expect(find.text('Use simple Apple-style lists.'), findsOneWidget);
+  });
+
+  testWidgets('left sidebar new chat clears current conversation',
+      (tester) async {
+    await pumpIosApp(
+      tester,
+      api: _pairedApi(),
+      initiallyPaired: true,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('ios-chat-composer')),
+      'Summarize this project',
+    );
+    await tester.tap(find.byKey(const ValueKey('ios-send-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Summarize this project'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ios-left-sidebar-new-chat')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Where should we start?'), findsOneWidget);
+    expect(find.text('Summarize this project'), findsNothing);
+  });
+
+  testWidgets('offline paired runtime shows reconnect action', (tester) async {
+    await pumpIosApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        pairingToken: 'paired-token',
+        client: _OfflineRuntimeClient(),
+      ),
+      initiallyPaired: true,
+    );
+
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('Service Unavailable'), findsOneWidget);
+    expect(find.text('Reconnect'), findsOneWidget);
+  });
+
   testWidgets('chat composer streams assistant response', (tester) async {
     await pumpIosApp(
       tester,
@@ -85,6 +261,17 @@ void main() {
     expect(find.text('Summarize this project'), findsOneWidget);
     expect(find.text('Hello from the paired Mac runtime.'), findsOneWidget);
   });
+}
+
+class _OfflineRuntimeClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    return http.StreamedResponse(
+      Stream.value(utf8.encode('Service Unavailable')),
+      503,
+      headers: {'content-type': 'text/plain'},
+    );
+  }
 }
 
 TasteCodeApi _pairedApi() {
@@ -130,6 +317,34 @@ class _IosRuntimeClient extends http.BaseClient {
         'lastError': '',
         'lastEvent': 'approval_needed',
         'registeredAt': '2026-05-11T00:00:00Z',
+      });
+    }
+    if (path == '/api/chat-history') {
+      return _jsonResponse({
+        'history': [
+          {
+            'chatId': 'chat-1',
+            'title': 'Build iOS shell',
+            'preview': 'Use simple Apple-style lists.',
+            'turnCount': 1,
+            'userCount': 1,
+            'assistantCount': 1,
+            'messageCount': 2,
+            'active': false,
+            'running': false,
+            'status': 'ready',
+          }
+        ],
+      });
+    }
+    if (path == '/api/chat-history/chat-1') {
+      return _jsonResponse({
+        'chatId': 'chat-1',
+        'title': 'Build iOS shell',
+        'messages': [
+          {'role': 'user', 'text': 'Restore the iOS sidebar'},
+          {'role': 'assistant', 'text': 'Use simple Apple-style lists.'},
+        ],
       });
     }
     if (path == '/api/turn') {
