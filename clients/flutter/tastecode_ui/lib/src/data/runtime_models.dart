@@ -1545,6 +1545,108 @@ class TasteCodeApi {
         .toList();
   }
 
+  Future<List<SkillCatalogEntry>> fetchSkills({String? cwd}) async {
+    final response = await _client.get(
+      _uri(_withWorkspaceQuery('/api/skills', cwd)),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return _list(body['skills'])
+        .map((item) => SkillCatalogEntry.fromJson(_jsonMap(item)))
+        .toList();
+  }
+
+  Future<SkillDetail> fetchSkill(String id, {String? cwd}) async {
+    final response = await _client.get(
+      _uri(_withWorkspaceQuery('/api/skills/${Uri.encodeComponent(id)}', cwd)),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return SkillDetail.fromJson(_jsonMap(body['skill']));
+  }
+
+  Future<SkillCatalogEntry> createSkill({
+    required String name,
+    required String markdown,
+    String description = '',
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/skills', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'name': name,
+        'description': description,
+        'markdown': markdown,
+      }),
+    );
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return SkillCatalogEntry.fromJson(_jsonMap(body['skill']));
+  }
+
+  Future<SkillDetail> updateSkill({
+    required String id,
+    required String markdown,
+    String? cwd,
+  }) async {
+    final response = await _client.put(
+      _uri(_withWorkspaceQuery('/api/skills/${Uri.encodeComponent(id)}', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'markdown': markdown}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return SkillDetail.fromJson(_jsonMap(body['skill']));
+  }
+
+  Future<void> deleteSkill(String id, {String? cwd}) async {
+    final response = await _client.delete(
+      _uri(_withWorkspaceQuery('/api/skills/${Uri.encodeComponent(id)}', cwd)),
+    );
+    if (response.statusCode != 204) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+  }
+
+  Future<SkillCatalogEntry> copySkill({
+    required String id,
+    String name = '',
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(
+        _withWorkspaceQuery('/api/skills/${Uri.encodeComponent(id)}/copy', cwd),
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name}),
+    );
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return SkillCatalogEntry.fromJson(_jsonMap(body['skill']));
+  }
+
+  Future<SkillDoctorResult> fetchSkillDoctor({String? cwd}) async {
+    final response = await _client.get(
+      _uri(_withWorkspaceQuery('/api/skills/doctor', cwd)),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return SkillDoctorResult.fromJson(_jsonMap(body['doctor']));
+  }
+
   Future<List<PluginSummaryItem>> setPluginEnabled(
     String id,
     bool enabled,
@@ -4642,6 +4744,223 @@ class ProjectChatMessage {
     }
     return ChatMessage.assistant(text, startedAt: createdAt);
   }
+}
+
+class SkillCatalogEntry {
+  const SkillCatalogEntry({
+    required this.id,
+    required this.name,
+    required this.slug,
+    required this.source,
+    required this.format,
+    required this.editable,
+    required this.readOnly,
+    this.description = '',
+    this.origin = '',
+    this.path = '',
+    this.warning = '',
+  });
+
+  factory SkillCatalogEntry.fromJson(Map<String, dynamic> json) {
+    return SkillCatalogEntry(
+      id: _string(json['id']),
+      name: _string(json['name'], fallback: _string(json['slug'])),
+      slug: _string(json['slug']),
+      description: _string(json['description']),
+      source: _string(json['source']),
+      origin: _string(json['origin']),
+      format: _string(json['format']),
+      path: _string(json['path']),
+      editable: _bool(json['editable']),
+      readOnly: _bool(json['readOnly'] ?? json['read_only']),
+      warning: _string(json['warning']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String slug;
+  final String description;
+  final String source;
+  final String origin;
+  final String format;
+  final String path;
+  final bool editable;
+  final bool readOnly;
+  final String warning;
+
+  String get sourceLabel {
+    switch (source.trim().toLowerCase()) {
+      case 'project':
+        return 'Project';
+      case 'user':
+        return 'User';
+      case 'bundled':
+        return 'Bundled';
+      case 'plugin':
+        return 'Plugin';
+      case 'compatibility':
+        return 'Compatibility';
+      default:
+        return source.trim().isEmpty ? 'Skill' : source.trim();
+    }
+  }
+
+  ActiveSkillRef toActiveRef({bool primary = false}) {
+    return ActiveSkillRef(
+      id: id,
+      name: name,
+      source: source,
+      path: path,
+      primary: primary,
+    );
+  }
+}
+
+class SkillDetail extends SkillCatalogEntry {
+  const SkillDetail({
+    required super.id,
+    required super.name,
+    required super.slug,
+    required super.source,
+    required super.format,
+    required super.editable,
+    required super.readOnly,
+    required this.markdown,
+    super.description,
+    super.origin,
+    super.path,
+    super.warning,
+  });
+
+  factory SkillDetail.fromJson(Map<String, dynamic> json) {
+    return SkillDetail(
+      id: _string(json['id']),
+      name: _string(json['name'], fallback: _string(json['slug'])),
+      slug: _string(json['slug']),
+      description: _string(json['description']),
+      source: _string(json['source']),
+      origin: _string(json['origin']),
+      format: _string(json['format']),
+      path: _string(json['path']),
+      editable: _bool(json['editable']),
+      readOnly: _bool(json['readOnly'] ?? json['read_only']),
+      warning: _string(json['warning']),
+      markdown: _string(json['markdown']),
+    );
+  }
+
+  final String markdown;
+}
+
+class ActiveSkillRef {
+  const ActiveSkillRef({
+    required this.id,
+    required this.name,
+    required this.source,
+    this.path = '',
+    this.primary = false,
+  });
+
+  factory ActiveSkillRef.fromJson(Map<String, dynamic> json) {
+    return ActiveSkillRef(
+      id: _string(json['id']),
+      name: _string(json['name']),
+      source: _string(json['source']),
+      path: _string(json['path']),
+      primary: _bool(json['primary']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String source;
+  final String path;
+  final bool primary;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'source': source,
+        if (path.trim().isNotEmpty) 'path': path,
+        'primary': primary,
+      };
+}
+
+class SkillDoctorResult {
+  const SkillDoctorResult({
+    required this.cwd,
+    required this.installRoot,
+    required this.skillCount,
+    this.roots = const [],
+    this.checks = const [],
+  });
+
+  factory SkillDoctorResult.fromJson(Map<String, dynamic> json) {
+    return SkillDoctorResult(
+      cwd: _string(json['cwd']),
+      installRoot: _string(json['installRoot'] ?? json['install_root']),
+      skillCount: _int(json['skillCount'] ?? json['skill_count']),
+      roots: _list(json['roots'])
+          .map((item) => SkillDoctorRoot.fromJson(_jsonMap(item)))
+          .toList(),
+      checks: _list(json['checks'])
+          .map((item) => SkillDoctorCheck.fromJson(_jsonMap(item)))
+          .toList(),
+    );
+  }
+
+  final String cwd;
+  final String installRoot;
+  final int skillCount;
+  final List<SkillDoctorRoot> roots;
+  final List<SkillDoctorCheck> checks;
+}
+
+class SkillDoctorRoot {
+  const SkillDoctorRoot({
+    required this.path,
+    required this.origin,
+    required this.format,
+    required this.project,
+  });
+
+  factory SkillDoctorRoot.fromJson(Map<String, dynamic> json) {
+    return SkillDoctorRoot(
+      path: _string(json['path']),
+      origin: _string(json['origin']),
+      format: _string(json['format']),
+      project: _bool(json['project']),
+    );
+  }
+
+  final String path;
+  final String origin;
+  final String format;
+  final bool project;
+}
+
+class SkillDoctorCheck {
+  const SkillDoctorCheck({
+    required this.name,
+    required this.status,
+    required this.message,
+    this.detail = '',
+  });
+
+  factory SkillDoctorCheck.fromJson(Map<String, dynamic> json) {
+    return SkillDoctorCheck(
+      name: _string(json['name']),
+      status: _string(json['status']),
+      message: _string(json['message']),
+      detail: _string(json['detail']),
+    );
+  }
+
+  final String name;
+  final String status;
+  final String message;
+  final String detail;
 }
 
 class PluginSummaryItem {
