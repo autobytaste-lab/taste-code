@@ -7,6 +7,38 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  group('assistantRevealProfileForTextLength', () {
+    test('uses cinematic settings for short assistant text', () {
+      final profile = assistantRevealProfileForTextLength(120);
+
+      expect(profile.maxBlur, greaterThanOrEqualTo(3.0));
+      expect(profile.duration, const Duration(milliseconds: 420));
+      expect(profile.translateY, greaterThanOrEqualTo(6.0));
+    });
+
+    test('reduces blur and duration as assistant text grows', () {
+      final short = assistantRevealProfileForTextLength(120);
+      final medium = assistantRevealProfileForTextLength(2500);
+      final long = assistantRevealProfileForTextLength(12000);
+      final huge = assistantRevealProfileForTextLength(65000);
+
+      expect(medium.maxBlur, lessThan(short.maxBlur));
+      expect(long.maxBlur, lessThan(medium.maxBlur));
+      expect(huge.maxBlur, lessThanOrEqualTo(0.8));
+      expect(huge.duration, const Duration(milliseconds: 160));
+      expect(huge.translateY, 0);
+    });
+
+    test('treats negative text lengths as empty text', () {
+      final negative = assistantRevealProfileForTextLength(-1);
+      final empty = assistantRevealProfileForTextLength(0);
+
+      expect(negative.maxBlur, empty.maxBlur);
+      expect(negative.duration, empty.duration);
+      expect(negative.translateY, empty.translateY);
+    });
+  });
+
   test(
       'linkifyBareHttpUrlsForMarkdown turns plain http urls into clickable links',
       () {
@@ -94,11 +126,13 @@ void main() {
     expect(visibleQueuedInputText(brainstorming), 'build a login flow');
     expect(visibleQueuedInputText(liveMode), 'optimize scrolling');
     expect(
-      formatChatMessageCopyText(ChatMessage.user(visibleQueuedInputText(brainstorming))),
+      formatChatMessageCopyText(
+          ChatMessage.user(visibleQueuedInputText(brainstorming))),
       'build a login flow',
     );
     expect(
-      formatChatMessageTranscript(ChatMessage.user('Start brainstorming: diagnose sidebar lag')),
+      formatChatMessageTranscript(
+          ChatMessage.user('Start brainstorming: diagnose sidebar lag')),
       'diagnose sidebar lag',
     );
   });
@@ -1592,6 +1626,33 @@ void main() {
     expect(details, contains('content: class Generated'));
     expect(details, contains('const Generated();'));
     expect(details, contains('result: /repo/lib/generated.dart · written'));
+  });
+
+  test('write file compact title survives compacted tool output', () {
+    final tool = RuntimeTool(
+      id: 'call-write-compacted',
+      name: 'write_file',
+      input:
+          '[tool input compacted]\n--- preserved head ---\n{\"content\":\"# hello\\n\",\"path\":\"/repo/docs/generated.md\"',
+      output: '[tool output compacted for provider context]\n'
+          'Tool: write_file\n'
+          '--- preserved head ---\n'
+          '{\"type\":\"create\",\"filePath\":\"/repo/docs/generated.md\",\"content\":\"# hello\\n\"',
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    final activity = buildTurnActivitySummaryDisplay(
+      tools: [tool],
+      summary: null,
+      workspacePath: '/repo',
+    );
+
+    expect(summary.filePath, '/repo/docs/generated.md');
+    expect(summary.title, 'wrote generated.md');
+    expect(toolHumanLabel(tool), 'wrote generated.md');
+    expect(activity.collapsedLabel, contains('wrote generated.md'));
   });
 
   test('write file tool synthesizes review diff when output omits git diff',

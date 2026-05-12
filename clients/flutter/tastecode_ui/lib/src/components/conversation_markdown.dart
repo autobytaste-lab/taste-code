@@ -727,6 +727,48 @@ bool _assistantTextLooksMarkdown(String text) {
   return patterns.any((pattern) => pattern.hasMatch(value));
 }
 
+class AssistantRevealProfile {
+  const AssistantRevealProfile({
+    required this.maxBlur,
+    required this.duration,
+    required this.translateY,
+  });
+
+  final double maxBlur;
+  final Duration duration;
+  final double translateY;
+}
+
+AssistantRevealProfile assistantRevealProfileForTextLength(int textLength) {
+  final length = math.max(0, textLength);
+  if (length >= 60000) {
+    return const AssistantRevealProfile(
+      maxBlur: 0.6,
+      duration: Duration(milliseconds: 160),
+      translateY: 0,
+    );
+  }
+  if (length >= 12000) {
+    return const AssistantRevealProfile(
+      maxBlur: 1.0,
+      duration: Duration(milliseconds: 200),
+      translateY: 1,
+    );
+  }
+  if (length >= 2500) {
+    return const AssistantRevealProfile(
+      maxBlur: 1.8,
+      duration: Duration(milliseconds: 260),
+      translateY: 3,
+    );
+  }
+  return const AssistantRevealProfile(
+    maxBlur: 3.4,
+    duration: Duration(milliseconds: 420),
+    translateY: 7,
+  );
+}
+
 class _StreamingAssistantText extends StatefulWidget {
   const _StreamingAssistantText({
     required this.text,
