@@ -1662,6 +1662,124 @@ func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
 	}
 }
 
+func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"stdio",
+				"command":"node",
+				"env":{"GITHUB_TOKEN":{"secret":true,"required":true,"scope":"user","prompt":"GitHub token"}},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	req := httptest.NewRequest(http.MethodGet, "/api/plugins", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body pluginsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode plugins: %v", err)
+	}
+	if len(body.Plugins) != 1 {
+		t.Fatalf("plugins len = %d: %+v", len(body.Plugins), body)
+	}
+	if body.Plugins[0].MCP.DeclaredCount != 1 || body.Plugins[0].MCP.BlockedCount != 1 || body.Plugins[0].MCP.ReadyCount != 0 {
+		t.Fatalf("unexpected mcp summary: %+v", body.Plugins[0].MCP)
+	}
+	if strings.Contains(rec.Body.String(), "literal-token") || strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") {
+		t.Fatalf("plugins response leaked secret-looking value: %s", rec.Body.String())
+	}
+}
+
+func TestPluginMcpRoutesRejectSecretEchoAndSupportRetryShape(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"stdio",
+				"command":"node",
+				"env":{"GITHUB_TOKEN":{"secret":true,"required":true,"scope":"user","prompt":"GitHub token"}},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+
+	statusReq := httptest.NewRequest(http.MethodGet, "/api/plugins/mcp-demo%40bundled/mcp", nil)
+	statusRec := httptest.NewRecorder()
+	handler.ServeHTTP(statusRec, statusReq)
+	if statusRec.Code != http.StatusOK {
+		t.Fatalf("status GET = %d: %s", statusRec.Code, statusRec.Body.String())
+	}
+	var status pluginMCPStatusResponse
+	if err := json.NewDecoder(statusRec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if status.Summary.BlockedCount != 1 || len(status.Servers) != 1 || len(status.Servers[0].MissingSecrets) != 1 {
+		t.Fatalf("expected missing secret status: %+v", status)
+	}
+
+	secretValue := "GITHUB_TOKEN_VALUE"
+	secretReq := httptest.NewRequest(http.MethodPost, "/api/plugins/mcp-demo%40bundled/mcp/github/secret", strings.NewReader(`{"key":"GITHUB_TOKEN","value":"`+secretValue+`"}`))
+	secretRec := httptest.NewRecorder()
+	handler.ServeHTTP(secretRec, secretReq)
+	if secretRec.Code != http.StatusOK {
+		t.Fatalf("secret POST = %d: %s", secretRec.Code, secretRec.Body.String())
+	}
+	if strings.Contains(secretRec.Body.String(), secretValue) {
+		t.Fatalf("secret response leaked submitted secret: %s", secretRec.Body.String())
+	}
+	status = pluginMCPStatusResponse{}
+	if err := json.NewDecoder(secretRec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode secret status: %v", err)
+	}
+	if status.Summary.ReadyCount != 1 || status.Summary.BlockedCount != 0 || len(status.Servers[0].MissingSecrets) != 0 {
+		t.Fatalf("expected ready status after secret: %+v", status)
+	}
+
+	retryReq := httptest.NewRequest(http.MethodPost, "/api/plugins/mcp-demo%40bundled/mcp/retry", nil)
+	retryRec := httptest.NewRecorder()
+	handler.ServeHTTP(retryRec, retryReq)
+	if retryRec.Code != http.StatusOK {
+		t.Fatalf("retry POST = %d: %s", retryRec.Code, retryRec.Body.String())
+	}
+	if strings.Contains(retryRec.Body.String(), secretValue) {
+		t.Fatalf("retry response leaked submitted secret: %s", retryRec.Body.String())
+	}
+	status = pluginMCPStatusResponse{}
+	if err := json.NewDecoder(retryRec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode retry status: %v", err)
+	}
+	if status.PluginID != "mcp-demo@bundled" || status.Summary.ReadyCount != 1 {
+		t.Fatalf("unexpected retry status: %+v", status)
+	}
+}
+
 func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
@@ -1782,10 +1900,20 @@ func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
 	sessionsDir := testWebUISessionDir(t, workspace)
 	activePath := filepath.Join(sessionsDir, "active-chat.jsonl")
 	archivedPath := filepath.Join(sessionsDir, "archived-chat.jsonl")
-	if err := os.WriteFile(activePath, []byte("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"active prompt\"}]}}\n"), 0o600); err != nil {
+	activeRaw := strings.Join([]string{
+		`{"type":"session_meta","session_id":"active-chat","created_at_ms":1000,"updated_at_ms":3000}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"active prompt"}]}}`,
+		"",
+	}, "\n")
+	archivedRaw := strings.Join([]string{
+		`{"type":"session_meta","session_id":"archived-chat","created_at_ms":2000,"updated_at_ms":2000}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"archived prompt"}]}}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(activePath, []byte(activeRaw), 0o600); err != nil {
 		t.Fatalf("write active session: %v", err)
 	}
-	if err := os.WriteFile(archivedPath, []byte("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"archived prompt\"}]}}\n"), 0o600); err != nil {
+	if err := os.WriteFile(archivedPath, []byte(archivedRaw), 0o600); err != nil {
 		t.Fatalf("write archived session: %v", err)
 	}
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, AutosavePath: activePath})
@@ -1803,14 +1931,28 @@ func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
 	if len(body.History) != 2 {
 		t.Fatalf("history len = %d want 2: %+v", len(body.History), body.History)
 	}
-	active := body.History[0]
-	if active.ChatID != "active-chat" || !active.Active || !active.Running || active.Status != "active" {
-		t.Fatalf("active summary missing live fields: %+v", active)
+	if body.History[0].ChatID != "archived-chat" {
+		t.Fatalf("history should sort by createdAt desc without active pinning: %+v", body.History)
 	}
+	foundActive := false
 	for _, item := range body.History {
-		if item.ChatID == "archived-chat" && (item.Running || item.Status != "saved") {
-			t.Fatalf("saved summary has wrong live fields: %+v", item)
+		switch item.ChatID {
+		case "active-chat":
+			foundActive = true
+			if !item.Active || !item.Running || item.Status != "active" {
+				t.Fatalf("active summary missing live fields: %+v", item)
+			}
+			if strings.TrimSpace(item.CreatedAt) == "" {
+				t.Fatalf("active summary missing createdAt: %+v", item)
+			}
+		case "archived-chat":
+			if item.Running || item.Status != "saved" {
+				t.Fatalf("saved summary has wrong live fields: %+v", item)
+			}
 		}
+	}
+	if !foundActive {
+		t.Fatalf("active chat not found: %+v", body.History)
 	}
 }
 

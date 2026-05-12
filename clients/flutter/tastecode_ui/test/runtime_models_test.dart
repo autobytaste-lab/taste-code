@@ -755,6 +755,55 @@ void main() {
     );
   });
 
+  test('PluginSummaryItem parses MCP summary', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'github@external',
+      'name': 'github',
+      'enabled': true,
+      'mcp': {
+        'declaredCount': 2,
+        'readyCount': 1,
+        'blockedCount': 1,
+        'failedCount': 0,
+      },
+    });
+
+    expect(plugin.mcp.declaredCount, 2);
+    expect(plugin.mcp.readyCount, 1);
+    expect(plugin.mcp.needsSecrets, isTrue);
+  });
+
+  test('PluginMcpStatus parses server details without secret values', () {
+    final status = PluginMcpStatus.fromJson({
+      'pluginId': 'github@external',
+      'summary': {
+        'declaredCount': 1,
+        'readyCount': 0,
+        'blockedCount': 1,
+        'failedCount': 0,
+      },
+      'servers': [
+        {
+          'declaredName': 'github',
+          'runtimeName': 'plugin_github_external_github',
+          'state': 'blocked_missing_secret',
+          'missingSecrets': [
+            {'key': 'GITHUB_TOKEN', 'prompt': 'GitHub token', 'scope': 'user'}
+          ],
+          'smokeTests': [
+            {'name': 'me', 'tool': 'get_me', 'state': 'ready'}
+          ],
+        }
+      ],
+    });
+
+    expect(status.pluginId, 'github@external');
+    expect(status.summary.blockedCount, 1);
+    expect(status.servers.single.isBlocked, isTrue);
+    expect(status.servers.single.missingSecrets.single.key, 'GITHUB_TOKEN');
+    expect(status.servers.single.smokeTests.single.tool, 'get_me');
+  });
+
   test('pluginSidebarActionPrompt builds generic plugin run slash command', () {
     final plugin = PluginSummaryItem.fromJson({
       'id': 'voice@bundled',
