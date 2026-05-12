@@ -967,7 +967,7 @@ git commit -m "feat: add flutter clerk auth exchange models"
 - Create: `clients/flutter/tastecode_ui/lib/src/auth/auth_controller.dart`
 - Create: `clients/flutter/tastecode_ui/test/auth_controller_test.dart`
 
-- [ ] **Step 1: Add dependencies**
+- [x] **Step 1: Add dependencies**
 
 In `pubspec.yaml`, add secure storage:
 
@@ -978,7 +978,7 @@ dependencies:
 
 Add the Clerk SDK selected for Flutter support. If the SDK supports iOS but not macOS, keep the Clerk production implementation behind `ClerkAuthClient` and add a macOS browser handoff implementation in the same adapter boundary. Do not import SDK types outside `clerk_auth_client.dart`.
 
-- [ ] **Step 2: Write failing controller tests**
+- [x] **Step 2: Write failing controller tests**
 
 Create `test/auth_controller_test.dart` with fake Clerk client, fake token store, and fake API. Cover:
 
@@ -992,7 +992,7 @@ test('exchange error enters authError without token text', () async { ... expect
 
 Use the exact enum names from Step 4.
 
-- [ ] **Step 3: Run controller tests to verify they fail**
+- [x] **Step 3: Run controller tests to verify they fail**
 
 Run:
 
@@ -1003,7 +1003,7 @@ flutter test test/auth_controller_test.dart
 
 Expected: FAIL because auth classes do not exist.
 
-- [ ] **Step 4: Implement token store**
+- [x] **Step 4: Implement token store**
 
 Create `runtime_token_store.dart`:
 
@@ -1036,7 +1036,7 @@ class RuntimeTokenStore {
 }
 ```
 
-- [ ] **Step 5: Implement Clerk adapter interface**
+- [x] **Step 5: Implement Clerk adapter interface**
 
 Create `clerk_auth_client.dart`:
 
@@ -1060,7 +1060,7 @@ abstract class ClerkAuthClient {
 
 Add production implementation below the interface using the selected Clerk SDK. Keep constructor configuration public-key/issuer-only; no secrets in Flutter.
 
-- [ ] **Step 6: Implement auth state and controller**
+- [x] **Step 6: Implement auth state and controller**
 
 Create `auth_controller.dart`:
 
@@ -1139,7 +1139,7 @@ class TasteCodeAuthController extends ChangeNotifier {
 
 Import the actual `TasteCodeApi` file. If `TasteCodeApi` is in `runtime_models.dart`, import that file.
 
-- [ ] **Step 7: Run controller tests**
+- [x] **Step 7: Run controller tests**
 
 Run:
 
@@ -1150,7 +1150,7 @@ flutter test test/auth_controller_test.dart
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add clients/flutter/tastecode_ui/pubspec.yaml clients/flutter/tastecode_ui/pubspec.lock clients/flutter/tastecode_ui/lib/src/auth clients/flutter/tastecode_ui/test/auth_controller_test.dart
