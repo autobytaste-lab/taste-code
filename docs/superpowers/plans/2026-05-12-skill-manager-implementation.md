@@ -952,7 +952,7 @@ git commit -m "feat: expose skill manager runtime api"
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Add model parsing unit/widget-adjacent tests**
+- [x] **Step 1: Add model parsing unit/widget-adjacent tests**
 
 In `clients/flutter/tastecode_ui/test/widget_test.dart`, add tests near existing runtime model tests:
 
@@ -995,7 +995,7 @@ test('SkillDetail parses markdown', () {
 });
 ```
 
-- [ ] **Step 2: Run Flutter test and verify it fails**
+- [x] **Step 2: Run Flutter test and verify it fails**
 
 Run:
 
@@ -1005,7 +1005,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: FAIL because `SkillCatalogEntry` and `SkillDetail` do not exist.
 
-- [ ] **Step 3: Add skill DTOs**
+- [x] **Step 3: Add skill DTOs**
 
 In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, near plugin DTOs, add:
 
@@ -1158,7 +1158,7 @@ If `_bool` does not exist, add near `_string`/JSON helpers:
 bool _bool(Object? value) => value == true || value == 'true';
 ```
 
-- [ ] **Step 4: Add `RuntimeApi` skill methods**
+- [x] **Step 4: Add `RuntimeApi` skill methods**
 
 In `RuntimeApi` in `runtime_models.dart`, near `fetchPlugins()`, add:
 
@@ -1251,7 +1251,7 @@ Future<SkillCatalogEntry> copySkill({
 }
 ```
 
-- [ ] **Step 5: Run Dart tests**
+- [x] **Step 5: Run Dart tests**
 
 Run:
 
@@ -1262,7 +1262,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit Task 4**
+- [x] **Step 6: Commit Task 4**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code

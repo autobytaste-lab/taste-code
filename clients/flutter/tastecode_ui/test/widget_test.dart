@@ -81,6 +81,43 @@ Future<void> openFreshNewChat(WidgetTester tester) async {
 }
 
 void main() {
+  test('SkillCatalogEntry parses source and mutability', () {
+    final entry = SkillCatalogEntry.fromJson({
+      'id': 'project:api-reviewer',
+      'name': 'API Reviewer',
+      'slug': 'api-reviewer',
+      'description': 'Review APIs',
+      'source': 'project',
+      'origin': '.tastecode',
+      'format': 'skill',
+      'path': '/tmp/.tastecode/skills/api-reviewer/SKILL.md',
+      'editable': true,
+      'readOnly': false,
+    });
+
+    expect(entry.id, 'project:api-reviewer');
+    expect(entry.name, 'API Reviewer');
+    expect(entry.editable, isTrue);
+    expect(entry.readOnly, isFalse);
+    expect(entry.sourceLabel, 'Project');
+  });
+
+  test('SkillDetail parses markdown', () {
+    final detail = SkillDetail.fromJson({
+      'id': 'project:api-reviewer',
+      'name': 'API Reviewer',
+      'slug': 'api-reviewer',
+      'source': 'project',
+      'format': 'skill',
+      'editable': true,
+      'readOnly': false,
+      'markdown': '# API Reviewer',
+    });
+
+    expect(detail.markdown, '# API Reviewer');
+    expect(detail.toActiveRef().id, 'project:api-reviewer');
+  });
+
   test('superpower mode injects brainstorming only for armed first input', () {
     expect(
       superpowerModePromptForInput(
