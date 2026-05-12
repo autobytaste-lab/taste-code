@@ -2152,7 +2152,7 @@ git commit -m "feat: add skill scoped chat context"
 - Modify: `go/internal/skills/runtime_service.go`
 - Modify: `go/internal/skills/runtime_service_test.go`
 
-- [ ] **Step 1: Add failing test for bundled Superpowers catalog**
+- [x] **Step 1: Add failing test for bundled Superpowers catalog**
 
 Append to `runtime_service_test.go`:
 
@@ -2184,7 +2184,7 @@ func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run test and verify it fails if bundled assets are not discovered**
+- [x] **Step 2: Run test and verify it fails if bundled assets are not discovered**
 
 Run:
 
@@ -2194,7 +2194,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/skills -run TestSe
 
 Expected: FAIL unless current root discovery already includes `assets/skills`.
 
-- [ ] **Step 3: Add bundled asset discovery to service list**
+- [x] **Step 3: Add bundled asset discovery to service list**
 
 In `runtime_service.go`, add a helper:
 
@@ -2244,7 +2244,7 @@ func dedupeCatalogEntries(entries []CatalogEntry) []CatalogEntry {
 
 Update `resolveCatalogEntry` to resolve against `List()` entries and read by `entry.Path` for bundled IDs if needed, or append bundled `Skill` values in an internal resolver.
 
-- [ ] **Step 4: Run bundled catalog test**
+- [x] **Step 4: Run bundled catalog test**
 
 Run:
 
