@@ -1,127 +1,158 @@
-# Plugins Page Skills Tab Design
+# Move Skills into Plugins Page Design
 
 Date: 2026-05-13
 
 ## Summary
 
-Move skill management out of the left sidebar and into the existing Plugins page as the real content for its Skills tab. The left sidebar will keep Plugins as the only entry point for plugin and skill management. The current standalone Skills page functionality will be preserved but restyled to match the plugin manager: top tabs, centered content, compact actions, search/filter controls, card-based lists, and detail views.
+Move the Flutter UI skills manager out of the left sidebar and into the existing Plugins page as the real content for the Plugins page **Skills** tab. The sidebar will expose **Plugins** as the single entry point for both plugin and skill management. The Skills tab will preserve existing skill functionality while adopting the plugin manager visual language.
 
 ## Goals
 
-- Remove the standalone Skills item from the left sidebar.
-- Make Plugins the single sidebar entry point for both plugin and skill management.
-- Replace the current empty Skills tab in `_PluginMarketplacePage` with the actual skills manager features.
-- Preserve existing skills behavior: refresh, select, create, save, delete, copy, run in new chat, and add to current chat.
-- Restyle skills management to align with the plugin manager UI.
-- Keep plugin and skill loading/error/busy states separate.
+- Remove the standalone **Skills** item from the left project sidebar.
+- Make **Plugins** the only sidebar entry point for plugin and skill management.
+- Replace the current empty Skills tab in `_PluginMarketplacePage` with the real skill manager feature set.
+- Restyle skills management to look and behave like the plugin manager.
+- Preserve existing skill operations: refresh, create, select, edit, save, delete, copy, run in new chat, and add to current chat.
 
 ## Non-goals
 
-- Redesign the plugin manager itself beyond the changes needed to host skills.
-- Change skill API models or backend/runtime behavior.
-- Add new skill capabilities beyond the existing manager functions.
-- Perform unrelated cleanup of the large `sidebar.dart` file.
+- Do not redesign the runtime skill API or data models.
+- Do not change plugin behavior outside what is needed to host the Skills tab.
+- Do not add unrelated refactors to the large `sidebar.dart` file.
+- Do not add a new top-level sidebar entry or separate standalone page for skills.
 
-## Existing Context
+## Current State
 
-The Flutter UI currently has a standalone Skills sidebar action that opens `SkillsManagerPage`. The Plugins sidebar action opens `_PluginMarketplacePage`. `_PluginMarketplacePage` already has top-level tabs for Plugins and Skills, but the Skills tab currently renders an empty state. `SkillsManagerPage` contains the working skill management behavior, but its split-pane editor style does not match the newer plugin manager layout.
+The Flutter UI currently has:
 
-Relevant files include:
+- `_ProjectSidebar` in `clients/flutter/tastecode_ui/lib/src/components/sidebar.dart` with separate **Plugins** and **Skills** actions.
+- `_PluginMarketplacePage` in `sidebar.dart` with existing top tabs for **Plugins** and **Skills**. The **Skills** tab currently renders an empty state.
+- `SkillsManagerPage` in `clients/flutter/tastecode_ui/lib/src/components/skills_manager_page.dart` with the working skill CRUD/edit/run/copy/add-to-chat behavior.
+- `_TasteCodeHomeState` in `taste_code_home.dart` with standalone page booleans for plugins, skills, and provider manager.
+- `_TasteCodeHomeAdapters` in `taste_code_home_adapters.dart` with separate `_buildSkillsPage()` and `_buildPluginsPage()` methods.
 
-- `clients/flutter/tastecode_ui/lib/src/components/sidebar.dart`
-  - `_ProjectSidebar`
-  - `_PluginMarketplacePage`
-  - plugin manager styling helpers such as `_PluginTabButton`, `_PluginTopButton`, `_PluginFilterPill`, `_PluginErrorBanner`, `_PluginEmptyState`, and plugin card/detail widgets.
-- `clients/flutter/tastecode_ui/lib/src/components/skills_manager_page.dart`
-  - existing skill list/detail/editor behavior.
-- `clients/flutter/tastecode_ui/lib/src/app/taste_code_home.dart`
-  - standalone page visibility state and main-surface routing.
-- `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_adapters.dart`
-  - sidebar adapter wiring and `_buildSkillsPage()` / `_buildPluginsPage()`.
+## Proposed Architecture
 
-## Navigation and Page Ownership
+### Navigation ownership
 
-The left sidebar will remove the Skills action entirely. `_ProjectSidebar` should no longer render a Skills row, and the now-unused `onOpenSkills` callback should be removed from sidebar constructor plumbing.
+The sidebar will keep **Plugins** as the single entry point for both plugins and skills. The sidebar **Skills** action will be removed entirely from `_ProjectSidebar`, including the `onOpenSkills` callback and call sites where no longer needed.
 
-The Plugins page becomes the owner of skill management. Clicking Plugins opens `_PluginMarketplacePage`, whose top tab bar remains Plugins and Skills. The Skills tab becomes the real skills management surface. Standalone Skills page routing should be removed once the combined Plugins page fully receives the skills state/actions. This includes removing `_skillsPageVisible` and `_buildSkillsPage()` if no other code path uses them.
+Clicking **Plugins** opens `_PluginMarketplacePage`. Its existing top tabs remain the page-level navigation:
 
-The parent home state remains the source of truth for skills list, selected detail, loading flag, saving flag, and error text. `_PluginMarketplacePage` receives these values and callbacks through `_buildPluginsPage()`.
+- **Plugins**: plugin marketplace and manager content.
+- **Skills**: real skill manager content.
 
-## Skills Tab Layout and Style
+The separate standalone Skills page route should be removed from the main surface when it is no longer referenced. `_skillsPageVisible` and `_buildSkillsPage()` should be deleted if no other code path depends on them after moving the skills feature into `_PluginMarketplacePage`.
 
-The Skills tab should visually match the plugin manager instead of the current split-pane manager:
+### State ownership
 
-- Use `tcConversationBackground` and the same centered max-width content shell as Plugins.
-- Keep the same top tab bar: Plugins and Skills.
-- Use compact top actions styled like `_PluginTopButton`.
-- Use search/filter controls styled like plugin search and filter pills.
-- Render skills as cards rather than a permanent left-list/right-editor split pane.
+`_TasteCodeHomeState` remains the source of truth for skills data and actions:
 
-The Skills list view contains:
+- skills list
+- selected skill detail
+- loading flag
+- saving flag
+- error string
+- refresh/select/create/save/delete/copy/run/add-to-chat handlers
 
-1. A centered header in the plugin manager style.
-2. A search field with placeholder text `Search skills`.
-3. Optional filter pills using existing skill metadata, such as source or editable/read-only status, when they can be implemented without new backend behavior.
-4. Skill cards showing name, description, source label, editable/read-only status, and quick actions where appropriate.
-5. Loading, empty, and error states styled like the Plugins tab.
+`_buildPluginsPage()` will pass both plugin props and skill props into `_PluginMarketplacePage`. `_PluginMarketplacePage` becomes a combined manager surface, but it should not own long-lived skill state beyond local UI state such as search query, selected tab, selected skill id, or temporary editor contents.
 
-Selecting a skill opens a plugin-manager-style detail view rather than keeping a split pane visible. The detail view includes:
+## Skills Tab UI Design
 
-- A back button to return to the Skills list.
-- A header with skill name and metadata chips.
-- Primary actions: Run and Add to chat.
-- Secondary actions: Copy, Delete, Save, based on skill editability and current busy state.
-- A markdown editor section styled as a card, preserving the existing `SKILL.md` editing workflow.
+The Skills tab will use the plugin manager visual language:
 
-## Behavior and Data Flow
+- `tcConversationBackground` page background.
+- Existing top bar with **Plugins** and **Skills** tab buttons.
+- Centered content with the same max-width shell used by the Plugins tab.
+- Plugin-manager-style search field and filter pills.
+- Card-based skill list instead of the current full-height split pane.
+- Plugin-manager-style loading, empty, and error states.
 
-The existing skill manager behavior must be preserved:
+### Skills list
 
-- Opening the Plugins page should ensure skills can be displayed on the Skills tab. If skills are empty or stale, the existing `_loadSkills` path can be called in the same spirit as plugin refresh behavior.
-- Selecting a skill calls `_selectSkill` and loads full `SkillDetail`.
+The Skills tab list view should include:
+
+1. Header text using the same visual treatment as the Plugins tab header.
+2. Search field with placeholder `Search skills`.
+3. Optional source/status filters when they can be implemented from existing skill metadata without changing APIs.
+4. Skill cards with:
+   - skill name
+   - description
+   - source label
+   - editable/read-only badge
+   - primary open/select behavior
+   - quick actions for **Run** and **Add to chat** where practical
+
+The Skills tab should show actual skills from the existing skills list, not the current `No skills found.` placeholder unless the filtered list is actually empty.
+
+### Skill detail
+
+Selecting a skill opens a plugin-manager-style detail view rather than a permanent split pane. The detail view should include:
+
+- Back button labeled for returning to **Skills**.
+- Header with skill name, description, source label, editable/read-only status, and path when available.
+- Primary actions:
+  - **Run**
+  - **Add to chat**
+  - **Copy** or **Copy to project** for read-only skills
+  - **Delete** for editable skills
+  - **Save** for editable skills
+- Markdown editor section styled as a card-like plugin manager section.
+
+The markdown editor should retain the behavior from `SkillsManagerPage`: sync when a new skill detail is selected, avoid overwriting unsaved edits except on selection change or refresh, and enforce read-only behavior for non-editable skills.
+
+## Data Flow and Behavior
+
+- Opening the Plugins page should make skills available for the Skills tab. If the skills list is empty or stale, use the existing `_loadSkills` path.
+- Selecting a skill calls `_selectSkill` and loads `SkillDetail`.
 - Creating a skill calls `_createSkill`.
 - Saving markdown calls `_saveSkill`.
-- Deleting a skill calls `_deleteSkill`.
-- Copying a skill calls `_copySkill`.
+- Deleting calls `_deleteSkill` after confirmation.
+- Copying calls `_copySkill`.
 - Running a skill calls `_runSkillInNewChat`.
 - Adding a skill to the current chat calls `_addSkillToCurrentChat`.
 
-The markdown editor should retain the existing synchronization semantics from `SkillsManagerPage`: sync editor content when the selected skill changes, but avoid overwriting unsaved edits during normal rebuilds. Read-only skills remain viewable and usable, but cannot be saved or deleted. Read-only skills can still be copied and used in chat.
+Plugin operations and skill operations should remain independent. A plugin refresh or toggle should not block skill actions, and skill loading or saving should not block plugin actions.
 
 ## Error Handling and Loading States
 
-Plugin and skill state must remain independent:
+- Plugin errors stay scoped to plugin content.
+- Skill errors appear only in the Skills tab or selected skill detail view.
+- Initial skills loading shows a compact spinner or loading card in the Skills tab.
+- Skill save/delete/copy/create actions disable relevant buttons while saving is active.
+- Skill errors use a compact banner matching the plugin manager error style.
+- Empty list and empty search states use plugin-manager-style empty states.
+- If selected skill detail fails to load, show the skill error and keep the UI safe: retain previous detail when available or return to the Skills list prompt.
 
-- Plugin refresh/toggle errors appear only in the Plugins tab or plugin detail.
-- Skill list/detail/save errors appear only in the Skills tab or skill detail.
-- Plugin busy state does not block skill actions.
-- Skill loading/saving state does not block plugin actions.
+## Cleanup Plan
 
-In the Skills tab:
+- Remove the sidebar **Skills** action.
+- Remove unused `onOpenSkills` callback plumbing from `_ProjectSidebar` and adapter construction.
+- Remove standalone skills page state and builder if unused after the combined Plugins page is wired.
+- Remove `SkillsManagerPage` only if no longer referenced. If some temporary reuse is useful during implementation, it can remain until the new Skills tab fully replaces it.
+- Keep changes focused on the combined manager and avoid unrelated cleanup.
 
-- Initial list loading shows a small spinner or plugin-manager-style loading card.
-- Refresh/save/delete/copy buttons are disabled while the relevant skill operation is active.
-- Errors appear as compact banners styled like `_PluginErrorBanner`.
-- Empty states use plugin-manager-style empty messaging such as `No skills found.`
-- If skill detail loading fails, the UI stays safe by showing the error banner and either retaining the previous selected detail if present or returning to the Skills list prompt.
+## Testing Plan
 
-## Testing and Validation
+Run Flutter validation for `clients/flutter/tastecode_ui`, at minimum static analysis. Add or update widget tests only if nearby test coverage already exists for these pages and can be extended without large scaffolding.
 
-Validation should focus on navigation, preserved behavior, and styling consistency:
+Manual verification checklist:
 
-- Run Flutter static analysis for `clients/flutter/tastecode_ui`.
-- Add or update widget tests only if nearby tests already cover these surfaces; otherwise analyzer/build validation is sufficient for this focused UI refactor.
-- Manually verify:
-  - The sidebar shows Plugins but no Skills item.
-  - Plugins page opens with the Plugins tab.
-  - Skills tab shows actual skills instead of the old empty state.
-  - Search and available filters work for skills.
-  - Selecting a skill opens the detail view.
-  - Run, Add to chat, Copy, Save, and Delete remain wired.
-  - Read-only skills cannot be saved or deleted.
-  - Plugin manager behavior still works.
-  - Return-to-chat behavior still works from plugin-related paths.
+- Sidebar shows **Plugins** but no **Skills** item.
+- Plugins page opens with the **Plugins** tab selected.
+- **Skills** tab shows actual skills.
+- Skills search and filters behave as expected.
+- Selecting a skill opens a detail view.
+- Run, add-to-chat, copy, save, and delete remain wired.
+- Read-only skills cannot save or delete.
+- Plugin manager behavior still works.
+- Return-to-chat behavior still works from plugin-related paths.
 
-## Cleanup Scope
+## Acceptance Criteria
 
-Remove unused sidebar skills callback plumbing. Remove standalone skills page visibility and builder code only after the combined Plugins page fully owns the Skills tab and no other code path depends on the standalone page. Remove `SkillsManagerPage` only if it is no longer reused after the refactor; otherwise keep it until a later cleanup. Avoid unrelated refactoring of the large `sidebar.dart` file.
+- There is no separate **Skills** item in the left sidebar.
+- Skills management is accessible from **Plugins → Skills**.
+- The Skills tab no longer renders a hardcoded empty state when skills exist.
+- Existing skill features remain functional.
+- The skills UI visually matches the plugin manager style closely enough to feel like part of the same page.
+- Flutter analysis passes for the touched package.
