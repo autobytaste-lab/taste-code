@@ -22,7 +22,6 @@ class _Header extends StatelessWidget {
     required this.onRefreshWorkspace,
     required this.onPrepareCommit,
     required this.onRunGitAction,
-    required this.onCopyConversation,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
     required this.onOpenServerControl,
@@ -48,7 +47,6 @@ class _Header extends StatelessWidget {
   final Future<void> Function() onRefreshWorkspace;
   final VoidCallback onPrepareCommit;
   final ValueChanged<RuntimeGitAction> onRunGitAction;
-  final VoidCallback onCopyConversation;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
   final VoidCallback onOpenServerControl;
@@ -183,12 +181,6 @@ class _Header extends StatelessWidget {
               _SuperpowerGateBadge(status: superpower!),
               const SizedBox(width: 8),
             ],
-            if (!narrow)
-              _HeaderIconButton(
-                tooltip: 'Copy chat',
-                icon: Icons.copy_all_outlined,
-                onPressed: onCopyConversation,
-              ),
             _HeaderIconButton(
               tooltip: 'Server control',
               icon: Icons.dns_outlined,

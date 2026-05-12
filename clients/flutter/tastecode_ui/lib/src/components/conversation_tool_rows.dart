@@ -58,10 +58,6 @@ class _ToolRowState extends State<_ToolRow> {
     final hasDetails = tool.input.trim().isNotEmpty ||
         tool.output.trim().isNotEmpty ||
         imageRefs.isNotEmpty;
-    final previewUrls = detectLocalPreviewUrls(
-      '${tool.input}\\n${terminalToolDisplayOutput(tool)}',
-      sourceKey: tool.key,
-    );
     return InkWell(
       onTap: !hasDetails
           ? null
@@ -180,13 +176,6 @@ class _ToolRowState extends State<_ToolRow> {
                 ],
               ],
             ),
-            if (previewUrls.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              _ToolBrowserPreviewActions(
-                urls: previewUrls,
-                onOpenBrowserTarget: widget.onOpenBrowserTarget,
-              ),
-            ],
             if (_expanded || imageRefs.isNotEmpty) ...[
               const SizedBox(height: 8),
               if (simplifyToolName(tool.name) == 'terminal')

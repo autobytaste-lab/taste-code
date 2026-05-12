@@ -185,6 +185,7 @@ class _MessageView extends StatelessWidget {
                 const SizedBox(height: 10),
                 ..._buildConversationElementWidgets(
                   displayElements,
+                  messageRevealKey: message,
                   onAnswerAsk: onAnswerAsk,
                   onStopTurn: onStopTurn,
                   selectableText: message.turnDone,
@@ -216,6 +217,7 @@ class _MessageView extends StatelessWidget {
                   display: fileOnlyActivity,
                   onStopRunningTool: onStopTurn,
                   turnChangeControls: turnChangeControls,
+                  assistantText: message.text,
                   workspacePath: workspacePath,
                   runtimeBaseUrl: runtimeBaseUrl,
                   onShowArtifactInReview: onShowArtifactInReview,

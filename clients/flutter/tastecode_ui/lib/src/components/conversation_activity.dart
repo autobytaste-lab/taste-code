@@ -111,8 +111,10 @@ class _TurnSummaryFileRow extends StatelessWidget {
 class _TurnActivitySummary extends StatefulWidget {
   const _TurnActivitySummary({
     required this.display,
+    this.toolLoopActive = false,
     this.onStopRunningTool,
     this.turnChangeControls,
+    this.assistantText = '',
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
@@ -121,8 +123,10 @@ class _TurnActivitySummary extends StatefulWidget {
   });
 
   final TurnActivitySummaryDisplay display;
+  final bool toolLoopActive;
   final VoidCallback? onStopRunningTool;
   final TurnChangeSummaryControls? turnChangeControls;
+  final String assistantText;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
@@ -144,6 +148,8 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       return const SizedBox.shrink();
     }
     final running = display.status == TurnActivityStatus.running;
+    final toolLoopActive =
+        display.activeToolLoop || running || widget.toolLoopActive;
     final failed = display.status == TurnActivityStatus.failed;
     final success = display.status == TurnActivityStatus.success;
     final latestTool = display.tools.isEmpty ? null : display.tools.last.tool;
@@ -169,12 +175,9 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       display.tools.map((toolDisplay) => toolDisplay.tool),
       workspacePath: widget.workspacePath,
     );
-    final previewUrls = detectLocalPreviewUrls(
-      display.tools.map((toolDisplay) {
-        final tool = toolDisplay.tool;
-        return '${tool.input}\n${terminalToolDisplayOutput(tool)}';
-      }).join('\n'),
-      sourceKey: latestTool?.key ?? '',
+    final previewUrls = detectConversationHttpUrls(
+      widget.assistantText,
+      sourceKey: latestTool?.key ?? 'conversation',
     );
     final controls = widget.turnChangeControls;
     return InkWell(
@@ -221,7 +224,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: running
+                  child: toolLoopActive
                       ? _RunningToolRevealText(
                           display.collapsedLabel,
                           maxLines: 1,
@@ -408,18 +411,25 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
         return ShaderMask(
           blendMode: BlendMode.srcIn,
           shaderCallback: (bounds) {
-            final width = math.max(bounds.width, 1);
-            final left = -width + (width * 2 * _controller.value);
+            final width = math.max(bounds.width, 1.0);
+            final shimmerWidth = width * 2;
+            final left = -shimmerWidth + (shimmerWidth * 2 * _controller.value);
             return const LinearGradient(
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
               colors: [
-                Color(0xff999999),
+                Color(0xff64748b),
+                Color(0xff64748b),
+                Color(0xffe2e8f0),
                 Colors.white,
-                Color(0xff999999),
+                Color(0xffe2e8f0),
+                Color(0xff64748b),
+                Color(0xff64748b),
               ],
-              stops: [0.2, 0.5, 0.8],
-            ).createShader(Rect.fromLTWH(left, 0, width * 2, bounds.height));
+              stops: [0.0, 0.32, 0.44, 0.5, 0.56, 0.68, 1.0],
+            ).createShader(
+              Rect.fromLTWH(left, 0, shimmerWidth, bounds.height),
+            );
           },
           child: child,
         );

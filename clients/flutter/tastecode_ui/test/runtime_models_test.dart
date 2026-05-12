@@ -11,9 +11,10 @@ void main() {
     test('uses cinematic settings for short assistant text', () {
       final profile = assistantRevealProfileForTextLength(120);
 
-      expect(profile.maxBlur, greaterThanOrEqualTo(3.0));
-      expect(profile.duration, const Duration(milliseconds: 420));
-      expect(profile.translateY, greaterThanOrEqualTo(6.0));
+      expect(profile.maxBlur, 2.4);
+      expect(profile.duration, const Duration(milliseconds: 680));
+      expect(profile.translateY, 5.0);
+      expect(profile.initialOpacity, 0.58);
     });
 
     test('reduces blur and duration as assistant text grows', () {
@@ -25,7 +26,7 @@ void main() {
       expect(medium.maxBlur, lessThan(short.maxBlur));
       expect(long.maxBlur, lessThan(medium.maxBlur));
       expect(huge.maxBlur, lessThanOrEqualTo(0.8));
-      expect(huge.duration, const Duration(milliseconds: 160));
+      expect(huge.duration, const Duration(milliseconds: 240));
       expect(huge.translateY, 0);
     });
 
@@ -40,16 +41,23 @@ void main() {
   });
 
   group('assistantVisibleStreamingText', () {
-    test('hides first in-progress paragraph until a block boundary', () {
+    test('hides in-progress prose until a complete sentence is available', () {
       expect(assistantVisibleStreamingText('Partial paragraph'), '');
-      expect(assistantVisibleStreamingText('Partial paragraph\nnext line'), '');
+      expect(
+        assistantVisibleStreamingText('Partial paragraph\nnext line'),
+        '',
+      );
+      expect(assistantVisibleStreamingText('Complete sentence.'),
+          'Complete sentence.');
       expect(assistantVisibleStreamingText('   '), '');
     });
 
-    test('returns one completed paragraph and hides incomplete tail', () {
-      const text = 'First paragraph.\n\nSecond paragraph still streaming';
+    test('returns completed sentences and hides incomplete tail', () {
+      const text =
+          'First paragraph.\n\nSecond sentence is done. Tail streaming';
 
-      expect(assistantVisibleStreamingText(text), 'First paragraph.\n\n');
+      expect(assistantVisibleStreamingText(text),
+          'First paragraph.\n\nSecond sentence is done. ');
     });
 
     test('returns multiple completed paragraphs up to last safe boundary', () {
@@ -164,41 +172,28 @@ void main() {
   });
 
   group('assistantRevealKey', () {
-    test('changes when text content, length, or final state changes', () {
-      final streaming = assistantRevealKey(text: 'hello', selectable: false);
-      final streamingMore =
-          assistantRevealKey(text: 'hello!', selectable: false);
-      final replacedSameLength =
-          assistantRevealKey(text: 'hullo', selectable: false);
-      final finalSameText = assistantRevealKey(text: 'hello', selectable: true);
+    test('stays stable for the same assistant message while text changes', () {
+      final initial = assistantRevealKey(messageRevealKey: 'message-1');
+      final afterStreamingGrowth =
+          assistantRevealKey(messageRevealKey: 'message-1');
 
-      expect(streamingMore, isNot(streaming));
-      expect(replacedSameLength, isNot(streaming));
-      expect(finalSameText, isNot(streaming));
+      expect(afterStreamingGrowth, initial);
     });
 
-    test('stays stable for identical text and final state', () {
-      expect(
-        assistantRevealKey(text: 'same assistant text', selectable: true),
-        assistantRevealKey(text: 'same assistant text', selectable: true),
+    test('changes for a different assistant message or text block', () {
+      final firstMessage = assistantRevealKey(messageRevealKey: 'message-1');
+      final secondMessage = assistantRevealKey(messageRevealKey: 'message-2');
+      final secondBlock = assistantRevealKey(
+        messageRevealKey: 'message-1',
+        blockIndex: 1,
       );
+
+      expect(secondMessage, isNot(firstMessage));
+      expect(secondBlock, isNot(firstMessage));
     });
 
-    test('stays stable while hidden incomplete streaming tail changes', () {
-      const raw1 = 'Complete paragraph.\n\nHidden chunk';
-      const raw2 = 'Complete paragraph.\n\nHidden chunk keeps growing';
-      final visible1 = assistantVisibleStreamingText(raw1);
-      final visible2 = assistantVisibleStreamingText(raw2);
-
-      expect(visible1, 'Complete paragraph.\n\n');
-      expect(visible2, visible1);
-      expect(
-        assistantRevealKey(text: visible2, selectable: false),
-        assistantRevealKey(text: visible1, selectable: false),
-      );
-    });
-
-    test('changes when hidden streaming tail becomes a completed paragraph',
+    test(
+        'does not change when hidden or newly completed streaming text changes',
         () {
       const raw1 = 'Complete paragraph.\n\nHidden chunk';
       const raw2 = 'Complete paragraph.\n\nHidden chunk is complete.\n\n';
@@ -208,19 +203,8 @@ void main() {
       expect(visible1, 'Complete paragraph.\n\n');
       expect(visible2, 'Complete paragraph.\n\nHidden chunk is complete.\n\n');
       expect(
-        assistantRevealKey(text: visible2, selectable: false),
-        isNot(assistantRevealKey(text: visible1, selectable: false)),
-      );
-    });
-
-    test('final selectable key includes hidden single-paragraph text', () {
-      const raw = 'Only paragraph without trailing blank line';
-      final streamingVisible = assistantVisibleStreamingText(raw);
-
-      expect(streamingVisible, '');
-      expect(
-        assistantRevealKey(text: raw, selectable: true),
-        isNot(assistantRevealKey(text: streamingVisible, selectable: false)),
+        assistantRevealKey(messageRevealKey: 'message-1'),
+        assistantRevealKey(messageRevealKey: 'message-1'),
       );
     });
   });
@@ -4085,6 +4069,37 @@ diff --git a/README.md b/README.md
     expect(display.toolCount, 2);
     expect(display.status, TurnActivityStatus.running);
     expect(display.collapsedLabel, 'running flutter test · 2 tools · running');
+    expect(display.activeToolLoop, isFalse);
+  });
+
+  test('buildTurnActivitySummaryDisplay marks completed loop as active', () {
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [
+        RuntimeTool(
+          id: 'read-1',
+          name: 'read_file',
+          input: '{"path":"README.md"}',
+          output: '{"content":"hello"}',
+          isError: false,
+          running: false,
+        ),
+        RuntimeTool(
+          id: 'grep-1',
+          name: 'grep_search',
+          input: '{"pattern":"TurnActivitySummary"}',
+          output: '{"numMatches":1,"numFiles":1}',
+          isError: false,
+          running: false,
+        ),
+      ],
+      summary: null,
+      activeToolLoop: true,
+    );
+
+    expect(display.status, TurnActivityStatus.success);
+    expect(display.activeToolLoop, isTrue);
+    expect(display.collapsedLabel,
+        'search TurnActivitySummary · 2 tools · success');
   });
 
   test('buildTurnActivitySummaryDisplay reports failed loop status', () {

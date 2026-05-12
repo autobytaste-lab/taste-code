@@ -4,7 +4,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
+Duration _assistantRevealSettleDuration(int textLength) {
+  return assistantRevealProfileForTextLength(textLength).duration +
+      const Duration(milliseconds: 1);
+}
+
 void main() {
+  testWidgets('streaming assistant placeholder shows Thinking shimmer',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Starting an incomplete thought',
+            selectable: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Thinking'), findsOneWidget);
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.byType(ShaderMask), findsOneWidget);
+  });
+
   testWidgets('AssistantBlurryReveal starts blurred and settles sharp',
       (tester) async {
     await tester.pumpWidget(
@@ -30,8 +54,14 @@ void main() {
 
     expect(filter().imageFilter, isA<ui.ImageFilter>());
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+    expect(assistantRevealProfileForTextLength(80).duration,
+        greaterThan(const Duration(milliseconds: 500)));
 
-    await tester.pump(const Duration(milliseconds: 500));
+    const midRevealSample = Duration(milliseconds: 300);
+    await tester.pump(midRevealSample);
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+
+    await tester.pump(_assistantRevealSettleDuration(80) - midRevealSample);
 
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
   });
@@ -51,7 +81,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(_assistantRevealSettleDuration(120));
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
 
     await tester.pumpWidget(
@@ -149,7 +179,7 @@ void main() {
     }
 
     await tester.pumpWidget(build('first'));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(_assistantRevealSettleDuration(80));
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
 
     await tester.pumpWidget(build('second'));
@@ -164,10 +194,7 @@ void main() {
         home: Directionality(
           textDirection: TextDirection.ltr,
           child: AssistantBlurryReveal(
-            revealKey: assistantRevealKey(
-              text: visibleText,
-              selectable: false,
-            ),
+            revealKey: assistantRevealKey(messageRevealKey: 'message-1'),
             textLength: visibleText.length,
             isStreaming: true,
             child: Text(visibleText),
@@ -177,7 +204,7 @@ void main() {
     }
 
     await tester.pumpWidget(build('Complete paragraph.\n\nHidden'));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(_assistantRevealSettleDuration(80));
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
 
     await tester.pumpWidget(
@@ -186,17 +213,16 @@ void main() {
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
   });
 
-  testWidgets('completed streaming paragraph restarts reveal', (tester) async {
+  testWidgets(
+      'completed streaming paragraph does not restart reveal for same message',
+      (tester) async {
     Widget build(String rawText) {
       final visibleText = assistantVisibleStreamingText(rawText);
       return MaterialApp(
         home: Directionality(
           textDirection: TextDirection.ltr,
           child: AssistantBlurryReveal(
-            revealKey: assistantRevealKey(
-              text: visibleText,
-              selectable: false,
-            ),
+            revealKey: assistantRevealKey(messageRevealKey: 'message-1'),
             textLength: visibleText.length,
             isStreaming: true,
             child: Text(visibleText),
@@ -206,18 +232,18 @@ void main() {
     }
 
     await tester.pumpWidget(build('Complete paragraph.\n\nHidden'));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(_assistantRevealSettleDuration(80));
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
 
     await tester.pumpWidget(
       build('Complete paragraph.\n\nHidden chunk is complete.\n\n'),
     );
-    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
     expect(find.text('Complete paragraph.\n\nHidden chunk is complete.\n\n'),
         findsOneWidget);
   });
 
-  testWidgets('streaming placeholder appears before first complete block',
+  testWidgets('streaming placeholder appears before first complete sentence',
       (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
@@ -232,7 +258,7 @@ void main() {
     );
 
     expect(find.text('Partial paragraph'), findsNothing);
-    expect(find.text('Writing…'), findsOneWidget);
+    expect(find.text('Thinking'), findsOneWidget);
   });
 
   testWidgets('streaming placeholder is replaced by completed visible block',
@@ -250,7 +276,7 @@ void main() {
     }
 
     await tester.pumpWidget(build('Partial paragraph'));
-    expect(find.text('Writing…'), findsOneWidget);
+    expect(find.text('Thinking'), findsOneWidget);
     expect(find.text('Partial paragraph'), findsNothing);
 
     await tester.pumpWidget(build('Complete paragraph.\n\nHidden tail'));
@@ -280,7 +306,7 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('hidden first streaming paragraph keeps reveal key stable',
+  testWidgets('first streaming sentence reveals and updates by sentence',
       (tester) async {
     Widget build(String rawText) {
       final visibleText = assistantVisibleStreamingText(rawText);
@@ -288,10 +314,7 @@ void main() {
         home: Directionality(
           textDirection: TextDirection.ltr,
           child: AssistantBlurryReveal(
-            revealKey: assistantRevealKey(
-              text: visibleText,
-              selectable: false,
-            ),
+            revealKey: assistantRevealKey(messageRevealKey: 'message-1'),
             textLength: visibleText.length,
             isStreaming: true,
             child: Text(visibleText),
@@ -301,11 +324,12 @@ void main() {
     }
 
     await tester.pumpWidget(build('Partial'));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+    await tester.pump(_assistantRevealSettleDuration(80));
+    expect(find.text('Partial'), findsNothing);
     expect(find.text(''), findsOneWidget);
 
-    await tester.pumpWidget(build('Partial keeps growing'));
-    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+    await tester.pumpWidget(build('Partial sentence. Keeps growing'));
+    expect(find.text('Partial sentence. '), findsOneWidget);
+    expect(find.textContaining('Keeps growing'), findsNothing);
   });
 }

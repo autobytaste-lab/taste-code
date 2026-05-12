@@ -377,6 +377,7 @@ class TurnActivitySummaryDisplay {
     required this.removed,
     required this.status,
     required this.collapsedLabel,
+    this.activeToolLoop = false,
   });
 
   final List<TurnActivityToolDisplay> tools;
@@ -387,6 +388,7 @@ class TurnActivitySummaryDisplay {
   final int removed;
   final TurnActivityStatus status;
   final String collapsedLabel;
+  final bool activeToolLoop;
 
   bool get hasActivity => toolCount > 0 || changedFileCount > 0;
 }
@@ -453,6 +455,7 @@ TurnActivitySummaryDisplay buildTurnActivitySummaryDisplay({
   required List<RuntimeTool> tools,
   required TurnToolSummary? summary,
   String workspacePath = '',
+  bool activeToolLoop = false,
 }) {
   final toolDisplays = tools.map(_turnActivityToolDisplay).toList();
   final effectiveSummary = summary ??
@@ -480,6 +483,7 @@ TurnActivitySummaryDisplay buildTurnActivitySummaryDisplay({
     removed: removed,
     status: status,
     collapsedLabel: collapsedLabel,
+    activeToolLoop: activeToolLoop,
   );
 }
 
@@ -723,6 +727,12 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   if (filePath.isEmpty) {
     filePath = _patchToolFilePath(tool.output);
   }
+  if (filePath.isEmpty) {
+    filePath = _embeddedToolFilePath(tool.input);
+  }
+  if (filePath.isEmpty) {
+    filePath = _embeddedToolFilePath(tool.output);
+  }
   final patchVerb = _patchToolVerb(tool.input);
   final hasPatchInput =
       patchVerb.isNotEmpty || _hasPatchChangeInput(tool.input);
@@ -822,6 +832,12 @@ String _toolTargetLabel(
   }
   if (path.isEmpty) {
     path = _patchToolFilePath(tool.output);
+  }
+  if (path.isEmpty) {
+    path = _embeddedToolFilePath(tool.input);
+  }
+  if (path.isEmpty) {
+    path = _embeddedToolFilePath(tool.output);
   }
   if (path.isNotEmpty) {
     return basenamePath(path);
@@ -1241,8 +1257,66 @@ Map<String, dynamic> _decodeToolMap(String raw) {
   try {
     return _jsonMap(jsonDecode(trimmed));
   } catch (_) {
-    return <String, dynamic>{};
+    return _decodeEmbeddedToolMap(trimmed);
   }
+}
+
+Map<String, dynamic> _decodeEmbeddedToolMap(String raw) {
+  for (var start = raw.indexOf('{');
+      start >= 0;
+      start = raw.indexOf('{', start + 1)) {
+    final candidate = _balancedJsonObjectSubstring(raw, start);
+    if (candidate.isEmpty) {
+      continue;
+    }
+    try {
+      final decoded = _jsonMap(jsonDecode(candidate));
+      if (decoded.isNotEmpty) {
+        return decoded;
+      }
+    } catch (_) {
+      // Keep scanning: compacted tool output may contain prose before the
+      // preserved JSON payload or truncated objects before a complete one.
+    }
+  }
+  return <String, dynamic>{};
+}
+
+String _balancedJsonObjectSubstring(String raw, int start) {
+  var depth = 0;
+  var inString = false;
+  var escaped = false;
+  for (var index = start; index < raw.length; index += 1) {
+    final codeUnit = raw.codeUnitAt(index);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (codeUnit == 0x5c) {
+        escaped = true;
+      } else if (codeUnit == 0x22) {
+        inString = false;
+      }
+      continue;
+    }
+    if (codeUnit == 0x22) {
+      inString = true;
+      continue;
+    }
+    if (codeUnit == 0x7b) {
+      depth += 1;
+      continue;
+    }
+    if (codeUnit == 0x7d) {
+      depth -= 1;
+      if (depth == 0) {
+        return raw.substring(start, index + 1);
+      }
+      if (depth < 0) {
+        return '';
+      }
+    }
+  }
+  return '';
 }
 
 Object? _findNestedToolValue(Object? value, String key) {
@@ -3554,6 +3628,38 @@ bool _looksLikePath(String value) {
   return value.contains('/') ||
       RegExp(r'\.(go|dart|ts|tsx|js|jsx|py|md|json|yaml|yml|toml|rs|css|html)$')
           .hasMatch(value);
+}
+
+String _embeddedToolFilePath(String raw) {
+  for (final pattern in const [
+    r'"filePath"\s*:\s*"((?:\\.|[^"\\])+)"',
+    r'"file_path"\s*:\s*"((?:\\.|[^"\\])+)"',
+    r'"filepath"\s*:\s*"((?:\\.|[^"\\])+)"',
+    r'"path"\s*:\s*"((?:\\.|[^"\\])+)"',
+    r'"absolutePath"\s*:\s*"((?:\\.|[^"\\])+)"',
+    r'"absolute_path"\s*:\s*"((?:\\.|[^"\\])+)"',
+    r'"targetPath"\s*:\s*"((?:\\.|[^"\\])+)"',
+    r'"target_path"\s*:\s*"((?:\\.|[^"\\])+)"',
+  ]) {
+    final match = RegExp(pattern).firstMatch(raw);
+    final encoded = match?.group(1);
+    if (encoded == null) {
+      continue;
+    }
+    final value = _decodeJsonStringContent(encoded).trim();
+    if (value.isNotEmpty && _looksLikePath(value)) {
+      return value;
+    }
+  }
+  return '';
+}
+
+String _decodeJsonStringContent(String value) {
+  try {
+    return jsonDecode('"$value"').toString();
+  } catch (_) {
+    return value.replaceAll(r'\/', '/');
+  }
 }
 
 bool _hasPatchChangeInput(String raw) {
