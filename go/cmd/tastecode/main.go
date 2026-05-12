@@ -4219,6 +4219,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				LogSessionForChat: webLogSessionForChat,
 				RuntimeStore:      webRuntimeStore,
 				RuntimePprofToken: runtimePprofTokenFromFeature(cfg.FeatureConfig),
+				RuntimeConfig:     *cfg,
 				GatewayRepository: webGatewayRepo,
 				GatewayAuth:       webGatewayAuth,
 				TailnetStatus: func() tailnetpkg.Status {

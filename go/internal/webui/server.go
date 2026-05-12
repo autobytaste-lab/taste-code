@@ -107,6 +107,7 @@ type Config struct {
 	StartPublicTunnel       func(localURL string) (string, func(), error)
 	RequirePairingAuth      bool
 	RuntimePprofToken       string
+	RuntimeConfig           config.RuntimeConfig
 	GatewayRepository       gatewaypkg.Repository
 	GatewayAuth             *gatewaypkg.AuthService
 	TailnetStatus           func() tailnetpkg.Status
@@ -321,6 +322,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/auth/me", server.handleAuthMe)
 	mux.HandleFunc("/api/auth/logout", server.handleAuthLogout)
 	mux.HandleFunc("/api/auth/tailscale/login", server.handleTailscaleLogin)
+	mux.HandleFunc("/api/auth/clerk/exchange", server.handleClerkExchange)
 	mux.HandleFunc("/api/auth/dev/login", server.handleDevLogin)
 	mux.HandleFunc("/api/gateway/status", server.handleGatewayStatus)
 	mux.HandleFunc("/api/gateway/projects/", server.handleGatewayProjectAction)
@@ -1261,6 +1263,9 @@ func isPairingPath(path string) bool {
 }
 
 func (s *Server) requiresPairingAuth(r *http.Request) bool {
+	if s.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Required {
+		return true
+	}
 	if s.cfg.RequirePairingAuth {
 		return true
 	}
@@ -2706,7 +2711,20 @@ func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 		{"id": gatewaypkg.AuthProviderTailscale, "label": "Tailscale", "type": "header", "loginUrl": "/api/auth/tailscale/login", "enabled": s.cfg.GatewayAuth != nil},
 		{"id": gatewaypkg.AuthProviderGoogle, "label": "Google", "type": "oidc", "enabled": false},
 		{"id": gatewaypkg.AuthProviderApple, "label": "Apple", "type": "oidc", "enabled": false},
+		{"id": gatewaypkg.AuthProviderMicrosoft, "label": "Microsoft", "type": "oidc", "enabled": false},
 		{"id": gatewaypkg.AuthProviderGitHub, "label": "GitHub", "type": "oauth", "enabled": false},
+	}
+	clerk := s.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Providers.Clerk
+	if clerk.Enabled {
+		providers = append(providers, map[string]any{
+			"id":              gatewaypkg.AuthProviderClerk,
+			"label":           "Clerk",
+			"type":            "managed_auth",
+			"loginUrl":        "/api/auth/clerk/exchange",
+			"enabled":         s.cfg.GatewayAuth != nil,
+			"required":        s.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Required,
+			"nativeProviders": []string{"google", "apple", "microsoft", "github"},
+		})
 	}
 	if os.Getenv("TASTECODE_DEV_AUTH") == "1" {
 		providers = append(providers, map[string]any{"id": gatewaypkg.AuthProviderDev, "label": "Development", "type": "local", "loginUrl": "/api/auth/dev/login", "enabled": s.cfg.GatewayAuth != nil})
@@ -2754,6 +2772,55 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	clearRuntimeSessionCookie(w)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleClerkExchange(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if s.cfg.GatewayAuth == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "runtime auth is not configured"})
+		return
+	}
+	clerkCfg := s.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Providers.Clerk
+	if !clerkCfg.Enabled {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "clerk auth is disabled"})
+		return
+	}
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if strings.TrimSpace(req.Token) == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "clerk token is required"})
+		return
+	}
+	verifier := gatewaypkg.NewClerkVerifier(gatewaypkg.ClerkVerifierConfig{
+		Issuer:           clerkCfg.Issuer,
+		JWKSURL:          clerkCfg.JWKSURL,
+		Audience:         clerkCfg.Audience,
+		ClientIDs:        clerkCfg.ClientIDs,
+		KeyCacheTTL:      time.Duration(clerkCfg.KeyCacheTTLSeconds) * time.Second,
+		AllowedClockSkew: time.Duration(clerkCfg.AllowedClockSkewSeconds) * time.Second,
+	}, nil, time.Now)
+	claims, err := verifier.Verify(r.Context(), req.Token)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "clerk token is invalid"})
+		return
+	}
+	s.issueRuntimeLogin(w, r, gatewaypkg.ExternalIdentityInput{
+		Provider:        gatewaypkg.AuthProviderClerk,
+		ProviderSubject: claims.Subject,
+		Email:           claims.Email,
+		EmailVerified:   claims.EmailVerified,
+		DisplayName:     claims.DisplayName,
+		AvatarURL:       claims.AvatarURL,
+		Groups:          claims.Groups,
+	})
 }
 
 func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
