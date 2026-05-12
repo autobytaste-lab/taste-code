@@ -20,6 +20,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.todosTabOpen,
     required this.reviewTabOpen,
     required this.settingsTabOpen,
+    required this.tailscaleTabOpen,
     required this.gsdTabAvailable,
     required this.gsdTabOpen,
     required this.projectName,
@@ -82,6 +83,7 @@ class _ReviewPanel extends StatelessWidget {
   final bool todosTabOpen;
   final bool reviewTabOpen;
   final bool settingsTabOpen;
+  final bool tailscaleTabOpen;
   final bool gsdTabAvailable;
   final bool gsdTabOpen;
   final String projectName;
@@ -168,6 +170,7 @@ class _ReviewPanel extends StatelessWidget {
       todosTabOpen: todosTabOpen,
       reviewTabOpen: reviewTabOpen,
       settingsTabOpen: settingsTabOpen,
+      tailscaleTabOpen: tailscaleTabOpen,
       gsdTabAvailable: gsdTabAvailable,
       gsdTabOpen: gsdTabOpen,
       hasPluginTabs: visiblePluginTabs.isNotEmpty,
@@ -233,6 +236,23 @@ class _ReviewPanel extends StatelessWidget {
             'Settings is for real configuration. It is separate from guides so help text only appears when you press an info icon.',
         onTap: () => onModeChanged(ReviewPanelMode.settings),
         onClose: () => onCloseMode(ReviewPanelMode.settings),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'tailscale',
+        mode: ReviewPanelMode.tailscale,
+        label: 'Tailscale',
+        icon: Icons.vpn_lock_outlined,
+        open: tailscaleTabOpen,
+        selected: effectiveMode == ReviewPanelMode.tailscale,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Remote access configuration',
+        useCase:
+            'Configure tailnet access, device inventory, and policy preview.',
+        guide:
+            'Use Tailscale to make this runtime reachable over a private tailnet. Enable runtime serving, configure tags/admin API, then refresh status and policy preview.',
+        onTap: () => onModeChanged(ReviewPanelMode.tailscale),
+        onClose: () => onCloseMode(ReviewPanelMode.tailscale),
       ),
       RightSidebarTabDescriptor(
         id: 'gsd',
@@ -439,6 +459,35 @@ class _ReviewPanel extends StatelessWidget {
                       ),
                     ],
                   )
+                else if (effectiveMode == ReviewPanelMode.tailscale)
+                  const Row(
+                    children: [
+                      Icon(Icons.vpn_lock_outlined, size: 16, color: tcBlue),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Tailscale remote access',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tcText,
+                            fontWeight: tcAppFontWeight,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'tailnet • policy',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(color: tcMuted, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  )
                 else if (effectiveMode == ReviewPanelMode.superpower)
                   Row(
                     children: [
@@ -530,52 +579,77 @@ class _ReviewPanel extends StatelessWidget {
                                         onSaveWorkspaceSettings,
                                     embedded: true,
                                   )
-                                : effectiveMode == ReviewPanelMode.superpower
-                                    ? SuperpowerPanel(
-                                        state: superpowerState,
-                                        connected: superpowerConnected,
-                                        busy: superpowerBusy,
-                                        onStart: onStartSuperpower,
-                                        onStartTransformer:
-                                            onStartTransformerSuperpower,
-                                        onRequestMilestone:
-                                            onRequestSuperpowerMilestone,
-                                        onApprove: onApproveSuperpower,
-                                        onRefresh: onRefreshSuperpower,
+                                : effectiveMode == ReviewPanelMode.tailscale
+                                    ? _SettingsDialog(
+                                        settings: settings,
+                                        permissionMode: permissionMode,
+                                        onReload: onReloadSettings,
+                                        onFetchTailnetStatus:
+                                            onFetchTailnetStatus,
+                                        onFetchTailnetDevices:
+                                            onFetchTailnetDevices,
+                                        onFetchTailnetUsers:
+                                            onFetchTailnetUsers,
+                                        onFetchTailnetPolicyPreview:
+                                            onFetchTailnetPolicyPreview,
+                                        onSaveRawSettings: onSaveRawSettings,
+                                        onSaveWorkspaceSettings:
+                                            onSaveWorkspaceSettings,
+                                        embedded: true,
+                                        initialSection:
+                                            _SettingsDialogSection.tailscale,
                                       )
-                                    : effectiveMode == ReviewPanelMode.plugin
-                                        ? selectedPluginTab == null
-                                            ? const _EmptyRightPanelTabsView()
-                                            : _PluginWorkflowPanel(
-                                                item: selectedPluginTab,
-                                                onRunAction: onRunPluginAction,
-                                              )
+                                    : effectiveMode ==
+                                            ReviewPanelMode.superpower
+                                        ? SuperpowerPanel(
+                                            state: superpowerState,
+                                            connected: superpowerConnected,
+                                            busy: superpowerBusy,
+                                            onStart: onStartSuperpower,
+                                            onStartTransformer:
+                                                onStartTransformerSuperpower,
+                                            onRequestMilestone:
+                                                onRequestSuperpowerMilestone,
+                                            onApprove: onApproveSuperpower,
+                                            onRefresh: onRefreshSuperpower,
+                                          )
                                         : effectiveMode ==
-                                                ReviewPanelMode.browser
-                                            ? selectedBrowserTab == null
+                                                ReviewPanelMode.plugin
+                                            ? selectedPluginTab == null
                                                 ? const _EmptyRightPanelTabsView()
-                                                : _BrowserPanelView(
-                                                    tab: selectedBrowserTab,
-                                                    onOpenExternalUri: (uri) =>
-                                                        onOpenBrowserTabExternally(
-                                                      _BrowserPanelTab(
-                                                        id: uri.toString(),
-                                                        uri: uri,
-                                                        title: uri.host.isEmpty
-                                                            ? 'Browser'
-                                                            : uri.host,
-                                                      ),
-                                                    ),
-                                                    onSubmitElementPrompt:
-                                                        onSubmitBrowserElementPrompt,
+                                                : _PluginWorkflowPanel(
+                                                    item: selectedPluginTab,
+                                                    onRunAction:
+                                                        onRunPluginAction,
                                                   )
-                                            : selectedMarkdownTab == null
-                                                ? const _EmptyRightPanelTabsView()
-                                                : _MarkdownArtifactView(
-                                                    tab: selectedMarkdownTab,
-                                                    onRead:
-                                                        onReadMarkdownArtifact,
-                                                  ),
+                                            : effectiveMode ==
+                                                    ReviewPanelMode.browser
+                                                ? selectedBrowserTab == null
+                                                    ? const _EmptyRightPanelTabsView()
+                                                    : _BrowserPanelView(
+                                                        tab: selectedBrowserTab,
+                                                        onOpenExternalUri: (uri) =>
+                                                            onOpenBrowserTabExternally(
+                                                          _BrowserPanelTab(
+                                                            id: uri.toString(),
+                                                            uri: uri,
+                                                            title:
+                                                                uri.host.isEmpty
+                                                                    ? 'Browser'
+                                                                    : uri.host,
+                                                          ),
+                                                        ),
+                                                        onSubmitElementPrompt:
+                                                            onSubmitBrowserElementPrompt,
+                                                      )
+                                                : selectedMarkdownTab == null
+                                                    ? const _EmptyRightPanelTabsView()
+                                                    : _MarkdownArtifactView(
+                                                        tab:
+                                                            selectedMarkdownTab,
+                                                        onRead:
+                                                            onReadMarkdownArtifact,
+                                                      ),
           ),
         ],
       ),
@@ -587,6 +661,7 @@ enum ReviewPanelMode {
   todos,
   review,
   settings,
+  tailscale,
   gsd,
   markdown,
   browser,
@@ -770,6 +845,7 @@ ReviewPanelMode effectiveReviewPanelMode({
   required bool todosTabOpen,
   required bool reviewTabOpen,
   bool settingsTabOpen = false,
+  bool tailscaleTabOpen = false,
   required bool gsdTabAvailable,
   required bool gsdTabOpen,
   bool hasPluginTabs = false,
@@ -802,6 +878,13 @@ ReviewPanelMode effectiveReviewPanelMode({
         label: 'Settings',
         icon: Icons.settings_outlined,
         open: settingsTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'tailscale',
+        mode: ReviewPanelMode.tailscale,
+        label: 'Tailscale',
+        icon: Icons.vpn_lock_outlined,
+        open: tailscaleTabOpen,
       ),
       RightSidebarTabDescriptor(
         id: 'gsd',

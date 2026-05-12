@@ -234,6 +234,8 @@ class _SettingsSection extends StatelessWidget {
       );
 }
 
+enum _SettingsDialogSection { all, tailscale }
+
 class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({
     required this.settings,
@@ -246,6 +248,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     this.embedded = false,
+    this.initialSection = _SettingsDialogSection.all,
   });
 
   final RuntimeSettings? settings;
@@ -258,6 +261,7 @@ class _SettingsDialog extends StatefulWidget {
   final Future<void> Function(String, String) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final bool embedded;
+  final _SettingsDialogSection initialSection;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -964,33 +968,41 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       color: tcBlue.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(
-                      Icons.tune_outlined,
+                    child: Icon(
+                      widget.initialSection == _SettingsDialogSection.tailscale
+                          ? Icons.vpn_lock_outlined
+                          : Icons.tune_outlined,
                       size: 16,
                       color: tcBlue,
                     ),
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'TasteCode settings',
+                          widget.initialSection ==
+                                  _SettingsDialogSection.tailscale
+                              ? 'Tailscale remote access'
+                              : 'TasteCode settings',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: tcText,
                             fontSize: 14,
                             fontWeight: tcAppFontWeight,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Small, safe project preferences.',
+                          widget.initialSection ==
+                                  _SettingsDialogSection.tailscale
+                              ? 'Configure tailnet access, inventory, and policy preview.'
+                              : 'Small, safe project preferences.',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: tcMuted, fontSize: 11),
+                          style: const TextStyle(color: tcMuted, fontSize: 11),
                         ),
                       ],
                     ),
@@ -1042,6 +1054,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget _buildSettingsContent() {
+    if (widget.initialSection == _SettingsDialogSection.tailscale) {
+      return _buildTailscaleOnlySettingsContent();
+    }
     final helperText = _settingsScope == _settingsScopeUser
         ? 'Applies to all TasteCode workspaces on this device.'
         : 'Applies only to this project and can override user settings.';
@@ -1157,6 +1172,68 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             icon: Icons.info_outline,
             text: 'Tip: keep only the preferences you need here.',
             color: tcMuted,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTailscaleOnlySettingsContent() {
+    final parseError = widget.settings?.parseError.trim() ?? '';
+    final structuredDisabled = parseError.isNotEmpty;
+    final tailscaleSecrets = (widget.settings?.workspace.secrets ??
+            const <String, SettingsSecretState>{})
+        .entries
+        .where((entry) => entry.key.startsWith('tailscale.'))
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (parseError.isNotEmpty) ...[
+          _SettingsInlineMessage(
+            icon: Icons.error_outline,
+            text: 'Settings JSON parse error: $parseError',
+            color: tcRed,
+          ),
+          const SizedBox(height: 10),
+        ],
+        const Text(
+          'Changes apply after restarting the runtime/app. Secrets are shown only as configured/not configured.',
+          style: TextStyle(color: tcMuted, fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: Scrollbar(
+            controller: _settingsScrollController,
+            child: ListView(
+              controller: _settingsScrollController,
+              primary: false,
+              children: [
+                _buildTailscaleSettingsSection(
+                  secrets: tailscaleSecrets,
+                  structuredDisabled: structuredDisabled,
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    onPressed: _saving || structuredDisabled
+                        ? null
+                        : _saveStructuredSettings,
+                    icon: const Icon(Icons.save_outlined, size: 16),
+                    label:
+                        Text(_saving ? 'Saving…' : 'Save Tailscale Settings'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          _SettingsInlineMessage(
+            icon: Icons.error_outline,
+            text: _error!,
+            color: tcRed,
           ),
         ],
       ],

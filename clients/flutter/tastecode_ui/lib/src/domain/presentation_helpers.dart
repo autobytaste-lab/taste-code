@@ -2076,7 +2076,7 @@ String formatChatConversationTranscript(ChatConversation chat) {
 
 String formatChatMessageCopyText(ChatMessage message) {
   if (message.role == MessageRole.user) {
-    return message.text.trimRight();
+    return chatEndUserDisplayText(message.text).trimRight();
   }
   final textBlocks = <String>[];
   for (final element in message.displayElements) {
@@ -2140,7 +2140,7 @@ bool _chatMessageHasTranscriptContent(ChatMessage message) {
 
 String formatChatMessageTranscript(ChatMessage message) {
   if (message.role == MessageRole.user) {
-    return message.text.trimRight();
+    return chatEndUserDisplayText(message.text).trimRight();
   }
   final lines = <String>[];
   for (final element in message.displayElements) {

@@ -194,7 +194,22 @@ bool _savedHistoryMirrorsLiveLocalChat(
     return false;
   }
   if (saved.active || saved.running) {
-    return false;
+    final hasLiveLocalMirror = local.any((candidate) {
+      final candidateId = candidate.chatId.trim();
+      return candidateId.startsWith('local-') &&
+          candidateId != savedId &&
+          (candidate.active || candidate.running) &&
+          candidate.userCount > 0 &&
+          saved.userCount > 0 &&
+          _normalizedHistoryText(candidate.title) ==
+              _normalizedHistoryText(saved.title) &&
+          candidate.userCount == saved.userCount &&
+          saved.assistantCount <= candidate.assistantCount &&
+          saved.messageCount <= candidate.messageCount;
+    });
+    if (!hasLiveLocalMirror) {
+      return false;
+    }
   }
   for (final candidate in local) {
     final candidateId = candidate.chatId.trim();
@@ -221,6 +236,34 @@ bool _savedHistoryMirrorsLiveLocalChat(
 
 String _normalizedHistoryText(String value) {
   return value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+}
+
+String chatEndUserDisplayText(String text, {String fallback = ''}) {
+  final trimmed = text.trim();
+  final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
+  for (final pattern in const [
+    r'^Start brainstorming:\s*(.+)$',
+    r'^Start live Superpower mode:\s*(.+)$',
+    r'^Start Superpower workflow:\s*(.+)$',
+  ]) {
+    final match = RegExp(pattern, caseSensitive: false).firstMatch(compact);
+    final prompt = match?.group(1)?.trim() ?? '';
+    if (prompt.isNotEmpty) {
+      return prompt;
+    }
+  }
+  final fallbackCompact = fallback.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact == 'Start brainstorming' ||
+      compact == 'Start live Superpower mode' ||
+      compact == 'Start Superpower workflow') {
+    return fallbackCompact;
+  }
+  return trimmed;
+}
+
+String chatHistoryDisplayTitle(String title, {String fallback = 'Chat history'}) {
+  final displayText = chatEndUserDisplayText(title, fallback: fallback);
+  return displayText.isEmpty ? 'Chat history' : previewText(displayText, max: 72);
 }
 
 class ConversationElement {
@@ -457,11 +500,11 @@ class QueuedChatInput {
 }
 
 String visibleQueuedInputText(QueuedChatInput queued) {
-  final displayText = queued.displayText.trim();
+  final displayText = chatEndUserDisplayText(queued.displayText);
   if (displayText.isNotEmpty) {
     return displayText;
   }
-  return queued.attachments.isEmpty ? queued.input : '';
+  return queued.attachments.isEmpty ? chatEndUserDisplayText(queued.input) : '';
 }
 
 bool chatHasWorkforceTracking(ChatConversation chat) {
@@ -4271,10 +4314,12 @@ class ProjectChatHistoryItem {
   });
 
   factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
+    final rawTitle = _string(json['title'], fallback: 'Untitled chat');
+    final preview = _string(json['preview']);
     return ProjectChatHistoryItem(
       chatId: _string(json['chatId']),
-      title: _string(json['title'], fallback: 'Untitled chat'),
-      preview: _string(json['preview']),
+      title: chatHistoryDisplayTitle(rawTitle, fallback: preview),
+      preview: preview,
       turnCount: _int(json['turnCount']),
       userCount: _int(json['userCount'], fallback: _int(json['turnCount'])),
       assistantCount: _int(json['assistantCount']),
@@ -4291,7 +4336,7 @@ class ProjectChatHistoryItem {
   }) {
     return ProjectChatHistoryItem(
       chatId: chat.id,
-      title: chat.resolvedTitle,
+      title: chatHistoryDisplayTitle(chat.resolvedTitle, fallback: chat.preview),
       preview: chat.preview,
       turnCount: chat.userCount,
       userCount: chat.userCount,
@@ -4306,7 +4351,10 @@ class ProjectChatHistoryItem {
   factory ProjectChatHistoryItem.fromSummary(ConversationSummary summary) {
     return ProjectChatHistoryItem(
       chatId: summary.chatId,
-      title: summary.title.trim().isEmpty ? 'Chat history' : summary.title,
+      title: chatHistoryDisplayTitle(
+        summary.title.trim().isEmpty ? 'Chat history' : summary.title,
+        fallback: summary.preview,
+      ),
       preview: summary.preview,
       turnCount: summary.turnCount,
       userCount: summary.userCount,

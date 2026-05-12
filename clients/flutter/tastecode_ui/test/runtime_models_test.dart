@@ -25,6 +25,50 @@ void main() {
     );
   });
 
+  test('chat history title shows Superpower user prompt only', () {
+    expect(
+      chatHistoryDisplayTitle('Start brainstorming: build a login flow'),
+      'build a login flow',
+    );
+    expect(
+      chatHistoryDisplayTitle('Start live Superpower mode: optimize scrolling'),
+      'optimize scrolling',
+    );
+
+    final item = ProjectChatHistoryItem.fromJson({
+      'chatId': 'chat-1',
+      'title': 'Start brainstorming: diagnose sidebar lag',
+      'preview': 'Start brainstorming: diagnose sidebar lag',
+    });
+    expect(item.title, 'diagnose sidebar lag');
+  });
+
+  test('chat conversation hides Superpower launch prefixes', () {
+    final brainstorming = QueuedChatInput(
+      id: 1,
+      input: '/superpower run brainstorming --requirement "build a login flow"',
+      displayText: 'Start brainstorming: build a login flow',
+      attachments: const [],
+    );
+    final liveMode = QueuedChatInput(
+      id: 2,
+      input: '/superpower run brainstorming --requirement "optimize scrolling"',
+      displayText: 'Start live Superpower mode: optimize scrolling',
+      attachments: const [],
+    );
+
+    expect(visibleQueuedInputText(brainstorming), 'build a login flow');
+    expect(visibleQueuedInputText(liveMode), 'optimize scrolling');
+    expect(
+      formatChatMessageCopyText(ChatMessage.user(visibleQueuedInputText(brainstorming))),
+      'build a login flow',
+    );
+    expect(
+      formatChatMessageTranscript(ChatMessage.user('Start brainstorming: diagnose sidebar lag')),
+      'diagnose sidebar lag',
+    );
+  });
+
   test('browser target helpers accept http urls for right-panel tabs', () {
     expect(isBrowserPreviewableTarget('https://example.com/page'), isTrue);
     expect(browserUriForTarget('https://example.com/page', '/repo').toString(),
@@ -2615,6 +2659,44 @@ void main() {
     expect(merged.map((item) => item.chatId), [
       'local-20260511120000-1',
       'chat-b',
+    ]);
+  });
+
+  test(
+      'project chat history merge hides active saved backing row for live local chat',
+      () {
+    final local = ProjectChatHistoryItem.fromJson({
+      'chatId': 'local-20260511120000-1',
+      'title': 'Build dashboard',
+      'preview': 'Using tools',
+      'turnCount': 1,
+      'userCount': 1,
+      'assistantCount': 1,
+      'messageCount': 2,
+      'active': true,
+      'running': true,
+      'status': 'running',
+    });
+    final activeSavedBackingSession = ProjectChatHistoryItem.fromJson({
+      'chatId': 'autosave-session',
+      'title': 'Build dashboard',
+      'preview': 'Build dashboard',
+      'turnCount': 1,
+      'userCount': 1,
+      'assistantCount': 0,
+      'messageCount': 1,
+      'active': true,
+      'running': true,
+      'status': 'active',
+    });
+
+    final merged = mergeProjectChatHistory(
+      local: [local],
+      saved: [activeSavedBackingSession],
+    );
+
+    expect(merged.map((item) => item.chatId), [
+      'local-20260511120000-1',
     ]);
   });
 
