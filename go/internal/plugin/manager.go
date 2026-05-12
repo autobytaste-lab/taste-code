@@ -733,6 +733,9 @@ func validatePluginManifest(root string, manifest PluginManifest) error {
 			return err
 		}
 	}
+	if err := ValidatePluginMcpServers(manifest.Name, manifest.McpServers); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1061,12 +1064,13 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 			DefaultEnabled: manifest.DefaultEnabled,
 			Root:           dir,
 		},
-		Hooks:     manifest.Hooks,
-		Lifecycle: manifest.Lifecycle,
-		Tools:     tools,
-		UI:        manifest.UI,
-		Active:    enabled,
-		State:     PluginStateValidated,
+		Hooks:      manifest.Hooks,
+		Lifecycle:  manifest.Lifecycle,
+		Tools:      tools,
+		UI:         manifest.UI,
+		McpServers: manifest.McpServers,
+		Active:     enabled,
+		State:      PluginStateValidated,
 	}
 
 	if err := pm.registerLocked(p); err != nil {
