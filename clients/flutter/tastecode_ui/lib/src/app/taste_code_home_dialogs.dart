@@ -2,20 +2,6 @@
 part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
-  Future<void> _copyActiveChatConversation() async {
-    final chat = _activeChat;
-    final transcript = formatChatConversationTranscript(chat);
-    if (transcript.trim().isEmpty) {
-      showTasteCodeToast(context, 'No conversation to copy');
-      return;
-    }
-    await Clipboard.setData(ClipboardData(text: transcript));
-    if (!mounted) {
-      return;
-    }
-    showTasteCodeToast(context, '${chat.messageCount} messages copied');
-  }
-
   Future<void> _showPairRuntimeDialog() async {
     if (!mounted) {
       return;

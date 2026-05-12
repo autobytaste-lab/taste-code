@@ -3,6 +3,7 @@ part of '../tastecode_ui.dart';
 
 List<Widget> _buildConversationElementWidgets(
   List<ConversationElement> elements, {
+  required Object messageRevealKey,
   required Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk,
   required VoidCallback onStopTurn,
   required bool selectableText,
@@ -35,7 +36,7 @@ List<Widget> _buildConversationElementWidgets(
     ));
   }
 
-  void flushTools() {
+  void flushTools({bool loopActive = false}) {
     if (toolBuffer.isEmpty) {
       return;
     }
@@ -44,6 +45,7 @@ List<Widget> _buildConversationElementWidgets(
       tools: tools,
       summary: toolLoopCount == 1 ? turnSummary : null,
       workspacePath: workspacePath,
+      activeToolLoop: loopActive,
     );
     if (!display.hasActivity) {
       toolBuffer.clear();
@@ -53,8 +55,10 @@ List<Widget> _buildConversationElementWidgets(
     addAnimatedBlock(
       _TurnActivitySummary(
         display: display,
+        toolLoopActive: loopActive,
         onStopRunningTool: onStopTurn,
         turnChangeControls: toolLoopCount == 1 ? turnChangeControls : null,
+        assistantText: assistantText,
         workspacePath: workspacePath,
         runtimeBaseUrl: runtimeBaseUrl,
         onShowArtifactInReview: onShowArtifactInReview,
@@ -78,6 +82,10 @@ List<Widget> _buildConversationElementWidgets(
         addAnimatedBlock(
           _AssistantTextBlock(
             text: text,
+            revealKey: assistantRevealKey(
+              messageRevealKey: messageRevealKey,
+              blockIndex: blockIndex,
+            ),
             selectable: selectableText,
             workspacePath: workspacePath,
             onShowArtifactInReview: onShowArtifactInReview,
@@ -111,7 +119,7 @@ List<Widget> _buildConversationElementWidgets(
         break;
     }
   }
-  flushTools();
+  flushTools(loopActive: !selectableText);
   return widgets;
 }
 
@@ -136,28 +144,13 @@ class _AssistantStreamingPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(
-            color: tcMuted.withValues(alpha: 0.7),
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          'Writing…',
-          style: TextStyle(
-            color: tcMuted.withValues(alpha: 0.85),
-            fontWeight: tcConversationFontWeight,
-            height: 1.55,
-            fontSize: tcAssistantBodyFontSize,
-          ),
-        ),
-      ],
+    return const _RunningToolRevealText(
+      'Thinking',
+      style: TextStyle(
+        fontWeight: tcConversationFontWeight,
+        height: 1.55,
+        fontSize: tcAssistantBodyFontSize,
+      ),
     );
   }
 }
@@ -165,6 +158,7 @@ class _AssistantStreamingPlaceholder extends StatelessWidget {
 class _AssistantTextBlock extends StatelessWidget {
   const _AssistantTextBlock({
     required this.text,
+    required this.revealKey,
     required this.selectable,
     required this.workspacePath,
     required this.onShowArtifactInReview,
@@ -173,6 +167,7 @@ class _AssistantTextBlock extends StatelessWidget {
   });
 
   final String text;
+  final Object revealKey;
   final bool selectable;
   final String workspacePath;
   final ValueChanged<String> onShowArtifactInReview;
@@ -223,10 +218,7 @@ class _AssistantTextBlock extends StatelessWidget {
       body = _StreamingAssistantText(text: renderText, style: _style);
     }
     final reveal = AssistantBlurryReveal(
-      revealKey: assistantRevealKey(
-        text: renderText,
-        selectable: selectable,
-      ),
+      revealKey: revealKey,
       textLength: renderText.length,
       isStreaming: !selectable,
       child: body,
@@ -267,6 +259,9 @@ class AssistantStreamingTextTestHarness extends StatelessWidget {
   Widget build(BuildContext context) {
     return _AssistantTextBlock(
       text: text,
+      revealKey: assistantRevealKey(
+        messageRevealKey: 'test-assistant-message',
+      ),
       selectable: selectable,
       workspacePath: '',
       onShowArtifactInReview: (_) {},
@@ -277,10 +272,10 @@ class AssistantStreamingTextTestHarness extends StatelessWidget {
 }
 
 Object assistantRevealKey({
-  required String text,
-  required bool selectable,
+  required Object messageRevealKey,
+  int blockIndex = 0,
 }) {
-  return Object.hash(selectable, text.length, text.hashCode);
+  return Object.hash(messageRevealKey, blockIndex);
 }
 
 class _AssistantMarkdownBlock extends StatelessWidget {
@@ -816,9 +811,28 @@ String assistantVisibleStreamingText(String text) {
   var fenceMarker = '';
   var tableHasSeparator = false;
 
-  void closeBlockAt(int end) {
+  void markVisibleThrough(int end) {
     if (!insideFence && end > visibleEnd) {
       visibleEnd = end;
+    }
+  }
+
+  void markParagraphVisibleThrough(int end) {
+    final sentenceEnd = _assistantLastCompleteSentenceEnd(
+      text,
+      start: blockStart,
+      end: end,
+    );
+    if (sentenceEnd > 0) {
+      markVisibleThrough(sentenceEnd);
+    }
+  }
+
+  void closeBlockAt(int end) {
+    if (blockKind == _AssistantMarkdownBlockKind.paragraph) {
+      markParagraphVisibleThrough(end);
+    } else {
+      markVisibleThrough(end);
     }
     blockKind = _AssistantMarkdownBlockKind.none;
     blockStart = end;
@@ -919,12 +933,73 @@ String assistantVisibleStreamingText(String text) {
       blockStart = math.min(blockStart, line.start);
       tableHasSeparator = false;
     }
+    markParagraphVisibleThrough(line.end);
   }
 
   if (visibleEnd <= 0) {
     return '';
   }
   return text.substring(0, visibleEnd);
+}
+
+int _assistantLastCompleteSentenceEnd(
+  String text, {
+  required int start,
+  required int end,
+}) {
+  final safeStart = math.max(0, math.min(start, text.length));
+  final safeEnd = math.max(safeStart, math.min(end, text.length));
+  var visibleEnd = 0;
+  for (var index = safeStart; index < safeEnd; index += 1) {
+    final unit = text.codeUnitAt(index);
+    if (!_assistantIsSentenceTerminal(unit)) {
+      continue;
+    }
+    var cursor = index + 1;
+    while (cursor < safeEnd &&
+        _assistantIsSentenceCloser(text.codeUnitAt(cursor))) {
+      cursor += 1;
+    }
+    if (cursor < safeEnd &&
+        !_assistantIsSentenceBoundaryAfter(text.codeUnitAt(cursor))) {
+      continue;
+    }
+    while (cursor < safeEnd &&
+        _assistantIsSentenceBoundaryAfter(text.codeUnitAt(cursor))) {
+      cursor += 1;
+    }
+    visibleEnd = cursor;
+  }
+  return visibleEnd;
+}
+
+bool _assistantIsSentenceTerminal(int codeUnit) {
+  return codeUnit == 0x2e || // .
+      codeUnit == 0x21 || // !
+      codeUnit == 0x3f || // ?
+      codeUnit == 0x2026 || // …
+      codeUnit == 0x3002 || // 。
+      codeUnit == 0xff01 || // ！
+      codeUnit == 0xff1f; // ？
+}
+
+bool _assistantIsSentenceCloser(int codeUnit) {
+  return codeUnit == 0x22 || // "
+      codeUnit == 0x27 || // '
+      codeUnit == 0x29 || // )
+      codeUnit == 0x5d || // ]
+      codeUnit == 0x7d || // }
+      codeUnit == 0x2019 || // ’
+      codeUnit == 0x201d || // ”
+      codeUnit == 0x300d || // 」
+      codeUnit == 0x300f; // 』
+}
+
+bool _assistantIsSentenceBoundaryAfter(int codeUnit) {
+  return codeUnit == 0x20 ||
+      codeUnit == 0x09 ||
+      codeUnit == 0x0a ||
+      codeUnit == 0x0d;
 }
 
 enum _AssistantMarkdownBlockKind {
@@ -1032,40 +1107,46 @@ class AssistantRevealProfile {
     required this.maxBlur,
     required this.duration,
     required this.translateY,
+    required this.initialOpacity,
   });
 
   final double maxBlur;
   final Duration duration;
   final double translateY;
+  final double initialOpacity;
 }
 
 AssistantRevealProfile assistantRevealProfileForTextLength(int textLength) {
   final length = math.max(0, textLength);
   if (length >= 60000) {
     return const AssistantRevealProfile(
-      maxBlur: 0.6,
-      duration: Duration(milliseconds: 160),
+      maxBlur: 0.35,
+      duration: Duration(milliseconds: 240),
       translateY: 0,
+      initialOpacity: 0.92,
     );
   }
   if (length >= 12000) {
     return const AssistantRevealProfile(
-      maxBlur: 1.0,
-      duration: Duration(milliseconds: 200),
-      translateY: 1,
+      maxBlur: 0.65,
+      duration: Duration(milliseconds: 320),
+      translateY: 0.5,
+      initialOpacity: 0.88,
     );
   }
   if (length >= 2500) {
     return const AssistantRevealProfile(
-      maxBlur: 1.8,
-      duration: Duration(milliseconds: 260),
-      translateY: 3,
+      maxBlur: 1.2,
+      duration: Duration(milliseconds: 430),
+      translateY: 2,
+      initialOpacity: 0.76,
     );
   }
   return const AssistantRevealProfile(
-    maxBlur: 3.4,
-    duration: Duration(milliseconds: 420),
-    translateY: 7,
+    maxBlur: 2.4,
+    duration: Duration(milliseconds: 680),
+    translateY: 5,
+    initialOpacity: 0.58,
   );
 }
 
@@ -1124,17 +1205,29 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
-        final value = Curves.easeOutCubic.transform(_controller.value);
-        final blur = (1 - value) * profile.maxBlur;
-        final translateY = (1 - value) * profile.translateY;
+        final rawValue = _controller.value.clamp(0.0, 1.0);
+        final blurValue = Curves.easeOutQuart.transform(rawValue);
+        final motionValue = Curves.easeOutCubic.transform(rawValue);
+        final opacityValue = Curves.easeOutCubic.transform(rawValue);
+        final blur = (1 - blurValue) * profile.maxBlur;
+        final translateY = (1 - motionValue) * profile.translateY;
+        final opacity = ui.lerpDouble(
+              profile.initialOpacity,
+              1,
+              opacityValue,
+            ) ??
+            1;
+        final revealedChild = blur <= 0.01
+            ? child
+            : ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: child,
+              );
         return Transform.translate(
           offset: Offset(0, translateY),
           child: Opacity(
-            opacity: value.clamp(0.0, 1.0),
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-              child: child,
-            ),
+            opacity: opacity.clamp(0.0, 1.0),
+            child: revealedChild,
           ),
         );
       },

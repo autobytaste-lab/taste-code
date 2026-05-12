@@ -240,7 +240,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           'Review the current workspace changes and prepare a concise commit summary.',
         ),
         onRunGitAction: (action) => unawaited(_runGitAction(action)),
-        onCopyConversation: _copyActiveChatConversation,
         onToggleTerminal: () {
           if (mobileLayout) {
             _openMobileTerminalSheet();

@@ -3708,7 +3708,18 @@ func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) str
 	if summary.Failed > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed", summary.Failed))
 	}
-	line := glyphStyle.Render(glyph) + " " + nameStyle.Render(label) + metaStyle.Render(status)
+	line := ""
+	if summary.Status == "running" {
+		line = glyph + " " + defaultString(summary.Phase, "Tools") + status
+		if len(parts) > 0 {
+			line += "  ·  " + strings.Join(parts, "  ·  ")
+		}
+		if summary.Detail != "" {
+			line += "  ·  " + summary.Detail
+		}
+		return fitLine(runningToolCallRevealText(line, frame), max(1, width))
+	}
+	line = glyphStyle.Render(glyph) + " " + nameStyle.Render(label) + metaStyle.Render(status)
 	if len(parts) > 0 {
 		line += metaStyle.Render("  ·  " + strings.Join(parts, "  ·  "))
 	}
@@ -3875,12 +3886,24 @@ func renderExploringToolGroupWithFrame(entries []bubbleEntry, width int, showOut
 		detailStyle = toolHeaderDetailStyle
 		status = " running"
 	}
-	header := glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
-	if meta := exploringGroupMeta(entries, index, total); meta != "" {
-		header += mutedStyle.Render("  ·  " + meta)
-	}
-	if detail := exploringGroupDetail(entries); detail != "" {
-		header += detailStyle.Render(" " + detail)
+	header := ""
+	if running > 0 && failed == 0 {
+		header = glyph + " Exploring" + status
+		if meta := exploringGroupMeta(entries, index, total); meta != "" {
+			header += "  ·  " + meta
+		}
+		if detail := exploringGroupDetail(entries); detail != "" {
+			header += " " + detail
+		}
+		header = runningToolCallRevealText(header, frame)
+	} else {
+		header = glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
+		if meta := exploringGroupMeta(entries, index, total); meta != "" {
+			header += mutedStyle.Render("  ·  " + meta)
+		}
+		if detail := exploringGroupDetail(entries); detail != "" {
+			header += detailStyle.Render(" " + detail)
+		}
 	}
 	lines := []string{header}
 	if showOutput {
@@ -3979,15 +4002,34 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 			status += "  " + askUserQuestionWaitLabel(frame)
 		}
 	}
-	header := glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
-	if detail := toolHeaderDetail(rawName, entry); detail != "" && !askWaiting {
-		header += detailStyle.Render(" " + detail)
-	}
-	if meta := toolHeaderMeta(entry, index, total); meta != "" {
-		header += metaStyle.Render("  ·  " + meta)
-	}
-	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
-		header += mutedStyle.Render("  ·  ctrl+o details")
+	header := ""
+	if entry.Running && !entry.IsError && !askWaiting {
+		label := name
+		if isBashToolName(rawName) {
+			label = "Executing"
+		}
+		header = glyph + " " + label + status
+		if detail := toolHeaderDetail(rawName, entry); detail != "" {
+			header += " " + detail
+		}
+		if meta := toolHeaderMeta(entry, index, total); meta != "" {
+			header += "  ·  " + meta
+		}
+		if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
+			header += "  ·  ctrl+o details"
+		}
+		header = runningToolCallRevealText(header, frame)
+	} else {
+		header = glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
+		if detail := toolHeaderDetail(rawName, entry); detail != "" && !askWaiting {
+			header += detailStyle.Render(" " + detail)
+		}
+		if meta := toolHeaderMeta(entry, index, total); meta != "" {
+			header += metaStyle.Render("  ·  " + meta)
+		}
+		if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
+			header += mutedStyle.Render("  ·  ctrl+o details")
+		}
 	}
 	header = fitLine(header, max(1, width))
 	lines := []string{header}
@@ -4107,9 +4149,13 @@ func animatedToolName(name string, frame int, running bool) string {
 		name = "tool"
 	}
 	if running {
-		return revealText(name, frame, runningRevealPalette())
+		return runningToolCallRevealText(name, frame)
 	}
 	return gradientText(name, 1, []lipgloss.Color{"#E3C75F"})
+}
+
+func runningToolCallRevealText(text string, frame int) string {
+	return revealText(text, frame, runningRevealPalette())
 }
 
 func revealText(text string, frame int, palette []lipgloss.Color) string {

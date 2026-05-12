@@ -183,15 +183,46 @@ List<DetectedPreviewUrl> detectLocalPreviewUrls(
     return const [];
   }
   final reason = _previewDetectionReason(trimmed);
+  return _detectHttpUrls(
+    trimmed,
+    sourceKey: sourceKey,
+    reason: reason,
+    localOnly: true,
+  );
+}
+
+List<DetectedPreviewUrl> detectConversationHttpUrls(
+  String text, {
+  String sourceKey = '',
+}) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return const [];
+  }
+  return _detectHttpUrls(
+    trimmed,
+    sourceKey: sourceKey,
+    reason: 'conversation',
+    localOnly: false,
+  );
+}
+
+List<DetectedPreviewUrl> _detectHttpUrls(
+  String text, {
+  required String sourceKey,
+  required String reason,
+  required bool localOnly,
+}) {
   final seen = <String>{};
   final urls = <DetectedPreviewUrl>[];
   final matches = RegExp(
     r'''https?://[^\s\])}'"<>]+''',
     caseSensitive: false,
-  ).allMatches(trimmed);
+  ).allMatches(text);
   for (final match in matches) {
     final raw = match.group(0)?.trim() ?? '';
-    final uri = _normalizedLocalPreviewUri(raw);
+    final uri =
+        localOnly ? _normalizedLocalPreviewUri(raw) : _normalizedHttpUri(raw);
     if (uri == null) {
       continue;
     }
@@ -209,6 +240,33 @@ List<DetectedPreviewUrl> detectLocalPreviewUrls(
     );
   }
   return urls;
+}
+
+Uri? _normalizedHttpUri(String raw) {
+  var candidate = raw.trim();
+  while (candidate.endsWith('.') ||
+      candidate.endsWith(',') ||
+      candidate.endsWith(';') ||
+      candidate.endsWith(':')) {
+    candidate = candidate.substring(0, candidate.length - 1);
+  }
+  final uri = Uri.tryParse(candidate);
+  if (uri == null) {
+    return null;
+  }
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') {
+    return null;
+  }
+  if (uri.host.trim().isEmpty) {
+    return null;
+  }
+  final normalizedPath = uri.path.isEmpty ? '/' : uri.path;
+  return uri.replace(
+    scheme: scheme,
+    host: uri.host.toLowerCase(),
+    path: normalizedPath,
+  );
 }
 
 Uri? _normalizedLocalPreviewUri(String raw) {

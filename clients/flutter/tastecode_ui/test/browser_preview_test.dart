@@ -71,6 +71,30 @@ LAN: http://10.0.0.8:3000/
     });
   });
 
+  group('detectConversationHttpUrls', () {
+    test('detects http and https URLs from assistant summary text', () {
+      final urls = detectConversationHttpUrls(
+        'Done. Open https://example.com/docs and http://localhost:5173/ to review.',
+      );
+
+      expect(urls.map((url) => url.uri.toString()), [
+        'https://example.com/docs',
+        'http://localhost:5173/',
+      ]);
+      expect(urls.every((url) => url.reason == 'conversation'), isTrue);
+    });
+
+    test('normalizes duplicates and trims trailing punctuation', () {
+      final urls = detectConversationHttpUrls(
+        'Preview: https://example.com/path, then https://example.com/path.',
+      );
+
+      expect(urls, hasLength(1));
+      expect(urls.single.uri.toString(), 'https://example.com/path');
+      expect(urls.single.displayLabel, 'example.com/path');
+    });
+  });
+
   group('normalizeBrowserAddressInput', () {
     test('accepts complete http and https URLs', () {
       expect(
@@ -143,7 +167,8 @@ LAN: http://10.0.0.8:3000/
       );
 
       final loading = state.startNavigation(Uri.parse('https://example.com/'));
-      final loaded = loading.finishNavigation(Uri.parse('https://example.com/docs'));
+      final loaded =
+          loading.finishNavigation(Uri.parse('https://example.com/docs'));
 
       expect(loading.loading, isTrue);
       expect(loading.addressText, 'https://example.com/');
@@ -223,7 +248,8 @@ LAN: http://10.0.0.8:3000/
       expect(message, contains('Source trace context:'));
       expect(message, contains('- Status: unavailable'));
       expect(message, contains('- Confidence: unavailable'));
-      expect(message, contains('No Flutter Inspector target matched this page.'));
+      expect(
+          message, contains('No Flutter Inspector target matched this page.'));
     });
 
     test('formats exact Flutter inspector source context', () {
@@ -307,7 +333,8 @@ LAN: http://10.0.0.8:3000/
         discovered: true,
       );
 
-      expect(target.matchesPage(Uri.parse('http://LOCALHOST:5173/counter')), isTrue);
+      expect(target.matchesPage(Uri.parse('http://LOCALHOST:5173/counter')),
+          isTrue);
       expect(target.matchesPage(Uri.parse('http://localhost:3000/')), isFalse);
     });
   });
@@ -322,7 +349,8 @@ LAN: http://10.0.0.8:3000/
         discovered: true,
       );
 
-      expect(target.matchesPage(Uri.parse('http://localhost:5173/counter')), isTrue);
+      expect(target.matchesPage(Uri.parse('http://localhost:5173/counter')),
+          isTrue);
       expect(target.matchesPage(Uri.parse('http://localhost:3000/')), isFalse);
     });
   });

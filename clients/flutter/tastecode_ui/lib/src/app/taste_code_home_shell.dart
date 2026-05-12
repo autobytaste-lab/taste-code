@@ -73,7 +73,6 @@ class _TasteCodeHomeShellActions {
     required this.onRefreshWorkspace,
     required this.onPrepareCommit,
     required this.onRunGitAction,
-    required this.onCopyConversation,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
     required this.onOpenServerControl,
@@ -99,7 +98,6 @@ class _TasteCodeHomeShellActions {
   final Future<void> Function() onRefreshWorkspace;
   final VoidCallback onPrepareCommit;
   final ValueChanged<RuntimeGitAction> onRunGitAction;
-  final VoidCallback onCopyConversation;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
   final VoidCallback onOpenServerControl;
@@ -176,7 +174,6 @@ class _TasteCodeHomeShell extends StatelessWidget {
               onRefreshWorkspace: actions.onRefreshWorkspace,
               onPrepareCommit: actions.onPrepareCommit,
               onRunGitAction: actions.onRunGitAction,
-              onCopyConversation: actions.onCopyConversation,
               onToggleTerminal: actions.onToggleTerminal,
               onToggleDeveloperLogs: actions.onToggleDeveloperLogs,
               onOpenServerControl: actions.onOpenServerControl,

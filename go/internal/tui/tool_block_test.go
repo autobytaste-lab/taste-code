@@ -412,6 +412,54 @@ func TestToolHeaderFormatNoArgs(t *testing.T) {
 	}
 }
 
+func TestRunningToolHeaderRevealShimmersWholeDisplay(t *testing.T) {
+	entry := bubbleEntry{
+		ToolName:  "read_file",
+		ToolInput: `{"path":"go/internal/tui/tool_display.go"}`,
+		Running:   true,
+	}
+
+	lines := renderToolBlockRowWithFrame(entry, 120, false, 3, 1, 2)
+	if len(lines) == 0 {
+		t.Fatal("expected rendered tool lines")
+	}
+	header := lines[0]
+	plain := stripANSI(header)
+
+	for _, want := range []string{"◆ read running", "tool_display.go", "1/2"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("running header should contain %q after stripping ANSI; got %q", want, plain)
+		}
+	}
+	if !strings.Contains(header, "[") {
+		t.Fatalf("running header should include shimmer ANSI styling; got %q", header)
+	}
+	if visibleRuneLen(header) != len([]rune(plain)) {
+		t.Fatalf("shimmer should not change visible width: visible=%d plain=%d header=%q", visibleRuneLen(header), len([]rune(plain)), header)
+	}
+}
+
+func TestDoneToolHeaderDoesNotUseRunningReveal(t *testing.T) {
+	entry := bubbleEntry{
+		ToolName:  "read_file",
+		ToolInput: `{"path":"go/internal/tui/tool_display.go"}`,
+	}
+
+	lines := renderToolBlockRowWithFrame(entry, 120, false, 3, 0, 0)
+	if len(lines) == 0 {
+		t.Fatal("expected rendered tool lines")
+	}
+	header := lines[0]
+	plain := stripANSI(header)
+
+	if strings.Contains(plain, "running") {
+		t.Fatalf("done header should not contain running status; got %q", plain)
+	}
+	if !strings.Contains(plain, "◆ read") || !strings.Contains(plain, "tool_display.go") {
+		t.Fatalf("done header should preserve tool label/detail; got %q", plain)
+	}
+}
+
 // ── Helper ───────────────────────────────────────────────────────────────────
 
 func strPtr(s string) *string {
