@@ -48,6 +48,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       plugins: List.unmodifiable(_plugins),
       onRefresh: _loadPlugins,
       onSetEnabled: _setPluginEnabled,
+      onCreateMcpGuide: _createPluginMcpGuide,
       onReturnToChat: () {
         _setHomeState(() {
           _pluginsPageVisible = false;

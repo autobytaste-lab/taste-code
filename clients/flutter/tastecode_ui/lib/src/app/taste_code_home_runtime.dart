@@ -68,6 +68,17 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     return plugins;
   }
 
+  Future<PluginMcpGuideResult> _createPluginMcpGuide(
+    PluginMcpGuideRequest request,
+  ) async {
+    final result = await _api.createPluginMcpGuide(request);
+    if (!mounted) {
+      return result;
+    }
+    _setHomeState(() => _applyPluginSummaries(result.plugins));
+    return result;
+  }
+
   void _applyPluginSummaries(List<PluginSummaryItem> plugins) {
     _plugins = plugins;
     final validKeys = <String>{};

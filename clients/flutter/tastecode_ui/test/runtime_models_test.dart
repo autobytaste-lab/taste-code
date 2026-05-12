@@ -804,6 +804,56 @@ void main() {
     expect(status.servers.single.smokeTests.single.tool, 'get_me');
   });
 
+  test('PluginMcpGuideResult parses created plugin response without secrets',
+      () {
+    final result = PluginMcpGuideResult.fromJson({
+      'pluginId': 'user-mcp@external',
+      'manifestPath': '/tmp/.tastecode/plugins/installed/user-mcp/plugin.json',
+      'sourceKind': 'install_command',
+      'serverName': 'github',
+      'plugins': {
+        'plugins': [
+          {
+            'id': 'user-mcp@external',
+            'name': 'user-mcp',
+            'enabled': true,
+            'mcp': {
+              'declaredCount': 1,
+              'readyCount': 0,
+              'blockedCount': 1,
+              'failedCount': 0,
+            },
+          }
+        ],
+      },
+    });
+
+    expect(result.pluginId, 'user-mcp@external');
+    expect(result.sourceKind, 'install_command');
+    expect(result.serverName, 'github');
+    expect(result.plugins.single.mcp.needsSecrets, isTrue);
+  });
+
+  test('PluginMcpGuideRequest serializes secret references and smoke tests',
+      () {
+    const request = PluginMcpGuideRequest(
+      source: 'npx -y @modelcontextprotocol/server-github',
+      serverName: 'github',
+      bundleName: 'user-mcp',
+      requiredSecrets: {'GITHUB_TOKEN': 'GitHub token'},
+      smokeTests: [
+        PluginMcpSmokeTestSpec(name: 'search', tool: 'search_repositories')
+      ],
+    );
+
+    final json = request.toJson();
+    expect(json['source'], 'npx -y @modelcontextprotocol/server-github');
+    expect(json['requiredSecrets'], {'GITHUB_TOKEN': 'GitHub token'});
+    expect(json.toString(), isNot(contains('secret-token')));
+    expect((json['smokeTests'] as List).single,
+        containsPair('tool', 'search_repositories'));
+  });
+
   test('pluginSidebarActionPrompt builds generic plugin run slash command', () {
     final plugin = PluginSummaryItem.fromJson({
       'id': 'voice@bundled',
