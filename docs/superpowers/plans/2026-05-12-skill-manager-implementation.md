@@ -2136,7 +2136,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 11: Commit Task 6**
+- [x] **Step 11: Commit Task 6**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -2254,7 +2254,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/skills -run TestSe
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit Task 7**
+- [x] **Step 5: Commit Task 7**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -2269,7 +2269,7 @@ git commit -m "feat: include bundled superpower skills in catalog"
 **Files:**
 - Potential fixes in files touched by earlier tasks only.
 
-- [ ] **Step 1: Run Go tests**
+- [x] **Step 1: Run Go tests**
 
 Run:
 
@@ -2289,7 +2289,9 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 3: Run static analysis if available**
+Validation note: skill-manager targeted tests passed (`SkillsManagerPage filters and selects skills`, `plugin MCP mode shows skill composer prefix`, `composeSkillPrompt prefixes skills in stack order`). The full `test/widget_test.dart` run is currently blocked by the unrelated existing `browser tab exposes editable address field and navigates typed URL` expectation for `tool-open-browser-preview`.
+
+- [x] **Step 3: Run static analysis if available**
 
 Run:
 
@@ -2298,6 +2300,8 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter ana
 ```
 
 Expected: no new errors from Skill Manager files.
+
+Validation note: replaced the new Skills Manager `withOpacity` calls with `withValues`. `flutter analyze` still exits non-zero only for pre-existing `auth_controller.dart` `annotate_overrides` infos.
 
 - [ ] **Step 4: Manual acceptance flow**
 
@@ -2316,7 +2320,7 @@ Start the runtime/UI using the project’s normal development command, then veri
 11. Delete the project skill after confirmation.
 12. Confirm bundled/read-only skills cannot be edited directly but can be copied to project.
 
-- [ ] **Step 5: Commit validation fixes**
+- [x] **Step 5: Commit validation fixes**
 
 If validation required fixes:
 
@@ -2327,6 +2331,8 @@ git commit -m "fix: stabilize skill manager validation"
 ```
 
 If no fixes were needed, do not create an empty commit.
+
+Validation fix committed: replaced Skills Manager deprecated color opacity calls with `withValues`; plan validation notes updated.
 
 ---
 
