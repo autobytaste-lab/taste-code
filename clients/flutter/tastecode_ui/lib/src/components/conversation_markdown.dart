@@ -184,14 +184,23 @@ class _AssistantTextBlock extends StatelessWidget {
     } else {
       body = _StreamingAssistantText(text: text, style: _style);
     }
+    final reveal = AssistantBlurryReveal(
+      revealKey: assistantRevealKey(
+        text: text,
+        selectable: selectable,
+      ),
+      textLength: text.length,
+      isStreaming: !selectable,
+      child: body,
+    );
     if (artifactLinks.isEmpty) {
-      return RepaintBoundary(child: body);
+      return RepaintBoundary(child: reveal);
     }
     return RepaintBoundary(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          body,
+          reveal,
           const SizedBox(height: 8),
           _ArtifactLinkWrap(
             links: artifactLinks,
@@ -203,6 +212,13 @@ class _AssistantTextBlock extends StatelessWidget {
       ),
     );
   }
+}
+
+Object assistantRevealKey({
+  required String text,
+  required bool selectable,
+}) {
+  return Object.hash(selectable, text.length, text.hashCode);
 }
 
 class _AssistantMarkdownBlock extends StatelessWidget {
@@ -278,7 +294,6 @@ class _StreamingAssistantMarkdownBlockState
     extends State<_StreamingAssistantMarkdownBlock> {
   static const _plainTextStreamingThreshold = 18000;
   static const _syntaxHighlightStreamingThreshold = 6000;
-  static const _animatedSectionLimit = 12;
 
   var _generation = 0;
   var _previousLength = 0;
@@ -346,7 +361,7 @@ class _StreamingAssistantMarkdownBlockState
     final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
     final enableSyntaxHighlight =
         widget.text.length <= _syntaxHighlightStreamingThreshold;
-    final animateSections = sections.length <= _animatedSectionLimit;
+    const animateSections = false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -771,6 +786,7 @@ AssistantRevealProfile assistantRevealProfileForTextLength(int textLength) {
 
 class AssistantBlurryReveal extends StatefulWidget {
   const AssistantBlurryReveal({
+    super.key,
     required this.child,
     required this.revealKey,
     required this.textLength,
@@ -857,8 +873,6 @@ class _StreamingAssistantText extends StatefulWidget {
 }
 
 class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
-  static const _animatedSectionLimit = 16;
-
   var _generation = 0;
   var _previousLength = 0;
   var _sections = const <String>[];
@@ -918,7 +932,7 @@ class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
     if (sections.isEmpty) {
       return const SizedBox.shrink();
     }
-    final animateSections = sections.length <= _animatedSectionLimit;
+    const animateSections = false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,

@@ -39,6 +39,28 @@ void main() {
     });
   });
 
+  group('assistantRevealKey', () {
+    test('changes when text content, length, or final state changes', () {
+      final streaming = assistantRevealKey(text: 'hello', selectable: false);
+      final streamingMore =
+          assistantRevealKey(text: 'hello!', selectable: false);
+      final replacedSameLength =
+          assistantRevealKey(text: 'hullo', selectable: false);
+      final finalSameText = assistantRevealKey(text: 'hello', selectable: true);
+
+      expect(streamingMore, isNot(streaming));
+      expect(replacedSameLength, isNot(streaming));
+      expect(finalSameText, isNot(streaming));
+    });
+
+    test('stays stable for identical text and final state', () {
+      expect(
+        assistantRevealKey(text: 'same assistant text', selectable: true),
+        assistantRevealKey(text: 'same assistant text', selectable: true),
+      );
+    });
+  });
+
   test(
       'linkifyBareHttpUrlsForMarkdown turns plain http urls into clickable links',
       () {
