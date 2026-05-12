@@ -3549,6 +3549,7 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.plugins,
     required this.onRefresh,
     required this.onSetEnabled,
+    required this.onCreateMcpGuide,
     required this.onReturnToChat,
   });
 
@@ -3556,6 +3557,8 @@ class _PluginMarketplacePage extends StatefulWidget {
   final Future<List<PluginSummaryItem>> Function() onRefresh;
   final Future<List<PluginSummaryItem>> Function(String id, bool enabled)
       onSetEnabled;
+  final Future<PluginMcpGuideResult> Function(PluginMcpGuideRequest request)
+      onCreateMcpGuide;
   final VoidCallback onReturnToChat;
 
   @override
@@ -3657,6 +3660,52 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         _plugins = plugins;
         _clearMissingSelectedPlugin();
       });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _openMcpGuideDialog() async {
+    if (_busyId != null) {
+      return;
+    }
+    final request = await showDialog<PluginMcpGuideRequest>(
+      context: context,
+      builder: (context) => const _PluginMcpGuideDialog(),
+    );
+    if (request == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _busyId = '__mcp_guide__';
+      _error = null;
+    });
+    try {
+      final result = await widget.onCreateMcpGuide(request);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _plugins = result.plugins;
+        _selectedPluginId = result.pluginId;
+        _tab = _PluginMarketplaceTab.plugins;
+        _clearMissingSelectedPlugin();
+      });
+      showTasteCodeToast(
+        context,
+        'Created ${result.serverName} MCP plugin bundle',
+      );
     } catch (error) {
       if (!mounted) {
         return;
@@ -3835,10 +3884,18 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               borderRadius: BorderRadius.circular(10),
               side: const BorderSide(color: Color(0xff393939)),
             ),
-            onSelected: (_) {
-              showTasteCodeToast(context, 'Create plugin is not wired yet');
+            onSelected: (value) {
+              if (value == 'mcp') {
+                unawaited(_openMcpGuideDialog());
+              } else {
+                showTasteCodeToast(context, 'Create plugin is not wired yet');
+              }
             },
             itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'mcp',
+                child: Text('MCP server'),
+              ),
               PopupMenuItem(
                 value: 'local',
                 child: Text('Local plugin'),
@@ -4084,6 +4141,194 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             ],
           ),
       ],
+    );
+  }
+}
+
+class _PluginMcpGuideDialog extends StatefulWidget {
+  const _PluginMcpGuideDialog();
+
+  @override
+  State<_PluginMcpGuideDialog> createState() => _PluginMcpGuideDialogState();
+}
+
+class _PluginMcpGuideDialogState extends State<_PluginMcpGuideDialog> {
+  final _sourceController = TextEditingController();
+  final _serverController = TextEditingController();
+  final _bundleController = TextEditingController(text: 'user-mcp');
+  final _secretKeyController = TextEditingController();
+  final _secretPromptController = TextEditingController();
+  final _smokeNameController = TextEditingController(text: 'list tools');
+  final _smokeToolController = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _sourceController.dispose();
+    _serverController.dispose();
+    _bundleController.dispose();
+    _secretKeyController.dispose();
+    _secretPromptController.dispose();
+    _smokeNameController.dispose();
+    _smokeToolController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final source = _sourceController.text.trim();
+    final serverName = _serverController.text.trim();
+    final smokeTool = _smokeToolController.text.trim();
+    if (source.isEmpty || serverName.isEmpty || smokeTool.isEmpty) {
+      setState(() {
+        _error = 'Source, server name, and smoke-test tool are required.';
+      });
+      return;
+    }
+    final secretKey = _secretKeyController.text.trim();
+    final secrets = <String, String>{};
+    if (secretKey.isNotEmpty) {
+      secrets[secretKey] = _secretPromptController.text.trim().isEmpty
+          ? secretKey
+          : _secretPromptController.text.trim();
+    }
+    Navigator.of(context).pop(
+      PluginMcpGuideRequest(
+        source: source,
+        serverName: serverName,
+        bundleName: _bundleController.text.trim().isEmpty
+            ? 'user-mcp'
+            : _bundleController.text.trim(),
+        requiredSecrets: secrets,
+        smokeTests: [
+          PluginMcpSmokeTestSpec(
+            name: _smokeNameController.text.trim().isEmpty
+                ? smokeTool
+                : _smokeNameController.text.trim(),
+            tool: smokeTool,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: tcSurface,
+      title: const Text('Add MCP server', style: TextStyle(color: tcText)),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Create a user plugin bundle from an install command, local project path, or repository URL. Secret values are never requested here.',
+                style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              _PluginGuideTextField(
+                controller: _sourceController,
+                label: 'Source',
+                hint: 'npx -y @modelcontextprotocol/server-github',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _serverController,
+                label: 'Server name',
+                hint: 'github',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _bundleController,
+                label: 'Plugin bundle',
+                hint: 'user-mcp',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _secretKeyController,
+                label: 'Required secret key (optional)',
+                hint: 'GITHUB_TOKEN',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _secretPromptController,
+                label: 'Secret prompt (optional)',
+                hint: 'GitHub token',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _smokeNameController,
+                label: 'Smoke test name',
+                hint: 'list tools',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _smokeToolController,
+                label: 'Smoke test tool',
+                hint: 'search_repositories',
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!,
+                    style: const TextStyle(color: tcRed, fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Create MCP plugin'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PluginGuideTextField extends StatelessWidget {
+  const _PluginGuideTextField({
+    required this.controller,
+    required this.label,
+    required this.hint,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      style: const TextStyle(color: tcText, fontSize: 13),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: const TextStyle(color: tcMuted),
+        hintText: hint,
+        hintStyle: const TextStyle(color: Color(0xff777777)),
+        isDense: true,
+        filled: true,
+        fillColor: tcSidebarBackground,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: tcLine),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: tcLine),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: tcBlue),
+        ),
+      ),
     );
   }
 }

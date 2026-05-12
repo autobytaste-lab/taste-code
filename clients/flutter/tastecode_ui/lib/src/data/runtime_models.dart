@@ -1517,6 +1517,20 @@ class TasteCodeApi {
         .toList();
   }
 
+  Future<PluginMcpGuideResult> createPluginMcpGuide(
+    PluginMcpGuideRequest request,
+  ) async {
+    final response = await _client.post(
+      _uri('/api/plugins/mcp-guide'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(request.toJson()),
+    );
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return PluginMcpGuideResult.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<PluginMcpStatus> fetchPluginMcpStatus(String pluginId) async {
     final response = await _client.get(
       _uri('/api/plugins/${Uri.encodeComponent(pluginId)}/mcp'),
@@ -4663,6 +4677,76 @@ class PluginMcpSummary {
 
   bool get hasServers => declaredCount > 0;
   bool get needsSecrets => blockedCount > 0;
+}
+
+class PluginMcpSmokeTestSpec {
+  const PluginMcpSmokeTestSpec({
+    required this.name,
+    required this.tool,
+  });
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'tool': tool,
+        'expect': {'success': true, 'nonEmpty': true},
+      };
+
+  final String name;
+  final String tool;
+}
+
+class PluginMcpGuideRequest {
+  const PluginMcpGuideRequest({
+    required this.source,
+    required this.serverName,
+    required this.bundleName,
+    this.requiredSecrets = const {},
+    this.smokeTests = const [],
+  });
+
+  Map<String, Object?> toJson() => {
+        'source': source,
+        if (serverName.trim().isNotEmpty) 'serverName': serverName.trim(),
+        if (bundleName.trim().isNotEmpty) 'bundleName': bundleName.trim(),
+        if (requiredSecrets.isNotEmpty) 'requiredSecrets': requiredSecrets,
+        if (smokeTests.isNotEmpty)
+          'smokeTests': smokeTests.map((test) => test.toJson()).toList(),
+      };
+
+  final String source;
+  final String serverName;
+  final String bundleName;
+  final Map<String, String> requiredSecrets;
+  final List<PluginMcpSmokeTestSpec> smokeTests;
+}
+
+class PluginMcpGuideResult {
+  PluginMcpGuideResult({
+    required this.pluginId,
+    required this.manifestPath,
+    required this.sourceKind,
+    required this.serverName,
+    required this.plugins,
+  });
+
+  factory PluginMcpGuideResult.fromJson(Map<String, dynamic> json) {
+    final pluginsJson = _jsonMap(json['plugins']);
+    return PluginMcpGuideResult(
+      pluginId: _string(json['pluginId']),
+      manifestPath: _string(json['manifestPath']),
+      sourceKind: _string(json['sourceKind']),
+      serverName: _string(json['serverName']),
+      plugins: _list(pluginsJson['plugins'])
+          .map((item) => PluginSummaryItem.fromJson(_jsonMap(item)))
+          .toList(),
+    );
+  }
+
+  final String pluginId;
+  final String manifestPath;
+  final String sourceKind;
+  final String serverName;
+  final List<PluginSummaryItem> plugins;
 }
 
 class PluginMcpStatus {
