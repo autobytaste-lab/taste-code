@@ -164,15 +164,46 @@ type PluginRightSidebarActionSpec struct {
 
 // PluginManifest is the plugin.json file format.
 type PluginManifest struct {
-	Name           string               `json:"name"`
-	Version        string               `json:"version"`
-	Description    string               `json:"description"`
-	Permissions    []string             `json:"permissions"`
-	DefaultEnabled bool                 `json:"defaultEnabled"`
-	Hooks          PluginHooks          `json:"hooks"`
-	Lifecycle      PluginLifecycle      `json:"lifecycle"`
-	Tools          []PluginToolManifest `json:"tools"`
-	UI             PluginUIManifest     `json:"ui"`
+	Name           string                         `json:"name"`
+	Version        string                         `json:"version"`
+	Description    string                         `json:"description"`
+	Permissions    []string                       `json:"permissions"`
+	DefaultEnabled bool                           `json:"defaultEnabled"`
+	Hooks          PluginHooks                    `json:"hooks"`
+	Lifecycle      PluginLifecycle                `json:"lifecycle"`
+	Tools          []PluginToolManifest           `json:"tools"`
+	UI             PluginUIManifest               `json:"ui"`
+	McpServers     map[string]PluginMcpServerSpec `json:"mcpServers,omitempty"`
+}
+
+type PluginMcpSecretSpec struct {
+	Secret   bool   `json:"secret"`
+	Required bool   `json:"required"`
+	Scope    string `json:"scope"`
+	Prompt   string `json:"prompt,omitempty"`
+}
+
+type PluginMcpSmokeExpectation struct {
+	Success  bool `json:"success"`
+	NonEmpty bool `json:"nonEmpty,omitempty"`
+}
+
+type PluginMcpSmokeTestSpec struct {
+	Name   string                    `json:"name"`
+	Tool   string                    `json:"tool"`
+	Input  map[string]interface{}    `json:"input,omitempty"`
+	Expect PluginMcpSmokeExpectation `json:"expect"`
+}
+
+type PluginMcpServerSpec struct {
+	Transport     string                         `json:"transport,omitempty"`
+	Command       string                         `json:"command,omitempty"`
+	Args          []string                       `json:"args,omitempty"`
+	Env           map[string]PluginMcpSecretSpec `json:"env,omitempty"`
+	URL           string                         `json:"url,omitempty"`
+	Headers       map[string]PluginMcpSecretSpec `json:"headers,omitempty"`
+	HeadersHelper string                         `json:"headersHelper,omitempty"`
+	SmokeTests    []PluginMcpSmokeTestSpec       `json:"smokeTests,omitempty"`
 }
 
 func (m *PluginManifest) UnmarshalJSON(data []byte) error {
@@ -216,12 +247,13 @@ func (m *PluginToolManifest) UnmarshalJSON(data []byte) error {
 
 // RegisteredPlugin is a loaded plugin with enabled state.
 type RegisteredPlugin struct {
-	Metadata  PluginMetadata
-	Hooks     PluginHooks
-	Lifecycle PluginLifecycle
-	Tools     []*PluginTool
-	UI        PluginUIManifest
-	Active    bool
+	Metadata   PluginMetadata
+	Hooks      PluginHooks
+	Lifecycle  PluginLifecycle
+	Tools      []*PluginTool
+	UI         PluginUIManifest
+	McpServers map[string]PluginMcpServerSpec
+	Active     bool
 
 	State          PluginState
 	LastError      string

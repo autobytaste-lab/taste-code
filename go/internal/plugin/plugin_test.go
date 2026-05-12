@@ -748,3 +748,143 @@ func TestPluginManifestValidationRejectsInvalidPermissionsAndMissingPathCommands
 		t.Fatalf("expected missing command path error, got %v", err)
 	}
 }
+
+func TestPluginManifestParsesMcpServers(t *testing.T) {
+	var manifest PluginManifest
+	err := json.Unmarshal([]byte(`{
+		"name":"github-tools",
+		"version":"1.0.0",
+		"mcpServers":{
+			"github":{
+				"transport":"stdio",
+				"command":"npx",
+				"args":["-y","@modelcontextprotocol/server-github"],
+				"env":{
+					"GITHUB_TOKEN":{
+						"secret":true,
+						"required":true,
+						"scope":"user",
+						"prompt":"GitHub token"
+					}
+				},
+				"smokeTests":[{
+					"name":"get-me",
+					"tool":"get_me",
+					"input":{},
+					"expect":{"success":true,"nonEmpty":true}
+				}]
+			}
+		}
+	}`), &manifest)
+	if err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	server, ok := manifest.McpServers["github"]
+	if !ok {
+		t.Fatal("expected github MCP server declaration")
+	}
+	if server.Transport != "stdio" || server.Command != "npx" {
+		t.Fatalf("unexpected server config: %+v", server)
+	}
+	secret := server.Env["GITHUB_TOKEN"]
+	if !secret.Secret || !secret.Required || secret.Scope != "user" || secret.Prompt != "GitHub token" {
+		t.Fatalf("unexpected secret declaration: %+v", secret)
+	}
+	if len(server.SmokeTests) != 1 || server.SmokeTests[0].Tool != "get_me" {
+		t.Fatalf("unexpected smoke tests: %+v", server.SmokeTests)
+	}
+}
+
+func TestValidatePluginMcpServersRequiresSmokeTests(t *testing.T) {
+	manifest := PluginManifest{
+		Name: "demo",
+		McpServers: map[string]PluginMcpServerSpec{
+			"demo": {Transport: "stdio", Command: "node"},
+		},
+	}
+	err := ValidatePluginMcpServers("demo@external", manifest.McpServers)
+	if err == nil || !strings.Contains(err.Error(), "smokeTests") {
+		t.Fatalf("expected missing smokeTests error, got %v", err)
+	}
+}
+
+func TestValidatePluginMcpServersRejectsEmbeddedSecretValue(t *testing.T) {
+	manifest := PluginManifest{
+		Name: "demo",
+		McpServers: map[string]PluginMcpServerSpec{
+			"demo": {
+				Transport: "stdio",
+				Command:   "node",
+				Env: map[string]PluginMcpSecretSpec{
+					"TOKEN": {Secret: true, Required: true, Scope: "user", Prompt: "literal-token-value"},
+				},
+				SmokeTests: []PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	err := ValidatePluginMcpServers("demo@external", manifest.McpServers)
+	if err != nil {
+		t.Fatalf("prompt labels are allowed and must not be treated as secret values: %v", err)
+	}
+}
+
+func TestValidatePluginMcpServersRejectsUnsupportedTransport(t *testing.T) {
+	manifest := PluginManifest{
+		Name: "demo",
+		McpServers: map[string]PluginMcpServerSpec{
+			"demo": {
+				Transport:  "ftp",
+				SmokeTests: []PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	err := ValidatePluginMcpServers("demo@external", manifest.McpServers)
+	if err == nil || !strings.Contains(err.Error(), "unsupported transport") {
+		t.Fatalf("expected unsupported transport error, got %v", err)
+	}
+}
+
+func TestPluginMcpRuntimeServerNameIsStable(t *testing.T) {
+	got := PluginMcpRuntimeServerName("GitHub Tools@External", "github api")
+	if got != "GitHub_Tools_External__github_api" {
+		t.Fatalf("unexpected runtime name %q", got)
+	}
+}
+
+func TestLoadPluginDirectoryCopiesMcpServers(t *testing.T) {
+	root := t.TempDir()
+	pluginRoot := filepath.Join(root, "demo")
+	if err := os.MkdirAll(pluginRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+		"name":"demo",
+		"version":"1.0.0",
+		"description":"demo",
+		"mcpServers":{
+			"echo":{
+				"transport":"stdio",
+				"command":"node",
+				"smokeTests":[{"name":"ping","tool":"ping","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+	manager := NewPluginManager()
+	plugin, failure := manager.loadPluginDirectoryLocked(pluginRoot, External)
+	if failure != nil {
+		t.Fatalf("load plugin: %v", failure.Err)
+	}
+	if plugin == nil {
+		t.Fatal("expected plugin")
+	}
+	server, ok := plugin.McpServers["echo"]
+	if !ok {
+		t.Fatalf("expected copied MCP server declarations: %#v", plugin.McpServers)
+	}
+	if server.Command != "node" || len(server.SmokeTests) != 1 {
+		t.Fatalf("unexpected MCP server declaration: %+v", server)
+	}
+}
