@@ -66,7 +66,7 @@
 - Modify: `go/internal/config/config_test.go`
 - Modify: `go/internal/config/validate.go` if it rejects unknown nested settings
 
-- [ ] **Step 1: Write failing config tests**
+- [x] **Step 1: Write failing config tests**
 
 Add these tests to `go/internal/config/config_test.go` near `TestRuntimeConfigValidate`:
 
@@ -146,7 +146,7 @@ func TestRuntimeConfigParsesClerkAuthConfig(t *testing.T) {
 
 If `LoadFromJSON` is not the actual helper in this package, use the existing JSON-load helper used by neighboring tests. Keep the assertions exactly the same.
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run:
 
@@ -156,7 +156,7 @@ go test ./go/internal/config -run 'TestRuntimeConfig.*AuthConfig|TestValidateSet
 
 Expected: FAIL because `RuntimeFeatureConfig.AuthConfig`, `RuntimeAuthConfig`, or `LoadFromJSON` parsing support is missing.
 
-- [ ] **Step 3: Add config structs**
+- [x] **Step 3: Add config structs**
 
 In `go/internal/config/types.go`, add these types near other runtime feature config structs:
 
@@ -187,7 +187,7 @@ Add this field to `RuntimeFeatureConfig` with the exact JSON name:
 AuthConfig RuntimeAuthConfig `json:"auth,omitempty"`
 ```
 
-- [ ] **Step 4: Default TTL/skew in validation**
+- [x] **Step 4: Default TTL/skew in validation**
 
 In `(*RuntimeConfig).Validate()`, after existing defaulting code, add:
 
@@ -202,7 +202,7 @@ if cfg.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds <= 0 {
 
 Do not enable Clerk by default. Do not set `Required` by default.
 
-- [ ] **Step 5: Update settings validation if needed**
+- [x] **Step 5: Update settings validation if needed**
 
 If `go/internal/config/validate.go` has an allow-list of top-level keys, add `auth` with nested known keys:
 
@@ -227,7 +227,7 @@ If it has explicit provider schemas, add the Clerk keys with these expected type
 
 Keep validation permissive enough that omitted Clerk config is valid.
 
-- [ ] **Step 6: Run config tests**
+- [x] **Step 6: Run config tests**
 
 Run:
 
@@ -237,7 +237,7 @@ go test ./go/internal/config -run 'TestRuntimeConfig.*AuthConfig|TestValidateSet
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add go/internal/config/types.go go/internal/config/config_test.go go/internal/config/validate.go
@@ -253,7 +253,7 @@ git commit -m "feat: add clerk auth config"
 - Create: `go/internal/gateway/clerk_verifier.go`
 - Create: `go/internal/gateway/clerk_verifier_test.go`
 
-- [ ] **Step 1: Add failing provider constant test**
+- [x] **Step 1: Add failing provider constant test**
 
 In `go/internal/gateway/types_test.go`, add:
 
@@ -265,7 +265,7 @@ func TestAuthProviderClerkConstant(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Add failing verifier tests**
+- [x] **Step 2: Add failing verifier tests**
 
 Create `go/internal/gateway/clerk_verifier_test.go` with tests using an RSA key, `httptest.Server`, and signed JWTs. The tests must cover:
 
@@ -291,7 +291,7 @@ if claims.AvatarURL != "https://img.example.test/avatar.png" { t.Fatalf("avatar 
 
 Use JWT payload keys: `sub`, `iss`, `aud`, `azp`, `exp`, `nbf`, `iat`, `email`, `email_verified`, `name`, `picture`, and optional `org_id`.
 
-- [ ] **Step 3: Run verifier tests to verify they fail**
+- [x] **Step 3: Run verifier tests to verify they fail**
 
 Run:
 
@@ -301,7 +301,7 @@ go test ./go/internal/gateway -run 'TestAuthProviderClerkConstant|TestClerkVerif
 
 Expected: FAIL because `AuthProviderClerk`, `NewClerkVerifier`, and `ClerkVerifier.Verify` do not exist.
 
-- [ ] **Step 4: Add Clerk provider constant**
+- [x] **Step 4: Add Clerk provider constant**
 
 In `go/internal/gateway/types.go`, add to the existing provider const block:
 
@@ -309,7 +309,7 @@ In `go/internal/gateway/types.go`, add to the existing provider const block:
 AuthProviderClerk AuthProvider = "clerk"
 ```
 
-- [ ] **Step 5: Implement verifier types and constructor**
+- [x] **Step 5: Implement verifier types and constructor**
 
 Create `go/internal/gateway/clerk_verifier.go` with:
 
@@ -374,7 +374,7 @@ func NewClerkVerifier(cfg ClerkVerifierConfig, client *http.Client, clock Clock)
 }
 ```
 
-- [ ] **Step 6: Implement `Verify` with explicit checks**
+- [x] **Step 6: Implement `Verify` with explicit checks**
 
 In the same file, implement:
 
@@ -421,7 +421,7 @@ func (v *ClerkVerifier) Verify(ctx context.Context, token string) (ClerkClaims, 
 
 Also implement helpers `decodeJWTPart`, `verifyRS256`, `keyForID`, `refreshKeysLocked`, `validatePayload`, `containsString`, and a `clerkJWTPayload` struct. `verifyRS256` must hash `signingInput` with SHA-256 and call `rsa.VerifyPKCS1v15`. `keyForID` must refresh JWKS once when the cached keys do not contain `kid`.
 
-- [ ] **Step 7: Implement claim normalization**
+- [x] **Step 7: Implement claim normalization**
 
 Use this payload type and normalization logic:
 
@@ -476,7 +476,7 @@ func (p clerkJWTPayload) normalizedClaims() ClerkClaims {
 }
 ```
 
-- [ ] **Step 8: Run verifier tests**
+- [x] **Step 8: Run verifier tests**
 
 Run:
 
@@ -486,7 +486,7 @@ go test ./go/internal/gateway -run 'TestAuthProviderClerkConstant|TestClerkVerif
 
 Expected: PASS.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add go/internal/gateway/types.go go/internal/gateway/types_test.go go/internal/gateway/clerk_verifier.go go/internal/gateway/clerk_verifier_test.go
@@ -501,7 +501,7 @@ git commit -m "feat: verify clerk jwt tokens"
 - Modify: `go/internal/webui/server.go`
 - Create: `go/internal/webui/server_auth_clerk_test.go`
 
-- [ ] **Step 1: Write failing exchange/provider tests**
+- [x] **Step 1: Write failing exchange/provider tests**
 
 Create `go/internal/webui/server_auth_clerk_test.go` with tests that use an in-memory gateway repository and fake Clerk verifier/JWKS:
 
@@ -553,7 +553,7 @@ func TestClerkExchangeRejectsWhenDisabled(t *testing.T) {
 
 Use local helper names that match existing `webui` test setup patterns. If no helper exists, create one in the test file that constructs `Server{cfg: ...}` with a temp sqlite gateway repository and `gateway.NewAuthService(repo, fixedClock)`.
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run:
 
@@ -563,7 +563,7 @@ go test ./go/internal/webui -run 'TestAuthProvidersIncludesClerk|TestClerkExchan
 
 Expected: FAIL because the route handler and provider output do not exist.
 
-- [ ] **Step 3: Register the route**
+- [x] **Step 3: Register the route**
 
 In `go/internal/webui/server.go`, near existing auth route registrations, add:
 
@@ -571,7 +571,7 @@ In `go/internal/webui/server.go`, near existing auth route registrations, add:
 mux.HandleFunc("/api/auth/clerk/exchange", server.handleClerkExchange)
 ```
 
-- [ ] **Step 4: Add Clerk to provider discovery**
+- [x] **Step 4: Add Clerk to provider discovery**
 
 In `handleAuthProviders`, append Clerk metadata before dev provider when configured:
 
@@ -591,7 +591,7 @@ if clerk.Enabled {
 
 If `ServerConfig` does not expose `RuntimeConfig` at `s.cfg.RuntimeConfig`, use the existing config field used by settings/session handlers. Keep the JSON keys exactly as shown.
 
-- [ ] **Step 5: Implement exchange handler**
+- [x] **Step 5: Implement exchange handler**
 
 Add to `server.go` near other auth handlers:
 
@@ -661,7 +661,7 @@ func (s *Server) issueRuntimeLoginResult(w http.ResponseWriter, r *http.Request,
 
 Then have existing Tailscale/dev login call this helper and write JSON exactly as before.
 
-- [ ] **Step 6: Run exchange/provider tests**
+- [x] **Step 6: Run exchange/provider tests**
 
 Run:
 
@@ -671,7 +671,7 @@ go test ./go/internal/webui -run 'TestAuthProvidersIncludesClerk|TestClerkExchan
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add go/internal/webui/server.go go/internal/webui/server_auth_clerk_test.go
@@ -686,7 +686,7 @@ git commit -m "feat: exchange clerk tokens for runtime sessions"
 - Modify: `go/internal/webui/server.go`
 - Modify: `go/internal/webui/server_auth_clerk_test.go`
 
-- [ ] **Step 1: Write failing enforcement tests**
+- [x] **Step 1: Write failing enforcement tests**
 
 Add tests:
 
@@ -731,7 +731,7 @@ func TestAuthRequiredAllowsProtectedEndpointWithRuntimeSession(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run enforcement tests to verify they fail**
+- [x] **Step 2: Run enforcement tests to verify they fail**
 
 Run:
 
@@ -741,7 +741,7 @@ go test ./go/internal/webui -run 'TestAuthRequired' -count=1
 
 Expected: FAIL if `auth.required` is not yet wired into route protection.
 
-- [ ] **Step 3: Wire `auth.required` into `requiresPairingAuth`**
+- [x] **Step 3: Wire `auth.required` into `requiresPairingAuth`**
 
 In `requiresPairingAuth`, add the config check before environment/public URL checks:
 
@@ -753,7 +753,7 @@ if s.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Required {
 
 Keep existing explicit pairing/public URL behavior intact.
 
-- [ ] **Step 4: Ensure bootstrap auth paths include Clerk exchange**
+- [x] **Step 4: Ensure bootstrap auth paths include Clerk exchange**
 
 Update `isPairingPath` to keep auth endpoints public:
 
@@ -767,7 +767,7 @@ return path == "/api/pairing" ||
 
 If this already exists, confirm `/api/auth/clerk/exchange` is covered by the prefix and do not change it.
 
-- [ ] **Step 5: Run webui auth tests**
+- [x] **Step 5: Run webui auth tests**
 
 Run:
 
@@ -777,7 +777,7 @@ go test ./go/internal/webui -run 'TestAuthRequired|TestClerkExchange|TestAuthPro
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add go/internal/webui/server.go go/internal/webui/server_auth_clerk_test.go

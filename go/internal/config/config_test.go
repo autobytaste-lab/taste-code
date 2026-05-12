@@ -764,6 +764,95 @@ func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.
 	}
 }
 
+func TestRuntimeConfigValidateDefaultsAuthConfig(t *testing.T) {
+	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate error: %v", err)
+	}
+	if cfg.FeatureConfig.AuthConfig.Required {
+		t.Fatal("auth.required default = true, want false")
+	}
+	if cfg.FeatureConfig.AuthConfig.Providers.Clerk.Enabled {
+		t.Fatal("clerk enabled default = true, want false")
+	}
+	if cfg.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds != 3600 {
+		t.Fatalf("keyCacheTTLSeconds default = %d, want 3600", cfg.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds)
+	}
+	if cfg.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds != 60 {
+		t.Fatalf("allowedClockSkewSeconds default = %d, want 60", cfg.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds)
+	}
+}
+
+func TestLoadFromDirParsesManagedAuthConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	isolateConfigHome(t)
+
+	content := `{
+		"auth": {
+			"required": true,
+			"providers": {
+				"clerk": {
+					"enabled": true,
+					"issuer": "https://example.clerk.accounts.dev",
+					"jwksURL": "https://example.clerk.accounts.dev/.well-known/jwks.json",
+					"audience": "tastecode",
+					"clientIDs": ["tastecode-macos", "tastecode-ios"],
+					"keyCacheTTLSeconds": 3600,
+					"allowedClockSkewSeconds": 60
+				}
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode.json"), []byte(content), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+
+	auth := cfg.FeatureConfig.AuthConfig
+	if !auth.Required {
+		t.Fatalf("auth.required = false, want true")
+	}
+	clerk := auth.Providers.Clerk
+	if !clerk.Enabled || clerk.Issuer != "https://example.clerk.accounts.dev" || clerk.JWKSURL != "https://example.clerk.accounts.dev/.well-known/jwks.json" {
+		t.Fatalf("unexpected clerk provider config: %+v", clerk)
+	}
+	if clerk.Audience != "tastecode" || len(clerk.ClientIDs) != 2 || clerk.ClientIDs[1] != "tastecode-ios" {
+		t.Fatalf("unexpected clerk audience/client IDs: %+v", clerk)
+	}
+	if clerk.KeyCacheTTLSeconds != 3600 || clerk.AllowedClockSkewSeconds != 60 {
+		t.Fatalf("unexpected clerk cache/skew config: %+v", clerk)
+	}
+}
+
+func TestParseConfigFileWithValidationAcceptsManagedAuthSchema(t *testing.T) {
+	_, result, err := ParseConfigFileWithValidation([]byte(`{
+		"auth": {
+			"required": true,
+			"providers": {
+				"clerk": {
+					"enabled": true,
+					"issuer": "https://example.clerk.accounts.dev",
+					"jwksURL": "https://example.clerk.accounts.dev/.well-known/jwks.json",
+					"audience": "tastecode",
+					"clientIDs": ["tastecode-macos"],
+					"keyCacheTTLSeconds": 3600,
+					"allowedClockSkewSeconds": 60
+				}
+			}
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseConfigFileWithValidation failed: %v", err)
+	}
+	if len(result.Errors) != 0 {
+		t.Fatalf("managed auth schema should not produce validation errors: %+v", result.Errors)
+	}
+}
+
 func TestLoadFromDir_NoFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := isolateConfigHome(t)

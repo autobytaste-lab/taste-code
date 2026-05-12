@@ -1071,6 +1071,28 @@ type AgentModelRoutingConfig struct {
 	Responsibilities      map[string][]string
 }
 
+// RuntimeAuthConfig configures server-side authentication enforced by managed services such as the Web UI.
+type RuntimeAuthConfig struct {
+	Required  bool                       `json:"required,omitempty"`
+	Providers RuntimeAuthProvidersConfig `json:"providers,omitempty"`
+}
+
+// RuntimeAuthProvidersConfig groups supported managed authentication providers.
+type RuntimeAuthProvidersConfig struct {
+	Clerk ClerkAuthConfig `json:"clerk,omitempty"`
+}
+
+// ClerkAuthConfig configures Clerk JWT verification for managed auth.
+type ClerkAuthConfig struct {
+	Enabled                 bool     `json:"enabled,omitempty"`
+	Issuer                  string   `json:"issuer,omitempty"`
+	JWKSURL                 string   `json:"jwksURL,omitempty"`
+	Audience                string   `json:"audience,omitempty"`
+	ClientIDs               []string `json:"clientIDs,omitempty"`
+	KeyCacheTTLSeconds      int      `json:"keyCacheTTLSeconds,omitempty"`
+	AllowedClockSkewSeconds int      `json:"allowedClockSkewSeconds,omitempty"`
+}
+
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
 	Hooks             RuntimeHookConfig
@@ -1086,6 +1108,7 @@ type RuntimeFeatureConfig struct {
 	OpenAIAPI         string
 	APIKeyEnv         string
 	Auth              string
+	AuthConfig        RuntimeAuthConfig `json:"auth,omitempty"`
 	OAuthProvider     string
 	OAuthTokenEnv     string
 	OAuthTokenPath    string
@@ -1150,6 +1173,12 @@ func (c *RuntimeConfig) Validate() error {
 		// Default to full access unless the user explicitly selects a stricter mode.
 		mode := PermissionDangerFullAccess
 		c.FeatureConfig.PermissionMode = &mode
+	}
+	if c.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds <= 0 {
+		c.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds = 3600
+	}
+	if c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds <= 0 {
+		c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds = 60
 	}
 	return nil
 }
@@ -1319,6 +1348,8 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	}
 	if auth, ok := merged["auth"].(string); ok {
 		featureConfig.Auth = strings.TrimSpace(auth)
+	} else if authConfig, ok := merged["auth"].(map[string]interface{}); ok {
+		featureConfig.AuthConfig = parseRuntimeAuthConfig(authConfig)
 	} else if auth, ok := merged["authMode"].(string); ok {
 		featureConfig.Auth = strings.TrimSpace(auth)
 	} else if auth, ok := merged["auth_mode"].(string); ok {
@@ -2423,6 +2454,53 @@ func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]
 	default:
 		return nil, false
 	}
+}
+
+func parseRuntimeAuthConfig(auth map[string]interface{}) RuntimeAuthConfig {
+	var cfg RuntimeAuthConfig
+	if required, ok := firstBoolMapValue(auth, "required"); ok {
+		cfg.Required = required
+	}
+	providersRaw, ok := auth["providers"].(map[string]interface{})
+	if !ok || providersRaw == nil {
+		return cfg
+	}
+	if clerkRaw, ok := providersRaw["clerk"]; ok {
+		if clerkMap, ok := clerkRaw.(map[string]interface{}); ok {
+			cfg.Providers.Clerk = parseClerkAuthConfig(clerkMap)
+		}
+	}
+	return cfg
+}
+
+func parseClerkAuthConfig(provider map[string]interface{}) ClerkAuthConfig {
+	var cfg ClerkAuthConfig
+	if enabled, ok := firstBoolMapValue(provider, "enabled"); ok {
+		cfg.Enabled = enabled
+	}
+	cfg.Issuer = firstStringValue(provider, "issuer")
+	cfg.JWKSURL = firstStringValue(provider, "jwksURL", "jwksUrl", "jwks_url")
+	cfg.Audience = firstStringValue(provider, "audience")
+	if clientIDs, ok := firstStringSliceMapValue(provider, "clientIDs", "client_ids"); ok {
+		cfg.ClientIDs = trimStringSlice(clientIDs)
+	}
+	if n, ok := firstNumberMapValue(provider, "keyCacheTTLSeconds", "key_cache_ttl_seconds"); ok {
+		cfg.KeyCacheTTLSeconds = int(n)
+	}
+	if n, ok := firstNumberMapValue(provider, "allowedClockSkewSeconds", "allowed_clock_skew_seconds"); ok {
+		cfg.AllowedClockSkewSeconds = int(n)
+	}
+	return cfg
+}
+
+func trimStringSlice(values []string) []string {
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+	return result
 }
 
 func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {

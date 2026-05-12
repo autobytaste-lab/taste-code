@@ -86,6 +86,7 @@ const (
 	FieldTypeString FieldType = iota
 	FieldTypeBool
 	FieldTypeObject
+	FieldTypeStringOrObject
 	FieldTypeStringArray
 	FieldTypeNumber
 )
@@ -98,6 +99,8 @@ func (ft FieldType) label() string {
 		return "a boolean"
 	case FieldTypeObject:
 		return "an object"
+	case FieldTypeStringOrObject:
+		return "a string or an object"
 	case FieldTypeStringArray:
 		return "an array of strings"
 	case FieldTypeNumber:
@@ -116,6 +119,8 @@ func (ft FieldType) matches(jv *JsonValue) bool {
 		return jv.Type == JsonBool
 	case FieldTypeObject:
 		return jv.Type == JsonObject
+	case FieldTypeStringOrObject:
+		return jv.Type == JsonString || jv.Type == JsonObject
 	case FieldTypeStringArray:
 		if jv.Type != JsonArray {
 			return false
@@ -174,7 +179,7 @@ var topLevelFields = []fieldSpec{
 	{"openai_api", FieldTypeString},
 	{"apiKeyEnv", FieldTypeString},
 	{"api_key_env", FieldTypeString},
-	{"auth", FieldTypeString},
+	{"auth", FieldTypeStringOrObject},
 	{"authMode", FieldTypeString},
 	{"auth_mode", FieldTypeString},
 	{"oauthProvider", FieldTypeString},
@@ -272,6 +277,26 @@ var knowledgeGraphEmbeddingFields = []fieldSpec{
 	{"baseUrl", FieldTypeString},
 	{"baseURL", FieldTypeString},
 	{"dimensions", FieldTypeNumber},
+}
+
+var managedAuthFields = []fieldSpec{
+	{"required", FieldTypeBool},
+	{"providers", FieldTypeObject},
+}
+
+var managedAuthProviderFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"issuer", FieldTypeString},
+	{"jwksURL", FieldTypeString},
+	{"jwksUrl", FieldTypeString},
+	{"jwks_url", FieldTypeString},
+	{"audience", FieldTypeString},
+	{"clientIDs", FieldTypeStringArray},
+	{"client_ids", FieldTypeStringArray},
+	{"keyCacheTTLSeconds", FieldTypeNumber},
+	{"key_cache_ttl_seconds", FieldTypeNumber},
+	{"allowedClockSkewSeconds", FieldTypeNumber},
+	{"allowed_clock_skew_seconds", FieldTypeNumber},
 }
 
 var agentModelRoutingFields = []fieldSpec{
@@ -507,6 +532,17 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	}
 	if routingVal, ok := object["agentModelRouting"]; ok && routingVal.Type == JsonObject {
 		result.merge(validateObjectKeys(routingVal.AsObject(), agentModelRoutingFields, "agentModelRouting", source, pathDisplay))
+	}
+	if authVal, ok := object["auth"]; ok && authVal.Type == JsonObject {
+		authObject := authVal.AsObject()
+		result.merge(validateObjectKeys(authObject, managedAuthFields, "auth", source, pathDisplay))
+		if providersVal, ok := authObject["providers"]; ok && providersVal.Type == JsonObject {
+			for providerName, providerVal := range providersVal.AsObject() {
+				if providerVal.Type == JsonObject {
+					result.merge(validateObjectKeys(providerVal.AsObject(), managedAuthProviderFields, "auth.providers."+providerName, source, pathDisplay))
+				}
+			}
+		}
 	}
 	if kgVal, ok := object["knowledgeGraph"]; ok && kgVal.Type == JsonObject {
 		kgObject := kgVal.AsObject()

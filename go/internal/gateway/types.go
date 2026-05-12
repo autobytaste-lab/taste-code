@@ -17,7 +17,9 @@ const (
 	AuthProviderTailscale AuthProvider = "tailscale"
 	AuthProviderGoogle    AuthProvider = "google"
 	AuthProviderApple     AuthProvider = "apple"
+	AuthProviderMicrosoft AuthProvider = "microsoft"
 	AuthProviderGitHub    AuthProvider = "github"
+	AuthProviderClerk     AuthProvider = "clerk"
 	AuthProviderPairing   AuthProvider = "pairing"
 	AuthProviderDev       AuthProvider = "dev"
 )

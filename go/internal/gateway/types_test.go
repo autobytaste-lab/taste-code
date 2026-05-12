@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+func TestAuthProviderClerkConstant(t *testing.T) {
+	if AuthProviderClerk != AuthProvider("clerk") {
+		t.Fatalf("AuthProviderClerk = %q, want clerk", AuthProviderClerk)
+	}
+}
+
 func TestGatewayErrorJSON(t *testing.T) {
 	err := GatewayError{
 		Code:      "unauthenticated",
