@@ -352,6 +352,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/image", server.handleImageAsset)
 	mux.HandleFunc("/api/todos", server.handleTodos)
 	mux.HandleFunc("/api/plugins", server.handlePlugins)
+	mux.HandleFunc("/api/plugins/mcp-guide", server.handlePluginMCPGuide)
 	mux.HandleFunc("/api/plugins/", server.handlePluginAction)
 	mux.HandleFunc("/api/chat-history", server.handleChatHistory)
 	mux.HandleFunc("/api/chat-history/", server.handleChatHistoryItem)
@@ -721,6 +722,24 @@ type pluginMCPSmokeDTO struct {
 type pluginMCPSecretRequest struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+}
+
+type pluginMCPGuideRequest struct {
+	Source          string                             `json:"source"`
+	ServerName      string                             `json:"serverName,omitempty"`
+	RequiredSecrets map[string]string                  `json:"requiredSecrets,omitempty"`
+	SmokeTests      []pluginpkg.PluginMcpSmokeTestSpec `json:"smokeTests,omitempty"`
+	BundleName      string                             `json:"bundleName,omitempty"`
+	Manifest        pluginpkg.PluginManifest           `json:"manifest,omitempty"`
+}
+
+type pluginMCPGuideResponse struct {
+	PluginID     string                          `json:"pluginId"`
+	ManifestPath string                          `json:"manifestPath"`
+	SourceKind   string                          `json:"sourceKind"`
+	ServerName   string                          `json:"serverName"`
+	Setup        pluginmcppkg.GuideSetupMetadata `json:"setup,omitempty"`
+	Plugins      pluginsResponse                 `json:"plugins"`
 }
 
 type failureDTO struct {
@@ -3607,6 +3626,56 @@ func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.pluginsResponse())
 }
 
+func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req pluginMCPGuideRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	candidate, err := pluginmcppkg.AnalyzeGuideSource(pluginmcppkg.GuideSourceInput{
+		Source:          req.Source,
+		ServerName:      req.ServerName,
+		RequiredSecrets: req.RequiredSecrets,
+		SmokeTests:      req.SmokeTests,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	manifest := req.Manifest
+	if strings.TrimSpace(manifest.Name) == "" {
+		manifest.Name = firstNonEmpty(req.BundleName, "user-mcp")
+	}
+	bundleDir := s.pluginMCPGuideBundleDir(manifest.Name)
+	result, err := pluginmcppkg.WriteGuideBundle(pluginmcppkg.GuideBundleSpec{
+		BundleDir: bundleDir,
+		Manifest:  manifest,
+		Servers:   map[string]pluginpkg.PluginMcpServerSpec{candidate.ServerName: candidate.Server},
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	pluginID := fmt.Sprintf("%s@%s", result.Manifest.Name, pluginpkg.External)
+	if err := config.SetPluginStateInSettings(s.cfg.CWD, pluginID, true); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.cfg.PluginConfig.SetPluginState(pluginID, true)
+	writeJSON(w, http.StatusCreated, pluginMCPGuideResponse{
+		PluginID:     pluginID,
+		ManifestPath: filepath.ToSlash(result.ManifestPath),
+		SourceKind:   string(candidate.Kind),
+		ServerName:   candidate.ServerName,
+		Setup:        candidate.Setup,
+		Plugins:      s.pluginsResponse(),
+	})
+}
+
 func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/plugins/")
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
@@ -5316,6 +5385,23 @@ func (s *Server) pluginMCPMissingSecrets(pluginID, serverName string, spec plugi
 	}
 	sort.SliceStable(missing, func(i, j int) bool { return missing[i].Key < missing[j].Key })
 	return missing
+}
+
+func (s *Server) pluginMCPGuideBundleDir(bundleName string) string {
+	configHome := webUIConfigHome(s.cfg.ConfigHome)
+	installRoot := filepath.Join(configHome, "plugins", "installed")
+	if s.cfg.PluginConfig.InstallRoot != nil && strings.TrimSpace(*s.cfg.PluginConfig.InstallRoot) != "" {
+		installRoot = resolveWebUIPath(configHome, strings.TrimSpace(*s.cfg.PluginConfig.InstallRoot))
+	}
+	name := strings.TrimSpace(bundleName)
+	if name == "" {
+		name = "user-mcp"
+	}
+	name = strings.Trim(filepath.Base(name), ". ")
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		name = "user-mcp"
+	}
+	return filepath.Join(installRoot, name)
 }
 
 func (s *Server) pluginManager() (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
