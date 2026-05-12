@@ -1,4 +1,6 @@
-part of '../../main.dart';
+import 'package:flutter/material.dart';
+
+import '../data/file_entry.dart';
 
 enum TasteCodeUIMode {
   design,

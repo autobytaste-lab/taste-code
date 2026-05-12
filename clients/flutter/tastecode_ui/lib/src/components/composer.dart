@@ -1,5 +1,5 @@
 // Extracted from main.dart to keep UI components and runtime models maintainable.
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 class _ComposerQuickActions extends StatelessWidget {
   const _ComposerQuickActions({required this.onInsertQuickPrompt});
@@ -28,9 +28,9 @@ class _ComposerQuickActions extends StatelessWidget {
                 child: Text(
                   action.$1,
                   style: const TextStyle(
-                    color: _muted,
+                    color: tcMuted,
                     fontSize: 11,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
               ),
@@ -57,10 +57,10 @@ class _ComposerContextProgress extends StatelessWidget {
     final pct = contextProgressPercent(used: used, max: max);
     final percent = (pct * 100).round();
     final color = pct >= 0.92
-        ? _red
+        ? tcRed
         : pct >= 0.75
-            ? _yellow
-            : _green;
+            ? tcYellow
+            : tcGreen;
     return Tooltip(
       message:
           'Context window: ${formatContextUsage(used: used, max: max, overLimit: overLimit)} used of ${formatContextTokens(max)}',
@@ -85,7 +85,7 @@ class _ComposerContextProgress extends StatelessWidget {
               style: TextStyle(
                 color: color,
                 fontSize: 8,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
                 height: 1,
               ),
             ),
@@ -268,7 +268,7 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
         const SizedBox(height: 16),
         const Text(
           'What are you building?',
-          style: TextStyle(color: _text, fontSize: 13),
+          style: TextStyle(color: tcText, fontSize: 13),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -296,7 +296,7 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
         const SizedBox(height: 18),
         const Text(
           'How should TasteCode plan this?',
-          style: TextStyle(color: _text, fontSize: 13),
+          style: TextStyle(color: tcText, fontSize: 13),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -419,7 +419,7 @@ class _GSDProductBuilderHeader extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0x44f0d35a)),
           ),
-          child: const Icon(Icons.route_outlined, color: _yellow),
+          child: const Icon(Icons.route_outlined, color: tcYellow),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -429,15 +429,15 @@ class _GSDProductBuilderHeader extends StatelessWidget {
               const Text(
                 'Product Builder',
                 style: TextStyle(
-                  color: _text,
+                  color: tcText,
                   fontSize: 24,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 'Plan, build, and review $project with GSD.',
-                style: const TextStyle(color: _muted, fontSize: 13),
+                style: const TextStyle(color: tcMuted, fontSize: 13),
               ),
             ],
           ),
@@ -516,14 +516,14 @@ class _GSDModeTab extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: selected ? _yellow : _muted),
+            Icon(icon, size: 15, color: selected ? tcYellow : tcMuted),
             const SizedBox(width: 7),
             Text(
               label,
               style: TextStyle(
-                color: selected ? _text : _muted,
+                color: selected ? tcText : tcMuted,
                 fontSize: 12,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ],
@@ -640,14 +640,14 @@ class _GSDRoadmapPreview extends StatelessWidget {
         children: [
           const Row(
             children: [
-              Icon(Icons.route_outlined, size: 18, color: _yellow),
+              Icon(Icons.route_outlined, size: 18, color: tcYellow),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Product roadmap preview',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: _text, fontSize: 13),
+                  style: TextStyle(color: tcText, fontSize: 13),
                 ),
               ),
             ],
@@ -702,9 +702,9 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
             child: Text(
               '${step.number}',
               style: TextStyle(
-                color: ready ? _yellow : _muted,
+                color: ready ? tcYellow : tcMuted,
                 fontSize: 11,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -718,13 +718,13 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
                     Expanded(
                       child: Text(
                         step.title,
-                        style: const TextStyle(color: _text, fontSize: 12),
+                        style: const TextStyle(color: tcText, fontSize: 12),
                       ),
                     ),
                     Text(
                       gsdStepStatusLabel(step.status),
                       style: TextStyle(
-                        color: ready ? _yellow : _muted,
+                        color: ready ? tcYellow : tcMuted,
                         fontSize: 11,
                       ),
                     ),
@@ -734,7 +734,7 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
                 Text(
                   step.description,
                   style: const TextStyle(
-                    color: _muted,
+                    color: tcMuted,
                     fontSize: 11,
                     height: 1.35,
                   ),
@@ -778,7 +778,7 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
             found > 0
                 ? Icons.folder_copy_outlined
                 : Icons.create_new_folder_outlined,
-            color: found > 0 ? _green : _muted,
+            color: found > 0 ? tcGreen : tcMuted,
             size: 18,
           ),
           const SizedBox(width: 10),
@@ -790,7 +790,7 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
                   found > 0
                       ? '$found/${files.length} planning files found'
                       : 'No product roadmap found in this workspace yet.',
-                  style: const TextStyle(color: _text, fontSize: 12),
+                  style: const TextStyle(color: tcText, fontSize: 12),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -802,7 +802,7 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
                       : 'Create a plan or explore the project to initialize .planning.',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style: const TextStyle(color: tcMuted, fontSize: 11),
                 ),
               ],
             ),
@@ -980,7 +980,7 @@ class _GSDSectionHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: _yellow, size: 20),
+        Icon(icon, color: tcYellow, size: 20),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -989,16 +989,16 @@ class _GSDSectionHeader extends StatelessWidget {
               Text(
                 title,
                 style: const TextStyle(
-                  color: _text,
+                  color: tcText,
                   fontSize: 16,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
               const SizedBox(height: 5),
               Text(
                 description,
                 style: const TextStyle(
-                  color: _muted,
+                  color: tcMuted,
                   fontSize: 12,
                   height: 1.35,
                 ),
@@ -1042,14 +1042,14 @@ class _GSDChoiceChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: selected ? _yellow : _muted),
+            Icon(icon, size: 15, color: selected ? tcYellow : tcMuted),
             const SizedBox(width: 7),
             Text(
               label,
               style: TextStyle(
-                color: selected ? _text : _muted,
+                color: selected ? tcText : tcMuted,
                 fontSize: 12,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ],
@@ -1082,10 +1082,10 @@ class _GSDTextField extends StatelessWidget {
       controller: controller,
       minLines: minLines,
       maxLines: maxLines,
-      style: const TextStyle(color: _text, fontSize: 13, height: 1.35),
+      style: const TextStyle(color: tcText, fontSize: 13, height: 1.35),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(color: _muted, fontSize: 12),
+        labelStyle: const TextStyle(color: tcMuted, fontSize: 12),
         hintText: hint,
         hintStyle: const TextStyle(color: Color(0xff6f7787), fontSize: 12),
         filled: true,
@@ -1143,13 +1143,13 @@ class _GSDDepthCard extends StatelessWidget {
                 Icon(
                   selected ? Icons.radio_button_checked : Icons.circle_outlined,
                   size: 16,
-                  color: selected ? _yellow : _muted,
+                  color: selected ? tcYellow : tcMuted,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     gsdBuildDepthLabel(depth),
-                    style: const TextStyle(color: _text, fontSize: 13),
+                    style: const TextStyle(color: tcText, fontSize: 13),
                   ),
                 ),
               ],
@@ -1158,7 +1158,7 @@ class _GSDDepthCard extends StatelessWidget {
             Text(
               gsdBuildDepthDescription(depth),
               style: const TextStyle(
-                color: _muted,
+                color: tcMuted,
                 fontSize: 11,
                 height: 1.35,
               ),
@@ -1197,7 +1197,7 @@ class _GSDPlanningChecklist extends StatelessWidget {
         children: [
           const Text(
             'Creating your product plan will run these steps',
-            style: TextStyle(color: _text, fontSize: 13),
+            style: TextStyle(color: tcText, fontSize: 13),
           ),
           const SizedBox(height: 12),
           for (final row in rows)
@@ -1205,12 +1205,12 @@ class _GSDPlanningChecklist extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 children: [
-                  Icon(row.$1, size: 16, color: _green),
+                  Icon(row.$1, size: 16, color: tcGreen),
                   const SizedBox(width: 9),
                   Expanded(
                     child: Text(
                       row.$2,
-                      style: const TextStyle(color: _muted, fontSize: 12),
+                      style: const TextStyle(color: tcMuted, fontSize: 12),
                     ),
                   ),
                 ],
@@ -1288,13 +1288,13 @@ class _GSDInlineButton extends StatelessWidget {
       icon: Icon(icon, size: 16),
       label: Text(label),
       style: TextButton.styleFrom(
-        foregroundColor: primary ? _appBackground : _text,
-        backgroundColor: primary ? _yellow : const Color(0x11242b3a),
+        foregroundColor: primary ? tcAppBackground : tcText,
+        backgroundColor: primary ? tcYellow : const Color(0x11242b3a),
         side: BorderSide(
           color: primary ? const Color(0x88f0d35a) : const Color(0x263b4352),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-        textStyle: const TextStyle(fontSize: 12, fontWeight: _appFontWeight),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: tcAppFontWeight),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
@@ -1325,11 +1325,11 @@ class _GSDAdvancedDetails extends StatelessWidget {
           icon: Icon(
             open ? Icons.expand_less : Icons.expand_more,
             size: 16,
-            color: _muted,
+            color: tcMuted,
           ),
           label: const Text('Advanced details'),
           style: TextButton.styleFrom(
-            foregroundColor: _muted,
+            foregroundColor: tcMuted,
             textStyle: const TextStyle(fontSize: 12),
             padding: EdgeInsets.zero,
           ),
@@ -1350,13 +1350,13 @@ class _GSDAdvancedDetails extends StatelessWidget {
               children: [
                 const Text(
                   'Command',
-                  style: TextStyle(color: _muted, fontSize: 11),
+                  style: TextStyle(color: tcMuted, fontSize: 11),
                 ),
                 const SizedBox(height: 5),
                 SelectableText(
                   command,
                   style: const TextStyle(
-                    color: _text,
+                    color: tcText,
                     fontSize: 11,
                     fontFamily: 'monospace',
                   ),
@@ -1364,7 +1364,7 @@ class _GSDAdvancedDetails extends StatelessWidget {
                 const SizedBox(height: 12),
                 const Text(
                   'Planning files',
-                  style: TextStyle(color: _muted, fontSize: 11),
+                  style: TextStyle(color: tcMuted, fontSize: 11),
                 ),
                 const SizedBox(height: 5),
                 for (final path in paths)
@@ -1428,9 +1428,9 @@ class _GSDWorkflowRail extends StatelessWidget {
                   child: Text(
                     step.$1,
                     style: const TextStyle(
-                      color: _yellow,
+                      color: tcYellow,
                       fontSize: 11,
-                      fontWeight: _appStrongFontWeight,
+                      fontWeight: tcAppStrongFontWeight,
                     ),
                   ),
                 ),
@@ -1441,14 +1441,14 @@ class _GSDWorkflowRail extends StatelessWidget {
                     children: [
                       Text(
                         step.$2,
-                        style: const TextStyle(color: _text, fontSize: 12),
+                        style: const TextStyle(color: tcText, fontSize: 12),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         step.$3,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: _muted, fontSize: 10),
+                        style: const TextStyle(color: tcMuted, fontSize: 10),
                       ),
                     ],
                   ),
@@ -1486,14 +1486,14 @@ class _GSDPlanPromptPanel extends StatelessWidget {
         children: [
           const Row(
             children: [
-              Icon(Icons.edit_note_outlined, size: 18, color: _yellow),
+              Icon(Icons.edit_note_outlined, size: 18, color: tcYellow),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Start with a stronger product brief',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: _text, fontSize: 13),
+                  style: TextStyle(color: tcText, fontSize: 13),
                 ),
               ),
             ],
@@ -1501,7 +1501,7 @@ class _GSDPlanPromptPanel extends StatelessWidget {
           const SizedBox(height: 6),
           const Text(
             'Pick a preset, then edit the inserted command in the composer with your product idea, users, must-have features, and constraints.',
-            style: TextStyle(color: _muted, fontSize: 12, height: 1.35),
+            style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -1541,7 +1541,8 @@ class _GSDPresetBriefChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ActionChip(
-      avatar: const Icon(Icons.auto_awesome_outlined, size: 15, color: _yellow),
+      avatar:
+          const Icon(Icons.auto_awesome_outlined, size: 15, color: tcYellow),
       label: SizedBox(
         width: 240,
         child: Text(
@@ -1558,7 +1559,7 @@ class _GSDPresetBriefChip extends StatelessWidget {
       ),
       backgroundColor: const Color(0x11242b3a),
       side: const BorderSide(color: Color(0x263b4352)),
-      labelStyle: const TextStyle(color: _text, fontSize: 11, height: 1.25),
+      labelStyle: const TextStyle(color: tcText, fontSize: 11, height: 1.25),
       onPressed: onTap,
     );
   }
@@ -1593,7 +1594,7 @@ class _GSDActionCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 20, color: _yellow),
+            Icon(icon, size: 20, color: tcYellow),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1601,13 +1602,13 @@ class _GSDActionCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(color: _text, fontSize: 13),
+                    style: const TextStyle(color: tcText, fontSize: 13),
                   ),
                   const SizedBox(height: 5),
                   Text(
                     description,
                     style: const TextStyle(
-                      color: _muted,
+                      color: tcMuted,
                       fontSize: 12,
                       height: 1.35,
                     ),
@@ -1616,7 +1617,7 @@ class _GSDActionCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            const Icon(Icons.arrow_forward, size: 16, color: _muted),
+            const Icon(Icons.arrow_forward, size: 16, color: tcMuted),
           ],
         ),
       ),
@@ -1638,12 +1639,12 @@ class _GSDCommandChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ActionChip(
-      avatar: const Icon(Icons.terminal, size: 15, color: _yellow),
+      avatar: const Icon(Icons.terminal, size: 15, color: tcYellow),
       label: Text(label),
       tooltip: command,
       backgroundColor: const Color(0x11242b3a),
       side: const BorderSide(color: Color(0x263b4352)),
-      labelStyle: const TextStyle(color: _text, fontSize: 12),
+      labelStyle: const TextStyle(color: tcText, fontSize: 12),
       onPressed: () => onInsertPrompt(command),
     );
   }
@@ -1707,9 +1708,9 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
                 const Text(
                   'New chat',
                   style: TextStyle(
-                    color: _muted,
+                    color: tcMuted,
                     fontSize: 12,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1738,7 +1739,7 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: fontSize,
-                        fontWeight: _appStrongFontWeight,
+                        fontWeight: tcAppStrongFontWeight,
                         letterSpacing: 0,
                         height: 1.12,
                       ),
@@ -1840,7 +1841,7 @@ class _NewChatGuideChip extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(action.icon, color: _yellow, size: 18),
+            Icon(action.icon, color: tcYellow, size: 18),
             const SizedBox(width: 9),
             Expanded(
               child: Column(
@@ -1852,9 +1853,9 @@ class _NewChatGuideChip extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: _text,
+                      color: tcText,
                       fontSize: 12,
-                      fontWeight: _appFontWeight,
+                      fontWeight: tcAppFontWeight,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -1863,9 +1864,9 @@ class _NewChatGuideChip extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: _muted,
+                      color: tcMuted,
                       fontSize: 11,
-                      fontWeight: _appFontWeight,
+                      fontWeight: tcAppFontWeight,
                     ),
                   ),
                 ],
@@ -1967,12 +1968,12 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final composerBorder = dropActive ? _yellow : _line;
+    final composerBorder = dropActive ? tcYellow : tcLine;
     if (mobileLayout) {
       return _buildMobileComposer(context, composerBorder);
     }
     final composer = Container(
-      color: _conversationBackground,
+      color: tcConversationBackground,
       padding: padding,
       child: Center(
         child: ConstrainedBox(
@@ -1993,7 +1994,7 @@ class _Composer extends StatelessWidget {
               ],
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: _surface,
+                  color: tcSurface,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
                     color: composerBorder,
@@ -2085,7 +2086,7 @@ class _Composer extends StatelessWidget {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final hasContextProgress = (contextWindow?.max ?? 0) > 0;
     return Container(
-      color: _conversationBackground,
+      color: tcConversationBackground,
       padding: padding,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2103,7 +2104,7 @@ class _Composer extends StatelessWidget {
           ],
           DecoratedBox(
             decoration: BoxDecoration(
-              color: _surface,
+              color: tcSurface,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: composerBorder),
               boxShadow: const [
@@ -2166,7 +2167,7 @@ class _Composer extends StatelessWidget {
                           tooltip: 'Stop current turn',
                           icon: Icons.stop_rounded,
                           selected: true,
-                          selectedColor: _red,
+                          selectedColor: tcRed,
                           selectedBackground: const Color(0x22ff6b8a),
                           onTap: onStopTurn,
                         )
@@ -2256,9 +2257,9 @@ class _ComposerTextInput extends StatelessWidget {
     final skillPrefixColor = _workflowModeColor(uiMode);
     final skillPrefixLabel = superpowerMode ? 'superpower:' : 'skill:';
     final inputStyle = DefaultTextStyle.of(context).style.copyWith(
-          color: _text,
+          color: tcText,
           fontSize: mobileLayout ? 15 : null,
-          fontWeight: _appFontWeight,
+          fontWeight: tcAppFontWeight,
         );
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
@@ -2300,7 +2301,7 @@ class _ComposerTextInput extends StatelessWidget {
                     style: TextStyle(
                       color: skillPrefixColor,
                       fontSize: 12,
-                      fontWeight: _appStrongFontWeight,
+                      fontWeight: tcAppStrongFontWeight,
                     ),
                   ),
                 ),
@@ -2326,7 +2327,7 @@ class _ComposerTextInput extends StatelessWidget {
                           : mobileLayout
                               ? 'Ask TasteCode'
                               : 'Ask for follow-up changes or drop files',
-                  hintStyle: const TextStyle(color: _muted),
+                  hintStyle: const TextStyle(color: tcMuted),
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
@@ -2385,9 +2386,9 @@ class _MobileQuickActionScroller extends StatelessWidget {
                 child: Text(
                   action.$1,
                   style: const TextStyle(
-                    color: _muted,
+                    color: tcMuted,
                     fontSize: 11,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
               ),
@@ -2406,7 +2407,7 @@ class _MobileComposerIconButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.selected = false,
-    this.selectedColor = _yellow,
+    this.selectedColor = tcYellow,
     this.selectedBackground = const Color(0x22f0d35a),
   });
 
@@ -2431,12 +2432,12 @@ class _MobileComposerIconButton extends StatelessWidget {
             color: selected ? selectedBackground : const Color(0x10ffffff),
             shape: BoxShape.circle,
             border: Border.all(
-              color: selected ? selectedColor.withValues(alpha: 0.45) : _line,
+              color: selected ? selectedColor.withValues(alpha: 0.45) : tcLine,
             ),
           ),
           child: Icon(
             icon,
-            color: selected ? selectedColor : _muted,
+            color: selected ? selectedColor : tcMuted,
             size: 20,
           ),
         ),
@@ -2465,7 +2466,7 @@ class _MobileComposerSendButton extends StatelessWidget {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: busy ? _blue : _yellow,
+            color: busy ? tcBlue : tcYellow,
             shape: BoxShape.circle,
           ),
           child: Icon(
@@ -2590,7 +2591,7 @@ class _ComposerFooter extends StatelessWidget {
           ),
           child: const Icon(
             Icons.attach_file,
-            color: _muted,
+            color: tcMuted,
             size: 18,
           ),
         ),
@@ -2602,9 +2603,9 @@ class _ComposerFooter extends StatelessWidget {
     return Text(
       '${attachments.length} files',
       style: const TextStyle(
-        color: _muted,
+        color: tcMuted,
         fontSize: 12,
-        fontWeight: _appFontWeight,
+        fontWeight: tcAppFontWeight,
       ),
     );
   }
@@ -2628,7 +2629,7 @@ class _ComposerFooter extends StatelessWidget {
           child: const Icon(
             Icons.stop_rounded,
             size: 18,
-            color: _red,
+            color: tcRed,
           ),
         ),
       ),
@@ -2645,7 +2646,7 @@ class _ComposerFooter extends StatelessWidget {
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: busy ? const Color(0xff7dd3fc) : _yellow,
+            color: busy ? const Color(0xff7dd3fc) : tcYellow,
             shape: BoxShape.circle,
           ),
           child: Icon(
@@ -2765,7 +2766,7 @@ class _WorkflowModeMenu extends StatelessWidget {
     final color = _workflowModeColor(value);
     return PopupMenuButton<TasteCodeUIMode>(
       tooltip: 'Workflow mode',
-      color: _surface,
+      color: tcSurface,
       onSelected: onSelected,
       itemBuilder: (context) => TasteCodeUIMode.values.map((mode) {
         final selected = value == mode;
@@ -2784,16 +2785,16 @@ class _WorkflowModeMenu extends StatelessWidget {
                     Text(
                       tasteCodeUIModeLabel(mode),
                       style: const TextStyle(
-                        color: _text,
+                        color: tcText,
                         fontSize: 13,
-                        fontWeight: _appFontWeight,
+                        fontWeight: tcAppFontWeight,
                       ),
                     ),
                     Text(
                       _workflowModeDescription(mode),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _muted, fontSize: 11),
+                      style: const TextStyle(color: tcMuted, fontSize: 11),
                     ),
                   ],
                 ),
@@ -2809,7 +2810,7 @@ class _WorkflowModeMenu extends StatelessWidget {
               height: 34,
               decoration: BoxDecoration(
                 color:
-                    Color.alphaBlend(color.withValues(alpha: 0.10), _surface),
+                    Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface),
                 shape: BoxShape.circle,
                 border: Border.all(color: color.withValues(alpha: 0.35)),
               ),
@@ -2824,7 +2825,7 @@ class _WorkflowModeMenu extends StatelessWidget {
                   tasteCodeUIModeLabel(value),
                   style: TextStyle(
                     color: color,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                     fontSize: 12,
                   ),
                 ),
@@ -2846,7 +2847,7 @@ Color _workflowModeColor(TasteCodeUIMode mode) {
     case TasteCodeUIMode.gsd:
       return const Color(0xff83d982);
     case TasteCodeUIMode.defaultMode:
-      return _muted;
+      return tcMuted;
   }
 }
 
@@ -2882,7 +2883,7 @@ class _PermissionModeMenu extends StatelessWidget {
     final color = permissionModeColor(normalized);
     return PopupMenuButton<String>(
       tooltip: 'Permission mode',
-      color: _surface,
+      color: tcSurface,
       onSelected: onSelected,
       itemBuilder: (context) => permissionModeOptions.map((mode) {
         final selected = normalized == mode;
@@ -2901,16 +2902,16 @@ class _PermissionModeMenu extends StatelessWidget {
                     Text(
                       permissionModeLabel(mode),
                       style: const TextStyle(
-                        color: _text,
+                        color: tcText,
                         fontSize: 13,
-                        fontWeight: _appFontWeight,
+                        fontWeight: tcAppFontWeight,
                       ),
                     ),
                     Text(
                       permissionModeDescription(mode),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: _muted, fontSize: 11),
+                      style: const TextStyle(color: tcMuted, fontSize: 11),
                     ),
                   ],
                 ),
@@ -2926,7 +2927,7 @@ class _PermissionModeMenu extends StatelessWidget {
               height: 34,
               decoration: BoxDecoration(
                 color:
-                    Color.alphaBlend(color.withValues(alpha: 0.10), _surface),
+                    Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface),
                 shape: BoxShape.circle,
                 border: Border.all(color: color.withValues(alpha: 0.35)),
               ),
@@ -2942,7 +2943,7 @@ class _PermissionModeMenu extends StatelessWidget {
                   permissionModeLabel(normalized),
                   style: TextStyle(
                     color: color,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                     fontSize: 12,
                   ),
                 ),
@@ -2971,8 +2972,8 @@ class _ComposerGitBranch extends StatelessWidget {
       label: 'Branch',
       value: label,
       icon: Icons.call_split,
-      color: available ? _yellow : _toolRunningText,
-      valueColor: available ? _text : _toolRunningText,
+      color: available ? tcYellow : tcToolRunningText,
+      valueColor: available ? tcText : tcToolRunningText,
       chevron: branches.isNotEmpty,
     );
     if (branches.isEmpty) {
@@ -2985,7 +2986,7 @@ class _ComposerGitBranch extends StatelessWidget {
       message: 'Switch Git branch',
       child: PopupMenuButton<String>(
         tooltip: 'Switch Git branch',
-        color: _surface,
+        color: tcSurface,
         onSelected: onSelected,
         itemBuilder: (context) => [
           for (final branch in branches)
@@ -2998,8 +2999,8 @@ class _ComposerGitBranch extends StatelessWidget {
                     branch.current ? Icons.radio_button_checked : Icons.circle,
                     size: branch.current ? 17 : 8,
                     color: branch.current
-                        ? _yellow
-                        : (branch.remote ? _muted : _text),
+                        ? tcYellow
+                        : (branch.remote ? tcMuted : tcText),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -3013,10 +3014,10 @@ class _ComposerGitBranch extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: branch.current
-                                ? _yellow
-                                : (branch.remote ? _muted : _text),
+                                ? tcYellow
+                                : (branch.remote ? tcMuted : tcText),
                             fontSize: 13,
-                            fontWeight: _appFontWeight,
+                            fontWeight: tcAppFontWeight,
                           ),
                         ),
                         if (branch.subject.trim().isNotEmpty ||
@@ -3032,7 +3033,7 @@ class _ComposerGitBranch extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: _muted,
+                              color: tcMuted,
                               fontSize: 11,
                             ),
                           ),
@@ -3055,7 +3056,7 @@ class _ComposerMetaPill extends StatelessWidget {
     required this.value,
     required this.icon,
     required this.color,
-    this.valueColor = _text,
+    this.valueColor = tcText,
     this.loading = false,
     this.error = false,
     this.chevron = false,
@@ -3074,12 +3075,12 @@ class _ComposerMetaPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final borderColor = error
         ? const Color(0x44ff6b8a)
-        : color == _toolRunningText
+        : color == tcToolRunningText
             ? const Color(0x183b4352)
             : color.withValues(alpha: 0.18);
     final backgroundColor = error
         ? const Color(0x0cff6b8a)
-        : color == _toolRunningText
+        : color == tcToolRunningText
             ? Colors.transparent
             : color.withValues(alpha: 0.035);
     return Container(
@@ -3098,18 +3099,18 @@ class _ComposerMetaPill extends StatelessWidget {
             loading ? Icons.sync : icon,
             size: 12,
             color: error
-                ? _red
+                ? tcRed
                 : loading
-                    ? _yellow
+                    ? tcYellow
                     : color,
           ),
           const SizedBox(width: 5),
           Text(
             label,
             style: const TextStyle(
-              color: _muted,
+              color: tcMuted,
               fontSize: 9,
-              fontWeight: _appFontWeight,
+              fontWeight: tcAppFontWeight,
             ),
           ),
           const SizedBox(width: 5),
@@ -3119,9 +3120,9 @@ class _ComposerMetaPill extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: error ? _red : valueColor,
+                color: error ? tcRed : valueColor,
                 fontSize: 11,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -3129,7 +3130,7 @@ class _ComposerMetaPill extends StatelessWidget {
             const SizedBox(width: 2),
             Icon(
               Icons.expand_more,
-              color: error ? _red : _muted,
+              color: error ? tcRed : tcMuted,
               size: 13,
             ),
           ],
@@ -3169,8 +3170,8 @@ class _ComposerProviderMenu extends StatelessWidget {
       label: 'Provider',
       value: label,
       icon: Icons.hub_outlined,
-      color: _blue,
-      valueColor: _text,
+      color: tcBlue,
+      valueColor: tcText,
       loading: loading,
       error: error.trim().isNotEmpty,
       chevron: menuChoices.isNotEmpty,
@@ -3180,7 +3181,7 @@ class _ComposerProviderMenu extends StatelessWidget {
     }
     return PopupMenuButton<String>(
       tooltip: tooltip,
-      color: _surface,
+      color: tcSurface,
       enabled: !loading,
       onSelected: (id) {
         final choice = menuChoices.firstWhere(
@@ -3200,10 +3201,10 @@ class _ComposerProviderMenu extends StatelessWidget {
                   choice.active ? Icons.radio_button_checked : Icons.circle,
                   size: choice.active ? 17 : 8,
                   color: choice.active
-                      ? _yellow
+                      ? tcYellow
                       : (choice.available || choice.canReauthorizeOAuth
-                          ? _muted
-                          : _toolRunningText),
+                          ? tcMuted
+                          : tcToolRunningText),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -3217,10 +3218,10 @@ class _ComposerProviderMenu extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: choice.available || choice.canReauthorizeOAuth
-                              ? _text
-                              : _toolRunningText,
+                              ? tcText
+                              : tcToolRunningText,
                           fontSize: 13,
-                          fontWeight: _appFontWeight,
+                          fontWeight: tcAppFontWeight,
                         ),
                       ),
                       Text(
@@ -3231,8 +3232,8 @@ class _ComposerProviderMenu extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: choice.available || choice.canReauthorizeOAuth
-                              ? _muted
-                              : _toolRunningText,
+                              ? tcMuted
+                              : tcToolRunningText,
                           fontSize: 11,
                         ),
                       ),
@@ -3275,15 +3276,15 @@ class _ComposerModelMenu extends StatelessWidget {
       label: 'Model',
       value: label,
       icon: Icons.memory_outlined,
-      color: _green,
-      valueColor: _text,
+      color: tcGreen,
+      valueColor: tcText,
       loading: loading,
       error: error.trim().isNotEmpty,
       chevron: true,
     );
     return PopupMenuButton<String>(
       tooltip: tooltip,
-      color: _surface,
+      color: tcSurface,
       enabled: !loading,
       onSelected: (value) async {
         if (value == '__custom_model__') {
@@ -3308,8 +3309,8 @@ class _ComposerModelMenu extends StatelessWidget {
                       : Icons.circle,
                   size: model.trim() == (session?.model.trim() ?? '') ? 17 : 8,
                   color: model.trim() == (session?.model.trim() ?? '')
-                      ? _yellow
-                      : _muted,
+                      ? tcYellow
+                      : tcMuted,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -3318,9 +3319,9 @@ class _ComposerModelMenu extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: _text,
+                      color: tcText,
                       fontSize: 13,
-                      fontWeight: _appFontWeight,
+                      fontWeight: tcAppFontWeight,
                     ),
                   ),
                 ),
@@ -3332,14 +3333,14 @@ class _ComposerModelMenu extends StatelessWidget {
           value: '__custom_model__',
           child: Row(
             children: [
-              Icon(Icons.edit_outlined, color: _muted, size: 17),
+              Icon(Icons.edit_outlined, color: tcMuted, size: 17),
               SizedBox(width: 10),
               Text(
                 'Custom model...',
                 style: TextStyle(
-                  color: _text,
+                  color: tcText,
                   fontSize: 13,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
             ],
@@ -3359,19 +3360,19 @@ class _ComposerModelMenu extends StatelessWidget {
         context: context,
         builder: (context) {
           return AlertDialog(
-            backgroundColor: _surface,
+            backgroundColor: tcSurface,
             title: const Text(
               'Model',
-              style: TextStyle(color: _text),
+              style: TextStyle(color: tcText),
             ),
             content: TextField(
               controller: controller,
               autofocus: true,
               decoration: const InputDecoration(
                 hintText: 'model name',
-                hintStyle: TextStyle(color: _muted),
+                hintStyle: TextStyle(color: tcMuted),
               ),
-              style: const TextStyle(color: _text),
+              style: const TextStyle(color: tcText),
               onSubmitted: (value) => Navigator.of(context).pop(value),
             ),
             actions: [
@@ -3434,7 +3435,7 @@ class _AttachmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = attachment.isImage ? _blue : _yellow;
+    final color = attachment.isImage ? tcBlue : tcYellow;
     return Container(
       width: 190,
       margin: const EdgeInsets.only(right: 8),
@@ -3464,14 +3465,14 @@ class _AttachmentChip extends StatelessWidget {
                   style: TextStyle(
                     color: color,
                     fontSize: 12,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
                 Text(
                   attachment.kind,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: _muted, fontSize: 10),
+                  style: const TextStyle(color: tcMuted, fontSize: 10),
                 ),
               ],
             ),
@@ -3480,7 +3481,7 @@ class _AttachmentChip extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             tooltip: 'Remove attachment',
             onPressed: onRemove,
-            icon: const Icon(Icons.close, color: _muted, size: 15),
+            icon: const Icon(Icons.close, color: tcMuted, size: 15),
           ),
         ],
       ),
@@ -3503,15 +3504,15 @@ class _DropHint extends StatelessWidget {
       ),
       child: const Row(
         children: [
-          Icon(Icons.upload_file, color: _yellow, size: 17),
+          Icon(Icons.upload_file, color: tcYellow, size: 17),
           SizedBox(width: 8),
           Expanded(
             child: Text(
               'Drop images or files here',
               style: TextStyle(
-                color: _yellow,
+                color: tcYellow,
                 fontSize: 12,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -3543,21 +3544,21 @@ class _QueuedInputPopup extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.playlist_add, size: 16, color: _muted),
+                const Icon(Icons.playlist_add, size: 16, color: tcMuted),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
                     'Queued messages',
                     style: TextStyle(
-                      color: _text,
-                      fontWeight: _appFontWeight,
+                      color: tcText,
+                      fontWeight: tcAppFontWeight,
                       fontSize: 12,
                     ),
                   ),
                 ),
                 Text(
                   '${queuedInputs.length}',
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style: const TextStyle(color: tcMuted, fontSize: 11),
                 ),
               ],
             ),
@@ -3580,9 +3581,9 @@ class _QueuedInputPopup extends StatelessWidget {
                             child: Text(
                               '${index + 1}',
                               style: const TextStyle(
-                                color: _muted,
+                                color: tcMuted,
                                 fontSize: 10,
-                                fontWeight: _appFontWeight,
+                                fontWeight: tcAppFontWeight,
                               ),
                             ),
                           ),
@@ -3594,10 +3595,10 @@ class _QueuedInputPopup extends StatelessWidget {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: _text,
+                              color: tcText,
                               fontSize: 12,
                               height: 1.25,
-                              fontWeight: _appFontWeight,
+                              fontWeight: tcAppFontWeight,
                             ),
                           ),
                         ),
@@ -3608,9 +3609,9 @@ class _QueuedInputPopup extends StatelessWidget {
                             child: Text(
                               '${item.attachments.length} files',
                               style: const TextStyle(
-                                color: _muted,
+                                color: tcMuted,
                                 fontSize: 10,
-                                fontWeight: _appFontWeight,
+                                fontWeight: tcAppFontWeight,
                               ),
                             ),
                           ),
@@ -3619,7 +3620,7 @@ class _QueuedInputPopup extends StatelessWidget {
                           onTap: () => onRemove(item),
                           child: const Padding(
                             padding: EdgeInsets.all(3),
-                            child: Icon(Icons.close, color: _muted, size: 15),
+                            child: Icon(Icons.close, color: tcMuted, size: 15),
                           ),
                         ),
                       ],
@@ -3664,7 +3665,7 @@ class _TodoPopupState extends State<_TodoPopup> {
     final progress = buildTodoProgress(widget.todos);
     final percent = (progress.percent * 100).round();
     final progressColor =
-        progress.completed >= progress.total ? _green : _yellow;
+        progress.completed >= progress.total ? tcGreen : tcYellow;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 220),
       child: Padding(
@@ -3675,21 +3676,21 @@ class _TodoPopupState extends State<_TodoPopup> {
           children: [
             Row(
               children: [
-                const Icon(Icons.task_alt, size: 16, color: _muted),
+                const Icon(Icons.task_alt, size: 16, color: tcMuted),
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
                     'Todos',
                     style: TextStyle(
-                      color: _text,
-                      fontWeight: _appFontWeight,
+                      color: tcText,
+                      fontWeight: tcAppFontWeight,
                       fontSize: 12,
                     ),
                   ),
                 ),
                 Text(
                   '${progress.completed}/${progress.total} $percent%',
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style: const TextStyle(color: tcMuted, fontSize: 11),
                 ),
               ],
             ),
@@ -3724,11 +3725,11 @@ class _TodoPopupState extends State<_TodoPopup> {
                     final done = todo.status == TodoStatus.completed;
                     final active = todo.status == TodoStatus.inProgress;
                     final color = done
-                        ? _green
+                        ? tcGreen
                         : active
-                            ? _yellow
-                            : _muted;
-                    final textColor = done ? _muted : _text;
+                            ? tcYellow
+                            : tcMuted;
+                    final textColor = done ? tcMuted : tcText;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Row(
@@ -3753,7 +3754,7 @@ class _TodoPopupState extends State<_TodoPopup> {
                                 color: textColor,
                                 fontSize: 12,
                                 fontWeight:
-                                    active ? _appFontWeight : _appFontWeight,
+                                    active ? tcAppFontWeight : tcAppFontWeight,
                                 decoration: done
                                     ? TextDecoration.lineThrough
                                     : TextDecoration.none,

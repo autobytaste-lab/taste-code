@@ -1,41 +1,43 @@
-part of '../../main.dart';
+import 'package:flutter/material.dart';
 
-ThemeData _tasteCodeTheme() {
+import 'tokens.dart';
+
+ThemeData tasteCodeTheme() {
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: _yellow,
+      seedColor: tcYellow,
       brightness: Brightness.dark,
-      primary: _yellow,
-      surface: _surface,
+      primary: tcYellow,
+      surface: tcSurface,
     ),
-    scaffoldBackgroundColor: _appBackground,
-    dividerColor: _line,
+    scaffoldBackgroundColor: tcAppBackground,
+    dividerColor: tcLine,
     fontFamily: 'monospace',
-    textTheme: _tasteCodeTextTheme(ThemeData.dark().textTheme),
+    textTheme: tasteCodeTextTheme(ThemeData.dark().textTheme),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        textStyle: const TextStyle(fontWeight: _appFontWeight),
+        textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        textStyle: const TextStyle(fontWeight: _appFontWeight),
+        textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        textStyle: const TextStyle(fontWeight: _appFontWeight),
+        textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),
     ),
   );
 }
 
-TextTheme _tasteCodeTextTheme(TextTheme base) {
-  final colored = base.apply(bodyColor: _text, displayColor: _text);
+TextTheme tasteCodeTextTheme(TextTheme base) {
+  final colored = base.apply(bodyColor: tcText, displayColor: tcText);
   TextStyle? regular(TextStyle? style, double size) {
-    return style?.copyWith(fontWeight: _appFontWeight, fontSize: size);
+    return style?.copyWith(fontWeight: tcAppFontWeight, fontSize: size);
   }
 
   return colored.copyWith(

@@ -1,4 +1,4 @@
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 enum SuperpowerPanelTab {
   start,
@@ -88,7 +88,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           const SizedBox(height: 14),
           _inlineWarning(
             widget.state.lastError!.message,
-            color: _red,
+            color: tcRed,
             icon: Icons.warning_amber_rounded,
           ),
         ],
@@ -96,7 +96,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           const SizedBox(height: 14),
           _inlineWarning(
             'Live updates disconnected. Use refresh to reload state.',
-            color: _yellow,
+            color: tcYellow,
             icon: Icons.wifi_off_rounded,
           ),
         ],
@@ -108,16 +108,16 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     final stateLabel = superpowerStatusLabel(widget.state.status);
     return Row(
       children: [
-        const Icon(Icons.bolt, color: _blue, size: 18),
+        const Icon(Icons.bolt, color: tcBlue, size: 18),
         const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
-            color: _blue.withValues(alpha: 0.12),
+            color: tcBlue.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _blue.withValues(alpha: 0.22)),
+            border: Border.all(color: tcBlue.withValues(alpha: 0.22)),
           ),
-          child: const Icon(Icons.auto_awesome, color: _blue, size: 18),
+          child: const Icon(Icons.auto_awesome, color: tcBlue, size: 18),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -127,9 +127,9 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
               const Text(
                 'Superpower',
                 style: TextStyle(
-                  color: _text,
+                  color: tcText,
                   fontSize: 16,
-                  fontWeight: _appStrongFontWeight,
+                  fontWeight: tcAppStrongFontWeight,
                 ),
               ),
               const SizedBox(height: 2),
@@ -138,7 +138,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
                     ? '$stateLabel · guided workflow'
                     : 'Guided help for better software work',
                 style: const TextStyle(
-                  color: _muted,
+                  color: tcMuted,
                   fontSize: 12,
                   height: 1.25,
                 ),
@@ -149,7 +149,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         IconButton(
           tooltip: 'Refresh',
           onPressed: widget.busy ? null : () => unawaited(widget.onRefresh()),
-          icon: const Icon(Icons.refresh, color: _muted, size: 18),
+          icon: const Icon(Icons.refresh, color: tcMuted, size: 18),
         ),
       ],
     );
@@ -209,17 +209,17 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
       children: [
         Text(
           state.skill.isEmpty ? 'No active workflow' : state.skill,
-          style: const TextStyle(color: _text, fontSize: 14),
+          style: const TextStyle(color: tcText, fontSize: 14),
         ),
         const SizedBox(height: 5),
         Text(
           superpowerStatusLabel(state.status),
           style: TextStyle(
             color: state.status == 'active'
-                ? _blue
+                ? tcBlue
                 : state.status == 'cleared'
-                    ? _green
-                    : _muted,
+                    ? tcGreen
+                    : tcMuted,
             fontSize: 12,
             height: 1.35,
           ),
@@ -234,7 +234,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
       children: [
         Text(
           'Tell TasteCode what you want. Superpower slows the work down just enough to understand, plan, test, and review safely.',
-          style: TextStyle(color: _text, fontSize: 13, height: 1.38),
+          style: TextStyle(color: tcText, fontSize: 13, height: 1.38),
         ),
         SizedBox(height: 10),
         _SuperpowerHintRow(
@@ -265,7 +265,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
             style: TextButton.styleFrom(
               alignment: Alignment.centerLeft,
               padding: EdgeInsets.zero,
-              foregroundColor: _muted,
+              foregroundColor: tcMuted,
             ),
             onPressed: () => setState(() {
               _showAllMilestones = !_showAllMilestones;
@@ -305,7 +305,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
       children: [
         Text(
           state.skill.isEmpty ? 'No active workflow' : state.skill,
-          style: const TextStyle(color: _text, fontSize: 14),
+          style: const TextStyle(color: tcText, fontSize: 14),
         ),
         const SizedBox(height: 8),
         for (final detail in details) ...[
@@ -314,10 +314,10 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
             style: TextStyle(
               color: detail == 'Cleared' ||
                       detail == 'Transformer auto-clears final spec review'
-                  ? _green
+                  ? tcGreen
                   : detail == 'Active'
-                      ? _blue
-                      : _muted,
+                      ? tcBlue
+                      : tcMuted,
               fontSize: 12,
               height: 1.35,
             ),
@@ -333,7 +333,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           const SizedBox(height: 14),
           const Text(
             'Available actions',
-            style: TextStyle(color: _muted, fontSize: 12),
+            style: TextStyle(color: tcMuted, fontSize: 12),
           ),
           const SizedBox(height: 6),
           for (final action in state.availableActions)
@@ -348,7 +348,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     if (nextRequired.isEmpty) {
       return const Text(
         'No pending milestone',
-        style: TextStyle(color: _muted, fontSize: 12),
+        style: TextStyle(color: tcMuted, fontSize: 12),
       );
     }
     return Column(
@@ -356,7 +356,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
       children: [
         const Text(
           'Current milestone',
-          style: TextStyle(color: _muted, fontSize: 12),
+          style: TextStyle(color: tcMuted, fontSize: 12),
         ),
         const SizedBox(height: 6),
         _milestoneRow(nextRequired, prominent: true),
@@ -374,7 +374,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
       children: [
         const Text(
           'Requirement',
-          style: TextStyle(color: _muted, fontSize: 12),
+          style: TextStyle(color: tcMuted, fontSize: 12),
         ),
         const SizedBox(height: 6),
         TextField(
@@ -382,7 +382,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           controller: _requirementController,
           minLines: 1,
           maxLines: 3,
-          style: const TextStyle(color: _text, fontSize: 13),
+          style: const TextStyle(color: tcText, fontSize: 13),
           decoration: const InputDecoration(
             labelText: 'What should TasteCode explore?',
             hintText: 'Example: make sign-in easier for customers',
@@ -412,7 +412,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           widget.state.active
               ? 'Add a new requirement or idea without leaving the active workflow.'
               : 'Guided build uses Superpower rules automatically for planning and review.',
-          style: const TextStyle(color: _muted, fontSize: 11.5, height: 1.3),
+          style: const TextStyle(color: tcMuted, fontSize: 11.5, height: 1.3),
         ),
       ],
     );
@@ -425,7 +425,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     if (!canApprove) {
       return const Text(
         'Workflow is active. Follow the current step below, or open Steps to see the checklist.',
-        style: TextStyle(color: _muted, fontSize: 12, height: 1.35),
+        style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
       );
     }
     return Row(
@@ -453,7 +453,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         children: [
           Icon(
             done ? Icons.check_circle : Icons.radio_button_unchecked,
-            color: done ? _green : _muted,
+            color: done ? tcGreen : tcMuted,
             size: 17,
           ),
           const SizedBox(width: 8),
@@ -461,7 +461,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
             child: Text(
               _milestoneLabel(milestone),
               style: TextStyle(
-                color: prominent ? _text : _muted,
+                color: prominent ? tcText : tcMuted,
                 fontSize: prominent ? 13 : 12,
                 height: 1.3,
               ),
@@ -492,12 +492,12 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         if (state.specPath.isNotEmpty)
           Text(
             'Spec: ${state.specPath}',
-            style: const TextStyle(color: _muted, fontSize: 12, height: 1.35),
+            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
           ),
         if (state.specCommit.isNotEmpty)
           Text(
             'Commit: ${state.specCommit}',
-            style: const TextStyle(color: _muted, fontSize: 12, height: 1.35),
+            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
           ),
       ],
     );
@@ -510,12 +510,13 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.arrow_right_rounded, color: _muted, size: 16),
+          const Icon(Icons.arrow_right_rounded, color: tcMuted, size: 16),
           const SizedBox(width: 4),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(color: _muted, fontSize: 12, height: 1.35),
+              style:
+                  const TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
             ),
           ),
         ],
@@ -570,15 +571,15 @@ class _SuperpowerModeTab extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 15, color: selected ? _blue : _muted),
+                Icon(icon, size: 15, color: selected ? tcBlue : tcMuted),
                 const SizedBox(width: 6),
                 Text(
                   label,
                   style: TextStyle(
-                    color: selected ? _text : _muted,
+                    color: selected ? tcText : tcMuted,
                     fontSize: 12,
                     fontWeight:
-                        selected ? _appStrongFontWeight : _appFontWeight,
+                        selected ? tcAppStrongFontWeight : tcAppFontWeight,
                   ),
                 ),
               ],
@@ -588,7 +589,7 @@ class _SuperpowerModeTab extends StatelessWidget {
               duration: const Duration(milliseconds: 140),
               height: 1,
               width: selected ? 44 : 0,
-              color: selected ? _blue : Colors.transparent,
+              color: selected ? tcBlue : Colors.transparent,
             ),
           ],
         ),
@@ -613,12 +614,12 @@ class _SuperpowerHintRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: _muted, size: 15),
+          Icon(icon, color: tcMuted, size: 15),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(color: _muted, fontSize: 12, height: 1.3),
+              style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.3),
             ),
           ),
         ],

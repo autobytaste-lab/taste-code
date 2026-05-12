@@ -1,4 +1,4 @@
-part of '../../main.dart';
+import 'runtime_pairing.dart';
 
 String preferredMobileRuntimeUrl(RuntimePairing? pairing,
     {required String fallback}) {
@@ -61,4 +61,26 @@ class MobilePushRegistration {
         if (runtimeId.trim().isNotEmpty) 'runtimeId': runtimeId.trim(),
         if (projectId.trim().isNotEmpty) 'projectId': projectId.trim(),
       };
+}
+
+String _string(Object? value, {String fallback = ''}) {
+  if (value == null) {
+    return fallback;
+  }
+  final text = value.toString();
+  return text.isEmpty ? fallback : text;
+}
+
+bool _bool(Object? value, {bool fallback = false}) {
+  if (value is bool) {
+    return value;
+  }
+  if (value == null) {
+    return fallback;
+  }
+  final text = value.toString().toLowerCase();
+  if (text.isEmpty) {
+    return fallback;
+  }
+  return text == 'true' || text == '1' || text == 'yes';
 }

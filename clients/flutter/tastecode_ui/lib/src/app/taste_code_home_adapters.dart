@@ -1,0 +1,490 @@
+// Extracted from taste_code_home.dart to keep home state maintainable.
+part of '../tastecode_ui.dart';
+
+extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
+  Widget _buildProjectSidebar() {
+    return ValueListenableBuilder<int>(
+      valueListenable: _conversationSummariesRevision,
+      builder: (context, _, __) => _buildProjectSidebarContent(),
+    );
+  }
+
+  Widget _buildProjectSidebarContent() {
+    return _ProjectSidebar(
+      projects: _sidebarProjects,
+      historyByWorkspace: {
+        for (final project in _sidebarProjects)
+          normalizeWorkspacePath(project.path):
+              _projectChatHistoryForWorkspace(project.path),
+      },
+      expandedProjectPaths: _expandedProjectPaths,
+      historyLoadingWorkspaces: _chatHistoryLoadingWorkspaces,
+      searchController: _sidebarSearchController,
+      searchFocusNode: _sidebarSearchFocusNode,
+      searchQuery: _sidebarSearch,
+      onSearchChanged: (value) {
+        _setHomeState(() {
+          _sidebarSearch = value;
+        });
+      },
+      onNewChat: _startNewLocalChat,
+      onAddProject: _openAddProjectDialog,
+      onOpenProject: _openSidebarProject,
+      onRevealProject: _revealSidebarProject,
+      onCloseProject: _closeSidebarProject,
+      onToggleProjectHistory: _toggleProjectHistory,
+      onOpenHistory: _openProjectHistory,
+      onArchiveHistory: _archiveProjectChatHistory,
+      onArchiveAllHistory: _archiveAllProjectChatHistory,
+      onOpenSettings: _openSettingsTab,
+      onOpenPlugins: _openPluginsPage,
+      onRefresh: _loadWorkspacePanels,
+      settings: _settings,
+    );
+  }
+
+  Widget _buildPluginsPage() {
+    return _PluginMarketplacePage(
+      plugins: List.unmodifiable(_plugins),
+      onRefresh: _loadPlugins,
+      onSetEnabled: _setPluginEnabled,
+      onReturnToChat: () {
+        _setHomeState(() {
+          _pluginsPageVisible = false;
+          _status = _busy ? 'running' : 'ready';
+        });
+        _focusNode.requestFocus();
+      },
+    );
+  }
+
+  Widget _buildReviewPanel() {
+    return _ReviewPanel(
+      diff: _diff,
+      todos: _visibleTodos,
+      latestTurnSummary: _latestTurnChangeSummary,
+      latestTurnChangeControls: _latestTurnChangeControls,
+      selectedArtifactPath: _selectedArtifactPath,
+      selectedMarkdownArtifactPath: _selectedMarkdownArtifactPath,
+      markdownTabs: List.unmodifiable(_markdownArtifactTabs),
+      browserTabs: List.unmodifiable(_browserTabs),
+      selectedBrowserTabId: _selectedBrowserTabId,
+      plugins: List.unmodifiable(_plugins),
+      openPluginTabIds: Set.unmodifiable(_openPluginTabIds),
+      selectedPluginTabId: _selectedPluginTabId,
+      mode: _reviewMode,
+      reviewDiffScope: _reviewDiffScope,
+      todosTabOpen: _todosTabOpen,
+      reviewTabOpen: _reviewTabOpen,
+      settingsTabOpen: _settingsTabOpen,
+      gsdTabAvailable: _gsdTabAvailable,
+      gsdTabOpen: _gsdTabOpen,
+      projectName: _projectName,
+      workspacePath: _workspacePath,
+      projectRoot: _projectRoot,
+      settings: _settings,
+      permissionMode: _activePermissionMode,
+      onReloadSettings: _fetchAndApplySettings,
+      onFetchTailnetStatus: _fetchTailnetStatus,
+      onFetchTailnetDevices: _fetchTailnetDevices,
+      onFetchTailnetUsers: _fetchTailnetUsers,
+      onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
+      onSaveRawSettings: _saveRawSettingsJSON,
+      onSaveWorkspaceSettings: _saveWorkspaceSettings,
+      onInsertGsdPrompt: _insertPrompt,
+      onRunGsdPrompt: _submitPrompt,
+      superpowerState: _projectSuperpower,
+      superpowerConnected: _superpowerConnected,
+      superpowerBusy: _superpowerBusy,
+      superpowerTabAvailable: _superpowerTabAvailable,
+      superpowerTabOpen: _superpowerTabOpen,
+      onModeChanged: (mode) {
+        _setHomeState(() {
+          _reviewMode = mode;
+          if (mode == ReviewPanelMode.todos) {
+            _todosTabOpen = true;
+          } else if (mode == ReviewPanelMode.review) {
+            _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.settings) {
+            _settingsTabOpen = true;
+          } else if (mode == ReviewPanelMode.gsd) {
+            _gsdTabOpen = true;
+          } else if (mode == ReviewPanelMode.superpower) {
+            _superpowerTabOpen = true;
+          }
+        });
+      },
+      onReviewDiffScopeChanged: (scope) {
+        _setHomeState(() {
+          _reviewDiffScope = scope;
+          _reviewTabOpen = true;
+          _reviewMode = ReviewPanelMode.review;
+          _rightPanelVisible = true;
+        });
+        if (scope == ReviewDiffScope.defaultBranch) {
+          unawaited(_refreshDiff());
+        }
+      },
+      onSelectMarkdown: (path) {
+        _setHomeState(() {
+          _selectedMarkdownArtifactPath = path;
+          _reviewMode = ReviewPanelMode.markdown;
+        });
+      },
+      onSelectBrowserTab: (id) {
+        _setHomeState(() {
+          _selectedBrowserTabId = id;
+          _reviewMode = ReviewPanelMode.browser;
+        });
+      },
+      onSelectPluginTab: _selectPluginSidebarTab,
+      onCloseBrowserTab: (id) {
+        _closeRightPanelCapability('browser', tabId: id);
+      },
+      onClosePluginTab: _closePluginSidebarTab,
+      onRestorePluginTab: _restorePluginSidebarTab,
+      onOpenBrowserTabExternally: (tab) {
+        unawaited(_openExternalBrowserTarget(tab.uri.toString()));
+      },
+      onSubmitBrowserElementPrompt: _submitBrowserElementPrompt,
+      onCloseMode: _closeRightPanelMode,
+      onRestoreMode: _restoreRightPanelMode,
+      onStartSuperpower: _startProjectSuperpower,
+      onStartTransformerSuperpower: _startProjectTransformerSuperpower,
+      onRequestSuperpowerMilestone: _requestProjectSuperpowerMilestone,
+      onApproveSuperpower: _approveProjectSuperpower,
+      onRefreshSuperpower: _loadProjectSuperpower,
+      onRunPluginAction: _runPluginSidebarAction,
+      onCloseMarkdown: (path) {
+        _closeRightPanelCapability('markdown', tabId: path);
+      },
+      onRefresh: _refreshDiff,
+      onCollapseRightPanel: () {
+        _setHomeState(() {
+          _rightPanelVisible = false;
+        });
+      },
+      onReadMarkdownArtifact: (tab) {
+        return _api.fetchFileContent(
+          tab.absolutePath,
+          cwd: _workspacePath,
+        );
+      },
+    );
+  }
+
+  Widget _buildMobileProjectDrawer() {
+    final width = MediaQuery.sizeOf(context).width;
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        width: math.min(width * 0.88, 360.0),
+        child: _buildProjectSidebar(),
+      ),
+    );
+  }
+
+  Widget _buildMobileReviewDrawer() {
+    final width = MediaQuery.sizeOf(context).width;
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        width: math.min(width * 0.94, 420.0),
+        child: _buildReviewPanel(),
+      ),
+    );
+  }
+
+  Future<void> _openMobileTerminalSheet() async {
+    if (_embeddedTerminals.isEmpty) {
+      await _createTerminal();
+    }
+    if (!mounted) {
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final size = MediaQuery.sizeOf(context);
+        return SafeArea(
+          top: false,
+          child: SizedBox(
+            height: size.height * 0.72,
+            child: _TerminalPanel(
+              terminals: _embeddedTerminals,
+              activeTerminalId: _activeEmbeddedTerminal?.id,
+              onSelectTerminal: (id) {
+                _setHomeState(() {
+                  _activeEmbeddedTerminalId = id;
+                });
+              },
+              onCreateTerminal: _createTerminal,
+              onCloseTerminal: _closeTerminal,
+              onClear: _clearActiveTerminalHistory,
+              onResizeHeight: (_) {},
+              readOnly: true,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openMobileDeveloperLogsSheet() async {
+    await _refreshDeveloperLogs();
+    if (!mounted) {
+      return;
+    }
+    Timer? mobileLogsTimer;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (context) {
+          return StatefulBuilder(
+            builder: (context, setSheetState) {
+              mobileLogsTimer ??=
+                  Timer.periodic(const Duration(seconds: 2), (_) async {
+                if (!mounted || !context.mounted) {
+                  return;
+                }
+                await _refreshDeveloperLogs(quiet: true);
+                if (context.mounted) {
+                  setSheetState(() {});
+                }
+              });
+              final size = MediaQuery.sizeOf(context);
+              return SafeArea(
+                top: false,
+                child: SizedBox(
+                  height: size.height * 0.72,
+                  child: _DeveloperLogsPanel(
+                    logs: _developerLogs,
+                    sources: _developerLogSources,
+                    scope: _developerLogScope,
+                    error: _developerLogsError,
+                    loading: _developerLogsLoading,
+                    onRefresh: () async {
+                      await _refreshDeveloperLogs();
+                      if (context.mounted) {
+                        setSheetState(() {});
+                      }
+                    },
+                    onClose: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      mobileLogsTimer?.cancel();
+    }
+  }
+
+  Widget _buildComposer({
+    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
+    bool mobileLayout = false,
+  }) {
+    return _Composer(
+      controller: _inputController,
+      focusNode: _focusNode,
+      busy: _busy,
+      session: _session,
+      gitStatus: _gitStatus,
+      permissionMode: _activePermissionMode,
+      contextWindow: _context,
+      status: _status,
+      providerChoices: _providerChoices,
+      modelChoices: _modelChoices,
+      providerLoading: _providerLoading,
+      modelLoading: _modelLoading,
+      providerError: _providerError,
+      modelError: _modelError,
+      todos: _activeTodoPopupTodos,
+      attachments: _pendingAttachments,
+      queuedInputs: _queuedInputs,
+      dropActive: !mobileLayout && _attachmentDropActive,
+      mobileLayout: mobileLayout,
+      padding: padding,
+      uiMode: _uiMode,
+      onSelectUIMode: _setUIMode,
+      onInsertQuickPrompt: _insertPrompt,
+      onPickAttachments: _pickAttachments,
+      onFilesDropped: (files) => unawaited(_addAttachmentFiles(files)),
+      onRemoveAttachment: _removeAttachment,
+      onRemoveQueuedInput: _removeQueuedInput,
+      onDropActiveChanged: _setAttachmentDropActive,
+      onSelectPermissionMode: _setPermissionMode,
+      onSelectProvider: _switchProvider,
+      onSelectModel: _switchModel,
+      onCheckoutBranch: _checkoutGitBranch,
+      onStopTurn: _stopActiveChatTurn,
+      onSubmit: _sendCurrentInput,
+    );
+  }
+
+  Widget _buildNewChatLanding() {
+    return _TasteCodeNewChatLanding(
+      projectName: _projectName,
+      composer: _buildComposer(
+        padding: EdgeInsets.zero,
+        mobileLayout: isMobileLayout(context),
+      ),
+      onInsertPrompt: _insertPrompt,
+    );
+  }
+
+  Widget _buildConversation() {
+    return _TasteCodeConversationSurface(
+      hydrationError: _chatHydrationErrors[_activeChatId],
+      hydrating: _hydratingChatIds.contains(_activeChatId),
+      messages: _messages,
+      revision: _activeConversationRevision,
+      scrollController: _scrollController,
+      workspacePath: _workspacePath,
+      runtimeBaseUrl: _api.baseUrl,
+      onAnswerAsk: _answerAsk,
+      onStopTurn: _stopActiveChatTurn,
+      onRightPanelCommand: _handleRightPanelCommand,
+      onOpenArtifact: _openArtifact,
+      turnChangeControlsForMessage: _turnChangeControlsForMessage,
+    );
+  }
+
+  _BrowserPanelTab? _showBrowserInRightPanel(String target) {
+    if (!isBrowserPreviewableTarget(target)) {
+      return null;
+    }
+    final tab = _BrowserPanelTab.fromTarget(target, _workspacePath);
+    _setHomeState(() {
+      final updatedTabs = upsertBrowserPanelTab(_browserTabs, tab);
+      _browserTabs
+        ..clear()
+        ..addAll(updatedTabs);
+      _selectedBrowserTabId = tab.id;
+      _rightPanelVisible = true;
+      _reviewMode = ReviewPanelMode.browser;
+    });
+    _openMobileRightPanelIfNeeded();
+    return tab;
+  }
+
+  Future<void> _openExternalBrowserTarget(String target) async {
+    try {
+      await openExternalBrowser(target);
+      if (!mounted) {
+        return;
+      }
+      showTasteCodeToast(context, 'Opened in external browser');
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      showTasteCodeToast(
+        context,
+        'Open browser failed: $error',
+        error: true,
+      );
+    }
+  }
+
+  String _showArtifactInReview(String path) {
+    final reviewPath = artifactReviewPath(path, _workspacePath);
+    if (reviewPath.trim().isEmpty) {
+      return '';
+    }
+    if (isBrowserPreviewablePath(reviewPath)) {
+      return _showBrowserInRightPanel(reviewPath) == null ? '' : 'browser';
+    }
+    if (isMarkdownArtifactPath(reviewPath)) {
+      final absolutePath = artifactAbsolutePath(reviewPath, _workspacePath);
+      if (absolutePath.trim().isEmpty) {
+        return '';
+      }
+      _setHomeState(() {
+        final tab = _MarkdownArtifactTab.fromPath(
+          reviewPath: reviewPath,
+          absolutePath: absolutePath,
+        );
+        _markdownArtifactTabs
+          ..removeWhere((item) => item.reviewPath == reviewPath)
+          ..add(tab);
+        _selectedMarkdownArtifactPath = reviewPath;
+        _rightPanelVisible = true;
+        _reviewMode = ReviewPanelMode.markdown;
+      });
+      _openMobileRightPanelIfNeeded();
+      return 'markdown';
+    }
+    _setHomeState(() {
+      _selectedArtifactPath = reviewPath;
+      _reviewDiffScope = reviewScopeForSelectedArtifact(
+        currentScope: _reviewDiffScope,
+        selectedPath: reviewPath,
+        latestTurnSummary: _latestTurnChangeSummary,
+      );
+      _rightPanelVisible = true;
+      _reviewTabOpen = true;
+      _reviewMode = ReviewPanelMode.review;
+    });
+    _openMobileRightPanelIfNeeded();
+    return 'review';
+  }
+
+  Future<void> _openArtifact(
+    String path,
+    ArtifactOpenAction action,
+  ) async {
+    final absolutePath = artifactAbsolutePath(path, _workspacePath);
+    if (absolutePath.trim().isEmpty) {
+      return;
+    }
+    if (action == ArtifactOpenAction.browserTab) {
+      await _executeRightPanelCommand(
+        RightPanelCommand.openArtifact(
+          path: path,
+          source: RightPanelCommandSource.userPanel,
+          preferredSurface: 'browser',
+        ),
+      );
+      return;
+    }
+    if (action == ArtifactOpenAction.externalBrowser) {
+      await _openExternalBrowserTarget(Uri.file(absolutePath).toString());
+      return;
+    }
+    if (action == ArtifactOpenAction.copyPath) {
+      await Clipboard.setData(ClipboardData(text: absolutePath));
+      if (mounted) {
+        showTasteCodeToast(context, 'Artifact path copied');
+      }
+      return;
+    }
+    try {
+      final result = await openArtifactPath(
+        absolutePath,
+        action,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (result.trim().isNotEmpty) {
+        showTasteCodeToast(context, result);
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      showTasteCodeToast(
+        context,
+        'Open artifact failed: $error',
+        error: true,
+      );
+    }
+  }
+}

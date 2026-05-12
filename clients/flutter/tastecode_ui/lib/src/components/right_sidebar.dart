@@ -1,6 +1,6 @@
 // Shared right-sidebar tab primitives. This keeps tab chrome and fallback
 // selection reusable as workflow/plugin tabs grow.
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 enum RightSidebarTabGroup {
   defaultTabs,
@@ -169,7 +169,7 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
         IconButton(
           tooltip: 'Refresh diff',
           onPressed: onRefresh,
-          icon: const Icon(Icons.refresh, size: 18, color: _muted),
+          icon: const Icon(Icons.refresh, size: 18, color: tcMuted),
         ),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 8),
@@ -191,7 +191,7 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = tab.selected ? _text : _muted;
+    final foreground = tab.selected ? tcText : tcMuted;
     return Material(
       color: tab.selected ? const Color(0xff242426) : Colors.transparent,
       borderRadius: BorderRadius.circular(12),
@@ -211,7 +211,7 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: foreground,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                   fontSize: 13,
                 ),
               ),
@@ -222,7 +222,7 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
                   child: Icon(
                     Icons.circle,
                     size: 5,
-                    color: tab.selected ? _blue : const Color(0xff4f596a),
+                    color: tab.selected ? tcBlue : const Color(0xff4f596a),
                   ),
                 ),
               ],
@@ -235,7 +235,7 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
                   child: Icon(
                     Icons.info_outline_rounded,
                     size: 15,
-                    color: tab.selected ? _blue : const Color(0xff6f7787),
+                    color: tab.selected ? tcBlue : const Color(0xff6f7787),
                   ),
                 ),
               ],
@@ -248,7 +248,7 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
                   child: Icon(
                     Icons.close,
                     size: 13,
-                    color: tab.selected ? _muted : const Color(0xff6f7787),
+                    color: tab.selected ? tcMuted : const Color(0xff6f7787),
                   ),
                 ),
               ],
@@ -269,17 +269,17 @@ Future<void> showRightSidebarTabGuide<T>(
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      backgroundColor: _surface,
+      backgroundColor: tcSurface,
       title: Row(
         children: [
-          Icon(tab.icon, color: _blue, size: 20),
+          Icon(tab.icon, color: tcBlue, size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               tab.label,
               style: const TextStyle(
-                color: _text,
-                fontWeight: _appFontWeight,
+                color: tcText,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -295,31 +295,31 @@ Future<void> showRightSidebarTabGuide<T>(
               const Text(
                 'Use case',
                 style: TextStyle(
-                  color: _muted,
+                  color: tcMuted,
                   fontSize: 12,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 useCase,
                 style:
-                    const TextStyle(color: _text, fontSize: 13, height: 1.35),
+                    const TextStyle(color: tcText, fontSize: 13, height: 1.35),
               ),
               const SizedBox(height: 14),
             ],
             const Text(
               'Guide',
               style: TextStyle(
-                color: _muted,
+                color: tcMuted,
                 fontSize: 12,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               guide.isEmpty ? 'No guide is available for this tab yet.' : guide,
-              style: const TextStyle(color: _text, fontSize: 13, height: 1.35),
+              style: const TextStyle(color: tcText, fontSize: 13, height: 1.35),
             ),
           ],
         ),
@@ -347,14 +347,14 @@ class _RightSidebarUseCaseHeader<T> extends StatelessWidget {
     }
     return Row(
       children: [
-        Icon(tab.icon, size: 15, color: _blue),
+        Icon(tab.icon, size: 15, color: tcBlue),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             useCase,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: _muted, fontSize: 12, height: 1.25),
+            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.25),
           ),
         ),
         if ((tab.guide ?? '').trim().isNotEmpty)
@@ -363,8 +363,8 @@ class _RightSidebarUseCaseHeader<T> extends StatelessWidget {
             tooltip: 'About ${tab.label}',
             visualDensity: VisualDensity.compact,
             onPressed: () => showRightSidebarTabGuide(context, tab),
-            icon:
-                const Icon(Icons.info_outline_rounded, size: 18, color: _muted),
+            icon: const Icon(Icons.info_outline_rounded,
+                size: 18, color: tcMuted),
           ),
       ],
     );
@@ -388,7 +388,7 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
       key: const ValueKey('right-panel-tab-manager-button'),
       tooltip: 'Manage right panel tabs',
       onPressed: () => _showTabManager(context),
-      icon: const Icon(Icons.tab_outlined, size: 18, color: _muted),
+      icon: const Icon(Icons.tab_outlined, size: 18, color: tcMuted),
     );
   }
 
@@ -444,26 +444,26 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
             }
 
             return AlertDialog(
-              backgroundColor: _surface,
+              backgroundColor: tcSurface,
               titlePadding: const EdgeInsets.fromLTRB(20, 18, 12, 0),
               contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
               actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               title: Row(
                 children: [
-                  const Icon(Icons.tab_outlined, color: _blue, size: 20),
+                  const Icon(Icons.tab_outlined, color: tcBlue, size: 20),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
                       'Right panel tabs',
                       style: TextStyle(
-                        color: _text,
-                        fontWeight: _appFontWeight,
+                        color: tcText,
+                        fontWeight: tcAppFontWeight,
                       ),
                     ),
                   ),
                   Text(
                     '${visibleRightSidebarTabs(tabs).length} open',
-                    style: const TextStyle(color: _muted, fontSize: 12),
+                    style: const TextStyle(color: tcMuted, fontSize: 12),
                   ),
                 ],
               ),
@@ -475,25 +475,25 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
                     TextField(
                       key: const ValueKey('right-panel-tab-manager-search'),
                       autofocus: true,
-                      style: const TextStyle(color: _text),
+                      style: const TextStyle(color: tcText),
                       decoration: const InputDecoration(
                         hintText: 'Search tabs',
-                        hintStyle: TextStyle(color: _muted),
+                        hintStyle: TextStyle(color: tcMuted),
                         prefixIcon: Icon(
                           Icons.search,
-                          color: _muted,
+                          color: tcMuted,
                           size: 18,
                         ),
                         isDense: true,
                         filled: true,
-                        fillColor: _sidebarBackground,
+                        fillColor: tcSidebarBackground,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.all(Radius.circular(12)),
-                          borderSide: BorderSide(color: _line),
+                          borderSide: BorderSide(color: tcLine),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.all(Radius.circular(12)),
-                          borderSide: BorderSide(color: _line),
+                          borderSide: BorderSide(color: tcLine),
                         ),
                       ),
                       onChanged: (value) {
@@ -535,7 +535,7 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
                                 child: Text(
                                   'No tabs match your search.',
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(color: _muted),
+                                  style: TextStyle(color: tcMuted),
                                 ),
                               ),
                           ],
@@ -616,9 +616,9 @@ class _RightSidebarTabManagerSection<T> extends StatelessWidget {
         Text(
           title,
           style: const TextStyle(
-            color: _muted,
+            color: tcMuted,
             fontSize: 12,
-            fontWeight: _appFontWeight,
+            fontWeight: tcAppFontWeight,
           ),
         ),
         const SizedBox(height: 6),
@@ -655,11 +655,11 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final iconColor = tab.selected ? _blue : _muted;
+    final iconColor = tab.selected ? tcBlue : tcMuted;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: tab.selected ? const Color(0xff202a3a) : _sidebarBackground,
+        color: tab.selected ? const Color(0xff202a3a) : tcSidebarBackground,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           key: ValueKey('right-panel-tab-row-${tab.id}'),
@@ -689,8 +689,8 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: tab.available ? _text : _muted,
-                          fontWeight: _appFontWeight,
+                          color: tab.available ? tcText : tcMuted,
+                          fontWeight: tcAppFontWeight,
                           fontSize: 13,
                         ),
                       ),
@@ -699,14 +699,14 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                           tab.subtitle!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: _muted, fontSize: 11),
+                          style: const TextStyle(color: tcMuted, fontSize: 11),
                         ),
                       if ((tab.useCase ?? '').trim().isNotEmpty)
                         Text(
                           tab.useCase!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: _muted, fontSize: 11),
+                          style: const TextStyle(color: tcMuted, fontSize: 11),
                         ),
                     ],
                   ),
@@ -714,7 +714,7 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                 if (tab.selected)
                   const Padding(
                     padding: EdgeInsets.only(right: 6),
-                    child: Icon(Icons.check_circle, color: _blue, size: 16),
+                    child: Icon(Icons.check_circle, color: tcBlue, size: 16),
                   ),
                 if (tab.visible && tab.closable && tab.onClose != null)
                   IconButton(
@@ -725,7 +725,7 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                       closeOnAction();
                       tab.onClose?.call();
                     },
-                    icon: const Icon(Icons.close, size: 16, color: _muted),
+                    icon: const Icon(Icons.close, size: 16, color: tcMuted),
                   )
                 else if (tab.canRestore)
                   IconButton(
@@ -737,7 +737,7 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                       tab.onRestore?.call();
                       onRestore(tab.mode);
                     },
-                    icon: const Icon(Icons.add, size: 17, color: _muted),
+                    icon: const Icon(Icons.add, size: 17, color: tcMuted),
                   ),
               ],
             ),
@@ -764,7 +764,7 @@ class _RightSidebarRestoreTabsButton<T> extends StatelessWidget {
     return PopupMenuButton<T>(
       tooltip: hasClosedTabs ? 'Open closed tabs' : 'All default tabs open',
       enabled: hasClosedTabs,
-      color: _surface,
+      color: tcSurface,
       itemBuilder: (context) => [
         for (final tab in closedTabs)
           PopupMenuItem(
@@ -773,7 +773,7 @@ class _RightSidebarRestoreTabsButton<T> extends StatelessWidget {
               tab.onRestore?.call();
               onRestore(tab.mode);
             },
-            child: _ArtifactMenuRow(
+            child: ArtifactMenuRow(
               icon: tab.icon,
               label: tab.restoreLabel ?? 'Open ${tab.label}',
             ),
@@ -784,7 +784,7 @@ class _RightSidebarRestoreTabsButton<T> extends StatelessWidget {
         child: Icon(
           Icons.add,
           size: 18,
-          color: hasClosedTabs ? _muted : const Color(0xff4f596a),
+          color: hasClosedTabs ? tcMuted : const Color(0xff4f596a),
         ),
       ),
     );

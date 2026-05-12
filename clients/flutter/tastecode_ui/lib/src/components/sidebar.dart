@@ -1,5 +1,5 @@
 // Extracted from main.dart to keep UI components and runtime models maintainable.
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 class _ProjectSidebar extends StatelessWidget {
   const _ProjectSidebar({
@@ -52,7 +52,7 @@ class _ProjectSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final query = searchQuery.trim().toLowerCase();
     return Container(
-      color: _sidebarBackground,
+      color: tcSidebarBackground,
       child: Column(
         children: [
           Expanded(
@@ -136,11 +136,11 @@ class _ProjectSidebar extends StatelessWidget {
                     child: Row(
                       children: [
                         Icon(Icons.add_comment_outlined,
-                            size: 17, color: _muted),
+                            size: 17, color: tcMuted),
                         SizedBox(width: 8),
                         Text(
                           'Create new chat',
-                          style: TextStyle(color: _muted, fontSize: 13),
+                          style: TextStyle(color: tcMuted, fontSize: 13),
                         ),
                       ],
                     ),
@@ -179,19 +179,19 @@ class _SettingsFooter extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
           child: Row(
             children: [
-              const Icon(Icons.settings_outlined, size: 18, color: _text),
+              const Icon(Icons.settings_outlined, size: 18, color: tcText),
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
                   'Settings',
-                  style: TextStyle(color: _text, fontWeight: _appFontWeight),
+                  style: TextStyle(color: tcText, fontWeight: tcAppFontWeight),
                 ),
               ),
               Text(
                 settings == null
                     ? 'Load'
                     : permissionModeLabel(settings!.permissionMode),
-                style: const TextStyle(color: _muted, fontSize: 12),
+                style: const TextStyle(color: tcMuted, fontSize: 12),
               ),
             ],
           ),
@@ -222,9 +222,9 @@ class _SettingsSection extends StatelessWidget {
             Text(
               title,
               style: const TextStyle(
-                color: _text,
+                color: tcText,
                 fontSize: 13,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
             const SizedBox(height: 10),
@@ -791,8 +791,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       builder: (context) => StatefulBuilder(
         builder: (context, setLocalState) {
           return AlertDialog(
-            backgroundColor: _surface,
-            title: Text(title, style: const TextStyle(color: _text)),
+            backgroundColor: tcSurface,
+            title: Text(title, style: const TextStyle(color: tcText)),
             content: SizedBox(
               width: 420,
               child: Column(
@@ -800,19 +800,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 children: [
                   TextField(
                     controller: keyController,
-                    style: const TextStyle(color: _text),
+                    style: const TextStyle(color: tcText),
                     decoration: const InputDecoration(
                       labelText: 'Key',
-                      labelStyle: TextStyle(color: _muted),
+                      labelStyle: TextStyle(color: tcMuted),
                     ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<_SettingsValueType>(
-                    dropdownColor: _surface,
+                    dropdownColor: tcSurface,
                     initialValue: type,
                     decoration: const InputDecoration(
                       labelText: 'Type',
-                      labelStyle: TextStyle(color: _muted),
+                      labelStyle: TextStyle(color: tcMuted),
                     ),
                     items: const [
                       DropdownMenuItem(
@@ -841,14 +841,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   if (type == _SettingsValueType.boolean)
                     SwitchListTile(
                       value: boolValue,
-                      activeThumbColor: _yellow,
+                      activeThumbColor: tcYellow,
                       onChanged: (value) {
                         setLocalState(() {
                           boolValue = value;
                         });
                       },
-                      title:
-                          const Text('Enabled', style: TextStyle(color: _text)),
+                      title: const Text('Enabled',
+                          style: TextStyle(color: tcText)),
                     )
                   else if (type == _SettingsValueType.string ||
                       type == _SettingsValueType.number)
@@ -858,10 +858,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           ? const TextInputType.numberWithOptions(
                               decimal: true, signed: false)
                           : TextInputType.text,
-                      style: const TextStyle(color: _text),
+                      style: const TextStyle(color: tcText),
                       decoration: const InputDecoration(
                         labelText: 'Value',
-                        labelStyle: TextStyle(color: _muted),
+                        labelStyle: TextStyle(color: tcMuted),
                       ),
                     ),
                 ],
@@ -950,7 +950,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Widget build(BuildContext context) {
     if (widget.embedded) {
       return Container(
-        color: _sidebarBackground,
+        color: tcSidebarBackground,
         child: Column(
           children: [
             Padding(
@@ -961,13 +961,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(
-                      color: _blue.withValues(alpha: 0.10),
+                      color: tcBlue.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(
                       Icons.tune_outlined,
                       size: 16,
-                      color: _blue,
+                      color: tcBlue,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -980,9 +980,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: _text,
+                            color: tcText,
                             fontSize: 14,
-                            fontWeight: _appFontWeight,
+                            fontWeight: tcAppFontWeight,
                           ),
                         ),
                         SizedBox(height: 2),
@@ -990,7 +990,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           'Small, safe project preferences.',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: _muted, fontSize: 11),
+                          style: TextStyle(color: tcMuted, fontSize: 11),
                         ),
                       ],
                     ),
@@ -1008,7 +1008,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 ],
               ),
             ),
-            const Divider(height: 1, color: _line),
+            const Divider(height: 1, color: tcLine),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
@@ -1020,8 +1020,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       );
     }
     return AlertDialog(
-      backgroundColor: _surface,
-      title: const Text('TasteCode settings', style: TextStyle(color: _text)),
+      backgroundColor: tcSurface,
+      title: const Text('TasteCode settings', style: TextStyle(color: tcText)),
       content: SizedBox(
         width: 760,
         height: 660,
@@ -1051,8 +1051,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: _softGrey.withValues(alpha: 0.35),
-            border: Border.all(color: _line.withValues(alpha: 0.55)),
+            color: tcSoftGrey.withValues(alpha: 0.35),
+            border: Border.all(color: tcLine.withValues(alpha: 0.55)),
             borderRadius: BorderRadius.circular(14),
           ),
           child: Row(
@@ -1084,7 +1084,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ),
         ),
         const SizedBox(height: 10),
-        Text(helperText, style: const TextStyle(color: _muted, fontSize: 12)),
+        Text(helperText, style: const TextStyle(color: tcMuted, fontSize: 12)),
         if (_settingsPath.isNotEmpty) ...[
           const SizedBox(height: 8),
           _SettingsPathHint(path: _settingsPath),
@@ -1114,9 +1114,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 const Text(
                   'Advanced JSON',
                   style: TextStyle(
-                    color: _text,
+                    color: tcText,
                     fontSize: 13,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1137,7 +1137,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         : () => _showAddObjectFieldDialog(const []),
                     icon: const Icon(Icons.add, size: 15),
                     label: const Text('Add setting'),
-                    style: TextButton.styleFrom(foregroundColor: _blue),
+                    style: TextButton.styleFrom(foregroundColor: tcBlue),
                   ),
                 ),
               ],
@@ -1149,14 +1149,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           _SettingsInlineMessage(
             icon: Icons.error_outline,
             text: _error!,
-            color: _red,
+            color: tcRed,
           ),
         ] else ...[
           const SizedBox(height: 8),
           const _SettingsInlineMessage(
             icon: Icons.info_outline,
             text: 'Tip: keep only the preferences you need here.',
-            color: _muted,
+            color: tcMuted,
           ),
         ],
       ],
@@ -1195,7 +1195,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
       const Text(
         'Changes apply after restarting the runtime/app.',
-        style: TextStyle(color: _muted, fontSize: 12),
+        style: TextStyle(color: tcMuted, fontSize: 12),
       ),
       const SizedBox(height: 10),
       _SettingsSection(
@@ -1206,9 +1206,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 keyboardType: TextInputType.number),
             SwitchListTile(
               title: const Text('Isolate workspace',
-                  style: TextStyle(color: _text)),
+                  style: TextStyle(color: tcText)),
               value: _teamIsolateWorkspace,
-              activeThumbColor: _yellow,
+              activeThumbColor: tcYellow,
               onChanged: _saving
                   ? null
                   : (value) => setState(() {
@@ -1217,11 +1217,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       }),
             ),
             DropdownButtonFormField<String>(
-              dropdownColor: _surface,
+              dropdownColor: tcSurface,
               initialValue: _teamPrivacy,
               decoration: const InputDecoration(
                 labelText: 'Privacy',
-                labelStyle: TextStyle(color: _muted),
+                labelStyle: TextStyle(color: tcMuted),
               ),
               items: const [
                 DropdownMenuItem(
@@ -1257,7 +1257,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         title: 'Model Routing',
         child: Text(
           'Agent model routing: ${routingEnabled ? 'enabled' : 'disabled'}\nAdvanced route editing remains available in Advanced JSON.',
-          style: const TextStyle(color: _muted, fontSize: 12),
+          style: const TextStyle(color: tcMuted, fontSize: 12),
         ),
       ),
       _SettingsSection(
@@ -1266,9 +1266,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SwitchListTile(
-              title: const Text('Enabled', style: TextStyle(color: _text)),
+              title: const Text('Enabled', style: TextStyle(color: tcText)),
               value: _monitorEnabled,
-              activeThumbColor: _yellow,
+              activeThumbColor: tcYellow,
               onChanged: _saving
                   ? null
                   : (value) => setState(() {
@@ -1322,9 +1322,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SwitchListTile(
-            title: const Text('Enabled', style: TextStyle(color: _text)),
+            title: const Text('Enabled', style: TextStyle(color: tcText)),
             value: _tailscaleEnabled,
-            activeThumbColor: _yellow,
+            activeThumbColor: tcYellow,
             onChanged: _saving
                 ? null
                 : (value) => setState(() {
@@ -1340,9 +1340,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           _settingsTextField('Listen port', _tailscaleListenPortController,
               keyboardType: TextInputType.number),
           SwitchListTile(
-            title: const Text('Ephemeral node', style: TextStyle(color: _text)),
+            title:
+                const Text('Ephemeral node', style: TextStyle(color: tcText)),
             value: _tailscaleEphemeral,
-            activeThumbColor: _yellow,
+            activeThumbColor: tcYellow,
             onChanged: _saving
                 ? null
                 : (value) => setState(() {
@@ -1351,10 +1352,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     }),
           ),
           SwitchListTile(
-            title:
-                const Text('Serve runtime API', style: TextStyle(color: _text)),
+            title: const Text('Serve runtime API',
+                style: TextStyle(color: tcText)),
             value: _tailscaleServeRuntimeAPI,
-            activeThumbColor: _yellow,
+            activeThumbColor: tcYellow,
             onChanged: _saving
                 ? null
                 : (value) => setState(() {
@@ -1363,9 +1364,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     }),
           ),
           SwitchListTile(
-            title: const Text('Serve monitor', style: TextStyle(color: _text)),
+            title: const Text('Serve monitor', style: TextStyle(color: tcText)),
             value: _tailscaleServeMonitor,
-            activeThumbColor: _yellow,
+            activeThumbColor: tcYellow,
             onChanged: _saving
                 ? null
                 : (value) => setState(() {
@@ -1374,9 +1375,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     }),
           ),
           SwitchListTile(
-            title: const Text('Public Funnel', style: TextStyle(color: _text)),
+            title: const Text('Public Funnel', style: TextStyle(color: tcText)),
             value: _tailscaleAllowFunnel,
-            activeThumbColor: _yellow,
+            activeThumbColor: tcYellow,
             onChanged: _saving
                 ? null
                 : (value) => setState(() {
@@ -1384,11 +1385,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       _structuredDirty = true;
                     }),
           ),
-          const Divider(height: 20, color: _line),
+          const Divider(height: 20, color: tcLine),
           SwitchListTile(
-            title: const Text('Admin API', style: TextStyle(color: _text)),
+            title: const Text('Admin API', style: TextStyle(color: tcText)),
             value: _tailscaleAdminEnabled,
-            activeThumbColor: _yellow,
+            activeThumbColor: tcYellow,
             onChanged: _saving
                 ? null
                 : (value) => setState(() {
@@ -1427,13 +1428,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 ? Icons.check_circle_outline
                 : Icons.radio_button_unchecked,
             size: 14,
-            color: configured ? _green : _muted,
+            color: configured ? tcGreen : tcMuted,
           ),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
               '${entry.key}: ${configured ? 'Configured' : 'Not configured'}${source.isEmpty ? '' : ' via $source'}',
-              style: const TextStyle(color: _muted, fontSize: 12),
+              style: const TextStyle(color: tcMuted, fontSize: 12),
             ),
           ),
         ],
@@ -1456,9 +1457,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               child: Text(
                 'Remote Access',
                 style: TextStyle(
-                  color: _text,
+                  color: tcText,
                   fontSize: 13,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
             ),
@@ -1484,14 +1485,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           _tailnetInfoRow('Auth URL', status.authUrl),
           _tailnetInfoRow('Auth mode', status.authMode),
           if (status.lastError.trim().isNotEmpty)
-            _tailnetInfoRow('Last error', status.lastError, valueColor: _red),
+            _tailnetInfoRow('Last error', status.lastError, valueColor: tcRed),
         ],
         if (_tailnetError != null) ...[
           const SizedBox(height: 6),
           _SettingsInlineMessage(
             icon: Icons.error_outline,
             text: _tailnetError!,
-            color: _red,
+            color: tcRed,
           ),
         ],
       ],
@@ -1507,15 +1508,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       children: [
         Row(
           children: [
-            const Icon(Icons.devices_other_outlined, color: _muted, size: 16),
+            const Icon(Icons.devices_other_outlined, color: tcMuted, size: 16),
             const SizedBox(width: 7),
             const Expanded(
               child: Text(
                 'Devices and Users',
                 style: TextStyle(
-                  color: _text,
+                  color: tcText,
                   fontSize: 13,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
             ),
@@ -1532,17 +1533,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         if (!_tailscaleAdminEnabled)
           const Text(
             'Admin API: disabled',
-            style: TextStyle(color: _muted, fontSize: 12),
+            style: TextStyle(color: tcMuted, fontSize: 12),
           )
         else if (_tailnetDevices.isEmpty && _tailnetUsers.isEmpty)
           const Text(
             'No inventory loaded',
-            style: TextStyle(color: _muted, fontSize: 12),
+            style: TextStyle(color: tcMuted, fontSize: 12),
           )
         else ...[
           if (_tailnetDevices.isNotEmpty) ...[
             const Text('Devices',
-                style: TextStyle(color: _muted, fontSize: 11)),
+                style: TextStyle(color: tcMuted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final device in _tailnetDevices.take(5))
               _tailnetInfoRow(
@@ -1556,7 +1557,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ],
           if (_tailnetUsers.isNotEmpty) ...[
             const SizedBox(height: 8),
-            const Text('Users', style: TextStyle(color: _muted, fontSize: 11)),
+            const Text('Users', style: TextStyle(color: tcMuted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final user in _tailnetUsers.take(5))
               _tailnetInfoRow(
@@ -1597,12 +1598,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         labelTagMappings.any((mapping) => !mapping.assignable) ||
         unexpectedDevices.isNotEmpty;
     final iconColor = preview == null
-        ? _muted
+        ? tcMuted
         : parseError.isNotEmpty
-            ? _red
+            ? tcRed
             : hasIssues
-                ? _yellow
-                : _green;
+                ? tcYellow
+                : tcGreen;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1614,9 +1615,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               child: Text(
                 'Policy Preview',
                 style: TextStyle(
-                  color: _text,
+                  color: tcText,
                   fontSize: 13,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
             ),
@@ -1632,12 +1633,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         if (!_tailscaleAdminEnabled)
           const Text(
             'Admin API: disabled',
-            style: TextStyle(color: _muted, fontSize: 12),
+            style: TextStyle(color: tcMuted, fontSize: 12),
           )
         else if (preview == null)
           const Text(
             'No policy preview loaded',
-            style: TextStyle(color: _muted, fontSize: 12),
+            style: TextStyle(color: tcMuted, fontSize: 12),
           )
         else ...[
           _tailnetInfoRow('Policy ETag', preview.policyETag),
@@ -1649,68 +1650,68 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             _SettingsInlineMessage(
               icon: Icons.error_outline,
               text: parseError,
-              color: _red,
+              color: tcRed,
             ),
           ] else if (!hasIssues) ...[
             const SizedBox(height: 4),
             const _SettingsInlineMessage(
               icon: Icons.check_circle_outline,
               text: 'Policy tags match runtime settings',
-              color: _green,
+              color: tcGreen,
             ),
           ],
           if (missingTags.isNotEmpty)
             _tailnetInfoRow('Missing tags', missingTags.join(' '),
-                valueColor: _yellow),
+                valueColor: tcYellow),
           if (tagOwnershipChecks.isNotEmpty) ...[
             const SizedBox(height: 8),
             const Text('Tag ownership',
-                style: TextStyle(color: _muted, fontSize: 11)),
+                style: TextStyle(color: tcMuted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final check in tagOwnershipChecks.take(5))
               _tailnetInfoRow(
                 check.tag,
                 _tailnetTagOwnershipValue(check),
-                valueColor: check.explicitlyAssignable ? _green : _yellow,
+                valueColor: check.explicitlyAssignable ? tcGreen : tcYellow,
               ),
           ],
           if (missingGroups.isNotEmpty)
             _tailnetInfoRow('Missing groups', missingGroups.join(' '),
-                valueColor: _yellow),
+                valueColor: tcYellow),
           if (accessChecks.isNotEmpty) ...[
             const SizedBox(height: 8),
             const Text('Access checks',
-                style: TextStyle(color: _muted, fontSize: 11)),
+                style: TextStyle(color: tcMuted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final check in accessChecks.take(5))
               _tailnetInfoRow(
                 check.name,
                 _tailnetAccessCheckValue(check),
-                valueColor: check.allowed ? _green : _yellow,
+                valueColor: check.allowed ? tcGreen : tcYellow,
               ),
           ],
           if (labelTagMappings.isNotEmpty) ...[
             const SizedBox(height: 8),
             const Text('Label tag mapping',
-                style: TextStyle(color: _muted, fontSize: 11)),
+                style: TextStyle(color: tcMuted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final mapping in labelTagMappings.take(5))
               _tailnetInfoRow(
                 '${mapping.labelKey}:${mapping.labelValue}',
                 _tailnetLabelTagMappingValue(mapping),
-                valueColor: mapping.assignable ? _green : _yellow,
+                valueColor: mapping.assignable ? tcGreen : tcYellow,
               ),
           ],
           if (proposedPatch != null) ...[
             const SizedBox(height: 8),
             const Text('Patch proposal',
-                style: TextStyle(color: _muted, fontSize: 11)),
+                style: TextStyle(color: tcMuted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final update in proposedPatch.tagOwnerUpdates.take(4))
               _tailnetInfoRow(
                 update.tag,
                 'owners ${update.owners.join(' ')}',
-                valueColor: _yellow,
+                valueColor: tcYellow,
               ),
             for (final rule in proposedPatch.accessRules.take(4))
               _tailnetInfoRow(
@@ -1720,15 +1721,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   'src ${rule.source.join(' ')}',
                   'dst ${rule.destination.join(' ')}',
                 ].join('  '),
-                valueColor: _yellow,
+                valueColor: tcYellow,
               ),
             for (final group in proposedPatch.missingGroups.take(4))
-              _tailnetInfoRow('Group', group, valueColor: _yellow),
+              _tailnetInfoRow('Group', group, valueColor: tcYellow),
             for (final note in proposedPatch.notes.take(2))
               _SettingsInlineMessage(
                 icon: Icons.info_outline,
                 text: note,
-                color: _muted,
+                color: tcMuted,
               ),
             if (proposedPatch.hujsonSnippet.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -1736,7 +1737,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 proposedPatch.hujsonSnippet,
                 maxLines: 8,
                 style: const TextStyle(
-                  color: _muted,
+                  color: tcMuted,
                   fontFamily: 'monospace',
                   fontSize: 11,
                   height: 1.25,
@@ -1747,13 +1748,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           if (unexpectedDevices.isNotEmpty) ...[
             const SizedBox(height: 8),
             const Text('Unexpected device tags',
-                style: TextStyle(color: _muted, fontSize: 11)),
+                style: TextStyle(color: tcMuted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final device in unexpectedDevices.take(5))
               _tailnetInfoRow(
                 device.hostname.isEmpty ? device.name : device.hostname,
                 device.unexpectedTags.join(' '),
-                valueColor: _yellow,
+                valueColor: tcYellow,
               ),
           ],
         ],
@@ -1819,7 +1820,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _muted, fontSize: 11),
+              style: const TextStyle(color: tcMuted, fontSize: 11),
             ),
           ),
           const SizedBox(width: 8),
@@ -1828,7 +1829,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               display,
               maxLines: 2,
               style: TextStyle(
-                color: valueColor ?? _text,
+                color: valueColor ?? tcText,
                 fontSize: 12,
                 height: 1.25,
               ),
@@ -1842,17 +1843,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Color _tailnetStatusColor(String state) {
     switch (state.trim().toLowerCase()) {
       case 'online':
-        return _green;
+        return tcGreen;
       case 'starting':
       case 'connecting':
       case 'waiting_for_auth':
-        return _yellow;
+        return tcYellow;
       case 'failed':
-        return _red;
+        return tcRed;
       case 'disabled':
-        return _muted;
+        return tcMuted;
       default:
-        return _muted;
+        return tcMuted;
     }
   }
 
@@ -1866,16 +1867,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
-        style: const TextStyle(color: _text, fontSize: 13),
+        style: const TextStyle(color: tcText, fontSize: 13),
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: const TextStyle(color: _muted),
+          labelStyle: const TextStyle(color: tcMuted),
           isDense: true,
           enabledBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: _line),
+            borderSide: BorderSide(color: tcLine),
           ),
           focusedBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: _blue),
+            borderSide: BorderSide(color: tcBlue),
           ),
         ),
         onChanged: (_) => setState(() => _structuredDirty = true),
@@ -1923,9 +1924,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       margin: EdgeInsets.only(bottom: depth == 0 ? 10 : 6),
       decoration: BoxDecoration(
         color: depth == 0
-            ? _softGrey.withValues(alpha: 0.30)
-            : _softGrey.withValues(alpha: 0.16),
-        border: Border.all(color: _line.withValues(alpha: 0.45)),
+            ? tcSoftGrey.withValues(alpha: 0.30)
+            : tcSoftGrey.withValues(alpha: 0.16),
+        border: Border.all(color: tcLine.withValues(alpha: 0.45)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Theme(
@@ -1934,17 +1935,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           initiallyExpanded: depth < 1,
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          iconColor: _muted,
-          collapsedIconColor: _muted,
+          iconColor: tcMuted,
+          collapsedIconColor: tcMuted,
           title: Row(
             children: [
               Expanded(
                 child: Text(
                   _settingsFieldTitle(label),
                   style: const TextStyle(
-                    color: _text,
+                    color: tcText,
                     fontSize: 13,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
               ),
@@ -1953,7 +1954,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
-                  icon: const Icon(Icons.close, size: 15, color: _muted),
+                  icon: const Icon(Icons.close, size: 15, color: tcMuted),
                 ),
             ],
           ),
@@ -1964,7 +1965,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 child: Padding(
                   padding: EdgeInsets.only(bottom: 8),
                   child: Text('No settings yet.',
-                      style: TextStyle(color: _muted, fontSize: 12)),
+                      style: TextStyle(color: tcMuted, fontSize: 12)),
                 ),
               ),
             for (final entry in object.entries)
@@ -2001,8 +2002,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: depth == 0 ? 0.28 : 0.16),
-        border: Border.all(color: _line.withValues(alpha: 0.42)),
+        color: tcSoftGrey.withValues(alpha: depth == 0 ? 0.28 : 0.16),
+        border: Border.all(color: tcLine.withValues(alpha: 0.42)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -2014,9 +2015,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 child: Text(
                   _settingsFieldTitle(label),
                   style: const TextStyle(
-                    color: _text,
+                    color: tcText,
                     fontSize: 13,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
               ),
@@ -2025,14 +2026,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
-                  icon: const Icon(Icons.close, size: 15, color: _muted),
+                  icon: const Icon(Icons.close, size: 15, color: tcMuted),
                 ),
             ],
           ),
           if (list.isEmpty)
             const Padding(
               padding: EdgeInsets.only(bottom: 6),
-              child: Text('No items.', style: TextStyle(color: _muted)),
+              child: Text('No items.', style: TextStyle(color: tcMuted)),
             ),
           for (var index = 0; index < list.length; index++)
             Padding(
@@ -2046,7 +2047,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       padding: const EdgeInsets.only(top: 12),
                       child: Text(
                         '${index + 1}',
-                        style: const TextStyle(color: _muted, fontSize: 11),
+                        style: const TextStyle(color: tcMuted, fontSize: 11),
                       ),
                     ),
                   ),
@@ -2062,7 +2063,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   IconButton(
                     tooltip: 'Remove item',
                     onPressed: () => _removeValue([...path, index]),
-                    icon: const Icon(Icons.close, color: _muted, size: 15),
+                    icon: const Icon(Icons.close, color: tcMuted, size: 15),
                   ),
                 ],
               ),
@@ -2107,8 +2108,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: 0.18),
-        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        color: tcSoftGrey.withValues(alpha: 0.18),
+        border: Border.all(color: tcLine.withValues(alpha: 0.38)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -2117,16 +2118,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             flex: 2,
             child: Text(
               _settingsFieldTitle(label),
-              style: const TextStyle(color: _text, fontSize: 13),
+              style: const TextStyle(color: tcText, fontSize: 13),
             ),
           ),
           Expanded(
             flex: 3,
             child: DropdownButtonFormField<String>(
-              dropdownColor: _surface,
+              dropdownColor: tcSurface,
               initialValue: permissionModeOptions.contains(normalized)
                   ? normalized
-                  : _permissionModeDangerFullAccess,
+                  : tcPermissionModeDangerFullAccess,
               decoration: const InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
@@ -2136,7 +2137,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   DropdownMenuItem(
                     value: option,
                     child: Text(permissionModeLabel(option),
-                        style: const TextStyle(color: _text)),
+                        style: const TextStyle(color: tcText)),
                   ),
               ],
               onChanged: (next) {
@@ -2151,7 +2152,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             IconButton(
               tooltip: 'Remove ${_settingsPathLabel(path)}',
               onPressed: () => _removeValue(path),
-              icon: const Icon(Icons.close, color: _muted, size: 15),
+              icon: const Icon(Icons.close, color: tcMuted, size: 15),
             ),
         ],
       ),
@@ -2167,14 +2168,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: 0.18),
-        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        color: tcSoftGrey.withValues(alpha: 0.18),
+        border: Border.all(color: tcLine.withValues(alpha: 0.38)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: SwitchListTile(
         dense: true,
         value: value,
-        activeThumbColor: _yellow,
+        activeThumbColor: tcYellow,
         onChanged: (next) {
           setState(() {
             _setValueAtPath(path, next);
@@ -2182,17 +2183,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         },
         title: Text(
           _settingsFieldTitle(label),
-          style: const TextStyle(color: _text, fontSize: 13),
+          style: const TextStyle(color: tcText, fontSize: 13),
         ),
         subtitle: Text(
           _settingsPathLabel(path),
-          style: const TextStyle(color: _muted, fontSize: 11),
+          style: const TextStyle(color: tcMuted, fontSize: 11),
         ),
         secondary: removable
             ? IconButton(
                 tooltip: 'Remove ${_settingsPathLabel(path)}',
                 onPressed: () => _removeValue(path),
-                icon: const Icon(Icons.close, color: _muted, size: 15),
+                icon: const Icon(Icons.close, color: tcMuted, size: 15),
               )
             : null,
       ),
@@ -2223,8 +2224,8 @@ class _SettingsFormTextField extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: _softGrey.withValues(alpha: 0.18),
-        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        color: tcSoftGrey.withValues(alpha: 0.18),
+        border: Border.all(color: tcLine.withValues(alpha: 0.38)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -2234,8 +2235,10 @@ class _SettingsFormTextField extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: const TextStyle(color: _text, fontSize: 13)),
-                Text(meta, style: const TextStyle(color: _muted, fontSize: 10)),
+                Text(label,
+                    style: const TextStyle(color: tcText, fontSize: 13)),
+                Text(meta,
+                    style: const TextStyle(color: tcMuted, fontSize: 10)),
               ],
             ),
           ),
@@ -2244,7 +2247,7 @@ class _SettingsFormTextField extends StatelessWidget {
             child: TextField(
               controller: controller,
               keyboardType: keyboardType,
-              style: const TextStyle(color: _text, fontSize: 13),
+              style: const TextStyle(color: tcText, fontSize: 13),
               decoration: const InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
@@ -2255,7 +2258,7 @@ class _SettingsFormTextField extends StatelessWidget {
             IconButton(
               tooltip: 'Remove setting',
               onPressed: onRemove,
-              icon: const Icon(Icons.close, color: _muted, size: 15),
+              icon: const Icon(Icons.close, color: tcMuted, size: 15),
             ),
         ],
       ),
@@ -2287,12 +2290,13 @@ class _SettingsScopeChip extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color:
-                selected ? _yellow.withValues(alpha: 0.14) : Colors.transparent,
+            color: selected
+                ? tcYellow.withValues(alpha: 0.14)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected
-                  ? _yellow.withValues(alpha: 0.35)
+                  ? tcYellow.withValues(alpha: 0.35)
                   : Colors.transparent,
             ),
           ),
@@ -2300,9 +2304,9 @@ class _SettingsScopeChip extends StatelessWidget {
             child: Text(
               label,
               style: TextStyle(
-                color: selected ? _yellow : _muted,
+                color: selected ? tcYellow : tcMuted,
                 fontSize: 12,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -2334,8 +2338,8 @@ class _SettingsMiniButton extends StatelessWidget {
           onTap: onPressed,
           child: Padding(
             padding: const EdgeInsets.all(7),
-            child:
-                Icon(icon, size: 17, color: onPressed == null ? _line : _muted),
+            child: Icon(icon,
+                size: 17, color: onPressed == null ? tcLine : tcMuted),
           ),
         ),
       ),
@@ -2362,7 +2366,7 @@ class _SettingsCompactSaveButton extends StatelessWidget {
         minimumSize: const Size(0, 30),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
-        textStyle: const TextStyle(fontSize: 12, fontWeight: _appFontWeight),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: tcAppFontWeight),
       ),
     );
   }
@@ -2378,19 +2382,19 @@ class _SettingsPathHint extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: _surface.withValues(alpha: 0.55),
-        border: Border.all(color: _line.withValues(alpha: 0.35)),
+        color: tcSurface.withValues(alpha: 0.55),
+        border: Border.all(color: tcLine.withValues(alpha: 0.35)),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         children: [
-          const Icon(Icons.description_outlined, size: 14, color: _muted),
+          const Icon(Icons.description_outlined, size: 14, color: tcMuted),
           const SizedBox(width: 7),
           Expanded(
             child: SelectableText(
               path,
               maxLines: 1,
-              style: const TextStyle(color: _muted, fontSize: 11),
+              style: const TextStyle(color: tcMuted, fontSize: 11),
             ),
           ),
         ],
@@ -2438,13 +2442,13 @@ class _SettingsMetaPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: _surface.withValues(alpha: 0.7),
+        color: tcSurface.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: _line.withValues(alpha: 0.35)),
+        border: Border.all(color: tcLine.withValues(alpha: 0.35)),
       ),
       child: Text(
         label,
-        style: const TextStyle(color: _muted, fontSize: 10),
+        style: const TextStyle(color: tcMuted, fontSize: 10),
       ),
     );
   }
@@ -2602,9 +2606,9 @@ class _SidebarResizeHandleState extends State<_SidebarResizeHandle> {
               margin: const EdgeInsets.symmetric(vertical: 8),
               decoration: BoxDecoration(
                 color: active
-                    ? _yellow
+                    ? tcYellow
                     : widget.showInactiveLine
-                        ? _line
+                        ? tcLine
                         : Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
               ),
@@ -2636,14 +2640,14 @@ class _SidebarAction extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         child: Row(
           children: [
-            Icon(icon, size: 16, color: _muted),
+            Icon(icon, size: 16, color: tcMuted),
             const SizedBox(width: 10),
             Text(
               label,
               style: const TextStyle(
-                color: _text,
+                color: tcText,
                 fontSize: 13,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ],
@@ -2671,26 +2675,26 @@ class _SidebarSearchField extends StatelessWidget {
       focusNode: focusNode,
       minLines: 1,
       maxLines: 1,
-      style: const TextStyle(color: _text, fontSize: 13),
+      style: const TextStyle(color: tcText, fontSize: 13),
       decoration: InputDecoration(
         isDense: true,
         hintText: 'Search project chats',
-        hintStyle: const TextStyle(color: _muted, fontSize: 12),
-        prefixIcon: const Icon(Icons.search, color: _muted, size: 17),
+        hintStyle: const TextStyle(color: tcMuted, fontSize: 12),
+        prefixIcon: const Icon(Icons.search, color: tcMuted, size: 17),
         prefixIconConstraints: const BoxConstraints(minWidth: 34),
         filled: true,
         fillColor: const Color(0xff11151f),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _line),
+          borderSide: const BorderSide(color: tcLine),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _line),
+          borderSide: const BorderSide(color: tcLine),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _yellow),
+          borderSide: const BorderSide(color: tcYellow),
         ),
       ),
       onChanged: onChanged,
@@ -2719,9 +2723,9 @@ class _SidebarSectionHeader extends StatelessWidget {
             child: Text(
               title,
               style: const TextStyle(
-                color: _muted,
+                color: tcMuted,
                 fontSize: 12,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -2732,7 +2736,7 @@ class _SidebarSectionHeader extends StatelessWidget {
               padding: EdgeInsets.zero,
               tooltip: 'Refresh project',
               onPressed: onRefresh,
-              icon: const Icon(Icons.filter_list, size: 16, color: _muted),
+              icon: const Icon(Icons.filter_list, size: 16, color: tcMuted),
             ),
           ],
           if (onAdd != null) ...[
@@ -2743,7 +2747,7 @@ class _SidebarSectionHeader extends StatelessWidget {
               tooltip: 'Add',
               onPressed: onAdd,
               icon: const Icon(Icons.create_new_folder_outlined,
-                  size: 16, color: _muted),
+                  size: 16, color: tcMuted),
             ),
           ],
         ],
@@ -2827,7 +2831,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                 Icon(
                   active ? Icons.folder_open_outlined : Icons.folder_outlined,
                   size: 16,
-                  color: _muted,
+                  color: tcMuted,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -2836,9 +2840,9 @@ class _ProjectRowState extends State<_ProjectRow> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: _text,
+                      color: tcText,
                       fontSize: 13,
-                      fontWeight: _appFontWeight,
+                      fontWeight: tcAppFontWeight,
                     ),
                   ),
                 ),
@@ -2848,7 +2852,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                     widget.historyExpanded
                         ? Icons.keyboard_arrow_down
                         : Icons.keyboard_arrow_right,
-                    color: _muted,
+                    color: tcMuted,
                     size: 18,
                   ),
                 ],
@@ -2871,7 +2875,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                               ? Icons.folder_open_outlined
                               : Icons.open_in_new,
                           size: 15,
-                          color: _muted,
+                          color: tcMuted,
                         ),
                       ),
                     ),
@@ -2886,7 +2890,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                             width: 26, height: 26),
                         padding: EdgeInsets.zero,
                         onPressed: widget.onCloseProject,
-                        icon: const Icon(Icons.close, size: 15, color: _muted),
+                        icon: const Icon(Icons.close, size: 15, color: tcMuted),
                       ),
                     ),
                   ),
@@ -2959,7 +2963,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
         padding: const EdgeInsets.only(left: 22, bottom: 8),
         child: DecoratedBox(
           decoration: const BoxDecoration(
-            border: Border(left: BorderSide(color: _line)),
+            border: Border(left: BorderSide(color: tcLine)),
           ),
           child: Padding(
             padding: const EdgeInsets.only(left: 10, top: 2),
@@ -2972,7 +2976,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                       const Expanded(
                         child: Text(
                           'Chat history',
-                          style: TextStyle(color: _muted, fontSize: 12),
+                          style: TextStyle(color: tcMuted, fontSize: 12),
                         ),
                       ),
                       if (history.isNotEmpty)
@@ -2987,7 +2991,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                               padding: EdgeInsets.zero,
                               onPressed: widget.onArchiveAllHistory,
                               icon: const Icon(Icons.archive_outlined,
-                                  size: 16, color: _muted),
+                                  size: 16, color: tcMuted),
                             ),
                           ),
                         ),
@@ -3001,7 +3005,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                       padding: EdgeInsets.symmetric(horizontal: 0, vertical: 4),
                       child: Text(
                         'Loading chat history...',
-                        style: TextStyle(color: _muted, fontSize: 13),
+                        style: TextStyle(color: tcMuted, fontSize: 13),
                       ),
                     ),
                   )
@@ -3015,7 +3019,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                         history.isEmpty
                             ? 'No project chat history yet.'
                             : 'No matching project chats.',
-                        style: const TextStyle(color: _muted, fontSize: 13),
+                        style: const TextStyle(color: tcMuted, fontSize: 13),
                       ),
                     ),
                   )
@@ -3031,14 +3035,14 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
                         style: TextButton.styleFrom(
-                          foregroundColor: _muted,
+                          foregroundColor: tcMuted,
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
                           minimumSize: const Size(0, 30),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           textStyle: const TextStyle(
                             fontSize: 12,
-                            fontWeight: _appFontWeight,
+                            fontWeight: tcAppFontWeight,
                           ),
                         ),
                         onPressed: _toggleShowAllHistory,
@@ -3165,8 +3169,8 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: _surface,
-      title: const Text('Add project', style: TextStyle(color: _text)),
+      backgroundColor: tcSurface,
+      title: const Text('Add project', style: TextStyle(color: tcText)),
       content: SizedBox(
         width: 460,
         child: Column(
@@ -3175,15 +3179,15 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
             TextField(
               controller: _pathController,
               autofocus: true,
-              style: const TextStyle(color: _text),
+              style: const TextStyle(color: tcText),
               decoration: const InputDecoration(
                 labelText: 'Folder path',
                 hintText: '/Users/dev/workspace/my-project',
-                labelStyle: TextStyle(color: _muted),
+                labelStyle: TextStyle(color: tcMuted),
                 enabledBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: _line)),
+                    OutlineInputBorder(borderSide: BorderSide(color: tcLine)),
                 focusedBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: _yellow)),
+                    OutlineInputBorder(borderSide: BorderSide(color: tcYellow)),
               ),
               onSubmitted: (_) => _submit(),
             ),
@@ -3212,21 +3216,21 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Enter the absolute folder path on the paired Mac. The iPhone cannot browse or validate Mac folders locally.',
-                  style: TextStyle(color: _muted, fontSize: 12),
+                  style: TextStyle(color: tcMuted, fontSize: 12),
                 ),
               ),
             ],
             const SizedBox(height: 10),
             TextField(
               controller: _nameController,
-              style: const TextStyle(color: _text),
+              style: const TextStyle(color: tcText),
               decoration: const InputDecoration(
                 labelText: 'Display name',
-                labelStyle: TextStyle(color: _muted),
+                labelStyle: TextStyle(color: tcMuted),
                 enabledBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: _line)),
+                    OutlineInputBorder(borderSide: BorderSide(color: tcLine)),
                 focusedBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: _yellow)),
+                    OutlineInputBorder(borderSide: BorderSide(color: tcYellow)),
               ),
               onSubmitted: (_) => _submit(),
             ),
@@ -3234,7 +3238,7 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
-                child: Text(_error!, style: const TextStyle(color: _red)),
+                child: Text(_error!, style: const TextStyle(color: tcRed)),
               ),
             ],
           ],
@@ -3252,20 +3256,6 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
       ],
     );
   }
-}
-
-class SidebarProject {
-  const SidebarProject({
-    required this.name,
-    required this.path,
-    this.active = false,
-    this.runtime = false,
-  });
-
-  final String name;
-  final String path;
-  final bool active;
-  final bool runtime;
 }
 
 enum _PluginMarketplaceTab {
@@ -3489,7 +3479,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     final selectedPlugin = _selectedPlugin();
     final loading = _busyId == '__refresh__' && _plugins.isEmpty;
     return Material(
-      color: _conversationBackground,
+      color: tcConversationBackground,
       child: Column(
         children: [
           _buildTopBar(context),
@@ -3541,7 +3531,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: const BoxDecoration(
-        color: _conversationBackground,
+        color: tcConversationBackground,
         border: Border(bottom: BorderSide(color: Color(0x403b4352))),
       ),
       child: Row(
@@ -3613,9 +3603,9 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             'Make TasteCode work your way',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: _text,
+              color: tcText,
               fontSize: compact ? 16 : 18,
-              fontWeight: _appFontWeight,
+              fontWeight: tcAppFontWeight,
               letterSpacing: 0,
               height: 1.08,
             ),
@@ -3670,9 +3660,9 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             'Make TasteCode work your way',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: _text,
+              color: tcText,
               fontSize: compact ? 16 : 18,
-              fontWeight: _appFontWeight,
+              fontWeight: tcAppFontWeight,
               letterSpacing: 0,
               height: 1.08,
             ),
@@ -3689,8 +3679,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       height: 34,
       child: TextField(
         controller: _searchController,
-        style: const TextStyle(color: _text, fontSize: 13),
-        cursorColor: _text,
+        style: const TextStyle(color: tcText, fontSize: 13),
+        cursorColor: tcText,
         decoration: InputDecoration(
           hintText: 'Search plugins',
           hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
@@ -3700,19 +3690,19 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             size: 17,
           ),
           filled: true,
-          fillColor: _surface,
+          fillColor: tcSurface,
           contentPadding: const EdgeInsets.symmetric(vertical: 0),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: _line),
+            borderSide: const BorderSide(color: tcLine),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: _line),
+            borderSide: const BorderSide(color: tcLine),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: _muted),
+            borderSide: const BorderSide(color: tcMuted),
           ),
         ),
       ),
@@ -3842,7 +3832,7 @@ class _PluginTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? _softGrey.withValues(alpha: 0.62) : Colors.transparent,
+      color: selected ? tcSoftGrey.withValues(alpha: 0.62) : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -3855,9 +3845,9 @@ class _PluginTabButton extends StatelessWidget {
               child: Text(
                 label,
                 style: TextStyle(
-                  color: selected ? _text : const Color(0xff8f8f8f),
+                  color: selected ? tcText : const Color(0xff8f8f8f),
                   fontSize: 13,
-                  fontWeight: _appFontWeight,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
             ),
@@ -3887,9 +3877,9 @@ class _PluginTopButton extends StatelessWidget {
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: _surface,
+        color: tcSurface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _line),
+        border: Border.all(color: tcLine),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -3902,15 +3892,15 @@ class _PluginTopButton extends StatelessWidget {
             ),
             const SizedBox(width: 8),
           ] else if (icon != null) ...[
-            Icon(icon, size: 15, color: _text),
+            Icon(icon, size: 15, color: tcText),
             const SizedBox(width: 6),
           ],
           Text(
             label,
             style: const TextStyle(
-              color: _text,
+              color: tcText,
               fontSize: 13,
-              fontWeight: _appFontWeight,
+              fontWeight: tcAppFontWeight,
             ),
           ),
         ],
@@ -3941,9 +3931,9 @@ class _PluginFilterPill extends StatelessWidget {
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: _surface,
+        color: tcSurface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _line),
+        border: Border.all(color: tcLine),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -3951,13 +3941,13 @@ class _PluginFilterPill extends StatelessWidget {
           Text(
             label,
             style: const TextStyle(
-              color: _text,
+              color: tcText,
               fontSize: 13,
-              fontWeight: _appFontWeight,
+              fontWeight: tcAppFontWeight,
             ),
           ),
           const SizedBox(width: 4),
-          const Icon(Icons.keyboard_arrow_down, color: _muted, size: 16),
+          const Icon(Icons.keyboard_arrow_down, color: tcMuted, size: 16),
         ],
       ),
     );
@@ -3983,14 +3973,14 @@ class _PluginBackButton extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.arrow_back, color: _muted, size: 15),
+                Icon(Icons.arrow_back, color: tcMuted, size: 15),
                 SizedBox(width: 6),
                 Text(
                   'Plugins',
                   style: TextStyle(
-                    color: _muted,
+                    color: tcMuted,
                     fontSize: 12,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
               ],
@@ -4034,10 +4024,10 @@ class _PluginDetailHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: _text,
+                    color: tcText,
                     fontSize: 16,
                     height: 1.15,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
                 const SizedBox(height: 5),
@@ -4046,10 +4036,10 @@ class _PluginDetailHeader extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: _muted,
+                    color: tcMuted,
                     fontSize: 12,
                     height: 1.3,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
                 const SizedBox(height: 9),
@@ -4059,18 +4049,18 @@ class _PluginDetailHeader extends StatelessWidget {
                   children: [
                     _PluginDetailPill(
                       label: plugin.enabled ? 'Enabled' : 'Available',
-                      color: plugin.enabled ? _green : _muted,
+                      color: plugin.enabled ? tcGreen : tcMuted,
                     ),
                     if (plugin.kind.trim().isNotEmpty)
-                      _PluginDetailPill(label: plugin.kind, color: _blue),
+                      _PluginDetailPill(label: plugin.kind, color: tcBlue),
                     _PluginDetailPill(
                       label: '${plugin.toolCount} tools',
-                      color: _muted,
+                      color: tcMuted,
                     ),
                     if (plugin.version.trim().isNotEmpty)
                       _PluginDetailPill(
                         label: 'v${plugin.version}',
-                        color: _muted,
+                        color: tcMuted,
                       ),
                   ],
                 ),
@@ -4161,10 +4151,10 @@ class _PluginDetailMeta extends StatelessWidget {
             Text(
               _pluginPrivacyText(plugin),
               style: const TextStyle(
-                color: _muted,
+                color: tcMuted,
                 fontSize: 12,
                 height: 1.35,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ],
@@ -4177,10 +4167,10 @@ class _PluginDetailMeta extends StatelessWidget {
                   Text(
                     'No plugin actions are declared for this UI.',
                     style: TextStyle(
-                      color: _muted,
+                      color: tcMuted,
                       fontSize: 12,
                       height: 1.35,
-                      fontWeight: _appFontWeight,
+                      fontWeight: tcAppFontWeight,
                     ),
                   ),
                 ]
@@ -4208,7 +4198,7 @@ class _PluginDetailSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: _surface,
+        color: tcSurface,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0x663b4352)),
       ),
@@ -4218,10 +4208,10 @@ class _PluginDetailSection extends StatelessWidget {
           Text(
             title,
             style: const TextStyle(
-              color: _text,
+              color: tcText,
               fontSize: 13,
               height: 1.2,
-              fontWeight: _appFontWeight,
+              fontWeight: tcAppFontWeight,
             ),
           ),
           const SizedBox(height: 10),
@@ -4250,7 +4240,7 @@ class _PluginDetailBullet extends StatelessWidget {
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 5),
-            child: Icon(Icons.circle, size: 5, color: _muted),
+            child: Icon(Icons.circle, size: 5, color: tcMuted),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -4260,10 +4250,10 @@ class _PluginDetailBullet extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    color: _text,
+                    color: tcText,
                     fontSize: 12,
                     height: 1.25,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
                 if (body.trim().isNotEmpty) ...[
@@ -4271,10 +4261,10 @@ class _PluginDetailBullet extends StatelessWidget {
                   Text(
                     body,
                     style: const TextStyle(
-                      color: _muted,
+                      color: tcMuted,
                       fontSize: 12,
                       height: 1.35,
-                      fontWeight: _appFontWeight,
+                      fontWeight: tcAppFontWeight,
                     ),
                   ),
                 ],
@@ -4312,10 +4302,10 @@ class _PluginDetailStep extends StatelessWidget {
             child: Text(
               '$number',
               style: const TextStyle(
-                color: _muted,
+                color: tcMuted,
                 fontSize: 10,
                 height: 1,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -4324,10 +4314,10 @@ class _PluginDetailStep extends StatelessWidget {
             child: Text(
               text,
               style: const TextStyle(
-                color: _muted,
+                color: tcMuted,
                 fontSize: 12,
                 height: 1.35,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -4356,10 +4346,10 @@ class _PluginInfoRow extends StatelessWidget {
             child: Text(
               label,
               style: const TextStyle(
-                color: _muted,
+                color: tcMuted,
                 fontSize: 11,
                 height: 1.25,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -4369,10 +4359,10 @@ class _PluginInfoRow extends StatelessWidget {
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: _text,
+                color: tcText,
                 fontSize: 12,
                 height: 1.25,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -4406,7 +4396,7 @@ class _PluginDetailPill extends StatelessWidget {
           color: color,
           fontSize: 10,
           height: 1.1,
-          fontWeight: _appFontWeight,
+          fontWeight: tcAppFontWeight,
         ),
       ),
     );
@@ -4520,7 +4510,7 @@ class _PluginHeroPrompt extends StatelessWidget {
                     text: '$title ',
                     style: const TextStyle(
                       color: Color(0xffffa9a1),
-                      fontWeight: _appStrongFontWeight,
+                      fontWeight: tcAppStrongFontWeight,
                     ),
                   ),
                   TextSpan(text: action),
@@ -4529,10 +4519,10 @@ class _PluginHeroPrompt extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: _text,
+                color: tcText,
                 fontSize: 13,
                 height: 1.1,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),
@@ -4569,7 +4559,7 @@ class _PluginTryButton extends StatelessWidget {
                   style: TextStyle(
                     color: Color(0xff242424),
                     fontSize: 12,
-                    fontWeight: _appFontWeight,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
               ],
@@ -4594,9 +4584,9 @@ class _PluginSectionHeader extends StatelessWidget {
         Text(
           label,
           style: const TextStyle(
-            color: _text,
+            color: tcText,
             fontSize: 14,
-            fontWeight: _appFontWeight,
+            fontWeight: tcAppFontWeight,
           ),
         ),
         const SizedBox(height: 9),
@@ -4695,7 +4685,7 @@ class _PluginFeaturedRow extends StatelessWidget {
         ? plugin.lastError.trim()
         : _pluginSubtitle(plugin);
     final subtitleColor =
-        plugin.lastError.trim().isNotEmpty ? _red : const Color(0xffababab);
+        plugin.lastError.trim().isNotEmpty ? tcRed : const Color(0xffababab);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -4719,9 +4709,9 @@ class _PluginFeaturedRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: _text,
+                          color: tcText,
                           fontSize: 13,
-                          fontWeight: _appFontWeight,
+                          fontWeight: tcAppFontWeight,
                           height: 1.1,
                         ),
                       ),
@@ -4733,7 +4723,7 @@ class _PluginFeaturedRow extends StatelessWidget {
                         style: TextStyle(
                           color: subtitleColor,
                           fontSize: 12,
-                          fontWeight: _appFontWeight,
+                          fontWeight: tcAppFontWeight,
                           height: 1.16,
                         ),
                       ),
@@ -4807,7 +4797,7 @@ class _PluginInstallControl extends StatelessWidget {
             color: Color(0xff242424),
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.add, color: _text, size: 20),
+          child: const Icon(Icons.add, color: tcText, size: 20),
         ),
       ),
     );
@@ -4863,7 +4853,7 @@ class _PluginErrorBanner extends StatelessWidget {
         message,
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: _red, fontSize: 12),
+        style: const TextStyle(color: tcRed, fontSize: 12),
       ),
     );
   }
@@ -4889,7 +4879,7 @@ class _PluginEmptyState extends StatelessWidget {
               style: const TextStyle(
                 color: Color(0xff9a9a9a),
                 fontSize: 13,
-                fontWeight: _appFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ],
@@ -5348,7 +5338,7 @@ _PluginLogoStyle _pluginLogoStyle(PluginSummaryItem? plugin) {
     return const _PluginLogoStyle(
       icon: Icons.bolt,
       background: Color(0xff202124),
-      foreground: _yellow,
+      foreground: tcYellow,
       border: Color(0xff34363a),
     );
   }
@@ -5364,7 +5354,7 @@ _PluginLogoStyle _pluginLogoStyle(PluginSummaryItem? plugin) {
     return const _PluginLogoStyle(
       icon: Icons.videocam_outlined,
       background: Color(0xff1f2533),
-      foreground: _blue,
+      foreground: tcBlue,
       border: Color(0xff313b52),
     );
   }
@@ -5372,7 +5362,7 @@ _PluginLogoStyle _pluginLogoStyle(PluginSummaryItem? plugin) {
     return const _PluginLogoStyle(
       icon: Icons.route_outlined,
       background: Color(0xff28251a),
-      foreground: _yellow,
+      foreground: tcYellow,
       border: Color(0xff4d4320),
     );
   }
@@ -5433,9 +5423,9 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: _text,
+                        color: tcText,
                         fontSize: 13,
-                        fontWeight: _appFontWeight,
+                        fontWeight: tcAppFontWeight,
                       ),
                     ),
                     if (item.preview.trim().isNotEmpty) ...[
@@ -5444,7 +5434,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                         item.preview,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: _muted, fontSize: 12),
+                        style: const TextStyle(color: tcMuted, fontSize: 12),
                       ),
                     ],
                   ],
@@ -5461,7 +5451,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                     height: 14,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: _yellow,
+                      color: tcYellow,
                       backgroundColor: Color(0x223b4352),
                     ),
                   ),
@@ -5482,7 +5472,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                     icon: Icon(
                       Icons.archive_outlined,
                       size: 15,
-                      color: item.running ? _line : _muted,
+                      color: item.running ? tcLine : tcMuted,
                     ),
                   ),
                 ),

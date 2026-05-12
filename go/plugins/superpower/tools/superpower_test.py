@@ -93,5 +93,26 @@ class SuperpowerPluginManifestTest(unittest.TestCase):
         self.assertIn("status", actions)
 
 
+class TasteCodePluginMcpBuilderSkillTest(unittest.TestCase):
+    def test_builder_skill_requires_runtime_ui_and_github_acceptance(self) -> None:
+        skill = TOOL.parents[1].joinpath(
+            "assets", "skills", "tastecode-plugin-mcp-builder", "SKILL.md"
+        ).read_text()
+        required_fragments = [
+            "Runtime Registration Contract",
+            "PluginManager.DiscoverConfigured()",
+            "PluginToolsFromManifestsForWorkspace()",
+            "MCP + Plugin Completion Checklist",
+            "Minimum UI acceptance for every plugin tab",
+            "/api/plugins` includes the plugin summary",
+            "GitHub Plugin Acceptance Example",
+            "github@bundled",
+            "not an unregistered `git` tool",
+        ]
+        for fragment in required_fragments:
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, skill)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 // Extracted from main.dart to keep mobile workspace sections maintainable.
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 class _MobileWorkspaceSections extends StatelessWidget {
   const _MobileWorkspaceSections({
@@ -15,7 +15,7 @@ class _MobileWorkspaceSections extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: _surface,
+      color: tcSurface,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -24,9 +24,9 @@ class _MobileWorkspaceSections extends StatelessWidget {
           const Text(
             'Workspace panels',
             style: TextStyle(
-              color: _muted,
+              color: tcMuted,
               fontSize: 12,
-              fontWeight: _appStrongFontWeight,
+              fontWeight: tcAppStrongFontWeight,
             ),
           ),
           const SizedBox(height: 8),
@@ -57,19 +57,19 @@ class _MobileWorkspaceExpansion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: _softGrey,
+      color: tcSoftGrey,
       margin: const EdgeInsets.only(bottom: 8),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-        collapsedIconColor: _muted,
-        iconColor: _blue,
+        collapsedIconColor: tcMuted,
+        iconColor: tcBlue,
         title: Row(
           children: [
             Flexible(
               child: Text(
                 title,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _text, fontSize: 13),
+                style: const TextStyle(color: tcText, fontSize: 13),
               ),
             ),
             if (badge.trim().isNotEmpty) ...[
@@ -78,7 +78,7 @@ class _MobileWorkspaceExpansion extends StatelessWidget {
                 child: Text(
                   badge,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style: const TextStyle(color: tcMuted, fontSize: 11),
                 ),
               ),
             ],

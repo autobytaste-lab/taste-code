@@ -1,4 +1,8 @@
-part of '../../main.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../design/tokens.dart';
 
 OverlayEntry? _activeToastEntry;
 Timer? _activeToastTimer;
@@ -21,7 +25,7 @@ void showTasteCodeToast(
   _activeToastEntry = OverlayEntry(
     builder: (context) {
       final media = MediaQuery.of(context);
-      final compact = media.size.width < _mobileBreakpoint;
+      final compact = media.size.width < tcMobileBreakpoint;
       final horizontal = compact ? 14.0 : 18.0;
       return Positioned(
         top: media.padding.top + (compact ? 12 : 14),
@@ -73,7 +77,7 @@ void showTasteCodeToast(
                           ? Icons.error_outline_rounded
                           : Icons.check_circle_outline_rounded,
                       size: 16,
-                      color: error ? _red : _green,
+                      color: error ? tcRed : tcGreen,
                     ),
                     const SizedBox(width: 9),
                     Flexible(
@@ -82,10 +86,10 @@ void showTasteCodeToast(
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: _text,
+                          color: tcText,
                           fontSize: 12,
                           height: 1.3,
-                          fontWeight: _appFontWeight,
+                          fontWeight: tcAppFontWeight,
                         ),
                       ),
                     ),

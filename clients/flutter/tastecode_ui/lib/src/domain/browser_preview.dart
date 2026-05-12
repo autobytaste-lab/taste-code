@@ -1,5 +1,5 @@
 // Local Browser preview detection, element context, and prompt formatting.
-part of '../../main.dart';
+import 'dart:convert';
 
 class DetectedPreviewUrl {
   const DetectedPreviewUrl({
@@ -531,7 +531,8 @@ String formatBrowserElementChatPrompt({
 }) {
   final request = userRequest.trim();
   final trace = sourceTrace ??
-      BrowserSourceTraceContext.unavailable('Source tracing was not configured.');
+      BrowserSourceTraceContext.unavailable(
+          'Source tracing was not configured.');
   final styles = context.computedStyles.entries
       .take(16)
       .map((entry) => '${entry.key}: ${entry.value}')
@@ -564,7 +565,8 @@ String formatBrowserElementChatPrompt({
     ..writeln(context.domSnippet.isEmpty ? 'unavailable' : context.domSnippet)
     ..writeln()
     ..writeln('Source trace context:')
-    ..writeln('- Status: ${trace.status.trim().isEmpty ? 'unavailable' : trace.status}')
+    ..writeln(
+        '- Status: ${trace.status.trim().isEmpty ? 'unavailable' : trace.status}')
     ..writeln('- Method: ${trace.method.label}')
     ..writeln('- Confidence: ${trace.confidence.name}')
     ..writeln('- Source: ${trace.sourceLocation}');
@@ -617,6 +619,64 @@ BrowserElementContext decodeBrowserElementContextPayload(String payload) {
   } catch (_) {
     return BrowserElementContext.fromJson(const {});
   }
+}
+
+Map<String, dynamic> _jsonMap(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return value.map((key, item) => MapEntry(key.toString(), item));
+  }
+  return <String, dynamic>{};
+}
+
+Map<String, String> _stringMap(Object? value) {
+  final map = _jsonMap(value);
+  return {
+    for (final entry in map.entries)
+      if (entry.value != null && entry.value.toString().trim().isNotEmpty)
+        entry.key: entry.value.toString(),
+  };
+}
+
+List<Object?> _list(Object? value) {
+  if (value is List) {
+    return value;
+  }
+  return const [];
+}
+
+List<String> _stringList(Object? value) {
+  return _list(value).map((item) => item.toString()).toList();
+}
+
+String _string(Object? value, {String fallback = ''}) {
+  if (value == null) {
+    return fallback;
+  }
+  final text = value.toString();
+  return text.isEmpty ? fallback : text;
+}
+
+int _int(Object? value, {int fallback = 0}) {
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.toInt();
+  }
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+double _double(Object? value) {
+  if (value is double) {
+    return value;
+  }
+  if (value is num) {
+    return value.toDouble();
+  }
+  return double.tryParse(value?.toString() ?? '') ?? 0;
 }
 
 const browserElementInspectionScript = r'''

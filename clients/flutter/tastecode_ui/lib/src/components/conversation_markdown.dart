@@ -1,0 +1,818 @@
+// Extracted from conversation.dart to keep conversation UI maintainable.
+part of '../tastecode_ui.dart';
+
+List<Widget> _buildConversationElementWidgets(
+  List<ConversationElement> elements, {
+  required Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk,
+  required VoidCallback onStopTurn,
+  required bool selectableText,
+  required String workspacePath,
+  required String runtimeBaseUrl,
+  required ValueChanged<String> onShowArtifactInReview,
+  required ValueChanged<String> onOpenBrowserTarget,
+  required Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact,
+  required bool isLatestAssistant,
+  String assistantText = '',
+  TurnToolSummary? turnSummary,
+  TurnChangeSummaryControls? turnChangeControls,
+}) {
+  final widgets = <Widget>[];
+  final toolBuffer = <RuntimeTool>[];
+  final toolLoopCount = _conversationToolLoopCount(elements);
+  var blockIndex = 0;
+
+  void addGap() {
+    if (widgets.isNotEmpty) {
+      widgets.add(const SizedBox(height: 12));
+    }
+  }
+
+  void addAnimatedBlock(Widget child, String keySuffix) {
+    widgets.add(_ConversationEntrance(
+      key: ValueKey('conversation-block-${blockIndex++}-$keySuffix'),
+      child: child,
+    ));
+  }
+
+  void flushTools() {
+    if (toolBuffer.isEmpty) {
+      return;
+    }
+    final tools = List<RuntimeTool>.unmodifiable(toolBuffer);
+    final display = buildTurnActivitySummaryDisplay(
+      tools: tools,
+      summary: toolLoopCount == 1 ? turnSummary : null,
+      workspacePath: workspacePath,
+    );
+    if (!display.hasActivity) {
+      toolBuffer.clear();
+      return;
+    }
+    addGap();
+    addAnimatedBlock(
+      _TurnActivitySummary(
+        display: display,
+        onStopRunningTool: onStopTurn,
+        turnChangeControls: toolLoopCount == 1 ? turnChangeControls : null,
+        workspacePath: workspacePath,
+        runtimeBaseUrl: runtimeBaseUrl,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
+      ),
+      'tools',
+    );
+    toolBuffer.clear();
+  }
+
+  for (final element in elements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        flushTools();
+        final text = element.text;
+        if (text.trim().isEmpty) {
+          continue;
+        }
+        addGap();
+        addAnimatedBlock(
+          _AssistantTextBlock(
+            text: text,
+            selectable: selectableText,
+            workspacePath: workspacePath,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+          ),
+          'text',
+        );
+        break;
+      case ConversationElementKind.tool:
+        final tool = element.tool;
+        if (tool != null) {
+          toolBuffer.add(tool);
+        }
+        break;
+      case ConversationElementKind.ask:
+        flushTools();
+        final ask = element.ask;
+        if (ask != null) {
+          addGap();
+          addAnimatedBlock(
+            _AskPromptView(
+              ask: ask,
+              onAnswer: onAnswerAsk,
+              showQuickAnswers: isLatestAssistant,
+              assistantText: assistantText,
+            ),
+            'ask-${ask.id}',
+          );
+        }
+        break;
+    }
+  }
+  flushTools();
+  return widgets;
+}
+
+int _conversationToolLoopCount(List<ConversationElement> elements) {
+  var count = 0;
+  var inToolLoop = false;
+  for (final element in elements) {
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      if (!inToolLoop) {
+        count++;
+        inToolLoop = true;
+      }
+      continue;
+    }
+    inToolLoop = false;
+  }
+  return count;
+}
+
+class _AssistantTextBlock extends StatelessWidget {
+  const _AssistantTextBlock({
+    required this.text,
+    required this.selectable,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final String text;
+  final bool selectable;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  static const _style = TextStyle(
+    color: tcConversationText,
+    fontWeight: tcConversationFontWeight,
+    height: 1.55,
+    fontSize: tcAssistantBodyFontSize,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final artifactLinks = selectable
+        ? extractArtifactFileLinks(text, workspacePath)
+        : const <ArtifactFileLink>[];
+    Widget body;
+    if (selectable) {
+      body = _AssistantMarkdownBlock(
+        text: text,
+        selectable: true,
+        baseStyle: _style,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
+      );
+    } else if (_assistantTextLooksMarkdown(text)) {
+      body = _StreamingAssistantMarkdownBlock(
+        text: text,
+        baseStyle: _style,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
+      );
+    } else {
+      body = _StreamingAssistantText(text: text, style: _style);
+    }
+    if (artifactLinks.isEmpty) {
+      return RepaintBoundary(child: body);
+    }
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          body,
+          const SizedBox(height: 8),
+          _ArtifactLinkWrap(
+            links: artifactLinks,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssistantMarkdownBlock extends StatelessWidget {
+  const _AssistantMarkdownBlock({
+    required this.text,
+    required this.selectable,
+    required this.baseStyle,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final String text;
+  final bool selectable;
+  final TextStyle baseStyle;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return MarkdownBody(
+      data: linkifyBareHttpUrlsForMarkdown(text),
+      selectable: selectable,
+      softLineBreak: true,
+      fitContent: false,
+      styleSheet: _assistantMarkdownStyleSheet(context, baseStyle),
+      syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+      imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
+        uri: uri,
+        title: title,
+        alt: alt,
+        workspacePath: workspacePath,
+        onOpenArtifact: onOpenArtifact,
+      ),
+      onTapLink: (_, href, __) => _handleMarkdownHref(
+        href,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+      ),
+    );
+  }
+}
+
+class _StreamingAssistantMarkdownBlock extends StatefulWidget {
+  const _StreamingAssistantMarkdownBlock({
+    required this.text,
+    required this.baseStyle,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final String text;
+  final TextStyle baseStyle;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  State<_StreamingAssistantMarkdownBlock> createState() =>
+      _StreamingAssistantMarkdownBlockState();
+}
+
+class _StreamingAssistantMarkdownBlockState
+    extends State<_StreamingAssistantMarkdownBlock> {
+  var _generation = 0;
+  var _previousLength = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingAssistantMarkdownBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text.length < _previousLength) {
+      _generation++;
+    }
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _streamingTextSections(widget.text);
+    if (sections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < sections.length; index++)
+          _StreamingRevealSection(
+            key: ValueKey('stream-md-section-$_generation-$index'),
+            delay: _streamingSectionDelay(index),
+            child: MarkdownBody(
+              data: linkifyBareHttpUrlsForMarkdown(sections[index]),
+              selectable: false,
+              softLineBreak: true,
+              fitContent: false,
+              styleSheet: styleSheet,
+              syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+              imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
+                uri: uri,
+                title: title,
+                alt: alt,
+                workspacePath: widget.workspacePath,
+                onOpenArtifact: widget.onOpenArtifact,
+              ),
+              onTapLink: (_, href, __) => _handleMarkdownHref(
+                href,
+                workspacePath: widget.workspacePath,
+                onShowArtifactInReview: widget.onShowArtifactInReview,
+                onOpenBrowserTarget: widget.onOpenBrowserTarget,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _AssistantMarkdownImagePreview extends StatelessWidget {
+  const _AssistantMarkdownImagePreview({
+    required this.uri,
+    required this.title,
+    required this.alt,
+    required this.workspacePath,
+    required this.onOpenArtifact,
+  });
+
+  final Uri uri;
+  final String? title;
+  final String? alt;
+  final String workspacePath;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = _markdownImageAssetRef(uri, workspacePath);
+    if (ref.path.isEmpty && ref.url.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: _ToolImageAssetCard(
+        imageRef: ref,
+        runtimeBaseUrl: '',
+        labelOverride: _markdownImageLabel(uri, title, alt, ref),
+        onOpenArtifact: onOpenArtifact,
+      ),
+    );
+  }
+}
+
+_ToolImageAssetRef _markdownImageAssetRef(Uri uri, String workspacePath) {
+  if (uri.hasScheme) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'file') {
+      return _ToolImageAssetRef(path: uri.toFilePath(), url: '');
+    }
+    if (scheme == 'http' || scheme == 'https') {
+      return _ToolImageAssetRef(path: '', url: uri.toString());
+    }
+    return _ToolImageAssetRef(path: '', url: uri.toString());
+  }
+  final raw = Uri.decodeFull(uri.toString()).trim();
+  if (raw.isEmpty) {
+    return const _ToolImageAssetRef(path: '', url: '');
+  }
+  return _ToolImageAssetRef(
+    path: artifactAbsolutePath(raw, workspacePath),
+    url: '',
+  );
+}
+
+String _markdownImageLabel(
+  Uri uri,
+  String? title,
+  String? alt,
+  _ToolImageAssetRef ref,
+) {
+  for (final value in [title, alt]) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return _toolImageAssetLabel(ref);
+}
+
+void _handleMarkdownHref(
+  String? href, {
+  required String workspacePath,
+  required ValueChanged<String> onShowArtifactInReview,
+  required ValueChanged<String> onOpenBrowserTarget,
+}) {
+  final value = href?.trim();
+  if (value == null || value.isEmpty) {
+    return;
+  }
+  if (isHttpUrl(value)) {
+    onOpenBrowserTarget(value);
+    return;
+  }
+  final artifactPath = markdownArtifactPath(value, workspacePath);
+  if (artifactPath.isNotEmpty) {
+    if (isBrowserPreviewablePath(artifactPath)) {
+      onOpenBrowserTarget(artifactPath);
+      return;
+    }
+    onShowArtifactInReview(artifactPath);
+    return;
+  }
+  _copyMarkdownHref(value);
+}
+
+void _copyMarkdownHref(String? href) {
+  final value = href?.trim();
+  if (value == null || value.isEmpty) {
+    return;
+  }
+  Clipboard.setData(ClipboardData(text: value));
+}
+
+String linkifyBareHttpUrlsForMarkdown(String markdown) {
+  if (markdown.isEmpty ||
+      (!markdown.contains('http://') && !markdown.contains('https://'))) {
+    return markdown;
+  }
+  final buffer = StringBuffer();
+  var inFence = false;
+  final lines = markdown.split('\n');
+  for (var index = 0; index < lines.length; index += 1) {
+    final line = lines[index];
+    if (line.trimLeft().startsWith('```')) {
+      buffer.write(line);
+      inFence = !inFence;
+    } else {
+      buffer.write(inFence ? line : _linkifyBareHttpUrlsInLine(line));
+    }
+    if (index < lines.length - 1) {
+      buffer.write('\n');
+    }
+  }
+  return buffer.toString();
+}
+
+String _linkifyBareHttpUrlsInLine(String line) {
+  const sentry = '\u0007';
+  if (!line.contains('http://') && !line.contains('https://')) {
+    return line;
+  }
+  final buffer = StringBuffer();
+  final urlPattern = RegExp(r'''https?://[^\s<>()\[\]{}"']+''');
+  var index = 0;
+  for (final match in urlPattern.allMatches(line)) {
+    final start = match.start;
+    final end = match.end;
+    if (_isInsideInlineCode(line, start) ||
+        _isAlreadyMarkdownLinkUrl(line, start, end) ||
+        _isAlreadyAutolinked(line, start, end)) {
+      buffer
+        ..write(line.substring(index, start))
+        ..write(match.group(0));
+      index = end;
+      continue;
+    }
+    final rawUrl = match.group(0)!;
+    final trailing = _splitTrailingUrlPunctuation(rawUrl);
+    final url = trailing.$1;
+    if (url.isEmpty) {
+      buffer
+        ..write(line.substring(index, start))
+        ..write(rawUrl);
+      index = end;
+      continue;
+    }
+    buffer
+      ..write(line.substring(index, start))
+      ..write('[')
+      ..write(url.replaceAll(']', r'\]'))
+      ..write('](')
+      ..write(url.replaceAll(')', r'\)'))
+      ..write(')')
+      ..write(trailing.$2.replaceAll(sentry, ''));
+    index = end;
+  }
+  buffer.write(line.substring(index));
+  return buffer.toString();
+}
+
+(String, String) _splitTrailingUrlPunctuation(String rawUrl) {
+  var url = rawUrl;
+  var trailing = '';
+  while (url.isNotEmpty && RegExp(r'[.,!?;:]').hasMatch(url[url.length - 1])) {
+    trailing = url[url.length - 1] + trailing;
+    url = url.substring(0, url.length - 1);
+  }
+  return (url, trailing);
+}
+
+bool _isInsideInlineCode(String line, int offset) {
+  var ticks = 0;
+  for (var i = 0; i < offset; i += 1) {
+    if (line.codeUnitAt(i) == 0x60) {
+      ticks += 1;
+    }
+  }
+  return ticks.isOdd;
+}
+
+bool _isAlreadyMarkdownLinkUrl(String line, int start, int end) {
+  return start > 0 &&
+      line[start - 1] == '(' &&
+      end < line.length &&
+      line[end] == ')' &&
+      line.substring(0, start).lastIndexOf('](') >= 0;
+}
+
+bool _isAlreadyAutolinked(String line, int start, int end) {
+  return start > 0 &&
+      line[start - 1] == '<' &&
+      end < line.length &&
+      line[end] == '>';
+}
+
+MarkdownStyleSheet _assistantMarkdownStyleSheet(
+  BuildContext context,
+  TextStyle baseStyle,
+) {
+  final body = baseStyle.copyWith(
+    color: tcConversationText,
+    fontWeight: tcConversationFontWeight,
+    fontSize: tcAssistantBodyFontSize,
+  );
+  final compact = body.copyWith(fontSize: 13);
+  final code = body.copyWith(
+    color: const Color(0xfff7f2d4),
+    fontFamily: 'Menlo',
+    fontSize: 12,
+    height: 1.45,
+    backgroundColor: const Color(0x00000000),
+  );
+
+  return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+    p: body,
+    pPadding: const EdgeInsets.only(bottom: 7),
+    a: body.copyWith(color: tcBlue, decoration: TextDecoration.underline),
+    em: body.copyWith(color: tcMuted, fontStyle: FontStyle.italic),
+    strong:
+        body.copyWith(fontWeight: tcAppFontWeight, color: tcConversationText),
+    del: body.copyWith(
+      color: tcMuted,
+      decoration: TextDecoration.lineThrough,
+    ),
+    h1: body.copyWith(fontSize: 14, color: tcYellow),
+    h2: body.copyWith(fontSize: 14, color: tcYellow),
+    h3: body.copyWith(fontSize: 13, color: tcConversationText),
+    h4: body.copyWith(fontSize: 13, color: tcConversationText),
+    h5: compact,
+    h6: compact.copyWith(color: tcMuted),
+    h1Padding: const EdgeInsets.only(top: 4, bottom: 8),
+    h2Padding: const EdgeInsets.only(top: 4, bottom: 7),
+    h3Padding: const EdgeInsets.only(top: 2, bottom: 6),
+    h4Padding: const EdgeInsets.only(top: 2, bottom: 5),
+    h5Padding: const EdgeInsets.only(bottom: 5),
+    h6Padding: const EdgeInsets.only(bottom: 5),
+    code: code,
+    codeblockPadding: const EdgeInsets.all(10),
+    codeblockDecoration: BoxDecoration(
+      color: const Color(0xff11151d),
+      borderRadius: BorderRadius.circular(7),
+      border: Border.all(color: const Color(0x553b4352)),
+    ),
+    blockquote: body.copyWith(color: tcMuted),
+    blockquotePadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+    blockquoteDecoration: BoxDecoration(
+      color: const Color(0x12ffffff),
+      border: const Border(left: BorderSide(color: tcYellow, width: 2)),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    listBullet: body.copyWith(color: tcYellow),
+    listIndent: 20,
+    listBulletPadding: const EdgeInsets.only(right: 6),
+    checkbox: body.copyWith(color: tcYellow),
+    tableHead: compact.copyWith(color: tcYellow),
+    tableBody: compact,
+    tableBorder: TableBorder.all(color: const Color(0x553b4352)),
+    tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    tableHeadCellsPadding:
+        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    tableCellsDecoration: const BoxDecoration(color: Color(0x0cffffff)),
+    tableHeadCellsDecoration: const BoxDecoration(color: Color(0x18f0d35a)),
+    horizontalRuleDecoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: tcLine)),
+    ),
+    blockSpacing: 7,
+  );
+}
+
+class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
+  static const _base = TextStyle(
+    color: tcConversationText,
+    fontFamily: 'Menlo',
+    fontSize: 12,
+    height: 1.45,
+    fontWeight: tcConversationFontWeight,
+  );
+
+  @override
+  TextSpan format(String source) {
+    return TextSpan(
+      style: _base,
+      children: _diffCodeSpans(source),
+    );
+  }
+}
+
+bool _assistantTextLooksMarkdown(String text) {
+  final value = text.trim();
+  if (value.isEmpty) {
+    return false;
+  }
+  if (value.contains('```') || value.contains('\n    ')) {
+    return true;
+  }
+  final patterns = [
+    RegExp(r'(^|\n)#{1,6}\s+\S'),
+    RegExp(r'(^|\n)\s*[-*+]\s+\S'),
+    RegExp(r'(^|\n)\s*\d+\.\s+\S'),
+    RegExp(r'(^|\n)>\s+\S'),
+    RegExp(r'\[[^\]]+\]\([^)]+\)'),
+    RegExp(r'`[^`\n]+`'),
+    RegExp(r'\*\*[^*\n]+\*\*|__[^_\n]+__'),
+    RegExp(r'(^|\n)\|.+\|'),
+  ];
+  return patterns.any((pattern) => pattern.hasMatch(value));
+}
+
+class _StreamingAssistantText extends StatefulWidget {
+  const _StreamingAssistantText({
+    required this.text,
+    required this.style,
+  });
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_StreamingAssistantText> createState() =>
+      _StreamingAssistantTextState();
+}
+
+class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
+  var _generation = 0;
+  var _previousLength = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingAssistantText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text.length < _previousLength) {
+      _generation++;
+    }
+    _previousLength = widget.text.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sections = _streamingTextSections(widget.text);
+    if (sections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < sections.length; index++)
+          _StreamingRevealSection(
+            key: ValueKey('stream-text-section-$_generation-$index'),
+            delay: _streamingSectionDelay(index),
+            child: Text(
+              sections[index],
+              style: widget.style,
+              softWrap: true,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StreamingRevealSection extends StatefulWidget {
+  const _StreamingRevealSection({
+    super.key,
+    required this.child,
+    required this.delay,
+  });
+
+  final Widget child;
+  final Duration delay;
+
+  @override
+  State<_StreamingRevealSection> createState() =>
+      _StreamingRevealSectionState();
+}
+
+class _StreamingRevealSectionState extends State<_StreamingRevealSection>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _delayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    if (widget.delay == Duration.zero) {
+      _controller.forward();
+    } else {
+      _delayTimer = Timer(widget.delay, () {
+        if (mounted) {
+          _controller.forward();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _delayTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final value = Curves.easeOutCubic.transform(_controller.value);
+        final blur = (1 - value) * 2.2;
+        return Transform.translate(
+          offset: Offset(0, (1 - value) * 8),
+          child: Opacity(
+            opacity: value.clamp(0.0, 1.0),
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
+List<String> _streamingTextSections(String text) {
+  if (text.isEmpty) {
+    return const [];
+  }
+  final sections = <String>[];
+  final buffer = StringBuffer();
+  var insideCodeFence = false;
+
+  for (final match in RegExp(r'[^\n]*(?:\n|$)').allMatches(text)) {
+    final line = match.group(0) ?? '';
+    if (line.isEmpty) {
+      continue;
+    }
+    buffer.write(line);
+    final content =
+        line.endsWith('\n') ? line.substring(0, line.length - 1) : line;
+    final trimmed = content.trimLeft();
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      insideCodeFence = !insideCodeFence;
+    }
+    if (!insideCodeFence && content.trim().isEmpty && buffer.isNotEmpty) {
+      sections.add(buffer.toString());
+      buffer.clear();
+    }
+  }
+
+  if (buffer.isNotEmpty) {
+    sections.add(buffer.toString());
+  }
+  return sections;
+}
+
+Duration _streamingSectionDelay(int index) {
+  return Duration(milliseconds: math.min(index * 45, 140));
+}

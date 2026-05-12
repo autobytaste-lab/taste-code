@@ -1,228 +1,19 @@
 // Extracted from main.dart to keep UI components and runtime models maintainable.
-part of '../../main.dart';
+import 'dart:convert';
+import 'dart:io' as io;
+import 'dart:math' as math;
 
-enum TodoStatus { pending, inProgress, completed }
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-class TodoListItem {
-  const TodoListItem({
-    required this.content,
-    required this.status,
-    this.activeForm = '',
-  });
-
-  factory TodoListItem.fromJson(Map<String, dynamic> json) {
-    return TodoListItem(
-      content: _string(json['content'],
-          fallback: _string(json['task'],
-              fallback: _string(json['title'],
-                  fallback:
-                      _string(json['text'], fallback: _string(json['step']))))),
-      activeForm:
-          _string(json['activeForm'], fallback: _string(json['active_form'])),
-      status: _todoStatus(_string(json['status'],
-          fallback: _string(json['state'], fallback: 'pending'))),
-    );
-  }
-
-  final String content;
-  final TodoStatus status;
-  final String activeForm;
-}
-
-class TodoProgress {
-  const TodoProgress({
-    required this.total,
-    required this.completed,
-    required this.inProgress,
-  });
-
-  final int total;
-  final int completed;
-  final int inProgress;
-
-  int get pending => (total - completed - inProgress).clamp(0, total);
-  double get percent => total == 0 ? 0 : completed / total;
-}
-
-TodoProgress buildTodoProgress(List<TodoListItem> todos) {
-  return TodoProgress(
-    total: todos.length,
-    completed:
-        todos.where((todo) => todo.status == TodoStatus.completed).length,
-    inProgress:
-        todos.where((todo) => todo.status == TodoStatus.inProgress).length,
-  );
-}
-
-List<TodoListItem> activeTodoPopupTodos(
-  List<TodoListItem> todos, {
-  required bool turnActive,
-}) {
-  if (!turnActive || todos.isEmpty) {
-    return const [];
-  }
-  return todos;
-}
-
-List<TodoListItem> mergeTodoLists(
-  List<TodoListItem> persisted,
-  List<TodoListItem> transient,
-) {
-  if (persisted.isEmpty) {
-    return transient;
-  }
-  if (transient.isEmpty) {
-    return persisted;
-  }
-  final byContent = <String, TodoListItem>{};
-  for (final todo in persisted) {
-    final key = todo.content.trim();
-    if (key.isNotEmpty) {
-      byContent[key] = todo;
-    }
-  }
-  for (final todo in transient) {
-    final key = todo.content.trim();
-    if (key.isNotEmpty) {
-      byContent[key] = todo;
-    }
-  }
-  return byContent.values.toList();
-}
-
-Color todoStatusColor(TodoStatus status) {
-  return switch (status) {
-    TodoStatus.completed => _green,
-    TodoStatus.inProgress => _yellow,
-    TodoStatus.pending => _muted,
-  };
-}
-
-IconData todoStatusIcon(TodoStatus status) {
-  return switch (status) {
-    TodoStatus.completed => Icons.check_circle,
-    TodoStatus.inProgress => Icons.radio_button_checked,
-    TodoStatus.pending => Icons.radio_button_unchecked,
-  };
-}
-
-class TurnToolSummary {
-  const TurnToolSummary({
-    required this.changedFiles,
-    this.rawDiff = '',
-  });
-
-  final List<DiffFileSummary> changedFiles;
-  final String rawDiff;
-
-  bool get hasChanges => changedFiles.isNotEmpty || rawDiff.trim().isNotEmpty;
-
-  int get added => changedFiles.fold<int>(0, (sum, file) => sum + file.added);
-
-  int get removed =>
-      changedFiles.fold<int>(0, (sum, file) => sum + file.removed);
-
-  int get totalAdded => added > 0 ? added : _diffTotalsFromRaw(rawDiff).added;
-
-  int get totalRemoved =>
-      removed > 0 ? removed : _diffTotalsFromRaw(rawDiff).removed;
-}
-
-TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
-  final map = _jsonMap(payload);
-  if (map.isEmpty) {
-    return null;
-  }
-  for (final key in const [
-    'turnSummary',
-    'turn_summary',
-    'turnDiff',
-    'turn_diff',
-    'diffSummary',
-    'diff_summary',
-    'gitDiffSummary',
-    'git_diff_summary',
-  ]) {
-    final nested = parseTurnSummaryPayload(map[key]);
-    if (nested != null) {
-      return nested;
-    }
-  }
-
-  final rawDiff = _string(
-    map['gitDiff'],
-    fallback: _string(map['git_diff'],
-        fallback: _string(map['diff'], fallback: _string(map['rawDiff']))),
-  );
-  final files = <String, DiffFileSummary>{};
-
-  void addFile(DiffFileSummary file) {
-    final path = file.path.trim();
-    if (path.isEmpty) {
-      return;
-    }
-    final existing = files[path];
-    files[path] = existing == null
-        ? file
-        : DiffFileSummary(
-            path: existing.path,
-            added: existing.added + file.added,
-            removed: existing.removed + file.removed,
-          );
-  }
-
-  for (final key in const [
-    'changedFiles',
-    'changed_files',
-    'files',
-    'fileChanges',
-    'file_changes',
-  ]) {
-    for (final item in _list(map[key])) {
-      final record = _jsonMap(item);
-      if (record.isNotEmpty) {
-        final path = _changedFileRecordPath(record);
-        if (path.isEmpty) {
-          continue;
-        }
-        final added = _addedLineCount(record);
-        final removed = _removedLineCount(record);
-        addFile(DiffFileSummary(path: path, added: added, removed: removed));
-        continue;
-      }
-      final path = item.toString().trim();
-      if (path.isNotEmpty && _looksLikePath(path)) {
-        addFile(DiffFileSummary(path: path, added: 0, removed: 0));
-      }
-    }
-  }
-
-  if (rawDiff.trim().isNotEmpty) {
-    for (final file in parseDiffFileSummaries(rawDiff)) {
-      addFile(file);
-    }
-  }
-
-  if (files.isEmpty && rawDiff.trim().isEmpty) {
-    return null;
-  }
-  return TurnToolSummary(
-    changedFiles: files.values.take(12).toList(),
-    rawDiff: rawDiff,
-  );
-}
-
-_DiffTotals _diffTotalsFromRaw(String rawDiff) {
-  if (rawDiff.trim().isEmpty) {
-    return const _DiffTotals(files: 0, added: 0, removed: 0);
-  }
-  final files = parseDiffFileSummaries(rawDiff);
-  return _DiffTotals(
-    files: files.length,
-    added: files.fold<int>(0, (sum, file) => sum + file.added),
-    removed: files.fold<int>(0, (sum, file) => sum + file.removed),
-  );
-}
+import '../app/toast.dart';
+import '../data/diff_models.dart';
+import '../data/runtime_models.dart';
+import '../data/sidebar_project.dart';
+import '../data/todo_models.dart';
+import '../data/turn_summary.dart';
+import '../design/tokens.dart';
 
 TurnToolSummary buildTurnToolSummary(
   List<RuntimeTool> tools, {
@@ -948,7 +739,7 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
       hasPatchInput;
   final hasFileTarget =
       isFileOperation && filePath.isNotEmpty && _looksLikePath(filePath);
-  final command = _toolCommand(tool.input);
+  final command = toolCommand(tool.input);
   final statusMeta = toolStatusMeta(tool);
   final readableTitle = toolHumanLabel(tool);
   final title = readableTitle.isNotEmpty
@@ -956,9 +747,9 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
       : simple == 'terminal' && command.isNotEmpty
           ? 'Run ${previewText(command, max: 56)}'
           : hasFileChange
-              ? '${_titleCase(patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap))} ${_basename(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
+              ? '${_titleCase(patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap))} ${basenamePath(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
               : hasFileTarget
-                  ? '${_titleCase(_fileToolVerb(simple, outputMap))} ${_basename(filePath)}'
+                  ? '${_titleCase(_fileToolVerb(simple, outputMap))} ${basenamePath(filePath)}'
                   : toolTitle(tool);
   final inputMeta = hasFileChange || hasFileTarget || simple == 'terminal'
       ? ''
@@ -970,12 +761,12 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   final completedLegacyTimeout =
       _bashOutputLooksCompletedDespiteLegacyTimeout(outputMap);
   final color = tool.isError && !completedLegacyTimeout
-      ? _red
+      ? tcRed
       : tool.running
-          ? _blue
+          ? tcBlue
           : hasFileChange
-              ? _yellow
-              : _muted;
+              ? tcYellow
+              : tcMuted;
   return ToolLineSummary(
     title: title.trim().isEmpty ? 'tool' : title,
     meta: meta,
@@ -1022,7 +813,7 @@ String _toolTargetLabel(
 ) {
   final simple = simplifyToolName(tool.name);
   if (simple == 'terminal') {
-    final command = _toolCommand(tool.input).trim();
+    final command = toolCommand(tool.input).trim();
     return command.isEmpty ? '' : previewText(command, max: 56);
   }
   var path = _toolFilePath(inputMap, outputMap);
@@ -1033,7 +824,7 @@ String _toolTargetLabel(
     path = _patchToolFilePath(tool.output);
   }
   if (path.isNotEmpty) {
-    return _basename(path);
+    return basenamePath(path);
   }
   final query = _firstKnownToolString(inputMap, const [
     'query',
@@ -1115,7 +906,7 @@ bool _toolStatusIsFailure(String status) {
       normalized.startsWith('exit code');
 }
 
-String _successStatusMeta(String statusText) {
+String successStatusMeta(String statusText) {
   var text = statusText.trim();
   if (text == 'success') {
     return '';
@@ -1627,7 +1418,7 @@ List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
     add(_looksLikePath(target) ? 'file' : 'target', target);
   }
 
-  final command = _toolCommand(tool.input);
+  final command = toolCommand(tool.input);
   if (command.isNotEmpty) {
     add('command', command);
   }
@@ -1817,7 +1608,7 @@ String _toolReadLineRange(
   return 'lines $first-${first + count - 1}';
 }
 
-String _toolCommand(String rawInput) {
+String toolCommand(String rawInput) {
   final trimmed = rawInput.trim();
   if (trimmed.isEmpty) {
     return '';
@@ -2983,12 +2774,12 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
   showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      backgroundColor: _surface,
+      backgroundColor: tcSurface,
       title: Text(
         buildToolLineSummary(tool).title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: _text, fontSize: _toolCallFontSize),
+        style: const TextStyle(color: tcText, fontSize: tcToolCallFontSize),
       ),
       content: SizedBox(
         width: 720,
@@ -2998,14 +2789,14 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
           decoration: BoxDecoration(
             color: const Color(0xff11151f),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: _line),
+            border: Border.all(color: tcLine),
           ),
           child: SingleChildScrollView(
             child: SelectableText(
               data,
               style: const TextStyle(
-                color: _terminalText,
-                fontSize: _toolCallFontSize,
+                color: tcTerminalText,
+                fontSize: tcToolCallFontSize,
                 height: 1.35,
                 fontFamily: 'monospace',
               ),
@@ -3018,7 +2809,7 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text(
             'Close',
-            style: TextStyle(fontSize: _toolCallFontSize),
+            style: TextStyle(fontSize: tcToolCallFontSize),
           ),
         ),
       ],
@@ -3088,7 +2879,7 @@ List<TodoListItem> _extractTodosFromDecoded(Object? decoded) {
               content: content.toString(),
               activeForm:
                   (item['activeForm'] ?? item['active_form'] ?? '').toString(),
-              status: _todoStatus(
+              status: todoStatusFromString(
                   (item['status'] ?? item['state'] ?? '').toString()),
             ));
           }
@@ -3133,19 +2924,6 @@ List<TodoListItem> _extractTodosFromLines(String raw) {
   return todos;
 }
 
-TodoStatus _todoStatus(String raw) {
-  final status = raw.toLowerCase().replaceAll('-', '_');
-  if (status.contains('complete') || status == 'done') {
-    return TodoStatus.completed;
-  }
-  if (status.contains('progress') ||
-      status == 'running' ||
-      status == 'active') {
-    return TodoStatus.inProgress;
-  }
-  return TodoStatus.pending;
-}
-
 String toolTitle(RuntimeTool tool) {
   final name = simplifyToolName(tool.name);
   final meta = summarizeToolInput(tool.input);
@@ -3160,7 +2938,7 @@ String toolTitle(RuntimeTool tool) {
       'create' => 'create',
       _ => name,
     };
-    return '$verb ${_basename(meta)}';
+    return '$verb ${basenamePath(meta)}';
   }
   return name;
 }
@@ -3240,14 +3018,6 @@ IconData toolIcon(String name, String input) {
   };
 }
 
-String previewText(String raw, {int max = 120}) {
-  final compact = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-  if (compact.length <= max) {
-    return compact;
-  }
-  return '${compact.substring(0, max).trim()}...';
-}
-
 enum ArtifactOpenAction {
   browserTab,
   externalBrowser,
@@ -3293,19 +3063,19 @@ Future<void> showArtifactLinkMenu(
       position.dx,
       position.dy,
     ),
-    color: _surface,
+    color: tcSurface,
     items: [
       if (isBrowserPreviewablePath(link.reviewPath)) ...const [
         PopupMenuItem(
           value: ArtifactOpenAction.browserTab,
-          child: _ArtifactMenuRow(
+          child: ArtifactMenuRow(
             icon: Icons.web_asset_outlined,
             label: 'Open in browser tab',
           ),
         ),
         PopupMenuItem(
           value: ArtifactOpenAction.externalBrowser,
-          child: _ArtifactMenuRow(
+          child: ArtifactMenuRow(
             icon: Icons.open_in_browser,
             label: 'Open in external browser',
           ),
@@ -3314,21 +3084,21 @@ Future<void> showArtifactLinkMenu(
       ],
       const PopupMenuItem(
         value: ArtifactOpenAction.finder,
-        child: _ArtifactMenuRow(
+        child: ArtifactMenuRow(
           icon: Icons.folder_open_outlined,
           label: 'Reveal in Finder',
         ),
       ),
       const PopupMenuItem(
         value: ArtifactOpenAction.terminal,
-        child: _ArtifactMenuRow(
+        child: ArtifactMenuRow(
           icon: Icons.terminal,
           label: 'Open in Terminal',
         ),
       ),
       const PopupMenuItem(
         value: ArtifactOpenAction.vscode,
-        child: _ArtifactMenuRow(
+        child: ArtifactMenuRow(
           icon: Icons.code,
           label: 'Open in VS Code',
         ),
@@ -3336,7 +3106,7 @@ Future<void> showArtifactLinkMenu(
       const PopupMenuDivider(),
       const PopupMenuItem(
         value: ArtifactOpenAction.copyPath,
-        child: _ArtifactMenuRow(
+        child: ArtifactMenuRow(
           icon: Icons.copy,
           label: 'Copy path',
         ),
@@ -3349,8 +3119,9 @@ Future<void> showArtifactLinkMenu(
   await onOpenArtifact(link.reviewPath, selected);
 }
 
-class _ArtifactMenuRow extends StatelessWidget {
-  const _ArtifactMenuRow({
+class ArtifactMenuRow extends StatelessWidget {
+  const ArtifactMenuRow({
+    super.key,
     required this.icon,
     required this.label,
   });
@@ -3362,14 +3133,14 @@ class _ArtifactMenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: _muted),
+        Icon(icon, size: 16, color: tcMuted),
         const SizedBox(width: 10),
         Text(
           label,
           style: const TextStyle(
-            color: _text,
+            color: tcText,
             fontSize: 13,
-            fontWeight: _appFontWeight,
+            fontWeight: tcAppFontWeight,
           ),
         ),
       ],
@@ -3382,13 +3153,6 @@ double contextProgressPercent({required int used, required int max}) {
     return 0;
   }
   return (used / max).clamp(0.0, 1.0).toDouble();
-}
-
-int displayContextUsed({required int used, required int max}) {
-  if (max > 0 && used > max) {
-    return max;
-  }
-  return used < 0 ? 0 : used;
 }
 
 String formatContextUsage({
@@ -3531,7 +3295,7 @@ bool looksLikeArtifactFilePath(String value) {
   if (path.contains('://') || path.startsWith('//')) {
     return false;
   }
-  final base = _basename(path).toLowerCase();
+  final base = basenamePath(path).toLowerCase();
   if (base.isEmpty || base == '.' || base == '..') {
     return false;
   }
@@ -3543,8 +3307,8 @@ bool looksLikeArtifactFilePath(String value) {
   ).hasMatch(base);
 }
 
-bool _isMarkdownArtifactPath(String path) {
-  return _basename(path).toLowerCase().endsWith('.md');
+bool isMarkdownArtifactPath(String path) {
+  return basenamePath(path).toLowerCase().endsWith('.md');
 }
 
 bool _looksLikeExternalLink(String value) {
@@ -3561,7 +3325,7 @@ bool isHttpUrl(String value) {
 }
 
 bool isBrowserPreviewablePath(String path) {
-  final base = _basename(path).toLowerCase();
+  final base = basenamePath(path).toLowerCase();
   return base.endsWith('.html') || base.endsWith('.htm');
 }
 
@@ -3626,7 +3390,7 @@ String artifactReviewPath(String path, String workspacePath) {
   if (workspace.isNotEmpty) {
     final prefix = workspace.endsWith('/') ? workspace : '$workspace/';
     if (absolute == workspace) {
-      return _basename(absolute);
+      return basenamePath(absolute);
     }
     if (absolute.startsWith(prefix)) {
       return absolute.substring(prefix.length);
@@ -3830,13 +3594,13 @@ String _patchToolVerb(String raw) {
   };
 }
 
-String _basename(String path) {
+String basenamePath(String path) {
   final parts = path.split(RegExp(r'[/\\]+'));
   return parts.isEmpty ? path : parts.last;
 }
 
 String terminalPrompt(String cwd) {
-  final base = _basename(cwd.trim());
+  final base = basenamePath(cwd.trim());
   return base.isEmpty ? '~' : base;
 }
 
@@ -3859,7 +3623,7 @@ List<TextSpan> ansiTextSpans(String input, {required Color fallbackColor}) {
       text: text,
       style: TextStyle(
         color: color,
-        fontWeight: bold ? _appFontWeight : _appFontWeight,
+        fontWeight: bold ? tcAppFontWeight : tcAppFontWeight,
       ),
     ));
   }
@@ -3891,15 +3655,86 @@ List<TextSpan> ansiTextSpans(String input, {required Color fallbackColor}) {
 Color? _ansiColor(int code) {
   return switch (code) {
     30 || 90 => const Color(0xff6f7787),
-    31 || 91 => _red,
-    32 || 92 => _green,
-    33 || 93 => _yellow,
-    34 || 94 => _blue,
+    31 || 91 => tcRed,
+    32 || 92 => tcGreen,
+    33 || 93 => tcYellow,
+    34 || 94 => tcBlue,
     35 || 95 => const Color(0xffc084fc),
     36 || 96 => const Color(0xff67e8f9),
-    37 || 97 => _terminalText,
+    37 || 97 => tcTerminalText,
     _ => null,
   };
+}
+
+class _DiffTotals {
+  const _DiffTotals({
+    required this.files,
+    required this.added,
+    required this.removed,
+  });
+
+  final int files;
+  final int added;
+  final int removed;
+}
+
+_DiffTotals _diffTotals(RuntimeDiff? diff) {
+  if (diff == null || diff.diff.trim().isEmpty) {
+    return const _DiffTotals(files: 0, added: 0, removed: 0);
+  }
+  final files = parseDiffFileSummaries(diff.diff);
+  final added = files.fold<int>(0, (sum, file) => sum + file.added);
+  final removed = files.fold<int>(0, (sum, file) => sum + file.removed);
+  return _DiffTotals(files: files.length, added: added, removed: removed);
+}
+
+Map<String, dynamic> _jsonMap(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return value.map((key, item) => MapEntry(key.toString(), item));
+  }
+  return <String, dynamic>{};
+}
+
+List<Object?> _list(Object? value) {
+  if (value is List) {
+    return value;
+  }
+  return const [];
+}
+
+String _string(Object? value, {String fallback = ''}) {
+  if (value == null) {
+    return fallback;
+  }
+  final text = value.toString();
+  return text.isEmpty ? fallback : text;
+}
+
+int _int(Object? value, {int fallback = 0}) {
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.toInt();
+  }
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+bool _bool(Object? value, {bool fallback = false}) {
+  if (value is bool) {
+    return value;
+  }
+  if (value == null) {
+    return fallback;
+  }
+  final text = value.toString().toLowerCase();
+  if (text.isEmpty) {
+    return fallback;
+  }
+  return text == 'true' || text == '1' || text == 'yes';
 }
 
 List<SidebarProject> mergeSidebarProjects({

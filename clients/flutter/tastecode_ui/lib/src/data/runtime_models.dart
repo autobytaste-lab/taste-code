@@ -1,9 +1,41 @@
 // Extracted from main.dart to keep UI components and runtime models maintainable.
-part of '../../main.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' as io;
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:xterm/xterm.dart';
+
+import '../design/tokens.dart';
+import '../domain/right_panel_protocol.dart';
+import '../domain/workflow_modes.dart';
+import 'file_entry.dart';
+import 'mobile_runtime_models.dart';
+import 'runtime_pairing.dart';
+import 'todo_models.dart';
+import 'turn_summary.dart';
 
 enum MessageRole { user, assistant }
 
 enum ConversationElementKind { text, tool, ask }
+
+String previewText(String raw, {int max = 120}) {
+  final compact = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact.length <= max) {
+    return compact;
+  }
+  return '${compact.substring(0, max).trim()}...';
+}
+
+int displayContextUsed({required int used, required int max}) {
+  if (max > 0 && used > max) {
+    return max;
+  }
+  return used < 0 ? 0 : used;
+}
 
 class ChatConversation {
   ChatConversation({
@@ -623,7 +655,7 @@ bool isImageAttachmentPath(String path) {
       lower.endsWith('.tiff');
 }
 
-String _firstNonEmpty(Iterable<String> values) {
+String firstNonEmpty(Iterable<String> values) {
   for (final value in values) {
     final trimmed = value.trim();
     if (trimmed.isNotEmpty) {
@@ -667,11 +699,11 @@ List<RuntimeGitBranch> composerBranchChoices(RuntimeGitStatus? status) {
 
 String composerProviderLabel(RuntimeSession? session, String fallback) {
   final provider = session?.provider.trim() ?? '';
-  return _firstNonEmpty([provider, fallback, 'provider']);
+  return firstNonEmpty([provider, fallback, 'provider']);
 }
 
 String composerModelLabel(RuntimeSession? session) {
-  return _firstNonEmpty([session?.model ?? '', 'model']);
+  return firstNonEmpty([session?.model ?? '', 'model']);
 }
 
 RuntimeProviderChoice? activeProviderChoice(
@@ -2794,7 +2826,7 @@ class RuntimeSettings {
       permissionMode: normalizePermissionMode(
         _string(
           json['permissionMode'],
-          fallback: _permissionModeDangerFullAccess,
+          fallback: tcPermissionModeDangerFullAccess,
         ),
       ),
       settingsPath: settingsPath,
@@ -3337,7 +3369,7 @@ class RuntimeProviderChoice {
   final bool active;
   final String detail;
 
-  String get displayName => _firstNonEmpty([label, id, provider, 'provider']);
+  String get displayName => firstNonEmpty([label, id, provider, 'provider']);
 
   String get summary {
     final parts = [
@@ -3870,7 +3902,7 @@ class RuntimeSession {
       autosavePath: _string(json['autosavePath']),
       permissionMode: normalizePermissionMode(_string(
         json['permissionMode'],
-        fallback: _permissionModeDangerFullAccess,
+        fallback: tcPermissionModeDangerFullAccess,
       )),
       cwd: _string(json['cwd']),
       providerHealth: _string(json['providerHealth']),
@@ -3914,63 +3946,6 @@ class RuntimeSession {
       superpower: superpower ?? this.superpower,
     );
   }
-}
-
-class RuntimePairing {
-  RuntimePairing({
-    required this.code,
-    required this.token,
-    required this.expiresAt,
-    required this.baseUrl,
-    required this.publicUrl,
-    required this.lanUrls,
-    required this.message,
-  });
-
-  factory RuntimePairing.fromJson(Map<String, dynamic> json) {
-    return RuntimePairing(
-      code: _string(json['code']),
-      token: _string(json['token']),
-      expiresAt: _string(json['expiresAt']),
-      baseUrl: _string(json['baseUrl']),
-      publicUrl: _string(json['publicUrl']),
-      lanUrls: _stringList(json['lanUrls']),
-      message: _string(json['message']),
-    );
-  }
-
-  final String code;
-  final String token;
-  final String expiresAt;
-  final String baseUrl;
-  final String publicUrl;
-  final List<String> lanUrls;
-  final String message;
-}
-
-class FileEntry {
-  FileEntry({
-    required this.name,
-    required this.path,
-    required this.isDir,
-    required this.children,
-  });
-
-  factory FileEntry.fromJson(Map<String, dynamic> json) {
-    return FileEntry(
-      name: _string(json['name'], fallback: 'workspace'),
-      path: _string(json['path']),
-      isDir: _bool(json['isDir']),
-      children: _list(json['children'])
-          .map((item) => FileEntry.fromJson(_jsonMap(item)))
-          .toList(),
-    );
-  }
-
-  final String name;
-  final String path;
-  final bool isDir;
-  final List<FileEntry> children;
 }
 
 class ConversationSummary {
@@ -6890,9 +6865,9 @@ bool sameWorkspacePath(String left, String right) {
 }
 
 const permissionModeOptions = <String>[
-  _permissionModeReadOnly,
-  _permissionModeWorkspaceWrite,
-  _permissionModeDangerFullAccess,
+  tcPermissionModeReadOnly,
+  tcPermissionModeWorkspaceWrite,
+  tcPermissionModeDangerFullAccess,
 ];
 
 String normalizePermissionMode(String value) {
@@ -6902,29 +6877,29 @@ String normalizePermissionMode(String value) {
     case 'read-only':
     case 'read':
     case 'plan':
-      return _permissionModeReadOnly;
+      return tcPermissionModeReadOnly;
     case 'workspace-write':
     case 'workspace':
     case 'acceptedits':
     case 'auto':
-      return _permissionModeWorkspaceWrite;
+      return tcPermissionModeWorkspaceWrite;
     case 'danger-full-access':
     case 'full-access':
     case 'full':
     case 'dontask':
-      return _permissionModeDangerFullAccess;
+      return tcPermissionModeDangerFullAccess;
     default:
-      return _permissionModeDangerFullAccess;
+      return tcPermissionModeDangerFullAccess;
   }
 }
 
 String permissionModeLabel(String mode) {
   switch (normalizePermissionMode(mode)) {
-    case _permissionModeReadOnly:
+    case tcPermissionModeReadOnly:
       return 'Read only';
-    case _permissionModeWorkspaceWrite:
+    case tcPermissionModeWorkspaceWrite:
       return 'Workspace write';
-    case _permissionModeDangerFullAccess:
+    case tcPermissionModeDangerFullAccess:
       return 'Full access';
     default:
       return 'Full access';
@@ -6933,11 +6908,11 @@ String permissionModeLabel(String mode) {
 
 String permissionModeDescription(String mode) {
   switch (normalizePermissionMode(mode)) {
-    case _permissionModeReadOnly:
+    case tcPermissionModeReadOnly:
       return 'Inspect files and ask before making changes.';
-    case _permissionModeWorkspaceWrite:
+    case tcPermissionModeWorkspaceWrite:
       return 'Edit files inside the active workspace.';
-    case _permissionModeDangerFullAccess:
+    case tcPermissionModeDangerFullAccess:
       return 'Run unrestricted tools after macOS allows disk access.';
     default:
       return 'Run unrestricted tools after macOS allows disk access.';
@@ -6946,11 +6921,11 @@ String permissionModeDescription(String mode) {
 
 IconData permissionModeIcon(String mode) {
   switch (normalizePermissionMode(mode)) {
-    case _permissionModeReadOnly:
+    case tcPermissionModeReadOnly:
       return Icons.visibility_outlined;
-    case _permissionModeWorkspaceWrite:
+    case tcPermissionModeWorkspaceWrite:
       return Icons.edit_note_outlined;
-    case _permissionModeDangerFullAccess:
+    case tcPermissionModeDangerFullAccess:
       return Icons.security;
     default:
       return Icons.security;
@@ -6959,14 +6934,14 @@ IconData permissionModeIcon(String mode) {
 
 Color permissionModeColor(String mode) {
   switch (normalizePermissionMode(mode)) {
-    case _permissionModeReadOnly:
-      return _blue;
-    case _permissionModeWorkspaceWrite:
-      return _green;
-    case _permissionModeDangerFullAccess:
-      return _yellow;
+    case tcPermissionModeReadOnly:
+      return tcBlue;
+    case tcPermissionModeWorkspaceWrite:
+      return tcGreen;
+    case tcPermissionModeDangerFullAccess:
+      return tcYellow;
     default:
-      return _yellow;
+      return tcYellow;
   }
 }
 
@@ -7045,15 +7020,15 @@ String _askOptionText(Object? value) {
 Color logLevelColor(String level) {
   final normalized = level.trim().toLowerCase();
   if (normalized.contains('error') || normalized == 'err') {
-    return _red;
+    return tcRed;
   }
   if (normalized.contains('warn')) {
-    return _yellow;
+    return tcYellow;
   }
   if (normalized.contains('debug') || normalized.contains('trace')) {
-    return _blue;
+    return tcBlue;
   }
-  return _green;
+  return tcGreen;
 }
 
 bool isDeveloperLogsEndpointUnavailable(String error) {
@@ -7114,4 +7089,96 @@ bool _bool(Object? value, {bool fallback = false}) {
     return fallback;
   }
   return text == 'true' || text == '1' || text == 'yes';
+}
+
+String _basename(String path) {
+  final parts = path.split(RegExp(r'[/\\]+'));
+  return parts.isEmpty ? path : parts.last;
+}
+
+String _countLabel(int count, String singular, String plural) {
+  return count == 1 ? '1 $singular' : '$count $plural';
+}
+
+Map<String, dynamic> _decodeToolMap(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return <String, dynamic>{};
+  }
+  try {
+    return _jsonMap(jsonDecode(trimmed));
+  } catch (_) {
+    return <String, dynamic>{};
+  }
+}
+
+bool _bashOutputLooksFailedDespiteLegacyTimeout(
+  Map<String, dynamic> outputMap,
+) {
+  if (!_bool(outputMap['interrupted'])) {
+    return false;
+  }
+  final reason = _string(outputMap['returnCodeInterpretation'],
+          fallback: _string(outputMap['return_code_interpretation']))
+      .trim()
+      .toLowerCase();
+  if (!_isLegacyTimeoutReason(reason)) {
+    return false;
+  }
+  return _toolFailureEvidenceTextLooksLikeFailure(
+    _toolFailureEvidenceText(outputMap),
+  );
+}
+
+bool _isLegacyTimeoutReason(String reason) {
+  return reason == 'timeout' ||
+      reason == 'idle_timeout' ||
+      reason == 'idle timeout';
+}
+
+String _toolFailureEvidenceText(Map<String, dynamic> outputMap) {
+  return [
+    _string(outputMap['stdout']),
+    _nonLegacyTimeoutStderrLines(_string(outputMap['stderr'])).join('\n'),
+    _string(outputMap['error']),
+    _string(outputMap['message']),
+    _string(outputMap['detail']),
+  ].where((item) => item.trim().isNotEmpty).join('\n');
+}
+
+List<String> _nonLegacyTimeoutStderrLines(String stderr) {
+  final lines = stderr
+      .split('\n')
+      .map((line) => line.trimRight())
+      .where((line) => line.trim().isNotEmpty)
+      .toList();
+  return [
+    for (final line in lines)
+      if (!_isLegacyTimeoutMarker(line)) line,
+  ];
+}
+
+bool _isLegacyTimeoutMarker(String text) {
+  final lower = text.trim().toLowerCase();
+  return lower == 'command interrupted: timeout' ||
+      lower == 'command interrupted: idle_timeout' ||
+      lower == 'command interrupted: idle timeout' ||
+      lower == 'command exceeded timeout' ||
+      lower.startsWith('command exceeded timeout of ');
+}
+
+bool _toolFailureEvidenceTextLooksLikeFailure(String text) {
+  final lower = text.toLowerCase();
+  if (lower.trim().isEmpty) {
+    return false;
+  }
+  return lower.contains('traceback (most recent call last)') ||
+      lower.contains('filenotfounderror') ||
+      lower.contains('modulenotfounderror') ||
+      lower.contains('permissionerror') ||
+      lower.contains('syntaxerror') ||
+      lower.contains('systemexit') ||
+      lower.contains('target block not found') ||
+      lower.contains('no such file or directory') ||
+      lower.contains('file not found');
 }

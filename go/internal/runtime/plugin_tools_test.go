@@ -61,3 +61,43 @@ func TestPluginToolsFromManifestsSkipsBuiltinToolConflicts(t *testing.T) {
 		t.Fatalf("conflicting plugin tools should not be advertised to the assistant, got %d", len(tools))
 	}
 }
+
+func TestBundledGitHubPluginToolAdvertisesToRuntime(t *testing.T) {
+	root := filepath.Join("..", "..", "plugins")
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = root
+	mgr := pluginpkg.NewPluginManagerWithConfig(cfg)
+	plugins, failures := mgr.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin discovery failures: %v", failures)
+	}
+	found := false
+	for _, p := range plugins {
+		if p.Metadata.ID == "github@bundled" {
+			found = true
+			if !p.Active {
+				t.Fatalf("bundled github plugin should be active by default")
+			}
+			if len(p.UI.RightSidebarTabs) == 0 || p.UI.RightSidebarTabs[0].Tool != "github" {
+				t.Fatalf("github plugin should declare a right-sidebar tab using github tool: %#v", p.UI.RightSidebarTabs)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("github@bundled was not discovered; plugins=%#v", plugins)
+	}
+	tools := PluginToolsFromManifestsForWorkspace(mgr.EnabledTools(), t.TempDir())
+	for _, tool := range tools {
+		def := tool.Definition()
+		if def.Name == "github" {
+			if tool.RequiredPermission() != "read-only" {
+				t.Fatalf("github permission = %q, want read-only", tool.RequiredPermission())
+			}
+			if _, ok := def.InputSchema["properties"]; !ok {
+				t.Fatalf("github schema should include properties: %#v", def.InputSchema)
+			}
+			return
+		}
+	}
+	t.Fatalf("github plugin tool was not advertised to runtime; tools=%#v", tools)
+}

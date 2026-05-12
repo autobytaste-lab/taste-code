@@ -1,4 +1,4 @@
-part of '../../../main.dart';
+part of '../../tastecode_ui.dart';
 
 class _PairedRuntimeResult {
   const _PairedRuntimeResult({
@@ -136,8 +136,8 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
       final verified = await nextApi.verifyPairing(code);
       final pairedUrl = preferredMobileRuntimeUrl(verified, fallback: baseUrl);
       final preferences = await SharedPreferences.getInstance();
-      await preferences.setString(_pairedRuntimeUrlKey, pairedUrl);
-      await preferences.setString(_pairedRuntimeTokenKey, verified.token);
+      await preferences.setString(pairedRuntimeUrlKey, pairedUrl);
+      await preferences.setString(pairedRuntimeTokenKey, verified.token);
       nextApi.dispose();
       nextApi = null;
       if (!mounted) {
@@ -164,7 +164,7 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
   Widget build(BuildContext context) {
     final pairing = _localPairing;
     return AlertDialog(
-      backgroundColor: _surface,
+      backgroundColor: tcSurface,
       title: const Text('Pair Mac Runtime'),
       content: SizedBox(
         width: 420,
@@ -175,16 +175,16 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
             if (pairing != null) ...[
               const Text(
                 'Code shown by this Mac runtime',
-                style: TextStyle(color: _muted, fontSize: 12),
+                style: TextStyle(color: tcMuted, fontSize: 12),
               ),
               const SizedBox(height: 8),
               SelectableText(
                 pairing.code,
                 style: const TextStyle(
-                  color: _yellow,
+                  color: tcYellow,
                   fontSize: 30,
                   letterSpacing: 0,
-                  fontWeight: _appStrongFontWeight,
+                  fontWeight: tcAppStrongFontWeight,
                 ),
               ),
               const SizedBox(height: 10),
@@ -194,9 +194,9 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
                   if (pairing.lanUrls.isEmpty) pairing.baseUrl,
                   if (pairing.lanUrls.isNotEmpty) ...pairing.lanUrls,
                 ].where((value) => value.trim().isNotEmpty).join('\n'),
-                style: const TextStyle(color: _muted, fontSize: 12),
+                style: const TextStyle(color: tcMuted, fontSize: 12),
               ),
-              const Divider(color: _line, height: 28),
+              const Divider(color: tcLine, height: 28),
             ],
             TextField(
               controller: _urlController,
@@ -216,7 +216,7 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
             ),
             if (_errorText.trim().isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text(_errorText, style: const TextStyle(color: _red)),
+              Text(_errorText, style: const TextStyle(color: tcRed)),
             ],
           ],
         ),

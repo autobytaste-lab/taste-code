@@ -1,0 +1,317 @@
+// Extracted from main.dart to keep the app entrypoint small.
+part of '../tastecode_ui.dart';
+
+class TasteCodeHome extends StatefulWidget {
+  const TasteCodeHome({super.key, required this.api});
+
+  final TasteCodeApi api;
+
+  @override
+  State<TasteCodeHome> createState() => _TasteCodeHomeState();
+}
+
+class _TasteCodeHomeState extends State<TasteCodeHome> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _inputController = TextEditingController();
+  final _sidebarSearchController = TextEditingController();
+  final _scrollController = ScrollController();
+  final _focusNode = FocusNode();
+  final _sidebarSearchFocusNode = FocusNode();
+  final _chats = <ChatConversation>[];
+
+  late TasteCodeApi _api;
+  late final ConversationStore _conversationStore;
+  final _conversationSummariesRevision = ValueNotifier<int>(0);
+  final _activeConversationRevision = ValueNotifier<int>(0);
+  RuntimeSession? _session;
+  RuntimeSettings? _settings;
+  FileEntry? _projectRoot;
+  RuntimeDiff? _diff;
+  RuntimeGitStatus? _gitStatus;
+  final _chatHistoryByWorkspace = <String, List<ProjectChatHistoryItem>>{};
+  final _chatHistoryLoadingWorkspaces = <String>{};
+  final _hydratingChatIds = <String>{};
+  final _chatHydrationErrors = <String, String>{};
+  final _expandedProjectPaths = <String>{};
+  List<RuntimeProviderChoice> _providerChoices = const [];
+  List<String> _modelChoices = const [];
+  List<TodoListItem> _workspaceTodos = const [];
+  List<SidebarProject> _extraProjects = const [];
+  List<PluginSummaryItem> _plugins = const [];
+  List<ChatAttachment> _pendingAttachments = const [];
+  final _embeddedTerminals = <EmbeddedTerminalSession>[];
+  List<RuntimeLogEntry> _developerLogs = const [];
+  ProjectSuperpowerState _projectSuperpower =
+      const ProjectSuperpowerState.inactive();
+  StreamSubscription<ProjectSuperpowerStreamEvent>? _superpowerSubscription;
+  bool _superpowerConnected = false;
+  bool _superpowerBusy = false;
+  List<RuntimeLogSource> _developerLogSources = const [];
+  RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
+  final _archivedChatHistoryIds = <String, Set<String>>{};
+  String _activeChatId = '';
+  String _activeWorkspacePath = '';
+  String? _activeEmbeddedTerminalId;
+  int _nextChatId = 1;
+  int _nextQueuedInputId = 1;
+  int _nextEmbeddedTerminalId = 1;
+  bool _leftSidebarVisible = true;
+  bool _rightPanelVisible = true;
+  bool _terminalVisible = false;
+  bool _developerLogsVisible = false;
+  bool _developerLogsLoading = false;
+  bool _pluginsPageVisible = false;
+  bool _providerLoading = false;
+  bool _modelLoading = false;
+  bool _attachmentDropActive = false;
+  double _leftSidebarWidth = tcDefaultLeftSidebarWidth;
+  double _rightPanelWidth = tcDefaultRightPanelWidth;
+  double _terminalPanelHeight = tcDefaultTerminalPanelHeight;
+  double _terminalPanelWidth = tcDefaultTerminalPanelWidth;
+  String _sidebarSearch = '';
+  String _developerLogsError = '';
+  String _providerError = '';
+  String _modelError = '';
+  String _selectedArtifactPath = '';
+  String _selectedMarkdownArtifactPath = '';
+  String _selectedBrowserTabId = '';
+  String _selectedPluginTabId = '';
+  Timer? _developerLogsTimer;
+  Timer? _turnElapsedTimer;
+  Timer? _streamTextFlushTimer;
+  Timer? _autoDiffRefreshTimer;
+  Timer? _serverStatusTimer;
+  final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
+  final _workforceReconnectTimers = <String, Timer>{};
+  final _pendingAssistantText = <String, StringBuffer>{};
+  io.Directory? _uploadRoot;
+  bool _scrollToBottomScheduled = false;
+  ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
+  ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
+  bool _todosTabOpen = true;
+  bool _reviewTabOpen = true;
+  bool _settingsTabOpen = false;
+  bool _gsdTabOpen = false;
+  bool _superpowerTabOpen = false;
+  final _openPluginTabIds = <String>{};
+  final _knownPluginTabIds = <String>{};
+  final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
+  final _browserTabs = <_BrowserPanelTab>[];
+  TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
+  bool _serverOnline = false;
+  String _serverStatusDetail = 'Checking runtime';
+
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.api;
+    _conversationStore = ConversationStore(
+      cachePolicy: !kIsWeb && io.Platform.isIOS
+          ? ConversationDetailCachePolicy.forMobile()
+          : ConversationDetailCachePolicy.forDesktop(),
+    );
+    _ensureLocalChat(activate: true);
+    unawaited(_loadPersistedSidebarProjects());
+    _loadSession();
+    _startServerStatusPolling();
+  }
+
+  void _setHomeState(VoidCallback update) => setState(update);
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    _sidebarSearchController.dispose();
+    _scrollController.dispose();
+    _focusNode.dispose();
+    _sidebarSearchFocusNode.dispose();
+    _conversationSummariesRevision.dispose();
+    _activeConversationRevision.dispose();
+    _developerLogsTimer?.cancel();
+    _turnElapsedTimer?.cancel();
+    _streamTextFlushTimer?.cancel();
+    _autoDiffRefreshTimer?.cancel();
+    _serverStatusTimer?.cancel();
+    _superpowerSubscription?.cancel();
+    for (final subscription in _workforceSubscriptions.values) {
+      unawaited(subscription.cancel());
+    }
+    for (final timer in _workforceReconnectTimers.values) {
+      timer.cancel();
+    }
+    for (final terminal in _embeddedTerminals) {
+      terminal.dispose();
+    }
+    for (final chat in _chats) {
+      unawaited(chat.activeTurnSubscription?.cancel());
+    }
+    final attachments = <ChatAttachment>[
+      ..._pendingAttachments,
+      for (final chat in _chats) ...chatTemporaryAttachments(chat),
+    ];
+    unawaited(deleteTemporaryChatAttachments(attachments));
+    final uploadRoot = _uploadRoot;
+    if (uploadRoot != null) {
+      unawaited(
+          uploadRoot.delete(recursive: true).catchError((_) => uploadRoot));
+    }
+    _api.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showPluginsPage = _pluginsPageVisible;
+    final showNewChatLanding = !showPluginsPage && _messages.isEmpty;
+    final mobileLayout = isMobileLayout(context);
+    return _TasteCodeHomeShell(
+      state: _TasteCodeHomeShellState(
+        scaffoldKey: _scaffoldKey,
+        title: showPluginsPage ? 'Plugins' : _activeChatTitle,
+        projectName: _projectName,
+        diff: _diff,
+        status: _status,
+        superpower: _session?.superpower,
+        serverOnline: _serverOnline,
+        serverStatusDetail: _serverStatusDetail,
+        showPluginsPage: showPluginsPage,
+        showNewChatLanding: showNewChatLanding,
+        mobileLayout: mobileLayout,
+        appleMobile: isAppleMobileDevice(context),
+        mobilePadding: MediaQuery.paddingOf(context),
+        titleBarInset:
+            !kIsWeb && !mobileLayout && io.Platform.isMacOS ? 72.0 : 0.0,
+        leftSidebarVisible: _leftSidebarVisible,
+        rightPanelVisible: _rightPanelVisible,
+        terminalVisible: _terminalVisible,
+        developerLogsVisible: _developerLogsVisible,
+        developerLogsLoading: _developerLogsLoading,
+        leftSidebarWidth: _leftSidebarWidth,
+        rightPanelWidth: _rightPanelWidth,
+        terminalPanelHeight: _terminalPanelHeight,
+        terminalPanelWidth: _terminalPanelWidth,
+        terminals: _embeddedTerminals,
+        activeTerminalId: _activeEmbeddedTerminal?.id,
+        developerLogs: _developerLogs,
+        developerLogSources: _developerLogSources,
+        developerLogScope: _developerLogScope,
+        developerLogsError: _developerLogsError,
+      ),
+      actions: _TasteCodeHomeShellActions(
+        onToggleLeftSidebar: () {
+          if (mobileLayout) {
+            _scaffoldKey.currentState?.openDrawer();
+            return;
+          }
+          setState(() {
+            _leftSidebarVisible = !_leftSidebarVisible;
+          });
+        },
+        onToggleReviewPanel: () {
+          if (mobileLayout) {
+            _scaffoldKey.currentState?.openEndDrawer();
+            return;
+          }
+          setState(() {
+            _rightPanelVisible = !_rightPanelVisible;
+          });
+        },
+        onNewChat: _startNewLocalChat,
+        onRefreshWorkspace: _loadWorkspacePanels,
+        onPrepareCommit: () => _insertPrompt(
+          'Review the current workspace changes and prepare a concise commit summary.',
+        ),
+        onRunGitAction: (action) => unawaited(_runGitAction(action)),
+        onCopyConversation: _copyActiveChatConversation,
+        onToggleTerminal: () {
+          if (mobileLayout) {
+            _openMobileTerminalSheet();
+            return;
+          }
+          setState(() {
+            _terminalVisible = !_terminalVisible;
+            if (_terminalVisible) {
+              _developerLogsVisible = false;
+              _developerLogsTimer?.cancel();
+              _developerLogsTimer = null;
+            }
+            if (_terminalVisible && _embeddedTerminals.isEmpty) {
+              unawaited(_createTerminal());
+            }
+          });
+        },
+        onToggleDeveloperLogs: () {
+          if (mobileLayout) {
+            _openMobileDeveloperLogsSheet();
+            return;
+          }
+          _setDeveloperLogsVisible(!_developerLogsVisible);
+        },
+        onOpenServerControl: _showServerControlDialog,
+        onPairRuntime: _showPairRuntimeDialog,
+        onLeftSidebarDrag: (width) {
+          setState(() {
+            _leftSidebarWidth = width;
+          });
+        },
+        onLeftSidebarReset: () {
+          setState(() {
+            _leftSidebarWidth = tcDefaultLeftSidebarWidth;
+          });
+        },
+        onRightPanelDrag: (width) {
+          setState(() {
+            _rightPanelWidth = width;
+          });
+        },
+        onRightPanelReset: () {
+          setState(() {
+            _rightPanelWidth = tcDefaultRightPanelWidth;
+          });
+        },
+        onSelectTerminal: (id) {
+          setState(() {
+            _activeEmbeddedTerminalId = id;
+          });
+        },
+        onCreateTerminal: _createTerminal,
+        onCloseTerminal: _closeTerminal,
+        onClearTerminal: _clearActiveTerminalHistory,
+        onTerminalWidthDrag: (width) {
+          setState(() {
+            _terminalPanelWidth = width;
+          });
+        },
+        onTerminalWidthReset: () {
+          setState(() {
+            _terminalPanelWidth = tcDefaultTerminalPanelWidth;
+          });
+        },
+        onTerminalHeightDrag: (height) {
+          setState(() {
+            _terminalPanelHeight = height;
+          });
+        },
+        onRefreshDeveloperLogs: () => _refreshDeveloperLogs(),
+        onCloseDeveloperLogs: () => _setDeveloperLogsVisible(false),
+      ),
+      mobileProjectDrawer: _buildMobileProjectDrawer(),
+      mobileReviewDrawer: _buildMobileReviewDrawer(),
+      projectSidebarBuilder: (_) => _buildProjectSidebar(),
+      reviewPanelBuilder: (_) => _buildReviewPanel(),
+      mainSurface: showNewChatLanding
+          ? _buildNewChatLanding()
+          : showPluginsPage
+              ? _buildPluginsPage()
+              : _buildConversation(),
+      composerBuilder: ({
+        required padding,
+        required mobileLayout,
+      }) =>
+          _buildComposer(
+        padding: padding,
+        mobileLayout: mobileLayout,
+      ),
+    );
+  }
+}

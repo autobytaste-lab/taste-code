@@ -1,15 +1,15 @@
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 TasteCodeApi? _uiErrorReportingApi;
 
-Future<void> _bootstrapTasteCodeApp() async {
+Future<void> bootstrapTasteCodeApp() async {
   await runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
     await _configureMacOSWindow();
     final preferences = await SharedPreferences.getInstance();
-    final pairedUrl = preferences.getString(_pairedRuntimeUrlKey) ?? '';
-    final pairedToken = preferences.getString(_pairedRuntimeTokenKey) ?? '';
-    final baseUrl = pairedUrl.trim().isEmpty ? _defaultApiBaseUrl : pairedUrl;
+    final pairedUrl = preferences.getString(pairedRuntimeUrlKey) ?? '';
+    final pairedToken = preferences.getString(pairedRuntimeTokenKey) ?? '';
+    final baseUrl = pairedUrl.trim().isEmpty ? defaultApiBaseUrl : pairedUrl;
     final api = TasteCodeApi(
       baseUrl: baseUrl,
       pairingToken: pairedToken.trim().isEmpty ? null : pairedToken,
@@ -33,7 +33,7 @@ Future<void> _configureMacOSWindow() async {
   const options = WindowOptions(
     title: 'TasteCode',
     titleBarStyle: TitleBarStyle.hidden,
-    backgroundColor: _appBackground,
+    backgroundColor: tcAppBackground,
   );
   windowManager.waitUntilReadyToShow(options, () async {
     await windowManager.show();
