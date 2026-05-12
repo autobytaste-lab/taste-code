@@ -918,6 +918,8 @@ class RuntimeAuthProvider {
     required this.type,
     required this.enabled,
     this.loginUrl = '',
+    this.required = false,
+    this.nativeProviders = const [],
   });
 
   factory RuntimeAuthProvider.fromJson(Map<String, dynamic> json) {
@@ -927,6 +929,11 @@ class RuntimeAuthProvider {
       type: _string(json['type']),
       enabled: _bool(json['enabled']),
       loginUrl: _string(json['loginUrl'] ?? json['login_url']),
+      required: _bool(json['required']),
+      nativeProviders: _stringList(json['nativeProviders'] ?? json['native_providers'])
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toList(growable: false),
     );
   }
 
@@ -935,6 +942,8 @@ class RuntimeAuthProvider {
   final String type;
   final bool enabled;
   final String loginUrl;
+  final bool required;
+  final List<String> nativeProviders;
 }
 
 class RuntimeAuthUser {
@@ -1091,6 +1100,29 @@ class RuntimeAuthLoginResult extends RuntimeAuthState {
   final String token;
 }
 
+class RuntimeAuthExchangeResult {
+  RuntimeAuthExchangeResult({
+    required this.token,
+    required this.session,
+    required this.user,
+    required this.identity,
+  });
+
+  factory RuntimeAuthExchangeResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeAuthExchangeResult(
+      token: _string(json['token']),
+      session: RuntimeAuthSessionInfo.fromJson(_jsonMap(json['session'])),
+      user: RuntimeAuthUser.fromJson(_jsonMap(json['user'])),
+      identity: RuntimeAuthIdentity.fromJson(_jsonMap(json['identity'])),
+    );
+  }
+
+  final String token;
+  final RuntimeAuthSessionInfo session;
+  final RuntimeAuthUser user;
+  final RuntimeAuthIdentity identity;
+}
+
 class TasteCodeApi {
   TasteCodeApi({
     required String baseUrl,
@@ -1189,6 +1221,20 @@ class TasteCodeApi {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return RuntimeAuthLoginResult.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeAuthExchangeResult> exchangeClerkToken(String token) async {
+    final response = await _client
+        .post(
+          _uri('/api/auth/clerk/exchange'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({'token': token.trim()}),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeAuthExchangeResult.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
   Future<void> logoutRuntimeAuth() async {
