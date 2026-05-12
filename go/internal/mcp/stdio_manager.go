@@ -251,6 +251,80 @@ func NewMcpServerManagerWithUnsupported(configs []ServerConfig, unsupported []Un
 	return sm
 }
 
+func (sm *McpServerManager) AddManagedServerConfig(cfg ServerConfig) error {
+	name := strings.TrimSpace(cfg.Name)
+	if name == "" {
+		return fmt.Errorf("mcp server name is required")
+	}
+	transport := strings.TrimSpace(cfg.Transport)
+	if transport == "" {
+		transport = "stdio"
+		cfg.Transport = transport
+	}
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	if _, exists := sm.servers[name]; exists {
+		return fmt.Errorf("mcp server %s already exists", name)
+	}
+	sm.servers[name] = &ManagedMcpServer{
+		config:    cfg,
+		transport: transport,
+		phase:     "configured",
+		updatedAt: time.Now(),
+	}
+	return nil
+}
+
+func (sm *McpServerManager) RemoveManagedServer(ctx context.Context, name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	sm.mu.Lock()
+	server, ok := sm.servers[name]
+	if !ok {
+		sm.mu.Unlock()
+		return false
+	}
+	delete(sm.servers, name)
+	sm.removeToolIndexLocked(name)
+	sm.mu.Unlock()
+	_ = sm.shutdownManagedServer(ctx, server)
+	return true
+}
+
+func (sm *McpServerManager) shutdownManagedServer(ctx context.Context, server *ManagedMcpServer) error {
+	var firstErr error
+	if server.process != nil {
+		if err := server.process.Shutdown(ctx); err != nil {
+			firstErr = err
+		}
+	}
+	if server.wsClient != nil {
+		if err := server.wsClient.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if server.sseClient != nil {
+		if err := server.sseClient.Stop(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	server.process = nil
+	server.httpClient = nil
+	server.wsClient = nil
+	server.sseClient = nil
+	server.initialized = false
+	server.toolsCache = nil
+	server.toolsCachedAt = time.Time{}
+	server.resourcesCache = nil
+	server.resourcesCachedAt = time.Time{}
+	server.phase = "shutdown"
+	server.lastError = ""
+	server.updatedAt = time.Now()
+	return firstErr
+}
+
 // EnableStatusPersistence loads prior lifecycle snapshots and stores future
 // snapshots at path when Shutdown or SaveStatus is called.
 func (sm *McpServerManager) EnableStatusPersistence(path string) error {
