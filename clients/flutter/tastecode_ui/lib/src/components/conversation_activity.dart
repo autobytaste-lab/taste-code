@@ -33,19 +33,19 @@ class _TurnChangeSummaryButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         onTap: controls.busy ? null : controls.onPressed,
         child: SizedBox(
-          width: 28,
-          height: 28,
+          width: 22,
+          height: 22,
           child: Center(
             child: controls.busy
                 ? const SizedBox(
-                    width: 13,
-                    height: 13,
+                    width: 10,
+                    height: 10,
                     child: CircularProgressIndicator(
-                      strokeWidth: 1.6,
+                      strokeWidth: 1.3,
                       color: tcYellow,
                     ),
                   )
-                : Icon(controls.icon, size: 16, color: tcYellow),
+                : Icon(controls.icon, size: 12, color: tcYellow),
           ),
         ),
       ),
@@ -208,7 +208,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   _expanded
                       ? Icons.keyboard_arrow_down
                       : Icons.keyboard_arrow_right,
-                  size: 16,
+                  size: 12,
                   color: tcMuted,
                 ),
                 const SizedBox(width: 4),
@@ -216,10 +216,10 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   latestTool == null
                       ? Icons.difference_outlined
                       : toolIcon(latestTool.name, latestTool.input),
-                  size: 15,
+                  size: 12,
                   color: titleColor,
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: running
                       ? _RunningToolRevealText(
@@ -254,7 +254,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   const SizedBox(width: 8),
                   Icon(
                     success ? Icons.check_rounded : Icons.circle,
-                    size: success ? 15 : 7,
+                    size: success ? 11 : 5,
                     color: statusColor,
                   ),
                 ],

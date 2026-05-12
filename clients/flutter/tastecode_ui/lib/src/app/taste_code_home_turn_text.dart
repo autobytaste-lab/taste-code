@@ -20,9 +20,34 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
 
   void _scheduleAssistantTextFlush() {
     _streamTextFlushTimer ??= Timer(
-      const Duration(milliseconds: 64),
+      _assistantTextFlushDelay(),
       _flushPendingAssistantText,
     );
+  }
+
+  Duration _assistantTextFlushDelay() {
+    var pendingChars = 0;
+    for (final buffer in _pendingAssistantText.values) {
+      pendingChars += buffer.length;
+    }
+    final activeTextLength = _activeAssistant?.text.length ?? 0;
+    final totalActiveChars = activeTextLength + pendingChars;
+    if (totalActiveChars >= 60000) {
+      return const Duration(milliseconds: 420);
+    }
+    if (totalActiveChars >= 30000) {
+      return const Duration(milliseconds: 320);
+    }
+    if (totalActiveChars >= 15000) {
+      return const Duration(milliseconds: 220);
+    }
+    if (totalActiveChars >= 5000) {
+      return const Duration(milliseconds: 140);
+    }
+    if (pendingChars >= 1200) {
+      return const Duration(milliseconds: 96);
+    }
+    return const Duration(milliseconds: 80);
   }
 
   void _flushPendingAssistantText({ChatConversation? chat}) {
@@ -171,15 +196,50 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _scrollToBottom({bool immediate = false}) {
-    final scheduledAlready = _scrollToBottomScheduled;
+    final scheduledAlready = _scrollToBottomScheduled ||
+        _scrollToBottomThrottleTimer?.isActive == true;
     _chatPerformanceProbe.recordScrollToBottom(
       immediate: immediate,
       scheduledAlready: scheduledAlready,
     );
-    if (scheduledAlready) {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+    if (immediate && !_isScrollNearBottom()) {
+      return;
+    }
+    _pendingScrollToBottomImmediate =
+        _pendingScrollToBottomImmediate || immediate;
+    final now = DateTime.now();
+    final last = _lastScrollToBottomAt;
+    final elapsed = last == null ? null : now.difference(last);
+    const minInterval = Duration(milliseconds: 160);
+    if (elapsed == null || elapsed >= minInterval) {
+      _performScrollToBottom();
+      return;
+    }
+    _scrollToBottomThrottleTimer ??= Timer(minInterval - elapsed, () {
+      _scrollToBottomThrottleTimer = null;
+      _performScrollToBottom();
+    });
+  }
+
+  bool _isScrollNearBottom() {
+    if (!_scrollController.hasClients) {
+      return false;
+    }
+    final position = _scrollController.position;
+    final distanceFromBottom = position.maxScrollExtent - position.pixels;
+    return distanceFromBottom <= 220;
+  }
+
+  void _performScrollToBottom() {
+    if (_scrollToBottomScheduled) {
       return;
     }
     _scrollToBottomScheduled = true;
+    final immediate = _pendingScrollToBottomImmediate;
+    _pendingScrollToBottomImmediate = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToBottomScheduled = false;
       if (!mounted) {
@@ -188,6 +248,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       if (!_scrollController.hasClients) {
         return;
       }
+      _lastScrollToBottomAt = DateTime.now();
       final target = _scrollController.position.maxScrollExtent;
       if (immediate) {
         _scrollController.jumpTo(target);

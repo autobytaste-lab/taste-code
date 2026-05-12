@@ -45,15 +45,17 @@ class _MessageView extends StatelessWidget {
       (element) => element.kind == ConversationElementKind.tool,
     );
     final toolLoopCount = _conversationToolLoopCount(displayElements);
-    final turnSummary = message.turnDone
-        ? (message.turnSummary ??
-            (message.tools.isNotEmpty
-                ? buildTurnToolSummary(
-                    message.tools.values.toList(),
-                    workspacePath: workspacePath,
-                  )
-                : null))
-        : null;
+    TurnToolSummary? turnSummary;
+    if (message.turnDone) {
+      turnSummary = message.turnSummary;
+      if (turnSummary == null && message.tools.isNotEmpty) {
+        turnSummary = buildTurnToolSummary(
+          message.tools.values.toList(),
+          workspacePath: workspacePath,
+        );
+        message.turnSummary = turnSummary;
+      }
+    }
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
       final userTextImageLinks = message.attachments.isEmpty
@@ -153,7 +155,9 @@ class _MessageView extends StatelessWidget {
       alignment: CrossAxisAlignment.start,
       timestampPadding: const EdgeInsets.only(top: 6),
       child: AnimatedSize(
-        duration: const Duration(milliseconds: 220),
+        duration: message.turnDone
+            ? const Duration(milliseconds: 220)
+            : Duration.zero,
         curve: Curves.easeOutCubic,
         alignment: Alignment.topCenter,
         child: Container(
@@ -516,8 +520,8 @@ class _MessageCopyButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
         onTap: onPressed,
         child: Container(
-          width: 28,
-          height: 28,
+          width: 22,
+          height: 22,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: Colors.transparent,
@@ -525,7 +529,7 @@ class _MessageCopyButton extends StatelessWidget {
           ),
           child: const Icon(
             Icons.content_copy,
-            size: 14,
+            size: 11,
             color: tcMuted,
           ),
         ),
@@ -556,11 +560,11 @@ class _AssistantTurnStatusLine extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (active) ...[
-            const _WorkingPulse(size: 13, color: tcBlue),
-            const SizedBox(width: 8),
+            const _WorkingPulse(size: 10, color: tcBlue),
+            const SizedBox(width: 6),
           ] else ...[
-            const Icon(Icons.check_circle_outline, size: 14, color: tcMuted),
-            const SizedBox(width: 7),
+            const Icon(Icons.check_circle_outline, size: 11, color: tcMuted),
+            const SizedBox(width: 5),
           ],
           Text(
             label,
@@ -607,8 +611,8 @@ class _StreamingCursorLine extends StatelessWidget {
     return const Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _WorkingPulse(size: 7, color: tcYellow),
-        SizedBox(width: 7),
+        _WorkingPulse(size: 5, color: tcYellow),
+        SizedBox(width: 5),
         _AnimatedDots(color: tcMuted),
       ],
     );

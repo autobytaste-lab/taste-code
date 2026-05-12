@@ -1197,11 +1197,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ),
           const SizedBox(height: 10),
         ],
-        const Text(
-          'Changes apply after restarting the runtime/app. Secrets are shown only as configured/not configured.',
-          style: TextStyle(color: tcMuted, fontSize: 12),
-        ),
-        const SizedBox(height: 10),
         Expanded(
           child: Scrollbar(
             controller: _settingsScrollController,
@@ -1209,20 +1204,23 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               controller: _settingsScrollController,
               primary: false,
               children: [
-                _buildTailscaleSettingsSection(
+                _buildTailscaleOverviewCard(
+                  structuredDisabled: structuredDisabled,
+                  secrets: tailscaleSecrets,
+                ),
+                const SizedBox(height: 10),
+                _buildTailnetStatusPanel(
+                    structuredDisabled: structuredDisabled),
+                const SizedBox(height: 12),
+                _buildTailnetInventoryPanel(
+                    structuredDisabled: structuredDisabled),
+                const SizedBox(height: 12),
+                _buildTailnetPolicyPanel(
+                    structuredDisabled: structuredDisabled),
+                const SizedBox(height: 12),
+                _buildTailscaleAdvancedSettingsSection(
                   secrets: tailscaleSecrets,
                   structuredDisabled: structuredDisabled,
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    onPressed: _saving || structuredDisabled
-                        ? null
-                        : _saveStructuredSettings,
-                    icon: const Icon(Icons.save_outlined, size: 16),
-                    label:
-                        Text(_saving ? 'Saving…' : 'Save Tailscale Settings'),
-                  ),
                 ),
               ],
             ),
@@ -1389,99 +1387,294 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     ];
   }
 
+  Widget _buildTailscaleOverviewCard({
+    required bool structuredDisabled,
+    required List<MapEntry<String, SettingsSecretState>> secrets,
+  }) {
+    final status = _tailnetStatus;
+    final state =
+        status?.state ?? (_tailscaleEnabled ? 'not loaded' : 'disabled');
+    final color = _tailnetStatusColor(state);
+    final configuredSecrets =
+        secrets.where((entry) => entry.value.configured).length;
+    final remoteUrl = status?.remoteUrl.trim() ?? '';
+    final hostname = status?.hostname.trim().isNotEmpty == true
+        ? status!.hostname.trim()
+        : _tailscaleHostnameController.text.trim();
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xff181818),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tcLine.withValues(alpha: 0.65)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.vpn_lock_outlined, color: color, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _tailscaleEnabled
+                      ? 'Tailnet runtime access'
+                      : 'Tailscale is off',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+              _SettingsMetaPill(label: state),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _tailscaleEnabled
+                ? 'Private runtime access uses the configured tailnet tags and requires an app restart after settings changes.'
+                : 'Enable Tailscale below when this workspace should be reachable from your private tailnet.',
+            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.25),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _SettingsMetaPill(
+                  label: _tailscaleServeRuntimeAPI ? 'Runtime API' : 'API off'),
+              _SettingsMetaPill(
+                  label: _tailscaleEphemeral ? 'Ephemeral' : 'Persistent'),
+              if (_tailscaleAllowFunnel)
+                const _SettingsMetaPill(label: 'Funnel'),
+              _SettingsMetaPill(
+                  label: _tailscaleAdminEnabled ? 'Admin API' : 'Admin off'),
+              if (configuredSecrets > 0)
+                _SettingsMetaPill(label: '$configuredSecrets secrets'),
+            ],
+          ),
+          if (hostname.isNotEmpty || remoteUrl.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            if (hostname.isNotEmpty) _tailnetInfoRow('Hostname', hostname),
+            if (remoteUrl.isNotEmpty) _tailnetInfoRow('Runtime URL', remoteUrl),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _tailnetStatusLoading || structuredDisabled
+                    ? null
+                    : _refreshTailnetStatus,
+                icon: Icon(
+                  _tailnetStatusLoading ? Icons.hourglass_empty : Icons.refresh,
+                  size: 15,
+                ),
+                label: const Text('Refresh Status'),
+              ),
+              OutlinedButton.icon(
+                onPressed: structuredDisabled ||
+                        _tailnetInventoryLoading ||
+                        !_tailscaleAdminEnabled
+                    ? null
+                    : _refreshTailnetInventory,
+                icon: Icon(
+                  _tailnetInventoryLoading
+                      ? Icons.hourglass_empty
+                      : Icons.devices_other_outlined,
+                  size: 15,
+                ),
+                label: const Text('Inventory'),
+              ),
+              OutlinedButton.icon(
+                onPressed: structuredDisabled ||
+                        _tailnetPolicyLoading ||
+                        !_tailscaleAdminEnabled
+                    ? null
+                    : _refreshTailnetPolicyPreview,
+                icon: Icon(
+                  _tailnetPolicyLoading
+                      ? Icons.hourglass_empty
+                      : Icons.policy_outlined,
+                  size: 15,
+                ),
+                label: const Text('Policy'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTailscaleAdvancedSettingsSection({
+    required List<MapEntry<String, SettingsSecretState>> secrets,
+    required bool structuredDisabled,
+  }) {
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xff181818),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: tcLine.withValues(alpha: 0.65)),
+        ),
+        child: ExpansionTile(
+          initiallyExpanded: !_tailscaleEnabled,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          iconColor: tcMuted,
+          collapsedIconColor: tcMuted,
+          title: const Text(
+            'Configuration',
+            style: TextStyle(
+              color: tcText,
+              fontSize: 13,
+              fontWeight: tcAppFontWeight,
+            ),
+          ),
+          subtitle: const Text(
+            'Settings, admin API, and secret status',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: tcMuted, fontSize: 11),
+          ),
+          children: [
+            const Text(
+              'Changes apply after restarting the runtime/app. Secrets are shown only as configured/not configured.',
+              style: TextStyle(color: tcMuted, fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            _buildTailscaleSettingsForm(
+              secrets: secrets,
+              includeRuntimePanels: false,
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                onPressed: _saving || structuredDisabled
+                    ? null
+                    : _saveStructuredSettings,
+                icon: const Icon(Icons.save_outlined, size: 16),
+                label: Text(_saving ? 'Saving…' : 'Save Tailscale Settings'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildTailscaleSettingsSection({
     required List<MapEntry<String, SettingsSecretState>> secrets,
     required bool structuredDisabled,
   }) {
     return _SettingsSection(
       title: 'Tailscale Remote Access',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SwitchListTile(
-            title: const Text('Enabled', style: TextStyle(color: tcText)),
-            value: _tailscaleEnabled,
-            activeThumbColor: tcYellow,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() {
-                      _tailscaleEnabled = value;
-                      _structuredDirty = true;
-                    }),
-          ),
-          _settingsTextField('Hostname', _tailscaleHostnameController),
-          _settingsTextField('State directory', _tailscaleStateDirController),
-          _settingsTextField(
-              'Runtime OAuth client ID', _tailscaleClientIdController),
-          _settingsTextField('Tags', _tailscaleTagsController),
-          _settingsTextField('Listen port', _tailscaleListenPortController,
-              keyboardType: TextInputType.number),
-          SwitchListTile(
-            title:
-                const Text('Ephemeral node', style: TextStyle(color: tcText)),
-            value: _tailscaleEphemeral,
-            activeThumbColor: tcYellow,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() {
-                      _tailscaleEphemeral = value;
-                      _structuredDirty = true;
-                    }),
-          ),
-          SwitchListTile(
-            title: const Text('Serve runtime API',
-                style: TextStyle(color: tcText)),
-            value: _tailscaleServeRuntimeAPI,
-            activeThumbColor: tcYellow,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() {
-                      _tailscaleServeRuntimeAPI = value;
-                      _structuredDirty = true;
-                    }),
-          ),
-          SwitchListTile(
-            title: const Text('Serve monitor', style: TextStyle(color: tcText)),
-            value: _tailscaleServeMonitor,
-            activeThumbColor: tcYellow,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() {
-                      _tailscaleServeMonitor = value;
-                      _structuredDirty = true;
-                    }),
-          ),
-          SwitchListTile(
-            title: const Text('Public Funnel', style: TextStyle(color: tcText)),
-            value: _tailscaleAllowFunnel,
-            activeThumbColor: tcYellow,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() {
-                      _tailscaleAllowFunnel = value;
-                      _structuredDirty = true;
-                    }),
-          ),
-          const Divider(height: 20, color: tcLine),
-          SwitchListTile(
-            title: const Text('Admin API', style: TextStyle(color: tcText)),
-            value: _tailscaleAdminEnabled,
-            activeThumbColor: tcYellow,
-            onChanged: _saving
-                ? null
-                : (value) => setState(() {
-                      _tailscaleAdminEnabled = value;
-                      _structuredDirty = true;
-                    }),
-          ),
-          _settingsTextField('Tailnet', _tailscaleAdminTailnetController),
-          _settingsTextField(
-              'Admin OAuth client ID', _tailscaleAdminOAuthClientIdController),
-          _settingsTextField('Admin scopes', _tailscaleAdminScopesController),
-          if (secrets.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            for (final entry in secrets) _settingsSecretRow(entry),
-          ],
+      child: _buildTailscaleSettingsForm(
+        secrets: secrets,
+        includeRuntimePanels: true,
+        structuredDisabled: structuredDisabled,
+      ),
+    );
+  }
+
+  Widget _buildTailscaleSettingsForm({
+    required List<MapEntry<String, SettingsSecretState>> secrets,
+    bool includeRuntimePanels = true,
+    bool structuredDisabled = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SwitchListTile(
+          title: const Text('Enabled', style: TextStyle(color: tcText)),
+          value: _tailscaleEnabled,
+          activeThumbColor: tcYellow,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() {
+                    _tailscaleEnabled = value;
+                    _structuredDirty = true;
+                  }),
+        ),
+        _settingsTextField('Hostname', _tailscaleHostnameController),
+        _settingsTextField('State directory', _tailscaleStateDirController),
+        _settingsTextField(
+            'Runtime OAuth client ID', _tailscaleClientIdController),
+        _settingsTextField('Tags', _tailscaleTagsController),
+        _settingsTextField('Listen port', _tailscaleListenPortController,
+            keyboardType: TextInputType.number),
+        SwitchListTile(
+          title: const Text('Ephemeral node', style: TextStyle(color: tcText)),
+          value: _tailscaleEphemeral,
+          activeThumbColor: tcYellow,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() {
+                    _tailscaleEphemeral = value;
+                    _structuredDirty = true;
+                  }),
+        ),
+        SwitchListTile(
+          title:
+              const Text('Serve runtime API', style: TextStyle(color: tcText)),
+          value: _tailscaleServeRuntimeAPI,
+          activeThumbColor: tcYellow,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() {
+                    _tailscaleServeRuntimeAPI = value;
+                    _structuredDirty = true;
+                  }),
+        ),
+        SwitchListTile(
+          title: const Text('Serve monitor', style: TextStyle(color: tcText)),
+          value: _tailscaleServeMonitor,
+          activeThumbColor: tcYellow,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() {
+                    _tailscaleServeMonitor = value;
+                    _structuredDirty = true;
+                  }),
+        ),
+        SwitchListTile(
+          title: const Text('Public Funnel', style: TextStyle(color: tcText)),
+          value: _tailscaleAllowFunnel,
+          activeThumbColor: tcYellow,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() {
+                    _tailscaleAllowFunnel = value;
+                    _structuredDirty = true;
+                  }),
+        ),
+        const Divider(height: 20, color: tcLine),
+        SwitchListTile(
+          title: const Text('Admin API', style: TextStyle(color: tcText)),
+          value: _tailscaleAdminEnabled,
+          activeThumbColor: tcYellow,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() {
+                    _tailscaleAdminEnabled = value;
+                    _structuredDirty = true;
+                  }),
+        ),
+        _settingsTextField('Tailnet', _tailscaleAdminTailnetController),
+        _settingsTextField(
+            'Admin OAuth client ID', _tailscaleAdminOAuthClientIdController),
+        _settingsTextField('Admin scopes', _tailscaleAdminScopesController),
+        if (secrets.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          for (final entry in secrets) _settingsSecretRow(entry),
+        ],
+        if (includeRuntimePanels) ...[
           const SizedBox(height: 12),
           _buildTailnetStatusPanel(structuredDisabled: structuredDisabled),
           const SizedBox(height: 12),
@@ -1489,7 +1682,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           const SizedBox(height: 12),
           _buildTailnetPolicyPanel(structuredDisabled: structuredDisabled),
         ],
-      ),
+      ],
     );
   }
 

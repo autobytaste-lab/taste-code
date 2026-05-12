@@ -158,7 +158,7 @@ class _ToolRowState extends State<_ToolRow> {
                     _expanded
                         ? Icons.keyboard_arrow_up
                         : Icons.keyboard_arrow_down,
-                    size: 16,
+                    size: 12,
                     color: tcMuted,
                   ),
                 ],
@@ -225,7 +225,7 @@ class _ToolIcon extends StatelessWidget {
       message: label,
       child: Icon(
         toolIcon(tool.name, tool.input),
-        size: 16,
+        size: 12,
         color: color,
       ),
     );
@@ -243,14 +243,14 @@ class _ToolStopButton extends StatelessWidget {
       message: 'Stop current turn',
       child: InkResponse(
         onTap: onStop,
-        radius: 13,
+        radius: 10,
         borderRadius: BorderRadius.circular(999),
         child: const SizedBox(
-          width: 22,
-          height: 22,
+          width: 18,
+          height: 18,
           child: Icon(
             Icons.stop_rounded,
-            size: 14,
+            size: 11,
             color: tcRed,
           ),
         ),
@@ -342,7 +342,7 @@ class _ToolStatusIndicator extends StatelessWidget {
             message: 'success',
             child: Icon(
               Icons.check_rounded,
-              size: 15,
+              size: 11,
               color: tcGreen,
             ),
           ),
