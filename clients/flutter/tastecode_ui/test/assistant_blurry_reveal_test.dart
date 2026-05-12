@@ -126,4 +126,33 @@ void main() {
     expect(find.byType(AssistantBlurryReveal), findsOneWidget);
     expect(find.text('final assistant markdown'), findsOneWidget);
   });
+
+  testWidgets('completed assistant reveal does not restart for same reveal key',
+      (tester) async {
+    Widget build(String label) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              Text(label),
+              const AssistantBlurryReveal(
+                revealKey: ValueKey('final-same-text'),
+                textLength: 120,
+                isStreaming: false,
+                child: Text('completed assistant text'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('first'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+
+    await tester.pumpWidget(build('second'));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
 }

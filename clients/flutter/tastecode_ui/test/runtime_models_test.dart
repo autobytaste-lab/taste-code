@@ -1655,11 +1655,11 @@ void main() {
       id: 'call-write-compacted',
       name: 'write_file',
       input:
-          '[tool input compacted]\n--- preserved head ---\n{\"content\":\"# hello\\n\",\"path\":\"/repo/docs/generated.md\"',
+          '[tool input compacted]\n--- preserved head ---\n{"content":"# hello\\n","path":"/repo/docs/generated.md"',
       output: '[tool output compacted for provider context]\n'
           'Tool: write_file\n'
           '--- preserved head ---\n'
-          '{\"type\":\"create\",\"filePath\":\"/repo/docs/generated.md\",\"content\":\"# hello\\n\"',
+          '{"type":"create","filePath":"/repo/docs/generated.md","content":"# hello\\n"',
       isError: false,
       running: false,
     );
