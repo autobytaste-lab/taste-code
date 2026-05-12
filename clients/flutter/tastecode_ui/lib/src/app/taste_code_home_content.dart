@@ -69,6 +69,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.onRightPanelCommand,
     required this.onOpenArtifact,
     required this.turnChangeControlsForMessage,
+    this.performanceProbe,
   });
 
   final String? hydrationError;
@@ -85,9 +86,13 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       onOpenArtifact;
   final TurnChangeSummaryControls? Function(ChatMessage message)
       turnChangeControlsForMessage;
+  final ChatPerformanceProbe? performanceProbe;
 
   @override
   Widget build(BuildContext context) {
+    performanceProbe?.recordConversationSurfaceBuild(
+      messageCount: messages.length,
+    );
     final error = hydrationError;
     if (error != null) {
       return _TasteCodeConversationStatus(
@@ -133,6 +138,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                       children: [
                         _MessageView(
                           message: message,
+                          messageIndex: index,
+                          performanceProbe: performanceProbe,
                           onAnswerAsk: onAnswerAsk,
                           onStopTurn: onStopTurn,
                           workspacePath: workspacePath,

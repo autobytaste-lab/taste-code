@@ -165,5 +165,25 @@ void main() {
       expect(logs.join('\n'), contains('checkpoint:manual'));
       expect(logs.join('\n'), isNot(contains('secret')));
     });
+
+    test('message build logs include role and index but not message text', () {
+      final logs = <String>[];
+      final probe = ChatPerformanceProbe(
+        enabled: true,
+        logSink: logs.add,
+        logEvery: 1,
+      );
+
+      probe.recordMessageBuild(
+        role: MessageRole.user,
+        index: 42,
+        visible: true,
+      );
+
+      expect(probe.counters.messageBuilds, 1);
+      expect(logs.single, contains('role=user'));
+      expect(logs.single, contains('index=42'));
+      expect(logs.single, isNot(contains('secret')));
+    });
   });
 }

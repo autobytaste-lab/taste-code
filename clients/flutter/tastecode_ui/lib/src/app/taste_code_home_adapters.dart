@@ -353,6 +353,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onRightPanelCommand: _handleRightPanelCommand,
       onOpenArtifact: _openArtifact,
       turnChangeControlsForMessage: _turnChangeControlsForMessage,
+      performanceProbe: _chatPerformanceProbe,
     );
   }
 

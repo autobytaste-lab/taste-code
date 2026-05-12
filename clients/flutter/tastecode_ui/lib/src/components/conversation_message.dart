@@ -4,6 +4,7 @@ part of '../tastecode_ui.dart';
 class _MessageView extends StatelessWidget {
   const _MessageView({
     required this.message,
+    required this.messageIndex,
     required this.onAnswerAsk,
     required this.onStopTurn,
     required this.workspacePath,
@@ -11,11 +12,14 @@ class _MessageView extends StatelessWidget {
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
+    this.performanceProbe,
     this.turnChangeControls,
     this.isLatestAssistant = false,
   });
 
   final ChatMessage message;
+  final int messageIndex;
+  final ChatPerformanceProbe? performanceProbe;
   final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
   final VoidCallback onStopTurn;
   final String workspacePath;
@@ -29,6 +33,11 @@ class _MessageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    performanceProbe?.recordMessageBuild(
+      role: message.role,
+      index: messageIndex,
+      visible: true,
+    );
     final isUser = message.role == MessageRole.user;
     final now = DateTime.now();
     final displayElements = message.displayElements;
