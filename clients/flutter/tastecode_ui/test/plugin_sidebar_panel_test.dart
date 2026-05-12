@@ -9,6 +9,7 @@ PluginSummaryItem _pluginFixture({
   String name = 'Video',
   String state = 'ready',
   String lastError = '',
+  Map<String, Object?> mcp = const {},
   List<Map<String, Object?>> actions = const [
     {
       'id': 'render',
@@ -37,6 +38,7 @@ PluginSummaryItem _pluginFixture({
     'lastError': lastError,
     'toolCount': 2,
     'root': '/tmp/plugin',
+    'mcp': mcp,
     'ui': {
       'rightSidebarTabs': [
         {
@@ -165,6 +167,45 @@ void main() {
       final enabledCopyButton = tester
           .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Copy'));
       expect(enabledCopyButton.onPressed, isNotNull);
+    });
+
+    testWidgets('summarizes plugin MCP servers that need secrets',
+        (tester) async {
+      final plugin = _pluginFixture(mcp: {
+        'declaredCount': 2,
+        'readyCount': 1,
+        'blockedCount': 1,
+        'failedCount': 0,
+      });
+      final item = pluginRightSidebarTabs([plugin]).single;
+
+      await tester.pumpWidget(_panelHost(PluginWorkflowPanel(
+        item: item,
+        onRunAction: (plugin, tab, action, input) async {},
+      )));
+
+      expect(find.byKey(ValueKey('plugin-mcp-summary-${item.key}')),
+          findsOneWidget);
+      expect(find.text('MCP servers'), findsOneWidget);
+      expect(find.text('1 need secrets'), findsOneWidget);
+    });
+
+    testWidgets('summarizes ready plugin MCP servers', (tester) async {
+      final plugin = _pluginFixture(mcp: {
+        'declaredCount': 2,
+        'readyCount': 2,
+        'blockedCount': 0,
+        'failedCount': 0,
+      });
+      final item = pluginRightSidebarTabs([plugin]).single;
+
+      await tester.pumpWidget(_panelHost(PluginWorkflowPanel(
+        item: item,
+        onRunAction: (plugin, tab, action, input) async {},
+      )));
+
+      expect(find.text('MCP servers'), findsOneWidget);
+      expect(find.text('2/2 ready'), findsOneWidget);
     });
 
     testWidgets('header truncates long plugin and tab labels', (tester) async {

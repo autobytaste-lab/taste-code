@@ -203,6 +203,13 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
             ],
           ),
         ),
+        if (widget.item.plugin.mcp.hasServers) ...[
+          const SizedBox(height: 8),
+          _PluginMcpSummaryCard(
+            key: ValueKey('plugin-mcp-summary-${widget.item.key}'),
+            plugin: widget.item.plugin,
+          ),
+        ],
         const SizedBox(height: 8),
         _PluginCompactSection(
           key: ValueKey('plugin-section-status-${widget.item.key}'),
@@ -311,6 +318,61 @@ class _PluginPrimaryActionsRow extends StatelessWidget {
             onRun: () => onRun(action),
           ),
       ],
+    );
+  }
+}
+
+class _PluginMcpSummaryCard extends StatelessWidget {
+  const _PluginMcpSummaryCard({super.key, required this.plugin});
+
+  final PluginSummaryItem plugin;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = plugin.mcp;
+    final needsSecrets = summary.needsSecrets;
+    final hasFailures = summary.failedCount > 0;
+    final color = needsSecrets || hasFailures ? tcYellow : tcMuted;
+    final text = needsSecrets
+        ? '${summary.blockedCount} need secrets'
+        : hasFailures
+            ? '${summary.failedCount} failed'
+            : '${summary.readyCount}/${summary.declaredCount} ready';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: tcSurface.withValues(alpha: 0.58),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tcLine),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            needsSecrets ? Icons.key_outlined : Icons.hub_outlined,
+            size: 15,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          const Text(
+            'MCP servers',
+            style: TextStyle(
+              color: tcText,
+              fontSize: 12,
+              fontWeight: tcAppFontWeight,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: TextStyle(color: color, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
