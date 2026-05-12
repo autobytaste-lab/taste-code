@@ -1,0 +1,73 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ui/main.dart';
+
+void main() {
+  testWidgets('AssistantBlurryReveal starts blurred and settles sharp',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('stream-1'),
+            textLength: 80,
+            isStreaming: true,
+            child: Text('hello assistant'),
+          ),
+        ),
+      ),
+    );
+
+    ImageFiltered filter() => tester.widget<ImageFiltered>(
+          find.descendant(
+            of: find.byType(AssistantBlurryReveal),
+            matching: find.byType(ImageFiltered),
+          ),
+        );
+
+    expect(filter().imageFilter, isA<ui.ImageFilter>());
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
+
+  testWidgets('AssistantBlurryReveal restarts when reveal key changes',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('stream-1'),
+            textLength: 80,
+            isStreaming: true,
+            child: Text('hello assistant'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('stream-2'),
+            textLength: 90,
+            isStreaming: true,
+            child: Text('hello assistant again'),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+  });
+}

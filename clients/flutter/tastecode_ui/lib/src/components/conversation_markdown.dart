@@ -769,6 +769,79 @@ AssistantRevealProfile assistantRevealProfileForTextLength(int textLength) {
   );
 }
 
+class AssistantBlurryReveal extends StatefulWidget {
+  const AssistantBlurryReveal({
+    required this.child,
+    required this.revealKey,
+    required this.textLength,
+    required this.isStreaming,
+  });
+
+  final Widget child;
+  final Object revealKey;
+  final int textLength;
+  final bool isStreaming;
+
+  @override
+  State<AssistantBlurryReveal> createState() => _AssistantBlurryRevealState();
+}
+
+class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: assistantRevealProfileForTextLength(widget.textLength).duration,
+    )..forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant AssistantBlurryReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final profile = assistantRevealProfileForTextLength(widget.textLength);
+    _controller.duration = profile.duration;
+    if (widget.revealKey != oldWidget.revealKey) {
+      _controller
+        ..reset()
+        ..forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = assistantRevealProfileForTextLength(widget.textLength);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final value = Curves.easeOutCubic.transform(_controller.value);
+        final blur = (1 - value) * profile.maxBlur;
+        final translateY = (1 - value) * profile.translateY;
+        return Transform.translate(
+          offset: Offset(0, translateY),
+          child: Opacity(
+            opacity: value.clamp(0.0, 1.0),
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
 class _StreamingAssistantText extends StatefulWidget {
   const _StreamingAssistantText({
     required this.text,
