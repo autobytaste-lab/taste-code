@@ -81,6 +81,69 @@ Future<void> openFreshNewChat(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('SkillsManagerPage filters and selects skills', (tester) async {
+    final entries = [
+      const SkillCatalogEntry(
+        id: 'project:api-reviewer',
+        name: 'API Reviewer',
+        slug: 'api-reviewer',
+        description: 'Review APIs',
+        source: 'project',
+        format: 'skill',
+        editable: true,
+        readOnly: false,
+      ),
+      const SkillCatalogEntry(
+        id: 'bundled:writing-plans',
+        name: 'writing-plans',
+        slug: 'writing-plans',
+        source: 'bundled',
+        format: 'skill',
+        editable: false,
+        readOnly: true,
+      ),
+    ];
+
+    await tester.pumpWidget(MaterialApp(
+      home: SkillsManagerPage(
+        skills: entries,
+        selectedSkill: const SkillDetail(
+          id: 'project:api-reviewer',
+          name: 'API Reviewer',
+          slug: 'api-reviewer',
+          description: 'Review APIs',
+          source: 'project',
+          format: 'skill',
+          editable: true,
+          readOnly: false,
+          markdown: '# API Reviewer',
+        ),
+        loading: false,
+        saving: false,
+        error: '',
+        onRefresh: () async {},
+        onSelectSkill: (_) async {},
+        onCreateSkill: (_, __) async {},
+        onSaveSkill: (_, __) async {},
+        onDeleteSkill: (_) async {},
+        onCopySkill: (_, __) async {},
+        onRunSkill: (_) async {},
+        onAddSkillToChat: (_) async {},
+      ),
+    ));
+
+    expect(find.text('Skills'), findsOneWidget);
+    expect(find.text('API Reviewer'), findsWidgets);
+    expect(find.text('Project'), findsWidgets);
+    expect(find.text('Editable'), findsOneWidget);
+    expect(find.text('# API Reviewer'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'writing');
+    await tester.pump();
+    expect(find.text('writing-plans'), findsOneWidget);
+    expect(find.text('API Reviewer'), findsNothing);
+  });
+
   test('SkillCatalogEntry parses source and mutability', () {
     final entry = SkillCatalogEntry.fromJson({
       'id': 'project:api-reviewer',

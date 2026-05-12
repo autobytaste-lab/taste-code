@@ -37,9 +37,28 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onArchiveHistory: _archiveProjectChatHistory,
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsTab,
+      onOpenSkills: _openSkillsPage,
       onOpenPlugins: _openPluginsPage,
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
+    );
+  }
+
+  Widget _buildSkillsPage() {
+    return SkillsManagerPage(
+      skills: List.unmodifiable(_skills),
+      selectedSkill: _selectedSkill,
+      loading: _skillsLoading,
+      saving: _skillsSaving,
+      error: _skillsError,
+      onRefresh: _loadSkills,
+      onSelectSkill: _selectSkill,
+      onCreateSkill: _createSkill,
+      onSaveSkill: _saveSkill,
+      onDeleteSkill: _deleteSkill,
+      onCopySkill: _copySkill,
+      onRunSkill: _runSkillInNewChat,
+      onAddSkillToChat: _addSkillToCurrentChat,
     );
   }
 
@@ -52,6 +71,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onReturnToChat: () {
         _setHomeState(() {
           _pluginsPageVisible = false;
+          _skillsPageVisible = false;
           _status = _busy ? 'running' : 'ready';
         });
         _focusNode.requestFocus();

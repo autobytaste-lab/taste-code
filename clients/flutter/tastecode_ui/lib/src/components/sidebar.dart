@@ -21,6 +21,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onArchiveHistory,
     required this.onArchiveAllHistory,
     required this.onOpenSettings,
+    required this.onOpenSkills,
     required this.onOpenPlugins,
     required this.onRefresh,
     required this.settings,
@@ -44,6 +45,7 @@ class _ProjectSidebar extends StatelessWidget {
   final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
   final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
+  final Future<void> Function() onOpenSkills;
   final Future<void> Function() onOpenPlugins;
   final Future<void> Function() onRefresh;
   final RuntimeSettings? settings;
@@ -73,6 +75,11 @@ class _ProjectSidebar extends StatelessWidget {
                   icon: Icons.grid_view_rounded,
                   label: 'Plugins',
                   onTap: () => unawaited(onOpenPlugins()),
+                ),
+                _SidebarAction(
+                  icon: Icons.psychology_alt_outlined,
+                  label: 'Skills',
+                  onTap: () => unawaited(onOpenSkills()),
                 ),
                 const SizedBox(height: 12),
                 _SidebarSearchField(
