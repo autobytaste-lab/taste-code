@@ -735,6 +735,44 @@ void main() {
       );
     }
 
+    test('todo_write title shows plan update label', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'todo_write',
+        input: {
+          'todos': [
+            {
+              'content': 'Explore project context — check files, docs, recent commits',
+              'activeForm': 'Exploring project context',
+              'status': 'in_progress',
+            },
+          ],
+        },
+      ));
+
+      expect(simplifyToolName('todo_write'), 'todo');
+      expect(summary.title, 'updated plan');
+      expect(summary.filePath, isEmpty);
+    });
+
+    test('running todo_write title shows progressive plan update label', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'todo_write',
+        input: {
+          'todos': [
+            {
+              'content': 'Explore project context — check files, docs, recent commits',
+              'activeForm': 'Exploring project context',
+              'status': 'in_progress',
+            },
+          ],
+        },
+        running: true,
+      ));
+
+      expect(summary.title, 'updating plan');
+      expect(summary.filePath, isEmpty);
+    });
+
     test('write_file title includes basename and preserves full path', () {
       final summary = buildToolLineSummary(tool(
         name: 'write_file',
