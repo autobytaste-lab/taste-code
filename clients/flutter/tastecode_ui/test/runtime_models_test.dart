@@ -39,6 +39,53 @@ void main() {
     });
   });
 
+  group('assistantVisibleStreamingText', () {
+    test('returns empty when no paragraph boundary is complete', () {
+      expect(assistantVisibleStreamingText('Partial paragraph'), '');
+      expect(assistantVisibleStreamingText('Partial paragraph\nnext line'), '');
+      expect(assistantVisibleStreamingText('   '), '');
+    });
+
+    test('returns one completed paragraph and hides incomplete tail', () {
+      const text = 'First paragraph.\n\nSecond paragraph still streaming';
+
+      expect(assistantVisibleStreamingText(text), 'First paragraph.\n\n');
+    });
+
+    test('returns multiple completed paragraphs up to last safe boundary', () {
+      const text = 'First.\n\nSecond.\n\nThird still streaming';
+
+      expect(assistantVisibleStreamingText(text), 'First.\n\nSecond.\n\n');
+    });
+
+    test('treats whitespace-only lines as paragraph boundaries', () {
+      const text = 'First paragraph.\n   \nSecond still streaming';
+
+      expect(assistantVisibleStreamingText(text), 'First paragraph.\n   \n');
+    });
+
+    test('does not reveal content inside an unclosed fenced code block', () {
+      const text = '```dart\nvoid main() {}\n\nstill inside fence';
+
+      expect(assistantVisibleStreamingText(text), '');
+    });
+
+    test('reveals closed fenced block after following blank line', () {
+      const text = '```dart\nvoid main() {}\n```\n\nNext paragraph streaming';
+
+      expect(
+        assistantVisibleStreamingText(text),
+        '```dart\nvoid main() {}\n```\n\n',
+      );
+    });
+
+    test('supports tilde fenced code blocks', () {
+      const text = '~~~\nexample\n~~~\n\nNext paragraph streaming';
+
+      expect(assistantVisibleStreamingText(text), '~~~\nexample\n~~~\n\n');
+    });
+  });
+
   group('assistantRevealKey', () {
     test('changes when text content, length, or final state changes', () {
       final streaming = assistantRevealKey(text: 'hello', selectable: false);
