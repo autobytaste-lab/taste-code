@@ -158,13 +158,17 @@ class _AssistantTextBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final renderText = selectable ? text : assistantVisibleStreamingText(text);
+    if (renderText.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
     final artifactLinks = selectable
-        ? extractArtifactFileLinks(text, workspacePath)
+        ? extractArtifactFileLinks(renderText, workspacePath)
         : const <ArtifactFileLink>[];
     Widget body;
     if (selectable) {
       body = _AssistantMarkdownBlock(
-        text: text,
+        text: renderText,
         selectable: true,
         baseStyle: _style,
         workspacePath: workspacePath,
@@ -172,9 +176,9 @@ class _AssistantTextBlock extends StatelessWidget {
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       );
-    } else if (_assistantTextLooksMarkdown(text)) {
+    } else if (_assistantTextLooksMarkdown(renderText)) {
       body = _StreamingAssistantMarkdownBlock(
-        text: text,
+        text: renderText,
         baseStyle: _style,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
@@ -182,14 +186,14 @@ class _AssistantTextBlock extends StatelessWidget {
         onOpenArtifact: onOpenArtifact,
       );
     } else {
-      body = _StreamingAssistantText(text: text, style: _style);
+      body = _StreamingAssistantText(text: renderText, style: _style);
     }
     final reveal = AssistantBlurryReveal(
       revealKey: assistantRevealKey(
-        text: text,
+        text: renderText,
         selectable: selectable,
       ),
-      textLength: text.length,
+      textLength: renderText.length,
       isStreaming: !selectable,
       child: body,
     );
