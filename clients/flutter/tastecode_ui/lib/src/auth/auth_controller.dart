@@ -17,11 +17,13 @@ class TasteCodeAuthState {
     this.kind, {
     this.account,
     this.message = '',
+    this.runtimeToken = '',
   });
 
   final AuthStateKind kind;
   final ClerkAccount? account;
   final String message;
+  final String runtimeToken;
 }
 
 abstract class RuntimeAuthApi {
@@ -48,7 +50,15 @@ class TasteCodeRuntimeAuthApi implements RuntimeAuthApi {
 
 typedef RuntimeAuthApiFactory = RuntimeAuthApi Function(String? runtimeToken);
 
-class TasteCodeAuthController extends ChangeNotifier {
+abstract class AuthGateController extends Listenable {
+  TasteCodeAuthState get state;
+  Future<void> signIn(String provider);
+  Future<void> retryExchange();
+  Future<void> logout();
+}
+
+class TasteCodeAuthController extends ChangeNotifier
+    implements AuthGateController {
   TasteCodeAuthController({
     required this.clerk,
     required this.apiFactory,
@@ -80,6 +90,7 @@ class TasteCodeAuthController extends ChangeNotifier {
           _set(TasteCodeAuthState(
             AuthStateKind.authenticated,
             account: await clerk.currentAccount(),
+            runtimeToken: runtimeToken,
           ));
           return;
         }
@@ -126,6 +137,7 @@ class TasteCodeAuthController extends ChangeNotifier {
       _set(TasteCodeAuthState(
         AuthStateKind.authenticated,
         account: await clerk.currentAccount(),
+        runtimeToken: result.token,
       ));
     } catch (_) {
       await tokenStore.clear();

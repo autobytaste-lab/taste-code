@@ -44,6 +44,9 @@ This repository contains the active implementation for:
 - **Built-in tools** — shell commands, file read/write/edit, glob/grep search,
   web fetch/search, notebook editing, LSP queries, MCP, plugins, skills, agents,
   todos, cron tasks, remote triggers, and Railway helpers.
+- **Team Agents** — split larger objectives into persisted parallel agent lanes
+  with routing metadata, optional worktree isolation, and workforce status. See
+  [`docs/team-agent.md`](./docs/team-agent.md).
 - **Project-aware workflows** — git context, workspace files, review panels,
   markdown artifact tabs, local gateway project APIs, and project-scoped
   Superpower workflow state.

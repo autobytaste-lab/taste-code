@@ -14,8 +14,16 @@ Future<void> bootstrapTasteCodeApp() async {
       baseUrl: baseUrl,
       pairingToken: pairedToken.trim().isEmpty ? null : pairedToken,
     );
+    final authController = await _buildAuthControllerIfRequired(
+      api: api,
+      baseUrl: baseUrl,
+      pairingToken: pairedToken,
+    );
+    if (authController != null) {
+      unawaited(authController.start());
+    }
     _installTasteCodeUIErrorTracking(api);
-    runApp(TasteCodeApp(api: api));
+    runApp(TasteCodeApp(api: api, authController: authController));
   }, (error, stackTrace) {
     _reportTasteCodeUIError(
       kind: 'zone',
@@ -83,4 +91,36 @@ void _reportTasteCodeUIError({
     context: context,
     chatId: chatId,
   ));
+}
+
+Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
+  required TasteCodeApi api,
+  required String baseUrl,
+  required String pairingToken,
+}) async {
+  try {
+    final providers = await api.fetchAuthProviders();
+    final clerkRequired = providers.any(
+      (provider) =>
+          provider.id == 'clerk' && provider.enabled && provider.required,
+    );
+    if (!clerkRequired) {
+      return null;
+    }
+  } catch (_) {
+    return null;
+  }
+
+  return TasteCodeAuthController(
+    clerk: const UnconfiguredClerkAuthClient(),
+    tokenStore: SecureRuntimeTokenStore(),
+    apiFactory: (runtimeToken) => TasteCodeRuntimeAuthApi(
+      TasteCodeApi(
+        baseUrl: baseUrl,
+        pairingToken: pairingToken.trim().isEmpty ? null : pairingToken,
+        runtimeAuthToken:
+            runtimeToken?.trim().isEmpty == true ? null : runtimeToken?.trim(),
+      ),
+    ),
+  );
 }

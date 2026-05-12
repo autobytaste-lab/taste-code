@@ -625,6 +625,40 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
+  Future<void> _saveProviderSettings(
+    Map<String, dynamic> providers,
+    Map<String, dynamic> models,
+  ) async {
+    final current =
+        widget.settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
+    final body = WorkspaceSettingsBody(
+      teamAgent: current.teamAgent,
+      monitor: current.monitor,
+      tailscale: current.tailscale,
+      agentModelRouting: current.agentModelRouting,
+      providers: providers,
+      models: models,
+      performance: current.performance,
+    );
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget
+          .onSaveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error.toString());
+      }
+      rethrow;
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
   Future<void> _saveSettingsForm() async {
     final collected = _collectSettingsForm();
     if (collected == null) return;
@@ -1110,6 +1144,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           runSpacing: 6,
           children: [
             _SettingsMetaPill(label: 'Team Agents'),
+            _SettingsMetaPill(label: 'LLM Providers'),
             _SettingsMetaPill(label: 'Model Routing'),
             _SettingsMetaPill(label: 'Monitor / Runtime'),
             _SettingsMetaPill(label: 'Tailscale'),
@@ -1326,6 +1361,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 'Default responsibility', _teamResponsibilityController),
             _settingsTextField('Default complexity', _teamComplexityController),
           ],
+        ),
+      ),
+      _SettingsSection(
+        title: 'LLM Providers',
+        child: _ProviderSettingsPanel(
+          settings:
+              settings?.workspace.settings ?? WorkspaceSettingsBody.defaults(),
+          secrets: secretMap,
+          saving: _saving,
+          disabled: structuredDisabled,
+          onSave: _saveProviderSettings,
         ),
       ),
       _SettingsSection(
@@ -3905,9 +3951,10 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                 child: Text('Import folder'),
               ),
             ],
-            child: const _PluginTopButton(
+            child: _PluginTopButton(
               icon: Icons.expand_more,
-              label: 'Create',
+              label: _busyId == '__mcp_guide__' ? 'Creating' : 'Create',
+              busy: _busyId == '__mcp_guide__',
             ),
           ),
         ],
