@@ -75,6 +75,11 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       for (final entry in activeEntries) {
         _applyActiveAssistantTextToSummary(entry.key, entry.value);
       }
+      if (activeEntries.isNotEmpty) {
+        _chatPerformanceProbe.recordStreamTextFlush(
+          _chatPerformanceSnapshotFor(activeEntries.last.key),
+        );
+      }
       _notifyActiveConversationChanged();
     }
     if (shouldScrollActive) {
@@ -166,7 +171,12 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _scrollToBottom({bool immediate = false}) {
-    if (_scrollToBottomScheduled) {
+    final scheduledAlready = _scrollToBottomScheduled;
+    _chatPerformanceProbe.recordScrollToBottom(
+      immediate: immediate,
+      scheduledAlready: scheduledAlready,
+    );
+    if (scheduledAlready) {
       return;
     }
     _scrollToBottomScheduled = true;

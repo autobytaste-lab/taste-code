@@ -23,6 +23,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   late final ConversationStore _conversationStore;
   final _conversationSummariesRevision = ValueNotifier<int>(0);
   final _activeConversationRevision = ValueNotifier<int>(0);
+  late final ChatPerformanceProbe _chatPerformanceProbe;
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
@@ -110,6 +111,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           ? ConversationDetailCachePolicy.forMobile()
           : ConversationDetailCachePolicy.forDesktop(),
     );
+    _chatPerformanceProbe = ChatPerformanceProbe();
     _ensureLocalChat(activate: true);
     unawaited(_loadPersistedSidebarProjects());
     _loadSession();
@@ -117,6 +119,16 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   void _setHomeState(VoidCallback update) => setState(update);
+
+  ChatPerformanceSnapshot _chatPerformanceSnapshotFor(ChatConversation chat) {
+    final pendingText = _pendingAssistantText[chat.id]?.length ?? 0;
+    return ChatPerformanceSnapshot.fromChat(
+      chat,
+      pendingStreamTextChars: pendingText,
+      hydratedConversationCount: _conversationStore.hydratedDetailCount,
+      cachedSummaryCount: _conversationStore.cachedSummaryCount,
+    );
+  }
 
   @override
   void dispose() {
@@ -161,6 +173,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   @override
   Widget build(BuildContext context) {
+    _chatPerformanceProbe.recordHomeBuild();
     final showPluginsPage = _pluginsPageVisible;
     final showNewChatLanding = !showPluginsPage && _messages.isEmpty;
     final mobileLayout = isMobileLayout(context);
