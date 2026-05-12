@@ -106,6 +106,45 @@ void main() {
         assistantRevealKey(text: 'same assistant text', selectable: true),
       );
     });
+
+    test('stays stable while hidden incomplete streaming tail changes', () {
+      const raw1 = 'Complete paragraph.\n\nHidden chunk';
+      const raw2 = 'Complete paragraph.\n\nHidden chunk keeps growing';
+      final visible1 = assistantVisibleStreamingText(raw1);
+      final visible2 = assistantVisibleStreamingText(raw2);
+
+      expect(visible1, 'Complete paragraph.\n\n');
+      expect(visible2, visible1);
+      expect(
+        assistantRevealKey(text: visible2, selectable: false),
+        assistantRevealKey(text: visible1, selectable: false),
+      );
+    });
+
+    test('changes when hidden streaming tail becomes a completed paragraph', () {
+      const raw1 = 'Complete paragraph.\n\nHidden chunk';
+      const raw2 = 'Complete paragraph.\n\nHidden chunk is complete.\n\n';
+      final visible1 = assistantVisibleStreamingText(raw1);
+      final visible2 = assistantVisibleStreamingText(raw2);
+
+      expect(visible1, 'Complete paragraph.\n\n');
+      expect(visible2, 'Complete paragraph.\n\nHidden chunk is complete.\n\n');
+      expect(
+        assistantRevealKey(text: visible2, selectable: false),
+        isNot(assistantRevealKey(text: visible1, selectable: false)),
+      );
+    });
+
+    test('final selectable key includes raw final text', () {
+      const raw = 'Only paragraph without trailing blank line';
+      final streamingVisible = assistantVisibleStreamingText(raw);
+
+      expect(streamingVisible, '');
+      expect(
+        assistantRevealKey(text: raw, selectable: true),
+        isNot(assistantRevealKey(text: streamingVisible, selectable: false)),
+      );
+    });
   });
 
   test(
