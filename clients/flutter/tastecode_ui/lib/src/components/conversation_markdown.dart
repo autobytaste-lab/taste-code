@@ -131,6 +131,38 @@ int _conversationToolLoopCount(List<ConversationElement> elements) {
   return count;
 }
 
+
+class _AssistantStreamingPlaceholder extends StatelessWidget {
+  const _AssistantStreamingPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: tcMuted.withValues(alpha: 0.7),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          'Writing…',
+          style: TextStyle(
+            color: tcMuted.withValues(alpha: 0.85),
+            fontWeight: tcConversationFontWeight,
+            height: 1.55,
+            fontSize: tcAssistantBodyFontSize,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _AssistantTextBlock extends StatelessWidget {
   const _AssistantTextBlock({
     required this.text,
@@ -160,6 +192,9 @@ class _AssistantTextBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final renderText = selectable ? text : assistantVisibleStreamingText(text);
     if (renderText.trim().isEmpty) {
+      if (!selectable && text.trim().isNotEmpty) {
+        return const RepaintBoundary(child: _AssistantStreamingPlaceholder());
+      }
       return const SizedBox.shrink();
     }
     final artifactLinks = selectable
@@ -214,6 +249,31 @@ class _AssistantTextBlock extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+@visibleForTesting
+class AssistantStreamingTextTestHarness extends StatelessWidget {
+  const AssistantStreamingTextTestHarness({
+    super.key,
+    required this.text,
+    required this.selectable,
+  });
+
+  final String text;
+  final bool selectable;
+
+  @override
+  Widget build(BuildContext context) {
+    return _AssistantTextBlock(
+      text: text,
+      selectable: selectable,
+      workspacePath: '',
+      onShowArtifactInReview: (_) {},
+      onOpenBrowserTarget: (_) {},
+      onOpenArtifact: (_, __) async {},
     );
   }
 }
