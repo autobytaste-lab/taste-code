@@ -4145,6 +4145,10 @@ class ConversationStore {
   final _details = <String, ConversationDetail>{};
   String activeChatId = '';
 
+  int get cachedSummaryCount => summaries.length;
+
+  int get hydratedDetailCount => _details.length;
+
   ConversationDetail? detailFor(String chatId) => _details[chatId];
 
   ConversationSummary? summaryFor(String chatId) => summaries[chatId];

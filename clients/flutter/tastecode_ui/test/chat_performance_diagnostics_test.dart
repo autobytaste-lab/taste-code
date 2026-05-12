@@ -34,7 +34,8 @@ void main() {
         snapshot.totalRetainedTextChars,
         'secret user prompt'.length + 'secret assistant response'.length,
       );
-      expect(snapshot.activeAssistantTextChars, 'secret assistant response'.length);
+      expect(snapshot.activeAssistantTextChars,
+          'secret assistant response'.length);
       expect(snapshot.queuedInputCount, 1);
       expect(snapshot.busy, isTrue);
       expect(snapshot.pendingStreamTextChars, 7);
@@ -63,6 +64,25 @@ void main() {
       expect(snapshot.busy, isFalse);
       expect(snapshot.pendingStreamTextChars, 0);
       expect(snapshot.cachedSummaryCount, 1);
+    });
+  });
+
+  group('ConversationStore diagnostics', () {
+    test('reports cached summary and hydrated detail counts', () {
+      final store = ConversationStore();
+      final active = ChatConversation(id: 'active', title: 'Active');
+      final inactive = ChatConversation(id: 'inactive', title: 'Inactive');
+
+      store.activateHydrated(active);
+      store.cacheHydratedDetail(ConversationDetail(chat: inactive));
+
+      expect(store.cachedSummaryCount, 2);
+      expect(store.hydratedDetailCount, 2);
+
+      store.compact('inactive');
+
+      expect(store.cachedSummaryCount, 2);
+      expect(store.hydratedDetailCount, 1);
     });
   });
 
@@ -105,7 +125,8 @@ void main() {
 
       probe.recordHomeBuild();
       probe.recordConversationSurfaceBuild(messageCount: 4);
-      probe.recordMessageBuild(role: MessageRole.assistant, index: 1, visible: true);
+      probe.recordMessageBuild(
+          role: MessageRole.assistant, index: 1, visible: true);
       probe.recordActiveConversationRevision();
       probe.recordStreamTextFlush(snapshot);
       probe.recordScrollToBottom(immediate: false, scheduledAlready: false);
