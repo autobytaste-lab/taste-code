@@ -37,6 +37,9 @@ import 'domain/workflow_modes.dart';
 
 export 'app/app_config.dart';
 export 'app/toast.dart';
+export 'auth/auth_controller.dart';
+export 'auth/clerk_auth_client.dart';
+export 'auth/runtime_token_store.dart';
 export 'data/chat_performance_diagnostics.dart';
 export 'data/diff_models.dart';
 export 'data/file_entry.dart';
