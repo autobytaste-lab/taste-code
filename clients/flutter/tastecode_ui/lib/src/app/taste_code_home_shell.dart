@@ -307,14 +307,6 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                                   : const EdgeInsets.fromLTRB(28, 8, 28, 20),
                               mobileLayout: state.mobileLayout,
                             ),
-                          if (state.mobileLayout &&
-                              !state.appleMobile &&
-                              !state.showPluginsPage)
-                            _MobileWorkspaceSections(
-                              projectPanel: projectSidebar,
-                              reviewPanel: reviewPanel,
-                              terminalPanel: _terminalPanel(readOnly: true),
-                            ),
                         ],
                       ),
                     ),
@@ -403,19 +395,6 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-
-  Widget _terminalPanel({required bool readOnly}) {
-    return _TerminalPanel(
-      terminals: state.terminals,
-      activeTerminalId: state.activeTerminalId,
-      onSelectTerminal: actions.onSelectTerminal,
-      onCreateTerminal: actions.onCreateTerminal,
-      onCloseTerminal: actions.onCloseTerminal,
-      onClear: actions.onClearTerminal,
-      onResizeHeight: (_) {},
-      readOnly: readOnly,
     );
   }
 }

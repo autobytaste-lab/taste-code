@@ -199,6 +199,35 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
+  Future<void> _saveProviderManagerSettings(
+    Map<String, dynamic> providers,
+    Map<String, dynamic> models,
+  ) async {
+    final current =
+        _settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
+    final body = WorkspaceSettingsBody(
+      teamAgent: current.teamAgent,
+      monitor: current.monitor,
+      tailscale: current.tailscale,
+      agentModelRouting: current.agentModelRouting,
+      providers: providers,
+      models: models,
+      performance: current.performance,
+    );
+    _setHomeState(() {
+      _providerManagerSaving = true;
+    });
+    try {
+      await _saveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
+    } finally {
+      if (mounted) {
+        _setHomeState(() {
+          _providerManagerSaving = false;
+        });
+      }
+    }
+  }
+
   String get _activePermissionMode {
     final settingsMode = _settings?.permissionMode.trim() ?? '';
     if (settingsMode.isNotEmpty) {

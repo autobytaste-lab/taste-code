@@ -439,6 +439,33 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
+  testWidgets('provider manager opens the provider settings page',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Provider Manager').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Provider Manager'), findsWidgets);
+    expect(find.text('Search Providers...'), findsOneWidget);
+    expect(find.text('API Key'), findsOneWidget);
+    expect(find.text('Model List'), findsOneWidget);
+    expect(find.text('Save providers'), findsNothing);
+    expect(find.text('Advanced JSON'), findsNothing);
+    expect(
+        find.byKey(const ValueKey('review-tab-close-Providers')), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('settings renders Tailnet status and inventory refresh',
       (tester) async {
     tester.view.physicalSize = const Size(1600, 2800);
@@ -817,9 +844,7 @@ void main() {
     expect(find.textContaining('./server.sh --tunnel'), findsWidgets);
   });
 
-  testWidgets(
-      'mobile layout keeps current panels as inline expandable sections',
-      (tester) async {
+  testWidgets('mobile layout omits inline workspace panels', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -830,25 +855,9 @@ void main() {
     );
     await pumpUiTick(tester);
 
-    expect(find.text('Workspace panels'), findsOneWidget);
-    expect(find.text('Project'), findsOneWidget);
-    expect(find.text('Review'), findsWidgets);
-    expect(find.text('Terminal output'), findsOneWidget);
-  });
-
-  testWidgets('mobile terminal section is read-only', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
-    );
-    await pumpUiTick(tester);
-
-    expect(find.text('Read-only output'), findsWidgets);
-    expect(find.text('New Terminal'), findsNothing);
+    expect(find.text('Workspace panels'), findsNothing);
+    expect(find.text('Terminal output'), findsNothing);
+    expect(find.text('Read-only output'), findsNothing);
   });
 
   testWidgets(
@@ -879,8 +888,8 @@ void main() {
     expect(find.text('Start brainstorming'), findsOneWidget);
   });
 
-
-  testWidgets('browser tab exposes editable address field and navigates typed URL',
+  testWidgets(
+      'browser tab exposes editable address field and navigates typed URL',
       (tester) async {
     final client = _BrowserPreviewClient();
     final webViews = _TestWebViewPlatform();
@@ -905,7 +914,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(client.requestPaths, contains('/api/turn'));
-    expect(find.byKey(const ValueKey('tool-open-browser-preview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+        findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tool-open-browser-preview')));
     await pumpUiTick(tester);
     await pumpUiTick(tester);

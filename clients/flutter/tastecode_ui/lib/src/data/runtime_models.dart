@@ -193,16 +193,52 @@ List<ProjectChatHistoryItem> filterArchivedChatHistory(
 List<ProjectChatHistoryItem> dedupeProjectChatHistory(
   Iterable<ProjectChatHistoryItem> history,
 ) {
-  final seen = <String>{};
-  final deduped = <ProjectChatHistoryItem>[];
+  final byId = <String, ProjectChatHistoryItem>{};
+  final firstIndexById = <String, int>{};
+  var index = 0;
   for (final item in history) {
     final id = item.chatId.trim();
-    if (id.isEmpty || !seen.add(id)) {
+    if (id.isEmpty) {
+      index++;
       continue;
     }
-    deduped.add(item);
+    final existing = byId[id];
+    firstIndexById.putIfAbsent(id, () => index);
+    if (existing == null || _projectHistoryItemIsBetter(item, existing)) {
+      byId[id] = item;
+    }
+    index++;
   }
-  return deduped;
+  final items = byId.entries.toList();
+  items.sort((a, b) {
+    final byOriginalIndex =
+        (firstIndexById[a.key] ?? 0).compareTo(firstIndexById[b.key] ?? 0);
+    if (byOriginalIndex != 0) {
+      return byOriginalIndex;
+    }
+    return a.key.compareTo(b.key);
+  });
+  return [for (final entry in items) entry.value];
+}
+
+bool _projectHistoryItemIsBetter(
+  ProjectChatHistoryItem candidate,
+  ProjectChatHistoryItem existing,
+) {
+  final byCreated = candidate.createdAt.compareTo(existing.createdAt);
+  if (byCreated != 0) {
+    return byCreated > 0;
+  }
+  if (candidate.running != existing.running) {
+    return candidate.running;
+  }
+  if (candidate.active != existing.active) {
+    return candidate.active;
+  }
+  if (candidate.messageCount != existing.messageCount) {
+    return candidate.messageCount > existing.messageCount;
+  }
+  return candidate.preview.length > existing.preview.length;
 }
 
 List<ProjectChatHistoryItem> mergeProjectChatHistory({
@@ -965,10 +1001,11 @@ class RuntimeAuthProvider {
       enabled: _bool(json['enabled']),
       loginUrl: _string(json['loginUrl'] ?? json['login_url']),
       required: _bool(json['required']),
-      nativeProviders: _stringList(json['nativeProviders'] ?? json['native_providers'])
-          .map((value) => value.trim())
-          .where((value) => value.isNotEmpty)
-          .toList(growable: false),
+      nativeProviders:
+          _stringList(json['nativeProviders'] ?? json['native_providers'])
+              .map((value) => value.trim())
+              .where((value) => value.isNotEmpty)
+              .toList(growable: false),
     );
   }
 
@@ -1269,7 +1306,8 @@ class TasteCodeApi {
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return RuntimeAuthExchangeResult.fromJson(_jsonMap(jsonDecode(response.body)));
+    return RuntimeAuthExchangeResult.fromJson(
+        _jsonMap(jsonDecode(response.body)));
   }
 
   Future<void> logoutRuntimeAuth() async {
@@ -1399,6 +1437,30 @@ class TasteCodeApi {
 
   Future<List<String>> fetchProviderModels() async {
     final response = await _client.get(_uri('/api/providers/models'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    final error = _string(body['error']);
+    if (error.trim().isNotEmpty) {
+      throw TasteCodeApiException(response.statusCode, error);
+    }
+    return _list(body['models'])
+        .map((item) => _string(item))
+        .where((model) => model.trim().isNotEmpty)
+        .toList();
+  }
+
+  Future<List<String>> fetchProviderModelsForConfig(
+    RuntimeProviderModelFetchRequest request,
+  ) async {
+    final response = await _client
+        .post(
+          _uri('/api/providers/models'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(request.toJson()),
+        )
+        .timeout(const Duration(seconds: 12));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -3803,6 +3865,33 @@ class RuntimeProviderState {
   final String auth;
   final String settingsPath;
   final int contextMax;
+}
+
+class RuntimeProviderModelFetchRequest {
+  RuntimeProviderModelFetchRequest({
+    required this.id,
+    required this.type,
+    required this.baseUrl,
+    required this.auth,
+    required this.apiKeyEnv,
+    required this.model,
+  });
+
+  final String id;
+  final String type;
+  final String baseUrl;
+  final String auth;
+  final String apiKeyEnv;
+  final String model;
+
+  Map<String, dynamic> toJson() => {
+        'id': id.trim(),
+        'type': type.trim(),
+        'baseUrl': baseUrl.trim(),
+        'auth': auth.trim(),
+        'apiKeyEnv': apiKeyEnv.trim(),
+        if (model.trim().isNotEmpty) 'model': model.trim(),
+      };
 }
 
 class ProjectSuperpowerState {

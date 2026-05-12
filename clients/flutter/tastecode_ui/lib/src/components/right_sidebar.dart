@@ -226,19 +226,6 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
                   ),
                 ),
               ],
-              if ((tab.guide ?? '').trim().isNotEmpty) ...[
-                const SizedBox(width: 2),
-                InkResponse(
-                  key: ValueKey('right-panel-tab-info-${tab.id}'),
-                  radius: 13,
-                  onTap: () => showRightSidebarTabGuide(context, tab),
-                  child: Icon(
-                    Icons.info_outline_rounded,
-                    size: 15,
-                    color: tab.selected ? tcBlue : const Color(0xff6f7787),
-                  ),
-                ),
-              ],
               if (tab.closable && tab.onClose != null) ...[
                 const SizedBox(width: 4),
                 InkResponse(

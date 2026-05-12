@@ -1,5 +1,60 @@
 part of '../tastecode_ui.dart';
 
+class _ProviderManagerPage extends StatelessWidget {
+  const _ProviderManagerPage({
+    required this.settings,
+    required this.secrets,
+    required this.parseError,
+    required this.saving,
+    required this.onSave,
+    required this.onFetchModels,
+  });
+
+  final WorkspaceSettingsBody settings;
+  final Map<String, SettingsSecretState> secrets;
+  final String parseError;
+  final bool saving;
+  final Future<void> Function(
+    Map<String, dynamic> providers,
+    Map<String, dynamic> models,
+  ) onSave;
+  final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)
+      onFetchModels;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xff0b0b0c),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (parseError.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              child: _SettingsInlineMessage(
+                icon: Icons.error_outline,
+                text: 'Settings JSON parse error: $parseError',
+                color: tcRed,
+              ),
+            ),
+          Expanded(
+            child: _ProviderSettingsPanel(
+              settings: settings,
+              secrets: secrets,
+              saving: saving,
+              disabled: parseError.trim().isNotEmpty,
+              expand: true,
+              providerListWidth: 320,
+              onSave: onSave,
+              onFetchModels: onFetchModels,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ProviderSettingsPanel extends StatefulWidget {
   const _ProviderSettingsPanel({
     required this.settings,
@@ -7,16 +62,23 @@ class _ProviderSettingsPanel extends StatefulWidget {
     required this.saving,
     required this.disabled,
     required this.onSave,
+    this.expand = false,
+    this.providerListWidth = 238,
+    this.onFetchModels,
   });
 
   final WorkspaceSettingsBody settings;
   final Map<String, SettingsSecretState> secrets;
   final bool saving;
   final bool disabled;
+  final bool expand;
+  final double providerListWidth;
   final Future<void> Function(
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
   ) onSave;
+  final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)?
+      onFetchModels;
 
   @override
   State<_ProviderSettingsPanel> createState() => _ProviderSettingsPanelState();
@@ -39,13 +101,24 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
   bool _selectedEnabled = false;
   bool _selectedLocal = false;
   bool _dirty = false;
-  final String _modelFilter = 'all';
+  bool _fetchingModels = false;
+  bool _loadingSelectedProviderFields = false;
+  String _modelFilter = 'all';
+  String _lastAutoFetchKey = '';
   String? _localError;
+  Timer? _modelFetchDebounce;
 
   @override
   void initState() {
     super.initState();
     _reloadDrafts(selectPreferred: true);
+    _baseUrlController.addListener(_scheduleAutoFetchModels);
+    _apiKeyEnvController.addListener(_scheduleAutoFetchModels);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _scheduleAutoFetchModels();
+      }
+    });
   }
 
   @override
@@ -58,6 +131,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
 
   @override
   void dispose() {
+    _modelFetchDebounce?.cancel();
+    _baseUrlController.removeListener(_scheduleAutoFetchModels);
+    _apiKeyEnvController.removeListener(_scheduleAutoFetchModels);
     _providerSearchController.dispose();
     _modelSearchController.dispose();
     _labelController.dispose();
@@ -102,16 +178,22 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     if (provider == null) {
       return;
     }
-    _labelController.text = provider.label;
-    _baseUrlController.text = provider.baseUrl;
-    _apiKeyEnvController.text = provider.apiKeyEnv;
-    _apiKeyController.clear();
-    _priorityController.text =
-        provider.priority == 0 ? '' : provider.priority.toString();
-    _selectedType = provider.type.isEmpty ? 'openai-compatible' : provider.type;
-    _selectedAuth = provider.auth.isEmpty ? 'api_key' : provider.auth;
-    _selectedEnabled = provider.enabled;
-    _selectedLocal = provider.local;
+    _loadingSelectedProviderFields = true;
+    try {
+      _labelController.text = provider.label;
+      _baseUrlController.text = provider.baseUrl;
+      _apiKeyEnvController.text = provider.apiKeyEnv;
+      _apiKeyController.clear();
+      _priorityController.text =
+          provider.priority == 0 ? '' : provider.priority.toString();
+      _selectedType =
+          provider.type.isEmpty ? 'openai-compatible' : provider.type;
+      _selectedAuth = provider.auth.isEmpty ? 'api_key' : provider.auth;
+      _selectedEnabled = provider.enabled;
+      _selectedLocal = provider.local;
+    } finally {
+      _loadingSelectedProviderFields = false;
+    }
   }
 
   void _selectProvider(String providerId) {
@@ -123,6 +205,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       _loadSelectedProviderIntoFields();
       _localError = null;
     });
+    _scheduleAutoFetchModels();
   }
 
   void _applySelectedFieldChanges() {
@@ -196,6 +279,152 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         provider.configured = true;
       }
       _dirty = true;
+    });
+  }
+
+  void _scheduleAutoFetchModels() {
+    if (_loadingSelectedProviderFields || widget.onFetchModels == null) {
+      return;
+    }
+    final provider = _selectedProvider;
+    if (provider == null) {
+      return;
+    }
+    final baseUrl = _baseUrlController.text.trim();
+    if (!_providerBaseUrlCanFetch(baseUrl)) {
+      return;
+    }
+    final key = _modelFetchKey(provider, baseUrl);
+    if (key == _lastAutoFetchKey) {
+      return;
+    }
+    _modelFetchDebounce?.cancel();
+    _modelFetchDebounce = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted || key == _lastAutoFetchKey) {
+        return;
+      }
+      unawaited(_fetchProviderModels(auto: true));
+    });
+  }
+
+  String _modelFetchKey(_ProviderDraft provider, String baseUrl) {
+    return [
+      provider.id,
+      provider.type,
+      provider.auth,
+      provider.apiKeyEnv,
+      baseUrl,
+    ].join('\u0000');
+  }
+
+  Future<void> _fetchProviderModels({bool auto = false}) async {
+    final provider = _selectedProvider;
+    if (provider == null || _fetchingModels) {
+      return;
+    }
+    final baseUrl = _baseUrlController.text.trim();
+    if (!_providerBaseUrlCanFetch(baseUrl)) {
+      if (!auto) {
+        _addDefaultModels();
+      }
+      return;
+    }
+    final fetch = widget.onFetchModels;
+    if (fetch == null) {
+      if (!auto) {
+        _addDefaultModels();
+      }
+      return;
+    }
+    _applySelectedFieldChanges();
+    if (_localError != null) {
+      if (!auto) {
+        setState(() {});
+      }
+      return;
+    }
+    final key = _modelFetchKey(provider, baseUrl);
+    setState(() {
+      _fetchingModels = true;
+      _localError = null;
+      _lastAutoFetchKey = key;
+    });
+    try {
+      final models = await fetch(RuntimeProviderModelFetchRequest(
+        id: provider.id,
+        type: provider.type,
+        baseUrl: baseUrl,
+        auth: provider.auth,
+        apiKeyEnv: provider.apiKeyEnv,
+        model: _firstModelForProvider(provider.id),
+      ));
+      if (!mounted) {
+        return;
+      }
+      _mergeFetchedModels(provider, models, auto: auto);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _localError = 'Fetch models failed: $error';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _fetchingModels = false);
+      }
+    }
+  }
+
+  String _firstModelForProvider(String providerId) {
+    for (final model in _models) {
+      if (model.providerId == providerId && model.model.trim().isNotEmpty) {
+        return model.model.trim();
+      }
+    }
+    final templates = _defaultModelTemplates(providerId);
+    return templates.isEmpty ? '' : templates.first;
+  }
+
+  void _mergeFetchedModels(
+    _ProviderDraft provider,
+    List<String> fetchedModels, {
+    required bool auto,
+  }) {
+    final normalized = fetchedModels
+        .map((model) => model.trim())
+        .where((model) => model.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    if (normalized.isEmpty) {
+      setState(() {
+        _localError =
+            auto ? null : 'No models returned from ${provider.label}.';
+      });
+      return;
+    }
+    var added = 0;
+    setState(() {
+      for (final model in normalized) {
+        final id = _stableModelEntryId(provider.id, model);
+        if (_models.any((entry) => entry.id == id)) {
+          continue;
+        }
+        _models.add(_ProviderModelDraft(
+          id: id,
+          providerId: provider.id,
+          model: model,
+          enabled: true,
+          capabilities: const ['tool_call'],
+          responsibilities: const [],
+          contextWindow: 0,
+        ));
+        added++;
+      }
+      _dirty = _dirty || added > 0;
+      _localError =
+          added == 0 && !auto ? 'Fetched models are already present.' : null;
     });
   }
 
@@ -431,77 +660,86 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final enabled = filtered.where((provider) => provider.enabled).toList();
     final disabled = filtered.where((provider) => !provider.enabled).toList();
     final provider = _selectedProvider;
-    return SizedBox(
-      height: 520,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 680;
-          if (compact) {
-            return Column(
-              children: [
-                _buildProviderToolbar(),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 168,
-                  child: _buildProviderList(enabled, disabled),
-                ),
-                const SizedBox(height: 12),
-                Expanded(child: _buildProviderDetail(provider)),
-              ],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final body = LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 680;
+        if (compact) {
+          return Column(
             children: [
+              _buildProviderToolbar(),
               SizedBox(
-                width: 238,
-                child: Column(
-                  children: [
-                    _buildProviderToolbar(),
-                    const SizedBox(height: 10),
-                    Expanded(child: _buildProviderList(enabled, disabled)),
-                  ],
-                ),
+                height: widget.expand ? 220 : 168,
+                child: _buildProviderList(enabled, disabled),
               ),
-              const VerticalDivider(width: 18, color: tcLine),
               Expanded(child: _buildProviderDetail(provider)),
             ],
           );
-        },
-      ),
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: widget.providerListWidth,
+              decoration: BoxDecoration(
+                color: const Color(0xff0d0d0e),
+                border: Border(
+                  right: BorderSide(color: tcLine.withValues(alpha: 0.72)),
+                ),
+              ),
+              child: Column(
+                children: [
+                  _buildProviderToolbar(),
+                  Expanded(child: _buildProviderList(enabled, disabled)),
+                ],
+              ),
+            ),
+            Expanded(child: _buildProviderDetail(provider)),
+          ],
+        );
+      },
     );
+    return widget.expand ? body : SizedBox(height: 520, child: body);
   }
 
   Widget _buildProviderToolbar() {
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _providerSearchController,
-            style: const TextStyle(color: tcText, fontSize: 12),
-            decoration: const InputDecoration(
-              isDense: true,
-              prefixIcon: Icon(Icons.search, size: 16, color: tcMuted),
-              hintText: 'Search providers',
-              hintStyle: TextStyle(color: tcMuted),
-              enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: tcLine),
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: tcLine.withValues(alpha: 0.55)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _providerSearchController,
+              style: const TextStyle(color: tcText, fontSize: 13),
+              cursorColor: tcText,
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                prefixIcon: Icon(Icons.search, size: 17, color: tcMuted),
+                prefixIconConstraints: BoxConstraints(
+                  minWidth: 30,
+                  minHeight: 30,
+                ),
+                hintText: 'Search Providers...',
+                hintStyle: TextStyle(color: tcMuted, fontSize: 13),
               ),
-              focusedBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: tcBlue),
-              ),
+              onChanged: (_) => setState(() {}),
             ),
-            onChanged: (_) => setState(() {}),
           ),
-        ),
-        const SizedBox(width: 8),
-        _ProviderIconButton(
-          tooltip: 'Add provider',
-          icon: Icons.add,
-          onPressed:
-              widget.disabled || widget.saving ? null : _showAddProviderDialog,
-        ),
-      ],
+          _ProviderIconButton(
+            tooltip: 'Add provider',
+            icon: Icons.add,
+            onPressed: widget.disabled || widget.saving
+                ? null
+                : _showAddProviderDialog,
+          ),
+        ],
+      ),
     );
   }
 
@@ -509,59 +747,50 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     List<_ProviderDraft> enabled,
     List<_ProviderDraft> disabled,
   ) {
-    return Container(
-      decoration: BoxDecoration(
-        border: Border.all(color: tcLine.withValues(alpha: 0.65)),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          if (enabled.isNotEmpty) ...[
-            const _ProviderGroupHeader(label: 'Enabled'),
-            for (final provider in enabled) _providerListTile(provider),
-          ],
-          if (disabled.isNotEmpty) ...[
-            const _ProviderGroupHeader(label: 'Disabled'),
-            for (final provider in disabled) _providerListTile(provider),
-          ],
-          if (enabled.isEmpty && disabled.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'No providers match the search.',
-                style: TextStyle(color: tcMuted, fontSize: 12),
-              ),
-            ),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
+      children: [
+        const _ProviderAllRow(),
+        const SizedBox(height: 12),
+        if (enabled.isNotEmpty) ...[
+          const _ProviderGroupHeader(label: 'Enabled'),
+          for (final provider in enabled) _providerListTile(provider),
         ],
-      ),
+        if (disabled.isNotEmpty) ...[
+          const _ProviderGroupHeader(label: 'Disabled'),
+          for (final provider in disabled) _providerListTile(provider),
+        ],
+        if (enabled.isEmpty && disabled.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text(
+              'No providers match the search.',
+              style: TextStyle(color: tcMuted, fontSize: 12),
+            ),
+          ),
+      ],
     );
   }
 
   Widget _providerListTile(_ProviderDraft provider) {
     final selected = provider.id == _selectedProviderId;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 3),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => _selectProvider(provider.id),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
           decoration: BoxDecoration(
-            color:
-                selected ? tcBlue.withValues(alpha: 0.12) : Colors.transparent,
+            color: selected ? const Color(0xff252525) : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected
-                  ? tcBlue.withValues(alpha: 0.38)
-                  : Colors.transparent,
-            ),
           ),
           child: Row(
             children: [
               _ProviderAvatar(provider: provider),
-              const SizedBox(width: 9),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -570,18 +799,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                       provider.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: tcText,
-                        fontSize: 12,
-                        fontWeight: tcAppFontWeight,
+                      style: TextStyle(
+                        color: selected ? tcText : const Color(0xffb7b7b9),
+                        fontSize: 13,
+                        fontWeight:
+                            selected ? tcAppFontWeight : FontWeight.w400,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      provider.type,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: tcMuted, fontSize: 10),
                     ),
                   ],
                 ),
@@ -591,7 +814,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(
-                  color: provider.statusColor,
+                  color: provider.enabled
+                      ? const Color(0xffb8ff3f)
+                      : const Color(0xff5a5a5c),
                   shape: BoxShape.circle,
                 ),
               ),
@@ -613,354 +838,526 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     }
     final models = _filteredModels(provider.id);
     final providerSecret = _providerSecretLabel(provider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            _ProviderAvatar(provider: provider, large: true),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: _labelController,
-                    enabled: !widget.disabled && !widget.saving,
-                    style: const TextStyle(
-                      color: tcText,
-                      fontSize: 16,
-                      fontWeight: tcAppFontWeight,
-                    ),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      hintText: 'Provider name',
-                      hintStyle: TextStyle(color: tcMuted),
-                    ),
-                    onChanged: (_) {
-                      provider.configured = true;
-                      _applySelectedFieldChanges();
-                      _markDirty();
-                    },
+    return Container(
+      color: const Color(0xff0b0b0c),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 16, 22, 13),
+            child: Row(
+              children: [
+                Text(
+                  provider.label.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 14,
+                    fontWeight: tcAppFontWeight,
+                    letterSpacing: 0,
                   ),
-                  Text(
-                    '${provider.id} · ${provider.type}',
+                ),
+                const SizedBox(width: 12),
+                _ProviderAvatar(provider: provider, large: true),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _providerDisplayFamily(provider),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-            Switch(
-              value: _selectedEnabled,
-              activeThumbColor: tcYellow,
-              onChanged: widget.disabled || widget.saving
-                  ? null
-                  : _toggleProviderEnabled,
-            ),
-          ],
-        ),
-        const Divider(height: 24, color: tcLine),
-        Expanded(
-          child: ListView(
-            children: [
-              _buildProviderForm(providerSecret),
-              const SizedBox(height: 16),
-              _buildModelHeader(models.length),
-              const SizedBox(height: 8),
-              if (models.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 18),
-                  child: Center(
-                    child: Text(
-                      'No models configured for this provider.',
-                      style: TextStyle(color: tcMuted, fontSize: 12),
+                    style: const TextStyle(
+                      color: tcText,
+                      fontSize: 14,
+                      fontWeight: tcAppFontWeight,
                     ),
                   ),
-                )
-              else
-                for (final model in models) _buildModelRow(model),
-            ],
+                ),
+                const SizedBox(width: 8),
+                const _ProviderHelpDot(),
+                const Spacer(),
+                _ProviderCompactSwitch(
+                  value: _selectedEnabled,
+                  onChanged: widget.disabled || widget.saving
+                      ? null
+                      : _toggleProviderEnabled,
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 10),
-        if (_localError != null) ...[
-          _SettingsInlineMessage(
-            icon: Icons.error_outline,
-            text: _localError!,
-            color: tcRed,
+          Divider(height: 1, color: tcLine.withValues(alpha: 0.58)),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+              children: [
+                _buildProviderForm(provider, providerSecret, models),
+                const SizedBox(height: 26),
+                _buildModelHeader(models.length),
+                const SizedBox(height: 10),
+                _buildModelTabs(models.length),
+                const SizedBox(height: 10),
+                if (models.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(
+                      child: Text(
+                        'No models configured for this provider.',
+                        style: TextStyle(color: tcMuted, fontSize: 12),
+                      ),
+                    ),
+                  )
+                else
+                  ..._buildModelGroups(models),
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
+          if (_localError != null || _dirty) _buildSaveFooter(),
         ],
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _dirty
-                    ? 'Unsaved provider changes'
-                    : 'Provider settings are in sync with this page.',
-                style: TextStyle(
-                  color: _dirty ? tcYellow : tcMuted,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: widget.disabled || widget.saving || !_dirty
-                  ? null
-                  : () {
-                      setState(() => _reloadDrafts(selectPreferred: false));
-                    },
-              icon: const Icon(Icons.restore, size: 15),
-              label: const Text('Revert'),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed:
-                  widget.disabled || widget.saving || !_dirty ? null : _save,
-              icon: Icon(
-                  widget.saving ? Icons.hourglass_empty : Icons.save_outlined,
-                  size: 15),
-              label: Text(widget.saving ? 'Saving...' : 'Save providers'),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProviderForm(String providerSecret) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                dropdownColor: tcSurface,
-                isExpanded: true,
-                initialValue: _providerTypeOptions.contains(_selectedType)
-                    ? _selectedType
-                    : 'openai-compatible',
-                decoration: const InputDecoration(
-                  labelText: 'Provider type',
-                  labelStyle: TextStyle(color: tcMuted),
-                  isDense: true,
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: tcLine),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: tcBlue),
-                  ),
-                ),
-                items: _providerTypeOptions
-                    .map((value) => DropdownMenuItem(
-                          value: value,
-                          child: Text(value, overflow: TextOverflow.ellipsis),
-                        ))
-                    .toList(),
-                onChanged: widget.disabled || widget.saving
-                    ? null
-                    : (value) {
-                        if (value == null) return;
-                        setState(() {
-                          _selectedType = value;
-                          _selectedLocal = value == 'openai-compatible';
-                          _applySelectedFieldChanges();
-                          _dirty = true;
-                        });
-                      },
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                dropdownColor: tcSurface,
-                isExpanded: true,
-                initialValue: _providerAuthOptions.contains(_selectedAuth)
-                    ? _selectedAuth
-                    : 'api_key',
-                decoration: const InputDecoration(
-                  labelText: 'Auth',
-                  labelStyle: TextStyle(color: tcMuted),
-                  isDense: true,
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: tcLine),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: tcBlue),
-                  ),
-                ),
-                items: _providerAuthOptions
-                    .map((value) => DropdownMenuItem(
-                          value: value,
-                          child: Text(value, overflow: TextOverflow.ellipsis),
-                        ))
-                    .toList(),
-                onChanged: widget.disabled || widget.saving
-                    ? null
-                    : (value) {
-                        if (value == null) return;
-                        setState(() {
-                          _selectedAuth = value;
-                          _applySelectedFieldChanges();
-                          _dirty = true;
-                        });
-                      },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        _providerTextField('API key', _apiKeyController,
-            enabled: false,
-            obscureText: true,
-            helper:
-                'Direct key storage is not enabled in this first pass. Use API key env below. $providerSecret'),
-        _providerTextField(
-          'API key env',
-          _apiKeyEnvController,
-          helper: 'Example: ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY',
-        ),
-        _providerTextField(
-          'API proxy / base URL',
-          _baseUrlController,
-          helper: 'Must include http:// or https:// for remote providers.',
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: _providerTextField(
-                'Priority',
-                _priorityController,
-                keyboardType: TextInputType.number,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: SwitchListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Local provider',
-                    style: TextStyle(color: tcText)),
-                subtitle: const Text(
-                  'Prefer local routes',
-                  style: TextStyle(color: tcMuted, fontSize: 11),
-                ),
-                value: _selectedLocal,
-                activeThumbColor: tcYellow,
-                onChanged: widget.disabled || widget.saving
-                    ? null
-                    : (value) => setState(() {
-                          _selectedLocal = value;
-                          _applySelectedFieldChanges();
-                          _dirty = true;
-                        }),
-              ),
-            ),
-          ],
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: null,
-            icon: const Icon(Icons.network_check_outlined, size: 15),
-            label: const Text('Connectivity check pending backend'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _providerTextField(
-    String label,
-    TextEditingController controller, {
-    bool enabled = true,
-    bool obscureText = false,
-    String helper = '',
-    TextInputType? keyboardType,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: TextField(
-        controller: controller,
-        enabled: enabled && !widget.disabled && !widget.saving,
-        obscureText: obscureText,
-        keyboardType: keyboardType,
-        style: const TextStyle(color: tcText, fontSize: 13),
-        decoration: InputDecoration(
-          labelText: label,
-          helperText: helper.isEmpty ? null : helper,
-          helperStyle: const TextStyle(color: tcMuted, fontSize: 10),
-          labelStyle: const TextStyle(color: tcMuted),
-          isDense: true,
-          enabledBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: tcLine),
-          ),
-          disabledBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: tcLine.withValues(alpha: 0.35)),
-          ),
-          focusedBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: tcBlue),
-          ),
-        ),
-        onChanged: (_) {
-          _applySelectedFieldChanges();
-          _markDirty();
-        },
       ),
     );
   }
 
-  Widget _buildModelHeader(int count) {
-    return Row(
+  Widget _buildProviderForm(
+    _ProviderDraft provider,
+    String providerSecret,
+    List<_ProviderModelDraft> models,
+  ) {
+    final connectivityModels = models.isEmpty
+        ? _defaultModelTemplates(provider.id)
+        : models.map((model) => model.model).toList();
+    final selectedConnectivityModel = connectivityModels.isEmpty
+        ? ''
+        : connectivityModels.contains(_modelSearchController.text.trim())
+            ? _modelSearchController.text.trim()
+            : connectivityModels.first;
+    return Column(
       children: [
-        const Text(
-          'Model List',
-          style: TextStyle(
-            color: tcText,
-            fontSize: 14,
-            fontWeight: tcAppFontWeight,
+        _providerConfigRow(
+          title: 'API Key',
+          subtitle: 'Use the runtime environment variable for this provider',
+          control: _providerDarkTextField(
+            _apiKeyEnvController,
+            hintText: provider.apiKeyEnv.isEmpty
+                ? '${provider.id.toUpperCase()}_API_KEY'
+                : provider.apiKeyEnv,
+            helper: providerSecret,
+            showVisibilityIcon: true,
           ),
         ),
-        const SizedBox(width: 8),
-        _SettingsMetaPill(label: '$count shown'),
-        const Spacer(),
-        SizedBox(
-          width: 170,
-          child: TextField(
-            controller: _modelSearchController,
-            style: const TextStyle(color: tcText, fontSize: 12),
-            decoration: const InputDecoration(
-              isDense: true,
-              prefixIcon: Icon(Icons.search, size: 15, color: tcMuted),
-              hintText: 'Search models',
-              hintStyle: TextStyle(color: tcMuted),
-              enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: tcLine),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: tcBlue),
-              ),
-            ),
-            onChanged: (_) => setState(() {}),
+        const SizedBox(height: 16),
+        _providerConfigRow(
+          title: 'API Proxy URL',
+          subtitle: 'Must include http(s)://',
+          control: _providerDarkTextField(
+            _baseUrlController,
+            hintText: provider.baseUrl.isEmpty
+                ? 'https://api.${provider.id}.com'
+                : provider.baseUrl,
           ),
         ),
-        const SizedBox(width: 8),
-        _ProviderIconButton(
-          tooltip: 'Add default models',
-          icon: Icons.sync,
-          onPressed:
-              widget.disabled || widget.saving ? null : _addDefaultModels,
+        const SizedBox(height: 16),
+        _providerConfigRow(
+          title: 'Connectivity Check',
+          subtitle: 'Test if the API Key and proxy URL are correctly filled',
+          control: Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xff222222),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      dropdownColor: const Color(0xff242424),
+                      isExpanded: true,
+                      value: selectedConnectivityModel.isEmpty
+                          ? null
+                          : selectedConnectivityModel,
+                      hint: const Text(
+                        'Select model',
+                        style: TextStyle(color: tcMuted),
+                      ),
+                      icon: const Icon(Icons.expand_more,
+                          color: tcMuted, size: 14),
+                      style: const TextStyle(color: tcText, fontSize: 12),
+                      items: connectivityModels
+                          .map((model) => DropdownMenuItem(
+                                value: model,
+                                child: Text(
+                                  model,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ))
+                          .toList(),
+                      onChanged: null,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 28,
+                child: FilledButton(
+                  onPressed: null,
+                  style: FilledButton.styleFrom(
+                    disabledBackgroundColor: const Color(0xff222222),
+                    disabledForegroundColor: tcText.withValues(alpha: 0.85),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    textStyle: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  child: const Text('Check'),
+                ),
+              ),
+            ],
+          ),
         ),
-        _ProviderIconButton(
-          tooltip: 'Add model',
-          icon: Icons.add,
-          onPressed:
-              widget.disabled || widget.saving ? null : _showAddModelDialog,
+        const SizedBox(height: 18),
+        const Center(
+          child: Wrap(
+            spacing: 6,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(Icons.lock_outline, size: 13, color: tcMuted),
+              Text(
+                'Your key and proxy URL will be encrypted using',
+                style: TextStyle(color: tcMuted, fontSize: 11),
+              ),
+              Text(
+                'AES-GCM',
+                style: TextStyle(color: Color(0xff58b7d9), fontSize: 11),
+              ),
+              Text(
+                'encryption algorithm',
+                style: TextStyle(color: tcMuted, fontSize: 11),
+              ),
+            ],
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _providerConfigRow({
+    required String title,
+    required String subtitle,
+    required Widget control,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 720;
+        final label = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: tcText,
+                fontSize: 13,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: const TextStyle(
+                color: Color(0xff77777b),
+                fontSize: 11,
+                height: 1.2,
+              ),
+            ),
+          ],
+        );
+        if (compact) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              label,
+              const SizedBox(height: 8),
+              control,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 280, child: label),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 390),
+                  child: control,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _providerDarkTextField(
+    TextEditingController controller, {
+    required String hintText,
+    String helper = '',
+    bool showVisibilityIcon = false,
+  }) {
+    return TextField(
+      controller: controller,
+      enabled: !widget.disabled && !widget.saving,
+      style: const TextStyle(color: tcText, fontSize: 13),
+      cursorColor: tcText,
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: const Color(0xff222222),
+        hintText: hintText,
+        hintStyle: const TextStyle(color: Color(0xff66666a)),
+        helperText: helper.trim().isEmpty ? null : helper,
+        helperMaxLines: 2,
+        helperStyle: const TextStyle(color: tcMuted, fontSize: 10),
+        suffixIcon: showVisibilityIcon
+            ? const Icon(Icons.visibility_off_outlined,
+                size: 14, color: tcMuted)
+            : null,
+        suffixIconConstraints: showVisibilityIcon
+            ? const BoxConstraints(minWidth: 32, minHeight: 32)
+            : null,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: Color(0xff464646)),
+        ),
+      ),
+      onChanged: (_) {
+        _applySelectedFieldChanges();
+        _markDirty();
+      },
+    );
+  }
+
+  Widget _buildModelHeader(int count) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 980;
+        final title = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Model List',
+              style: TextStyle(
+                color: tcText,
+                fontSize: 14,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$count models available',
+              style: const TextStyle(color: Color(0xff8a8a8e), fontSize: 12),
+            ),
+          ],
+        );
+        final actions = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: compact ? 170 : 220,
+              height: 28,
+              child: TextField(
+                controller: _modelSearchController,
+                style: const TextStyle(color: tcText, fontSize: 11),
+                cursorColor: tcText,
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: const Color(0xff222222),
+                  prefixIcon:
+                      const Icon(Icons.search, size: 14, color: tcMuted),
+                  prefixIconConstraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 28),
+                  hintText: 'Search Models...',
+                  hintStyle:
+                      const TextStyle(color: Color(0xff77777b), fontSize: 11),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(7),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _ProviderActionButton(
+              tooltip: _fetchingModels ? 'Fetching models' : 'Fetch models',
+              icon: _fetchingModels ? Icons.hourglass_empty : Icons.sync,
+              label: compact ? '' : 'Fetch models',
+              onPressed: widget.disabled || widget.saving || _fetchingModels
+                  ? null
+                  : () => unawaited(_fetchProviderModels()),
+            ),
+            _ProviderActionButton(
+              tooltip: 'Add model',
+              icon: Icons.add,
+              onPressed:
+                  widget.disabled || widget.saving ? null : _showAddModelDialog,
+            ),
+            const _ProviderActionButton(
+              tooltip: 'More model actions',
+              icon: Icons.more_vert,
+              onPressed: null,
+            ),
+          ],
+        );
+        if (compact) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              title,
+              const SizedBox(height: 8),
+              actions,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            title,
+            const Spacer(),
+            actions,
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildModelTabs(int count) {
+    return Row(
+      children: [
+        _ProviderModelTab(
+          icon: Icons.grid_view_rounded,
+          label: 'All ($count)',
+          selected: _modelFilter == 'all',
+          onTap: () => setState(() => _modelFilter = 'all'),
+        ),
+        const SizedBox(width: 18),
+        _ProviderModelTab(
+          icon: Icons.chat_bubble_outline,
+          label: 'Chat ($count)',
+          selected: _modelFilter == 'chat',
+          onTap: () => setState(() => _modelFilter = 'chat'),
+        ),
+        const Spacer(),
+        const Icon(Icons.visibility_outlined, size: 15, color: tcMuted),
+        const SizedBox(width: 14),
+        const Icon(Icons.swap_vert, size: 16, color: tcMuted),
+      ],
+    );
+  }
+
+  List<Widget> _buildModelGroups(List<_ProviderModelDraft> models) {
+    final enabled = models.where((model) => model.enabled).toList();
+    final disabled = models.where((model) => !model.enabled).toList();
+    return [
+      if (enabled.isNotEmpty) ...[
+        const _ProviderGroupHeader(label: 'Enabled'),
+        const SizedBox(height: 4),
+        for (final model in enabled) _buildModelRow(model),
+      ],
+      if (disabled.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        const _ProviderGroupHeader(label: 'Disabled'),
+        const SizedBox(height: 4),
+        for (final model in disabled) _buildModelRow(model),
+      ],
+    ];
+  }
+
+  Widget _buildModelRow(_ProviderModelDraft model) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          const _ProviderModelAvatar(),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _modelDisplayName(model.model),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: tcText,
+                          fontSize: 13,
+                          fontWeight: tcAppFontWeight,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    _ProviderModelIdChip(label: model.model),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _modelMetaText(model),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xffa0a0a4),
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          const _ProviderFeatureChip(icon: Icons.visibility_outlined),
+          const SizedBox(width: 4),
+          const _ProviderFeatureChip(
+            icon: Icons.build_outlined,
+            color: Color(0xff144d58),
+            iconColor: Color(0xff7ce8ff),
+          ),
+          const SizedBox(width: 4),
+          _ProviderTextBadge(label: _modelContextLabel(model)),
+          const SizedBox(width: 10),
+          _ProviderCompactSwitch(
+            value: model.enabled,
+            onChanged: widget.disabled || widget.saving
+                ? null
+                : (value) => setState(() {
+                      model.enabled = value;
+                      _dirty = true;
+                    }),
+          ),
+        ],
+      ),
     );
   }
 
@@ -970,10 +1367,11 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       if (model.providerId != providerId) {
         return false;
       }
-      if (_modelFilter == 'enabled' && !model.enabled) {
-        return false;
-      }
-      if (_modelFilter == 'disabled' && model.enabled) {
+      if (_modelFilter == 'chat' &&
+          model.capabilities.isNotEmpty &&
+          !model.capabilities.any((capability) =>
+              capability.toLowerCase().contains('chat') ||
+              capability.toLowerCase().contains('tool'))) {
         return false;
       }
       if (query.isNotEmpty &&
@@ -991,84 +1389,68 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       });
   }
 
-  Widget _buildModelRow(_ProviderModelDraft model) {
+  Widget _buildSaveFooter() {
     return Container(
-      margin: const EdgeInsets.only(bottom: 7),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      padding: const EdgeInsets.fromLTRB(26, 10, 26, 12),
       decoration: BoxDecoration(
-        color: tcSoftGrey.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine.withValues(alpha: 0.35)),
+        color: const Color(0xff101011),
+        border: Border(top: BorderSide(color: tcLine.withValues(alpha: 0.55))),
       ),
       child: Row(
         children: [
-          Icon(
-            model.enabled
-                ? Icons.check_circle_outline
-                : Icons.radio_button_unchecked,
-            color: model.enabled ? tcGreen : tcMuted,
-            size: 16,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        model.model,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: tcText,
-                          fontSize: 13,
-                          fontWeight: tcAppFontWeight,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    _SettingsMetaPill(label: model.id),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 5,
-                  runSpacing: 4,
-                  children: [
-                    if (model.contextWindow > 0)
-                      _SettingsMetaPill(
-                          label: '${model.contextWindow ~/ 1000}K'),
-                    for (final capability in model.capabilities.take(3))
-                      _SettingsMetaPill(label: capability),
-                    for (final responsibility in model.responsibilities.take(2))
-                      _SettingsMetaPill(label: responsibility),
-                  ],
-                ),
-              ],
+          if (_localError != null)
+            Expanded(
+              child: _SettingsInlineMessage(
+                icon: Icons.error_outline,
+                text: _localError!,
+                color: tcRed,
+              ),
+            )
+          else
+            const Expanded(
+              child: Text(
+                'Unsaved provider changes',
+                style: TextStyle(color: Color(0xffd9b84f), fontSize: 11),
+              ),
             ),
-          ),
-          Switch(
-            value: model.enabled,
-            activeThumbColor: tcYellow,
-            onChanged: widget.disabled || widget.saving
+          OutlinedButton.icon(
+            onPressed: widget.disabled || widget.saving || !_dirty
                 ? null
-                : (value) => setState(() {
-                      model.enabled = value;
-                      _dirty = true;
-                    }),
+                : () {
+                    setState(() => _reloadDrafts(selectPreferred: false));
+                  },
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+            icon: const Icon(Icons.restore, size: 13),
+            label: const Text('Revert'),
           ),
-          IconButton(
-            tooltip: 'Remove model',
-            onPressed: widget.disabled || widget.saving
-                ? null
-                : () => setState(() {
-                      _models
-                          .removeWhere((candidate) => candidate.id == model.id);
-                      _dirty = true;
-                    }),
-            icon: const Icon(Icons.delete_outline, size: 17, color: tcMuted),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed:
+                widget.disabled || widget.saving || !_dirty ? null : _save,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+            icon: Icon(
+              widget.saving ? Icons.hourglass_empty : Icons.save_outlined,
+              size: 13,
+            ),
+            label: Text(widget.saving ? 'Saving...' : 'Save providers'),
           ),
         ],
       ),
@@ -1125,7 +1507,7 @@ class _ProviderGroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 7, 12, 5),
+      padding: const EdgeInsets.fromLTRB(12, 5, 12, 3),
       child: Text(
         label,
         style: const TextStyle(
@@ -1156,8 +1538,317 @@ class _ProviderIconButton extends StatelessWidget {
       child: IconButton(
         onPressed: onPressed,
         visualDensity: VisualDensity.compact,
-        icon: Icon(icon, size: 17),
+        icon: Icon(icon, size: 15),
         color: tcMuted,
+      ),
+    );
+  }
+}
+
+class _ProviderAllRow extends StatelessWidget {
+  const _ProviderAllRow();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(Icons.inventory_2_outlined, size: 16, color: tcMuted),
+          SizedBox(width: 10),
+          Text(
+            'All',
+            style: TextStyle(color: Color(0xffb7b7b9), fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProviderHelpDot extends StatelessWidget {
+  const _ProviderHelpDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 18,
+      height: 18,
+      decoration: const BoxDecoration(
+        color: Color(0xff222225),
+        shape: BoxShape.circle,
+      ),
+      child: const Center(
+        child: Text(
+          '?',
+          style: TextStyle(
+            color: tcMuted,
+            fontSize: 10,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProviderActionButton extends StatelessWidget {
+  const _ProviderActionButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.label = '',
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onPressed == null;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onPressed,
+        child: Container(
+          height: 26,
+          padding: EdgeInsets.symmetric(horizontal: label.isEmpty ? 7 : 8),
+          decoration: BoxDecoration(
+            color: const Color(0xff222222),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: const Color(0xff2c2c2e)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon,
+                  size: 13, color: disabled ? const Color(0xff66666a) : tcText),
+              if (label.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: disabled ? const Color(0xff66666a) : tcText,
+                    fontSize: 11,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProviderModelTab extends StatelessWidget {
+  const _ProviderModelTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 7),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? tcText : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon,
+                    size: 15,
+                    color: selected ? tcText : const Color(0xff9a9a9e)),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? tcText : const Color(0xff9a9a9e),
+                    fontSize: 12,
+                    fontWeight: selected ? tcAppFontWeight : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProviderModelAvatar extends StatelessWidget {
+  const _ProviderModelAvatar();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: const BoxDecoration(
+        color: Color(0xffd57952),
+        shape: BoxShape.circle,
+      ),
+      child: const Center(
+        child: Icon(Icons.auto_awesome, size: 15, color: Colors.white),
+      ),
+    );
+  }
+}
+
+class _ProviderCompactSwitch extends StatelessWidget {
+  const _ProviderCompactSwitch({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onChanged == null;
+    final trackColor =
+        value ? const Color(0xfff2f2f2) : const Color(0xff56565a);
+    final thumbColor =
+        value ? const Color(0xff0b0b0c) : const Color(0xff151516);
+    return Semantics(
+      toggled: value,
+      enabled: !disabled,
+      button: true,
+      child: Tooltip(
+        message: value ? 'Enabled' : 'Disabled',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: disabled ? null : () => onChanged!(!value),
+          child: Opacity(
+            opacity: disabled ? 0.55 : 1,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOut,
+              width: 26,
+              height: 14,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: trackColor,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: AnimatedAlign(
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOut,
+                alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: thumbColor,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color:
+                          value ? Colors.transparent : const Color(0xff242428),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProviderModelIdChip extends StatelessWidget {
+  const _ProviderModelIdChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 190),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: const Color(0xff242424),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Color(0xffa8a8ac), fontSize: 10),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProviderFeatureChip extends StatelessWidget {
+  const _ProviderFeatureChip({
+    required this.icon,
+    this.color = const Color(0xff314d08),
+    this.iconColor = const Color(0xffb8ff3f),
+  });
+
+  final IconData icon;
+  final Color color;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 21,
+      height: 19,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Icon(icon, size: 12, color: iconColor),
+    );
+  }
+}
+
+class _ProviderTextBadge extends StatelessWidget {
+  const _ProviderTextBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 19,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xff222222),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: const TextStyle(color: Color(0xffbdbdc1), fontSize: 10),
       ),
     );
   }
@@ -1171,24 +1862,28 @@ class _ProviderAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = large ? 34.0 : 24.0;
+    final size = large ? 28.0 : 22.0;
+    final color = _providerBrandColor(provider.id);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: provider.statusColor.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(large ? 10 : 7),
-        border: Border.all(color: provider.statusColor.withValues(alpha: 0.25)),
+        color: large ? color : color.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(large ? 999 : 6),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Center(
-        child: Text(
-          _firstProviderLetter(provider.label),
-          style: TextStyle(
-            color: provider.statusColor,
-            fontSize: large ? 15 : 11,
-            fontWeight: tcAppFontWeight,
-          ),
-        ),
+        child: provider.id == 'anthropic' || large
+            ? Icon(Icons.auto_awesome,
+                size: large ? 15 : 13, color: Colors.white)
+            : Text(
+                _firstProviderLetter(provider.label),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: large ? 12 : 10,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
       ),
     );
   }
@@ -1511,6 +2206,89 @@ List<String> _defaultModelTemplates(String providerId) {
   }
 }
 
+String _providerDisplayFamily(_ProviderDraft provider) {
+  switch (provider.id) {
+    case 'anthropic':
+      return 'Claude';
+    case 'openai':
+      return 'ChatGPT';
+    case 'codex':
+      return 'Codex';
+    case 'xai':
+      return 'Grok';
+    case 'dashscope':
+      return 'Qwen';
+    default:
+      return _titleFromProviderId(provider.type);
+  }
+}
+
+Color _providerBrandColor(String providerId) {
+  switch (providerId) {
+    case 'anthropic':
+      return const Color(0xffd57952);
+    case 'openai':
+      return const Color(0xff111111);
+    case 'google':
+      return const Color(0xff4285f4);
+    case 'local':
+      return const Color(0xff4f78ff);
+    case 'xai':
+      return const Color(0xff1f1f1f);
+    case 'dashscope':
+      return const Color(0xff5b6cff);
+    case 'codex':
+      return const Color(0xff10a37f);
+    default:
+      return const Color(0xff5267f5);
+  }
+}
+
+String _modelDisplayName(String model) {
+  final lower = model.toLowerCase();
+  if (lower.contains('claude-opus')) {
+    return 'Claude Opus ${_modelVersionSuffix(model)}';
+  }
+  if (lower.contains('claude-sonnet')) {
+    return 'Claude Sonnet ${_modelVersionSuffix(model)}';
+  }
+  if (lower.contains('claude-haiku')) {
+    return 'Claude Haiku ${_modelVersionSuffix(model)}';
+  }
+  if (lower.startsWith('gpt-')) {
+    return model.toUpperCase();
+  }
+  return _titleFromProviderId(model);
+}
+
+String _modelVersionSuffix(String model) {
+  final match = RegExp(r'(\d+(?:[-.]\d+)*)').firstMatch(model);
+  if (match == null) {
+    return '';
+  }
+  return match.group(1)!.replaceAll('-', '.');
+}
+
+String _modelMetaText(_ProviderModelDraft model) {
+  final released = model.contextWindow > 0
+      ? 'Context ${model.contextWindow}'
+      : 'Configured model';
+  final capability = model.capabilities.isEmpty
+      ? 'Chat'
+      : model.capabilities.take(2).join(' · ');
+  return '$released · $capability';
+}
+
+String _modelContextLabel(_ProviderModelDraft model) {
+  if (model.contextWindow >= 1000000) {
+    return '${model.contextWindow ~/ 1000000}M';
+  }
+  if (model.contextWindow >= 1000) {
+    return '${model.contextWindow ~/ 1000}K';
+  }
+  return '1M';
+}
+
 String _stableModelEntryId(String providerId, String model) {
   final raw = '${providerId.trim()}-${model.trim()}'.toLowerCase();
   final cleaned = raw
@@ -1552,6 +2330,13 @@ String _capitalizeProviderWord(String value) {
     return value;
   }
   return value.substring(0, 1).toUpperCase() + value.substring(1);
+}
+
+bool _providerBaseUrlCanFetch(String value) {
+  final uri = Uri.tryParse(value.trim());
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.trim().isNotEmpty;
 }
 
 Map<String, dynamic> _providerJsonMap(Object? value) {

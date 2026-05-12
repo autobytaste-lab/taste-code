@@ -1211,9 +1211,14 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	}
 
 	view := model.View()
-	for _, want := range []string{"prompt 1.2s", "ttft 1.5s", "decode 900ms", "24.5 tok/s", "12 out"} {
+	for _, want := range []string{"prompt 1.2s", "12 out"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should display live token metric %q:\n%s", want, view)
+		}
+	}
+	for _, removed := range []string{"ttft", "decode", "tok/s"} {
+		if strings.Contains(view, removed) {
+			t.Fatalf("view should not display removed token metric %q:\n%s", removed, view)
 		}
 	}
 
@@ -1223,9 +1228,14 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	for _, want := range []string{"Cooked for 2.0s", "prompt 1.2s", "ttft 1.5s", "decode 900ms", "24.5 tok/s"} {
+	for _, want := range []string{"Cooked for 2.0s", "prompt 1.2s", "12 out"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("completed assistant entry should preserve token metric %q:\n%s", want, view)
+		}
+	}
+	for _, removed := range []string{"ttft", "decode", "tok/s"} {
+		if strings.Contains(view, removed) {
+			t.Fatalf("completed assistant entry should not display removed token metric %q:\n%s", removed, view)
 		}
 	}
 }
