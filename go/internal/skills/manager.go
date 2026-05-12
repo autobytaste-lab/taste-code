@@ -93,6 +93,13 @@ func (m Manager) ProjectSkillsDir() string {
 	return filepath.Join(m.cwd, ".claude", "skills")
 }
 
+// TasteCodeProjectSkillsDir is the managed install root for TasteCode-native
+// project skills. New runtime/API writes use this root; compatibility discovery
+// and the legacy CLI install root remain unchanged.
+func (m Manager) TasteCodeProjectSkillsDir() string {
+	return filepath.Join(m.cwd, ".tastecode", "skills")
+}
+
 func (m Manager) resolveWorkspacePath(path string) string {
 	path = strings.TrimSpace(path)
 	if filepath.IsAbs(path) || m.cwd == "" {
