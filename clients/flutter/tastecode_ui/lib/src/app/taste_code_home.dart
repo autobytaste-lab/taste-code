@@ -92,6 +92,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _todosTabOpen = true;
   bool _reviewTabOpen = true;
   bool _settingsTabOpen = false;
+  bool _tailscaleTabOpen = false;
   bool _gsdTabOpen = false;
   bool _superpowerTabOpen = false;
   final _openPluginTabIds = <String>{};

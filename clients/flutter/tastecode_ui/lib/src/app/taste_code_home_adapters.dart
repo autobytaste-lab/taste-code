@@ -77,6 +77,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
       settingsTabOpen: _settingsTabOpen,
+      tailscaleTabOpen: _tailscaleTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       projectName: _projectName,
@@ -107,6 +108,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _reviewTabOpen = true;
           } else if (mode == ReviewPanelMode.settings) {
             _settingsTabOpen = true;
+          } else if (mode == ReviewPanelMode.tailscale) {
+            _tailscaleTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.superpower) {

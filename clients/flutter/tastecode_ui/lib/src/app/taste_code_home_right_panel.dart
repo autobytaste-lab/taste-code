@@ -15,6 +15,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _todosTabOpen = true;
     _reviewTabOpen = true;
     _settingsTabOpen = false;
+    _tailscaleTabOpen = false;
     _gsdTabOpen = false;
     _superpowerTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
@@ -82,6 +83,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
       settingsTabOpen: _settingsTabOpen,
+      tailscaleTabOpen: _tailscaleTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       hasPluginTabs: _openPluginTabIds.isNotEmpty,
@@ -277,6 +279,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _settingsTabOpen;
           _settingsTabOpen = false;
           break;
+        case 'tailscale':
+          closed = _tailscaleTabOpen;
+          _tailscaleTabOpen = false;
+          break;
         case 'gsd':
           closed = _gsdTabOpen;
           _gsdTabOpen = false;
@@ -351,6 +357,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.settings:
           _settingsTabOpen = true;
           break;
+        case ReviewPanelMode.tailscale:
+          _tailscaleTabOpen = true;
+          break;
         case ReviewPanelMode.gsd:
           _gsdTabOpen = true;
           break;
@@ -389,6 +398,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case 'settings':
           _settingsTabOpen = true;
           _reviewMode = ReviewPanelMode.settings;
+          break;
+        case 'tailscale':
+          _tailscaleTabOpen = true;
+          _reviewMode = ReviewPanelMode.tailscale;
           break;
         case 'gsd':
           _gsdTabOpen = true;
@@ -432,6 +445,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     final opened = id == 'todos' ||
         id == 'review' ||
         id == 'settings' ||
+        id == 'tailscale' ||
         id == 'gsd' ||
         id == 'superpower' ||
         (id == 'browser' && _browserTabs.isNotEmpty) ||
@@ -451,6 +465,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'review';
       case ReviewPanelMode.settings:
         return 'settings';
+      case ReviewPanelMode.tailscale:
+        return 'tailscale';
       case ReviewPanelMode.gsd:
         return 'gsd';
       case ReviewPanelMode.markdown:
