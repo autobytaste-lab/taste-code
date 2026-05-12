@@ -65,6 +65,20 @@ void main() {
       expect(snapshot.pendingStreamTextChars, 0);
       expect(snapshot.cachedSummaryCount, 1);
     });
+
+    test('fromChat carries store-level aggregate counts', () {
+      final chat = ChatConversation(id: 'chat-store', title: 'Store');
+      final snapshot = ChatPerformanceSnapshot.fromChat(
+        chat,
+        hydratedConversationCount: 3,
+        cachedSummaryCount: 8,
+      );
+
+      expect(snapshot.hydratedConversationCount, 3);
+      expect(snapshot.cachedSummaryCount, 8);
+      expect(snapshot.toLogFields()['hydratedConversationCount'], 3);
+      expect(snapshot.toLogFields()['cachedSummaryCount'], 8);
+    });
   });
 
   group('ConversationStore diagnostics', () {
@@ -99,12 +113,12 @@ void main() {
       probe.recordMessageBuild(role: MessageRole.user, index: 0, visible: true);
       probe.recordActiveConversationRevision();
       probe.recordStreamTextFlush(
-        ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
+        const ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
       );
       probe.recordScrollToBottom(immediate: true, scheduledAlready: false);
       probe.emitCheckpoint(
         'manual',
-        ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
+        const ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
       );
 
       expect(probe.counters.homeBuilds, 0);
@@ -121,7 +135,7 @@ void main() {
         logSink: logs.add,
         logEvery: 2,
       );
-      final snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-1');
+      const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-1');
 
       probe.recordHomeBuild();
       probe.recordConversationSurfaceBuild(messageCount: 4);

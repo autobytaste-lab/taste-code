@@ -49,6 +49,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (!mounted) {
       return;
     }
+    _chatPerformanceProbe.recordActiveConversationRevision();
     _activeConversationRevision.value += 1;
   }
 
