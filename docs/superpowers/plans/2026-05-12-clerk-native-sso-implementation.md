@@ -793,7 +793,7 @@ git commit -m "feat: require runtime auth when configured"
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart` or create it
 - Modify: `clients/flutter/tastecode_ui/test/taste_code_api_test.dart` or create it
 
-- [ ] **Step 1: Write failing model tests**
+- [x] **Step 1: Write failing model tests**
 
 Add tests:
 
@@ -819,7 +819,7 @@ test('RuntimeAuthProvider parses Clerk metadata', () {
 
 Add exchange result parsing test using a response with `token`, `session`, `user`, and `identity`; assert `token == 'tcsess_test'` and `identity.provider == 'clerk'`.
 
-- [ ] **Step 2: Write failing API exchange/logout tests**
+- [x] **Step 2: Write failing API exchange/logout tests**
 
 Using the existing fake HTTP/test pattern for `TasteCodeApi`, add:
 
@@ -853,7 +853,7 @@ test('logoutRuntimeAuth clears server session without logging token', () async {
 
 Adapt `server.enqueueJson` to the existing fake server helper in this test suite.
 
-- [ ] **Step 3: Run Flutter model/API tests to verify they fail**
+- [x] **Step 3: Run Flutter model/API tests to verify they fail**
 
 Run:
 
@@ -864,7 +864,7 @@ flutter test test/runtime_models_test.dart test/taste_code_api_test.dart
 
 Expected: FAIL because fields/methods do not exist.
 
-- [ ] **Step 4: Extend `RuntimeAuthProvider`**
+- [x] **Step 4: Extend `RuntimeAuthProvider`**
 
 In `runtime_models.dart`, add fields:
 
@@ -890,7 +890,7 @@ nativeProviders: (json['nativeProviders'] as List<dynamic>? ?? const [])
     .toList(growable: false),
 ```
 
-- [ ] **Step 5: Add exchange result model if missing**
+- [x] **Step 5: Add exchange result model if missing**
 
 Add:
 
@@ -921,7 +921,7 @@ class RuntimeAuthExchangeResult {
 
 Use the actual existing model class names for runtime session/user/identity if they differ; do not duplicate equivalent classes.
 
-- [ ] **Step 6: Add API methods**
+- [x] **Step 6: Add API methods**
 
 In `TasteCodeApi`, add:
 
@@ -938,7 +938,7 @@ Future<void> logoutRuntimeAuth() async {
 
 Use the existing private request helper names. Ensure request logging, exceptions, and debug messages never include `token` or `runtimeAuthToken` values.
 
-- [ ] **Step 7: Run Flutter tests**
+- [x] **Step 7: Run Flutter tests**
 
 Run:
 
@@ -949,7 +949,7 @@ flutter test test/runtime_models_test.dart test/taste_code_api_test.dart
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart clients/flutter/tastecode_ui/test/runtime_models_test.dart clients/flutter/tastecode_ui/test/taste_code_api_test.dart

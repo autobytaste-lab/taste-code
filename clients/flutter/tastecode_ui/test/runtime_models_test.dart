@@ -7,6 +7,122 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  group('runtime auth models', () {
+    test('RuntimeAuthProvider parses Clerk metadata', () {
+      final provider = RuntimeAuthProvider.fromJson({
+        'id': 'clerk',
+        'label': 'Clerk',
+        'type': 'managed_auth',
+        'enabled': true,
+        'required': true,
+        'nativeProviders': ['google', 'apple', 'microsoft', 'github'],
+      });
+
+      expect(provider.id, 'clerk');
+      expect(provider.label, 'Clerk');
+      expect(provider.type, 'managed_auth');
+      expect(provider.enabled, isTrue);
+      expect(provider.required, isTrue);
+      expect(provider.nativeProviders, ['google', 'apple', 'microsoft', 'github']);
+    });
+
+    test('RuntimeAuthExchangeResult parses runtime session payload', () {
+      final now = DateTime.utc(2026, 5, 12, 12).toIso8601String();
+      final result = RuntimeAuthExchangeResult.fromJson({
+        'token': 'tcsess_test',
+        'session': {
+          'id': 'sess_1',
+          'user_id': 'user_1',
+          'identity_id': 'ident_1',
+          'provider': 'clerk',
+          'expires_at': now,
+        },
+        'user': {
+          'id': 'user_1',
+          'primary_email': 'person@example.com',
+          'display_name': 'Person',
+        },
+        'identity': {
+          'id': 'ident_1',
+          'user_id': 'user_1',
+          'provider': 'clerk',
+          'provider_subject': 'user_123',
+          'email': 'person@example.com',
+          'email_verified': true,
+          'display_name': 'Person',
+        },
+      });
+
+      expect(result.token, 'tcsess_test');
+      expect(result.session.provider, 'clerk');
+      expect(result.user.primaryEmail, 'person@example.com');
+      expect(result.identity.provider, 'clerk');
+    });
+  });
+
+  group('runtime auth API', () {
+    test('exchangeClerkToken posts token and returns runtime session result', () async {
+      final now = DateTime.utc(2026, 5, 12, 12).toIso8601String();
+      final client = _CaptureJsonClient(
+        statusCode: 200,
+        responseBody: jsonEncode({
+          'token': 'tcsess_test',
+          'session': {
+            'id': 'sess_1',
+            'user_id': 'user_1',
+            'identity_id': 'ident_1',
+            'provider': 'clerk',
+            'expires_at': now,
+          },
+          'user': {
+            'id': 'user_1',
+            'primary_email': 'person@example.com',
+            'display_name': 'Person',
+          },
+          'identity': {
+            'id': 'ident_1',
+            'user_id': 'user_1',
+            'provider': 'clerk',
+            'provider_subject': 'user_123',
+            'email': 'person@example.com',
+            'email_verified': true,
+            'display_name': 'Person',
+          },
+        }),
+      );
+      final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+      final result = await api.exchangeClerkToken('clerk.jwt.value');
+
+      expect(client.path, '/api/auth/clerk/exchange');
+      expect(client.method, 'POST');
+      expect(client.body, {'token': 'clerk.jwt.value'});
+      expect(result.token, 'tcsess_test');
+      expect(result.identity.provider, 'clerk');
+    });
+
+    test('logoutRuntimeAuth clears server session with bearer token', () async {
+      final client = _CaptureJsonClient(
+        statusCode: 200,
+        responseBody: jsonEncode({'ok': true}),
+      );
+      final api = TasteCodeApi(
+        baseUrl: 'http://127.0.0.1:8080',
+        runtimeAuthToken: 'tcsess_secret',
+        client: client,
+      );
+
+      await api.logoutRuntimeAuth();
+
+      expect(client.path, '/api/auth/logout');
+      expect(client.method, 'POST');
+      expect(
+        client.headers['authorization'] ?? client.headers['Authorization'],
+        'Bearer tcsess_secret',
+      );
+    });
+  });
+
   group('assistantRevealProfileForTextLength', () {
     test('uses cinematic settings for short assistant text', () {
       final profile = assistantRevealProfileForTextLength(120);
@@ -5642,11 +5758,13 @@ class _CaptureJsonClient extends http.BaseClient {
   final String responseBody;
   String method = '';
   String path = '';
+  Map<String, String> headers = const {};
   Map<String, dynamic> body = const {};
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     method = request.method;
+    headers = Map<String, String>.from(request.headers);
     path = request.url.path;
     if (request.url.hasQuery) {
       path = '$path?${request.url.query}';
