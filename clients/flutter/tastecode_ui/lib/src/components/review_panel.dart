@@ -776,6 +776,23 @@ bool isDedicatedSuperpowerPluginTab(
   return pluginName == 'superpower' && tabId == 'superpower';
 }
 
+bool isDedicatedTailscalePluginTab(
+  PluginSummaryItem plugin,
+  PluginRightSidebarTabItem tab,
+) {
+  final pluginName = plugin.name.trim().toLowerCase();
+  final tabId = tab.id.trim().toLowerCase();
+  return pluginName == 'tailscale' && tabId == 'tailscale';
+}
+
+bool isDedicatedBuiltinPluginTab(
+  PluginSummaryItem plugin,
+  PluginRightSidebarTabItem tab,
+) {
+  return isDedicatedSuperpowerPluginTab(plugin, tab) ||
+      isDedicatedTailscalePluginTab(plugin, tab);
+}
+
 List<PluginRightSidebarTabBinding> pluginRightSidebarTabs(
   List<PluginSummaryItem> plugins,
 ) {
@@ -785,7 +802,7 @@ List<PluginRightSidebarTabBinding> pluginRightSidebarTabs(
       continue;
     }
     for (final tab in plugin.ui.rightSidebarTabs) {
-      if (isDedicatedSuperpowerPluginTab(plugin, tab)) {
+      if (isDedicatedBuiltinPluginTab(plugin, tab)) {
         continue;
       }
       items.add(

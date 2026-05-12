@@ -87,6 +87,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _pendingAssistantText = <String, StringBuffer>{};
   io.Directory? _uploadRoot;
   bool _scrollToBottomScheduled = false;
+  Timer? _scrollToBottomThrottleTimer;
+  DateTime? _lastScrollToBottomAt;
+  bool _pendingScrollToBottomImmediate = false;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
   ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
   bool _todosTabOpen = true;
@@ -143,6 +146,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
+    _scrollToBottomThrottleTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
     _serverStatusTimer?.cancel();
     _superpowerSubscription?.cancel();

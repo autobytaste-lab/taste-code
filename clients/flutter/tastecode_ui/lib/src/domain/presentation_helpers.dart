@@ -2078,20 +2078,7 @@ String formatChatMessageCopyText(ChatMessage message) {
   if (message.role == MessageRole.user) {
     return chatEndUserDisplayText(message.text).trimRight();
   }
-  final textBlocks = <String>[];
-  for (final element in message.displayElements) {
-    if (element.kind != ConversationElementKind.text) {
-      continue;
-    }
-    final text = element.text.trimRight();
-    if (text.isNotEmpty) {
-      textBlocks.add(text);
-    }
-  }
-  if (textBlocks.isNotEmpty) {
-    return textBlocks.join('\n\n').trimRight();
-  }
-  return message.text.trimRight();
+  return message.copyText.trimRight();
 }
 
 Future<void> copyChatMessageText(

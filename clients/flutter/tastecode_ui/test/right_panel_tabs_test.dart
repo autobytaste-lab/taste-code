@@ -494,10 +494,24 @@ void main() {
       final tab = plugin.ui.rightSidebarTabs.single;
 
       expect(isDedicatedSuperpowerPluginTab(plugin, tab), isTrue);
+      expect(isDedicatedBuiltinPluginTab(plugin, tab), isTrue);
       expect(pluginRightSidebarTabs([plugin]), isEmpty);
     });
 
-    test('non-Superpower plugin tabs are still available', () {
+    test('dedicated Tailscale plugin tab is filtered from plugin tabs', () {
+      final plugin = pluginWithTab(
+        name: 'tailscale',
+        tabId: 'tailscale',
+        title: 'Tailscale',
+      );
+      final tab = plugin.ui.rightSidebarTabs.single;
+
+      expect(isDedicatedTailscalePluginTab(plugin, tab), isTrue);
+      expect(isDedicatedBuiltinPluginTab(plugin, tab), isTrue);
+      expect(pluginRightSidebarTabs([plugin]), isEmpty);
+    });
+
+    test('non-builtin plugin tabs are still available', () {
       final plugin = pluginWithTab(
         name: 'video',
         tabId: 'studio',
@@ -506,6 +520,8 @@ void main() {
       final tab = plugin.ui.rightSidebarTabs.single;
 
       expect(isDedicatedSuperpowerPluginTab(plugin, tab), isFalse);
+      expect(isDedicatedTailscalePluginTab(plugin, tab), isFalse);
+      expect(isDedicatedBuiltinPluginTab(plugin, tab), isFalse);
       expect(pluginRightSidebarTabs([plugin]), hasLength(1));
     });
   });

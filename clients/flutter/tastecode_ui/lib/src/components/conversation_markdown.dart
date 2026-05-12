@@ -228,7 +228,7 @@ class _AssistantMarkdownBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MarkdownBody(
-      data: linkifyBareHttpUrlsForMarkdown(text),
+      data: _cachedLinkifiedMarkdown(text),
       selectable: selectable,
       softLineBreak: true,
       fitContent: false,
@@ -276,46 +276,96 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
 
 class _StreamingAssistantMarkdownBlockState
     extends State<_StreamingAssistantMarkdownBlock> {
+  static const _plainTextStreamingThreshold = 18000;
+  static const _syntaxHighlightStreamingThreshold = 6000;
+  static const _animatedSectionLimit = 12;
+
   var _generation = 0;
   var _previousLength = 0;
+  var _sections = const <String>[];
+  var _sectionRenderKeys = const <int>[];
 
   @override
   void initState() {
     super.initState();
     _previousLength = widget.text.length;
+    _rebuildSections(resetKeys: true);
   }
 
   @override
   void didUpdateWidget(covariant _StreamingAssistantMarkdownBlock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.text.length < _previousLength) {
+    if (widget.text == oldWidget.text) {
+      return;
+    }
+    final reset = widget.text.length < _previousLength ||
+        !widget.text.startsWith(oldWidget.text);
+    if (reset) {
       _generation++;
     }
     _previousLength = widget.text.length;
+    _rebuildSections(resetKeys: reset);
+  }
+
+  void _rebuildSections({required bool resetKeys}) {
+    final nextSections = _streamingTextSections(widget.text);
+    if (resetKeys) {
+      _sectionRenderKeys = [
+        for (var index = 0; index < nextSections.length; index++)
+          _sectionKeyFor(index),
+      ];
+    } else if (_sectionRenderKeys.length < nextSections.length) {
+      _sectionRenderKeys = [
+        ..._sectionRenderKeys,
+        for (var index = _sectionRenderKeys.length;
+            index < nextSections.length;
+            index++)
+          _sectionKeyFor(index),
+      ];
+    } else if (_sectionRenderKeys.length > nextSections.length) {
+      _sectionRenderKeys =
+          _sectionRenderKeys.take(nextSections.length).toList(growable: false);
+    }
+    _sections = nextSections;
+  }
+
+  int _sectionKeyFor(int index) {
+    return Object.hash(_generation, index);
   }
 
   @override
   Widget build(BuildContext context) {
-    final sections = _streamingTextSections(widget.text);
+    final sections = _sections;
     if (sections.isEmpty) {
       return const SizedBox.shrink();
     }
+    if (widget.text.length >= _plainTextStreamingThreshold) {
+      return _StreamingAssistantText(
+          text: widget.text, style: widget.baseStyle);
+    }
     final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
+    final enableSyntaxHighlight =
+        widget.text.length <= _syntaxHighlightStreamingThreshold;
+    final animateSections = sections.length <= _animatedSectionLimit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var index = 0; index < sections.length; index++)
-          _StreamingRevealSection(
-            key: ValueKey('stream-md-section-$_generation-$index'),
+          _StreamingSectionContainer(
+            key: ValueKey(
+                'stream-md-section-$_generation-${_sectionRenderKeys[index]}'),
+            animate: animateSections,
             delay: _streamingSectionDelay(index),
             child: MarkdownBody(
-              data: linkifyBareHttpUrlsForMarkdown(sections[index]),
+              data: _cachedLinkifiedMarkdown(sections[index]),
               selectable: false,
               softLineBreak: true,
               fitContent: false,
               styleSheet: styleSheet,
-              syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+              syntaxHighlighter: enableSyntaxHighlight
+                  ? _TasteCodeMarkdownSyntaxHighlighter()
+                  : null,
               imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
                 uri: uri,
                 title: title,
@@ -438,6 +488,28 @@ void _copyMarkdownHref(String? href) {
     return;
   }
   Clipboard.setData(ClipboardData(text: value));
+}
+
+final _linkifiedMarkdownCache = <String, String>{};
+final _linkifiedMarkdownCacheOrder = <String>[];
+const _linkifiedMarkdownCacheLimit = 96;
+
+String _cachedLinkifiedMarkdown(String markdown) {
+  if (markdown.isEmpty ||
+      (!markdown.contains('http://') && !markdown.contains('https://'))) {
+    return markdown;
+  }
+  final cached = _linkifiedMarkdownCache[markdown];
+  if (cached != null) {
+    return cached;
+  }
+  final value = linkifyBareHttpUrlsForMarkdown(markdown);
+  _linkifiedMarkdownCache[markdown] = value;
+  _linkifiedMarkdownCacheOrder.add(markdown);
+  while (_linkifiedMarkdownCacheOrder.length > _linkifiedMarkdownCacheLimit) {
+    _linkifiedMarkdownCache.remove(_linkifiedMarkdownCacheOrder.removeAt(0));
+  }
+  return value;
 }
 
 String linkifyBareHttpUrlsForMarkdown(String markdown) {
@@ -670,37 +742,77 @@ class _StreamingAssistantText extends StatefulWidget {
 }
 
 class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
+  static const _animatedSectionLimit = 16;
+
   var _generation = 0;
   var _previousLength = 0;
+  var _sections = const <String>[];
+  var _sectionRenderKeys = const <int>[];
 
   @override
   void initState() {
     super.initState();
     _previousLength = widget.text.length;
+    _rebuildSections(resetKeys: true);
   }
 
   @override
   void didUpdateWidget(covariant _StreamingAssistantText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.text.length < _previousLength) {
+    if (widget.text == oldWidget.text) {
+      return;
+    }
+    final reset = widget.text.length < _previousLength ||
+        !widget.text.startsWith(oldWidget.text);
+    if (reset) {
       _generation++;
     }
     _previousLength = widget.text.length;
+    _rebuildSections(resetKeys: reset);
+  }
+
+  void _rebuildSections({required bool resetKeys}) {
+    final nextSections = _streamingTextSections(widget.text);
+    if (resetKeys) {
+      _sectionRenderKeys = [
+        for (var index = 0; index < nextSections.length; index++)
+          _sectionKeyFor(index),
+      ];
+    } else if (_sectionRenderKeys.length < nextSections.length) {
+      _sectionRenderKeys = [
+        ..._sectionRenderKeys,
+        for (var index = _sectionRenderKeys.length;
+            index < nextSections.length;
+            index++)
+          _sectionKeyFor(index),
+      ];
+    } else if (_sectionRenderKeys.length > nextSections.length) {
+      _sectionRenderKeys =
+          _sectionRenderKeys.take(nextSections.length).toList(growable: false);
+    }
+    _sections = nextSections;
+  }
+
+  int _sectionKeyFor(int index) {
+    return Object.hash(_generation, index);
   }
 
   @override
   Widget build(BuildContext context) {
-    final sections = _streamingTextSections(widget.text);
+    final sections = _sections;
     if (sections.isEmpty) {
       return const SizedBox.shrink();
     }
+    final animateSections = sections.length <= _animatedSectionLimit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var index = 0; index < sections.length; index++)
-          _StreamingRevealSection(
-            key: ValueKey('stream-text-section-$_generation-$index'),
+          _StreamingSectionContainer(
+            key: ValueKey(
+                'stream-text-section-$_generation-${_sectionRenderKeys[index]}'),
+            animate: animateSections,
             delay: _streamingSectionDelay(index),
             child: Text(
               sections[index],
@@ -713,9 +825,29 @@ class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
   }
 }
 
+class _StreamingSectionContainer extends StatelessWidget {
+  const _StreamingSectionContainer({
+    super.key,
+    required this.child,
+    required this.animate,
+    required this.delay,
+  });
+
+  final Widget child;
+  final bool animate;
+  final Duration delay;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!animate) {
+      return child;
+    }
+    return _StreamingRevealSection(delay: delay, child: child);
+  }
+}
+
 class _StreamingRevealSection extends StatefulWidget {
   const _StreamingRevealSection({
-    super.key,
     required this.child,
     required this.delay,
   });

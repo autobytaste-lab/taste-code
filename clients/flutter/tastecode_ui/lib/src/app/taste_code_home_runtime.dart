@@ -77,7 +77,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
         continue;
       }
       for (final tab in plugin.ui.rightSidebarTabs) {
-        if (isDedicatedSuperpowerPluginTab(plugin, tab)) {
+        if (isDedicatedBuiltinPluginTab(plugin, tab)) {
           continue;
         }
         final key = pluginRightSidebarTabKey(plugin, tab);

@@ -104,6 +104,8 @@ func RenderTurnSummary(summary *MessageTurnSummary) string {
 		return ""
 	}
 
+	changedFiles = artifactDisplayFiles(changedFiles)
+
 	var lines []string
 	lines = append(lines, fmt.Sprintf("  %s╭─%s %s%sTurn summary%s", turnSummaryBlue, turnSummaryReset, turnSummaryBold, turnSummaryBlue, turnSummaryReset))
 	if assistantSummary != "" {
@@ -171,6 +173,68 @@ func renderToolChips(counts map[string]int) string {
 		parts = append(parts, fmt.Sprintf("%s%s%s", turnSummaryCyan, label, turnSummaryReset))
 	}
 	return strings.Join(parts, fmt.Sprintf(" %s•%s ", turnSummaryDim, turnSummaryReset))
+}
+
+func artifactDisplayFiles(paths []string) []string {
+	var out []string
+	for _, path := range uniqueStrings(paths) {
+		if isTurnSummaryArtifactPath(path) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+func isTurnSummaryArtifactPath(path string) bool {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return false
+	}
+	lower := strings.ToLower(path)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return true
+	}
+	if i := strings.IndexAny(lower, "?#"); i >= 0 {
+		lower = lower[:i]
+	}
+	if isDocumentationPath(lower) || isMarkdownPath(lower) || isImagePath(lower) {
+		return true
+	}
+	return isDocumentPath(lower)
+}
+
+func isDocumentationPath(path string) bool {
+	normalized := strings.ReplaceAll(path, "\\", "/")
+	return strings.HasPrefix(normalized, "docs/") ||
+		strings.Contains(normalized, "/docs/") ||
+		strings.Contains(normalized, "/documentation/") ||
+		strings.HasPrefix(normalized, "documentation/")
+}
+
+func isMarkdownPath(path string) bool {
+	return hasAnySuffix(path, []string{".md", ".markdown", ".mdown", ".mdx"})
+}
+
+func isImagePath(path string) bool {
+	return hasAnySuffix(path, []string{
+		".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico",
+		".tif", ".tiff", ".avif",
+	})
+}
+
+func isDocumentPath(path string) bool {
+	return hasAnySuffix(path, []string{
+		".pdf", ".txt", ".rtf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".csv",
+	})
+}
+
+func hasAnySuffix(value string, suffixes []string) bool {
+	for _, suffix := range suffixes {
+		if strings.HasSuffix(value, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func renderChangedFiles(changedFiles []string) string {

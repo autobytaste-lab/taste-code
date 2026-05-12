@@ -339,6 +339,9 @@ class ChatMessage {
   final List<ChatAttachment> attachments;
   StringBuffer _textBuffer;
   String? _textCache;
+  int _renderRevision = 0;
+  List<ConversationElement>? _displayElementsCache;
+  String? _copyTextCache;
   bool turnDone;
   DateTime? completedAt;
   final tools = <String, RuntimeTool>{};
@@ -355,6 +358,28 @@ class ChatMessage {
   set text(String value) {
     _textBuffer = StringBuffer(value);
     _textCache = value;
+    _markRenderDirty();
+  }
+
+  int get renderRevision => _renderRevision;
+
+  void _markRenderDirty() {
+    _renderRevision++;
+    _displayElementsCache = null;
+    _copyTextCache = null;
+  }
+
+  String get copyText {
+    final cached = _copyTextCache;
+    if (cached != null) {
+      return cached;
+    }
+    final value = displayElements
+        .where((element) => element.kind == ConversationElementKind.text)
+        .map((element) => element.text)
+        .where((text) => text.trim().isNotEmpty)
+        .join('\n\n');
+    return _copyTextCache = value.trim().isNotEmpty ? value : text;
   }
 
   Duration elapsed([DateTime? now]) {
@@ -369,14 +394,18 @@ class ChatMessage {
   }
 
   List<ConversationElement> get displayElements {
-    if (elements.isNotEmpty) {
-      return List<ConversationElement>.unmodifiable(elements);
+    final cached = _displayElementsCache;
+    if (cached != null) {
+      return cached;
     }
-    return [
-      if (text.trim().isNotEmpty) ConversationElement.text(text),
-      for (final tool in tools.values) ConversationElement.tool(tool),
-      for (final ask in asks) ConversationElement.ask(ask),
-    ];
+    final value = elements.isNotEmpty
+        ? List<ConversationElement>.unmodifiable(elements)
+        : List<ConversationElement>.unmodifiable([
+            if (text.trim().isNotEmpty) ConversationElement.text(text),
+            for (final tool in tools.values) ConversationElement.tool(tool),
+            for (final ask in asks) ConversationElement.ask(ask),
+          ]);
+    return _displayElementsCache = value;
   }
 
   void appendText(String value) {
@@ -388,9 +417,11 @@ class ChatMessage {
     final last = elements.isEmpty ? null : elements.last;
     if (last != null && last.kind == ConversationElementKind.text) {
       last.appendText(value);
+      _markRenderDirty();
       return;
     }
     elements.add(ConversationElement.text(value));
+    _markRenderDirty();
   }
 
   void setText(String value) {
@@ -399,6 +430,7 @@ class ChatMessage {
       return;
     }
     elements.add(ConversationElement.text(value));
+    _markRenderDirty();
   }
 
   void insertTextBeforeToolsWhenEmpty(String value) {
@@ -413,9 +445,11 @@ class ChatMessage {
     if (elements.isNotEmpty &&
         elements.first.kind == ConversationElementKind.text) {
       elements.first.text = value + elements.first.text;
+      _markRenderDirty();
       return;
     }
     elements.insert(0, ConversationElement.text(value));
+    _markRenderDirty();
   }
 
   void upsertTool(RuntimeTool tool) {
@@ -425,15 +459,18 @@ class ChatMessage {
       if (element.kind == ConversationElementKind.tool &&
           element.toolKey == merged.key) {
         element.tool = merged;
+        _markRenderDirty();
         return;
       }
     }
     elements.add(ConversationElement.tool(merged));
+    _markRenderDirty();
   }
 
   void appendAsk(RuntimeAsk ask) {
     asks.add(ask);
     elements.add(ConversationElement.ask(ask));
+    _markRenderDirty();
   }
 }
 
