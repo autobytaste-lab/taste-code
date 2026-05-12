@@ -39,6 +39,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<TodoListItem> _workspaceTodos = const [];
   List<SidebarProject> _extraProjects = const [];
   List<PluginSummaryItem> _plugins = const [];
+  List<SkillCatalogEntry> _skills = const [];
+  SkillDetail? _selectedSkill;
+  bool _skillsLoading = false;
+  bool _skillsSaving = false;
+  String _skillsError = '';
   List<ChatAttachment> _pendingAttachments = const [];
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
@@ -62,6 +67,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _developerLogsVisible = false;
   bool _developerLogsLoading = false;
   bool _pluginsPageVisible = false;
+  bool _skillsPageVisible = false;
   bool _providerLoading = false;
   bool _modelLoading = false;
   bool _attachmentDropActive = false;
@@ -180,19 +186,25 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Widget build(BuildContext context) {
     _chatPerformanceProbe.recordHomeBuild();
     final showPluginsPage = _pluginsPageVisible;
-    final showNewChatLanding = !showPluginsPage && _messages.isEmpty;
+    final showSkillsPage = _skillsPageVisible;
+    final showStandalonePage = showPluginsPage || showSkillsPage;
+    final showNewChatLanding = !showStandalonePage && _messages.isEmpty;
     final mobileLayout = isMobileLayout(context);
     return _TasteCodeHomeShell(
       state: _TasteCodeHomeShellState(
         scaffoldKey: _scaffoldKey,
-        title: showPluginsPage ? 'Plugins' : _activeChatTitle,
+        title: showSkillsPage
+            ? 'Skills'
+            : showPluginsPage
+                ? 'Plugins'
+                : _activeChatTitle,
         projectName: _projectName,
         diff: _diff,
         status: _status,
         superpower: _session?.superpower,
         serverOnline: _serverOnline,
         serverStatusDetail: _serverStatusDetail,
-        showPluginsPage: showPluginsPage,
+        showPluginsPage: showStandalonePage,
         showNewChatLanding: showNewChatLanding,
         mobileLayout: mobileLayout,
         appleMobile: isAppleMobileDevice(context),
@@ -318,9 +330,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       reviewPanelBuilder: (_) => _buildReviewPanel(),
       mainSurface: showNewChatLanding
           ? _buildNewChatLanding()
-          : showPluginsPage
-              ? _buildPluginsPage()
-              : _buildConversation(),
+          : showSkillsPage
+              ? _buildSkillsPage()
+              : showPluginsPage
+                  ? _buildPluginsPage()
+                  : _buildConversation(),
       composerBuilder: ({
         required padding,
         required mobileLayout,

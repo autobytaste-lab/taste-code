@@ -1282,7 +1282,7 @@ git commit -m "feat: add flutter skill api models"
 - Modify: `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_shell.dart`
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Add failing widget test for Skills manager rendering**
+- [x] **Step 1: Add failing widget test for Skills manager rendering**
 
 In `widget_test.dart`, add:
 
@@ -1351,7 +1351,7 @@ testWidgets('SkillsManagerPage filters and selects skills', (tester) async {
 });
 ```
 
-- [ ] **Step 2: Run widget test and verify it fails**
+- [x] **Step 2: Run widget test and verify it fails**
 
 Run:
 
@@ -1361,7 +1361,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: FAIL because `SkillsManagerPage` does not exist/export.
 
-- [ ] **Step 3: Create Skills manager widget**
+- [x] **Step 3: Create Skills manager widget**
 
 Create `clients/flutter/tastecode_ui/lib/src/components/skills_manager_page.dart`:
 
@@ -1683,7 +1683,7 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
 }
 ```
 
-- [ ] **Step 4: Export the new part**
+- [x] **Step 4: Export the new part**
 
 In `clients/flutter/tastecode_ui/lib/src/tastecode_ui.dart`, add:
 
@@ -1693,7 +1693,7 @@ part 'components/skills_manager_page.dart';
 
 near the other component parts.
 
-- [ ] **Step 5: Add home state and API glue**
+- [x] **Step 5: Add home state and API glue**
 
 In `taste_code_home.dart`, add fields:
 
@@ -1805,7 +1805,7 @@ Future<void> _copySkill(String id, String name) async {
 
 Also call `_loadSkills()` when opening the Plugins page or after runtime connects, next to existing `_loadPlugins()`.
 
-- [ ] **Step 6: Wire SkillsManagerPage into shell/body**
+- [x] **Step 6: Wire SkillsManagerPage into shell/body**
 
 Where the standalone Plugins page body is built in `taste_code_home_shell.dart` or `taste_code_home.dart`, render:
 
@@ -1829,7 +1829,7 @@ SkillsManagerPage(
 
 If the current Plugins page must keep existing plugin management content, wrap it in a tab view with tabs `Plugins` and `Skills`, and put `SkillsManagerPage` in the `Skills` tab.
 
-- [ ] **Step 7: Run widget test**
+- [x] **Step 7: Run widget test**
 
 Run:
 

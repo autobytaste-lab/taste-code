@@ -33,6 +33,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       unawaited(_loadSettings());
       unawaited(_loadProviders());
       unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
+      unawaited(_loadSkills().catchError((_) {}));
       unawaited(_loadWorkspaces());
     } catch (error) {
       if (!mounted) {
@@ -45,6 +46,173 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
             .add(ChatMessage.assistant('Runtime connection failed: $error'));
       });
     }
+  }
+
+  Future<void> _loadSkills() async {
+    _setHomeState(() {
+      _skillsLoading = true;
+      _skillsError = '';
+    });
+    try {
+      final skills = await _api.fetchSkills(cwd: _activeWorkspacePath);
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _skills = skills;
+        _skillsLoading = false;
+        if (_selectedSkill != null &&
+            !skills.any((skill) => skill.id == _selectedSkill!.id)) {
+          _selectedSkill = null;
+        }
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _skillsLoading = false;
+        _skillsError = 'Failed to load skills: $error';
+      });
+    }
+  }
+
+  Future<void> _selectSkill(SkillCatalogEntry skill) async {
+    _setHomeState(() {
+      _skillsLoading = true;
+      _skillsError = '';
+    });
+    try {
+      final detail = await _api.fetchSkill(skill.id, cwd: _activeWorkspacePath);
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _selectedSkill = detail;
+        _skillsLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _skillsLoading = false;
+        _skillsError = 'Failed to load skill: $error';
+      });
+    }
+  }
+
+  Future<void> _createSkill(String name, String markdown) async {
+    _setHomeState(() {
+      _skillsSaving = true;
+      _skillsError = '';
+    });
+    try {
+      final entry = await _api.createSkill(
+        name: name,
+        markdown: markdown,
+        cwd: _activeWorkspacePath,
+      );
+      await _loadSkills();
+      await _selectSkill(entry);
+    } catch (error) {
+      if (mounted) {
+        _setHomeState(() => _skillsError = 'Failed to create skill: $error');
+      }
+    } finally {
+      if (mounted) {
+        _setHomeState(() => _skillsSaving = false);
+      }
+    }
+  }
+
+  Future<void> _saveSkill(String id, String markdown) async {
+    _setHomeState(() {
+      _skillsSaving = true;
+      _skillsError = '';
+    });
+    try {
+      final detail = await _api.updateSkill(
+        id: id,
+        markdown: markdown,
+        cwd: _activeWorkspacePath,
+      );
+      await _loadSkills();
+      if (mounted) {
+        _setHomeState(() => _selectedSkill = detail);
+      }
+    } catch (error) {
+      if (mounted) {
+        _setHomeState(() => _skillsError = 'Failed to save skill: $error');
+      }
+    } finally {
+      if (mounted) {
+        _setHomeState(() => _skillsSaving = false);
+      }
+    }
+  }
+
+  Future<void> _deleteSkill(String id) async {
+    _setHomeState(() {
+      _skillsSaving = true;
+      _skillsError = '';
+    });
+    try {
+      await _api.deleteSkill(id, cwd: _activeWorkspacePath);
+      await _loadSkills();
+      if (mounted) {
+        _setHomeState(() => _selectedSkill = null);
+      }
+    } catch (error) {
+      if (mounted) {
+        _setHomeState(() => _skillsError = 'Failed to delete skill: $error');
+      }
+    } finally {
+      if (mounted) {
+        _setHomeState(() => _skillsSaving = false);
+      }
+    }
+  }
+
+  Future<void> _copySkill(String id, String name) async {
+    _setHomeState(() {
+      _skillsSaving = true;
+      _skillsError = '';
+    });
+    try {
+      final entry = await _api.copySkill(
+        id: id,
+        name: name,
+        cwd: _activeWorkspacePath,
+      );
+      await _loadSkills();
+      await _selectSkill(entry);
+    } catch (error) {
+      if (mounted) {
+        _setHomeState(() => _skillsError = 'Failed to copy skill: $error');
+      }
+    } finally {
+      if (mounted) {
+        _setHomeState(() => _skillsSaving = false);
+      }
+    }
+  }
+
+  Future<void> _runSkillInNewChat(SkillCatalogEntry skill) async {
+    _startNewLocalChat();
+    _insertPrompt('Use the ${skill.name} skill for this chat.');
+    _setHomeState(() {
+      _skillsPageVisible = false;
+      _status = _busy ? 'running' : 'ready';
+    });
+  }
+
+  Future<void> _addSkillToCurrentChat(SkillCatalogEntry skill) async {
+    _insertPrompt('Use the ${skill.name} skill.');
+    _setHomeState(() {
+      _skillsPageVisible = false;
+      _status = _busy ? 'running' : 'ready';
+    });
   }
 
   Future<List<PluginSummaryItem>> _loadPlugins() async {

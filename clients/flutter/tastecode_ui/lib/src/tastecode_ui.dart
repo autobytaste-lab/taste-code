@@ -98,6 +98,7 @@ part 'components/sidebar.dart';
 part 'components/provider_settings_panel.dart';
 part 'components/right_sidebar.dart';
 part 'components/plugin_sidebar_panel.dart';
+part 'components/skills_manager_page.dart';
 part 'components/review_panel.dart';
 part 'components/terminal_panel.dart';
 part 'components/composer.dart';
