@@ -156,7 +156,6 @@ void main() {
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
   });
 
-
   testWidgets('hidden incomplete streaming chunks do not restart reveal',
       (tester) async {
     Widget build(String rawText) {
@@ -218,8 +217,6 @@ void main() {
         findsOneWidget);
   });
 
-
-
   testWidgets('streaming placeholder appears before first complete block',
       (tester) async {
     await tester.pumpWidget(
@@ -279,10 +276,9 @@ void main() {
     );
 
     expect(find.text('Writing…'), findsNothing);
-    expect(find.text('Only paragraph without trailing blank line'), findsOneWidget);
+    expect(find.text('Only paragraph without trailing blank line'),
+        findsOneWidget);
   });
-
-
 
   testWidgets('hidden first streaming paragraph keeps reveal key stable',
       (tester) async {
@@ -312,5 +308,4 @@ void main() {
     await tester.pumpWidget(build('Partial keeps growing'));
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
   });
-
 }

@@ -131,7 +131,6 @@ int _conversationToolLoopCount(List<ConversationElement> elements) {
   return count;
 }
 
-
 class _AssistantStreamingPlaceholder extends StatelessWidget {
   const _AssistantStreamingPlaceholder();
 
@@ -252,7 +251,6 @@ class _AssistantTextBlock extends StatelessWidget {
     );
   }
 }
-
 
 @visibleForTesting
 class AssistantStreamingTextTestHarness extends StatelessWidget {
@@ -865,7 +863,8 @@ String assistantVisibleStreamingText(String text) {
       if (blockKind == _AssistantMarkdownBlockKind.paragraph ||
           blockKind == _AssistantMarkdownBlockKind.list ||
           blockKind == _AssistantMarkdownBlockKind.blockquote ||
-          (blockKind == _AssistantMarkdownBlockKind.table && tableHasSeparator)) {
+          (blockKind == _AssistantMarkdownBlockKind.table &&
+              tableHasSeparator)) {
         closeBlockAt(line.end);
       } else {
         blockStart = line.end;
@@ -907,7 +906,8 @@ String assistantVisibleStreamingText(String text) {
         blockStart = line.start;
         tableHasSeparator = false;
       }
-      tableHasSeparator = tableHasSeparator || _assistantIsTableSeparator(content);
+      tableHasSeparator =
+          tableHasSeparator || _assistantIsTableSeparator(content);
       continue;
     }
 
@@ -1006,7 +1006,9 @@ bool _assistantIsBlockquoteLine(String line) {
 
 bool _assistantIsTableLine(String line) {
   final trimmed = line.trim();
-  return trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length >= 3;
+  return trimmed.startsWith('|') &&
+      trimmed.endsWith('|') &&
+      trimmed.length >= 3;
 }
 
 bool _assistantIsTableSeparator(String line) {

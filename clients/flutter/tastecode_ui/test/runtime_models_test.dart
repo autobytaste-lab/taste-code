@@ -85,7 +85,9 @@ void main() {
       expect(assistantVisibleStreamingText(text), '~~~\nexample\n~~~\n\n');
     });
 
-    test('reveals heading after newline and hides following incomplete paragraph', () {
+    test(
+        'reveals heading after newline and hides following incomplete paragraph',
+        () {
       const text = '# Heading\nPartial paragraph';
 
       expect(assistantVisibleStreamingText(text), '# Heading\n');
@@ -123,7 +125,8 @@ void main() {
 
     test('reveals markdown table only after separator and blank line', () {
       const incomplete = '| A | B |\n| - | - |\n| 1 | 2 |';
-      const complete = '| A | B |\n| - | - |\n| 1 | 2 |\n\nNext paragraph streaming';
+      const complete =
+          '| A | B |\n| - | - |\n| 1 | 2 |\n\nNext paragraph streaming';
 
       expect(assistantVisibleStreamingText(incomplete), '');
       expect(
@@ -132,7 +135,9 @@ void main() {
       );
     });
 
-    test('does not treat table-looking text without separator as complete table', () {
+    test(
+        'does not treat table-looking text without separator as complete table',
+        () {
       const text = '| A | B |\npartial row';
 
       expect(assistantVisibleStreamingText(text), '');
@@ -141,12 +146,14 @@ void main() {
     test('reveals closed fenced block at end of text', () {
       const text = '```dart\nvoid main() {}\n```';
 
-      expect(assistantVisibleStreamingText(text), '```dart\nvoid main() {}\n```');
+      expect(
+          assistantVisibleStreamingText(text), '```dart\nvoid main() {}\n```');
     });
 
     test('handles CRLF and CR paragraph boundaries', () {
       expect(
-        assistantVisibleStreamingText('First paragraph.\r\n\r\nSecond streaming'),
+        assistantVisibleStreamingText(
+            'First paragraph.\r\n\r\nSecond streaming'),
         'First paragraph.\r\n\r\n',
       );
       expect(
@@ -191,7 +198,8 @@ void main() {
       );
     });
 
-    test('changes when hidden streaming tail becomes a completed paragraph', () {
+    test('changes when hidden streaming tail becomes a completed paragraph',
+        () {
       const raw1 = 'Complete paragraph.\n\nHidden chunk';
       const raw2 = 'Complete paragraph.\n\nHidden chunk is complete.\n\n';
       final visible1 = assistantVisibleStreamingText(raw1);
