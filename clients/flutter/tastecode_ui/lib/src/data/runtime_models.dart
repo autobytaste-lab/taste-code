@@ -44,8 +44,10 @@ class ChatConversation {
     this.workspacePath = '',
     this.context,
     this.status = 'ready',
+    List<ActiveSkillRef> activeSkills = const [],
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+  })  : activeSkills = List<ActiveSkillRef>.from(activeSkills),
+        createdAt = createdAt ?? DateTime.now();
 
   final String id;
   final String title;
@@ -53,6 +55,7 @@ class ChatConversation {
   final DateTime createdAt;
   final messages = <ChatMessage>[];
   final toolFeed = <RuntimeTool>[];
+  List<ActiveSkillRef> activeSkills;
   List<QueuedChatInput> queuedInputs = const [];
   StreamSubscription<RuntimeEvent>? activeTurnSubscription;
   Completer<void>? activeTurnDone;
@@ -98,13 +101,45 @@ class ChatConversation {
   bool get canStop => busy && activeTurnSubscription != null;
 
   bool get isReusableEmptyChat {
-    return messages.isEmpty &&
+    return activeSkills.isEmpty &&
+        messages.isEmpty &&
         toolFeed.isEmpty &&
         queuedInputs.isEmpty &&
         activeAssistant == null &&
         !superpowerBootstrapped &&
         !busy;
   }
+}
+
+String composeSkillPrompt({
+  required String userPrompt,
+  required List<ActiveSkillRef> skills,
+  required Map<String, String> details,
+}) {
+  if (skills.isEmpty) {
+    return userPrompt;
+  }
+  final buffer = StringBuffer()
+    ..writeln('Active skills in stack order:')
+    ..writeln();
+  for (var index = 0; index < skills.length; index++) {
+    final skill = skills[index];
+    final markdown = details[skill.id]?.trim() ?? '';
+    buffer
+      ..writeln('## Skill ${index + 1}: ${skill.name}')
+      ..writeln('Source: ${skill.source}')
+      ..writeln()
+      ..writeln(
+        markdown.isEmpty
+            ? '(Skill Markdown unavailable; use the skill name and source as context.)'
+            : markdown,
+      )
+      ..writeln();
+  }
+  buffer
+    ..writeln('## User prompt')
+    ..write(userPrompt);
+  return buffer.toString();
 }
 
 ChatConversation? findReusableEmptyChat(Iterable<ChatConversation> chats) {
@@ -4668,6 +4703,7 @@ class ProjectChatConversation {
     required this.chatId,
     required this.title,
     required this.messages,
+    this.activeSkills = const [],
     this.loadedThrough = '',
   });
 
@@ -4679,6 +4715,10 @@ class ProjectChatConversation {
           .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
           .where((message) => message.text.trim().isNotEmpty)
           .toList(),
+      activeSkills: _list(json['activeSkills'] ?? json['active_skills'])
+          .map((item) => ActiveSkillRef.fromJson(_jsonMap(item)))
+          .where((skill) => skill.id.trim().isNotEmpty)
+          .toList(),
       loadedThrough: _string(json['loadedThrough']),
     );
   }
@@ -4686,6 +4726,7 @@ class ProjectChatConversation {
   final String chatId;
   final String title;
   final List<ProjectChatMessage> messages;
+  final List<ActiveSkillRef> activeSkills;
   final String loadedThrough;
 
   ChatConversation toChatConversation({
@@ -4697,6 +4738,7 @@ class ProjectChatConversation {
       title: title.trim().isEmpty ? 'Chat history' : title.trim(),
       workspacePath: workspacePath,
       context: context,
+      activeSkills: activeSkills,
       createdAt: messages.isEmpty ? null : messages.first.createdAt,
     );
     var superpowerBootstrapped = false;

@@ -107,6 +107,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     _inputController.clear();
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _skillsPageVisible = false;
       _pendingAttachments = const [];
       _attachmentDropActive = false;
       if (chat.busy) {
@@ -263,8 +264,9 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     while (true) {
       var receivedEvent = false;
       try {
+        final promptForRuntime = await _promptForRuntimeTurn(chat, queued.input);
         await for (final event in _api.streamTurn(
-          queued.input,
+          promptForRuntime,
           chatId: chat.id,
           workspaceRoot: chat.workspacePath,
         )) {
@@ -295,6 +297,34 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         await _waitForServerReconnect(attempt);
       }
     }
+  }
+
+
+  Future<String> _promptForRuntimeTurn(
+    ChatConversation chat,
+    String prompt,
+  ) async {
+    final activeSkills = List<ActiveSkillRef>.from(chat.activeSkills);
+    if (activeSkills.isEmpty) {
+      return prompt;
+    }
+    final details = <String, String>{};
+    for (final skill in activeSkills) {
+      try {
+        details[skill.id] = (await _api.fetchSkill(
+          skill.id,
+          cwd: chat.workspacePath,
+        ))
+            .markdown;
+      } catch (_) {
+        details[skill.id] = '';
+      }
+    }
+    return composeSkillPrompt(
+      userPrompt: prompt,
+      skills: activeSkills,
+      details: details,
+    );
   }
 
   Future<void> _waitForServerReconnect(int attempt) async {

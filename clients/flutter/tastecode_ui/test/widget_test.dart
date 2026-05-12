@@ -81,6 +81,50 @@ Future<void> openFreshNewChat(WidgetTester tester) async {
 }
 
 void main() {
+  test('composeSkillPrompt prefixes skills in stack order', () {
+    final prompt = composeSkillPrompt(
+      userPrompt: 'Review this endpoint.',
+      skills: const [
+        ActiveSkillRef(
+          id: 'project:api-reviewer',
+          name: 'API Reviewer',
+          source: 'project',
+          primary: true,
+        ),
+        ActiveSkillRef(
+          id: 'bundled:writing-plans',
+          name: 'writing-plans',
+          source: 'bundled',
+        ),
+      ],
+      details: const {
+        'project:api-reviewer': '# API Reviewer\nCheck APIs.',
+        'bundled:writing-plans': '# Writing Plans\nMake plans.',
+      },
+    );
+
+    expect(
+      prompt.indexOf('# API Reviewer'),
+      lessThan(prompt.indexOf('# Writing Plans')),
+    );
+    expect(prompt, contains('Review this endpoint.'));
+    expect(prompt, contains('Active skills in stack order'));
+  });
+
+  test('ChatConversation reusable empty chat excludes skill scoped chats', () {
+    final chat = ChatConversation(id: 'local-1', title: 'API Reviewer')
+      ..activeSkills = const [
+        ActiveSkillRef(
+          id: 'project:api-reviewer',
+          name: 'API Reviewer',
+          source: 'project',
+          primary: true,
+        ),
+      ];
+
+    expect(chat.isReusableEmptyChat, isFalse);
+  });
+
   testWidgets('SkillsManagerPage filters and selects skills', (tester) async {
     final entries = [
       const SkillCatalogEntry(

@@ -199,19 +199,67 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _runSkillInNewChat(SkillCatalogEntry skill) async {
-    _startNewLocalChat();
-    _insertPrompt('Use the ${skill.name} skill for this chat.');
+    final ref = skill.toActiveRef(primary: true);
+    final chat = ChatConversation(
+      id: newLocalChatId(_nextChatId++),
+      title: skill.name.trim().isEmpty ? 'Skill chat' : skill.name.trim(),
+      workspacePath: _workspacePath,
+      context: freshChatRuntimeContext(_session),
+      activeSkills: [ref],
+    );
+    chat.messages.add(
+      ChatMessage.assistant(
+        'Skill ${skill.name} is active for this chat. Future prompts include its Markdown context.',
+      ),
+    );
     _setHomeState(() {
+      _chats.insert(0, chat);
+      _activeChatId = chat.id;
+      _conversationStore.activateHydrated(chat);
+      _pluginsPageVisible = false;
       _skillsPageVisible = false;
       _status = _busy ? 'running' : 'ready';
     });
+    _focusNode.requestFocus();
   }
 
   Future<void> _addSkillToCurrentChat(SkillCatalogEntry skill) async {
-    _insertPrompt('Use the ${skill.name} skill.');
+    final chat = _activeChat;
+    if (chat.activeSkills.any((existing) => existing.id == skill.id)) {
+      _setHomeState(() {
+        _skillsPageVisible = false;
+        _status = _busy ? 'running' : 'ready';
+      });
+      _focusNode.requestFocus();
+      return;
+    }
     _setHomeState(() {
+      chat.activeSkills.add(
+        skill.toActiveRef(primary: chat.activeSkills.isEmpty),
+      );
+      chat.messages.add(ChatMessage.assistant('Added skill ${skill.name} to this chat.'));
+      _conversationStore.activateHydrated(chat);
       _skillsPageVisible = false;
       _status = _busy ? 'running' : 'ready';
+    });
+    _focusNode.requestFocus();
+  }
+
+  void _removeActiveSkillFromChat(ActiveSkillRef skill) {
+    final chat = _activeChat;
+    _setHomeState(() {
+      chat.activeSkills.removeWhere((item) => item.id == skill.id);
+      for (var i = 0; i < chat.activeSkills.length; i++) {
+        final current = chat.activeSkills[i];
+        chat.activeSkills[i] = ActiveSkillRef(
+          id: current.id,
+          name: current.name,
+          source: current.source,
+          path: current.path,
+          primary: i == 0,
+        );
+      }
+      _conversationStore.activateHydrated(chat);
     });
   }
 

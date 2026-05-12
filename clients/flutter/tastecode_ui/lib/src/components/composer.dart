@@ -1912,6 +1912,7 @@ class _Composer extends StatelessWidget {
     required this.todos,
     required this.attachments,
     required this.queuedInputs,
+    this.activeSkills = const [],
     required this.dropActive,
     required this.mobileLayout,
     required this.uiMode,
@@ -1922,6 +1923,7 @@ class _Composer extends StatelessWidget {
     required this.onFilesDropped,
     required this.onRemoveAttachment,
     required this.onRemoveQueuedInput,
+    this.onRemoveActiveSkill,
     required this.onDropActiveChanged,
     required this.onSelectPermissionMode,
     required this.onSelectProvider,
@@ -1948,6 +1950,7 @@ class _Composer extends StatelessWidget {
   final List<TodoListItem> todos;
   final List<ChatAttachment> attachments;
   final List<QueuedChatInput> queuedInputs;
+  final List<ActiveSkillRef> activeSkills;
   final bool dropActive;
   final bool mobileLayout;
   final TasteCodeUIMode uiMode;
@@ -1958,6 +1961,7 @@ class _Composer extends StatelessWidget {
   final ValueChanged<List<XFile>> onFilesDropped;
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
+  final ValueChanged<ActiveSkillRef>? onRemoveActiveSkill;
   final ValueChanged<bool> onDropActiveChanged;
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
@@ -1990,6 +1994,13 @@ class _Composer extends StatelessWidget {
               ],
               if (todos.isNotEmpty) ...[
                 _TodoPopup(todos: todos),
+                const SizedBox(height: 8),
+              ],
+              if (activeSkills.isNotEmpty) ...[
+                SkillStackBadges(
+                  skills: activeSkills,
+                  onRemove: onRemoveActiveSkill,
+                ),
                 const SizedBox(height: 8),
               ],
               DecoratedBox(
@@ -2095,6 +2106,13 @@ class _Composer extends StatelessWidget {
             _QueuedInputPopup(
               queuedInputs: queuedInputs,
               onRemove: onRemoveQueuedInput,
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (activeSkills.isNotEmpty) ...[
+            SkillStackBadges(
+              skills: activeSkills,
+              onRemove: onRemoveActiveSkill,
             ),
             const SizedBox(height: 6),
           ],
