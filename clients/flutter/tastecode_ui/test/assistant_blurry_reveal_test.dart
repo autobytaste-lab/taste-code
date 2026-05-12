@@ -282,4 +282,35 @@ void main() {
     expect(find.text('Only paragraph without trailing blank line'), findsOneWidget);
   });
 
+
+
+  testWidgets('hidden first streaming paragraph keeps reveal key stable',
+      (tester) async {
+    Widget build(String rawText) {
+      final visibleText = assistantVisibleStreamingText(rawText);
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: assistantRevealKey(
+              text: visibleText,
+              selectable: false,
+            ),
+            textLength: visibleText.length,
+            isStreaming: true,
+            child: Text(visibleText),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Partial'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+    expect(find.text(''), findsOneWidget);
+
+    await tester.pumpWidget(build('Partial keeps growing'));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
+
 }
