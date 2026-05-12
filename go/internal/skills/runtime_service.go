@@ -109,7 +109,8 @@ func (s Service) List() ([]CatalogEntry, error) {
 	for _, item := range items {
 		entries = append(entries, s.entryFromSkill(item))
 	}
-	return entries, nil
+	entries = append(entries, s.bundledSuperpowerEntries()...)
+	return dedupeCatalogEntries(entries), nil
 }
 
 // Get returns one skill and its Markdown content.
@@ -186,7 +187,7 @@ func (s Service) resolveCatalogEntry(id string) (CatalogEntry, Skill, error) {
 	if id == "" {
 		return CatalogEntry{}, Skill{}, fmt.Errorf("skill id must not be empty")
 	}
-	items, err := s.manager.List()
+	items, err := s.allSkills()
 	if err != nil {
 		return CatalogEntry{}, Skill{}, err
 	}
@@ -199,12 +200,63 @@ func (s Service) resolveCatalogEntry(id string) (CatalogEntry, Skill, error) {
 	return CatalogEntry{}, Skill{}, fmt.Errorf("unknown skill: %s", id)
 }
 
+func (s Service) allSkills() ([]Skill, error) {
+	items, err := s.manager.List()
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, s.bundledSuperpowerSkills()...)
+	return items, nil
+}
+
+func (s Service) bundledSuperpowerSkills() []Skill {
+	root := filepath.Join(s.manager.cwd, "assets", "skills")
+	items, err := listRoot(Root{
+		Path:    root,
+		Origin:  "bundled superpowers",
+		Format:  "skill",
+		Project: false,
+	})
+	if err != nil {
+		return nil
+	}
+	return items
+}
+
+func (s Service) bundledSuperpowerEntries() []CatalogEntry {
+	items := s.bundledSuperpowerSkills()
+	entries := make([]CatalogEntry, 0, len(items))
+	for _, item := range items {
+		entry := s.entryFromSkill(item)
+		entry.Source = "bundled"
+		entry.Editable = false
+		entry.ReadOnly = true
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func dedupeCatalogEntries(entries []CatalogEntry) []CatalogEntry {
+	seen := map[string]struct{}{}
+	out := make([]CatalogEntry, 0, len(entries))
+	for _, entry := range entries {
+		if _, ok := seen[entry.ID]; ok {
+			continue
+		}
+		seen[entry.ID] = struct{}{}
+		out = append(out, entry)
+	}
+	return out
+}
+
 func (s Service) entryFromSkill(item Skill) CatalogEntry {
 	source := skillSource(item)
 	editable := s.isTasteCodeProjectSkillPath(item.Path)
 	readOnly := !editable
 	id := source + ":" + item.Slug
-	if source != "project" {
+	if source == "bundled" && strings.Contains(filepath.ToSlash(item.Path), "/assets/skills/") {
+		id = "bundled:superpower:" + item.Slug
+	} else if source != "project" {
 		id = source + ":" + item.Slug + ":" + shortPathID(item.Path)
 	}
 	return CatalogEntry{

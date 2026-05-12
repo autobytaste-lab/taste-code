@@ -172,3 +172,36 @@ func TestServiceCopyReadOnlySkillToProject(t *testing.T) {
 		t.Fatalf("copied file missing: %v", err)
 	}
 }
+
+func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
+	root := t.TempDir()
+	assets := filepath.Join(root, "assets", "skills", "writing-plans")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assets, "SKILL.md"), []byte("---\nname: writing-plans\ndescription: Write plans\n---\n\n# Writing Plans\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewService(root)
+	entries, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name == "writing-plans" {
+			if entry.ID != "bundled:superpower:writing-plans" || entry.Source != "bundled" || !entry.ReadOnly || entry.Editable {
+				t.Fatalf("bundled entry = %#v", entry)
+			}
+			detail, err := svc.Get(entry.ID)
+			if err != nil {
+				t.Fatalf("Get bundled skill: %v", err)
+			}
+			if !strings.Contains(detail.Markdown, "# Writing Plans") || detail.ID != entry.ID {
+				t.Fatalf("bundled detail = %#v", detail)
+			}
+			return
+		}
+	}
+	t.Fatalf("writing-plans not found in entries: %#v", entries)
+}
