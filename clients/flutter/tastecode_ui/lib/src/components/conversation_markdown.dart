@@ -742,6 +742,36 @@ bool _assistantTextLooksMarkdown(String text) {
   return patterns.any((pattern) => pattern.hasMatch(value));
 }
 
+String assistantVisibleStreamingText(String text) {
+  if (text.trim().isEmpty) {
+    return '';
+  }
+  var insideCodeFence = false;
+  var visibleEnd = 0;
+  final linePattern = RegExp(r'[^\r\n]*(?:\r\n|\n|\r|$)');
+  final trailingNewlinePattern = RegExp(r'(\r\n|\n|\r)$');
+
+  for (final match in linePattern.allMatches(text)) {
+    final line = match.group(0) ?? '';
+    if (line.isEmpty) {
+      continue;
+    }
+    final content = line.replaceFirst(trailingNewlinePattern, '');
+    final trimmedLeft = content.trimLeft();
+    if (trimmedLeft.startsWith('```') || trimmedLeft.startsWith('~~~')) {
+      insideCodeFence = !insideCodeFence;
+    }
+    if (!insideCodeFence && content.trim().isEmpty) {
+      visibleEnd = match.end;
+    }
+  }
+
+  if (visibleEnd <= 0) {
+    return '';
+  }
+  return text.substring(0, visibleEnd);
+}
+
 class AssistantRevealProfile {
   const AssistantRevealProfile({
     required this.maxBlur,
