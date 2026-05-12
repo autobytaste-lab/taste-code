@@ -4258,3 +4258,68 @@ type countingFlusher struct {
 func (f *countingFlusher) Flush() {
 	f.count++
 }
+
+func TestSkillsAPIListCreateGetUpdateCopyDelete(t *testing.T) {
+	cwd := t.TempDir()
+	handler := NewHandler(Config{CWD: cwd})
+
+	createBody := strings.NewReader(`{"name":"API Reviewer","description":"Review APIs","markdown":"# API Reviewer"}`)
+	createReq := httptest.NewRequest(http.MethodPost, "/api/skills", createBody)
+	createReq.Header.Set("Content-Type", "application/json")
+	createRec := httptest.NewRecorder()
+	handler.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d body = %s", createRec.Code, createRec.Body.String())
+	}
+	var createResp struct {
+		Skill struct {
+			ID string `json:"id"`
+		} `json:"skill"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+	if createResp.Skill.ID != "project:api-reviewer" {
+		t.Fatalf("skill id = %q", createResp.Skill.ID)
+	}
+
+	listReq := httptest.NewRequest(http.MethodGet, "/api/skills", nil)
+	listRec := httptest.NewRecorder()
+	handler.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list status = %d body = %s", listRec.Code, listRec.Body.String())
+	}
+	if !strings.Contains(listRec.Body.String(), "API Reviewer") {
+		t.Fatalf("list body missing skill: %s", listRec.Body.String())
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/skills/project:api-reviewer", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), "# API Reviewer") {
+		t.Fatalf("get status/body = %d %s", getRec.Code, getRec.Body.String())
+	}
+
+	updateReq := httptest.NewRequest(http.MethodPut, "/api/skills/project:api-reviewer", strings.NewReader(`{"markdown":"---\nname: API Reviewer\n---\n\n# Changed"}`))
+	updateReq.Header.Set("Content-Type", "application/json")
+	updateRec := httptest.NewRecorder()
+	handler.ServeHTTP(updateRec, updateReq)
+	if updateRec.Code != http.StatusOK || !strings.Contains(updateRec.Body.String(), "# Changed") {
+		t.Fatalf("update status/body = %d %s", updateRec.Code, updateRec.Body.String())
+	}
+
+	copyReq := httptest.NewRequest(http.MethodPost, "/api/skills/project:api-reviewer/copy", strings.NewReader(`{"name":"API Reviewer Copy"}`))
+	copyReq.Header.Set("Content-Type", "application/json")
+	copyRec := httptest.NewRecorder()
+	handler.ServeHTTP(copyRec, copyReq)
+	if copyRec.Code != http.StatusCreated || !strings.Contains(copyRec.Body.String(), "api-reviewer-copy") {
+		t.Fatalf("copy status/body = %d %s", copyRec.Code, copyRec.Body.String())
+	}
+
+	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/skills/project:api-reviewer", nil)
+	deleteRec := httptest.NewRecorder()
+	handler.ServeHTTP(deleteRec, deleteReq)
+	if deleteRec.Code != http.StatusNoContent {
+		t.Fatalf("delete status/body = %d %s", deleteRec.Code, deleteRec.Body.String())
+	}
+}

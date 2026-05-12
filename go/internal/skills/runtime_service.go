@@ -287,33 +287,57 @@ func ensureManagedSkillPath(root, path string) error {
 	if err != nil {
 		return fmt.Errorf("resolve skill path: %w", err)
 	}
-	rootEval, err := filepath.EvalSymlinks(rootAbs)
+	rootEval, err := existingPhysicalPath(rootAbs)
 	if err != nil {
-		if os.IsNotExist(err) {
-			rootEval = rootAbs
-		} else {
-			return fmt.Errorf("resolve skill root symlink: %w", err)
-		}
+		return fmt.Errorf("resolve skill root symlink: %w", err)
 	}
-	parentEval, err := filepath.EvalSymlinks(filepath.Dir(pathAbs))
+	parentEval, err := existingPhysicalPath(filepath.Dir(pathAbs))
 	if err != nil {
-		if os.IsNotExist(err) {
-			parentEval = filepath.Dir(pathAbs)
-		} else {
-			return fmt.Errorf("resolve skill parent symlink: %w", err)
-		}
+		return fmt.Errorf("resolve skill parent symlink: %w", err)
 	}
 	rootClean := filepath.Clean(rootEval)
 	parentClean := filepath.Clean(parentEval)
 	if parentClean != rootClean && !strings.HasPrefix(parentClean, rootClean+string(os.PathSeparator)) {
 		return fmt.Errorf("skill path escapes managed .tastecode/skills root")
 	}
-	pathClean := filepath.Clean(pathAbs)
-	if pathEval, err := filepath.EvalSymlinks(pathAbs); err == nil {
-		pathClean = filepath.Clean(pathEval)
+	pathClean, err := existingPhysicalPath(pathAbs)
+	if err != nil {
+		return fmt.Errorf("resolve skill path symlink: %w", err)
 	}
 	if pathClean != rootClean && !strings.HasPrefix(pathClean, rootClean+string(os.PathSeparator)) {
 		return fmt.Errorf("skill path escapes managed .tastecode/skills root")
 	}
 	return nil
+}
+
+func existingPhysicalPath(path string) (string, error) {
+	path = filepath.Clean(path)
+	eval, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return filepath.Clean(eval), nil
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+
+	missing := []string{}
+	cursor := path
+	for {
+		eval, err := filepath.EvalSymlinks(cursor)
+		if err == nil {
+			for i := len(missing) - 1; i >= 0; i-- {
+				eval = filepath.Join(eval, missing[i])
+			}
+			return filepath.Clean(eval), nil
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		parent := filepath.Dir(cursor)
+		if parent == cursor {
+			return filepath.Clean(path), nil
+		}
+		missing = append(missing, filepath.Base(cursor))
+		cursor = parent
+	}
 }
