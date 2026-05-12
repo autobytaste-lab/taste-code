@@ -1,0 +1,102 @@
+package pluginmcp
+
+import (
+	"context"
+	"testing"
+
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+)
+
+type fakeSecretStore struct{ values map[string]string }
+
+func (s fakeSecretStore) ResolveUserSecret(pluginID, serverName, key string) (string, bool) {
+	value, ok := s.values[pluginID+":"+serverName+":"+key]
+	return value, ok
+}
+
+type fakeMcpRuntime struct {
+	added   []mcppkg.ServerConfig
+	removed []string
+	called  []string
+}
+
+func (r *fakeMcpRuntime) AddManagedServerConfig(cfg mcppkg.ServerConfig) error {
+	r.added = append(r.added, cfg)
+	return nil
+}
+
+func (r *fakeMcpRuntime) RemoveManagedServer(ctx context.Context, name string) bool {
+	r.removed = append(r.removed, name)
+	return true
+}
+
+func (r *fakeMcpRuntime) DiscoverToolsBestEffort(ctx context.Context) *mcppkg.McpToolDiscoveryReport {
+	return &mcppkg.McpToolDiscoveryReport{Tools: []mcppkg.ManagedMcpTool{{ServerName: "demo_external__github", QualifiedName: "mcp__demo_external__github__ping", RawName: "ping"}}}
+}
+
+func (r *fakeMcpRuntime) CallTool(ctx context.Context, qualifiedName string, args map[string]interface{}) (*mcppkg.McpToolCallResult, error) {
+	r.called = append(r.called, qualifiedName)
+	return &mcppkg.McpToolCallResult{Content: []mcppkg.McpToolCallContent{{Type: "text", Text: "ok"}}}, nil
+}
+
+func TestCoordinatorBlocksWhenRequiredSecretMissing(t *testing.T) {
+	runtime := &fakeMcpRuntime{}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "demo@external", Name: "demo"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"github": {
+				Transport: "stdio", Command: "node",
+				Env:        map[string]pluginpkg.PluginMcpSecretSpec{"TOKEN": {Secret: true, Required: true, Scope: "user", Prompt: "Token"}},
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	server := status.Servers[0]
+	if server.State != StateBlockedMissingSecret || len(server.MissingSecrets) != 1 {
+		t.Fatalf("expected missing secret block, got %+v", server)
+	}
+	if len(runtime.added) != 0 {
+		t.Fatalf("runtime should not start while secrets are missing: %+v", runtime.added)
+	}
+}
+
+func TestCoordinatorStartsDiscoversAndRunsSmokeTest(t *testing.T) {
+	runtime := &fakeMcpRuntime{}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{"demo@external:github:TOKEN": "secret-token"}})
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "demo@external", Name: "demo"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"github": {
+				Transport: "stdio", Command: "node",
+				Env:        map[string]pluginpkg.PluginMcpSecretSpec{"TOKEN": {Secret: true, Required: true, Scope: "user", Prompt: "Token"}},
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true, NonEmpty: true}}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	server := status.Servers[0]
+	if server.State != StateReady {
+		t.Fatalf("expected ready server, got %+v", server)
+	}
+	if len(runtime.added) != 1 || runtime.added[0].Env["TOKEN"] != "secret-token" {
+		t.Fatalf("expected secret-injected runtime config, got %+v", runtime.added)
+	}
+	if len(runtime.called) != 1 || runtime.called[0] != "mcp__demo_external__github__ping" {
+		t.Fatalf("expected smoke tool call, got %+v", runtime.called)
+	}
+}
+
+func TestCoordinatorDisableRemovesPluginServers(t *testing.T) {
+	runtime := &fakeMcpRuntime{}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	coordinator.state["demo@external"] = PluginStatus{PluginID: "demo@external", Servers: []ServerStatus{{RuntimeName: "demo_external__github"}}}
+	coordinator.DisablePlugin(context.Background(), "demo@external")
+	if len(runtime.removed) != 1 || runtime.removed[0] != "demo_external__github" {
+		t.Fatalf("expected removal, got %+v", runtime.removed)
+	}
+}
