@@ -463,6 +463,107 @@ void main() {
     expect(summarizeToolInput('{"filePath":"lib/app.dart"}'), 'lib/app.dart');
   });
 
+  group('buildToolLineSummary compact file-changing titles', () {
+    RuntimeTool tool({
+      required String name,
+      required Map<String, Object?> input,
+      Map<String, Object?> output = const {},
+      bool running = false,
+      bool isError = false,
+    }) {
+      return RuntimeTool(
+        id: 'tool-$name',
+        name: name,
+        input: jsonEncode(input),
+        output: output.isEmpty ? '' : jsonEncode(output),
+        isError: isError,
+        running: running,
+      );
+    }
+
+    test('write_file title includes basename and preserves full path', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'write_file',
+        input: {
+          'path': '/repo/lib/example.dart',
+          'content': 'void main() {}\n',
+        },
+      ));
+
+      expect(summary.title, 'wrote example.dart');
+      expect(summary.filePath, '/repo/lib/example.dart');
+    });
+
+    test('running write_file title uses progressive verb and basename', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'write_file',
+        input: {
+          'path': '/repo/lib/example.dart',
+          'content': 'void main() {}\n',
+        },
+        running: true,
+      ));
+
+      expect(summary.title, 'writing example.dart');
+      expect(summary.filePath, '/repo/lib/example.dart');
+    });
+
+    test('edit_file title includes basename', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'edit_file',
+        input: {
+          'path': '/repo/lib/example.dart',
+          'old_string': 'old',
+          'new_string': 'new',
+        },
+      ));
+
+      expect(summary.title, 'edited example.dart');
+      expect(summary.filePath, '/repo/lib/example.dart');
+    });
+
+    test('create_file title includes basename', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'create_file',
+        input: {
+          'path': '/repo/config/example.json',
+          'content': '{}\n',
+        },
+      ));
+
+      expect(summary.title, 'created example.json');
+      expect(summary.filePath, '/repo/config/example.json');
+    });
+
+    test('output result path overrides input path for compact title', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'write_file',
+        input: {
+          'path': '/repo/input/original.dart',
+          'content': 'void main() {}\n',
+        },
+        output: {
+          'resultPath': '/repo/output/generated.dart',
+        },
+      ));
+
+      expect(summary.title, 'wrote generated.dart');
+      expect(summary.filePath, '/repo/output/generated.dart');
+    });
+
+    test('file-changing tool without path keeps fallback title', () {
+      final summary = buildToolLineSummary(tool(
+        name: 'write_file',
+        input: {
+          'content': 'void main() {}\n',
+        },
+      ));
+
+      expect(summary.title, 'wrote');
+      expect(summary.filePath, isEmpty);
+    });
+  });
+
   test('terminalToolDisplayOutput cleans wrapped bash failure JSON', () {
     final bashResult = jsonEncode({
       'stdout': 'first line\n',
