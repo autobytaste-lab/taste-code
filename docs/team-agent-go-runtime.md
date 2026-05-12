@@ -2,6 +2,8 @@
 
 This document explains how the Go runtime implements team agents: how the tool API is exposed, how a `team_create` call becomes multiple agent lanes, where state is persisted, how status is aggregated, and what remains to extend for fuller autonomous execution.
 
+For a higher-level product and contributor overview, see [`docs/team-agent.md`](./team-agent.md).
+
 ## Purpose
 
 A team is a runtime-managed group of parallel sub-agent lanes. Each lane is backed by an agent manifest and, usually, an isolated workspace. The runtime exposes team tools so a conversation can:
