@@ -47,3 +47,128 @@ func TestServiceCreateRejectsTraversalSlug(t *testing.T) {
 		t.Fatalf("error = %v, want safe skill name", err)
 	}
 }
+
+func TestServiceListAndGetDetail(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService(root)
+	created, err := svc.Create(CreateRequest{Name: "API Reviewer", Description: "Review APIs", Markdown: "# API Reviewer"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	entries, err := svc.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var found CatalogEntry
+	for _, entry := range entries {
+		if entry.ID == created.ID {
+			found = entry
+			break
+		}
+	}
+	if found.ID == "" {
+		t.Fatalf("created entry %q not found in %#v", created.ID, entries)
+	}
+	if !found.Editable || found.ReadOnly {
+		t.Fatalf("entry = %#v, created = %#v", found, created)
+	}
+
+	detail, err := svc.Get(created.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if detail.Markdown == "" || !strings.Contains(detail.Markdown, "# API Reviewer") {
+		t.Fatalf("detail markdown = %q", detail.Markdown)
+	}
+}
+
+func TestServiceUpdateAndDeleteOnlyTasteCodeProjectSkill(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService(root)
+	created, err := svc.Create(CreateRequest{Name: "Local Skill", Markdown: "# Local Skill"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	updated, err := svc.Update(created.ID, UpdateRequest{Markdown: "---\nname: Local Skill\n---\n\n# Changed\n"})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if !strings.Contains(updated.Markdown, "# Changed") {
+		t.Fatalf("updated markdown = %q", updated.Markdown)
+	}
+
+	legacyDir := filepath.Join(root, ".claude", "skills", "legacy")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "SKILL.md"), []byte("---\nname: Legacy\n---\n\n# Legacy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	legacyEntries, err := svc.List()
+	if err != nil {
+		t.Fatalf("List legacy: %v", err)
+	}
+	var legacyID string
+	for _, entry := range legacyEntries {
+		if entry.Name == "Legacy" {
+			legacyID = entry.ID
+			if entry.Editable || !entry.ReadOnly {
+				t.Fatalf("legacy entry should be read-only: %#v", entry)
+			}
+		}
+	}
+	if legacyID == "" {
+		t.Fatalf("legacy skill not listed: %#v", legacyEntries)
+	}
+	if _, err := svc.Update(legacyID, UpdateRequest{Markdown: "# Nope"}); err == nil {
+		t.Fatal("Update succeeded for read-only legacy skill")
+	}
+	if err := svc.Delete(legacyID); err == nil {
+		t.Fatal("Delete succeeded for read-only legacy skill")
+	}
+
+	if err := svc.Delete(created.ID); err != nil {
+		t.Fatalf("Delete project skill: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".tastecode", "skills", "local-skill")); !os.IsNotExist(err) {
+		t.Fatalf("project skill dir still exists or stat failed: %v", err)
+	}
+}
+
+func TestServiceCopyReadOnlySkillToProject(t *testing.T) {
+	root := t.TempDir()
+	legacyDir := filepath.Join(root, ".claude", "skills", "legacy")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "SKILL.md"), []byte("---\nname: Legacy\ndescription: Old skill\n---\n\n# Legacy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(root)
+	entries, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacyID string
+	for _, entry := range entries {
+		if entry.Name == "Legacy" {
+			legacyID = entry.ID
+		}
+	}
+	if legacyID == "" {
+		t.Fatal("missing legacy skill")
+	}
+
+	copied, err := svc.Copy(legacyID, CopyRequest{Name: "Legacy Copy"})
+	if err != nil {
+		t.Fatalf("Copy: %v", err)
+	}
+	if copied.ID != "project:legacy-copy" || !copied.Editable {
+		t.Fatalf("copied = %#v", copied)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".tastecode", "skills", "legacy-copy", "SKILL.md")); err != nil {
+		t.Fatalf("copied file missing: %v", err)
+	}
+}
