@@ -750,23 +750,114 @@ String assistantVisibleStreamingText(String text) {
   if (text.trim().isEmpty) {
     return '';
   }
-  var insideCodeFence = false;
+  final lines = _assistantMarkdownLines(text);
   var visibleEnd = 0;
-  final linePattern = RegExp(r'[^\r\n]*(?:\r\n|\n|\r|$)');
-  final trailingNewlinePattern = RegExp(r'(\r\n|\n|\r)$');
+  var blockStart = 0;
+  var blockKind = _AssistantMarkdownBlockKind.none;
+  var insideFence = false;
+  var fenceMarker = '';
+  var tableHasSeparator = false;
 
-  for (final match in linePattern.allMatches(text)) {
-    final line = match.group(0) ?? '';
-    if (line.isEmpty) {
+  void closeBlockAt(int end) {
+    if (!insideFence && end > visibleEnd) {
+      visibleEnd = end;
+    }
+    blockKind = _AssistantMarkdownBlockKind.none;
+    blockStart = end;
+    tableHasSeparator = false;
+  }
+
+  for (var index = 0; index < lines.length; index += 1) {
+    final line = lines[index];
+    if (line.text.isEmpty && line.end == text.length) {
       continue;
     }
-    final content = line.replaceFirst(trailingNewlinePattern, '');
-    final trimmedLeft = content.trimLeft();
-    if (trimmedLeft.startsWith('```') || trimmedLeft.startsWith('~~~')) {
-      insideCodeFence = !insideCodeFence;
+    final content = line.content;
+    final trimmed = content.trim();
+    final hasTerminator = line.terminator.isNotEmpty;
+    final nextLine = index + 1 < lines.length ? lines[index + 1] : null;
+    final nextIsBlank = nextLine != null && nextLine.content.trim().isEmpty;
+    final isEnd = line.end >= text.length;
+
+    if (insideFence) {
+      if (_assistantFenceMarker(content) == fenceMarker) {
+        insideFence = false;
+        blockKind = _AssistantMarkdownBlockKind.fence;
+        if (nextIsBlank) {
+          closeBlockAt(nextLine.end);
+        } else if (isEnd) {
+          closeBlockAt(line.end);
+        }
+      }
+      continue;
     }
-    if (!insideCodeFence && content.trim().isEmpty) {
-      visibleEnd = match.end;
+
+    final fence = _assistantFenceMarker(content);
+    if (fence.isNotEmpty) {
+      insideFence = true;
+      fenceMarker = fence;
+      blockKind = _AssistantMarkdownBlockKind.fence;
+      blockStart = line.start;
+      continue;
+    }
+
+    if (trimmed.isEmpty) {
+      if (blockKind == _AssistantMarkdownBlockKind.paragraph ||
+          blockKind == _AssistantMarkdownBlockKind.list ||
+          blockKind == _AssistantMarkdownBlockKind.blockquote ||
+          (blockKind == _AssistantMarkdownBlockKind.table && tableHasSeparator)) {
+        closeBlockAt(line.end);
+      } else {
+        blockStart = line.end;
+        blockKind = _AssistantMarkdownBlockKind.none;
+        tableHasSeparator = false;
+      }
+      continue;
+    }
+
+    if (_assistantIsHeading(content) || _assistantIsThematicBreak(content)) {
+      if (hasTerminator) {
+        closeBlockAt(line.end);
+      } else {
+        blockKind = _AssistantMarkdownBlockKind.paragraph;
+        blockStart = line.start;
+      }
+      continue;
+    }
+
+    if (_assistantIsListLine(content)) {
+      if (blockKind != _AssistantMarkdownBlockKind.list) {
+        blockKind = _AssistantMarkdownBlockKind.list;
+        blockStart = line.start;
+      }
+      continue;
+    }
+
+    if (_assistantIsBlockquoteLine(content)) {
+      if (blockKind != _AssistantMarkdownBlockKind.blockquote) {
+        blockKind = _AssistantMarkdownBlockKind.blockquote;
+        blockStart = line.start;
+      }
+      continue;
+    }
+
+    if (_assistantIsTableLine(content)) {
+      if (blockKind != _AssistantMarkdownBlockKind.table) {
+        blockKind = _AssistantMarkdownBlockKind.table;
+        blockStart = line.start;
+        tableHasSeparator = false;
+      }
+      tableHasSeparator = tableHasSeparator || _assistantIsTableSeparator(content);
+      continue;
+    }
+
+    if (blockKind == _AssistantMarkdownBlockKind.none) {
+      blockKind = _AssistantMarkdownBlockKind.paragraph;
+      blockStart = line.start;
+    } else if (blockKind != _AssistantMarkdownBlockKind.paragraph) {
+      blockKind = _AssistantMarkdownBlockKind.paragraph;
+      blockStart = math.min(blockStart, line.start);
+      tableHasSeparator = false;
     }
   }
 
@@ -774,6 +865,104 @@ String assistantVisibleStreamingText(String text) {
     return '';
   }
   return text.substring(0, visibleEnd);
+}
+
+enum _AssistantMarkdownBlockKind {
+  none,
+  paragraph,
+  list,
+  blockquote,
+  table,
+  fence,
+}
+
+class _AssistantMarkdownLine {
+  const _AssistantMarkdownLine({
+    required this.start,
+    required this.end,
+    required this.text,
+    required this.content,
+    required this.terminator,
+  });
+
+  final int start;
+  final int end;
+  final String text;
+  final String content;
+  final String terminator;
+}
+
+List<_AssistantMarkdownLine> _assistantMarkdownLines(String text) {
+  final lines = <_AssistantMarkdownLine>[];
+  final pattern = RegExp(r'[^\r\n]*(?:\r\n|\n|\r|$)');
+  final terminatorPattern = RegExp(r'(\r\n|\n|\r)$');
+  for (final match in pattern.allMatches(text)) {
+    final raw = match.group(0) ?? '';
+    if (raw.isEmpty && match.start == text.length) {
+      continue;
+    }
+    final terminator = terminatorPattern.firstMatch(raw)?.group(0) ?? '';
+    final content = terminator.isEmpty
+        ? raw
+        : raw.substring(0, raw.length - terminator.length);
+    lines.add(_AssistantMarkdownLine(
+      start: match.start,
+      end: match.end,
+      text: raw,
+      content: content,
+      terminator: terminator,
+    ));
+  }
+  return lines;
+}
+
+String _assistantFenceMarker(String line) {
+  final trimmed = line.trimLeft();
+  if (trimmed.startsWith('```')) {
+    return '```';
+  }
+  if (trimmed.startsWith('~~~')) {
+    return '~~~';
+  }
+  return '';
+}
+
+bool _assistantIsHeading(String line) {
+  return RegExp(r'^\s{0,3}#{1,6}\s+\S').hasMatch(line);
+}
+
+bool _assistantIsThematicBreak(String line) {
+  final trimmed = line.trim();
+  return RegExp(r'^([-*_])(?:\s*\1){2,}$').hasMatch(trimmed);
+}
+
+bool _assistantIsListLine(String line) {
+  return RegExp(r'^\s{0,3}(?:[-*+]\s+|\d+[.)]\s+)\S').hasMatch(line);
+}
+
+bool _assistantIsBlockquoteLine(String line) {
+  return RegExp(r'^\s{0,3}>\s?.*').hasMatch(line);
+}
+
+bool _assistantIsTableLine(String line) {
+  final trimmed = line.trim();
+  return trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length >= 3;
+}
+
+bool _assistantIsTableSeparator(String line) {
+  final trimmed = line.trim();
+  if (!_assistantIsTableLine(trimmed)) {
+    return false;
+  }
+  final cells = trimmed.substring(1, trimmed.length - 1).split('|');
+  if (cells.isEmpty) {
+    return false;
+  }
+  return cells.every((cell) {
+    final value = cell.trim();
+    return RegExp(r'^:?-{3,}:?$').hasMatch(value) ||
+        RegExp(r'^-{1,}$').hasMatch(value);
+  });
 }
 
 class AssistantRevealProfile {

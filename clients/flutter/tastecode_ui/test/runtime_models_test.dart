@@ -40,7 +40,7 @@ void main() {
   });
 
   group('assistantVisibleStreamingText', () {
-    test('returns empty when no paragraph boundary is complete', () {
+    test('hides first in-progress paragraph until a block boundary', () {
       expect(assistantVisibleStreamingText('Partial paragraph'), '');
       expect(assistantVisibleStreamingText('Partial paragraph\nnext line'), '');
       expect(assistantVisibleStreamingText('   '), '');
@@ -83,6 +83,76 @@ void main() {
       const text = '~~~\nexample\n~~~\n\nNext paragraph streaming';
 
       expect(assistantVisibleStreamingText(text), '~~~\nexample\n~~~\n\n');
+    });
+
+    test('reveals heading after newline and hides following incomplete paragraph', () {
+      const text = '# Heading\nPartial paragraph';
+
+      expect(assistantVisibleStreamingText(text), '# Heading\n');
+    });
+
+    test('reveals thematic break after newline', () {
+      const text = '---\nPartial paragraph';
+
+      expect(assistantVisibleStreamingText(text), '---\n');
+    });
+
+    test('reveals bullet list only after blank line ends the group', () {
+      const incomplete = '- one\n- two';
+      const complete = '- one\n- two\n\nNext paragraph streaming';
+
+      expect(assistantVisibleStreamingText(incomplete), '');
+      expect(assistantVisibleStreamingText(complete), '- one\n- two\n\n');
+    });
+
+    test('reveals numbered list only after blank line ends the group', () {
+      const incomplete = '1. one\n2. two';
+      const complete = '1. one\n2. two\n\nNext paragraph streaming';
+
+      expect(assistantVisibleStreamingText(incomplete), '');
+      expect(assistantVisibleStreamingText(complete), '1. one\n2. two\n\n');
+    });
+
+    test('reveals blockquote only after blank line ends the group', () {
+      const incomplete = '> one\n> two';
+      const complete = '> one\n> two\n\nNext paragraph streaming';
+
+      expect(assistantVisibleStreamingText(incomplete), '');
+      expect(assistantVisibleStreamingText(complete), '> one\n> two\n\n');
+    });
+
+    test('reveals markdown table only after separator and blank line', () {
+      const incomplete = '| A | B |\n| - | - |\n| 1 | 2 |';
+      const complete = '| A | B |\n| - | - |\n| 1 | 2 |\n\nNext paragraph streaming';
+
+      expect(assistantVisibleStreamingText(incomplete), '');
+      expect(
+        assistantVisibleStreamingText(complete),
+        '| A | B |\n| - | - |\n| 1 | 2 |\n\n',
+      );
+    });
+
+    test('does not treat table-looking text without separator as complete table', () {
+      const text = '| A | B |\npartial row';
+
+      expect(assistantVisibleStreamingText(text), '');
+    });
+
+    test('reveals closed fenced block at end of text', () {
+      const text = '```dart\nvoid main() {}\n```';
+
+      expect(assistantVisibleStreamingText(text), '```dart\nvoid main() {}\n```');
+    });
+
+    test('handles CRLF and CR paragraph boundaries', () {
+      expect(
+        assistantVisibleStreamingText('First paragraph.\r\n\r\nSecond streaming'),
+        'First paragraph.\r\n\r\n',
+      );
+      expect(
+        assistantVisibleStreamingText('First paragraph.\r\rSecond streaming'),
+        'First paragraph.\r\r',
+      );
     });
   });
 
@@ -135,7 +205,7 @@ void main() {
       );
     });
 
-    test('final selectable key includes raw final text', () {
+    test('final selectable key includes hidden single-paragraph text', () {
       const raw = 'Only paragraph without trailing blank line';
       final streamingVisible = assistantVisibleStreamingText(raw);
 
