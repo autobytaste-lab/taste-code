@@ -193,24 +193,6 @@ bool _savedHistoryMirrorsLiveLocalChat(
   if (savedId.isEmpty || savedId.startsWith('local-')) {
     return false;
   }
-  if (saved.active || saved.running) {
-    final hasLiveLocalMirror = local.any((candidate) {
-      final candidateId = candidate.chatId.trim();
-      return candidateId.startsWith('local-') &&
-          candidateId != savedId &&
-          (candidate.active || candidate.running) &&
-          candidate.userCount > 0 &&
-          saved.userCount > 0 &&
-          _normalizedHistoryText(candidate.title) ==
-              _normalizedHistoryText(saved.title) &&
-          candidate.userCount == saved.userCount &&
-          saved.assistantCount <= candidate.assistantCount &&
-          saved.messageCount <= candidate.messageCount;
-    });
-    if (!hasLiveLocalMirror) {
-      return false;
-    }
-  }
   for (final candidate in local) {
     final candidateId = candidate.chatId.trim();
     if (!candidateId.startsWith('local-') ||
@@ -224,12 +206,21 @@ bool _savedHistoryMirrorsLiveLocalChat(
         _normalizedHistoryText(saved.title)) {
       continue;
     }
-    if (candidate.userCount != saved.userCount ||
-        saved.assistantCount > candidate.assistantCount ||
-        saved.messageCount > candidate.messageCount) {
+    if (candidate.userCount != saved.userCount) {
       continue;
     }
-    return true;
+    // A running local chat may receive a persisted server id/fork snapshot while
+    // another project is removed from the sidebar. The local active turn often
+    // has not committed its assistant message yet, so strict assistant/message
+    // counts let the saved snapshot appear as a duplicate of the current chat.
+    // Treat matching live local chats as authoritative until the turn finishes.
+    if (candidate.running || candidate.active || saved.running) {
+      return true;
+    }
+    if (saved.assistantCount <= candidate.assistantCount &&
+        saved.messageCount <= candidate.messageCount) {
+      return true;
+    }
   }
   return false;
 }
@@ -261,9 +252,12 @@ String chatEndUserDisplayText(String text, {String fallback = ''}) {
   return trimmed;
 }
 
-String chatHistoryDisplayTitle(String title, {String fallback = 'Chat history'}) {
+String chatHistoryDisplayTitle(String title,
+    {String fallback = 'Chat history'}) {
   final displayText = chatEndUserDisplayText(title, fallback: fallback);
-  return displayText.isEmpty ? 'Chat history' : previewText(displayText, max: 72);
+  return displayText.isEmpty
+      ? 'Chat history'
+      : previewText(displayText, max: 72);
 }
 
 class ConversationElement {
@@ -4336,7 +4330,8 @@ class ProjectChatHistoryItem {
   }) {
     return ProjectChatHistoryItem(
       chatId: chat.id,
-      title: chatHistoryDisplayTitle(chat.resolvedTitle, fallback: chat.preview),
+      title:
+          chatHistoryDisplayTitle(chat.resolvedTitle, fallback: chat.preview),
       preview: chat.preview,
       turnCount: chat.userCount,
       userCount: chat.userCount,

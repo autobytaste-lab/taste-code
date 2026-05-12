@@ -1,0 +1,583 @@
+part of '../tastecode_ui.dart';
+
+class PluginSidebarHeader extends StatelessWidget {
+  const PluginSidebarHeader({super.key, required this.item});
+
+  final PluginRightSidebarTabBinding item;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _pluginStatusText(item.plugin);
+    final statusColor = _pluginStatusColor(item.plugin);
+    return SizedBox(
+      height: 36,
+      child: Row(
+        children: [
+          Icon(pluginSidebarIcon(item.tab.icon), size: 16, color: tcBlue),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 3,
+            child: Text(
+              item.tab.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: tcText,
+                fontWeight: tcAppFontWeight,
+                fontSize: 14,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 2,
+            child: Tooltip(
+              message: '${item.plugin.name} · $status',
+              child: Text(
+                '${item.plugin.name} · $status',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: TextStyle(color: statusColor, fontSize: 12),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class PluginWorkflowPanel extends StatefulWidget {
+  const PluginWorkflowPanel({
+    super.key,
+    required this.item,
+    required this.onRunAction,
+  });
+
+  final PluginRightSidebarTabBinding item;
+  final Future<void> Function(
+    PluginSummaryItem plugin,
+    PluginRightSidebarTabItem tab,
+    PluginRightSidebarActionItem action,
+    String input,
+  ) onRunAction;
+
+  @override
+  State<PluginWorkflowPanel> createState() => PluginWorkflowPanelState();
+}
+
+class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
+  final _inputController = TextEditingController();
+  var _busyActionId = '';
+  var _selectedActionId = '';
+  var _inputsOpen = true;
+  var _statusOpen = true;
+  var _advancedOpen = false;
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant PluginWorkflowPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.key != widget.item.key) {
+      _busyActionId = '';
+      _selectedActionId = '';
+      _inputController.clear();
+      _inputsOpen = true;
+      _statusOpen = true;
+      _advancedOpen = false;
+    }
+  }
+
+  Future<void> _run(PluginRightSidebarActionItem action) async {
+    setState(() => _busyActionId = action.id);
+    try {
+      await widget.onRunAction(
+        widget.item.plugin,
+        widget.item.tab,
+        action,
+        _inputController.text,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionId = '');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = widget.item.tab;
+    final actions = _pluginPanelActions(tab);
+    final selectedAction = actions.firstWhere(
+      (action) => action.id == _selectedActionId,
+      orElse: () => actions.first,
+    );
+    final toolName = tab.tool.isEmpty ? widget.item.plugin.name : tab.tool;
+    return ListView(
+      key: ValueKey('plugin-sidebar-body-${widget.item.key}'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
+      children: [
+        _PluginCompactStatusCard(
+          key: ValueKey('plugin-dashboard-status-${widget.item.key}'),
+          item: widget.item,
+          busyActionId: _busyActionId,
+        ),
+        const SizedBox(height: 10),
+        _PluginPrimaryActionsRow(
+          key: ValueKey('plugin-dashboard-primary-actions-${widget.item.key}'),
+          actions: actions,
+          busyActionId: _busyActionId,
+          onRun: (action) => unawaited(_run(action)),
+        ),
+        const SizedBox(height: 10),
+        if (actions.length > 1) ...[
+          PluginActionSubTabs(
+            actions: actions,
+            selectedActionId: selectedAction.id,
+            onSelected: (id) => setState(() => _selectedActionId = id),
+          ),
+          const SizedBox(height: 10),
+        ],
+        _PluginCompactSection(
+          key: ValueKey('plugin-section-inputs-${widget.item.key}'),
+          title: 'Inputs',
+          summary: _inputController.text.trim().isEmpty
+              ? tab.inputLabel
+              : '${_inputController.text.trim().length} chars',
+          open: _inputsOpen,
+          onToggle: () => setState(() => _inputsOpen = !_inputsOpen),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                tab.inputLabel,
+                style: const TextStyle(color: tcMuted, fontSize: 12),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                key: ValueKey('plugin-sidebar-input-${widget.item.key}'),
+                controller: _inputController,
+                minLines: 1,
+                maxLines: 4,
+                style: const TextStyle(color: tcText, fontSize: 13),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: tab.inputHint.trim().isEmpty ? null : tab.inputHint,
+                  hintStyle: const TextStyle(color: tcMuted),
+                  filled: true,
+                  fillColor: tcSidebarBackground,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: tcLine),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: tcLine),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: tcBlue),
+                  ),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              if (selectedAction.description.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  selectedAction.description,
+                  style: const TextStyle(
+                    color: tcMuted,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        _PluginCompactSection(
+          key: ValueKey('plugin-section-status-${widget.item.key}'),
+          title: 'Status',
+          summary: widget.item.plugin.lastError.trim().isEmpty
+              ? _pluginStatusText(widget.item.plugin)
+              : 'See error',
+          open: _statusOpen,
+          onToggle: () => setState(() => _statusOpen = !_statusOpen),
+          child: _PluginStatusDetails(item: widget.item),
+        ),
+        const SizedBox(height: 8),
+        _PluginCompactSection(
+          key: ValueKey('plugin-section-advanced-${widget.item.key}'),
+          title: 'Advanced',
+          summary: toolName,
+          open: _advancedOpen,
+          onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
+          child: Text(
+            'Runs through ${widget.item.plugin.name} plugin tool `$toolName`.',
+            style: const TextStyle(color: tcMuted, fontSize: 11, height: 1.3),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PluginCompactStatusCard extends StatelessWidget {
+  const _PluginCompactStatusCard({
+    super.key,
+    required this.item,
+    required this.busyActionId,
+  });
+
+  final PluginRightSidebarTabBinding item;
+  final String busyActionId;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = busyActionId.isNotEmpty;
+    final status = busy ? 'Running…' : _pluginStatusText(item.plugin);
+    final color = busy ? tcYellow : _pluginStatusColor(item.plugin);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: tcSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tcLine),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            busy ? Icons.hourglass_top : _pluginStatusIcon(item.plugin),
+            size: 15,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              status,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${item.tab.actions.length} actions',
+            style: const TextStyle(color: tcMuted, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginPrimaryActionsRow extends StatelessWidget {
+  const _PluginPrimaryActionsRow({
+    super.key,
+    required this.actions,
+    required this.busyActionId,
+    required this.onRun,
+  });
+
+  final List<PluginRightSidebarActionItem> actions;
+  final String busyActionId;
+  final ValueChanged<PluginRightSidebarActionItem> onRun;
+
+  @override
+  Widget build(BuildContext context) {
+    final visibleActions = actions.take(4).toList(growable: false);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final action in visibleActions)
+          PluginActionButton(
+            action: action,
+            busy: busyActionId == action.id,
+            disabled: busyActionId.isNotEmpty,
+            onRun: () => onRun(action),
+          ),
+      ],
+    );
+  }
+}
+
+class _PluginCompactSection extends StatelessWidget {
+  const _PluginCompactSection({
+    super.key,
+    required this.title,
+    required this.summary,
+    required this.open,
+    required this.onToggle,
+    required this.child,
+  });
+
+  final String title;
+  final String summary;
+  final bool open;
+  final VoidCallback onToggle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: tcSurface.withValues(alpha: 0.58),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tcLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    open
+                        ? Icons.keyboard_arrow_down
+                        : Icons.keyboard_arrow_right,
+                    size: 16,
+                    color: tcMuted,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: tcText,
+                      fontSize: 12,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(color: tcMuted, fontSize: 11),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              child: child,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginStatusDetails extends StatelessWidget {
+  const _PluginStatusDetails({required this.item});
+
+  final PluginRightSidebarTabBinding item;
+
+  @override
+  Widget build(BuildContext context) {
+    final description = item.tab.description.trim();
+    final error = item.plugin.lastError.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (description.isNotEmpty)
+          Text(
+            description,
+            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.3),
+          ),
+        if (error.isNotEmpty) ...[
+          if (description.isNotEmpty) const SizedBox(height: 8),
+          Text(
+            error,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: tcRed,
+              fontSize: 12,
+              fontWeight: tcAppFontWeight,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class PluginActionSubTabs extends StatelessWidget {
+  const PluginActionSubTabs({
+    super.key,
+    required this.actions,
+    required this.selectedActionId,
+    required this.onSelected,
+  });
+
+  final List<PluginRightSidebarActionItem> actions;
+  final String selectedActionId;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < actions.length; i += 1) ...[
+            if (i > 0) const SizedBox(width: 8),
+            ChoiceChip(
+              key: ValueKey('plugin-action-subtab-${actions[i].id}'),
+              selected: actions[i].id == selectedActionId,
+              showCheckmark: false,
+              onSelected: (_) => onSelected(actions[i].id),
+              label: Text(actions[i].label),
+              labelStyle: TextStyle(
+                color: actions[i].id == selectedActionId ? tcText : tcMuted,
+                fontSize: 12,
+                fontWeight: tcAppFontWeight,
+              ),
+              visualDensity: VisualDensity.compact,
+              selectedColor: const Color(0xff242426),
+              backgroundColor: Colors.transparent,
+              side: BorderSide.none,
+              shape: const StadiumBorder(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class PluginActionButton extends StatelessWidget {
+  const PluginActionButton({
+    super.key,
+    required this.action,
+    required this.busy,
+    required this.disabled,
+    required this.onRun,
+  });
+
+  final PluginRightSidebarActionItem action;
+  final bool busy;
+  final bool disabled;
+  final VoidCallback onRun;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = busy
+        ? const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(action.primary ? Icons.play_arrow : Icons.playlist_play,
+            size: 15);
+    final label = Text(
+      action.label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (action.primary) {
+      return ElevatedButton.icon(
+        onPressed: disabled ? null : onRun,
+        icon: icon,
+        label: label,
+        style: ElevatedButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          textStyle: const TextStyle(fontSize: 12, fontWeight: tcAppFontWeight),
+        ),
+      );
+    }
+    return OutlinedButton.icon(
+      onPressed: disabled ? null : onRun,
+      icon: icon,
+      label: label,
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: tcAppFontWeight),
+      ),
+    );
+  }
+}
+
+List<PluginRightSidebarActionItem> _pluginPanelActions(
+  PluginRightSidebarTabItem tab,
+) {
+  if (tab.actions.isNotEmpty) {
+    return tab.actions;
+  }
+  return const [
+    PluginRightSidebarActionItem(
+      id: 'status',
+      label: 'Status',
+      description: '',
+      tool: '',
+      action: 'status',
+      promptTemplate: '',
+      primary: true,
+    ),
+  ];
+}
+
+String _pluginStatusText(PluginSummaryItem plugin) {
+  if (plugin.lastError.trim().isNotEmpty) {
+    return 'Failed';
+  }
+  final state = plugin.state.trim();
+  if (state.isEmpty) {
+    return 'Ready';
+  }
+  return state[0].toUpperCase() + state.substring(1);
+}
+
+Color _pluginStatusColor(PluginSummaryItem plugin) {
+  if (plugin.lastError.trim().isNotEmpty) {
+    return tcRed;
+  }
+  final state = plugin.state.trim().toLowerCase();
+  if (state.contains('running') || state.contains('busy')) {
+    return tcYellow;
+  }
+  if (state.contains('failed') || state.contains('error')) {
+    return tcRed;
+  }
+  return tcMuted;
+}
+
+IconData _pluginStatusIcon(PluginSummaryItem plugin) {
+  if (plugin.lastError.trim().isNotEmpty) {
+    return Icons.error_outline;
+  }
+  final state = plugin.state.trim().toLowerCase();
+  if (state.contains('running') || state.contains('busy')) {
+    return Icons.hourglass_top;
+  }
+  if (state.contains('failed') || state.contains('error')) {
+    return Icons.error_outline;
+  }
+  return Icons.check_circle_outline;
+}

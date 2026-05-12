@@ -43,6 +43,40 @@ void main() {
     expect(item.title, 'diagnose sidebar lag');
   });
 
+  test('chat history hides saved fork snapshot of running local chat', () {
+    final local = ProjectChatHistoryItem(
+      chatId: 'local-1',
+      title: 'fix sidebar duplicate history',
+      preview: 'running',
+      turnCount: 1,
+      userCount: 1,
+      assistantCount: 0,
+      messageCount: 1,
+      active: true,
+      running: true,
+      status: 'running',
+    );
+    final savedFork = ProjectChatHistoryItem(
+      chatId: 'chat-server-1',
+      title: 'fix sidebar duplicate history',
+      preview: 'assistant has already started',
+      turnCount: 1,
+      userCount: 1,
+      assistantCount: 1,
+      messageCount: 2,
+      active: false,
+      running: true,
+      status: 'running',
+    );
+
+    final merged = mergeProjectChatHistory(
+      local: [local],
+      saved: [savedFork],
+    );
+
+    expect(merged.map((item) => item.chatId), ['local-1']);
+  });
+
   test('chat conversation hides Superpower launch prefixes', () {
     final brainstorming = QueuedChatInput(
       id: 1,

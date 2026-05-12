@@ -5468,6 +5468,7 @@ class _ProjectHistoryRow extends StatefulWidget {
 
 class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
   bool _hovered = false;
+  bool _pointerInArchiveAction = false;
 
   void _setHovered(bool value) {
     if (_hovered == value) {
@@ -5478,15 +5479,44 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
     });
   }
 
+  void _setPointerInArchiveAction(bool value) {
+    if (_pointerInArchiveAction == value) {
+      return;
+    }
+    setState(() {
+      _pointerInArchiveAction = value;
+    });
+  }
+
+  void _handleRowTap(ProjectChatHistoryItem item) {
+    if (_pointerInArchiveAction) {
+      return;
+    }
+    widget.onTap(item);
+  }
+
+  void _handleArchiveTap(ProjectChatHistoryItem item) {
+    _setPointerInArchiveAction(true);
+    widget.onArchive(item);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _setPointerInArchiveAction(false);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
     return MouseRegion(
       onEnter: (_) => _setHovered(true),
-      onExit: (_) => _setHovered(false),
+      onExit: (_) {
+        _setHovered(false);
+        _setPointerInArchiveAction(false);
+      },
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
-        onTap: () => widget.onTap(item),
+        onTap: () => _handleRowTap(item),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
           child: Row(
@@ -5537,19 +5567,29 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
               const SizedBox(width: 4),
               _HoverReveal(
                 visible: _hovered,
-                child: Tooltip(
-                  message: item.running ? 'Chat is running' : 'Archive chat',
-                  child: IconButton(
-                    visualDensity: VisualDensity.compact,
-                    constraints:
-                        const BoxConstraints.tightFor(width: 28, height: 28),
-                    padding: EdgeInsets.zero,
-                    onPressed:
-                        item.running ? null : () => widget.onArchive(item),
-                    icon: Icon(
-                      Icons.archive_outlined,
-                      size: 15,
-                      color: item.running ? tcLine : tcMuted,
+                child: MouseRegion(
+                  onEnter: (_) => _setPointerInArchiveAction(true),
+                  onExit: (_) => _setPointerInArchiveAction(false),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (_) => _setPointerInArchiveAction(true),
+                    onTapCancel: () => _setPointerInArchiveAction(false),
+                    child: Tooltip(
+                      message:
+                          item.running ? 'Chat is running' : 'Archive chat',
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                            width: 28, height: 28),
+                        padding: EdgeInsets.zero,
+                        onPressed:
+                            item.running ? null : () => _handleArchiveTap(item),
+                        icon: Icon(
+                          Icons.archive_outlined,
+                          size: 15,
+                          color: item.running ? tcLine : tcMuted,
+                        ),
+                      ),
                     ),
                   ),
                 ),

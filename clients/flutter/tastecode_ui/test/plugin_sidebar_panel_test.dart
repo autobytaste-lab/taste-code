@@ -1,0 +1,206 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ui/main.dart';
+
+PluginSummaryItem _pluginFixture({
+  String id = 'video',
+  String name = 'Video',
+  String state = 'ready',
+  String lastError = '',
+  List<Map<String, Object?>> actions = const [
+    {
+      'id': 'render',
+      'label': 'Render',
+      'description': 'Render a short vertical clip.',
+      'action': 'render',
+      'primary': true,
+    },
+    {
+      'id': 'copy',
+      'label': 'Copy',
+      'description': 'Copy the render prompt.',
+      'action': 'copy',
+      'primary': false,
+    },
+  ],
+}) {
+  return PluginSummaryItem.fromJson({
+    'id': id,
+    'name': name,
+    'version': '1.0.0',
+    'description': 'Create compact media workflows.',
+    'kind': 'builtin',
+    'enabled': true,
+    'state': state,
+    'lastError': lastError,
+    'toolCount': 2,
+    'root': '/tmp/plugin',
+    'ui': {
+      'rightSidebarTabs': [
+        {
+          'id': 'studio',
+          'title': 'Studio',
+          'icon': 'video',
+          'description': 'Create clips, inspect status, and review outputs.',
+          'renderer': 'workflowPanel',
+          'tool': 'video',
+          'inputLabel': 'Request',
+          'inputHint': 'Describe the clip',
+          'defaultOpen': true,
+          'actions': actions,
+        },
+      ],
+    },
+  });
+}
+
+Widget _panelHost(Widget child, {Size size = const Size(420, 720)}) {
+  return MaterialApp(
+    home: MediaQuery(
+      data: MediaQueryData(size: size),
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SizedBox(width: size.width, height: size.height, child: child),
+      ),
+    ),
+  );
+}
+
+void main() {
+  group('plugin right-sidebar compact dashboard', () {
+    testWidgets('renders compact sections and primary actions', (tester) async {
+      final plugin = _pluginFixture();
+      final item = pluginRightSidebarTabs([plugin]).single;
+      final calls = <String>[];
+
+      await tester.pumpWidget(_panelHost(PluginWorkflowPanel(
+        item: item,
+        onRunAction: (plugin, tab, action, input) async {
+          calls.add('${plugin.id}:${tab.id}:${action.id}:$input');
+        },
+      )));
+
+      expect(find.byKey(ValueKey('plugin-sidebar-body-${item.key}')),
+          findsOneWidget);
+      expect(find.byKey(ValueKey('plugin-dashboard-status-${item.key}')),
+          findsOneWidget);
+      expect(
+          find.byKey(ValueKey('plugin-dashboard-primary-actions-${item.key}')),
+          findsOneWidget);
+      expect(find.byKey(ValueKey('plugin-section-inputs-${item.key}')),
+          findsOneWidget);
+      expect(find.byKey(ValueKey('plugin-section-advanced-${item.key}')),
+          findsOneWidget);
+      expect(find.text('Status'), findsOneWidget);
+      expect(find.text('Inputs'), findsOneWidget);
+      expect(find.text('Advanced'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Render'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Copy'), findsOneWidget);
+
+      await tester.enterText(
+          find.byKey(ValueKey('plugin-sidebar-input-${item.key}')),
+          'make it compact');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Render'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(calls, ['video:studio:render:make it compact']);
+    });
+
+    testWidgets('keeps advanced details collapsed until opened',
+        (tester) async {
+      final plugin = _pluginFixture();
+      final item = pluginRightSidebarTabs([plugin]).single;
+
+      await tester.pumpWidget(_panelHost(PluginWorkflowPanel(
+        item: item,
+        onRunAction: (plugin, tab, action, input) async {},
+      )));
+
+      expect(find.textContaining('Runs through'), findsNothing);
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Runs through Video plugin tool `video`.'),
+          findsOneWidget);
+    });
+
+    testWidgets('shows compact failed status and retryable action',
+        (tester) async {
+      final plugin = _pluginFixture(
+          state: 'failed', lastError: 'permission denied while writing output');
+      final item = pluginRightSidebarTabs([plugin]).single;
+
+      await tester.pumpWidget(_panelHost(PluginWorkflowPanel(
+        item: item,
+        onRunAction: (plugin, tab, action, input) async {},
+      )));
+
+      expect(find.textContaining('Failed'), findsOneWidget);
+      expect(find.textContaining('permission denied'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Render'), findsOneWidget);
+    });
+
+    testWidgets('disables actions while one action is running', (tester) async {
+      final plugin = _pluginFixture();
+      final item = pluginRightSidebarTabs([plugin]).single;
+      final completer = Completer<void>();
+
+      await tester.pumpWidget(_panelHost(PluginWorkflowPanel(
+        item: item,
+        onRunAction: (plugin, tab, action, input) => completer.future,
+      )));
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Render'));
+      await tester.pump();
+
+      final copyButton = tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Copy'));
+      expect(copyButton.onPressed, isNull);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      completer.complete();
+      await tester.pumpAndSettle();
+      final enabledCopyButton = tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Copy'));
+      expect(enabledCopyButton.onPressed, isNotNull);
+    });
+
+    testWidgets('header truncates long plugin and tab labels', (tester) async {
+      final plugin = _pluginFixture(
+        id: 'very-long-plugin-id',
+        name: 'Very Long Plugin Name That Should Not Wrap In The Header',
+      );
+      final tab = plugin.ui.rightSidebarTabs.single;
+      final item = PluginRightSidebarTabBinding(
+        plugin: plugin,
+        tab: PluginRightSidebarTabItem(
+          id: tab.id,
+          title: 'Very Long Studio Tab Title That Should Truncate',
+          icon: tab.icon,
+          description: tab.description,
+          renderer: tab.renderer,
+          tool: tab.tool,
+          inputLabel: tab.inputLabel,
+          inputHint: tab.inputHint,
+          defaultOpen: tab.defaultOpen,
+          actions: tab.actions,
+        ),
+        key: pluginRightSidebarTabKey(plugin, tab),
+      );
+
+      await tester.pumpWidget(_panelHost(PluginSidebarHeader(item: item)));
+
+      final title = tester.widget<Text>(
+          find.text('Very Long Studio Tab Title That Should Truncate'));
+      final subtitleFinder = find.textContaining(
+          'Very Long Plugin Name That Should Not Wrap In The Header');
+      final subtitle = tester.widget<Text>(subtitleFinder);
+      expect(title.maxLines, 1);
+      expect(title.overflow, TextOverflow.ellipsis);
+      expect(subtitle.maxLines, 1);
+      expect(subtitle.overflow, TextOverflow.ellipsis);
+    });
+  });
+}

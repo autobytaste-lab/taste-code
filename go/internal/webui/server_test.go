@@ -3992,3 +3992,53 @@ func TestSettingsEndpointStructuredSaveRejectsSecretPatch(t *testing.T) {
 		t.Fatalf("validation response missing secret message: %s", rec.Body.String())
 	}
 }
+
+func TestTurnStreamWriterCoalescesRapidTextFlushes(t *testing.T) {
+	var buf bytes.Buffer
+	flusher := &countingFlusher{}
+	writer := &streamWriter{
+		encoder:       json.NewEncoder(&buf),
+		flusher:       flusher,
+		flushInterval: time.Hour,
+	}
+
+	writer.Write(streamEvent{Type: "start"})
+	if flusher.count != 1 {
+		t.Fatalf("start event flush count = %d, want 1", flusher.count)
+	}
+
+	writer.Write(streamEvent{Type: "text", Text: "a"})
+	writer.Write(streamEvent{Type: "text", Text: "b"})
+	if flusher.count != 1 {
+		t.Fatalf("rapid text deltas should be coalesced, flush count = %d", flusher.count)
+	}
+
+	writer.Flush()
+	if flusher.count != 2 {
+		t.Fatalf("explicit flush should publish pending text, flush count = %d", flusher.count)
+	}
+
+	writer.Write(streamEvent{Type: "done"})
+	if flusher.count != 3 {
+		t.Fatalf("done event should flush immediately, flush count = %d", flusher.count)
+	}
+
+	var got []streamEvent
+	if err := scanNDJSON(strings.NewReader(buf.String()), func(event streamEvent) error {
+		got = append(got, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan writer output: %v", err)
+	}
+	if len(got) != 4 || got[0].Type != "start" || got[1].Text != "a" || got[2].Text != "b" || got[3].Type != "done" {
+		t.Fatalf("unexpected stream events: %#v", got)
+	}
+}
+
+type countingFlusher struct {
+	count int
+}
+
+func (f *countingFlusher) Flush() {
+	f.count++
+}

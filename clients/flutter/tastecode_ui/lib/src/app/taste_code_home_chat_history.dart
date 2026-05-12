@@ -264,6 +264,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (confirmed != true) {
       return;
     }
+    final activeChatBeforeArchive = _activeChatId;
     _setHomeState(() {
       _status = 'archiving chat';
     });
@@ -276,7 +277,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         );
         archived += result.archived;
       }
-      _finishProjectChatHistoryArchive(chatId, archived);
+      _finishProjectChatHistoryArchive(
+        chatId,
+        archived,
+        activeChatBeforeArchive: activeChatBeforeArchive,
+      );
     } catch (error) {
       if (isArchiveFallbackError(error)) {
         try {
@@ -287,7 +292,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           if (!mounted) {
             return;
           }
-          _finishProjectChatHistoryArchive(chatId, archived);
+          _finishProjectChatHistoryArchive(
+            chatId,
+            archived,
+            activeChatBeforeArchive: activeChatBeforeArchive,
+          );
           return;
         } catch (_) {}
       }
@@ -355,10 +364,19 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     }
   }
 
-  void _finishProjectChatHistoryArchive(String chatId, int archived) {
+  void _finishProjectChatHistoryArchive(
+    String chatId,
+    int archived, {
+    required String activeChatBeforeArchive,
+  }) {
     _setHomeState(() {
+      final archivedActiveChat = activeChatBeforeArchive == chatId;
       _markChatHistoryArchived(_workspacePath, [chatId]);
       final totalArchived = archived + _removeLocalChatHistoryById(chatId);
+      if (!archivedActiveChat && _chatById(activeChatBeforeArchive) != null) {
+        _activeChatId = activeChatBeforeArchive;
+        _conversationStore.activeChatId = activeChatBeforeArchive;
+      }
       _setSavedChatHistoryForWorkspace(
         _workspacePath,
         _visibleSavedChatHistoryForWorkspace(
@@ -366,7 +384,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _savedChatHistoryForWorkspace(_workspacePath),
         ),
       );
-      _ensureActiveChatForWorkspace();
+      if (_chatById(_activeChatId) == null) {
+        _ensureActiveChatForWorkspace();
+      }
       _workspaceTodos = const [];
       _status = totalArchived > 0 ? 'chat archived' : 'chat not found';
     });
@@ -380,6 +400,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     Iterable<String> archivedIds,
   ) {
     _setHomeState(() {
+      final activeChatBeforeArchive = _activeChatId;
       _markChatHistoryArchived(_workspacePath, archivedIds);
       final totalArchived =
           archived + _removeLocalChatHistoryForActiveWorkspace();
@@ -390,7 +411,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _savedChatHistoryForWorkspace(_workspacePath),
         ),
       );
-      _ensureActiveChatForWorkspace();
+      if (_chatById(activeChatBeforeArchive) == null) {
+        _ensureActiveChatForWorkspace();
+      }
       _workspaceTodos = const [];
       _status =
           totalArchived > 0 ? 'chat history archived' : 'chat history empty';
