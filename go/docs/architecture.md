@@ -1,6 +1,6 @@
 # TasteCode-Go Architecture
 
-Last updated: 2026-05-11
+Last updated: 2026-05-12
 
 ## 1. High-Level Overview
 
@@ -190,10 +190,12 @@ Built on the BubbleTea TUI framework:
 ### `clients/flutter/tastecode_ui/` — Desktop/Mobile Client Shell
 - A Flutter client provides a richer local/mobile UI, including chat, project/runtime status panels, workspace browsing, settings, plugin management, provider selection, server/remote access control, runtime auth, and desktop/macOS packaging.
 - The client is intentionally thin: it communicates with the Go `internal/webui` HTTP API instead of embedding a separate conversation engine.
+- The Flutter package is organized as a Dart part-library rooted at `lib/src/tastecode_ui.dart`. Large UI surfaces are split into focused `src/app`, `src/components`, and `src/data` parts while sharing private styling constants, model helpers, and panel glue through the root library.
 - The empty-chat landing now uses the shared new-chat welcome banner across UI modes; GSD and Superpower capabilities remain available through commands/tools and side panels rather than replacing the central composer landing.
-- Project management keeps sidebar chat history scoped to the active workspace. Archived history IDs are filtered locally so late panel refreshes do not reinsert archived chats, and untouched "New chat" placeholders are hidden from project history.
+- Project management keeps sidebar chat history scoped to the active workspace. Archived history IDs are filtered locally so late panel refreshes do not reinsert archived chats, untouched "New chat" placeholders are hidden from project history, and active/running local chats remain authoritative over matching saved fork snapshots to avoid duplicate sidebar rows while turns are still streaming.
+- The right sidebar is a typed client boundary over runtime/plugin metadata. `components/review_panel.dart` owns generic panel orchestration, mode selection, and plugin tab binding; `components/plugin_sidebar_panel.dart` owns plugin-specific compact dashboard rendering (`PluginSidebarHeader`, `PluginWorkflowPanel`, primary actions, and collapsible `Inputs`, `Status`, and `Advanced` sections). Plugin actions still flow through `PluginRightSidebarTabItem`/`PluginRightSidebarActionItem` metadata and prompt generation, so this layout does not introduce a new Go plugin manifest/API contract.
 - Chat input accepts text plus temporary attachments. Picked/dropped files and images are copied into an app-owned temp upload directory; prompts expose only those temporary paths to the assistant and never the user's original source path. Temporary uploads are deleted after processing, when removed from queued input, and on client disposal.
-- Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go runtime API shapes (settings, todos, plugins, runtime/session metadata, provider choices, runtime auth, gateway status, Tailscale metadata) and UI-side helpers for tool previews, ANSI-aware terminal-style tool result presentation, attachment prompt composition, temporary upload cleanup, archive filtering, and status rendering.
+- Runtime parity tests in the Flutter tree validate the JSON models used by the app against the Go runtime API shapes (settings, todos, plugins, runtime/session metadata, provider choices, runtime auth, gateway status, Tailscale metadata) and UI-side helpers for tool previews, ANSI-aware terminal-style tool result presentation, attachment prompt composition, temporary upload cleanup, archive/filter/merge behavior, status rendering, and plugin right-sidebar dashboard structure.
 - Release automation includes `make build-flutter-macos` for the Flutter release bundle and `make build-flutter-macos-dmg` for the script-driven macOS DMG packaging path.
 
 ### `internal/tools/` — Built-in Tool Implementations

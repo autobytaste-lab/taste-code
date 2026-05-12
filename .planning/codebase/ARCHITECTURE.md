@@ -1,6 +1,6 @@
 # Codebase Architecture
 
-Live refreshed: 2026-05-11T00:00Z  
+Live refreshed: 2026-05-12T00:00Z  
 Workspace: `/Users/dev/autobytaste/taste-code`
 
 ## Architectural Shape
@@ -68,7 +68,10 @@ Fresh knowledge graph hub evidence:
 - Web API routes live in `go/internal/webui/server.go`; Flutter uses the local API base from `TASTECODE_API_BASE` and attaches either a pairing token or a signed-in runtime auth token for protected remote/public requests.
 - Runtime transport is HTTP + SSE + WebSocket. Chat turns stream typed events over `/api/turn`; terminals use `/api/terminals/{id}/ws`; tool calls and results are normalized into Flutter `RuntimeTool`/conversation elements before rendering.
 - Pairing/mobile/public URL docs reference `TASTECODE_PUBLIC_BASE_URL`, `TASTECODE_CLOUDFLARE_URL`, and `TASTECODE_REQUIRE_PAIRING_AUTH` for remote/mobile access. Tailscale routes now sit beside Cloudflare/public URL routes as a first-class remote runtime access path.
-- Flutter model tests are concentrated in `clients/flutter/tastecode_ui/test/*` and are the contract safety net for API JSON shape changes. Recent client architecture includes runtime auth DTOs, gateway status DTOs, Tailscale metadata, and terminal-style tool result presentation with ANSI-aware spans.
+- Flutter is organized as a part-library rooted at `clients/flutter/tastecode_ui/lib/src/tastecode_ui.dart`; large surface areas are split into focused parts under `src/app`, `src/components`, and `src/data` while sharing private constants/helpers through the root library.
+- The right sidebar is a typed Flutter boundary over runtime/plugin metadata. Generic panel orchestration and mode selection remain in `components/review_panel.dart`, while plugin-specific dashboard rendering is isolated in `components/plugin_sidebar_panel.dart` with `PluginSidebarHeader`, `PluginWorkflowPanel`, compact primary actions, and collapsible `Inputs`/`Status`/`Advanced` sections. Plugin action execution still flows through the existing `PluginRightSidebarTabItem`/`PluginRightSidebarActionItem` metadata and prompt generation rather than introducing a new plugin API.
+- Chat-history sidebar state is local-first and merges active local chats with saved project history in `runtime_models.dart`; active/running local chats are treated as authoritative over matching persisted fork snapshots to avoid duplicate rows while a turn is still streaming.
+- Flutter model and widget tests are concentrated in `clients/flutter/tastecode_ui/test/*` and are the contract safety net for API JSON shape and UI boundary changes. Recent client architecture includes runtime auth DTOs, gateway status DTOs, Tailscale metadata, terminal-style tool result presentation with ANSI-aware spans, chat-history merge behavior, and plugin right-sidebar dashboard structure.
 
 ## Runtime Auth, Remote Access, And Gateway Architecture
 

@@ -88,6 +88,7 @@ part 'components/conversation_tool_rows.dart';
 part 'components/conversation_workforce.dart';
 part 'components/sidebar.dart';
 part 'components/right_sidebar.dart';
+part 'components/plugin_sidebar_panel.dart';
 part 'components/review_panel.dart';
 part 'components/terminal_panel.dart';
 part 'components/composer.dart';

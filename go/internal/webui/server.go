@@ -39,6 +39,7 @@ const maxTerminalBacklogBytes = 256 * 1024
 const pairedRuntimeTokenTTL = 30 * 24 * time.Hour
 
 var turnStreamHeartbeatInterval = 10 * time.Second
+var turnStreamFlushInterval = 50 * time.Millisecond
 var workforcePubSubInterval = 2 * time.Second
 
 var webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*tui.BubbleREPLWorkforceEvent, error) {
@@ -4320,6 +4321,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	turnSummary := finishTurnGitSnapshot(r.Context(), turnGit)
 	if err != nil {
 		stopHeartbeat()
+		writer.Flush()
 		if summary := s.drainUIErrorSummary(); summary != nil {
 			writer.Write(streamEvent{Type: "ui_error_summary", UIErrors: summary})
 		}
@@ -4332,6 +4334,7 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopHeartbeat()
+	writer.Flush()
 	if summary := s.drainUIErrorSummary(); summary != nil {
 		writer.Write(streamEvent{Type: "ui_error_summary", UIErrors: summary})
 	}
@@ -4889,9 +4892,12 @@ func (s *Server) registerAsk(reply chan<- string) string {
 }
 
 type streamWriter struct {
-	mu      sync.Mutex
-	encoder *json.Encoder
-	flusher http.Flusher
+	mu            sync.Mutex
+	encoder       *json.Encoder
+	flusher       http.Flusher
+	flushInterval time.Duration
+	lastFlush     time.Time
+	pendingFlush  bool
 }
 
 func (w *streamWriter) Write(event streamEvent) {
@@ -4900,7 +4906,55 @@ func (w *streamWriter) Write(event streamEvent) {
 	if err := w.encoder.Encode(event); err != nil {
 		return
 	}
+	if w.shouldFlushLocked(event) {
+		w.flushLocked()
+	}
+}
+
+func (w *streamWriter) shouldFlushLocked(event streamEvent) bool {
+	if w.flusher == nil {
+		return false
+	}
+	if streamEventFlushesImmediately(event) {
+		return true
+	}
+	interval := w.flushInterval
+	if interval == 0 {
+		interval = turnStreamFlushInterval
+	}
+	if interval <= 0 {
+		return true
+	}
+	now := time.Now()
+	if w.lastFlush.IsZero() || now.Sub(w.lastFlush) >= interval {
+		return true
+	}
+	w.pendingFlush = true
+	return false
+}
+
+func (w *streamWriter) flushLocked() {
 	w.flusher.Flush()
+	w.lastFlush = time.Now()
+	w.pendingFlush = false
+}
+
+func (w *streamWriter) Flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.flusher == nil || !w.pendingFlush {
+		return
+	}
+	w.flushLocked()
+}
+
+func streamEventFlushesImmediately(event streamEvent) bool {
+	switch event.Type {
+	case "text", "thinking":
+		return false
+	default:
+		return true
+	}
 }
 
 func submitResultFromTUI(result tui.BubbleREPLSubmitResult, turnSummary *turnSummaryDTO) *submitResultDTO {
