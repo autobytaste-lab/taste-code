@@ -37,10 +37,37 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final runtimeToken = controller.state.runtimeToken.trim();
-    return TasteCodeHome(
+    final home = TasteCodeHome(
       api: runtimeToken.isEmpty
           ? baseApi
           : baseApi.withRuntimeAuthToken(runtimeToken),
+    );
+    return Stack(
+      children: [
+        home,
+        Positioned(
+          top: 12,
+          right: 16,
+          child: Material(
+            color: Colors.transparent,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: tcSurface.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: tcLine),
+              ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: AuthAccountBar(controller: controller),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

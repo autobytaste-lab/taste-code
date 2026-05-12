@@ -1167,7 +1167,7 @@ git commit -m "feat: add flutter auth controller"
 - Modify: root app/home files under `clients/flutter/tastecode_ui/lib/src/app/`
 - Create: `clients/flutter/tastecode_ui/test/auth_shell_test.dart`
 
-- [ ] **Step 1: Write failing widget tests**
+- [x] **Step 1: Write failing widget tests**
 
 Create tests:
 
@@ -1194,7 +1194,7 @@ testWidgets('auth error offers retry', (tester) async {
 });
 ```
 
-- [ ] **Step 2: Run widget tests to verify they fail**
+- [x] **Step 2: Run widget tests to verify they fail**
 
 Run:
 
@@ -1205,7 +1205,7 @@ flutter test test/auth_shell_test.dart
 
 Expected: FAIL because `AuthGate`/shell widgets do not exist.
 
-- [ ] **Step 3: Implement `AuthGate`**
+- [x] **Step 3: Implement `AuthGate`**
 
 Create `auth_shell.dart`:
 
@@ -1248,7 +1248,7 @@ Implement `_AuthLoadingView`, `_SignInView`, and `_AuthErrorView` in the same fi
 
 Each calls `onSignIn` with `google`, `apple`, `microsoft`, or `github`.
 
-- [ ] **Step 4: Gate app root**
+- [x] **Step 4: Gate app root**
 
 In `main.dart` or the current root app widget, instantiate:
 
@@ -1272,7 +1272,7 @@ AuthGate(
 
 Do not initialize protected runtime fetches before the authenticated child is built. Pass the stored runtime token into the `TasteCodeApi` used by the existing home once authenticated.
 
-- [ ] **Step 5: Add account display/logout entry point**
+- [x] **Step 5: Add account display/logout entry point**
 
 In the app bar/sidebar component that already shows server/runtime controls, add a compact signed-in display when `AuthStateKind.authenticated`:
 
@@ -1281,7 +1281,7 @@ Text(controller.state.account?.email ?? controller.state.account?.displayName ??
 TextButton(onPressed: controller.logout, child: const Text('Sign out'))
 ```
 
-- [ ] **Step 6: Run widget tests**
+- [x] **Step 6: Run widget tests**
 
 Run:
 
@@ -1292,7 +1292,7 @@ flutter test test/auth_shell_test.dart
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add clients/flutter/tastecode_ui/lib/main.dart clients/flutter/tastecode_ui/lib/src/app clients/flutter/tastecode_ui/lib/src/auth/auth_shell.dart clients/flutter/tastecode_ui/test/auth_shell_test.dart
