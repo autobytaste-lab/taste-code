@@ -1,0 +1,134 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ui/main.dart';
+
+void main() {
+  group('ChatPerformanceSnapshot', () {
+    test('fromChat counts messages and retained text without content', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Private title')
+        ..busy = true
+        ..queuedInputs = [
+          QueuedChatInput(
+            id: 1,
+            input: 'secret queued input',
+            displayText: 'secret queued display',
+            attachments: const [],
+          ),
+        ];
+      chat.messages.add(ChatMessage.user('secret user prompt'));
+      final assistant = ChatMessage.assistant('secret assistant response');
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+
+      final snapshot = ChatPerformanceSnapshot.fromChat(
+        chat,
+        pendingStreamTextChars: 7,
+        hydratedConversationCount: 2,
+        cachedSummaryCount: 5,
+      );
+
+      expect(snapshot.activeChatId, 'chat-1');
+      expect(snapshot.messageCount, 2);
+      expect(snapshot.userMessageCount, 1);
+      expect(snapshot.assistantMessageCount, 1);
+      expect(
+        snapshot.totalRetainedTextChars,
+        'secret user prompt'.length + 'secret assistant response'.length,
+      );
+      expect(snapshot.activeAssistantTextChars, 'secret assistant response'.length);
+      expect(snapshot.queuedInputCount, 1);
+      expect(snapshot.busy, isTrue);
+      expect(snapshot.pendingStreamTextChars, 7);
+      expect(snapshot.hydratedConversationCount, 2);
+      expect(snapshot.cachedSummaryCount, 5);
+
+      final logLine = snapshot.toLogFields().toString();
+      expect(logLine, isNot(contains('secret')));
+      expect(logLine, contains('totalRetainedTextChars'));
+    });
+
+    test('empty creates a zero-count snapshot', () {
+      const snapshot = ChatPerformanceSnapshot.empty(
+        activeChatId: 'empty-chat',
+        hydratedConversationCount: 0,
+        cachedSummaryCount: 1,
+      );
+
+      expect(snapshot.activeChatId, 'empty-chat');
+      expect(snapshot.messageCount, 0);
+      expect(snapshot.userMessageCount, 0);
+      expect(snapshot.assistantMessageCount, 0);
+      expect(snapshot.totalRetainedTextChars, 0);
+      expect(snapshot.activeAssistantTextChars, 0);
+      expect(snapshot.queuedInputCount, 0);
+      expect(snapshot.busy, isFalse);
+      expect(snapshot.pendingStreamTextChars, 0);
+      expect(snapshot.cachedSummaryCount, 1);
+    });
+  });
+
+  group('ChatPerformanceProbe', () {
+    test('disabled probe ignores counters and snapshots', () {
+      final logs = <String>[];
+      final probe = ChatPerformanceProbe(
+        enabled: false,
+        logSink: logs.add,
+      );
+
+      probe.recordHomeBuild();
+      probe.recordConversationSurfaceBuild(messageCount: 3);
+      probe.recordMessageBuild(role: MessageRole.user, index: 0, visible: true);
+      probe.recordActiveConversationRevision();
+      probe.recordStreamTextFlush(
+        ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
+      );
+      probe.recordScrollToBottom(immediate: true, scheduledAlready: false);
+      probe.emitCheckpoint(
+        'manual',
+        ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
+      );
+
+      expect(probe.counters.homeBuilds, 0);
+      expect(probe.counters.conversationSurfaceBuilds, 0);
+      expect(probe.counters.messageBuilds, 0);
+      expect(probe.lastSnapshot, isNull);
+      expect(logs, isEmpty);
+    });
+
+    test('enabled probe counts events and emits throttled logs', () {
+      final logs = <String>[];
+      final probe = ChatPerformanceProbe(
+        enabled: true,
+        logSink: logs.add,
+        logEvery: 2,
+      );
+      final snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-1');
+
+      probe.recordHomeBuild();
+      probe.recordConversationSurfaceBuild(messageCount: 4);
+      probe.recordMessageBuild(role: MessageRole.assistant, index: 1, visible: true);
+      probe.recordActiveConversationRevision();
+      probe.recordStreamTextFlush(snapshot);
+      probe.recordScrollToBottom(immediate: false, scheduledAlready: false);
+      probe.recordScrollToBottom(immediate: true, scheduledAlready: true);
+      probe.emitCheckpoint('manual', snapshot);
+
+      expect(probe.counters.homeBuilds, 1);
+      expect(probe.counters.conversationSurfaceBuilds, 1);
+      expect(probe.counters.messageBuilds, 1);
+      expect(probe.counters.activeConversationRevisions, 1);
+      expect(probe.counters.streamTextFlushes, 1);
+      expect(probe.counters.scrollToBottomRequests, 2);
+      expect(probe.counters.skippedScrollToBottomRequests, 1);
+      expect(probe.lastSnapshot, snapshot);
+      expect(logs, hasLength(8));
+      expect(logs.join('\n'), contains('homeBuild'));
+      expect(logs.join('\n'), contains('conversationSurfaceBuild'));
+      expect(logs.join('\n'), contains('messageBuild role=assistant index=1'));
+      expect(logs.join('\n'), contains('activeConversationRevision'));
+      expect(logs.join('\n'), contains('streamTextFlush'));
+      expect(logs.join('\n'), contains('scrollToBottom'));
+      expect(logs.join('\n'), contains('checkpoint:manual'));
+      expect(logs.join('\n'), isNot(contains('secret')));
+    });
+  });
+}

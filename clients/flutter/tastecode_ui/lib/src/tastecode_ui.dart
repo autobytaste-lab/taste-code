@@ -18,6 +18,7 @@ import 'package:xterm/xterm.dart';
 
 import 'app/app_config.dart';
 import 'app/toast.dart';
+import 'data/chat_performance_diagnostics.dart';
 import 'data/diff_models.dart';
 import 'data/file_entry.dart';
 import 'data/mobile_runtime_models.dart';
@@ -36,6 +37,7 @@ import 'domain/workflow_modes.dart';
 
 export 'app/app_config.dart';
 export 'app/toast.dart';
+export 'data/chat_performance_diagnostics.dart';
 export 'data/diff_models.dart';
 export 'data/file_entry.dart';
 export 'data/ios_push_bridge.dart';
