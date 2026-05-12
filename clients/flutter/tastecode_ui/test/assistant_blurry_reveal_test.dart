@@ -70,4 +70,60 @@ void main() {
 
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
   });
+  testWidgets(
+      'AssistantBlurryReveal keeps artifact widgets outside caller control',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              AssistantBlurryReveal(
+                revealKey: ValueKey('assistant-text'),
+                textLength: 30,
+                isStreaming: true,
+                child: Text('assistant text'),
+              ),
+              Text('artifact preview outside reveal'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final revealFinder = find.byType(AssistantBlurryReveal);
+    expect(revealFinder, findsOneWidget);
+    expect(
+      find.descendant(of: revealFinder, matching: find.text('assistant text')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: revealFinder,
+        matching: find.text('artifact preview outside reveal'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('AssistantBlurryReveal accepts final selectable markdown profile',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('final-markdown'),
+            textLength: 28,
+            isStreaming: false,
+            child: SelectableText('final assistant markdown'),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(AssistantBlurryReveal), findsOneWidget);
+    expect(find.text('final assistant markdown'), findsOneWidget);
+  });
 }
