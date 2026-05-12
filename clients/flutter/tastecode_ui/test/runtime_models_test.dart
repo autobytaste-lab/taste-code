@@ -7,6 +7,31 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  ProjectChatHistoryItem historyItem(
+    String id, {
+    String title = 'Chat history',
+    String preview = 'preview',
+    DateTime? createdAt,
+    bool active = false,
+    bool running = false,
+    int userCount = 1,
+    int assistantCount = 1,
+  }) {
+    return ProjectChatHistoryItem(
+      chatId: id,
+      title: title,
+      preview: preview,
+      turnCount: userCount,
+      userCount: userCount,
+      assistantCount: assistantCount,
+      messageCount: userCount + assistantCount,
+      active: active,
+      running: running,
+      status: running ? 'running' : 'ready',
+      createdAt: createdAt ?? DateTime.utc(2026, 5, 12),
+    );
+  }
+
   group('runtime auth models', () {
     test('RuntimeAuthProvider parses Clerk metadata', () {
       final provider = RuntimeAuthProvider.fromJson({
@@ -23,7 +48,8 @@ void main() {
       expect(provider.type, 'managed_auth');
       expect(provider.enabled, isTrue);
       expect(provider.required, isTrue);
-      expect(provider.nativeProviders, ['google', 'apple', 'microsoft', 'github']);
+      expect(
+          provider.nativeProviders, ['google', 'apple', 'microsoft', 'github']);
     });
 
     test('RuntimeAuthExchangeResult parses runtime session payload', () {
@@ -61,7 +87,8 @@ void main() {
   });
 
   group('runtime auth API', () {
-    test('exchangeClerkToken posts token and returns runtime session result', () async {
+    test('exchangeClerkToken posts token and returns runtime session result',
+        () async {
       final now = DateTime.utc(2026, 5, 12, 12).toIso8601String();
       final client = _CaptureJsonClient(
         statusCode: 200,
@@ -90,7 +117,8 @@ void main() {
           },
         }),
       );
-      final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+      final api =
+          TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
 
       final result = await api.exchangeClerkToken('clerk.jwt.value');
 
@@ -393,6 +421,116 @@ void main() {
     );
 
     expect(merged.map((item) => item.chatId), ['local-1']);
+  });
+
+  test('project chat history filters archived ids from local and saved lists',
+      () {
+    final visibleLocal = historyItem(
+      'local-visible',
+      title: 'visible local',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 3),
+    );
+    final archivedLocal = historyItem(
+      'local-archived',
+      title: 'archived local',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 2),
+    );
+    final visibleSaved = historyItem(
+      'saved-visible',
+      title: 'visible saved',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 1),
+    );
+    final archivedSaved = historyItem(
+      'saved-archived',
+      title: 'archived saved',
+      createdAt: DateTime.utc(2026, 5, 12, 12),
+    );
+
+    final merged = mergeProjectChatHistory(
+      local: [visibleLocal, archivedLocal],
+      saved: [visibleSaved, archivedSaved],
+      archivedIds: {'local-archived', 'saved-archived'},
+    );
+
+    expect(
+      merged.map((item) => item.chatId),
+      ['local-visible', 'saved-visible'],
+    );
+  });
+
+  test(
+      'project chat history dedupes duplicate ids before stable newest-first sort',
+      () {
+    final olderDuplicate = historyItem(
+      'chat-duplicate',
+      title: 'older duplicate',
+      createdAt: DateTime.utc(2026, 5, 12, 12),
+    );
+    final newerDuplicate = historyItem(
+      'chat-duplicate',
+      title: 'newer duplicate',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 5),
+    );
+    final newest = historyItem(
+      'chat-newest',
+      title: 'newest',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 6),
+    );
+    final oldest = historyItem(
+      'chat-oldest',
+      title: 'oldest',
+      createdAt: DateTime.utc(2026, 5, 12, 11, 59),
+    );
+
+    final merged = mergeProjectChatHistory(
+      local: const [],
+      saved: [olderDuplicate, oldest, newerDuplicate, newest],
+    );
+
+    expect(
+      merged.map((item) => item.chatId),
+      ['chat-newest', 'chat-duplicate', 'chat-oldest'],
+    );
+    expect(merged[1].title, 'newer duplicate');
+  });
+
+  test('project chat history archive removal does not rotate remaining items',
+      () {
+    final first = historyItem(
+      'chat-first',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 3),
+    );
+    final archived = historyItem(
+      'chat-archived',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 2),
+    );
+    final second = historyItem(
+      'chat-second',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 1),
+    );
+    final third = historyItem(
+      'chat-third',
+      createdAt: DateTime.utc(2026, 5, 12, 12),
+    );
+
+    final beforeArchive = mergeProjectChatHistory(
+      local: const [],
+      saved: [third, archived, first, second],
+    );
+    final afterArchive = mergeProjectChatHistory(
+      local: const [],
+      saved: [third, archived, first, second],
+      archivedIds: {'chat-archived'},
+    );
+
+    expect(
+      beforeArchive.map((item) => item.chatId),
+      ['chat-first', 'chat-archived', 'chat-second', 'chat-third'],
+    );
+    expect(
+      afterArchive.map((item) => item.chatId),
+      ['chat-first', 'chat-second', 'chat-third'],
+    );
   });
 
   test('chat conversation hides Superpower launch prefixes', () {

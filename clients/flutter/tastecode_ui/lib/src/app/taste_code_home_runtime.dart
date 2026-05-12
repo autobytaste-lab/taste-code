@@ -237,7 +237,8 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       chat.activeSkills.add(
         skill.toActiveRef(primary: chat.activeSkills.isEmpty),
       );
-      chat.messages.add(ChatMessage.assistant('Added skill ${skill.name} to this chat.'));
+      chat.messages.add(
+          ChatMessage.assistant('Added skill ${skill.name} to this chat.'));
       _conversationStore.activateHydrated(chat);
       _skillsPageVisible = false;
       _status = _busy ? 'running' : 'ready';

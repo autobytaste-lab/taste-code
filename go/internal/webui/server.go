@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	apipkg "github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
@@ -641,6 +642,19 @@ type providersResponse struct {
 type providerModelsResponse struct {
 	Models []string `json:"models"`
 	Error  string   `json:"error,omitempty"`
+}
+
+type providerModelsRequest struct {
+	ID             string `json:"id,omitempty"`
+	Type           string `json:"type,omitempty"`
+	BaseURL        string `json:"baseUrl,omitempty"`
+	Auth           string `json:"auth,omitempty"`
+	APIKeyEnv      string `json:"apiKeyEnv,omitempty"`
+	OpenAIAPI      string `json:"openAIAPI,omitempty"`
+	OAuthProvider  string `json:"oauthProvider,omitempty"`
+	OAuthTokenEnv  string `json:"oauthTokenEnv,omitempty"`
+	OAuthTokenPath string `json:"oauthTokenPath,omitempty"`
+	Model          string `json:"model,omitempty"`
 }
 
 type fileTreeResponse struct {
@@ -2205,8 +2219,12 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w, http.MethodGet)
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+		return
+	}
+	if r.Method == http.MethodPost {
+		s.handleProviderModelsForConfig(w, r)
 		return
 	}
 	if s.cfg.ProviderModels == nil {
@@ -2214,6 +2232,55 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	models, err := s.cfg.ProviderModels(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
+}
+
+func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Request) {
+	var req providerModelsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, providerModelsResponse{Models: []string{}, Error: fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	req.ID = strings.TrimSpace(req.ID)
+	req.Type = strings.TrimSpace(req.Type)
+	req.BaseURL = strings.TrimSpace(req.BaseURL)
+	req.Auth = strings.TrimSpace(req.Auth)
+	req.APIKeyEnv = strings.TrimSpace(req.APIKeyEnv)
+	req.OpenAIAPI = strings.TrimSpace(req.OpenAIAPI)
+	req.OAuthProvider = strings.TrimSpace(req.OAuthProvider)
+	req.OAuthTokenEnv = strings.TrimSpace(req.OAuthTokenEnv)
+	req.OAuthTokenPath = strings.TrimSpace(req.OAuthTokenPath)
+	req.Model = strings.TrimSpace(req.Model)
+	if req.BaseURL == "" {
+		writeJSON(w, http.StatusBadRequest, providerModelsResponse{Models: []string{}, Error: "provider baseUrl is required"})
+		return
+	}
+	if req.Type == "" {
+		req.Type = "openai-compatible"
+	}
+	endpoint := config.ProviderEndpointConfig{
+		Type:           req.Type,
+		BaseURL:        req.BaseURL,
+		Auth:           req.Auth,
+		APIKeyEnv:      req.APIKeyEnv,
+		OpenAIAPI:      req.OpenAIAPI,
+		OAuthProvider:  req.OAuthProvider,
+		OAuthTokenEnv:  req.OAuthTokenEnv,
+		OAuthTokenPath: req.OAuthTokenPath,
+	}
+	timeoutMS := s.cfg.RuntimeConfig.FeatureConfig.HTTPClient.TimeoutMS
+	if timeoutMS <= 0 {
+		timeoutMS = 8000
+	}
+	models, err := apipkg.FetchProviderModelsForEndpoint(
+		r.Context(),
+		endpoint,
+		time.Duration(timeoutMS)*time.Millisecond,
+	)
 	if err != nil {
 		writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
 		return
@@ -3952,6 +4019,19 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
 		return
 	}
+	if r.Method == http.MethodGet {
+		conversation, ok, err := s.loadChatHistoryConversation(chatID, workspaceRoot)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, conversation)
+		return
+	}
 	path, ok := s.resolveChatHistoryPath(chatID, workspaceRoot)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
@@ -3976,28 +4056,6 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: 1, Removed: 1})
 		return
 	}
-	loaded, err := sessionpkg.LoadFromPath(path)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	title := strings.TrimSpace(loaded.Title)
-	if item, ok := projectChatHistoryFromFile(path); ok && strings.TrimSpace(item.Title) != "" {
-		title = item.Title
-	}
-	if title == "" {
-		title = chatID
-	}
-	loadedThrough := time.Now().UTC().Format(time.RFC3339Nano)
-	if info, statErr := os.Stat(path); statErr == nil {
-		loadedThrough = info.ModTime().UTC().Format(time.RFC3339Nano)
-	}
-	writeJSON(w, http.StatusOK, chatConversationResponse{
-		ChatID:        chatID,
-		Title:         title,
-		Messages:      chatMessagesFromSession(loaded),
-		LoadedThrough: loadedThrough,
-	})
 }
 
 func parseChatHistoryMutationAction(r *http.Request) (string, error) {
@@ -5647,6 +5705,94 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 		AssistantCount: assistantCount,
 		MessageCount:   userCount + assistantCount,
 	}, true
+}
+
+func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string) (chatConversationResponse, bool, error) {
+	logicalID := canonicalChatHistoryID(chatID)
+	if logicalID == "" {
+		return chatConversationResponse{}, false, nil
+	}
+	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	store, err := sessionpkg.FromCwd(workspaceRoot)
+	if err != nil {
+		return chatConversationResponse{}, false, err
+	}
+	sessions, err := store.ListSessions()
+	if err != nil {
+		return chatConversationResponse{}, false, err
+	}
+	var summary *sessionpkg.ManagedSessionSummary
+	for i := range sessions {
+		if sessions[i].ID == logicalID {
+			summary = &sessions[i]
+			break
+		}
+	}
+	if summary == nil {
+		return chatConversationResponse{}, false, nil
+	}
+	loaded, err := store.LoadSession(summary.ID)
+	if err != nil {
+		return chatConversationResponse{}, false, err
+	}
+	loadedThrough := ""
+	if summary.ModifiedEpochMillis > 0 {
+		loadedThrough = time.UnixMilli(int64(summary.ModifiedEpochMillis)).UTC().Format(time.RFC3339Nano)
+	} else if info, statErr := os.Stat(loaded.Handle.Path); statErr == nil {
+		loadedThrough = info.ModTime().UTC().Format(time.RFC3339Nano)
+	}
+	title := chatHistoryTitleFromSession(loaded.Session, summary.ID)
+	return chatConversationResponse{
+		ChatID:        summary.ID,
+		Title:         title,
+		Messages:      chatMessagesFromSession(loaded.Session),
+		LoadedThrough: loadedThrough,
+	}, true, nil
+}
+
+func canonicalChatHistoryID(chatID string) string {
+	id := strings.TrimSpace(chatID)
+	for _, ext := range []string{".jsonl", ".json"} {
+		if strings.HasSuffix(id, ext) {
+			id = strings.TrimSuffix(id, ext)
+			break
+		}
+	}
+	const marker = ".rot-"
+	idx := strings.LastIndex(id, marker)
+	if idx > 0 && idx+len(marker) < len(id) {
+		suffix := id[idx+len(marker):]
+		allDigits := true
+		for _, r := range suffix {
+			if r < '0' || r > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits {
+			id = id[:idx]
+		}
+	}
+	return strings.TrimSpace(id)
+}
+
+func chatHistoryTitleFromSession(sess *sessionpkg.Session, fallback string) string {
+	if sess == nil {
+		return fallback
+	}
+	if title := strings.TrimSpace(sess.Title); title != "" {
+		return title
+	}
+	for _, message := range sess.Messages {
+		if message.Role != "user" {
+			continue
+		}
+		text := strings.TrimSpace(message.TextContent())
+		if text != "" {
+			return compactHistoryText(text, 72)
+		}
+	}
+	return fallback
 }
 
 func (s *Server) chatHistorySessionPaths(workspaceRoot string) ([]string, error) {

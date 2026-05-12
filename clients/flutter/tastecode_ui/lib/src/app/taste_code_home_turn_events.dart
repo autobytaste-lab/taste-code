@@ -375,8 +375,16 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         case 'token_speed':
           final speed = event.tokenSpeed;
           if (speed != null) {
-            chat.status =
-                'prompt ${speed.promptProcessingMs}ms / ttft ${speed.timeToFirstTokenMs}ms / decode ${speed.decodeMs}ms';
+            final parts = <String>[];
+            if (speed.promptProcessingMs > 0) {
+              parts.add('prompt ${speed.promptProcessingMs}ms');
+            }
+            if (speed.outputTokens > 0) {
+              parts.add('${speed.outputTokens} out');
+            }
+            if (parts.isNotEmpty) {
+              chat.status = parts.join(' / ');
+            }
           }
           break;
         case 'compaction':

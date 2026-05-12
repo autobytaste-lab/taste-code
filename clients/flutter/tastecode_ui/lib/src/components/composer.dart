@@ -2302,25 +2302,12 @@ class _ComposerTextInput extends StatelessWidget {
             if (skillPrefixMode) ...[
               Padding(
                 padding: EdgeInsets.only(top: mobileLayout ? 9 : 0),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: skillPrefixColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: skillPrefixColor.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  child: Text(
-                    skillPrefixLabel,
-                    style: TextStyle(
-                      color: skillPrefixColor,
-                      fontSize: 12,
-                      fontWeight: tcAppStrongFontWeight,
-                    ),
+                child: Text(
+                  skillPrefixLabel,
+                  style: TextStyle(
+                    color: skillPrefixColor,
+                    fontSize: 12,
+                    fontWeight: tcAppStrongFontWeight,
                   ),
                 ),
               ),

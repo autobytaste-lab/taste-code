@@ -107,7 +107,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     _inputController.clear();
     _setHomeState(() {
       _pluginsPageVisible = false;
-      _skillsPageVisible = false;
+      _providerManagerPageVisible = false;
       _pendingAttachments = const [];
       _attachmentDropActive = false;
       if (chat.busy) {
@@ -264,7 +264,8 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     while (true) {
       var receivedEvent = false;
       try {
-        final promptForRuntime = await _promptForRuntimeTurn(chat, queued.input);
+        final promptForRuntime =
+            await _promptForRuntimeTurn(chat, queued.input);
         await for (final event in _api.streamTurn(
           promptForRuntime,
           chatId: chat.id,
@@ -298,7 +299,6 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       }
     }
   }
-
 
   Future<String> _promptForRuntimeTurn(
     ChatConversation chat,

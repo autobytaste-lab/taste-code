@@ -460,34 +460,7 @@ class _ReviewPanel extends StatelessWidget {
                     ],
                   )
                 else if (effectiveMode == ReviewPanelMode.tailscale)
-                  const Row(
-                    children: [
-                      Icon(Icons.vpn_lock_outlined, size: 16, color: tcBlue),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Tailscale remote access',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tcText,
-                            fontWeight: tcAppFontWeight,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'tailnet • policy',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: TextStyle(color: tcMuted, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  )
+                  const SizedBox.shrink()
                 else if (effectiveMode == ReviewPanelMode.superpower)
                   Row(
                     children: [

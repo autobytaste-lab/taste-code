@@ -37,10 +37,24 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onArchiveHistory: _archiveProjectChatHistory,
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsTab,
+      onOpenProviderManager: _openProviderManagerPage,
       onOpenSkills: _openSkillsPage,
       onOpenPlugins: _openPluginsPage,
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
+    );
+  }
+
+  Widget _buildProviderManagerPage() {
+    return _ProviderManagerPage(
+      settings:
+          _settings?.workspace.settings ?? WorkspaceSettingsBody.defaults(),
+      secrets:
+          _settings?.workspace.secrets ?? const <String, SettingsSecretState>{},
+      parseError: _settings?.parseError.trim() ?? '',
+      saving: _providerManagerSaving,
+      onSave: _saveProviderManagerSettings,
+      onFetchModels: _api.fetchProviderModelsForConfig,
     );
   }
 
@@ -72,6 +86,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
         _setHomeState(() {
           _pluginsPageVisible = false;
           _skillsPageVisible = false;
+          _providerManagerPageVisible = false;
           _status = _busy ? 'running' : 'ready';
         });
         _focusNode.requestFocus();

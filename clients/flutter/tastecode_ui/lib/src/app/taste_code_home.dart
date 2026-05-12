@@ -68,6 +68,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _developerLogsLoading = false;
   bool _pluginsPageVisible = false;
   bool _skillsPageVisible = false;
+  bool _providerManagerPageVisible = false;
+  bool _providerManagerSaving = false;
   bool _providerLoading = false;
   bool _modelLoading = false;
   bool _attachmentDropActive = false;
@@ -187,17 +189,21 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _chatPerformanceProbe.recordHomeBuild();
     final showPluginsPage = _pluginsPageVisible;
     final showSkillsPage = _skillsPageVisible;
-    final showStandalonePage = showPluginsPage || showSkillsPage;
+    final showProviderManagerPage = _providerManagerPageVisible;
+    final showStandalonePage =
+        showPluginsPage || showSkillsPage || showProviderManagerPage;
     final showNewChatLanding = !showStandalonePage && _messages.isEmpty;
     final mobileLayout = isMobileLayout(context);
     return _TasteCodeHomeShell(
       state: _TasteCodeHomeShellState(
         scaffoldKey: _scaffoldKey,
-        title: showSkillsPage
-            ? 'Skills'
-            : showPluginsPage
-                ? 'Plugins'
-                : _activeChatTitle,
+        title: showProviderManagerPage
+            ? 'Provider Manager'
+            : showSkillsPage
+                ? 'Skills'
+                : showPluginsPage
+                    ? 'Plugins'
+                    : _activeChatTitle,
         projectName: _projectName,
         diff: _diff,
         status: _status,
@@ -330,11 +336,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       reviewPanelBuilder: (_) => _buildReviewPanel(),
       mainSurface: showNewChatLanding
           ? _buildNewChatLanding()
-          : showSkillsPage
-              ? _buildSkillsPage()
-              : showPluginsPage
-                  ? _buildPluginsPage()
-                  : _buildConversation(),
+          : showProviderManagerPage
+              ? _buildProviderManagerPage()
+              : showSkillsPage
+                  ? _buildSkillsPage()
+                  : showPluginsPage
+                      ? _buildPluginsPage()
+                      : _buildConversation(),
       composerBuilder: ({
         required padding,
         required mobileLayout,

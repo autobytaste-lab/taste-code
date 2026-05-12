@@ -129,6 +129,41 @@ func (c *Client) ProviderModels(ctx context.Context) ([]string, error) {
 	return c.fetchProviderModels(ctx)
 }
 
+// FetchProviderModelsForEndpoint returns model IDs advertised by an explicit
+// provider endpoint. It intentionally uses the endpoint base URL as-is instead
+// of applying process-level provider base URL overrides.
+func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.ProviderEndpointConfig, timeout time.Duration) ([]string, error) {
+	baseURL := strings.TrimSpace(endpoint.BaseURL)
+	if baseURL == "" {
+		return nil, fmt.Errorf("provider base URL is required")
+	}
+	provider, _ := providerFromEndpointType(endpoint.Type)
+	authSettings := clientAuthSettings{
+		openAIAPI:      strings.TrimSpace(endpoint.OpenAIAPI),
+		apiKeyEnv:      strings.TrimSpace(endpoint.APIKeyEnv),
+		authMode:       strings.TrimSpace(endpoint.Auth),
+		oauthProvider:  strings.TrimSpace(endpoint.OAuthProvider),
+		oauthTokenEnv:  strings.TrimSpace(endpoint.OAuthTokenEnv),
+		oauthTokenPath: strings.TrimSpace(endpoint.OAuthTokenPath),
+	}
+	authSettings.inferOAuthFromAlias(endpoint.Type)
+	if timeout <= 0 {
+		timeout = 8 * time.Second
+	}
+	client := &Client{
+		httpClient:     newSharedHTTPClient(timeout),
+		provider:       provider,
+		baseURL:        baseURL,
+		openAIAPI:      resolveOpenAIAPI(provider, baseURL, authSettings),
+		apiKeyEnv:      authSettings.apiKeyEnv,
+		authMode:       authSettings.authMode,
+		oauthProvider:  authSettings.oauthProvider,
+		oauthTokenEnv:  authSettings.oauthTokenEnv,
+		oauthTokenPath: authSettings.oauthTokenPath,
+	}
+	return client.ProviderModels(ctx)
+}
+
 func (c *Client) providerModelsEndpoint() string {
 	base := strings.TrimRight(strings.TrimSpace(c.baseURL), "/")
 	if c.provider == config.ProviderAnthropic {

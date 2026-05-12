@@ -86,6 +86,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
           );
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _extraProjects = mergedSavedProjects;
       _activeWorkspacePath = selectedProject.path;
       _expandedProjectPaths
@@ -126,6 +127,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _chatHistoryLoadingWorkspaces.remove(path);
       if (closingActive) {
         _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
         _activeWorkspacePath = '';
         _workspaceTodos = const [];
         _resetRightPanelTabsForWorkspace();
@@ -183,6 +185,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _activeWorkspacePath = path;
       _expandedProjectPaths
         ..clear()
@@ -261,6 +264,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = true;
       _skillsPageVisible = false;
+      _providerManagerPageVisible = false;
       _status = 'plugins';
     });
   }
@@ -269,9 +273,19 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _skillsPageVisible = true;
+      _providerManagerPageVisible = false;
       _status = 'skills';
     });
     await _loadSkills();
+  }
+
+  void _openProviderManagerPage() {
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _skillsPageVisible = false;
+      _providerManagerPageVisible = true;
+      _status = 'provider manager';
+    });
   }
 
   Future<void> _pickAttachments() async {

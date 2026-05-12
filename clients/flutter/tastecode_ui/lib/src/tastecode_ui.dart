@@ -105,4 +105,3 @@ part 'components/terminal_panel.dart';
 part 'components/composer.dart';
 part 'components/server_control.dart';
 part 'components/superpower_panel.dart';
-part 'components/mobile_workspace.dart';

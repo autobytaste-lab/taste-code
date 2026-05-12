@@ -5,6 +5,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   void _startNewLocalChat() {
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _createFreshLocalChat(activate: true);
       _workspaceTodos = const [];
     });
@@ -13,9 +14,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   void _insertPrompt(String prompt) {
-    if (_pluginsPageVisible) {
+    if (_pluginsPageVisible || _providerManagerPageVisible) {
       _setHomeState(() {
         _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
       });
     }
     _inputController.text = prompt;
@@ -30,9 +32,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (trimmed.isEmpty) {
       return;
     }
-    if (_pluginsPageVisible) {
+    if (_pluginsPageVisible || _providerManagerPageVisible) {
       _setHomeState(() {
         _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
       });
     }
     final display = displayText?.trim();
@@ -109,6 +112,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       if (cached != null) {
         _setHomeState(() {
           _pluginsPageVisible = false;
+          _providerManagerPageVisible = false;
           _chats.removeWhere((chat) => chat.id == chatId);
           _chats.insert(0, cached);
           _activeChatId = chatId;
@@ -171,6 +175,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     }
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _ensureHistoryPlaceholder(item);
       _hydratingChatIds.add(chatId);
       _chatHydrationErrors.remove(chatId);
@@ -373,7 +378,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       final archivedActiveChat = activeChatBeforeArchive == chatId;
       _markChatHistoryArchived(_workspacePath, [chatId]);
       final totalArchived = archived + _removeLocalChatHistoryById(chatId);
-      if (!archivedActiveChat && _chatById(activeChatBeforeArchive) != null) {
+      if (archivedActiveChat) {
+        _activateFreshChatAfterArchive();
+      } else if (_chatById(activeChatBeforeArchive) != null) {
         _activeChatId = activeChatBeforeArchive;
         _conversationStore.activeChatId = activeChatBeforeArchive;
       }
@@ -412,7 +419,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         ),
       );
       if (_chatById(activeChatBeforeArchive) == null) {
-        _ensureActiveChatForWorkspace();
+        _activateFreshChatAfterArchive();
       }
       _workspaceTodos = const [];
       _status =
@@ -539,6 +546,18 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
     }
     _ensureLocalChat(activate: true);
+  }
+
+  void _activateFreshChatAfterArchive() {
+    final reusable = findReusableEmptyChatForWorkspace(_chats, _workspacePath);
+    if (reusable != null) {
+      _removeDuplicateEmptyChats(reusable);
+      reusable.context = freshChatRuntimeContext(_session);
+      _activeChatId = reusable.id;
+      _conversationStore.activateHydrated(reusable);
+      return;
+    }
+    _createFreshLocalChat(activate: true);
   }
 
   String get _activeChatTitle {

@@ -27,6 +27,7 @@ import (
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 	"github.com/gorilla/websocket"
 )
 
@@ -1193,6 +1194,38 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 		t.Fatalf("models = %v, want sorted unique list", models.Models)
 	}
 
+	t.Setenv("OPENAI_BASE_URL", "http://127.0.0.1:1/v1")
+	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Fatalf("model path = %q, want /v1/models", r.URL.Path)
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"data": []map[string]string{
+				{"id": "beta"},
+				{"id": "alpha"},
+				{"id": "alpha"},
+			},
+		})
+	}))
+	defer modelServer.Close()
+	fetchReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/providers/models",
+		strings.NewReader(`{"id":"draft","type":"openai-compatible","baseUrl":`+strconv.Quote(modelServer.URL+"/v1")+`,"auth":"none"}`),
+	)
+	fetchRec := httptest.NewRecorder()
+	handler.ServeHTTP(fetchRec, fetchReq)
+	if fetchRec.Code != http.StatusOK {
+		t.Fatalf("fetch models status = %d, want 200: %s", fetchRec.Code, fetchRec.Body.String())
+	}
+	var fetched providerModelsResponse
+	if err := json.NewDecoder(fetchRec.Body).Decode(&fetched); err != nil {
+		t.Fatalf("decode fetched models: %v", err)
+	}
+	if fetched.Error != "" || strings.Join(fetched.Models, ",") != "alpha,beta" {
+		t.Fatalf("fetched models = %+v, want alpha,beta without error", fetched)
+	}
+
 	postReq := httptest.NewRequest(http.MethodPost, "/api/providers/switch", strings.NewReader(`{"id":"codex"}`))
 	postRec := httptest.NewRecorder()
 	handler.ServeHTTP(postRec, postReq)
@@ -2073,6 +2106,66 @@ func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 	}
 	if body.Messages[2].Text != "Add a review panel" {
 		t.Fatalf("unexpected third message: %+v", body.Messages[2])
+	}
+}
+
+func TestChatHistoryItemEndpointLoadsMergedRotatedFamily(t *testing.T) {
+	dir := t.TempDir()
+	store, err := sessionpkg.FromCwd(dir)
+	if err != nil {
+		t.Fatalf("session store: %v", err)
+	}
+	base := sessionpkg.New().WithWorkspaceRoot(dir)
+	base.SessionID = "chat-rotated"
+	base.CreatedAtMS = 1000
+	base.UpdatedAtMS = 3000
+	handle := store.CreateHandle(base.SessionID)
+
+	rotated := sessionpkg.New().WithWorkspaceRoot(dir)
+	rotated.SessionID = base.SessionID
+	rotated.CreatedAtMS = base.CreatedAtMS
+	rotated.UpdatedAtMS = 2000
+	rotated.Messages = []types.ConversationMessage{
+		types.NewUserText("A from rotated"),
+		types.NewUserText("B shared"),
+	}
+	rotatedPath := strings.TrimSuffix(handle.Path, filepath.Ext(handle.Path)) + ".rot-1778559248735.jsonl"
+	if err := rotated.SaveToPath(rotatedPath); err != nil {
+		t.Fatalf("save rotated session: %v", err)
+	}
+
+	active := sessionpkg.New().WithWorkspaceRoot(dir)
+	active.SessionID = base.SessionID
+	active.CreatedAtMS = base.CreatedAtMS
+	active.UpdatedAtMS = base.UpdatedAtMS
+	active.Messages = []types.ConversationMessage{
+		types.NewUserText("B shared"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("C from active")}),
+	}
+	if err := active.SaveToPath(handle.Path); err != nil {
+		t.Fatalf("save active session: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history/chat-rotated.rot-1778559248735?workspaceRoot="+url.QueryEscape(dir), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body chatConversationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode chat conversation: %v", err)
+	}
+	if body.ChatID != "chat-rotated" {
+		t.Fatalf("chat id = %q, want logical family id", body.ChatID)
+	}
+	got := make([]string, 0, len(body.Messages))
+	for _, message := range body.Messages {
+		got = append(got, message.Text)
+	}
+	if strings.Join(got, "|") != "A from rotated|B shared|C from active" {
+		t.Fatalf("messages = %v, want merged rotated family", got)
 	}
 }
 
