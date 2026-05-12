@@ -218,4 +218,68 @@ void main() {
         findsOneWidget);
   });
 
+
+
+  testWidgets('streaming placeholder appears before first complete block',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Partial paragraph',
+            selectable: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Partial paragraph'), findsNothing);
+    expect(find.text('Writing…'), findsOneWidget);
+  });
+
+  testWidgets('streaming placeholder is replaced by completed visible block',
+      (tester) async {
+    Widget build(String text) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: text,
+            selectable: false,
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Partial paragraph'));
+    expect(find.text('Writing…'), findsOneWidget);
+    expect(find.text('Partial paragraph'), findsNothing);
+
+    await tester.pumpWidget(build('Complete paragraph.\n\nHidden tail'));
+    await tester.pump();
+
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.text('Complete paragraph.\n\n'), findsOneWidget);
+    expect(find.textContaining('Hidden tail'), findsNothing);
+  });
+
+  testWidgets('final selectable assistant text bypasses streaming placeholder',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Only paragraph without trailing blank line',
+            selectable: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.text('Only paragraph without trailing blank line'), findsOneWidget);
+  });
+
 }
