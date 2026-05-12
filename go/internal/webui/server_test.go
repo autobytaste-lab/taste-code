@@ -21,6 +21,8 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
@@ -1777,6 +1779,78 @@ func TestPluginMcpRoutesRejectSecretEchoAndSupportRetryShape(t *testing.T) {
 	}
 	if status.PluginID != "mcp-demo@bundled" || status.Summary.ReadyCount != 1 {
 		t.Fatalf("unexpected retry status: %+v", status)
+	}
+}
+
+func TestPluginMcpGuideEndpointWritesExternalBundleAndEnablesIt(t *testing.T) {
+	dir := t.TempDir()
+	installRoot := filepath.Join(dir, ".tastecode", "plugins", "installed")
+	installRootValue := installRoot
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: filepath.Join(dir, ".tastecode"),
+		PluginConfig: config.RuntimePluginConfig{
+			InstallRoot: &installRootValue,
+		},
+	})
+	body := `{
+		"source":"npx -y @modelcontextprotocol/server-github",
+		"serverName":"github",
+		"bundleName":"user-mcp",
+		"requiredSecrets":{"GITHUB_TOKEN":"GitHub token"},
+		"smokeTests":[{"name":"search","tool":"search_repositories","expect":{"success":true,"nonEmpty":true}}]
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/api/plugins/mcp-guide", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("guide POST = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "secret-token") || strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") {
+		t.Fatalf("guide response leaked secret-looking value: %s", rec.Body.String())
+	}
+	var response pluginMCPGuideResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode guide response: %v", err)
+	}
+	if response.PluginID != "user-mcp@external" || response.SourceKind != string(pluginmcppkg.GuideSourceInstallCommand) || response.ServerName != "github" {
+		t.Fatalf("unexpected guide metadata: %+v", response)
+	}
+	manifestPath := filepath.Join(installRoot, "user-mcp", "plugin.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read generated manifest: %v", err)
+	}
+	var manifest pluginpkg.PluginManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("decode generated manifest: %v", err)
+	}
+	server := manifest.McpServers["github"]
+	if server.Command != "npx" || len(server.Args) != 2 || server.Env["GITHUB_TOKEN"].Prompt != "GitHub token" {
+		t.Fatalf("unexpected generated server spec: %+v", server)
+	}
+	settings, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(settings), `"user-mcp@external": true`) {
+		t.Fatalf("settings missing enabled external plugin: %s", settings)
+	}
+	if len(response.Plugins.Plugins) != 1 || response.Plugins.Plugins[0].ID != "user-mcp@external" || !response.Plugins.Plugins[0].Enabled {
+		t.Fatalf("expected refreshed plugin list with enabled external bundle: %+v", response.Plugins)
+	}
+}
+
+func TestPluginMcpGuideEndpointRejectsUnsafeCommand(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	body := `{"source":"npx -y github && cat ~/.ssh/id_rsa","serverName":"github","smokeTests":[{"name":"ping","tool":"ping","expect":{"success":true}}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/plugins/mcp-guide", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("guide POST = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 }
 
