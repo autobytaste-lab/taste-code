@@ -1839,7 +1839,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit Task 5**
+- [x] **Step 8: Commit Task 5**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
@@ -1861,7 +1861,7 @@ git commit -m "feat: add flutter skills manager page"
 - Modify: `clients/flutter/tastecode_ui/lib/src/tastecode_ui.dart`
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Add failing tests for active skill stack prompt composition**
+- [x] **Step 1: Add failing tests for active skill stack prompt composition**
 
 In `widget_test.dart`, add pure Dart tests:
 
@@ -1894,7 +1894,7 @@ test('ChatConversation reusable empty chat excludes skill scoped chats', () {
 });
 ```
 
-- [ ] **Step 2: Run tests and verify they fail**
+- [x] **Step 2: Run tests and verify they fail**
 
 Run:
 
@@ -1904,7 +1904,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui && flutter tes
 
 Expected: FAIL because `composeSkillPrompt` and `ChatConversation.activeSkills` do not exist.
 
-- [ ] **Step 3: Add active skill stack to `ChatConversation`**
+- [x] **Step 3: Add active skill stack to `ChatConversation`**
 
 In `runtime_models.dart`, update `ChatConversation` constructor and fields:
 
@@ -1929,7 +1929,7 @@ Update `isReusableEmptyChat` to include:
 activeSkills.isEmpty &&
 ```
 
-- [ ] **Step 4: Add prompt composition helper**
+- [x] **Step 4: Add prompt composition helper**
 
 In `runtime_models.dart`, near chat helpers, add:
 
@@ -1960,7 +1960,7 @@ String composeSkillPrompt({
 }
 ```
 
-- [ ] **Step 5: Create reusable badges widget**
+- [x] **Step 5: Create reusable badges widget**
 
 Create `clients/flutter/tastecode_ui/lib/src/components/skill_badges.dart`:
 
@@ -2006,7 +2006,7 @@ Add part export in `tastecode_ui.dart`:
 part 'components/skill_badges.dart';
 ```
 
-- [ ] **Step 6: Implement run/add skill chat callbacks**
+- [x] **Step 6: Implement run/add skill chat callbacks**
 
 In `taste_code_home_runtime.dart`, add:
 
@@ -2039,7 +2039,7 @@ Future<void> _addSkillToCurrentChat(SkillCatalogEntry skill) async {
 
 If `_createLocalChat` currently does not accept `activeSkills`, update its signature to pass the list into `ChatConversation`.
 
-- [ ] **Step 7: Compose prompts before streaming turns**
+- [x] **Step 7: Compose prompts before streaming turns**
 
 In the method that calls `_api.streamTurn(...)` or submits user prompts, before sending the prompt, add:
 
@@ -2065,7 +2065,7 @@ if (activeSkills.isNotEmpty) {
 
 Use `promptForRuntime` only for the runtime request. Keep the visible user message as the original `prompt` so chat history remains readable.
 
-- [ ] **Step 8: Render badges in chat header and composer**
+- [x] **Step 8: Render badges in chat header and composer**
 
 In the chat header area in `taste_code_home_shell.dart` or `taste_code_home.dart`, render:
 
@@ -2107,7 +2107,7 @@ void _removeActiveSkillFromChat(ActiveSkillRef skill) {
 }
 ```
 
-- [ ] **Step 9: Persist active skills in chat history/session DTOs**
+- [x] **Step 9: Persist active skills in chat history/session DTOs**
 
 In `taste_code_home_chat_history.dart`, where `ProjectChatHistoryItem` or session snapshots are created from `ChatConversation`, include:
 
@@ -2125,7 +2125,7 @@ activeSkills: _list(json['activeSkills'])
 
 If the existing persistence type does not use raw maps, add a `List<ActiveSkillRef> activeSkills` field following the existing pattern and default it to `const []`.
 
-- [ ] **Step 10: Run skill chat tests**
+- [x] **Step 10: Run skill chat tests**
 
 Run:
 
