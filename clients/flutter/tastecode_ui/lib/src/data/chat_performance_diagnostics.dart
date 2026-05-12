@@ -226,7 +226,8 @@ class ChatPerformanceProbe {
       return;
     }
     lastSnapshot = snapshot;
-    counters = counters.copyWith(streamTextFlushes: counters.streamTextFlushes + 1);
+    counters =
+        counters.copyWith(streamTextFlushes: counters.streamTextFlushes + 1);
     _logCounterIfDue(
       'streamTextFlush snapshot=${snapshot.toLogFields()}',
       counters.streamTextFlushes,
