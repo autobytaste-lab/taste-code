@@ -3006,6 +3006,9 @@ String toolTitle(RuntimeTool tool) {
 
 String simplifyToolName(String raw) {
   final name = raw.trim().toLowerCase();
+  if (name.contains('todo') || name.contains('plan')) {
+    return 'todo';
+  }
   if (name.contains('edit') || name.contains('update')) {
     return 'edit';
   }
@@ -3028,9 +3031,6 @@ String simplifyToolName(String raw) {
   }
   if (name.contains('search') || name == 'rg') {
     return 'search';
-  }
-  if (name.contains('todo') || name.contains('plan')) {
-    return 'todo';
   }
   return raw.trim().isEmpty ? 'tool' : raw.trim();
 }
