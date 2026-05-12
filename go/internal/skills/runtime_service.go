@@ -99,6 +99,164 @@ func (s Service) Create(req CreateRequest) (CatalogEntry, error) {
 	}, nil
 }
 
+// List returns all discovered skills as normalized catalog entries.
+func (s Service) List() ([]CatalogEntry, error) {
+	items, err := s.manager.List()
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]CatalogEntry, 0, len(items))
+	for _, item := range items {
+		entries = append(entries, s.entryFromSkill(item))
+	}
+	return entries, nil
+}
+
+// Get returns one skill and its Markdown content.
+func (s Service) Get(id string) (CatalogDetail, error) {
+	entry, skill, err := s.resolveCatalogEntry(id)
+	if err != nil {
+		return CatalogDetail{}, err
+	}
+	data, err := os.ReadFile(skill.Path)
+	if err != nil {
+		return CatalogDetail{}, fmt.Errorf("read skill file: %w", err)
+	}
+	return CatalogDetail{CatalogEntry: entry, Markdown: string(data)}, nil
+}
+
+// Update rewrites Markdown for an editable TasteCode-native project skill.
+func (s Service) Update(id string, req UpdateRequest) (CatalogDetail, error) {
+	entry, skill, err := s.resolveCatalogEntry(id)
+	if err != nil {
+		return CatalogDetail{}, err
+	}
+	if !entry.Editable || !s.isTasteCodeProjectSkillPath(skill.Path) {
+		return CatalogDetail{}, fmt.Errorf("skill %q is read-only", entry.Name)
+	}
+	markdown := strings.TrimSpace(req.Markdown)
+	if markdown == "" {
+		return CatalogDetail{}, fmt.Errorf("markdown must not be empty")
+	}
+	if err := os.WriteFile(skill.Path, []byte(markdown+"\n"), 0o644); err != nil {
+		return CatalogDetail{}, fmt.Errorf("write skill file: %w", err)
+	}
+	return s.Get(entry.ID)
+}
+
+// Delete removes one editable TasteCode-native project skill directory.
+func (s Service) Delete(id string) error {
+	entry, skill, err := s.resolveCatalogEntry(id)
+	if err != nil {
+		return err
+	}
+	if !entry.Editable || !s.isTasteCodeProjectSkillPath(skill.Path) {
+		return fmt.Errorf("skill %q is read-only", entry.Name)
+	}
+	root := s.manager.TasteCodeProjectSkillsDir()
+	dir := filepath.Dir(skill.Path)
+	if err := ensureManagedSkillPath(root, filepath.Join(dir, "SKILL.md")); err != nil {
+		return err
+	}
+	if filepath.Clean(dir) == filepath.Clean(root) {
+		return fmt.Errorf("refusing to remove skill root")
+	}
+	return removeManagedSkillDir(root, dir)
+}
+
+// Copy copies a resolved skill into .tastecode/skills with an editable slug.
+func (s Service) Copy(id string, req CopyRequest) (CatalogEntry, error) {
+	entry, skill, err := s.resolveCatalogEntry(id)
+	if err != nil {
+		return CatalogEntry{}, err
+	}
+	data, err := os.ReadFile(skill.Path)
+	if err != nil {
+		return CatalogEntry{}, fmt.Errorf("read source skill: %w", err)
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = entry.Name
+	}
+	return s.Create(CreateRequest{Name: name, Description: entry.Description, Markdown: string(data)})
+}
+
+func (s Service) resolveCatalogEntry(id string) (CatalogEntry, Skill, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return CatalogEntry{}, Skill{}, fmt.Errorf("skill id must not be empty")
+	}
+	items, err := s.manager.List()
+	if err != nil {
+		return CatalogEntry{}, Skill{}, err
+	}
+	for _, item := range items {
+		entry := s.entryFromSkill(item)
+		if entry.ID == id || item.Slug == id || item.Name == id {
+			return entry, item, nil
+		}
+	}
+	return CatalogEntry{}, Skill{}, fmt.Errorf("unknown skill: %s", id)
+}
+
+func (s Service) entryFromSkill(item Skill) CatalogEntry {
+	source := skillSource(item)
+	editable := s.isTasteCodeProjectSkillPath(item.Path)
+	readOnly := !editable
+	id := source + ":" + item.Slug
+	if source != "project" {
+		id = source + ":" + item.Slug + ":" + shortPathID(item.Path)
+	}
+	return CatalogEntry{
+		ID:          id,
+		Name:        item.Name,
+		Slug:        item.Slug,
+		Description: item.Description,
+		Source:      source,
+		Origin:      item.Origin,
+		Format:      item.Format,
+		Path:        item.Path,
+		Editable:    editable,
+		ReadOnly:    readOnly,
+	}
+}
+
+func skillSource(item Skill) string {
+	origin := strings.ToLower(strings.TrimSpace(item.Origin))
+	path := filepath.ToSlash(item.Path)
+	switch {
+	case item.Project && strings.Contains(path, "/.tastecode/skills/"):
+		return "project"
+	case item.Project:
+		return "compatibility"
+	case strings.Contains(origin, "plugin"):
+		return "plugin"
+	case strings.Contains(origin, "superpower") || strings.Contains(path, "/assets/skills/"):
+		return "bundled"
+	default:
+		return "user"
+	}
+}
+
+func shortPathID(path string) string {
+	clean := filepath.ToSlash(filepath.Clean(path))
+	clean = strings.Trim(clean, "/")
+	clean = strings.ReplaceAll(clean, "/", "-")
+	clean = strings.ReplaceAll(clean, ".", "-")
+	if len(clean) > 80 {
+		return clean[len(clean)-80:]
+	}
+	return clean
+}
+
+func (s Service) isTasteCodeProjectSkillPath(path string) bool {
+	root := s.manager.TasteCodeProjectSkillsDir()
+	if err := ensureManagedSkillPath(root, path); err != nil {
+		return false
+	}
+	return filepath.Base(path) == "SKILL.md"
+}
+
 func skillMarkdownWithFrontmatter(name, description, markdown string) string {
 	markdown = strings.TrimSpace(markdown)
 	if strings.HasPrefix(markdown, "---\n") {
@@ -151,6 +309,9 @@ func ensureManagedSkillPath(root, path string) error {
 		return fmt.Errorf("skill path escapes managed .tastecode/skills root")
 	}
 	pathClean := filepath.Clean(pathAbs)
+	if pathEval, err := filepath.EvalSymlinks(pathAbs); err == nil {
+		pathClean = filepath.Clean(pathEval)
+	}
 	if pathClean != rootClean && !strings.HasPrefix(pathClean, rootClean+string(os.PathSeparator)) {
 		return fmt.Errorf("skill path escapes managed .tastecode/skills root")
 	}
