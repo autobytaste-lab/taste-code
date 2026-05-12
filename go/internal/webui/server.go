@@ -26,6 +26,7 @@ import (
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
@@ -300,14 +301,15 @@ func DisplayURL(addr string) string {
 func NewHandler(cfg Config) http.Handler {
 	cfg.Settings = normalizeWebUISettings(cfg.Settings)
 	server := &Server{
-		cfg:          cfg,
-		asks:         make(map[string]pendingAsk),
-		activeTurns:  make(map[string]activeTurn),
-		terminals:    make(map[string]*terminalSession),
-		pairedTokens: make(map[string]time.Time),
-		runtimeStore: cfg.RuntimeStore,
-		pushRelay:    noopPushRelay{},
-		pushStatus:   pushStatus{Enabled: true},
+		cfg:              cfg,
+		asks:             make(map[string]pendingAsk),
+		activeTurns:      make(map[string]activeTurn),
+		terminals:        make(map[string]*terminalSession),
+		pairedTokens:     make(map[string]time.Time),
+		pluginMCPSecrets: map[string]string{},
+		runtimeStore:     cfg.RuntimeStore,
+		pushRelay:        noopPushRelay{},
+		pushStatus:       pushStatus{Enabled: true},
 	}
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace)
 	server.superpowerHub = newSuperpowerPubSub()
@@ -378,14 +380,15 @@ func NewHandler(cfg Config) http.Handler {
 
 func newServer(cfg Config) *Server {
 	server := &Server{
-		cfg:          cfg,
-		asks:         make(map[string]pendingAsk),
-		activeTurns:  make(map[string]activeTurn),
-		terminals:    make(map[string]*terminalSession),
-		pairedTokens: make(map[string]time.Time),
-		runtimeStore: cfg.RuntimeStore,
-		pushRelay:    noopPushRelay{},
-		pushStatus:   pushStatus{Enabled: true},
+		cfg:              cfg,
+		asks:             make(map[string]pendingAsk),
+		activeTurns:      make(map[string]activeTurn),
+		terminals:        make(map[string]*terminalSession),
+		pairedTokens:     make(map[string]time.Time),
+		pluginMCPSecrets: map[string]string{},
+		runtimeStore:     cfg.RuntimeStore,
+		pushRelay:        noopPushRelay{},
+		pushStatus:       pushStatus{Enabled: true},
 	}
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace)
 	server.superpowerHub = newSuperpowerPubSub()
@@ -413,6 +416,9 @@ type Server struct {
 	pairingToken   string
 	pairingExpires time.Time
 	pairedTokens   map[string]time.Time
+
+	pluginMCPMu      sync.RWMutex
+	pluginMCPSecrets map[string]string
 
 	pushMu          sync.Mutex
 	pushRelay       pushRelay
@@ -671,6 +677,50 @@ type pluginDTO struct {
 	ToolCount   int                         `json:"toolCount,omitempty"`
 	Root        string                      `json:"root,omitempty"`
 	UI          *pluginpkg.PluginUIManifest `json:"ui,omitempty"`
+	MCP         pluginMCPSummaryDTO         `json:"mcp"`
+}
+
+type pluginMCPSummaryDTO struct {
+	DeclaredCount int `json:"declaredCount"`
+	ReadyCount    int `json:"readyCount"`
+	BlockedCount  int `json:"blockedCount"`
+	FailedCount   int `json:"failedCount"`
+}
+
+type pluginMCPStatusResponse struct {
+	PluginID string               `json:"pluginId"`
+	Servers  []pluginMCPServerDTO `json:"servers"`
+	Summary  pluginMCPSummaryDTO  `json:"summary"`
+}
+
+type pluginMCPServerDTO struct {
+	DeclaredName   string                      `json:"declaredName"`
+	RuntimeName    string                      `json:"runtimeName"`
+	State          string                      `json:"state"`
+	Phase          string                      `json:"phase,omitempty"`
+	ToolCount      int                         `json:"toolCount,omitempty"`
+	ResourceCount  int                         `json:"resourceCount,omitempty"`
+	MissingSecrets []pluginMCPMissingSecretDTO `json:"missingSecrets,omitempty"`
+	SmokeTests     []pluginMCPSmokeDTO         `json:"smokeTests,omitempty"`
+	Error          string                      `json:"error,omitempty"`
+}
+
+type pluginMCPMissingSecretDTO struct {
+	Key    string `json:"key"`
+	Prompt string `json:"prompt,omitempty"`
+	Scope  string `json:"scope"`
+}
+
+type pluginMCPSmokeDTO struct {
+	Name  string `json:"name"`
+	Tool  string `json:"tool"`
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+}
+
+type pluginMCPSecretRequest struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 type failureDTO struct {
@@ -723,6 +773,7 @@ type chatHistoryDTO struct {
 	ChatID         string `json:"chatId,omitempty"`
 	Title          string `json:"title"`
 	Preview        string `json:"preview,omitempty"`
+	CreatedAt      string `json:"createdAt,omitempty"`
 	Updated        string `json:"updated,omitempty"`
 	TurnCount      int    `json:"turnCount,omitempty"`
 	UserCount      int    `json:"userCount,omitempty"`
@@ -742,8 +793,9 @@ type chatConversationResponse struct {
 }
 
 type chatMessageDTO struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
+	Role      string `json:"role"`
+	Text      string `json:"text"`
+	CreatedAt string `json:"createdAt,omitempty"`
 }
 
 type diffResponse struct {
@@ -3556,19 +3608,39 @@ func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		methodNotAllowed(w, http.MethodPost)
-		return
-	}
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/plugins/")
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] != "enabled" {
+	if len(parts) < 2 || parts[0] == "" {
 		http.NotFound(w, r)
 		return
 	}
 	id, err := urlPathUnescape(parts[0])
 	if err != nil || strings.TrimSpace(id) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "plugin id is required"})
+		return
+	}
+	switch {
+	case len(parts) == 2 && parts[1] == "enabled":
+		s.handlePluginEnabledAction(w, r, id)
+	case len(parts) == 2 && parts[1] == "mcp":
+		s.handlePluginMCPStatus(w, r, id)
+	case len(parts) == 3 && parts[1] == "mcp" && parts[2] == "retry":
+		s.handlePluginMCPRetry(w, r, id)
+	case len(parts) == 4 && parts[1] == "mcp" && parts[3] == "secret":
+		serverName, err := urlPathUnescape(parts[2])
+		if err != nil || strings.TrimSpace(serverName) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mcp server name is required"})
+			return
+		}
+		s.handlePluginMCPSecret(w, r, id, serverName)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) handlePluginEnabledAction(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
 		return
 	}
 	var req pluginEnabledRequest
@@ -3582,6 +3654,65 @@ func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cfg.PluginConfig.SetPluginState(id, req.Enabled)
 	writeJSON(w, http.StatusOK, s.pluginsResponse())
+}
+
+func (s *Server) handlePluginMCPStatus(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	registered, ok := s.findRegisteredPlugin(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.pluginMCPStatusResponse(registered))
+}
+
+func (s *Server) handlePluginMCPRetry(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	registered, ok := s.findRegisteredPlugin(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.pluginMCPStatusResponse(registered))
+}
+
+func (s *Server) handlePluginMCPSecret(w http.ResponseWriter, r *http.Request, id string, serverName string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	registered, ok := s.findRegisteredPlugin(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
+		return
+	}
+	if _, ok := registered.McpServers[serverName]; !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "mcp server not found"})
+		return
+	}
+	var req pluginMCPSecretRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	key := strings.TrimSpace(req.Key)
+	if key == "" || strings.TrimSpace(req.Value) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "secret key and value are required"})
+		return
+	}
+	s.pluginMCPMu.Lock()
+	if s.pluginMCPSecrets == nil {
+		s.pluginMCPSecrets = map[string]string{}
+	}
+	s.pluginMCPSecrets[pluginmcppkg.MissingSecretStorageKey(id, serverName, key)] = req.Value
+	s.pluginMCPMu.Unlock()
+	writeJSON(w, http.StatusOK, s.pluginMCPStatusResponse(registered))
 }
 
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
@@ -3640,14 +3771,21 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		} else if strings.TrimSpace(item.Status) == "" {
 			item.Status = "saved"
 		}
-		item.Updated = info.ModTime().Format(time.RFC3339)
+		if strings.TrimSpace(item.Updated) == "" {
+			item.Updated = info.ModTime().Format(time.RFC3339)
+		}
+		if strings.TrimSpace(item.CreatedAt) == "" {
+			item.CreatedAt = item.Updated
+		}
 		history = append(history, item)
 	}
 	sort.SliceStable(history, func(i, j int) bool {
-		if history[i].Active != history[j].Active {
-			return history[i].Active
+		left := strings.TrimSpace(history[i].CreatedAt)
+		right := strings.TrimSpace(history[j].CreatedAt)
+		if left != right {
+			return left > right
 		}
-		return history[i].Updated > history[j].Updated
+		return history[i].ChatID > history[j].ChatID
 	})
 	if limit := normalizeWebUISettings(s.cfg.Settings).ChatHistoryLimit; limit > 0 && len(history) > limit {
 		history = history[:limit]
@@ -5068,6 +5206,7 @@ func (s *Server) pluginsResponse() pluginsResponse {
 			dto.LastError = registered.LastError
 			dto.ToolCount = len(registered.Tools)
 			dto.Root = filepath.ToSlash(registered.Metadata.Root)
+			dto.MCP = s.pluginMCPSummary(registered)
 			if !registered.UI.IsEmpty() {
 				ui := registered.UI
 				dto.UI = &ui
@@ -5094,6 +5233,89 @@ func (s *Server) pluginsResponse() pluginsResponse {
 		failureDTOs = append(failureDTOs, item)
 	}
 	return pluginsResponse{Plugins: items, Failures: failureDTOs}
+}
+
+func (s *Server) findRegisteredPlugin(id string) (*pluginpkg.RegisteredPlugin, bool) {
+	manager, _ := s.pluginManager()
+	for _, item := range manager.List() {
+		registered, ok := item.(*pluginpkg.RegisteredPlugin)
+		if !ok {
+			continue
+		}
+		if registered.Metadata.ID == id || registered.Name() == id {
+			return registered, true
+		}
+	}
+	return nil, false
+}
+
+func (s *Server) pluginMCPSummary(plugin *pluginpkg.RegisteredPlugin) pluginMCPSummaryDTO {
+	status := s.pluginMCPStatusResponse(plugin)
+	return status.Summary
+}
+
+func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) pluginMCPStatusResponse {
+	if plugin == nil {
+		return pluginMCPStatusResponse{Servers: []pluginMCPServerDTO{}}
+	}
+	servers := make([]pluginMCPServerDTO, 0, len(plugin.McpServers))
+	names := make([]string, 0, len(plugin.McpServers))
+	for name := range plugin.McpServers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	summary := pluginMCPSummaryDTO{DeclaredCount: len(names)}
+	for _, name := range names {
+		spec := plugin.McpServers[name]
+		server := pluginMCPServerDTO{
+			DeclaredName: name,
+			RuntimeName:  pluginpkg.PluginMcpRuntimeServerName(plugin.Metadata.ID, name),
+			State:        string(pluginmcppkg.StateReady),
+			Phase:        "declared",
+			SmokeTests:   make([]pluginMCPSmokeDTO, 0, len(spec.SmokeTests)),
+		}
+		for _, smoke := range spec.SmokeTests {
+			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: string(pluginmcppkg.StateReady)})
+		}
+		missing := s.pluginMCPMissingSecrets(plugin.Metadata.ID, name, spec)
+		if len(missing) > 0 {
+			server.State = string(pluginmcppkg.StateBlockedMissingSecret)
+			server.MissingSecrets = missing
+			summary.BlockedCount++
+		} else {
+			summary.ReadyCount++
+		}
+		servers = append(servers, server)
+	}
+	return pluginMCPStatusResponse{PluginID: plugin.Metadata.ID, Servers: servers, Summary: summary}
+}
+
+func (s *Server) pluginMCPMissingSecrets(pluginID, serverName string, spec pluginpkg.PluginMcpServerSpec) []pluginMCPMissingSecretDTO {
+	missing := []pluginMCPMissingSecretDTO{}
+	addMissing := func(key string, secret pluginpkg.PluginMcpSecretSpec) {
+		if !secret.Required {
+			return
+		}
+		storageKey := pluginmcppkg.MissingSecretStorageKey(pluginID, serverName, key)
+		s.pluginMCPMu.RLock()
+		_, ok := s.pluginMCPSecrets[storageKey]
+		s.pluginMCPMu.RUnlock()
+		if !ok {
+			scope := strings.TrimSpace(secret.Scope)
+			if scope == "" {
+				scope = "user"
+			}
+			missing = append(missing, pluginMCPMissingSecretDTO{Key: key, Prompt: secret.Prompt, Scope: scope})
+		}
+	}
+	for key, secret := range spec.Env {
+		addMissing(key, secret)
+	}
+	for key, secret := range spec.Headers {
+		addMissing(key, secret)
+	}
+	sort.SliceStable(missing, func(i, j int) bool { return missing[i].Key < missing[j].Key })
+	return missing
 }
 
 func (s *Server) pluginManager() (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
@@ -5203,6 +5425,8 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 	decoder := json.NewDecoder(data)
 	title := ""
 	preview := ""
+	createdAt := ""
+	updatedAt := ""
 	userCount := 0
 	assistantCount := 0
 	for {
@@ -5212,7 +5436,16 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 		} else if err != nil {
 			break
 		}
-		if _stringFromAny(row["type"]) != "message" {
+		rowType := _stringFromAny(row["type"])
+		if rowType == "session_meta" || rowType == "" {
+			if createdAt == "" {
+				createdAt = timestampAnyToRFC3339(row["created_at_ms"])
+			}
+			if updatedAt == "" {
+				updatedAt = timestampAnyToRFC3339(row["updated_at_ms"])
+			}
+		}
+		if rowType != "message" {
 			continue
 		}
 		message, ok := row["message"].(map[string]interface{})
@@ -5251,6 +5484,8 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 		ChatID:         chatID,
 		Title:          title,
 		Preview:        preview,
+		CreatedAt:      createdAt,
+		Updated:        updatedAt,
 		TurnCount:      userCount,
 		UserCount:      userCount,
 		AssistantCount: assistantCount,
@@ -5424,6 +5659,40 @@ func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 		})
 	}
 	return messages
+}
+
+func timestampAnyToRFC3339(value interface{}) string {
+	millis := uint64(0)
+	switch typed := value.(type) {
+	case uint64:
+		millis = typed
+	case uint32:
+		millis = uint64(typed)
+	case int64:
+		if typed > 0 {
+			millis = uint64(typed)
+		}
+	case int:
+		if typed > 0 {
+			millis = uint64(typed)
+		}
+	case float64:
+		if typed > 0 {
+			millis = uint64(typed)
+		}
+	case json.Number:
+		if parsed, err := typed.Int64(); err == nil && parsed > 0 {
+			millis = uint64(parsed)
+		}
+	case string:
+		if parsed, err := strconv.ParseUint(strings.TrimSpace(typed), 10, 64); err == nil {
+			millis = parsed
+		}
+	}
+	if millis == 0 {
+		return ""
+	}
+	return time.UnixMilli(int64(millis)).UTC().Format(time.RFC3339Nano)
 }
 
 func messageTextContent(message map[string]interface{}) string {

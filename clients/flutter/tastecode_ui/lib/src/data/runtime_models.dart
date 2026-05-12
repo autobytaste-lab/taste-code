@@ -44,11 +44,13 @@ class ChatConversation {
     this.workspacePath = '',
     this.context,
     this.status = 'ready',
-  });
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
   final String title;
   final String workspacePath;
+  final DateTime createdAt;
   final messages = <ChatMessage>[];
   final toolFeed = <RuntimeTool>[];
   List<QueuedChatInput> queuedInputs = const [];
@@ -179,10 +181,34 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
     for (final item in visibleSaved)
       if (!_savedHistoryMirrorsLiveLocalChat(item, visibleLocal)) item,
   ];
-  return dedupeProjectChatHistory([
-    ...visibleLocal,
-    ...savedWithoutLocalMirrors,
-  ]);
+  return sortProjectChatHistoryByCreatedDesc(
+    dedupeProjectChatHistory([
+      ...visibleLocal,
+      ...savedWithoutLocalMirrors,
+    ]),
+  );
+}
+
+List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
+  Iterable<ProjectChatHistoryItem> history,
+) {
+  final sorted = history.toList();
+  sorted.sort((a, b) {
+    final byCreated = b.createdAt.compareTo(a.createdAt);
+    if (byCreated != 0) {
+      return byCreated;
+    }
+    final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
+    if (byLocal != 0) {
+      return byLocal;
+    }
+    return b.chatId.compareTo(a.chatId);
+  });
+  return sorted;
+}
+
+int _localChatSortRank(ProjectChatHistoryItem item) {
+  return item.chatId.trim().startsWith('local-') ? 0 : 1;
 }
 
 bool _savedHistoryMirrorsLiveLocalChat(
@@ -1489,6 +1515,45 @@ class TasteCodeApi {
     return _list(body['plugins'])
         .map((item) => PluginSummaryItem.fromJson(_jsonMap(item)))
         .toList();
+  }
+
+  Future<PluginMcpStatus> fetchPluginMcpStatus(String pluginId) async {
+    final response = await _client.get(
+      _uri('/api/plugins/${Uri.encodeComponent(pluginId)}/mcp'),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return PluginMcpStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<PluginMcpStatus> setPluginMcpSecret({
+    required String pluginId,
+    required String serverName,
+    required String key,
+    required String value,
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/plugins/${Uri.encodeComponent(pluginId)}/mcp/${Uri.encodeComponent(serverName)}/secret',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'key': key, 'value': value}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return PluginMcpStatus.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<PluginMcpStatus> retryPluginMcp(String pluginId) async {
+    final response = await _client.post(
+      _uri('/api/plugins/${Uri.encodeComponent(pluginId)}/mcp/retry'),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return PluginMcpStatus.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
   Future<RuntimeDiff> fetchDiff({String? cwd}) async {
@@ -4038,8 +4103,10 @@ class ConversationSummary {
     this.waiting = false,
     this.status = '',
     this.hydrated = false,
+    DateTime? createdAt,
     DateTime? updatedAt,
-  }) : updatedAt = updatedAt ?? DateTime.now();
+  })  : createdAt = createdAt ?? updatedAt ?? DateTime.now(),
+        updatedAt = updatedAt ?? DateTime.now();
 
   factory ConversationSummary.fromChat(
     ChatConversation chat, {
@@ -4093,6 +4160,7 @@ class ConversationSummary {
       waiting: chat.status == 'waiting',
       status: chat.status,
       hydrated: active,
+      createdAt: chat.createdAt,
     );
   }
 
@@ -4110,6 +4178,7 @@ class ConversationSummary {
   final bool waiting;
   final String status;
   final bool hydrated;
+  final DateTime createdAt;
   final DateTime updatedAt;
 
   ConversationSummary copyWith({
@@ -4126,6 +4195,7 @@ class ConversationSummary {
     bool? waiting,
     String? status,
     bool? hydrated,
+    DateTime? createdAt,
     DateTime? updatedAt,
   }) {
     return ConversationSummary(
@@ -4143,6 +4213,7 @@ class ConversationSummary {
       waiting: waiting ?? this.waiting,
       status: status ?? this.status,
       hydrated: hydrated ?? this.hydrated,
+      createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
     );
   }
@@ -4342,7 +4413,8 @@ class ProjectChatHistoryItem {
     required this.active,
     required this.running,
     required this.status,
-  });
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 
   factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
     final rawTitle = _string(json['title'], fallback: 'Untitled chat');
@@ -4358,6 +4430,10 @@ class ProjectChatHistoryItem {
       active: _bool(json['active']),
       running: _bool(json['running']),
       status: _string(json['status']),
+      createdAt: _dateTime(
+        json['createdAt'] ?? json['created'] ?? json['updated'],
+        fallback: DateTime.fromMillisecondsSinceEpoch(0),
+      ),
     );
   }
 
@@ -4377,6 +4453,7 @@ class ProjectChatHistoryItem {
       active: active,
       running: chat.hasLiveWork,
       status: chat.status,
+      createdAt: chat.createdAt,
     );
   }
 
@@ -4395,6 +4472,7 @@ class ProjectChatHistoryItem {
       active: summary.active,
       running: summary.running,
       status: summary.status,
+      createdAt: summary.createdAt,
     );
   }
 
@@ -4408,6 +4486,7 @@ class ProjectChatHistoryItem {
   final bool active;
   final bool running;
   final String status;
+  final DateTime createdAt;
 }
 
 class ChatHistoryMutationResult {
@@ -4456,6 +4535,7 @@ class ProjectChatConversation {
       title: title.trim().isEmpty ? 'Chat history' : title.trim(),
       workspacePath: workspacePath,
       context: context,
+      createdAt: messages.isEmpty ? null : messages.first.createdAt,
     );
     var superpowerBootstrapped = false;
     for (final message in messages) {
@@ -4481,23 +4561,26 @@ class ProjectChatMessage {
   ProjectChatMessage({
     required this.role,
     required this.text,
-  });
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 
   factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
     return ProjectChatMessage(
       role: _string(json['role'], fallback: 'assistant'),
       text: _string(json['text']),
+      createdAt: _dateTime(json['createdAt'] ?? json['created_at']),
     );
   }
 
   final String role;
   final String text;
+  final DateTime createdAt;
 
   ChatMessage toChatMessage() {
     if (role.trim().toLowerCase() == 'user') {
-      return ChatMessage.user(text);
+      return ChatMessage.user(text, startedAt: createdAt);
     }
-    return ChatMessage.assistant(text);
+    return ChatMessage.assistant(text, startedAt: createdAt);
   }
 }
 
@@ -4514,6 +4597,7 @@ class PluginSummaryItem {
     required this.toolCount,
     required this.root,
     required this.ui,
+    required this.mcp,
   });
 
   factory PluginSummaryItem.fromJson(Map<String, dynamic> json) {
@@ -4529,6 +4613,7 @@ class PluginSummaryItem {
       toolCount: _int(json['toolCount']),
       root: _string(json['root']),
       ui: PluginUIManifestItem.fromJson(_jsonMap(json['ui'])),
+      mcp: PluginMcpSummary.fromJson(_jsonMap(json['mcp'])),
     );
   }
 
@@ -4543,8 +4628,147 @@ class PluginSummaryItem {
   final int toolCount;
   final String root;
   final PluginUIManifestItem ui;
+  final PluginMcpSummary mcp;
 
   bool get hasRightSidebarTabs => ui.rightSidebarTabs.isNotEmpty;
+}
+
+class PluginMcpSummary {
+  const PluginMcpSummary({
+    required this.declaredCount,
+    required this.readyCount,
+    required this.blockedCount,
+    required this.failedCount,
+  });
+
+  factory PluginMcpSummary.fromJson(Map<String, dynamic> json) =>
+      PluginMcpSummary(
+        declaredCount: _int(json['declaredCount']),
+        readyCount: _int(json['readyCount']),
+        blockedCount: _int(json['blockedCount']),
+        failedCount: _int(json['failedCount']),
+      );
+
+  static const empty = PluginMcpSummary(
+    declaredCount: 0,
+    readyCount: 0,
+    blockedCount: 0,
+    failedCount: 0,
+  );
+
+  final int declaredCount;
+  final int readyCount;
+  final int blockedCount;
+  final int failedCount;
+
+  bool get hasServers => declaredCount > 0;
+  bool get needsSecrets => blockedCount > 0;
+}
+
+class PluginMcpStatus {
+  PluginMcpStatus({
+    required this.pluginId,
+    required this.servers,
+    required this.summary,
+  });
+
+  factory PluginMcpStatus.fromJson(Map<String, dynamic> json) =>
+      PluginMcpStatus(
+        pluginId: _string(json['pluginId']),
+        servers: _list(json['servers'])
+            .map((item) => PluginMcpServerStatus.fromJson(_jsonMap(item)))
+            .toList(),
+        summary: PluginMcpSummary.fromJson(_jsonMap(json['summary'])),
+      );
+
+  final String pluginId;
+  final List<PluginMcpServerStatus> servers;
+  final PluginMcpSummary summary;
+}
+
+class PluginMcpServerStatus {
+  PluginMcpServerStatus({
+    required this.declaredName,
+    required this.runtimeName,
+    required this.state,
+    required this.phase,
+    required this.toolCount,
+    required this.resourceCount,
+    required this.missingSecrets,
+    required this.smokeTests,
+    required this.error,
+  });
+
+  factory PluginMcpServerStatus.fromJson(Map<String, dynamic> json) =>
+      PluginMcpServerStatus(
+        declaredName: _string(json['declaredName']),
+        runtimeName: _string(json['runtimeName']),
+        state: _string(json['state']),
+        phase: _string(json['phase']),
+        toolCount: _int(json['toolCount']),
+        resourceCount: _int(json['resourceCount']),
+        missingSecrets: _list(json['missingSecrets'])
+            .map((item) => PluginMcpMissingSecret.fromJson(_jsonMap(item)))
+            .toList(),
+        smokeTests: _list(json['smokeTests'])
+            .map((item) => PluginMcpSmokeStatus.fromJson(_jsonMap(item)))
+            .toList(),
+        error: _string(json['error']),
+      );
+
+  final String declaredName;
+  final String runtimeName;
+  final String state;
+  final String phase;
+  final int toolCount;
+  final int resourceCount;
+  final List<PluginMcpMissingSecret> missingSecrets;
+  final List<PluginMcpSmokeStatus> smokeTests;
+  final String error;
+
+  bool get isReady => state == 'ready';
+  bool get isBlocked => state == 'blocked_missing_secret';
+}
+
+class PluginMcpMissingSecret {
+  PluginMcpMissingSecret({
+    required this.key,
+    required this.prompt,
+    required this.scope,
+  });
+
+  factory PluginMcpMissingSecret.fromJson(Map<String, dynamic> json) =>
+      PluginMcpMissingSecret(
+        key: _string(json['key']),
+        prompt: _string(json['prompt']),
+        scope: _string(json['scope'], fallback: 'user'),
+      );
+
+  final String key;
+  final String prompt;
+  final String scope;
+}
+
+class PluginMcpSmokeStatus {
+  PluginMcpSmokeStatus({
+    required this.name,
+    required this.tool,
+    required this.state,
+    required this.error,
+  });
+
+  factory PluginMcpSmokeStatus.fromJson(Map<String, dynamic> json) =>
+      PluginMcpSmokeStatus(
+        name: _string(json['name']),
+        tool: _string(json['tool']),
+        state: _string(json['state']),
+        error: _string(json['error']),
+      );
+
+  final String name;
+  final String tool;
+  final String state;
+  final String error;
 }
 
 class PluginUIManifestItem {
@@ -7149,6 +7373,30 @@ int _int(Object? value, {int fallback = 0}) {
     return value.toInt();
   }
   return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+DateTime _dateTime(Object? value, {DateTime? fallback}) {
+  if (value is DateTime) {
+    return value;
+  }
+  if (value is int) {
+    return DateTime.fromMillisecondsSinceEpoch(value);
+  }
+  if (value is num) {
+    return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+  }
+  final text = value?.toString().trim() ?? '';
+  if (text.isNotEmpty) {
+    final parsed = DateTime.tryParse(text);
+    if (parsed != null) {
+      return parsed;
+    }
+    final millis = int.tryParse(text);
+    if (millis != null) {
+      return DateTime.fromMillisecondsSinceEpoch(millis);
+    }
+  }
+  return fallback ?? DateTime.fromMillisecondsSinceEpoch(0);
 }
 
 double _double(Object? value) {
