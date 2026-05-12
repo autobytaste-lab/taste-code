@@ -1,0 +1,320 @@
+// Extracted from taste_code_home.dart to keep home state maintainable.
+part of '../tastecode_ui.dart';
+
+extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
+  Future<void> _stopActiveChatTurn() async {
+    final chat = _activeChat;
+    final subscription = chat.activeTurnSubscription;
+    if (!chat.busy) {
+      return;
+    }
+    _setHomeState(() {
+      chat.stopRequested = true;
+      chat.status = 'stopping';
+    });
+    try {
+      await _api.stopTurn(
+        chatId: chat.id,
+        workspaceRoot: chat.workspacePath,
+      );
+    } catch (_) {
+      // Older runtime servers may not expose explicit stop yet.
+    }
+    if (subscription == null) {
+      return;
+    }
+    try {
+      await subscription.cancel();
+    } catch (_) {
+      // The stream may already be closing after a network abort.
+    }
+    final done = chat.activeTurnDone;
+    if (done != null && !done.isCompleted) {
+      done.complete();
+    }
+  }
+
+  Future<void> _sendCurrentInput() async {
+    final chat = _activeChat;
+    final typedInput = _inputController.text.trim();
+    final attachments = List<ChatAttachment>.from(_pendingAttachments);
+    if (typedInput.isEmpty && attachments.isEmpty) {
+      return;
+    }
+    final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
+    final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
+    final explicitSuperpowerPrompt = isSuperpowerSlashPrompt(typedInput);
+    final projectSuperpowerActive = _projectSuperpower.active;
+    final injectBrainstorming = shouldInjectSuperpowerBrainstormingPrompt(
+      superpowerMode: superpowerMode,
+      chatSuperpowerBootstrapped: chat.superpowerBootstrapped,
+      projectSuperpowerActive: projectSuperpowerActive,
+      input: typedInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final injectPluginMcpBuilder = shouldInjectPluginMcpBuilderPrompt(
+      pluginMcpMode: pluginMcpMode,
+      input: typedInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final modeInput = superpowerMode
+        ? superpowerModePromptForInput(
+            typedInput,
+            injectBrainstorming: injectBrainstorming,
+          )
+        : pluginMcpMode
+            ? pluginMcpModePromptForInput(
+                typedInput,
+                injectBuilder: injectPluginMcpBuilder,
+              )
+            : typedInput;
+    final rawInput = composePromptWithAttachments(modeInput, attachments);
+    if (injectBrainstorming ||
+        injectPluginMcpBuilder ||
+        explicitSuperpowerPrompt ||
+        ((superpowerMode || pluginMcpMode) && projectSuperpowerActive)) {
+      chat.superpowerBootstrapped = true;
+    }
+    await _queueInputForActiveChat(
+      input: rawInput,
+      displayText: superpowerMode
+          ? superpowerModeDisplayText(
+              typedInput,
+              injectedBrainstorming: injectBrainstorming,
+            )
+          : pluginMcpMode
+              ? pluginMcpModeDisplayText(
+                  typedInput,
+                  injectedBuilder: injectPluginMcpBuilder,
+                )
+              : typedInput,
+      attachments: attachments,
+    );
+  }
+
+  Future<void> _queueInputForActiveChat({
+    required String input,
+    required String displayText,
+    required List<ChatAttachment> attachments,
+  }) async {
+    final chat = _activeChat;
+    final queued = QueuedChatInput(
+      id: _nextQueuedInputId++,
+      input: input,
+      displayText: displayText,
+      attachments: attachments,
+    );
+    _inputController.clear();
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _pendingAttachments = const [];
+      _attachmentDropActive = false;
+      if (chat.busy) {
+        chat.queuedInputs = [...chat.queuedInputs, queued];
+        chat.status = '${chat.queuedInputs.length} queued';
+      }
+    });
+    if (chat.busy) {
+      _focusNode.requestFocus();
+      return;
+    }
+    await _runQueuedInputForChat(chat, queued);
+  }
+
+  Future<void> _runQueuedInputForChat(
+    ChatConversation chat,
+    QueuedChatInput queued,
+  ) async {
+    if (chat.busy) {
+      _mutateChatAndSummary(chat, () {
+        chat.queuedInputs = [queued, ...chat.queuedInputs];
+        chat.status = '${chat.queuedInputs.length} queued';
+      });
+      return;
+    }
+    final user = ChatMessage.user(
+      visibleQueuedInputText(queued),
+      attachments: queued.attachments,
+    );
+    final assistant = ChatMessage.assistant('', turnDone: false);
+    _mutateChatAndSummary(chat, () {
+      chat.busy = true;
+      chat.status = 'running';
+      chat.stopRequested = false;
+      chat.activeTurnSubscription = null;
+      chat.activeTurnDone = null;
+      chat.activeInput = queued.input;
+      chat.messages.add(user);
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+      chat.toolFeed.clear();
+    });
+    _syncTurnElapsedTimer();
+    _scrollToBottomIfActive(chat);
+
+    final done = Completer<void>();
+    StreamSubscription<RuntimeEvent>? subscription;
+    try {
+      subscription = _streamTurnWithConnectionRetry(chat, queued).listen(
+        (event) {
+          if (!mounted) {
+            return;
+          }
+          _applyEventToChat(chat, event);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!done.isCompleted) {
+            done.completeError(error, stackTrace);
+          }
+        },
+        onDone: () {
+          if (!done.isCompleted) {
+            done.complete();
+          }
+        },
+        cancelOnError: true,
+      );
+      _mutateChatAndSummary(chat, () {
+        chat.activeTurnSubscription = subscription;
+        chat.activeTurnDone = done;
+      });
+      if (chat.stopRequested) {
+        await subscription.cancel();
+        if (!done.isCompleted) {
+          done.complete();
+        }
+      }
+      await done.future;
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      if (chat.stopRequested) {
+        return;
+      }
+      _reportTasteCodeUIError(
+        kind: 'turn_stream',
+        message: error.toString(),
+        chatId: chat.id,
+        context: 'streamTurn',
+      );
+      _flushPendingAssistantText(chat: chat);
+      _mutateChatAndSummary(chat, () {
+        final assistant = _ensureAssistantForChat(chat);
+        assistant.appendText('\nError: $error');
+        assistant.markTurnDone();
+        chat.status = 'error';
+      });
+      _scrollToBottomIfActive(chat);
+    } finally {
+      if (mounted) {
+        QueuedChatInput? nextQueued;
+        _flushPendingAssistantText(chat: chat);
+        _mutateChatAndSummary(chat, () {
+          final stopped = chat.stopRequested;
+          chat.activeTurnSubscription = null;
+          chat.activeTurnDone = null;
+          chat.activeInput = '';
+          chat.stopRequested = false;
+          chat.busy = false;
+          if (stopped) {
+            final assistant = chat.activeAssistant;
+            if (assistant != null) {
+              if (assistant.text.trim().isEmpty) {
+                assistant.setText('Stopped.');
+              } else {
+                assistant.appendText('\nStopped.\n');
+              }
+              assistant.markTurnDone();
+            }
+            chat.status = 'stopped';
+          } else if (chat.status != 'error') {
+            chat.activeAssistant?.markTurnDone();
+          }
+          if (chat.queuedInputs.isNotEmpty) {
+            nextQueued = chat.queuedInputs.first;
+            chat.queuedInputs = chat.queuedInputs.skip(1).toList();
+            chat.status = chat.queuedInputs.isEmpty
+                ? 'running queued'
+                : '${chat.queuedInputs.length} queued';
+          } else if (chat.status != 'error') {
+            chat.status = 'ready';
+          }
+        });
+        _syncTurnElapsedTimer();
+        if (_chatIsActive(chat)) {
+          unawaited(_refreshTodos());
+        }
+        if (nextQueued != null) {
+          unawaited(_runQueuedInputForChat(chat, nextQueued!));
+        } else if (_chatIsActive(chat)) {
+          _focusNode.requestFocus();
+        }
+      }
+    }
+  }
+
+  Stream<RuntimeEvent> _streamTurnWithConnectionRetry(
+    ChatConversation chat,
+    QueuedChatInput queued,
+  ) async* {
+    const maxAttempts = 5;
+    var attempt = 0;
+    while (true) {
+      var receivedEvent = false;
+      try {
+        await for (final event in _api.streamTurn(
+          queued.input,
+          chatId: chat.id,
+          workspaceRoot: chat.workspacePath,
+        )) {
+          receivedEvent = true;
+          if (!_serverOnline) {
+            _markServerOnline();
+          }
+          yield event;
+        }
+        return;
+      } catch (error) {
+        if (chat.stopRequested ||
+            receivedEvent ||
+            !isTasteCodeConnectionError(error) ||
+            attempt >= maxAttempts - 1) {
+          rethrow;
+        }
+        attempt += 1;
+        _markServerOffline(error);
+        if (mounted) {
+          _mutateChatAndSummary(chat, () {
+            chat.status = 'reconnecting $attempt/$maxAttempts';
+            if (_chatIsActive(chat)) {
+              _status = 'reconnecting';
+            }
+          });
+        }
+        await _waitForServerReconnect(attempt);
+      }
+    }
+  }
+
+  Future<void> _waitForServerReconnect(int attempt) async {
+    final baseDelay = Duration(milliseconds: math.min(750 * attempt, 3000));
+    await Future<void>.delayed(baseDelay);
+    for (var probe = 0; probe < 4; probe += 1) {
+      if (!mounted) {
+        return;
+      }
+      try {
+        final session = await _api.fetchSession();
+        if (!mounted) {
+          return;
+        }
+        _markServerOnline(session);
+        return;
+      } catch (error) {
+        _markServerOffline(error);
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+  }
+}

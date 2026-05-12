@@ -1,0 +1,520 @@
+// Extracted from taste_code_home.dart to keep home state maintainable.
+part of '../tastecode_ui.dart';
+
+extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
+  bool _chatIsActive(ChatConversation chat) => chat.id == _activeChatId;
+
+  void _applyBackgroundTextToSummary(ChatConversation chat, String text) {
+    if (_conversationStore.summaryFor(chat.id) == null) {
+      _upsertSummaryForChat(chat);
+    }
+    _conversationStore.applyBackgroundText(
+      chat.id,
+      text,
+      running: chat.hasLiveWork,
+      waiting: chat.status == 'waiting',
+      status: chat.status,
+      active: _chatIsActive(chat),
+      hydrated: _conversationStore.detailFor(chat.id) != null,
+    );
+    _notifyConversationSummariesChanged();
+  }
+
+  void _applyActiveAssistantTextToSummary(ChatConversation chat, String text) {
+    if (text.isEmpty) {
+      return;
+    }
+    final current = _conversationStore.summaryFor(chat.id);
+    if (current == null) {
+      _upsertSummaryForChat(chat);
+      return;
+    }
+    final assistantText = chat.activeAssistant?.text ?? '';
+    var preview = current.preview;
+    if (assistantText.trim().isNotEmpty &&
+        (assistantText.length <= 560 || !preview.endsWith('...'))) {
+      preview = previewText(assistantText, max: 140);
+    }
+    _conversationStore.upsertSummary(
+      current.copyWith(
+        preview: preview,
+        running: chat.hasLiveWork,
+        waiting: chat.status == 'waiting',
+        status: chat.status,
+        active: _chatIsActive(chat),
+        hydrated: _conversationStore.detailFor(chat.id) != null,
+      ),
+    );
+  }
+
+  void _appendInactiveAssistantText(ChatConversation chat, String text) {
+    final hadSummary = _conversationStore.summaryFor(chat.id) != null;
+    _ensureAssistantForChat(chat).appendText(text);
+    if (!hadSummary) {
+      _upsertSummaryForChat(chat, notify: true);
+      return;
+    }
+    _applyBackgroundTextToSummary(chat, text);
+  }
+
+  void _upsertSummaryForChat(ChatConversation chat, {bool notify = false}) {
+    _conversationStore.upsertSummary(
+      ConversationSummary.fromChat(
+        chat,
+        active: _chatIsActive(chat),
+      ).copyWith(hydrated: _conversationStore.detailFor(chat.id) != null),
+    );
+    if (notify) {
+      _notifyConversationSummariesChanged();
+    }
+  }
+
+  ConversationSummary _summaryForChat(ChatConversation chat) {
+    return _conversationStore.summaryFor(chat.id) ??
+        ConversationSummary.fromChat(
+          chat,
+          active: _chatIsActive(chat),
+        ).copyWith(hydrated: _conversationStore.detailFor(chat.id) != null);
+  }
+
+  void _mutateChatAndSummary(ChatConversation chat, VoidCallback mutate) {
+    if (_chatIsActive(chat)) {
+      _setHomeState(mutate);
+      _upsertSummaryForChat(chat);
+      return;
+    }
+    mutate();
+    _upsertSummaryForChat(chat, notify: true);
+  }
+
+  void _applyInactiveEventToSummary(ChatConversation chat, RuntimeEvent event) {
+    var summary = _summaryForChat(chat).copyWith(
+      active: false,
+      hydrated: _conversationStore.detailFor(chat.id) != null,
+    );
+
+    ConversationSummary withStatus(
+      String status, {
+      bool? running,
+      bool? waiting,
+      String? preview,
+      int? toolCount,
+    }) {
+      chat.status = status;
+      return summary.copyWith(
+        status: status,
+        running: running,
+        waiting: waiting,
+        preview: preview,
+        toolCount: toolCount,
+        updatedAt: DateTime.now(),
+      );
+    }
+
+    switch (event.type) {
+      case 'queued':
+        summary = withStatus(
+          'queued behind active turn',
+          running: true,
+          waiting: false,
+        );
+        break;
+      case 'start':
+        summary = withStatus('running', running: true, waiting: false);
+        break;
+      case 'tool':
+        final tool = event.tool;
+        if (tool != null) {
+          _ensureAssistantForChat(chat).upsertTool(tool);
+          _upsertToolFeedForChat(chat, tool);
+        }
+        final toolCount = math.max(summary.toolCount, chat.toolFeed.length);
+        final hasRunningTool = chat.toolFeed.any((item) => item.running) ||
+            (tool?.running ?? false);
+        final live = chat.hasLiveWork ||
+            (hasRunningTool && !isTerminalConversationStatus(chat.status));
+        summary = withStatus(
+          live ? 'using tools' : chat.status,
+          running: live,
+          waiting: false,
+          toolCount: math.max(toolCount, 1),
+        );
+        break;
+      case 'ask':
+        final ask = event.ask;
+        if (ask != null) {
+          _ensureAssistantForChat(chat).appendAsk(ask);
+        }
+        summary = withStatus('waiting', running: true, waiting: true);
+        break;
+      case 'token_speed':
+        summary = withStatus(
+          chat.hasLiveWork ? 'running' : chat.status,
+          running: chat.hasLiveWork,
+          waiting: false,
+        );
+        break;
+      case 'compaction':
+        final compaction = event.compaction;
+        if (compaction != null) {
+          _ensureAssistantForChat(chat).appendText(
+            '\n[context compacted: ${compaction.afterTokens} tokens]\n',
+          );
+        }
+        summary = withStatus(
+          'compacting context',
+          running: chat.hasLiveWork,
+          waiting: false,
+          preview: '[context compacted]',
+        );
+        break;
+      case 'workforce':
+        final workforce = event.workforce;
+        if (workforce != null) {
+          final scopedWorkforce = scopedWorkforceForChatUpdate(
+            chat: chat,
+            workforce: workforce,
+          );
+          if (shouldApplyStreamedWorkforceToChat(
+            chat: chat,
+            workforce: scopedWorkforce,
+          )) {
+            _ensureAssistantForChat(chat).workforce = scopedWorkforce;
+            _updateChatWorkforceStatus(chat, scopedWorkforce);
+          }
+        }
+        summary = withStatus(
+          chat.status.trim().isEmpty ? 'workforce active' : chat.status,
+          running: chat.hasLiveWork,
+          waiting: false,
+        );
+        break;
+      case 'heartbeat':
+        summary = summary.copyWith(
+          running: chat.hasLiveWork,
+          status: summary.status.trim().isEmpty && chat.hasLiveWork
+              ? 'running'
+              : summary.status,
+          updatedAt: DateTime.now(),
+        );
+        break;
+      case 'ui_error_summary':
+        final errorSummary = event.uiErrors;
+        if (errorSummary != null) {
+          _ensureAssistantForChat(chat)
+              .appendText(formatRuntimeUIErrorSummary(errorSummary));
+          chat.status = 'ui errors captured';
+        }
+        summary = withStatus('ui errors captured', running: chat.hasLiveWork);
+        break;
+      case 'ui_command':
+        summary = withStatus('panel action ready', running: chat.hasLiveWork);
+        break;
+      case 'error':
+        _applyInactiveErrorEventToChat(chat, event);
+        summary = ConversationSummary.fromChat(chat, active: false).copyWith(
+          hydrated: _conversationStore.detailFor(chat.id) != null,
+          running: false,
+          status: 'error',
+        );
+        break;
+      case 'done':
+        _applyInactiveDoneEventToChat(chat, event);
+        summary = ConversationSummary.fromChat(chat, active: false).copyWith(
+          hydrated: _conversationStore.detailFor(chat.id) != null,
+          running: false,
+          status: 'ready',
+        );
+        break;
+      case 'context':
+      case 'provider':
+      case 'superpower_state_changed':
+        break;
+    }
+
+    _conversationStore.upsertSummary(summary);
+    _notifyConversationSummariesChanged();
+    if ((event.type == 'done' || event.type == 'error') &&
+        _eventShouldRefreshDiff(event)) {
+      _scheduleAutoDiffRefresh();
+    }
+  }
+
+  void _applyInactiveDoneEventToChat(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    final assistant = _ensureAssistantForChat(chat);
+    assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
+    final result = event.result;
+    if (result != null) {
+      if (assistant.text.trim().isEmpty && result.output.trim().isNotEmpty) {
+        final output = isUnknownSuperpowerCommandOutput(
+          activeInput: chat.activeInput,
+          output: result.output,
+        )
+            ? superpowerBackendCompatibilityMessage()
+            : result.output;
+        assistant.insertTextBeforeToolsWhenEmpty(output);
+      }
+      for (final tool in result.tools) {
+        assistant.upsertTool(tool);
+        _upsertToolFeedForChat(chat, tool);
+      }
+      assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
+      chat.context = result.context;
+    }
+    assistant.markTurnDone();
+    chat.status = 'ready';
+  }
+
+  void _applyInactiveErrorEventToChat(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    final assistant = _ensureAssistantForChat(chat);
+    final result = event.result;
+    if (result?.output.trim().isNotEmpty ?? false) {
+      assistant.insertTextBeforeToolsWhenEmpty(result!.output);
+    }
+    assistant.appendText('\nError: ${event.error}');
+    assistant.markTurnDone();
+    assistant.turnSummary =
+        result?.turnSummary ?? event.turnSummary ?? assistant.turnSummary;
+    if (result?.context != null) {
+      chat.context = result!.context;
+    }
+    chat.status = 'error';
+  }
+
+  void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
+    if (event.type == 'text') {
+      _queueAssistantText(chat, event.text);
+      return;
+    }
+    _flushPendingAssistantText(chat: chat);
+    if (!mounted) {
+      return;
+    }
+    if (!_chatIsActive(chat)) {
+      _applyInactiveEventToSummary(chat, event);
+      return;
+    }
+    if (event.type == 'ui_command') {
+      final command = event.uiCommand;
+      if (command == null) {
+        _appendRightPanelCommandResultToChat(
+          chat,
+          const RightPanelCommandResult(
+            commandId: '',
+            ok: false,
+            message: 'missing UI command payload',
+          ),
+        );
+        return;
+      }
+      unawaited(_executeRightPanelCommandForChat(chat, command));
+      return;
+    }
+    _setHomeState(() {
+      switch (event.type) {
+        case 'queued':
+          chat.status = 'queued behind active turn';
+          break;
+        case 'start':
+          chat.status = 'running';
+          break;
+        case 'tool':
+          final tool = event.tool;
+          if (tool != null) {
+            _ensureAssistantForChat(chat).upsertTool(tool);
+            _upsertToolFeedForChat(chat, tool);
+          }
+          break;
+        case 'ask':
+          final ask = event.ask;
+          if (ask != null) {
+            chat.status = 'waiting';
+            _ensureAssistantForChat(chat).appendAsk(ask);
+          }
+          break;
+        case 'context':
+          if (event.context != null) {
+            chat.context = event.context;
+          }
+          break;
+        case 'superpower_state_changed':
+          final superpower = event.superpower;
+          final session = _session;
+          if (superpower != null && session != null) {
+            _session = session.copyWith(superpower: superpower);
+            _applyRuntimeSuperpowerStatus(superpower);
+            chat.status =
+                superpower.active ? superpower.label : 'superpower inactive';
+          }
+          break;
+        case 'provider':
+          final provider = event.provider;
+          final session = _session;
+          if (provider != null && session != null) {
+            _session = session.copyWith(
+              model: provider.model.isEmpty ? null : provider.model,
+              provider: provider.provider.isEmpty ? null : provider.provider,
+              contextMax: provider.contextMax == 0 ? null : provider.contextMax,
+            );
+            if (provider.provider.trim().isNotEmpty) {
+              _providerChoices =
+                  markActiveProviderChoice(_providerChoices, provider.provider);
+            }
+            if (provider.contextMax > 0 && chat.context != null) {
+              chat.context = RuntimeContext(
+                  used: chat.context!.used, max: provider.contextMax);
+            }
+          }
+          break;
+        case 'token_speed':
+          final speed = event.tokenSpeed;
+          if (speed != null) {
+            chat.status =
+                'prompt ${speed.promptProcessingMs}ms / ttft ${speed.timeToFirstTokenMs}ms / decode ${speed.decodeMs}ms';
+          }
+          break;
+        case 'compaction':
+          final compaction = event.compaction;
+          if (compaction != null) {
+            _ensureAssistantForChat(chat).appendText(
+              '\n[context compacted: ${compaction.afterTokens} tokens]\n',
+            );
+          }
+          break;
+        case 'workforce':
+          final workforce = event.workforce;
+          if (workforce != null) {
+            final scopedWorkforce = scopedWorkforceForChatUpdate(
+              chat: chat,
+              workforce: workforce,
+            );
+            if (!shouldApplyStreamedWorkforceToChat(
+              chat: chat,
+              workforce: scopedWorkforce,
+            )) {
+              break;
+            }
+            final assistant = _ensureAssistantForChat(chat);
+            assistant.workforce = scopedWorkforce;
+            _startWorkforceSubscription(chat);
+            _updateChatWorkforceStatus(chat, scopedWorkforce);
+          }
+          break;
+        case 'heartbeat':
+          if (chat.status.trim().isEmpty) {
+            chat.status = 'running';
+          }
+          break;
+        case 'ui_error_summary':
+          final summary = event.uiErrors;
+          if (summary != null) {
+            final assistant = _ensureAssistantForChat(chat);
+            assistant.appendText(formatRuntimeUIErrorSummary(summary));
+            chat.status = 'ui errors captured';
+          }
+          break;
+        case 'error':
+          final assistant = _ensureAssistantForChat(chat);
+          if (event.result?.output.trim().isNotEmpty ?? false) {
+            assistant.insertTextBeforeToolsWhenEmpty(event.result!.output);
+          }
+          assistant.appendText('\nError: ${event.error}');
+          assistant.markTurnDone();
+          assistant.turnSummary = event.result?.turnSummary ??
+              event.turnSummary ??
+              assistant.turnSummary;
+          if (event.result?.context != null) {
+            chat.context = event.result!.context;
+          }
+          chat.status = 'error';
+          break;
+        case 'done':
+          final assistant = _ensureAssistantForChat(chat);
+          assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
+          final result = event.result;
+          if (result != null) {
+            if (assistant.text.trim().isEmpty &&
+                result.output.trim().isNotEmpty) {
+              final output = isUnknownSuperpowerCommandOutput(
+                activeInput: chat.activeInput,
+                output: result.output,
+              )
+                  ? superpowerBackendCompatibilityMessage()
+                  : result.output;
+              assistant.insertTextBeforeToolsWhenEmpty(output);
+            }
+            for (final tool in result.tools) {
+              assistant.upsertTool(tool);
+              _upsertToolFeedForChat(chat, tool);
+            }
+            assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
+            chat.context = result.context;
+            final provider = result.provider;
+            final session = _session;
+            if (provider != null && session != null) {
+              _session = session.copyWith(
+                model: provider.model.isEmpty ? null : provider.model,
+                provider: provider.provider.isEmpty ? null : provider.provider,
+                contextMax:
+                    provider.contextMax == 0 ? null : provider.contextMax,
+              );
+              if (provider.provider.trim().isNotEmpty) {
+                _providerChoices = markActiveProviderChoice(
+                    _providerChoices, provider.provider);
+              }
+            }
+          }
+          assistant.markTurnDone();
+          chat.status = 'ready';
+          break;
+      }
+    });
+    _upsertSummaryForChat(chat);
+    if (_eventShouldRefreshDiff(event)) {
+      _setHomeState(() {
+        _reviewDiffScope = ReviewDiffScope.latestTurn;
+        _reviewTabOpen = true;
+        _reviewMode = ReviewPanelMode.review;
+      });
+      _scheduleAutoDiffRefresh();
+    }
+    _scrollToBottomIfActive(chat);
+  }
+
+  Future<void> _executeRightPanelCommandForChat(
+    ChatConversation chat,
+    RightPanelCommand command,
+  ) async {
+    final result = await _executeRightPanelCommand(command);
+    if (!mounted) {
+      return;
+    }
+    _appendRightPanelCommandResultToChat(chat, result);
+  }
+
+  void _appendRightPanelCommandResultToChat(
+    ChatConversation chat,
+    RightPanelCommandResult result,
+  ) {
+    final message = result.ok
+        ? result.message.trim()
+        : 'Could not run panel command: ${result.message.trim()}';
+    if (message.isEmpty) {
+      return;
+    }
+    _setHomeState(() {
+      _ensureAssistantForChat(chat).appendText('\n[$message]\n');
+      if (!result.ok) {
+        chat.status = 'ui command failed';
+      }
+    });
+    _upsertSummaryForChat(chat);
+    _scrollToBottomIfActive(chat);
+  }
+}

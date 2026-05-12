@@ -1,59 +1,60 @@
-part of '../../main.dart';
+import 'package:flutter/material.dart';
+import 'package:xterm/xterm.dart';
 
-const _blue = Color(0xff7dd3fc);
-const _appBackground = Color(0xff080a0f);
-const _surface = Color(0xff090b10);
-const _conversationBackground = Color(0xff000000);
-const _sidebarBackground = Color(0xff05070b);
-const _line = Color(0xff3b4352);
-const _text = Color(0xfff2f4f8);
-const _conversationText = Color(0xffd6dce7);
-const _appFontWeight = FontWeight.w300;
-const _appStrongFontWeight = FontWeight.w400;
-const _conversationFontWeight = _appFontWeight;
-const _muted = Color(0xffa8b0c0);
-const _toolRunningText = Color(0xff6f7787);
-const _toolDoneText = Color(0xff6f7787);
-const _softGrey = Color(0xff242b3a);
-const _softBlue = Color(0x187dd3fc);
-const _green = Color(0xff83d982);
-const _red = Color(0xffff6b8a);
-const _yellow = Color(0xfff0d35a);
-const _terminalBackground = Color(0xff0b0e14);
-const _terminalText = Color(0xffd9e2f2);
-const _terminalPaneBackground = Color(0xf2080b10);
-const _terminalAccent = Color(0xff78e4c4);
-const _assistantBodyFontSize = 14.0;
-const _toolCallFontSize = _assistantBodyFontSize;
-const _mobileToolCallFontSize = _assistantBodyFontSize;
-const _mobileToolCallDetailFontSize = _assistantBodyFontSize;
-const _minLeftSidebarWidth = 220.0;
-const _defaultLeftSidebarWidth = 292.0;
-const _maxLeftSidebarWidth = 520.0;
-const _minRightPanelWidth = 360.0;
-const _defaultRightPanelWidth = 560.0;
-const _maxRightPanelWidth = 820.0;
-const _minTerminalPanelHeight = 240.0;
-const _defaultTerminalPanelHeight = 360.0;
-const _minTerminalPanelWidth = 420.0;
-const _defaultTerminalPanelWidth = double.infinity;
-const _reviewDiffFontSize = 12.0;
-const _reviewDiffLineHeight = 1.32;
-const _permissionModeReadOnly = 'read-only';
-const _permissionModeWorkspaceWrite = 'workspace-write';
-const _permissionModeDangerFullAccess = 'danger-full-access';
-const _mobileBreakpoint = 700.0;
-const _tabletBreakpoint = 900.0;
-const _desktopReviewBreakpoint = 1180.0;
+const tcBlue = Color(0xff7dd3fc);
+const tcAppBackground = Color(0xff080a0f);
+const tcSurface = Color(0xff090b10);
+const tcConversationBackground = Color(0xff000000);
+const tcSidebarBackground = Color(0xff05070b);
+const tcLine = Color(0xff3b4352);
+const tcText = Color(0xfff2f4f8);
+const tcConversationText = Color(0xffd6dce7);
+const tcAppFontWeight = FontWeight.w300;
+const tcAppStrongFontWeight = FontWeight.w400;
+const tcConversationFontWeight = tcAppFontWeight;
+const tcMuted = Color(0xffa8b0c0);
+const tcToolRunningText = Color(0xff6f7787);
+const tcToolDoneText = Color(0xff6f7787);
+const tcSoftGrey = Color(0xff242b3a);
+const tcSoftBlue = Color(0x187dd3fc);
+const tcGreen = Color(0xff83d982);
+const tcRed = Color(0xffff6b8a);
+const tcYellow = Color(0xfff0d35a);
+const tcTerminalBackground = Color(0xff0b0e14);
+const tcTerminalText = Color(0xffd9e2f2);
+const tcTerminalPaneBackground = Color(0xf2080b10);
+const tcTerminalAccent = Color(0xff78e4c4);
+const tcAssistantBodyFontSize = 14.0;
+const tcToolCallFontSize = tcAssistantBodyFontSize;
+const tcMobileToolCallFontSize = tcAssistantBodyFontSize;
+const tcMobileToolCallDetailFontSize = tcAssistantBodyFontSize;
+const tcMinLeftSidebarWidth = 220.0;
+const tcDefaultLeftSidebarWidth = 292.0;
+const tcMaxLeftSidebarWidth = 520.0;
+const tcMinRightPanelWidth = 360.0;
+const tcDefaultRightPanelWidth = 560.0;
+const tcMaxRightPanelWidth = 820.0;
+const tcMinTerminalPanelHeight = 240.0;
+const tcDefaultTerminalPanelHeight = 360.0;
+const tcMinTerminalPanelWidth = 420.0;
+const tcDefaultTerminalPanelWidth = double.infinity;
+const tcReviewDiffFontSize = 12.0;
+const tcReviewDiffLineHeight = 1.32;
+const tcPermissionModeReadOnly = 'read-only';
+const tcPermissionModeWorkspaceWrite = 'workspace-write';
+const tcPermissionModeDangerFullAccess = 'danger-full-access';
+const tcMobileBreakpoint = 700.0;
+const tcTabletBreakpoint = 900.0;
+const tcDesktopReviewBreakpoint = 1180.0;
 
-const _tasteCodeTerminalTheme = TerminalTheme(
-  cursor: _terminalAccent,
+const tasteCodeTerminalTheme = TerminalTheme(
+  cursor: tcTerminalAccent,
   selection: Color(0x6678e4c4),
-  foreground: _terminalText,
-  background: _terminalPaneBackground,
+  foreground: tcTerminalText,
+  background: tcTerminalPaneBackground,
   black: Color(0xff000000),
   red: Color(0xffff6b8a),
-  green: _terminalAccent,
+  green: tcTerminalAccent,
   yellow: Color(0xfff0d35a),
   blue: Color(0xff7dd3fc),
   magenta: Color(0xffc084fc),

@@ -1,4 +1,4 @@
-part of '../../main.dart';
+import 'package:flutter/services.dart';
 
 class IosPushBridge {
   IosPushBridge({MethodChannel? channel})

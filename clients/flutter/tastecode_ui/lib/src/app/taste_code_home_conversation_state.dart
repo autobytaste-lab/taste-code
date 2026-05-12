@@ -1,0 +1,280 @@
+// Extracted from taste_code_home.dart to keep home state maintainable.
+part of '../tastecode_ui.dart';
+
+extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
+  ChatConversation get _activeChat {
+    if (_chats.isEmpty) {
+      return _ensureLocalChat(activate: true);
+    }
+    for (final chat in _chats) {
+      if (chat.id == _activeChatId && _chatBelongsToActiveWorkspace(chat)) {
+        return chat;
+      }
+    }
+    for (final chat in _chats) {
+      if (_chatBelongsToActiveWorkspace(chat)) {
+        _activeChatId = chat.id;
+        return chat;
+      }
+    }
+    return _ensureLocalChat(activate: true);
+  }
+
+  List<ChatMessage> get _messages => _activeChat.messages;
+  List<RuntimeTool> get _toolFeed => _activeChat.toolFeed;
+  List<QueuedChatInput> get _queuedInputs => _activeChat.queuedInputs;
+  set _queuedInputs(List<QueuedChatInput> value) {
+    _activeChat.queuedInputs = value;
+  }
+
+  ChatMessage? get _activeAssistant => _activeChat.activeAssistant;
+
+  bool get _busy => _activeChat.busy;
+
+  String get _status => _activeChat.status;
+  set _status(String value) {
+    _activeChat.status = value;
+  }
+
+  RuntimeContext? get _context => _activeChat.context;
+
+  void _notifyConversationSummariesChanged() {
+    if (!mounted) {
+      return;
+    }
+    _conversationSummariesRevision.value += 1;
+  }
+
+  void _notifyActiveConversationChanged() {
+    if (!mounted) {
+      return;
+    }
+    _activeConversationRevision.value += 1;
+  }
+
+  ChatConversation _ensureLocalChat({required bool activate}) {
+    final workspacePath = _workspacePath;
+    final reusable = findReusableEmptyChatForWorkspace(_chats, workspacePath);
+    if (reusable != null) {
+      _removeDuplicateEmptyChats(reusable);
+      reusable.context = freshChatRuntimeContext(_session);
+      if (activate || _activeChatId.isEmpty) {
+        _activeChatId = reusable.id;
+        _conversationStore.activateHydrated(reusable);
+      }
+      return reusable;
+    }
+    return _createFreshLocalChat(activate: activate);
+  }
+
+  ChatConversation _createFreshLocalChat({required bool activate}) {
+    final chat = createFreshLocalChat(
+      chats: _chats,
+      workspacePath: _workspacePath,
+      nextId: () => newLocalChatId(_nextChatId++),
+      context: freshChatRuntimeContext(_session),
+    );
+    if (activate || _activeChatId.isEmpty) {
+      _activeChatId = chat.id;
+      _conversationStore.activateHydrated(chat);
+    }
+    return chat;
+  }
+
+  void _removeDuplicateEmptyChats(ChatConversation keep) {
+    _chats.removeWhere((chat) {
+      return chat.id != keep.id &&
+          chat.isReusableEmptyChat &&
+          sameWorkspacePath(chat.workspacePath, keep.workspacePath);
+    });
+  }
+
+  bool _chatBelongsToActiveWorkspace(ChatConversation chat) {
+    return sameWorkspacePath(chat.workspacePath, _workspacePath);
+  }
+
+  void _syncTurnElapsedTimer() {
+    final hasRunningVisibleTurn = _chatById(_activeChatId)?.busy ?? false;
+    if (!hasRunningVisibleTurn) {
+      _turnElapsedTimer?.cancel();
+      _turnElapsedTimer = null;
+      return;
+    }
+    if (_turnElapsedTimer != null) {
+      return;
+    }
+    _turnElapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        return;
+      }
+      if (!(_chatById(_activeChatId)?.busy ?? false)) {
+        _turnElapsedTimer?.cancel();
+        _turnElapsedTimer = null;
+        return;
+      }
+      _setHomeState(() {});
+    });
+  }
+
+  void _startWorkforceSubscription(ChatConversation chat) {
+    if (!_chatNeedsWorkforceSubscription(chat)) {
+      _syncWorkforceSubscriptions();
+      return;
+    }
+    _startWorkforceSubscriptionForWorkspace(
+      normalizeWorkspacePath(chat.workspacePath),
+      chatId: chat.id,
+    );
+  }
+
+  void _startWorkforceSubscriptionForWorkspace(
+    String workspacePath, {
+    String chatId = '',
+  }) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty || _workforceSubscriptions.containsKey(workspace)) {
+      return;
+    }
+    _workforceReconnectTimers.remove(workspace)?.cancel();
+    _workforceSubscriptions[workspace] = _api
+        .streamWorkforceEvents(
+      cwd: workspace,
+      chatId: chatId,
+    )
+        .listen(
+      (event) {
+        if (!mounted || event.type != 'workforce') {
+          return;
+        }
+        final workforce = event.workforce;
+        if (workforce == null) {
+          return;
+        }
+        _applySubscribedWorkforce(workspace, workforce);
+      },
+      onError: (_) {
+        _workforceSubscriptions.remove(workspace);
+        _scheduleWorkforceSubscriptionReconnect(workspace);
+      },
+      onDone: () {
+        _workforceSubscriptions.remove(workspace);
+        _scheduleWorkforceSubscriptionReconnect(workspace);
+      },
+    );
+  }
+
+  void _scheduleWorkforceSubscriptionReconnect(String workspace) {
+    if (!mounted ||
+        _workforceReconnectTimers.containsKey(workspace) ||
+        !_workspaceHasTrackedWorkforce(workspace)) {
+      return;
+    }
+    _workforceReconnectTimers[workspace] =
+        Timer(const Duration(seconds: 2), () {
+      _workforceReconnectTimers.remove(workspace);
+      if (!mounted || !_workspaceHasTrackedWorkforce(workspace)) {
+        return;
+      }
+      _startWorkforceSubscriptionForWorkspace(workspace);
+    });
+  }
+
+  void _syncWorkforceSubscriptions() {
+    for (final workspace in _workforceSubscriptions.keys.toList()) {
+      if (_workspaceHasTrackedWorkforce(workspace)) {
+        continue;
+      }
+      unawaited(_workforceSubscriptions.remove(workspace)?.cancel());
+      _workforceReconnectTimers.remove(workspace)?.cancel();
+    }
+    final trackedWorkspaces = <String>{};
+    for (final chat in _chats) {
+      if (!_chatNeedsWorkforceSubscription(chat)) {
+        continue;
+      }
+      final workspace = normalizeWorkspacePath(chat.workspacePath);
+      if (workspace.isNotEmpty) {
+        trackedWorkspaces.add(workspace);
+      }
+    }
+    for (final workspace in trackedWorkspaces) {
+      _startWorkforceSubscriptionForWorkspace(workspace);
+    }
+  }
+
+  bool _workspaceHasTrackedWorkforce(String workspacePath) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    return _chats.any((chat) =>
+        sameWorkspacePath(chat.workspacePath, workspace) &&
+        _chatNeedsWorkforceSubscription(chat));
+  }
+
+  bool _chatNeedsWorkforceSubscription(ChatConversation chat) {
+    final workforce = chat.activeAssistant?.workforce;
+    return workforce != null &&
+        !workforce.isEmpty &&
+        (chat.busy || workforce.hasActiveAgents);
+  }
+
+  void _applySubscribedWorkforce(
+    String workspacePath,
+    RuntimeWorkforce workforce,
+  ) {
+    final updates = <ChatConversation, RuntimeWorkforce>{};
+    for (final chat in _chats) {
+      if (!sameWorkspacePath(chat.workspacePath, workspacePath) ||
+          !chatHasWorkforceTracking(chat)) {
+        continue;
+      }
+      final scopedWorkforce = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: workforce,
+      );
+      if (shouldApplyWorkforceUpdateToChat(
+        chat: chat,
+        workforce: scopedWorkforce,
+      )) {
+        updates[chat] = scopedWorkforce;
+      }
+    }
+    if (updates.isEmpty) {
+      return;
+    }
+    final activeUpdates = <ChatConversation, RuntimeWorkforce>{};
+    final backgroundUpdates = <ChatConversation, RuntimeWorkforce>{};
+    updates.forEach((chat, scopedWorkforce) {
+      if (_chatIsActive(chat)) {
+        activeUpdates[chat] = scopedWorkforce;
+      } else {
+        backgroundUpdates[chat] = scopedWorkforce;
+      }
+    });
+    if (backgroundUpdates.isNotEmpty) {
+      backgroundUpdates.forEach((chat, scopedWorkforce) {
+        final assistant = chat.activeAssistant;
+        if (assistant != null) {
+          assistant.workforce = scopedWorkforce;
+        }
+        _updateChatWorkforceStatus(chat, scopedWorkforce);
+        _upsertSummaryForChat(chat);
+      });
+      _notifyConversationSummariesChanged();
+    }
+    if (activeUpdates.isNotEmpty) {
+      _setHomeState(() {
+        activeUpdates.forEach((chat, scopedWorkforce) {
+          final assistant = _ensureAssistantForChat(chat);
+          assistant.workforce = scopedWorkforce;
+          _updateChatWorkforceStatus(chat, scopedWorkforce);
+        });
+      });
+      for (final chat in activeUpdates.keys) {
+        _upsertSummaryForChat(chat);
+      }
+    }
+    _syncWorkforceSubscriptions();
+    if (activeUpdates.isNotEmpty) {
+      _scrollToBottomIfActive(_activeChat);
+    }
+  }
+}

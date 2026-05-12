@@ -1,4 +1,4 @@
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 class TasteCodeApp extends StatelessWidget {
   const TasteCodeApp({super.key, required this.api});
@@ -10,7 +10,7 @@ class TasteCodeApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'TasteCode',
-      theme: _tasteCodeTheme(),
+      theme: tasteCodeTheme(),
       home: TasteCodeHome(api: api),
     );
   }

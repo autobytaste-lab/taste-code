@@ -1,5 +1,4 @@
 // Shared protocol for conversation/right-panel communication.
-part of '../../main.dart';
 
 enum RightPanelCapabilityKind {
   todos,
@@ -464,7 +463,7 @@ String validateRightPanelCommand(RightPanelCommand command) {
     if (url.isEmpty) {
       return 'missing URL';
     }
-    if (!isHttpUrl(url)) {
+    if (!_rightPanelIsHttpUrl(url)) {
       return 'unsupported URL scheme';
     }
   }
@@ -501,4 +500,11 @@ String _rightPanelTrimForPrompt(String raw) {
     return compact;
   }
   return '${compact.substring(0, 117).trim()}...';
+}
+
+bool _rightPanelIsHttpUrl(String value) {
+  final uri = Uri.tryParse(value.trim());
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.trim().isNotEmpty;
 }

@@ -1,0 +1,482 @@
+// Extracted from taste_code_home.dart to keep home state maintainable.
+part of '../tastecode_ui.dart';
+
+extension _TasteCodeHomeSettings on _TasteCodeHomeState {
+  Future<RuntimeSettings?> _fetchAndApplySettings() async {
+    try {
+      final settings = await _api.fetchSettings();
+      if (!mounted) {
+        return settings;
+      }
+      _setHomeState(() {
+        _settings = settings;
+      });
+      return settings;
+    } catch (_) {
+      // Settings are optional for older runtime servers.
+      return null;
+    }
+  }
+
+  Future<TailnetRuntimeStatus> _fetchTailnetStatus() {
+    return _api.fetchTailnetStatus();
+  }
+
+  Future<List<TailnetDevice>> _fetchTailnetDevices() {
+    return _api.fetchTailnetDevices();
+  }
+
+  Future<List<TailnetUser>> _fetchTailnetUsers() {
+    return _api.fetchTailnetUsers();
+  }
+
+  Future<TailnetPolicyPreview> _fetchTailnetPolicyPreview() {
+    return _api.fetchTailnetPolicyPreview();
+  }
+
+  Future<void> _loadWorkspaces() async {
+    try {
+      final workspaceList = await _api.fetchWorkspaces();
+      if (!mounted) {
+        return;
+      }
+      final runtimeProjects = sidebarProjectsFromRuntimeWorkspaces(
+        workspaceList.workspaces,
+      );
+      final mergedProjects = _mergeSidebarProjectLists(
+        runtimeProjects,
+        _extraProjects,
+      );
+      _setHomeState(() {
+        _extraProjects = mergedProjects;
+      });
+      unawaited(_persistSidebarProjects(mergedProjects));
+    } catch (_) {
+      // Workspace registry is optional for older runtimes.
+    }
+  }
+
+  Future<void> _loadPersistedSidebarProjects() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final raw = preferences.getString(sidebarProjectsKey) ?? '';
+      if (raw.trim().isEmpty) {
+        return;
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return;
+      }
+      final projects = decoded
+          .whereType<Map>()
+          .map((item) => item.map((key, value) => MapEntry('$key', value)))
+          .map((item) => SidebarProject(
+                name: item['name']?.toString() ?? '',
+                path: normalizeWorkspacePath(item['path']?.toString() ?? ''),
+              ))
+          .where((project) => project.path.trim().isNotEmpty)
+          .toList();
+      if (!mounted || projects.isEmpty) {
+        return;
+      }
+      _setHomeState(() {
+        _extraProjects = _mergeSidebarProjectLists(_extraProjects, projects);
+      });
+    } catch (_) {
+      // Ignore malformed local project cache.
+    }
+  }
+
+  Future<void> _persistSidebarProjects(List<SidebarProject> projects) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final payload = [
+        for (final project in projects)
+          if (project.path.trim().isNotEmpty)
+            {
+              'name': project.name,
+              'path': normalizeWorkspacePath(project.path),
+            },
+      ];
+      await preferences.setString(sidebarProjectsKey, jsonEncode(payload));
+    } catch (_) {
+      // The runtime registry remains the source of truth when preferences fail.
+    }
+  }
+
+  List<SidebarProject> _mergeSidebarProjectLists(
+    Iterable<SidebarProject> primary,
+    Iterable<SidebarProject> secondary,
+  ) {
+    final merged = <SidebarProject>[];
+    final seen = <String>{};
+    void addProject(SidebarProject project) {
+      final path = normalizeWorkspacePath(project.path);
+      if (path.isEmpty) {
+        return;
+      }
+      final key = path.toLowerCase();
+      if (!seen.add(key)) {
+        return;
+      }
+      merged.add(SidebarProject(
+        name: project.name.trim().isEmpty
+            ? projectNameFromPath(path, fallback: 'Project')
+            : project.name.trim(),
+        path: path,
+      ));
+    }
+
+    for (final project in primary) {
+      addProject(project);
+    }
+    for (final project in secondary) {
+      addProject(project);
+    }
+    return merged;
+  }
+
+  Future<void> _loadSettings() async {
+    await _fetchAndApplySettings();
+  }
+
+  Future<void> _saveRawSettingsJSON(String scope, String rawJson) async {
+    _setHomeState(() {
+      _status = 'saving settings';
+    });
+    try {
+      final settings = await _api.updateRawSettings(rawJson, scope: scope);
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _settings = settings;
+        _session = _session?.copyWith(permissionMode: settings.permissionMode);
+        _status = 'settings saved';
+      });
+      unawaited(_loadProviders());
+      unawaited(_loadWorkspacePanels());
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _status = 'settings failed';
+        _messages.add(ChatMessage.assistant('Settings save failed: $error'));
+      });
+      rethrow;
+    }
+  }
+
+  Future<void> _saveWorkspaceSettings(WorkspaceSettingsPatch patch) async {
+    _setHomeState(() {
+      _status = 'saving runtime settings';
+    });
+    try {
+      final settings = await _api.updateWorkspaceSettings(patch);
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _settings = settings;
+        _session = _session?.copyWith(permissionMode: settings.permissionMode);
+        _status = settings.restartRequired
+            ? 'runtime settings saved; restart required'
+            : 'runtime settings saved';
+      });
+      unawaited(_loadProviders());
+      unawaited(_loadWorkspacePanels());
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _status = 'runtime settings failed';
+        _messages
+            .add(ChatMessage.assistant('Runtime settings save failed: $error'));
+      });
+      rethrow;
+    }
+  }
+
+  String get _activePermissionMode {
+    final settingsMode = _settings?.permissionMode.trim() ?? '';
+    if (settingsMode.isNotEmpty) {
+      return normalizePermissionMode(settingsMode);
+    }
+    final sessionMode = _session?.permissionMode.trim() ?? '';
+    if (sessionMode.isNotEmpty) {
+      return normalizePermissionMode(sessionMode);
+    }
+    return tcPermissionModeDangerFullAccess;
+  }
+
+  Future<void> _setPermissionMode(String mode) async {
+    final next = normalizePermissionMode(mode);
+    final current = _activePermissionMode;
+    if (next == current) {
+      _setHomeState(() {
+        _status = 'permission unchanged';
+      });
+      return;
+    }
+    if (next == tcPermissionModeDangerFullAccess) {
+      final allowed = await _requestMacOSFullDiskAccess();
+      if (!allowed) {
+        return;
+      }
+    }
+    _setHomeState(() {
+      _status = 'updating permission';
+    });
+    try {
+      final settings = await _api.updatePermissionMode(next);
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _settings = settings;
+        _session = _session?.copyWith(permissionMode: settings.permissionMode);
+        _status = 'permission updated';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _status = 'permission failed';
+        _messages.add(
+          ChatMessage.assistant('Permission mode update failed: $error'),
+        );
+      });
+    }
+  }
+
+  Future<void> _loadProviders() async {
+    _setHomeState(() {
+      _providerLoading = true;
+      _modelLoading = true;
+      _providerError = '';
+      _modelError = '';
+    });
+    List<String> models = _modelChoices;
+    String modelError = '';
+    try {
+      final providers = await _api.fetchProviders();
+      try {
+        final fetchedModels = await _api.fetchProviderModels();
+        models = fetchedModels;
+      } catch (error) {
+        models = const [];
+        modelError = error.toString();
+      }
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _providerChoices = providers;
+        _modelChoices = models;
+        _providerLoading = false;
+        _modelLoading = false;
+        _modelError = modelError;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _providerChoices = const [];
+        _providerError = error.toString();
+        _providerLoading = false;
+        _modelLoading = false;
+      });
+    }
+  }
+
+  Future<void> _switchProvider(
+    RuntimeProviderChoice choice, {
+    String? model,
+  }) async {
+    if (!choice.available) {
+      if (model == null && choice.canReauthorizeOAuth) {
+        await _reauthorizeCodexProvider(choice);
+        return;
+      }
+      _setHomeState(() {
+        _status = choice.detail.trim().isEmpty
+            ? '${choice.label} unavailable'
+            : choice.detail;
+      });
+      return;
+    }
+    _setHomeState(() {
+      _providerLoading = true;
+      _modelLoading = true;
+      _providerError = '';
+      _modelError = '';
+      _status = model == null ? 'switching provider' : 'switching model';
+    });
+    try {
+      final provider = await _api.switchProvider(
+        choice.id,
+        model: model,
+      );
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        final session = _session;
+        if (session != null) {
+          _session = session.copyWith(
+            model: provider.model.isEmpty ? null : provider.model,
+            provider: provider.provider.isEmpty
+                ? (provider.id.isEmpty ? null : provider.id)
+                : provider.provider,
+            contextMax: provider.contextMax == 0 ? null : provider.contextMax,
+          );
+        }
+        _providerChoices = markActiveProviderChoice(
+          _providerChoices,
+          provider.id.isEmpty ? choice.id : provider.id,
+        );
+        _providerLoading = false;
+        _modelLoading = false;
+        _status = model == null ? 'provider switched' : 'model switched';
+      });
+      unawaited(_loadProviders());
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _providerLoading = false;
+        _modelLoading = false;
+        _providerError = error.toString();
+        _status = model == null ? 'provider switch failed' : 'model failed';
+        _messages.add(
+          ChatMessage.assistant(model == null
+              ? 'Provider switch failed: $error'
+              : 'Model switch failed: $error'),
+        );
+      });
+    }
+  }
+
+  Future<void> _reauthorizeCodexProvider(RuntimeProviderChoice choice) async {
+    _setHomeState(() {
+      _providerLoading = true;
+      _modelLoading = true;
+      _providerError = '';
+      _modelError = '';
+      _status = 'waiting for OAuth';
+    });
+    try {
+      await _api.reauthorizeCodexOAuth();
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _status = 'OAuth complete';
+      });
+      await _loadProviders();
+      final refreshed = _providerChoices.firstWhere(
+        (candidate) => candidate.id == choice.id,
+        orElse: () => choice,
+      );
+      if (!refreshed.available) {
+        _setHomeState(() {
+          _providerLoading = false;
+          _modelLoading = false;
+          _status = refreshed.detail.trim().isEmpty
+              ? 'OAuth unavailable'
+              : refreshed.detail;
+        });
+        return;
+      }
+      await _switchProvider(refreshed);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _providerLoading = false;
+        _modelLoading = false;
+        _providerError = error.toString();
+        _status = 'OAuth failed';
+        _messages.add(
+          ChatMessage.assistant('Codex OAuth failed: $error'),
+        );
+      });
+    }
+  }
+
+  Future<void> _switchModel(String model) async {
+    final trimmed = model.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    final choice = activeProviderChoice(_providerChoices, _session);
+    if (choice == null) {
+      _setHomeState(() {
+        _status = 'provider missing';
+        _messages.add(ChatMessage.assistant(
+            'Select a provider before switching the model.'));
+      });
+      return;
+    }
+    await _switchProvider(choice, model: trimmed);
+  }
+
+  Future<bool> _requestMacOSFullDiskAccess() async {
+    if (kIsWeb || !io.Platform.isMacOS) {
+      return true;
+    }
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: tcSurface,
+        title: const Text('Allow full disk access',
+            style: TextStyle(color: tcText)),
+        content: const Text(
+          'macOS requires Full Disk Access to be enabled in System Settings. '
+          'Enable TasteCode, tastecode_ui, or the terminal app that started the runtime in Privacy & Security, then return here.',
+          style: TextStyle(color: tcMuted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Open System Settings'),
+          ),
+        ],
+      ),
+    );
+    if (proceed != true) {
+      return false;
+    }
+    try {
+      final result = await io.Process.run('/usr/bin/open', const [
+        'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+      ]);
+      if (result.exitCode != 0 && mounted) {
+        showTasteCodeToast(
+          context,
+          'Unable to open System Settings: $result',
+          error: true,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        showTasteCodeToast(
+          context,
+          'Unable to open System Settings: $error',
+          error: true,
+        );
+      }
+    }
+    return true;
+  }
+}

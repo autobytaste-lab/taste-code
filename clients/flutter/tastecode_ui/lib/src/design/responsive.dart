@@ -1,22 +1,28 @@
-part of '../../main.dart';
+import 'dart:math' as math;
 
-bool _isAppleMobileDevice(BuildContext context) {
+import 'package:flutter/material.dart';
+
+import 'tokens.dart';
+
+bool isAppleMobileDevice(BuildContext context) {
   final platform = Theme.of(context).platform;
   return platform == TargetPlatform.iOS;
 }
 
-bool _isMobileLayout(BuildContext context) {
+bool isMobileLayout(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
   final shortestSide = math.min(size.width, size.height);
-  return size.width < _mobileBreakpoint || shortestSide < 600;
+  return size.width < tcMobileBreakpoint || shortestSide < 600;
 }
 
-double _responsiveToolCallFontSize(BuildContext context) {
-  return _isMobileLayout(context) ? _mobileToolCallFontSize : _toolCallFontSize;
+double responsiveToolCallFontSize(BuildContext context) {
+  return isMobileLayout(context)
+      ? tcMobileToolCallFontSize
+      : tcToolCallFontSize;
 }
 
-double _responsiveToolCallDetailFontSize(BuildContext context) {
-  return _isMobileLayout(context)
-      ? _mobileToolCallDetailFontSize
-      : _toolCallFontSize;
+double responsiveToolCallDetailFontSize(BuildContext context) {
+  return isMobileLayout(context)
+      ? tcMobileToolCallDetailFontSize
+      : tcToolCallFontSize;
 }
