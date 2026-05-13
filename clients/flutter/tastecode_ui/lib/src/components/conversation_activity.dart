@@ -175,8 +175,12 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       display.tools.map((toolDisplay) => toolDisplay.tool),
       workspacePath: widget.workspacePath,
     );
-    final previewUrls = detectConversationHttpUrls(
+    final previewSource = [
       widget.assistantText,
+      for (final toolDisplay in display.tools) toolDisplay.tool.output,
+    ].where((text) => text.trim().isNotEmpty).join('\n');
+    final previewUrls = detectConversationHttpUrls(
+      previewSource,
       sourceKey: latestTool?.key ?? 'conversation',
     );
     final controls = widget.turnChangeControls;

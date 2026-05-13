@@ -217,7 +217,6 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       _activeChatId = chat.id;
       _conversationStore.activateHydrated(chat);
       _pluginsPageVisible = false;
-      _skillsPageVisible = false;
       _status = _busy ? 'running' : 'ready';
     });
     _focusNode.requestFocus();
@@ -227,7 +226,6 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     final chat = _activeChat;
     if (chat.activeSkills.any((existing) => existing.id == skill.id)) {
       _setHomeState(() {
-        _skillsPageVisible = false;
         _status = _busy ? 'running' : 'ready';
       });
       _focusNode.requestFocus();
@@ -240,7 +238,6 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       chat.messages.add(
           ChatMessage.assistant('Added skill ${skill.name} to this chat.'));
       _conversationStore.activateHydrated(chat);
-      _skillsPageVisible = false;
       _status = _busy ? 'running' : 'ready';
     });
     _focusNode.requestFocus();

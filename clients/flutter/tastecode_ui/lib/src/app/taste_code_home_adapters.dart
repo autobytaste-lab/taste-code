@@ -38,7 +38,6 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsTab,
       onOpenProviderManager: _openProviderManagerPage,
-      onOpenSkills: _openSkillsPage,
       onOpenPlugins: _openPluginsPage,
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
@@ -58,14 +57,18 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     );
   }
 
-  Widget _buildSkillsPage() {
-    return SkillsManagerPage(
+  Widget _buildPluginsPage() {
+    return _PluginMarketplacePage(
+      plugins: List.unmodifiable(_plugins),
       skills: List.unmodifiable(_skills),
       selectedSkill: _selectedSkill,
-      loading: _skillsLoading,
-      saving: _skillsSaving,
-      error: _skillsError,
-      onRefresh: _loadSkills,
+      skillsLoading: _skillsLoading,
+      skillsSaving: _skillsSaving,
+      skillsError: _skillsError,
+      onRefresh: _loadPlugins,
+      onSetEnabled: _setPluginEnabled,
+      onCreateMcpGuide: _createPluginMcpGuide,
+      onRefreshSkills: _loadSkills,
       onSelectSkill: _selectSkill,
       onCreateSkill: _createSkill,
       onSaveSkill: _saveSkill,
@@ -73,19 +76,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onCopySkill: _copySkill,
       onRunSkill: _runSkillInNewChat,
       onAddSkillToChat: _addSkillToCurrentChat,
-    );
-  }
-
-  Widget _buildPluginsPage() {
-    return _PluginMarketplacePage(
-      plugins: List.unmodifiable(_plugins),
-      onRefresh: _loadPlugins,
-      onSetEnabled: _setPluginEnabled,
-      onCreateMcpGuide: _createPluginMcpGuide,
       onReturnToChat: () {
         _setHomeState(() {
           _pluginsPageVisible = false;
-          _skillsPageVisible = false;
           _providerManagerPageVisible = false;
           _status = _busy ? 'running' : 'ready';
         });
