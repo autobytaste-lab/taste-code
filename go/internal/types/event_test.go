@@ -21,6 +21,19 @@ func TestNewTextDeltaEvent(t *testing.T) {
 	}
 }
 
+func TestNewReasoningDeltaEvent(t *testing.T) {
+	e := NewReasoningDeltaEvent("thinking")
+	if e.Type != EventReasoningDelta {
+		t.Errorf("expected type %q, got %q", EventReasoningDelta, e.Type)
+	}
+	if e.TextDelta != "thinking" {
+		t.Errorf("expected reasoning %q, got %q", "thinking", e.TextDelta)
+	}
+	if e.IsText() || e.IsToolUse() || e.IsStop() {
+		t.Error("reasoning should not be text, tool use, or stop")
+	}
+}
+
 func TestNewToolUseEvent(t *testing.T) {
 	e := NewToolUseEvent("tool-1", "bash", "ls -la")
 	if e.Type != EventToolUse {
@@ -80,7 +93,7 @@ func TestNewMessageStopEvent(t *testing.T) {
 
 func TestEventTypeConstants(t *testing.T) {
 	expected := []EventType{
-		EventTextDelta, EventToolUse, EventUsage,
+		EventTextDelta, EventReasoningDelta, EventToolUse, EventUsage,
 		EventPromptCache, EventMessageStop, EventPromptProcessingDone,
 	}
 	for _, et := range expected {

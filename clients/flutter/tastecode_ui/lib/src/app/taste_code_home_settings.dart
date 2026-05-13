@@ -34,6 +34,44 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     return _api.fetchTailnetPolicyPreview();
   }
 
+  Future<SessionPersistenceStatus> _fetchSessionPersistenceStatus() {
+    return _api.fetchSessionPersistence(cwd: _workspacePath);
+  }
+
+  Future<SessionPersistenceActionResult> _runSessionPersistenceAction(
+    String action,
+  ) async {
+    _setHomeState(() {
+      _status = action == sessionPersistenceActionRestoreSQLiteToJSONL
+          ? 'restoring sessions'
+          : 'migrating sessions';
+    });
+    try {
+      final result = await _api.runSessionPersistenceAction(
+        action,
+        cwd: _workspacePath,
+      );
+      if (mounted) {
+        _setHomeState(() {
+          _status =
+              'sessions updated: ${result.imported} imported, ${result.skipped} skipped';
+        });
+      }
+      unawaited(_loadWorkspacePanels());
+      return result;
+    } catch (error) {
+      if (mounted) {
+        _setHomeState(() {
+          _status = 'session persistence failed';
+          _messages.add(
+            ChatMessage.assistant('Session persistence failed: $error'),
+          );
+        });
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _loadWorkspaces() async {
     try {
       final workspaceList = await _api.fetchWorkspaces();

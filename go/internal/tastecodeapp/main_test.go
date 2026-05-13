@@ -1,7 +1,7 @@
 // main_test.go contains integration tests for the CLI dispatch, session loading,
 // and JSONL export paths. It validates that session files can be parsed, restored,
 // and exported without data loss.
-package main
+package tastecodeapp
 
 import (
 	"context"
@@ -24,9 +24,14 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	jsonlrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
+	sqliterepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 // validLegacySessionJSONL returns a minimal legacy-format JSON session file
@@ -1078,12 +1083,12 @@ func TestBuildDoctorLivePrompt(t *testing.T) {
 }
 
 func TestWebChatSlashCommandPathRunsDoctorLive(t *testing.T) {
-	data, err := os.ReadFile("main.go")
+	data, err := os.ReadFile("web_chat.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := string(data)
-	needle := "if shouldRunDoctorLive(input, output) {\n\t\t\t\t\treturn runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session)\n\t\t\t\t}"
+	needle := "if shouldRunDoctorLive(input, output) {\n\t\t\t\treturn runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)\n\t\t\t}"
 	if !strings.Contains(source, needle) {
 		t.Fatalf("web chat slash-command path must trigger live doctor repair; missing snippet:\n%s", needle)
 	}
@@ -2927,6 +2932,51 @@ func TestRunRepl_UserPromptRunsConversationAndPersists(t *testing.T) {
 	}
 }
 
+func TestLoadPromptRepositorySessionImportsLegacyIntoSQLite(t *testing.T) {
+	cwd := t.TempDir()
+	configDir := filepath.Join(cwd, ".tastecode")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	legacyPath := filepath.Join(configDir, "session.jsonl")
+	if err := os.WriteFile(legacyPath, []byte(validLegacySessionJSONL()), 0o644); err != nil {
+		t.Fatalf("write legacy prompt session: %v", err)
+	}
+	cfg := &config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			SessionPersistence: config.SessionPersistenceConfig{
+				Backend:    "sqlite",
+				SQLitePath: ".tastecode/prompt.sqlite",
+			},
+		},
+	}
+
+	resolver, repo, loaded, source, err := loadPromptRepositorySession(context.Background(), cwd, configDir, cfg, "test-model")
+	if err != nil {
+		t.Fatalf("loadPromptRepositorySession: %v", err)
+	}
+	defer resolver.Close()
+	if source != legacyPath {
+		t.Fatalf("source = %q, want legacy path %q", source, legacyPath)
+	}
+	if loaded.Handle.Backend != persist.BackendSQLite {
+		t.Fatalf("backend = %q, want sqlite", loaded.Handle.Backend)
+	}
+	if loaded.Session.SessionID != promptSessionID {
+		t.Fatalf("session id = %q, want %q", loaded.Session.SessionID, promptSessionID)
+	}
+	if len(loaded.Session.Messages) != 1 || loaded.Session.Messages[0].TextContent() != "hello" {
+		t.Fatalf("imported messages = %+v", loaded.Session.Messages)
+	}
+	reloaded, err := repo.Load(context.Background(), persist.SessionRef{ID: promptSessionID})
+	if err != nil {
+		t.Fatalf("Load prompt from repository: %v", err)
+	}
+	if got := reloaded.Session.Messages[0].TextContent(); got != "hello" {
+		t.Fatalf("reloaded prompt text = %q, want hello", got)
+	}
+}
+
 // ─── resumeSession ──────────────────────
 
 func TestResumeSession_Text(t *testing.T) {
@@ -3031,6 +3081,43 @@ func TestResumeSession_WithCommands(t *testing.T) {
 	}
 	if !strings.Contains(output, "Would execute: /diff") {
 		t.Errorf("expected 'Would execute: /diff' in output, got: %s", output)
+	}
+}
+
+func TestResumeSession_LoadsSQLiteConfiguredSessionByID(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+	cwd, _ := os.Getwd()
+	if err := os.MkdirAll(filepath.Join(cwd, ".tastecode"), 0o755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{"sessionPersistence":{"backend":"sqlite","sqlitePath":".tastecode/sessions.sqlite"}}`
+	if err := os.WriteFile(filepath.Join(cwd, ".tastecode", "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	repo, err := sqliterepo.Open(filepath.Join(cwd, ".tastecode", "sessions.sqlite"), cwd)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: cwd, SessionID: "sqlite-resume"})
+	if err != nil {
+		t.Fatalf("Create SQLite: %v", err)
+	}
+	if err := repo.AppendMessage(context.Background(), created.Handle, types.NewUserText("resume from sqlite")); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	output := captureStdout(func() {
+		resumeSession("sqlite-resume", nil, cli.OutputJSON)
+	}, t)
+	if !strings.Contains(output, `"kind":"restored"`) || !strings.Contains(output, `"backend":"sqlite"`) || !strings.Contains(output, `"session_id":"sqlite-resume"`) {
+		t.Fatalf("unexpected resume output: %s", output)
 	}
 }
 
@@ -3241,6 +3328,142 @@ func TestExportSession_ExportLast(t *testing.T) {
 
 	if !strings.Contains(output, "# Conversation Export") {
 		t.Errorf("expected markdown header when exporting 'last', got: %s", output)
+	}
+}
+
+func TestExportSession_ExportsSQLiteSessionAsJSONL(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+	cwd, _ := os.Getwd()
+	if err := os.MkdirAll(filepath.Join(cwd, ".tastecode"), 0o755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{"sessionPersistence":{"backend":"sqlite","sqlitePath":".tastecode/sessions.sqlite"}}`
+	if err := os.WriteFile(filepath.Join(cwd, ".tastecode", "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	repo, err := sqliterepo.Open(filepath.Join(cwd, ".tastecode", "sessions.sqlite"), cwd)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: cwd, SessionID: "sqlite-export"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := repo.AppendMessage(context.Background(), created.Handle, types.NewUserText("from sqlite export")); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	outputPath := filepath.Join(cwd, "sqlite-export.jsonl")
+	output := captureStdout(func() {
+		exportSession("sqlite-export", outputPath, cli.OutputText)
+	}, t)
+	if !strings.Contains(output, "wrote jsonl transcript") {
+		t.Fatalf("output = %s", output)
+	}
+	data, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatalf("read export: %v", err)
+	}
+	if !strings.Contains(string(data), `"type":"session_meta"`) || !strings.Contains(string(data), "from sqlite export") {
+		t.Fatalf("unexpected jsonl export:\n%s", data)
+	}
+}
+
+func TestSessionPersistenceCommandMigratesJSONLToSQLite(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+	cwd, _ := os.Getwd()
+	jsonlRepo, err := jsonlrepo.FromCwd(cwd)
+	if err != nil {
+		t.Fatalf("jsonl FromCwd: %v", err)
+	}
+	created, err := jsonlRepo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: cwd, SessionID: "migrate-me"})
+	if err != nil {
+		t.Fatalf("Create JSONL: %v", err)
+	}
+	if err := jsonlRepo.AppendMessage(context.Background(), created.Handle, types.NewUserText("migrate this")); err != nil {
+		t.Fatalf("Append JSONL: %v", err)
+	}
+	sqlitePath := filepath.Join(cwd, ".tastecode", "migrated.sqlite")
+	output := captureStdout(func() {
+		if err := runSessionPersistenceCommand([]string{"migrate", "--sqlite-path", sqlitePath}, cli.OutputJSON); err != nil {
+			t.Fatalf("runSessionPersistenceCommand: %v", err)
+		}
+	}, t)
+	if !strings.Contains(output, `"kind":"session_migration"`) || !strings.Contains(output, `"imported":1`) {
+		t.Fatalf("unexpected migrate output: %s", output)
+	}
+	sqliteRepo, err := sqliterepo.Open(sqlitePath, cwd)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	defer sqliteRepo.Close()
+	loaded, err := sqliteRepo.Load(context.Background(), persist.SessionRef{ID: "migrate-me"})
+	if err != nil {
+		t.Fatalf("Load migrated: %v", err)
+	}
+	if got := loaded.Session.Messages[0].TextContent(); got != "migrate this" {
+		t.Fatalf("migrated text = %q", got)
+	}
+}
+
+func TestSessionPersistenceCommandRestoresSQLiteToJSONL(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	origWd, _ := os.Getwd()
+	os.Chdir(tmpDir)
+	defer os.Chdir(origWd)
+	cwd, _ := os.Getwd()
+	sqlitePath := filepath.Join(cwd, ".tastecode", "sessions.sqlite")
+	sqliteRepo, err := sqliterepo.Open(sqlitePath, cwd)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	created, err := sqliteRepo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: cwd, SessionID: "restore-me"})
+	if err != nil {
+		t.Fatalf("Create SQLite: %v", err)
+	}
+	if err := sqliteRepo.AppendMessage(context.Background(), created.Handle, types.NewUserText("restore this")); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	if err := sqliteRepo.AppendPrompt(context.Background(), created.Handle, sessionpkg.SessionPromptEntry{TimestampMS: 1234, Text: "restore prompt"}); err != nil {
+		t.Fatalf("AppendPrompt: %v", err)
+	}
+	if err := sqliteRepo.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	output := captureStdout(func() {
+		if err := runSessionPersistenceCommand([]string{"restore-jsonl", "--sqlite-path", sqlitePath}, cli.OutputJSON); err != nil {
+			t.Fatalf("runSessionPersistenceCommand: %v", err)
+		}
+	}, t)
+	if !strings.Contains(output, `"kind":"session_restore_jsonl"`) || !strings.Contains(output, `"imported":1`) {
+		t.Fatalf("unexpected restore output: %s", output)
+	}
+	jsonlRepo, err := jsonlrepo.FromCwd(cwd)
+	if err != nil {
+		t.Fatalf("jsonl FromCwd: %v", err)
+	}
+	loaded, err := jsonlRepo.Load(context.Background(), persist.SessionRef{ID: "restore-me"})
+	if err != nil {
+		t.Fatalf("Load restored JSONL: %v", err)
+	}
+	if got := loaded.Session.Messages[0].TextContent(); got != "restore this" {
+		t.Fatalf("restored text = %q", got)
+	}
+	if len(loaded.Session.PromptHistory) != 1 || loaded.Session.PromptHistory[0].Text != "restore prompt" {
+		t.Fatalf("restored prompt history = %+v", loaded.Session.PromptHistory)
 	}
 }
 

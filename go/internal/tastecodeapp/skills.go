@@ -1,0 +1,30 @@
+package tastecodeapp
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/cli"
+	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
+)
+
+func runSkillsCommand(args string, format cli.OutputFormat) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	output, err := skillspkg.ExecuteCommand(args, cwd)
+	if err != nil {
+		return err
+	}
+	if format == cli.OutputJSON {
+		rendered, err := skillspkg.RenderJSON(output)
+		if err != nil {
+			return err
+		}
+		fmt.Println(rendered)
+		return nil
+	}
+	fmt.Println(skillspkg.RenderText(output))
+	return nil
+}

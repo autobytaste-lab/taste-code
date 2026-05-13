@@ -18,6 +18,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -51,6 +52,53 @@ func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 			t.Fatalf("write SSE event: %v", err)
 		}
 	}
+}
+
+type recordingSessionRepository struct {
+	appended  []types.ConversationMessage
+	snapshots int
+}
+
+func (r *recordingSessionRepository) Create(context.Context, persist.CreateSessionRequest) (persist.LoadedSession, error) {
+	return persist.LoadedSession{}, nil
+}
+
+func (r *recordingSessionRepository) Load(context.Context, persist.SessionRef) (persist.LoadedSession, error) {
+	return persist.LoadedSession{}, nil
+}
+
+func (r *recordingSessionRepository) List(context.Context, persist.ListSessionsQuery) ([]persist.SessionSummary, error) {
+	return nil, nil
+}
+
+func (r *recordingSessionRepository) SaveSnapshot(context.Context, persist.SessionHandle, *session.Session) error {
+	r.snapshots++
+	return nil
+}
+
+func (r *recordingSessionRepository) AppendMessage(_ context.Context, _ persist.SessionHandle, msg types.ConversationMessage) error {
+	r.appended = append(r.appended, msg)
+	return nil
+}
+
+func (r *recordingSessionRepository) AppendPrompt(context.Context, persist.SessionHandle, session.SessionPromptEntry) error {
+	return nil
+}
+
+func (r *recordingSessionRepository) Fork(context.Context, persist.SessionHandle, persist.ForkSessionRequest) (persist.LoadedSession, error) {
+	return persist.LoadedSession{}, nil
+}
+
+func (r *recordingSessionRepository) Archive(context.Context, persist.SessionHandle) error {
+	return nil
+}
+
+func (r *recordingSessionRepository) Delete(context.Context, persist.SessionHandle) error {
+	return nil
+}
+
+func (r *recordingSessionRepository) Prune(context.Context, persist.PruneSessionsQuery) error {
+	return nil
 }
 
 func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
@@ -94,6 +142,68 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 	if got := sess.Messages[1].TextContent(); got != "Hello world" {
 		t.Fatalf("persisted assistant text = %q; want Hello world", got)
+	}
+}
+
+func TestRunTurnPersistsMessagesThroughRepository(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"stored reply"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New().WithWorkspaceRoot(t.TempDir())
+	repo := &recordingSessionRepository{}
+	rt := New(sess, newConversationTestClient(t, server.URL), WithSessionRepository(repo, persist.SessionHandle{
+		ID:            sess.SessionID,
+		WorkspaceRoot: sess.WorkspaceRoot(),
+		Backend:       persist.BackendJSONL,
+		URI:           filepath.Join(sess.WorkspaceRoot(), sess.SessionID+".jsonl"),
+	}))
+
+	if _, err := rt.RunTurn(context.Background(), "store this"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	if got := len(repo.appended); got != 2 {
+		t.Fatalf("repository appends = %d, want user + assistant", got)
+	}
+	if repo.appended[0].Role != types.MessageRoleUser || repo.appended[0].TextContent() != "store this" {
+		t.Fatalf("unexpected user append: %#v", repo.appended[0])
+	}
+	if repo.appended[1].Role != types.MessageRoleAssistant || repo.appended[1].TextContent() != "stored reply" {
+		t.Fatalf("unexpected assistant append: %#v", repo.appended[1])
+	}
+	if repo.snapshots != 1 {
+		t.Fatalf("repository snapshots = %d, want 1", repo.snapshots)
+	}
+}
+
+func TestRuntimeTodoBindingUsesLogicalSessionID(t *testing.T) {
+	baseDir := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(baseDir)
+	sess.WithPersistencePath(filepath.Join(baseDir, ".tastecode", "sessions", "hash", "path-derived.jsonl"))
+	exec := NewToolExecutor(baseDir).(*toolExecutor)
+	rt := &ConversationRuntime{session: sess, toolExecutor: exec}
+
+	rt.bindSessionTodoStore()
+
+	if exec.todoSessionPath != "" {
+		t.Fatalf("todo session path = %q, want empty path when session id is present", exec.todoSessionPath)
+	}
+	got, err := exec.todoStorePath()
+	if err != nil {
+		t.Fatalf("todoStorePath: %v", err)
+	}
+	want, err := session.TodoStorePath(baseDir, sess.SessionID, "")
+	if err != nil {
+		t.Fatalf("want todo path: %v", err)
+	}
+	if got != want {
+		t.Fatalf("todo path = %q, want %q", got, want)
 	}
 }
 

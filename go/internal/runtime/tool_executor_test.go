@@ -610,6 +610,27 @@ func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 	}
 }
 
+func TestToolExecutorTodoBindingPrefersSessionIDOverPath(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir).(*toolExecutor)
+	exec.BindTodoSession(baseDir, "session-id", filepath.Join(baseDir, ".tastecode", "sessions", "path-id.jsonl"))
+
+	if exec.todoSessionPath != "" {
+		t.Fatalf("todo session path = %q, want empty when logical session id exists", exec.todoSessionPath)
+	}
+	got, err := exec.todoStorePath()
+	if err != nil {
+		t.Fatalf("todoStorePath: %v", err)
+	}
+	want, err := sessionpkg.TodoStorePath(baseDir, "session-id", "")
+	if err != nil {
+		t.Fatalf("want path: %v", err)
+	}
+	if got != want {
+		t.Fatalf("todo path = %q, want %q", got, want)
+	}
+}
+
 func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)

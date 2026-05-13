@@ -108,6 +108,37 @@ class _TurnSummaryFileRow extends StatelessWidget {
   }
 }
 
+@visibleForTesting
+class TurnActivitySummaryTestHarness extends StatelessWidget {
+  const TurnActivitySummaryTestHarness({
+    super.key,
+    required this.display,
+    this.assistantText = '',
+    this.workspacePath = '',
+    this.runtimeBaseUrl = '',
+    this.onOpenBrowserTarget,
+  });
+
+  final TurnActivitySummaryDisplay display;
+  final String assistantText;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<String>? onOpenBrowserTarget;
+
+  @override
+  Widget build(BuildContext context) {
+    return _TurnActivitySummary(
+      display: display,
+      assistantText: assistantText,
+      workspacePath: workspacePath,
+      runtimeBaseUrl: runtimeBaseUrl,
+      onShowArtifactInReview: (_) {},
+      onOpenBrowserTarget: onOpenBrowserTarget ?? (_) {},
+      onOpenArtifact: (_, __) async {},
+    );
+  }
+}
+
 class _TurnActivitySummary extends StatefulWidget {
   const _TurnActivitySummary({
     required this.display,
@@ -175,13 +206,9 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       display.tools.map((toolDisplay) => toolDisplay.tool),
       workspacePath: widget.workspacePath,
     );
-    final previewSource = [
-      widget.assistantText,
-      for (final toolDisplay in display.tools) toolDisplay.tool.output,
-    ].where((text) => text.trim().isNotEmpty).join('\n');
     final previewUrls = detectConversationHttpUrls(
-      previewSource,
-      sourceKey: latestTool?.key ?? 'conversation',
+      widget.assistantText.trim(),
+      sourceKey: 'assistant-summary',
     );
     final controls = widget.turnChangeControls;
     return InkWell(
@@ -210,6 +237,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              key: const ValueKey('turn-activity-summary-row'),
               children: [
                 Icon(
                   _expanded
@@ -242,6 +270,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                       : Text(
                           display.collapsedLabel,
                           maxLines: 1,
+                          softWrap: false,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: titleColor,
@@ -299,14 +328,20 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
             if (_expanded) ...[
               const SizedBox(height: 8),
               for (final toolDisplay in display.tools) ...[
-                _ToolRow(
-                  tool: toolDisplay.tool,
-                  onStopRunningTool: widget.onStopRunningTool,
-                  workspacePath: widget.workspacePath,
-                  runtimeBaseUrl: widget.runtimeBaseUrl,
-                  onShowArtifactInReview: widget.onShowArtifactInReview,
-                  onOpenBrowserTarget: widget.onOpenBrowserTarget,
-                  onOpenArtifact: widget.onOpenArtifact,
+                KeyedSubtree(
+                  key: ValueKey('tool-row-${toolDisplay.tool.id}'),
+                  child: KeyedSubtree(
+                    key: const ValueKey('tool-row'),
+                    child: _ToolRow(
+                      tool: toolDisplay.tool,
+                      onStopRunningTool: widget.onStopRunningTool,
+                      workspacePath: widget.workspacePath,
+                      runtimeBaseUrl: widget.runtimeBaseUrl,
+                      onShowArtifactInReview: widget.onShowArtifactInReview,
+                      onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                      onOpenArtifact: widget.onOpenArtifact,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 4),
               ],
@@ -357,6 +392,9 @@ class _SummaryPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       '$label $value',
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: color,
         fontSize: 11,
@@ -441,6 +479,7 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
       child: Text(
         widget.text,
         maxLines: widget.maxLines,
+        softWrap: widget.maxLines == 1 ? false : null,
         overflow: widget.overflow,
         style: effectiveStyle,
       ),

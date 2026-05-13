@@ -2,6 +2,52 @@
 
 Date: 2026-05-12
 
+## Implementation Status (2026-05-13)
+
+Status: partially implemented. The runtime-facing repository boundary now exists, JSONL/SQLite/Postgres repository adapters are in place, and runtime startup can now select a configured backend. Several legacy path-based seams remain deferred.
+
+### Completed
+
+- Added `go/internal/session/persist` with backend-neutral repository DTOs and shared repository contract tests.
+- Added JSONL and SQLite repository adapters.
+- Made `Session.PushMessage` and `Session.PushPromptEntry` memory-only; runtime persistence now goes through repository append/snapshot calls where a repository is wired.
+- Added `ConversationRuntime.WithSessionRepository` and wired CLI/Web chat runtime startup to use a JSONL repository by default.
+- Updated Web chat-history list/load/archive paths to go through the JSONL repository adapter.
+- Exposed `sessionBackend` and `sessionUri` in `/api/session`, and updated the Flutter runtime model/tests to parse them.
+- Added focused coverage for session persistence, runtime persistence, Web UI session responses, JSONL repository behavior, SQLite repository behavior, and shared repository semantics.
+- Added `sessionPersistence` config parsing/validation with JSONL as the default backend and `.tastecode/sessions.sqlite` as the default SQLite database path.
+- Added `go/internal/session/persist/configured`, a repository resolver that selects JSONL or SQLite once at startup, caches repository instances, closes SQLite handles, and rejects Postgres with an explicit unsupported-backend error until that adapter exists.
+- Wired CLI, TUI, Web chat runtimes, slash-session load/list/fork/new flows, and Web chat-history endpoints to use the selected repository instead of hard-coded JSONL wiring.
+- Added SQLite schema version tracking and a `session_sources` table.
+- Added an idempotent JSONL-to-SQLite import helper and automatic JSONL history import when the SQLite backend is selected.
+- Added Web UI coverage proving chat history can list and hydrate from an injected SQLite session repository.
+- Added `tastecode session` persistence commands for explicit status, JSONL-to-SQLite migration, SQLite source inspection, and JSONL export from the selected repository.
+- Added `tastecode session restore-jsonl`, a SQLite-to-JSONL reverse migration command for restoring repository-backed sessions into the workspace JSONL store.
+- Added native JSONL export rendering for repository-backed sessions, so SQLite sessions can be exported back to portable JSONL.
+- Added SQLite busy timeout/WAL pragmas and in-process write serialization for append/snapshot/archive/delete operations, plus concurrent append coverage.
+- Updated `--resume` to load logical session IDs and aliases through the configured repository while preserving explicit JSONL path loading for compatibility.
+- Stopped binding runtime todo state to JSONL persistence paths when a logical session ID is available.
+- Added default per-operation deadlines for SQLite repository operations while preserving caller-supplied context deadlines.
+- Updated standalone prompt mode to persist through the configured repository, including importing the legacy `.tastecode/session.jsonl` prompt transcript into a logical prompt session.
+- Added SQLite concurrent append coverage across multiple repository connections sharing the same database file.
+- Added a Postgres session repository adapter with schema setup, transactional append/snapshot operations, advisory transaction locks, JSONL import support, resolver wiring via `sessionPersistence.postgresDsnEnv`, and env-gated integration coverage.
+- Added a Web/Flutter session persistence management surface: `/api/session-persistence` reports JSONL/SQLite/Postgres configuration status, runs JSONL-to-SQLite migration and SQLite-to-JSONL restore actions, and the Settings panel exposes refresh/migrate/restore controls with result feedback.
+- Documented repository archive/delete semantics: archive removes sessions from active load/list results while adapters may either move archived data or retain archived rows for `IncludeArchived`; delete is hard removal.
+- Tightened todo-store binding so logical session IDs win over JSONL persistence paths in runtime/Web helper flows, leaving path-derived todo IDs only as an explicit legacy fallback.
+- Added SQLite retry/idempotency coverage for JSONL import, including prompt history, compaction metadata, Superpower state, source-record upserts, and source cleanup on delete.
+- Marked direct JSONL path APIs (`WithPersistencePath`, `PersistencePath`, `SaveToPath`, `LoadFromPath`) as deprecated compatibility APIs for the JSONL adapter and explicit import/debug/export flows.
+- Reworked the Web `/api/sessions` endpoint to list sessions through the configured repository instead of walking JSONL files, while preserving legacy `path` fields for JSONL-backed sessions.
+- Added env-gated Postgres multi-connection append stress coverage to exercise advisory transaction locking under concurrent repository instances.
+- Added a Web session-persistence integration test covering configured SQLite backend wiring, JSONL-to-SQLite migration, repository-backed `/api/sessions`, chat-history list/detail hydration, SQLite-to-JSONL restore with prompt history, and archive removal from active session lists.
+
+### Remaining Gaps / Deferred Work
+
+- Postgres live integration and stress tests require `TASTECODE_SESSION_DATABASE_URL`; routine test runs compile the adapter and skip live database coverage when the env var is unset.
+- Deprecated JSONL path APIs and `SessionStore` remain intentionally for the JSONL adapter, legacy debug/import paths, and explicit export/import compatibility. Removing them would be a larger breaking migration.
+- `AutosavePath` remains as a compatibility field in API/TUI boundaries and for legacy JSONL fallbacks. Repository-backed runtime, Web chat history, Web session listing, and todo binding no longer depend on it as primary identity.
+- `TodoStorePath` still supports path-derived IDs as a legacy fallback when no logical session ID is supplied.
+- Explicit path loading remains JSONL-oriented by design and should stay confined to import/debug/export compatibility UX.
+
 ## Goal
 
 Refactor session persistence behind an interface so TasteCode can persist conversations with interchangeable backends:

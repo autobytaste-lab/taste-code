@@ -177,6 +177,10 @@ var topLevelFields = []fieldSpec{
 	{"openAIAPI", FieldTypeString},
 	{"openaiAPI", FieldTypeString},
 	{"openai_api", FieldTypeString},
+	{"conversationDisplay", FieldTypeString},
+	{"conversation_display", FieldTypeString},
+	{"chatDisplay", FieldTypeString},
+	{"chat_display", FieldTypeString},
 	{"apiKeyEnv", FieldTypeString},
 	{"api_key_env", FieldTypeString},
 	{"auth", FieldTypeStringOrObject},
@@ -197,6 +201,7 @@ var topLevelFields = []fieldSpec{
 	{"compaction", FieldTypeObject},
 	{"httpClient", FieldTypeObject},
 	{"performance", FieldTypeObject},
+	{"sessionPersistence", FieldTypeObject},
 	{"planMode", FieldTypeObject},
 	{"maxIterations", FieldTypeNumber},
 	{"hooks", FieldTypeObject},
@@ -255,6 +260,15 @@ var performanceFields = []fieldSpec{
 	{"explorerParallelism", FieldTypeNumber},
 	{"agentLaneParallelism", FieldTypeNumber},
 	{"mcpParallelismPerServer", FieldTypeNumber},
+}
+
+var sessionPersistenceFields = []fieldSpec{
+	{"backend", FieldTypeString},
+	{"sqlitePath", FieldTypeString},
+	{"sqlite_path", FieldTypeString},
+	{"postgresDsnEnv", FieldTypeString},
+	{"postgresDSNEnv", FieldTypeString},
+	{"postgres_dsn_env", FieldTypeString},
 }
 
 var knowledgeGraphFields = []fieldSpec{
@@ -530,6 +544,9 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
 		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
 	}
+	if persistenceVal, ok := object["sessionPersistence"]; ok && persistenceVal.Type == JsonObject {
+		result.merge(validateObjectKeys(persistenceVal.AsObject(), sessionPersistenceFields, "sessionPersistence", source, pathDisplay))
+	}
 	if routingVal, ok := object["agentModelRouting"]; ok && routingVal.Type == JsonObject {
 		result.merge(validateObjectKeys(routingVal.AsObject(), agentModelRoutingFields, "agentModelRouting", source, pathDisplay))
 	}
@@ -784,6 +801,41 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 			}
 		}
 	}
+	if raw, ok := settings["sessionPersistence"]; ok {
+		persistence, ok := raw.(map[string]interface{})
+		if !ok {
+			add("sessionPersistence", "must be an object")
+		} else {
+			if backendRaw, ok := persistence["backend"]; ok {
+				backend, ok := backendRaw.(string)
+				if !ok {
+					add("sessionPersistence.backend", "must be a string")
+				} else {
+					switch strings.ToLower(strings.TrimSpace(backend)) {
+					case "", "jsonl", "sqlite", "postgres":
+					default:
+						add("sessionPersistence.backend", "must be one of jsonl, sqlite, or postgres")
+					}
+				}
+			}
+			if sqlitePathRaw, ok := firstSettingsValue(persistence, "sqlitePath", "sqlite_path"); ok {
+				sqlitePath, ok := sqlitePathRaw.(string)
+				if !ok {
+					add("sessionPersistence.sqlitePath", "must be a string")
+				} else if strings.TrimSpace(sqlitePath) == "" {
+					add("sessionPersistence.sqlitePath", "must not be empty")
+				}
+			}
+			if dsnEnvRaw, ok := firstSettingsValue(persistence, "postgresDsnEnv", "postgresDSNEnv", "postgres_dsn_env"); ok {
+				dsnEnv, ok := dsnEnvRaw.(string)
+				if !ok {
+					add("sessionPersistence.postgresDsnEnv", "must be a string")
+				} else if strings.TrimSpace(dsnEnv) == "" || strings.ContainsAny(strings.TrimSpace(dsnEnv), " \t\r\n") {
+					add("sessionPersistence.postgresDsnEnv", "must be a non-empty environment variable name")
+				}
+			}
+		}
+	}
 	if raw, ok := settings["knowledgeGraph"]; ok {
 		kg, ok := raw.(map[string]interface{})
 		if !ok {
@@ -826,6 +878,15 @@ func validTailscaleTag(tag string) bool {
 		}
 	}
 	return true
+}
+
+func firstSettingsValue(values map[string]interface{}, keys ...string) (interface{}, bool) {
+	for _, key := range keys {
+		if value, ok := values[key]; ok {
+			return value, true
+		}
+	}
+	return nil, false
 }
 
 func optionalNumber(values map[string]interface{}, key, field string, add func(string, string)) (float64, bool) {

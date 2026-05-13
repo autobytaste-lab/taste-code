@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -92,6 +93,102 @@ LAN: http://10.0.0.8:3000/
       expect(urls, hasLength(1));
       expect(urls.single.uri.toString(), 'https://example.com/path');
       expect(urls.single.displayLabel, 'example.com/path');
+    });
+  });
+
+  group('TurnActivitySummary browser preview actions', () {
+    RuntimeTool toolWithOutput(String output) {
+      return RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: 'npm run dev',
+        output: output,
+        isError: false,
+        running: false,
+      );
+    }
+
+    TurnActivitySummaryDisplay displayFor(RuntimeTool tool) {
+      return buildTurnActivitySummaryDisplay(
+        tools: [tool],
+        summary: null,
+        workspacePath: '',
+      );
+    }
+
+    Future<void> pumpSummary(
+      WidgetTester tester, {
+      required TurnActivitySummaryDisplay display,
+      required String assistantText,
+      required ValueChanged<String> onOpenBrowserTarget,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.ltr,
+              child: TurnActivitySummaryTestHarness(
+                display: display,
+                assistantText: assistantText,
+                onOpenBrowserTarget: onOpenBrowserTarget,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('tool-output-only URL does not render browser preview action',
+        (tester) async {
+      final opened = <String>[];
+      final display =
+          displayFor(toolWithOutput('Local: http://localhost:5173/'));
+
+      await pumpSummary(
+        tester,
+        display: display,
+        assistantText: 'Started the dev server.',
+        onOpenBrowserTarget: opened.add,
+      );
+
+      expect(
+          find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
+      expect(opened, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('assistant-summary URL renders browser preview action',
+        (tester) async {
+      final opened = <String>[];
+      final display = displayFor(toolWithOutput('Server started.'));
+
+      await pumpSummary(
+        tester,
+        display: display,
+        assistantText: 'Preview is ready at http://localhost:5173/.',
+        onOpenBrowserTarget: opened.add,
+      );
+
+      final action = find.byKey(const ValueKey('tool-open-browser-preview'));
+      expect(action, findsOneWidget);
+      expect(find.textContaining('localhost:5173'), findsOneWidget);
+
+      await tester.tap(action);
+      await tester.pump();
+
+      expect(opened, ['http://localhost:5173/']);
     });
   });
 

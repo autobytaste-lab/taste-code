@@ -25,6 +25,10 @@ import (
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
+	jsonlrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
+	sqliterepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -93,6 +97,7 @@ func TestSessionEndpoint(t *testing.T) {
 		Model:           "gpt-test",
 		Provider:        "local",
 		SessionID:       "session-123",
+		AutosavePath:    "/tmp/project/.tastecode/sessions/session-123.jsonl",
 		CWD:             "/tmp/project",
 		ContextUsed:     12,
 		ContextMax:      256,
@@ -112,6 +117,9 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 	if body.Model != "gpt-test" || body.Provider != "local" || body.SessionID != "session-123" {
 		t.Fatalf("unexpected session payload: %+v", body)
+	}
+	if body.SessionBackend != "jsonl" || body.SessionURI != "/tmp/project/.tastecode/sessions/session-123.jsonl" {
+		t.Fatalf("unexpected session persistence payload: %+v", body)
 	}
 	if body.ContextUsed != 12 || body.ContextMax != 256 {
 		t.Fatalf("unexpected context payload: %+v", body)
@@ -1978,6 +1986,429 @@ func TestChatHistoryEndpointScopesSessionsByWorkspace(t *testing.T) {
 	}
 }
 
+func TestChatHistoryEndpointUsesInjectedSessionRepository(t *testing.T) {
+	workspace := t.TempDir()
+	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	defer repo.Close()
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "sqlite-chat", Title: "SQLite chat"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := repo.AppendMessage(context.Background(), created.Handle, types.NewUserText("from sqlite history")); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            workspace,
+		SessionID:      "sqlite-chat",
+		SessionBackend: persist.BackendSQLite,
+		SessionURI:     created.Handle.URI,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode chat history: %v", err)
+	}
+	if len(body.History) != 1 || body.History[0].ChatID != "sqlite-chat" || body.History[0].Title != "SQLite chat" || body.History[0].Preview != "from sqlite history" || !body.History[0].Active {
+		t.Fatalf("history = %+v", body.History)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/chat-history/sqlite-chat?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var detail chatConversationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&detail); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if detail.ChatID != "sqlite-chat" || len(detail.Messages) != 1 || detail.Messages[0].Text != "from sqlite history" {
+		t.Fatalf("detail = %+v", detail)
+	}
+}
+
+func TestChatHistoryEndpointSkipsEmptyRepositorySessions(t *testing.T) {
+	workspace := t.TempDir()
+	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	defer repo.Close()
+	if _, err := repo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "session-1778593658340-0"}); err != nil {
+		t.Fatalf("Create empty: %v", err)
+	}
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "session-1778593658340-1", Title: "session-1778593658340-1"})
+	if err != nil {
+		t.Fatalf("Create chat: %v", err)
+	}
+	if err := repo.AppendMessage(context.Background(), created.Handle, types.NewUserText("Build a useful chat title")); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            workspace,
+		SessionBackend: persist.BackendSQLite,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode chat history: %v", err)
+	}
+	if len(body.History) != 1 {
+		t.Fatalf("history len = %d, want 1: %+v", len(body.History), body.History)
+	}
+	if body.History[0].ChatID != "session-1778593658340-1" || body.History[0].Title != "Build a useful chat title" {
+		t.Fatalf("history = %+v", body.History)
+	}
+	if strings.Contains(rec.Body.String(), "session-1778593658340-0") {
+		t.Fatalf("empty generated session id leaked into chat history: %s", rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/chat-history/session-1778593658340-1?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var detail chatConversationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&detail); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if detail.Title != "Build a useful chat title" {
+		t.Fatalf("detail title = %q, want message title: %+v", detail.Title, detail)
+	}
+}
+
+func TestChatHistoryEndpointUsesAssistantMessageWhenNoUserMessage(t *testing.T) {
+	workspace := t.TempDir()
+	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	defer repo.Close()
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "assistant-only", Title: "assistant-only"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := repo.AppendMessage(context.Background(), created.Handle, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("Assistant only reply")})); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            workspace,
+		SessionBackend: persist.BackendSQLite,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode chat history: %v", err)
+	}
+	if len(body.History) != 1 || body.History[0].Title != "Assistant only reply" || body.History[0].Preview != "Assistant only reply" {
+		t.Fatalf("history = %+v", body.History)
+	}
+}
+
+func TestSessionsEndpointUsesInjectedSessionRepository(t *testing.T) {
+	workspace := t.TempDir()
+	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	defer repo.Close()
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "sqlite-session", Title: "SQLite session"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := repo.AppendMessage(context.Background(), created.Handle, types.NewUserText("from sqlite sessions")); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            workspace,
+		SessionID:      "sqlite-session",
+		SessionBackend: persist.BackendSQLite,
+		SessionURI:     created.Handle.URI,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body sessionListResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode sessions: %v", err)
+	}
+	if len(body.Sessions) != 1 {
+		t.Fatalf("sessions = %+v", body.Sessions)
+	}
+	got := body.Sessions[0]
+	if got.ID != "sqlite-session" || got.Backend != persist.BackendSQLite || got.URI != created.Handle.URI || !got.Active {
+		t.Fatalf("session dto = %+v", got)
+	}
+	if got.Path != "" {
+		t.Fatalf("sqlite session should not expose a JSONL path, got %q", got.Path)
+	}
+}
+
+func TestSessionPersistenceEndpointMigratesAndRestores(t *testing.T) {
+	ctx := context.Background()
+	workspace := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, ConfigHome: t.TempDir()})
+	jsonlRepo, err := jsonlrepo.FromCwd(workspace)
+	if err != nil {
+		t.Fatalf("jsonl FromCwd: %v", err)
+	}
+	source, err := jsonlRepo.Create(ctx, persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "jsonl-source", Title: "JSONL source"})
+	if err != nil {
+		t.Fatalf("jsonl Create: %v", err)
+	}
+	if err := jsonlRepo.AppendMessage(ctx, source.Handle, types.NewUserText("import me")); err != nil {
+		t.Fatalf("jsonl AppendMessage: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/session-persistence?workspaceRoot="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status code = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var status sessionPersistenceStatusResponse
+	if err := json.NewDecoder(rec.Body).Decode(&status); err != nil {
+		t.Fatalf("decode status: %v", err)
+	}
+	if status.Backend != persist.BackendJSONL || status.JSONLSessions != 1 || status.SQLiteSessions != 0 || status.SQLitePath == "" {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+
+	migrateReq := httptest.NewRequest(http.MethodPost, "/api/session-persistence?workspaceRoot="+url.QueryEscape(workspace), strings.NewReader(`{"action":"migrate-jsonl-to-sqlite"}`))
+	migrateRec := httptest.NewRecorder()
+	handler.ServeHTTP(migrateRec, migrateReq)
+	if migrateRec.Code != http.StatusOK {
+		t.Fatalf("migrate status = %d body=%s", migrateRec.Code, migrateRec.Body.String())
+	}
+	var migrated sessionPersistenceActionResponse
+	if err := json.NewDecoder(migrateRec.Body).Decode(&migrated); err != nil {
+		t.Fatalf("decode migrate: %v", err)
+	}
+	if migrated.Imported != 1 || migrated.Sources != 1 || migrated.Status.SQLiteSessions != 1 {
+		t.Fatalf("unexpected migrate response: %+v", migrated)
+	}
+
+	sqliteRepo, err := sqliterepo.Open(filepath.FromSlash(migrated.SQLitePath), workspace)
+	if err != nil {
+		t.Fatalf("sqlite Open: %v", err)
+	}
+	sqliteOnly, err := sqliteRepo.Create(ctx, persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "sqlite-only", Title: "SQLite only"})
+	if err != nil {
+		t.Fatalf("sqlite Create: %v", err)
+	}
+	if err := sqliteRepo.AppendMessage(ctx, sqliteOnly.Handle, types.NewUserText("restore me")); err != nil {
+		t.Fatalf("sqlite AppendMessage: %v", err)
+	}
+	if err := sqliteRepo.Close(); err != nil {
+		t.Fatalf("sqlite Close: %v", err)
+	}
+
+	restoreReq := httptest.NewRequest(http.MethodPost, "/api/session-persistence?workspaceRoot="+url.QueryEscape(workspace), strings.NewReader(`{"action":"restore-sqlite-to-jsonl"}`))
+	restoreRec := httptest.NewRecorder()
+	handler.ServeHTTP(restoreRec, restoreReq)
+	if restoreRec.Code != http.StatusOK {
+		t.Fatalf("restore status = %d body=%s", restoreRec.Code, restoreRec.Body.String())
+	}
+	var restored sessionPersistenceActionResponse
+	if err := json.NewDecoder(restoreRec.Body).Decode(&restored); err != nil {
+		t.Fatalf("decode restore: %v", err)
+	}
+	if restored.Imported != 2 || restored.Status.JSONLSessions != 2 {
+		t.Fatalf("unexpected restore response: %+v", restored)
+	}
+	loaded, err := jsonlRepo.Load(ctx, persist.SessionRef{ID: "sqlite-only"})
+	if err != nil {
+		t.Fatalf("jsonl Load restored: %v", err)
+	}
+	if got := loaded.Session.Messages[0].TextContent(); got != "restore me" {
+		t.Fatalf("restored message = %q", got)
+	}
+}
+
+func TestSessionPersistenceConfiguredSQLiteWebIntegration(t *testing.T) {
+	ctx := context.Background()
+	workspace := t.TempDir()
+	configHome := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatalf("mkdir settings: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(`{"sessionPersistence":{"backend":"sqlite","sqlitePath":".tastecode/integration-sessions.sqlite"}}`), 0o644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	jsonlRepo, err := jsonlrepo.FromCwd(workspace)
+	if err != nil {
+		t.Fatalf("jsonl FromCwd: %v", err)
+	}
+	source, err := jsonlRepo.Create(ctx, persist.CreateSessionRequest{WorkspaceRoot: workspace, SessionID: "flow-session", Title: "Integration Flow"})
+	if err != nil {
+		t.Fatalf("jsonl Create: %v", err)
+	}
+	if err := jsonlRepo.AppendMessage(ctx, source.Handle, types.NewUserText("integration user message")); err != nil {
+		t.Fatalf("jsonl AppendMessage: %v", err)
+	}
+	if err := jsonlRepo.AppendPrompt(ctx, source.Handle, sessionpkg.SessionPromptEntry{TimestampMS: 1234, Text: "integration prompt"}); err != nil {
+		t.Fatalf("jsonl AppendPrompt: %v", err)
+	}
+
+	resolver := configured.NewResolver(config.SessionPersistenceConfig{
+		Backend:    persist.BackendSQLite,
+		SQLitePath: ".tastecode/integration-sessions.sqlite",
+	}, workspace)
+	defer resolver.Close()
+	handler := NewHandler(Config{
+		Submit:         noopSubmit,
+		CWD:            workspace,
+		ConfigHome:     configHome,
+		SessionID:      "flow-session",
+		SessionBackend: persist.BackendSQLite,
+		SessionRepository: func(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
+			return resolver.Repository(ctx, workspaceRoot)
+		},
+	})
+
+	migrateReq := httptest.NewRequest(http.MethodPost, "/api/session-persistence?workspaceRoot="+url.QueryEscape(workspace), strings.NewReader(`{"action":"migrate-jsonl-to-sqlite"}`))
+	migrateRec := httptest.NewRecorder()
+	handler.ServeHTTP(migrateRec, migrateReq)
+	if migrateRec.Code != http.StatusOK {
+		t.Fatalf("migrate status = %d body=%s", migrateRec.Code, migrateRec.Body.String())
+	}
+	var migrated sessionPersistenceActionResponse
+	if err := json.NewDecoder(migrateRec.Body).Decode(&migrated); err != nil {
+		t.Fatalf("decode migrate: %v", err)
+	}
+	if migrated.Imported != 1 || migrated.Status.SQLiteSessions != 1 {
+		t.Fatalf("unexpected migrate response: %+v", migrated)
+	}
+
+	sessionsReq := httptest.NewRequest(http.MethodGet, "/api/sessions?workspaceRoot="+url.QueryEscape(workspace), nil)
+	sessionsRec := httptest.NewRecorder()
+	handler.ServeHTTP(sessionsRec, sessionsReq)
+	if sessionsRec.Code != http.StatusOK {
+		t.Fatalf("sessions status = %d body=%s", sessionsRec.Code, sessionsRec.Body.String())
+	}
+	var sessions sessionListResponse
+	if err := json.NewDecoder(sessionsRec.Body).Decode(&sessions); err != nil {
+		t.Fatalf("decode sessions: %v", err)
+	}
+	if len(sessions.Sessions) != 1 || sessions.Sessions[0].ID != "flow-session" || sessions.Sessions[0].Backend != persist.BackendSQLite || !sessions.Sessions[0].Active {
+		t.Fatalf("unexpected sessions response: %+v", sessions.Sessions)
+	}
+
+	historyReq := httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(workspace), nil)
+	historyRec := httptest.NewRecorder()
+	handler.ServeHTTP(historyRec, historyReq)
+	if historyRec.Code != http.StatusOK {
+		t.Fatalf("history status = %d body=%s", historyRec.Code, historyRec.Body.String())
+	}
+	var history chatHistoryResponse
+	if err := json.NewDecoder(historyRec.Body).Decode(&history); err != nil {
+		t.Fatalf("decode history: %v", err)
+	}
+	if len(history.History) != 1 || history.History[0].ChatID != "flow-session" || history.History[0].Preview != "integration user message" || !history.History[0].Active {
+		t.Fatalf("unexpected history response: %+v", history.History)
+	}
+
+	detailReq := httptest.NewRequest(http.MethodGet, "/api/chat-history/flow-session?workspaceRoot="+url.QueryEscape(workspace), nil)
+	detailRec := httptest.NewRecorder()
+	handler.ServeHTTP(detailRec, detailReq)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("detail status = %d body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail chatConversationResponse
+	if err := json.NewDecoder(detailRec.Body).Decode(&detail); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if detail.ChatID != "flow-session" || len(detail.Messages) != 1 || detail.Messages[0].Text != "integration user message" || detail.LoadedThrough == "" {
+		t.Fatalf("unexpected detail response: %+v", detail)
+	}
+
+	restoreReq := httptest.NewRequest(http.MethodPost, "/api/session-persistence?workspaceRoot="+url.QueryEscape(workspace), strings.NewReader(`{"action":"restore-sqlite-to-jsonl"}`))
+	restoreRec := httptest.NewRecorder()
+	handler.ServeHTTP(restoreRec, restoreReq)
+	if restoreRec.Code != http.StatusOK {
+		t.Fatalf("restore status = %d body=%s", restoreRec.Code, restoreRec.Body.String())
+	}
+	var restored sessionPersistenceActionResponse
+	if err := json.NewDecoder(restoreRec.Body).Decode(&restored); err != nil {
+		t.Fatalf("decode restore: %v", err)
+	}
+	if restored.Imported != 1 || restored.Status.JSONLSessions != 1 || restored.Status.SQLiteSessions != 1 {
+		t.Fatalf("unexpected restore response: %+v", restored)
+	}
+	loadedJSONL, err := jsonlRepo.Load(ctx, persist.SessionRef{ID: "flow-session"})
+	if err != nil {
+		t.Fatalf("load restored jsonl: %v", err)
+	}
+	if got := loadedJSONL.Session.Messages[0].TextContent(); got != "integration user message" {
+		t.Fatalf("restored jsonl text = %q", got)
+	}
+	if len(loadedJSONL.Session.PromptHistory) != 1 || loadedJSONL.Session.PromptHistory[0].Text != "integration prompt" {
+		t.Fatalf("restored prompt history = %+v", loadedJSONL.Session.PromptHistory)
+	}
+
+	archiveReq := httptest.NewRequest(http.MethodPost, "/api/chat-history/flow-session?workspaceRoot="+url.QueryEscape(workspace), strings.NewReader(`{"action":"archive"}`))
+	archiveRec := httptest.NewRecorder()
+	handler.ServeHTTP(archiveRec, archiveReq)
+	if archiveRec.Code != http.StatusOK {
+		t.Fatalf("archive status = %d body=%s", archiveRec.Code, archiveRec.Body.String())
+	}
+	sessionsRec = httptest.NewRecorder()
+	handler.ServeHTTP(sessionsRec, sessionsReq)
+	if sessionsRec.Code != http.StatusOK {
+		t.Fatalf("sessions after archive status = %d body=%s", sessionsRec.Code, sessionsRec.Body.String())
+	}
+	sessions = sessionListResponse{}
+	if err := json.NewDecoder(sessionsRec.Body).Decode(&sessions); err != nil {
+		t.Fatalf("decode sessions after archive: %v", err)
+	}
+	if len(sessions.Sessions) != 0 {
+		t.Fatalf("archived sqlite session should be absent from active sessions: %+v", sessions.Sessions)
+	}
+}
+
 func TestChatHistoryItemIncludesHydrationMetadata(t *testing.T) {
 	workspace := t.TempDir()
 	sessionsDir := testWebUISessionDir(t, workspace)
@@ -2753,6 +3184,7 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 			if input != "hello" {
 				t.Fatalf("input = %q, want hello", input)
 			}
+			emit(tui.BubbleREPLStreamEvent{Reasoning: "compare local response shape"})
 			emit(tui.BubbleREPLStreamEvent{Text: "hi"})
 			emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
 				ToolUseID: "tool-1",
@@ -2792,7 +3224,7 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	if events[0].Type != "start" {
 		t.Fatalf("first event = %q, want start", events[0].Type)
 	}
-	if !hasEvent(events, "text") || !hasEvent(events, "tool") || !hasEvent(events, "context") || !hasEvent(events, "done") {
+	if !hasEvent(events, "reasoning") || !hasEvent(events, "text") || !hasEvent(events, "tool") || !hasEvent(events, "context") || !hasEvent(events, "done") {
 		t.Fatalf("missing expected events: %#v", events)
 	}
 }

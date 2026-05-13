@@ -49,6 +49,11 @@ const DefaultSettingsJSON = `{
     "fileTreeMaxDepth": 5,
     "chatHistoryLimit": 80
   },
+  "sessionPersistence": {
+    "backend": "jsonl",
+    "sqlitePath": ".tastecode/sessions.sqlite",
+    "postgresDsnEnv": "TASTECODE_SESSION_DATABASE_URL"
+  },
   "monitor": {
     "enabled": false,
     "coordinatorURL": "",
@@ -183,7 +188,7 @@ func ParseProvider(s string) (Provider, error) {
 	switch strings.ToLower(s) {
 	case "anthropic":
 		return ProviderAnthropic, nil
-	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "local-openai", "local_openai", "chatgpt", "codex":
 		return ProviderOpenAI, nil
 	case "xai", "xAI":
 		return ProviderXAI, nil
@@ -489,16 +494,17 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 
 // ProviderSelectionSettings is the persisted subset of a live provider switch.
 type ProviderSelectionSettings struct {
-	ID             string
-	Model          string
-	BaseURL        string
-	OpenAIAPI      string
-	APIKeyEnv      string
-	Auth           string
-	OAuthProvider  string
-	OAuthTokenEnv  string
-	OAuthTokenPath string
-	Endpoint       *ProviderEndpointConfig
+	ID                  string
+	Model               string
+	BaseURL             string
+	OpenAIAPI           string
+	ConversationDisplay string
+	APIKeyEnv           string
+	Auth                string
+	OAuthProvider       string
+	OAuthTokenEnv       string
+	OAuthTokenPath      string
+	Endpoint            *ProviderEndpointConfig
 }
 
 // ProviderSelectionSettingsState describes the persisted provider selection.
@@ -524,6 +530,7 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	setOrDeleteStringSetting(settings, "model", selection.Model)
 	setOrDeleteStringSetting(settings, "baseURL", selection.BaseURL)
 	setOrDeleteStringSetting(settings, "openAIAPI", selection.OpenAIAPI)
+	setOrDeleteStringSetting(settings, "conversationDisplay", selection.ConversationDisplay)
 	setOrDeleteStringSetting(settings, "apiKeyEnv", selection.APIKeyEnv)
 	setOrDeleteStringSetting(settings, "auth", selection.Auth)
 	setOrDeleteStringSetting(settings, "oauthProvider", selection.OAuthProvider)
@@ -568,6 +575,9 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	}
 	if endpoint.OpenAIAPI != "" {
 		out["openAIAPI"] = endpoint.OpenAIAPI
+	}
+	if endpoint.ConversationDisplay != "" {
+		out["conversationDisplay"] = endpoint.ConversationDisplay
 	}
 	if endpoint.APIKeyEnv != "" {
 		out["apiKeyEnv"] = endpoint.APIKeyEnv
@@ -905,6 +915,10 @@ const (
 	DefaultWebUIFileTreeMaxDepth    = 5
 	DefaultWebUIChatHistoryLimit    = 80
 
+	DefaultSessionPersistenceBackend        = "jsonl"
+	DefaultSessionPersistenceSQLitePath     = ".tastecode/sessions.sqlite"
+	DefaultSessionPersistencePostgresDsnEnv = "TASTECODE_SESSION_DATABASE_URL"
+
 	DefaultMonitorSnapshotIntervalMS = 5000
 	DefaultMonitorQueueSize          = 128
 
@@ -930,6 +944,29 @@ func DefaultWebUIConfig() WebUIConfig {
 		FileTreeMaxDepth:     DefaultWebUIFileTreeMaxDepth,
 		ChatHistoryLimit:     DefaultWebUIChatHistoryLimit,
 	}
+}
+
+// SessionPersistenceConfig selects the backend used for conversation sessions.
+type SessionPersistenceConfig struct {
+	Backend        string `json:"backend,omitempty"`
+	SQLitePath     string `json:"sqlitePath,omitempty"`
+	PostgresDsnEnv string `json:"postgresDsnEnv,omitempty"`
+}
+
+func DefaultSessionPersistenceConfig() SessionPersistenceConfig {
+	return SessionPersistenceConfig{
+		Backend:        DefaultSessionPersistenceBackend,
+		SQLitePath:     DefaultSessionPersistenceSQLitePath,
+		PostgresDsnEnv: DefaultSessionPersistencePostgresDsnEnv,
+	}
+}
+
+func (c SessionPersistenceConfig) NormalizedBackend() string {
+	backend := strings.ToLower(strings.TrimSpace(c.Backend))
+	if backend == "" {
+		return DefaultSessionPersistenceBackend
+	}
+	return backend
 }
 
 // MonitorConfig holds runtime-to-coordinator monitor client settings.
@@ -1033,17 +1070,18 @@ type ModelCapabilityOverride struct {
 // multi-provider agent routing. Type accepts provider names such as
 // anthropic, openai, openai-compatible, chatgpt, codex, xai, and dashscope.
 type ProviderEndpointConfig struct {
-	Type           string
-	BaseURL        string
-	OpenAIAPI      string
-	APIKeyEnv      string
-	Auth           string
-	OAuthProvider  string
-	OAuthTokenEnv  string
-	OAuthTokenPath string
-	Enabled        *bool
-	Priority       int
-	Local          bool
+	Type                string
+	BaseURL             string
+	OpenAIAPI           string
+	ConversationDisplay string
+	APIKeyEnv           string
+	Auth                string
+	OAuthProvider       string
+	OAuthTokenEnv       string
+	OAuthTokenPath      string
+	Enabled             *bool
+	Priority            int
+	Local               bool
 }
 
 // ModelRegistryEntryConfig configures one named model entry for agent routing.
@@ -1095,42 +1133,44 @@ type ClerkAuthConfig struct {
 
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
-	Hooks             RuntimeHookConfig
-	Plugins           RuntimePluginConfig
-	Mcp               McpConfigCollection
-	Lsp               LspConfigCollection
-	OAuth             *OAuthConfig
-	Model             *string
-	SystemPrompt      *string
-	Temperature       *float64
-	BaseURL           *string
-	DefaultProvider   *string
-	OpenAIAPI         string
-	APIKeyEnv         string
-	Auth              string
-	AuthConfig        RuntimeAuthConfig `json:"auth,omitempty"`
-	OAuthProvider     string
-	OAuthTokenEnv     string
-	OAuthTokenPath    string
-	ModelCapabilities map[string]ModelCapabilityOverride
-	Providers         map[string]ProviderEndpointConfig
-	Models            map[string]ModelRegistryEntryConfig
-	AgentModelRouting AgentModelRoutingConfig
-	Compaction        CompactionConfig
-	HTTPClient        HTTPClientConfig
-	WebUI             WebUIConfig
-	Monitor           MonitorConfig
-	Tailscale         TailscaleConfig
-	Performance       PerformanceConfig
-	KnowledgeGraph    KnowledgeGraphConfig
-	PlanMode          PlanModeConfig
-	MaxIterations     int
-	Aliases           map[string]string
-	PermissionMode    *PermissionMode
-	PermissionRules   RuntimePermissionRuleConfig
-	Sandbox           SandboxConfig
-	ProviderFallbacks ProviderFallbackConfig
-	TrustedRoots      []string
+	Hooks               RuntimeHookConfig
+	Plugins             RuntimePluginConfig
+	Mcp                 McpConfigCollection
+	Lsp                 LspConfigCollection
+	OAuth               *OAuthConfig
+	Model               *string
+	SystemPrompt        *string
+	Temperature         *float64
+	BaseURL             *string
+	DefaultProvider     *string
+	OpenAIAPI           string
+	ConversationDisplay string
+	APIKeyEnv           string
+	Auth                string
+	AuthConfig          RuntimeAuthConfig `json:"auth,omitempty"`
+	OAuthProvider       string
+	OAuthTokenEnv       string
+	OAuthTokenPath      string
+	ModelCapabilities   map[string]ModelCapabilityOverride
+	Providers           map[string]ProviderEndpointConfig
+	Models              map[string]ModelRegistryEntryConfig
+	AgentModelRouting   AgentModelRoutingConfig
+	Compaction          CompactionConfig
+	HTTPClient          HTTPClientConfig
+	WebUI               WebUIConfig
+	SessionPersistence  SessionPersistenceConfig
+	Monitor             MonitorConfig
+	Tailscale           TailscaleConfig
+	Performance         PerformanceConfig
+	KnowledgeGraph      KnowledgeGraphConfig
+	PlanMode            PlanModeConfig
+	MaxIterations       int
+	Aliases             map[string]string
+	PermissionMode      *PermissionMode
+	PermissionRules     RuntimePermissionRuleConfig
+	Sandbox             SandboxConfig
+	ProviderFallbacks   ProviderFallbackConfig
+	TrustedRoots        []string
 }
 
 // PlanModeConfig stores the worktree-local planning mode override.
@@ -1341,6 +1381,7 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 	}
 	featureConfig.OpenAIAPI = firstStringValue(merged, "openAIAPI", "openaiAPI", "openai_api", "api")
+	featureConfig.ConversationDisplay = firstStringValue(merged, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 	if apiKeyEnv, ok := merged["apiKeyEnv"].(string); ok {
 		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
 	} else if apiKeyEnv, ok := merged["api_key_env"].(string); ok {
@@ -1431,6 +1472,7 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	}
 
 	featureConfig.WebUI = DefaultWebUIConfig()
+	featureConfig.SessionPersistence = DefaultSessionPersistenceConfig()
 	featureConfig.Monitor = DefaultMonitorConfig()
 	featureConfig.Tailscale = DefaultTailscaleConfig()
 	if webRaw, ok := merged["webUI"]; ok {
@@ -1461,6 +1503,21 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 				cfg.FileTreeMaxDepth = cfg.FileTreeDefaultDepth
 			}
 			featureConfig.WebUI = cfg
+		}
+	}
+	if persistenceRaw, ok := merged["sessionPersistence"]; ok {
+		if persistence, ok := persistenceRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.SessionPersistence
+			if backend := firstStringValue(persistence, "backend"); backend != "" {
+				cfg.Backend = strings.ToLower(backend)
+			}
+			if path := firstStringValue(persistence, "sqlitePath", "sqlite_path"); path != "" {
+				cfg.SQLitePath = path
+			}
+			if env := firstStringValue(persistence, "postgresDsnEnv", "postgresDSNEnv", "postgres_dsn_env"); env != "" {
+				cfg.PostgresDsnEnv = env
+			}
+			featureConfig.SessionPersistence = cfg
 		}
 	}
 
@@ -1952,6 +2009,7 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 			cfg.BaseURL = strings.TrimSpace(baseURL)
 		}
 		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
+		cfg.ConversationDisplay = firstStringValue(obj, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 		if apiKeyEnv, ok := obj["apiKeyEnv"].(string); ok {
 			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
 		} else if apiKeyEnv, ok := obj["api_key_env"].(string); ok {

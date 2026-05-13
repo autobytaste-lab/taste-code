@@ -93,6 +93,7 @@ class _ToolRowState extends State<_ToolRow> {
                   child: tool.running
                       ? _RunningToolRevealText(
                           summary.title,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: responsiveToolCallFontSize(context),
@@ -112,6 +113,8 @@ class _ToolRowState extends State<_ToolRow> {
                             )
                           : Text(
                               summary.title,
+                              maxLines: 1,
+                              softWrap: false,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: titleColor,
@@ -126,6 +129,8 @@ class _ToolRowState extends State<_ToolRow> {
                   Flexible(
                     child: Text(
                       secondaryMeta,
+                      maxLines: 1,
+                      softWrap: false,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: tcMuted,
@@ -340,6 +345,7 @@ class _ToolStatusIndicator extends StatelessWidget {
           !success && label == 'running'
               ? _RunningToolRevealText(
                   label,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: responsiveToolCallFontSize(context),
@@ -349,6 +355,8 @@ class _ToolStatusIndicator extends StatelessWidget {
                 )
               : Text(
                   label,
+                  maxLines: 1,
+                  softWrap: false,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: success ? tcMuted : color,

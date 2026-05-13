@@ -17,9 +17,14 @@ List<Widget> _buildConversationElementWidgets(
   String assistantText = '',
   TurnToolSummary? turnSummary,
   TurnChangeSummaryControls? turnChangeControls,
+  bool dedupeRepeatedText = false,
+  bool suppressAssistantText = false,
+  bool suppressTextBeforeActions = false,
+  bool renderReasoningBlocks = false,
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
+  final seenTextBlocks = <String>[];
   final toolLoopCount = _conversationToolLoopCount(elements);
   var blockIndex = 0;
 
@@ -36,11 +41,13 @@ List<Widget> _buildConversationElementWidgets(
     ));
   }
 
-  void flushTools({bool loopActive = false}) {
-    if (toolBuffer.isEmpty) {
+  void addToolActivity(
+    List<RuntimeTool> tools, {
+    bool loopActive = false,
+  }) {
+    if (tools.isEmpty) {
       return;
     }
-    final tools = List<RuntimeTool>.unmodifiable(toolBuffer);
     final display = buildTurnActivitySummaryDisplay(
       tools: tools,
       summary: toolLoopCount == 1 ? turnSummary : null,
@@ -67,17 +74,44 @@ List<Widget> _buildConversationElementWidgets(
       ),
       'tools',
     );
+  }
+
+  void flushTools({bool loopActive = false}) {
+    if (toolBuffer.isEmpty) {
+      return;
+    }
+    addToolActivity(
+      List<RuntimeTool>.unmodifiable(toolBuffer),
+      loopActive: loopActive,
+    );
     toolBuffer.clear();
   }
 
-  for (final element in elements) {
+  for (var index = 0; index < elements.length; index++) {
+    final element = elements[index];
     switch (element.kind) {
       case ConversationElementKind.text:
-        flushTools();
-        final text = element.text;
+        var text = element.text;
         if (text.trim().isEmpty) {
           continue;
         }
+        if (suppressAssistantText) {
+          rememberLMStudioRepeatedAssistantText(element.text, seenTextBlocks);
+          continue;
+        }
+        if (suppressTextBeforeActions &&
+            _hasLaterConversationAction(elements, index)) {
+          rememberLMStudioRepeatedAssistantText(element.text, seenTextBlocks);
+          continue;
+        }
+        if (dedupeRepeatedText) {
+          text = dedupeLMStudioRepeatedAssistantText(text, seenTextBlocks);
+          rememberLMStudioRepeatedAssistantText(element.text, seenTextBlocks);
+          if (text.trim().isEmpty) {
+            continue;
+          }
+        }
+        flushTools();
         addGap();
         addAnimatedBlock(
           _AssistantTextBlock(
@@ -93,6 +127,30 @@ List<Widget> _buildConversationElementWidgets(
             onOpenArtifact: onOpenArtifact,
           ),
           'text',
+        );
+        break;
+      case ConversationElementKind.reasoning:
+        if (!renderReasoningBlocks) {
+          flushTools();
+          break;
+        }
+        final reasoning = _normalizeLMStudioReasoningText(element.text);
+        if (reasoning.isEmpty) {
+          break;
+        }
+        flushTools();
+        addGap();
+        addAnimatedBlock(
+          _LMStudioReasoningBlock(
+            text: reasoning,
+            streaming: !selectableText &&
+                !_hasLaterRenderableElement(
+                  elements,
+                  index,
+                  suppressAssistantText: suppressAssistantText,
+                ),
+          ),
+          'reasoning',
         );
         break;
       case ConversationElementKind.tool:
@@ -121,6 +179,45 @@ List<Widget> _buildConversationElementWidgets(
   }
   flushTools(loopActive: !selectableText);
   return widgets;
+}
+
+bool _hasLaterConversationAction(
+  List<ConversationElement> elements,
+  int index,
+) =>
+    conversationElementHasActionAfter(elements, index);
+
+bool _hasLaterRenderableElement(
+  List<ConversationElement> elements,
+  int index, {
+  bool suppressAssistantText = false,
+}) {
+  for (var i = index + 1; i < elements.length; i++) {
+    final element = elements[i];
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        if (!suppressAssistantText && element.text.trim().isNotEmpty) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.reasoning:
+        if (_normalizeLMStudioReasoningText(element.text).isNotEmpty) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.tool:
+        if (element.tool != null) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.ask:
+        if (element.ask != null) {
+          return true;
+        }
+        break;
+    }
+  }
+  return false;
 }
 
 int _conversationToolLoopCount(List<ConversationElement> elements) {
@@ -267,6 +364,59 @@ class AssistantStreamingTextTestHarness extends StatelessWidget {
       onShowArtifactInReview: (_) {},
       onOpenBrowserTarget: (_) {},
       onOpenArtifact: (_, __) async {},
+    );
+  }
+}
+
+@visibleForTesting
+class ConversationElementWidgetsTestHarness extends StatelessWidget {
+  const ConversationElementWidgetsTestHarness({
+    super.key,
+    required this.elements,
+    this.assistantText = '',
+    this.selectableText = true,
+    this.dedupeRepeatedText = false,
+    this.suppressAssistantText = false,
+    this.suppressTextBeforeActions = false,
+    this.renderReasoningBlocks = false,
+  });
+
+  final List<ConversationElement> elements;
+  final String assistantText;
+  final bool selectableText;
+  final bool dedupeRepeatedText;
+  final bool suppressAssistantText;
+  final bool suppressTextBeforeActions;
+  final bool renderReasoningBlocks;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _buildConversationElementWidgets(
+              elements,
+              messageRevealKey: 'conversation-element-test',
+              onAnswerAsk: (_, __) async {},
+              onStopTurn: () {},
+              selectableText: selectableText,
+              workspacePath: '',
+              runtimeBaseUrl: '',
+              onShowArtifactInReview: (_) {},
+              onOpenBrowserTarget: (_) {},
+              onOpenArtifact: (_, __) async {},
+              isLatestAssistant: true,
+              assistantText: assistantText,
+              dedupeRepeatedText: dedupeRepeatedText,
+              suppressAssistantText: suppressAssistantText,
+              suppressTextBeforeActions: suppressTextBeforeActions,
+              renderReasoningBlocks: renderReasoningBlocks,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

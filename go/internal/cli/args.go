@@ -200,6 +200,14 @@ type Export struct {
 
 func (*Export) isCliAction() {}
 
+// SessionPersistenceCommand manages session persistence import/export utilities.
+type SessionPersistenceCommand struct {
+	Args         []string
+	OutputFormat OutputFormat
+}
+
+func (*SessionPersistenceCommand) isCliAction() {}
+
 // Repl starts the interactive REPL.
 type Repl struct {
 	Model           string
@@ -607,6 +615,9 @@ func ParseArgs(args []string) (CliAction, error) {
 	case "export":
 		return parseExportArgs(rest[1:], outputFormat)
 
+	case "session", "sessions":
+		return &SessionPersistenceCommand{Args: append([]string(nil), rest[1:]...), OutputFormat: outputFormat}, nil
+
 	case "monitor":
 		return parseMonitorArgs(rest[1:])
 
@@ -664,7 +675,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "monitor", "web", "gateway", "desktop":
+	case "prompt", "version", "state", "init", "export", "session", "sessions", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -674,7 +685,7 @@ func isLocalHelpSubcommand(arg string) bool {
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
-		"auth", "doctor", "system-prompt", "acp", "acpx", "init", "export", "prompt", "chat", "monitor", "web", "gateway", "desktop":
+		"auth", "doctor", "system-prompt", "acp", "acpx", "init", "export", "session", "sessions", "prompt", "chat", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -712,6 +723,8 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 		return &HelpTopic{Topic: "monitor"}, nil
 	case "web":
 		return &HelpTopic{Topic: "web"}, nil
+	case "session", "sessions":
+		return &HelpTopic{Topic: "session"}, nil
 	default:
 		return nil, fmt.Errorf("unknown help topic: %s", topic)
 	}

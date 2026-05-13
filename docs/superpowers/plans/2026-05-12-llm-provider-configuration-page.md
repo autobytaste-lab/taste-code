@@ -222,7 +222,7 @@ V1 built-in provider templates:
 - Anthropic: `type=anthropic`, default base URL `https://api.anthropic.com`, env `ANTHROPIC_API_KEY`.
 - OpenAI: `type=openai`, default base URL `https://api.openai.com/v1`, env `OPENAI_API_KEY`.
 - Codex/OpenAI OAuth: `type=openai`, `auth=oauth`, existing Codex OAuth flow.
-- OpenAI-compatible local: `type=openai-compatible`, default base URL `http://localhost:1234/v1`, `auth=none`.
+- OpenAI-compatible local: `type=openai-compatible`, default base URL `http://localhost:1234/v1`, `api=responses`, `auth=none`.
 - xAI: `type=xai`, default env `XAI_API_KEY`.
 - DashScope: `type=dashscope`, default env `DASHSCOPE_API_KEY`.
 - Custom OpenAI-compatible: user-created provider with editable ID/base URL/auth.

@@ -252,6 +252,8 @@ class _SettingsDialog extends StatefulWidget {
     required this.onFetchTailnetDevices,
     required this.onFetchTailnetUsers,
     required this.onFetchTailnetPolicyPreview,
+    required this.onFetchSessionPersistence,
+    required this.onRunSessionPersistenceAction,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     this.embedded = false,
@@ -265,6 +267,9 @@ class _SettingsDialog extends StatefulWidget {
   final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
   final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
   final Future<TailnetPolicyPreview> Function() onFetchTailnetPolicyPreview;
+  final Future<SessionPersistenceStatus> Function() onFetchSessionPersistence;
+  final Future<SessionPersistenceActionResult> Function(String)
+      onRunSessionPersistenceAction;
   final Future<void> Function(String, String) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final bool embedded;
@@ -315,10 +320,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   List<TailnetDevice> _tailnetDevices = const [];
   List<TailnetUser> _tailnetUsers = const [];
   TailnetPolicyPreview? _tailnetPolicyPreview;
+  SessionPersistenceStatus? _sessionPersistenceStatus;
+  SessionPersistenceActionResult? _sessionPersistenceLastResult;
   bool _tailnetStatusLoading = false;
   bool _tailnetInventoryLoading = false;
   bool _tailnetPolicyLoading = false;
+  bool _sessionPersistenceLoading = false;
+  bool _sessionPersistenceRunning = false;
   String? _tailnetError;
+  String? _sessionPersistenceError;
   String? _error;
 
   Map<String, dynamic> get _settingsForm =>
@@ -334,6 +344,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   void initState() {
     super.initState();
     _replaceSettingsForm(widget.settings);
+    if (widget.initialSection == _SettingsDialogSection.all) {
+      unawaited(_refreshSessionPersistenceStatus());
+    }
   }
 
   @override
@@ -789,6 +802,54 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
+  Future<void> _refreshSessionPersistenceStatus() async {
+    setState(() {
+      _sessionPersistenceLoading = true;
+      _sessionPersistenceError = null;
+    });
+    try {
+      final status = await widget.onFetchSessionPersistence();
+      if (!mounted) return;
+      setState(() {
+        _sessionPersistenceStatus = status;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sessionPersistenceError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _sessionPersistenceLoading = false);
+      }
+    }
+  }
+
+  Future<void> _runSessionPersistenceAction(String action) async {
+    setState(() {
+      _sessionPersistenceRunning = true;
+      _sessionPersistenceError = null;
+      _sessionPersistenceLastResult = null;
+    });
+    try {
+      final result = await widget.onRunSessionPersistenceAction(action);
+      if (!mounted) return;
+      setState(() {
+        _sessionPersistenceLastResult = result;
+        _sessionPersistenceStatus = result.status;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _sessionPersistenceError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _sessionPersistenceRunning = false);
+      }
+    }
+  }
+
   void _switchSettingsScope(String scope) {
     final next = scope.trim();
     if (next == _settingsScope || next.isEmpty) {
@@ -1154,6 +1215,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             _SettingsMetaPill(label: 'LLM Providers'),
             _SettingsMetaPill(label: 'Model Routing'),
             _SettingsMetaPill(label: 'Monitor / Runtime'),
+            _SettingsMetaPill(label: 'Session Persistence'),
             _SettingsMetaPill(label: 'Tailscale'),
             _SettingsMetaPill(label: 'Advanced JSON'),
           ],
@@ -1420,6 +1482,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ],
         ),
       ),
+      _buildSessionPersistenceSettingsSection(),
       _buildTailscaleSettingsSection(
         secrets: tailscaleSecrets,
         structuredDisabled: structuredDisabled,
@@ -1438,6 +1501,161 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
       ),
     ];
+  }
+
+  Widget _buildSessionPersistenceSettingsSection() {
+    final status = _sessionPersistenceStatus;
+    final busy = _sessionPersistenceLoading || _sessionPersistenceRunning;
+    final error = _sessionPersistenceError?.trim() ?? '';
+    final last = _sessionPersistenceLastResult;
+    return _SettingsSection(
+      title: 'Session Persistence',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.storage_outlined, color: tcBlue, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  status == null
+                      ? 'Status not loaded'
+                      : 'Backend: ${status.backend}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+              if (busy)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _SettingsMetaPill(
+                label: 'JSONL ${status?.jsonlSessions ?? 0}',
+              ),
+              _SettingsMetaPill(
+                label: 'SQLite ${status?.sqliteSessions ?? 0}',
+              ),
+              _SettingsMetaPill(
+                label: status?.postgresConfigured == true
+                    ? 'Postgres env set'
+                    : 'Postgres env missing',
+              ),
+            ],
+          ),
+          if ((status?.sqlitePath.trim() ?? '').isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _settingsInfoRow('SQLite', status!.sqlitePath),
+          ],
+          if ((status?.workspaceRoot.trim() ?? '').isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _settingsInfoRow('Workspace', status!.workspaceRoot),
+          ],
+          if (last != null) ...[
+            const SizedBox(height: 10),
+            _SettingsInlineMessage(
+              icon: Icons.check_circle_outline,
+              text:
+                  '${last.imported} imported, ${last.skipped} skipped (${last.from} -> ${last.to}).',
+              color: tcGreen,
+            ),
+          ],
+          if (error.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _SettingsInlineMessage(
+              icon: Icons.error_outline,
+              text: error,
+              color: tcRed,
+            ),
+          ] else if (status?.hasError == true) ...[
+            const SizedBox(height: 10),
+            _SettingsInlineMessage(
+              icon: Icons.error_outline,
+              text: firstNonEmpty([
+                status!.activeError,
+                status.jsonlError,
+                status.sqliteError,
+              ]),
+              color: tcRed,
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: busy ? null : _refreshSessionPersistenceStatus,
+                icon: Icon(
+                  _sessionPersistenceLoading
+                      ? Icons.hourglass_empty
+                      : Icons.refresh,
+                  size: 15,
+                ),
+                label: const Text('Refresh'),
+              ),
+              FilledButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => _runSessionPersistenceAction(
+                          sessionPersistenceActionMigrateJSONLToSQLite,
+                        ),
+                icon: const Icon(Icons.move_to_inbox_outlined, size: 15),
+                label: const Text('Migrate to SQLite'),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => _runSessionPersistenceAction(
+                          sessionPersistenceActionRestoreSQLiteToJSONL,
+                        ),
+                icon: const Icon(Icons.restore_page_outlined, size: 15),
+                label: const Text('Restore JSONL'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _settingsInfoRow(String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 76,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: tcMuted, fontSize: 11),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: tcText, fontSize: 11, height: 1.25),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildTailscaleOverviewCard({

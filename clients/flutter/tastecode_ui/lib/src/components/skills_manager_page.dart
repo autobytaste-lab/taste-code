@@ -99,81 +99,85 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
         _query.trim().isEmpty ||
         _filteredSkills.any((skill) => skill.id == selected.id);
     return Material(
-      color: const Color(0xff0b0b0c),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-            child: Row(
-              children: [
-                const Icon(Icons.psychology_alt_outlined, color: tcBlue),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Skills',
-                    style: TextStyle(
-                      color: tcText,
-                      fontSize: 24,
-                      fontWeight: tcAppFontWeight,
-                    ),
+      color: tcConversationBackground,
+      child: Container(
+        decoration: BoxDecoration(
+          color: tcConversationBackground,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0x403b4352)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(),
+            if (widget.error.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: _SkillInlineMessage(
+                  icon: Icons.error_outline,
+                  text: widget.error,
+                  color: tcRed,
+                ),
+              ),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 300,
+                    child: _buildSkillList(),
                   ),
-                ),
-                if (widget.loading)
-                  const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                  Container(width: 1, color: const Color(0x403b4352)),
+                  Expanded(
+                    child: selected == null || !selectedVisible
+                        ? const _SkillEmptyDetailState()
+                        : _buildSkillDetail(selected),
                   ),
-                const SizedBox(width: 12),
-                OutlinedButton.icon(
-                  onPressed: widget.loading || widget.saving
-                      ? null
-                      : () => unawaited(widget.onRefresh()),
-                  icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('Refresh'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: widget.saving
-                      ? null
-                      : () => unawaited(_showCreateDialog()),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('New Skill'),
-                ),
-              ],
-            ),
-          ),
-          if (widget.error.trim().isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-              child: _SkillInlineMessage(
-                icon: Icons.error_outline,
-                text: widget.error,
-                color: tcRed,
+                ],
               ),
             ),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 320,
-                  child: _buildSkillList(),
-                ),
-                Container(width: 1, color: tcLine),
-                Expanded(
-                  child: selected == null || !selectedVisible
-                      ? const Center(
-                          child: Text(
-                            'Select a skill to view or edit its instructions.',
-                            style: TextStyle(color: tcMuted),
-                          ),
-                        )
-                      : _buildSkillDetail(selected),
-                ),
-              ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Color(0x403b4352))),
+      ),
+      child: Row(
+        children: [
+          const _SkillLogoMark(size: 30),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Skills',
+              style: TextStyle(
+                color: tcText,
+                fontSize: 16,
+                height: 1.15,
+                fontWeight: tcAppFontWeight,
+              ),
             ),
+          ),
+          _SkillTopButton(
+            label: 'Refresh',
+            icon: widget.loading ? null : Icons.refresh,
+            busy: widget.loading,
+            onTap: widget.loading || widget.saving
+                ? null
+                : () => unawaited(widget.onRefresh()),
+          ),
+          const SizedBox(width: 8),
+          _SkillTopButton(
+            label: 'New Skill',
+            icon: Icons.add,
+            onTap: widget.saving ? null : () => unawaited(_showCreateDialog()),
           ),
         ],
       ),
@@ -185,145 +189,76 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: TextField(
-            controller: _searchController,
-            onChanged: (value) => setState(() => _query = value),
-            style: const TextStyle(color: tcText),
-            decoration: InputDecoration(
-              hintText: 'Search skills',
-              hintStyle: const TextStyle(color: tcMuted),
-              prefixIcon: const Icon(Icons.search, size: 18),
-              filled: true,
-              fillColor: tcSurface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: tcLine),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+          child: SizedBox(
+            height: 34,
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) => setState(() => _query = value),
+              style: const TextStyle(color: tcText, fontSize: 13),
+              cursorColor: tcText,
+              decoration: InputDecoration(
+                hintText: 'Search skills',
+                hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  color: Color(0xff9a9a9a),
+                  size: 17,
+                ),
+                filled: true,
+                fillColor: tcSurface,
+                contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: tcLine),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: tcLine),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: tcMuted),
+                ),
               ),
             ),
           ),
         ),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            itemCount: filtered.length,
-            itemBuilder: (context, index) {
-              final skill = filtered[index];
-              final selected = skill.id == widget.selectedSkill?.id;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
+        if (filtered.isEmpty)
+          const Expanded(child: _SkillEmptyListState())
+        else
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(6, 0, 8, 12),
+              itemCount: filtered.length,
+              itemBuilder: (context, index) {
+                final skill = filtered[index];
+                final selected = skill.id == widget.selectedSkill?.id;
+                return _SkillListRow(
+                  skill: skill,
+                  selected: selected,
                   onTap: () => unawaited(widget.onSelectSkill(skill)),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: selected ? tcSoftBlue : tcSurface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: selected ? tcBlue : tcLine,
-                      ),
-                    ),
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          skill.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: tcText,
-                            fontWeight: tcAppFontWeight,
-                          ),
-                        ),
-                        if (skill.description.trim().isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            skill.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: tcMuted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _SkillChip(label: skill.sourceLabel),
-                            if (skill.editable)
-                              const _SkillChip(label: 'Editable')
-                            else
-                              const _SkillChip(label: 'Read only'),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }
 
   Widget _buildSkillDetail(SkillDetail skill) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 24, 20),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      skill.name,
-                      style: const TextStyle(
-                        color: tcText,
-                        fontSize: 20,
-                        fontWeight: tcAppFontWeight,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        _SkillChip(label: skill.sourceLabel),
-                        _SkillChip(
-                            label: skill.editable ? 'Can edit' : 'Read only'),
-                        if (skill.path.trim().isNotEmpty)
-                          _SkillChip(label: skill.path),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: widget.saving
-                    ? null
-                    : () => unawaited(widget.onRunSkill(skill)),
-                icon: const Icon(Icons.play_arrow, size: 16),
-                label: const Text('Run'),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: widget.saving
-                    ? null
-                    : () => unawaited(widget.onAddSkillToChat(skill)),
-                icon: const Icon(Icons.add_comment_outlined, size: 16),
-                label: const Text('Add to chat'),
-              ),
-            ],
+          _SkillDetailHeader(
+            skill: skill,
+            saving: widget.saving,
+            onRun: () => unawaited(widget.onRunSkill(skill)),
+            onAddToChat: () => unawaited(widget.onAddSkillToChat(skill)),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Expanded(
             child: TextField(
               controller: _markdownController,
@@ -335,17 +270,27 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
               style: const TextStyle(
                 color: tcText,
                 fontFamily: 'monospace',
-                fontSize: 13,
+                fontSize: 12,
+                height: 1.35,
               ),
               decoration: InputDecoration(
                 alignLabelWithHint: true,
                 labelText: 'SKILL.md',
-                labelStyle: const TextStyle(color: tcMuted),
+                labelStyle: const TextStyle(color: tcMuted, fontSize: 12),
                 filled: true,
                 fillColor: tcSurface,
+                contentPadding: const EdgeInsets.all(12),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: tcLine),
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0x663b4352)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0x663b4352)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: tcMuted),
                 ),
               ),
             ),
@@ -353,31 +298,43 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
           const SizedBox(height: 12),
           Row(
             children: [
-              if (widget.saving)
+              if (widget.saving) ...[
                 const SizedBox(
-                  height: 18,
-                  width: 18,
+                  height: 16,
+                  width: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Saving…',
+                  style: TextStyle(
+                    color: tcMuted,
+                    fontSize: 12,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ],
               const Spacer(),
-              OutlinedButton.icon(
-                onPressed: widget.saving
+              _SkillTopButton(
+                label: skill.readOnly ? 'Copy to project' : 'Copy',
+                icon: Icons.copy,
+                onTap: widget.saving
                     ? null
                     : () => unawaited(_showCopyDialog(skill)),
-                icon: const Icon(Icons.copy, size: 16),
-                label: Text(skill.readOnly ? 'Copy to project' : 'Copy'),
               ),
               const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: !skill.editable || widget.saving
+              _SkillTopButton(
+                label: 'Delete',
+                icon: Icons.delete_outline,
+                onTap: !skill.editable || widget.saving
                     ? null
                     : () => unawaited(_confirmDelete(skill)),
-                icon: const Icon(Icons.delete_outline, size: 16),
-                label: const Text('Delete'),
               ),
               const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: !skill.editable || widget.saving
+              _SkillTopButton(
+                label: 'Save',
+                icon: Icons.save_outlined,
+                onTap: !skill.editable || widget.saving
                     ? null
                     : () => unawaited(
                           widget.onSaveSkill(
@@ -385,8 +342,6 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
                             _markdownController.text,
                           ),
                         ),
-                icon: const Icon(Icons.save_outlined, size: 16),
-                label: const Text('Save'),
               ),
             ],
           ),
@@ -404,21 +359,26 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('New Skill'),
+          backgroundColor: tcSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: Color(0xff393939)),
+          ),
+          title: const Text('New Skill', style: TextStyle(color: tcText)),
           content: SizedBox(
             width: 520,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
+                _SkillDialogTextField(
                   controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Name'),
+                  label: 'Name',
                 ),
                 const SizedBox(height: 12),
-                TextField(
+                _SkillDialogTextField(
                   controller: markdownController,
+                  label: 'Markdown',
                   maxLines: 8,
-                  decoration: const InputDecoration(labelText: 'Markdown'),
                 ),
               ],
             ),
@@ -453,10 +413,15 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Copy to Project'),
-          content: TextField(
+          backgroundColor: tcSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: Color(0xff393939)),
+          ),
+          title: const Text('Copy to Project', style: TextStyle(color: tcText)),
+          content: _SkillDialogTextField(
             controller: controller,
-            decoration: const InputDecoration(labelText: 'Project skill name'),
+            label: 'Project skill name',
           ),
           actions: [
             TextButton(
@@ -483,8 +448,19 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: Text('Delete ${skill.name}?'),
-          content: const Text('This removes the managed project skill.'),
+          backgroundColor: tcSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: Color(0xff393939)),
+          ),
+          title: Text(
+            'Delete ${skill.name}?',
+            style: const TextStyle(color: tcText),
+          ),
+          content: const Text(
+            'This removes the managed project skill.',
+            style: TextStyle(color: tcMuted, fontSize: 12),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -504,6 +480,270 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
   }
 }
 
+class _SkillListRow extends StatelessWidget {
+  const _SkillListRow({
+    required this.skill,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SkillCatalogEntry skill;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final description = skill.description.trim();
+    return Material(
+      color: selected ? tcSoftGrey.withValues(alpha: 0.62) : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected ? const Color(0x663b4352) : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            children: [
+              _SkillLogoMark(size: 34, skill: skill),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      skill.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: tcText,
+                        fontSize: 13,
+                        height: 1.1,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      description.isEmpty ? skill.sourceLabel : description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xffababab),
+                        fontSize: 12,
+                        height: 1.16,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                skill.editable ? Icons.edit_outlined : Icons.lock_outline,
+                color: tcMuted,
+                size: 15,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillDetailHeader extends StatelessWidget {
+  const _SkillDetailHeader({
+    required this.skill,
+    required this.saving,
+    required this.onRun,
+    required this.onAddToChat,
+  });
+
+  final SkillDetail skill;
+  final bool saving;
+  final VoidCallback onRun;
+  final VoidCallback onAddToChat;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Color(0x403b4352))),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SkillLogoMark(size: 46, skill: skill),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  skill.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 16,
+                    height: 1.15,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  skill.description.trim().isEmpty
+                      ? 'Reusable instructions for TasteCode'
+                      : skill.description.trim(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcMuted,
+                    fontSize: 12,
+                    height: 1.3,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Wrap(
+                  spacing: 7,
+                  runSpacing: 7,
+                  children: [
+                    _SkillChip(label: skill.sourceLabel),
+                    _SkillChip(
+                        label: skill.editable ? 'Can edit' : 'Read only'),
+                    if (skill.path.trim().isNotEmpty)
+                      _SkillChip(label: skill.path),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.end,
+            children: [
+              _SkillTopButton(
+                label: 'Run',
+                icon: Icons.play_arrow,
+                onTap: saving ? null : onRun,
+              ),
+              _SkillTopButton(
+                label: 'Add to chat',
+                icon: Icons.add_comment_outlined,
+                onTap: saving ? null : onAddToChat,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SkillTopButton extends StatelessWidget {
+  const _SkillTopButton({
+    required this.label,
+    this.icon,
+    this.onTap,
+    this.busy = false,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onTap == null;
+    final child = Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: disabled ? tcSurface.withValues(alpha: 0.52) : tcSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: tcLine),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (busy) ...[
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 8),
+          ] else if (icon != null) ...[
+            Icon(icon, size: 15, color: disabled ? tcMuted : tcText),
+            const SizedBox(width: 6),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              color: disabled ? tcMuted : tcText,
+              fontSize: 13,
+              fontWeight: tcAppFontWeight,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (disabled) {
+      return Opacity(opacity: 0.72, child: child);
+    }
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _SkillLogoMark extends StatelessWidget {
+  const _SkillLogoMark({required this.size, this.skill});
+
+  final double size;
+  final SkillCatalogEntry? skill;
+
+  @override
+  Widget build(BuildContext context) {
+    final editable = skill?.editable ?? false;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: editable ? const Color(0xff191d26) : const Color(0xff242424),
+        borderRadius: BorderRadius.circular(size <= 30 ? 7 : 9),
+        border: Border.all(color: const Color(0x663b4352)),
+      ),
+      child: Center(
+        child: Icon(
+          editable
+              ? Icons.psychology_alt_outlined
+              : Icons.auto_awesome_outlined,
+          color: editable ? tcBlue : tcMuted,
+          size: size * 0.56,
+        ),
+      ),
+    );
+  }
+}
+
 class _SkillChip extends StatelessWidget {
   const _SkillChip({required this.label});
 
@@ -512,17 +752,22 @@ class _SkillChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: tcSoftGrey,
+        color: tcMuted.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: tcMuted.withValues(alpha: 0.24)),
       ),
       child: Text(
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: tcMuted, fontSize: 11),
+        style: const TextStyle(
+          color: tcMuted,
+          fontSize: 10,
+          height: 1.1,
+          fontWeight: tcAppFontWeight,
+        ),
       ),
     );
   }
@@ -542,10 +787,10 @@ class _SkillInlineMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -555,10 +800,105 @@ class _SkillInlineMessage extends StatelessWidget {
           Expanded(
             child: Text(
               text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(color: color, fontSize: 12),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SkillDialogTextField extends StatelessWidget {
+  const _SkillDialogTextField({
+    required this.controller,
+    required this.label,
+    this.maxLines = 1,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      maxLines: maxLines,
+      style: const TextStyle(color: tcText, fontSize: 13),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: const TextStyle(color: tcMuted),
+        isDense: true,
+        filled: true,
+        fillColor: tcSidebarBackground,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: tcLine),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: tcLine),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: tcBlue),
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillEmptyDetailState extends StatelessWidget {
+  const _SkillEmptyDetailState();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.psychology_alt_outlined, color: Color(0xff777777)),
+          SizedBox(height: 10),
+          Text(
+            'Select a skill to view or edit its instructions.',
+            style: TextStyle(
+              color: Color(0xff9a9a9a),
+              fontSize: 13,
+              fontWeight: tcAppFontWeight,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SkillEmptyListState extends StatelessWidget {
+  const _SkillEmptyListState();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 30),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.search_off_outlined, color: Color(0xff777777)),
+            SizedBox(height: 10),
+            Text(
+              'No skills found.',
+              style: TextStyle(
+                color: Color(0xff9a9a9a),
+                fontSize: 13,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

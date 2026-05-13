@@ -130,12 +130,13 @@ func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCap
 }
 
 type clientAuthSettings struct {
-	openAIAPI      string
-	apiKeyEnv      string
-	authMode       string
-	oauthProvider  string
-	oauthTokenEnv  string
-	oauthTokenPath string
+	openAIAPI             string
+	apiKeyEnv             string
+	authMode              string
+	oauthProvider         string
+	oauthTokenEnv         string
+	oauthTokenPath        string
+	localOpenAICompatible bool
 }
 
 func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *config.ProviderEndpointConfig) {
@@ -162,7 +163,7 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "anthropic", "claude":
 		return config.ProviderAnthropic, true
-	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "local-openai", "local_openai", "chatgpt", "codex":
 		return config.ProviderOpenAI, true
 	case "xai", "grok":
 		return config.ProviderXAI, true
@@ -184,6 +185,12 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		settings.oauthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
 		if cfg.FeatureConfig.DefaultProvider != nil {
 			settings.inferOAuthFromAlias(*cfg.FeatureConfig.DefaultProvider)
+			if valueLooksLocalOpenAICompatible(*cfg.FeatureConfig.DefaultProvider) {
+				settings.localOpenAICompatible = true
+			}
+		}
+		if strings.TrimSpace(settings.openAIAPI) == "" && isLocalOpenAICompatibleBaseURL(baseURL) {
+			settings.localOpenAICompatible = true
 		}
 	}
 	if named != nil {
@@ -216,6 +223,10 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 }
 
 func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfig) {
+	endpointType := strings.ToLower(strings.TrimSpace(endpoint.Type))
+	if endpoint.Local || endpointType == "openai-compatible" || endpointType == "openai_compatible" {
+		s.localOpenAICompatible = true
+	}
 	if strings.TrimSpace(endpoint.APIKeyEnv) != "" {
 		s.apiKeyEnv = strings.TrimSpace(endpoint.APIKeyEnv)
 	}
@@ -259,8 +270,14 @@ func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientA
 	if provider != config.ProviderOpenAI {
 		return "chat_completions"
 	}
+	if mode := openAIAPIFromBaseURLPath(baseURL); mode != "" {
+		return mode
+	}
 	mode := normalizedAuthMode(settings.authMode)
 	if isOfficialOpenAIBaseURL(baseURL) && (mode == "oauth" || mode == "chatgpt" || mode == "codex" || strings.TrimSpace(settings.oauthProvider) != "") {
+		return "responses"
+	}
+	if settings.localOpenAICompatible && isLocalOpenAICompatibleBaseURL(baseURL) {
 		return "responses"
 	}
 	return "chat_completions"
@@ -312,6 +329,15 @@ func codexOAuthAuthSettings(settings clientAuthSettings, named *config.ProviderE
 func valueLooksCodexOAuth(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "codex", "chatgpt", "openai-codex", "openai_codex":
+		return true
+	default:
+		return false
+	}
+}
+
+func valueLooksLocalOpenAICompatible(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "local", "lmstudio", "local-openai", "local_openai", "openai-compatible", "openai_compatible":
 		return true
 	default:
 		return false
@@ -370,6 +396,18 @@ func normalizeOpenAIAPI(value string) string {
 	case "response", "responses", "responses_api", "openai_responses", "openai-responses":
 		return "responses"
 	case "chat", "chat_completion", "chat-completion", "chat_completions", "chat-completions", "completions":
+		return "chat_completions"
+	default:
+		return ""
+	}
+}
+
+func openAIAPIFromBaseURLPath(baseURL string) string {
+	trimmed := strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
+	switch {
+	case strings.HasSuffix(trimmed, "/responses"):
+		return "responses"
+	case strings.HasSuffix(trimmed, "/chat/completions"):
 		return "chat_completions"
 	default:
 		return ""
@@ -1731,6 +1769,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var currentEvent string
 	var promptProcessingEndEmitted bool
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
+	emittedToolCalls := make(map[string]struct{})
 
 	err := forEachStreamLine(body, func(line string) (bool, error) {
 		if ctx.Err() != nil {
@@ -1772,7 +1811,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 			return false, nil
 		}
 
-		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens, toolCalls); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens, toolCalls, emittedToolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			return true, nil
 		}
@@ -1786,13 +1825,9 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 
 	if !sawDataFrame && strings.TrimSpace(rawBody.String()) != "" {
 		if c.usesOpenAIResponsesAPI() {
-			text, err := textFromOpenAIResponsesResponse([]byte(rawBody.String()))
-			if err != nil {
+			if err := emitOpenAIResponsesRawResponse(events, &currentText, []byte(rawBody.String()), &totalPromptTokens, &totalCompletionTokens, toolCalls, emittedToolCalls); err != nil {
 				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
 				return
-			}
-			if text != "" {
-				events <- types.NewTextDeltaEvent(text)
 			}
 			return
 		}
@@ -1807,12 +1842,12 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	}
 }
 
-func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState) error {
+func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
 	}
-	if handled, err := processOpenAIResponsesFrame(frame, events, currentText, totalPromptTokens, totalCompletionTokens, toolCalls); handled || err != nil {
+	if handled, err := processOpenAIResponsesFrame(frame, events, currentText, totalPromptTokens, totalCompletionTokens, toolCalls, emittedToolCalls); handled || err != nil {
 		return err
 	}
 
@@ -1850,7 +1885,7 @@ func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- type
 		}
 
 		if choice.FinishReason == "tool_calls" {
-			flushOpenAICompatibleToolCalls(events, toolCalls)
+			flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
 		}
 	}
 
@@ -1867,7 +1902,7 @@ func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- type
 	return nil
 }
 
-func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState) (bool, error) {
+func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) (bool, error) {
 	eventType, _ := frame["type"].(string)
 	if eventType == "" {
 		return false, nil
@@ -1885,10 +1920,15 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 			events <- types.NewTextDeltaEvent(text)
 			currentText.WriteString(text)
 		}
+	case "response.reasoning_text.delta", "response.reasoning.delta":
+		text := textFromUntypedProviderContent(frame["delta"])
+		if text != "" {
+			events <- types.NewReasoningDeltaEvent(text)
+		}
 	case "response.output_text.done", "response.text.done":
 		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["text"]))
 	case "response.content_part.done":
-		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["part"]))
+		emitOpenAIResponsesCompletedText(events, currentText, openAIResponsesOutputTextFromContent(frame["part"]))
 	case "response.function_call_arguments.delta":
 		index := uint32FromInterface(frame["output_index"])
 		state := toolCalls[index]
@@ -1917,36 +1957,22 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 		if name := textFromUntypedProviderContent(frame["name"]); name != "" {
 			state.name = name
 		}
-		if arguments := textFromUntypedProviderContent(frame["arguments"]); arguments != "" {
+		if arguments := jsonStringFromUntypedProviderContent(frame["arguments"]); arguments != "" {
 			state.arguments.Reset()
 			state.arguments.WriteString(arguments)
 		}
-		flushOpenAICompatibleToolCallIndex(events, toolCalls, index)
+		flushOpenAICompatibleToolCallIndex(events, toolCalls, index, emittedToolCalls)
 	case "response.output_item.done":
 		index := uint32FromInterface(frame["output_index"])
 		item, _ := frame["item"].(map[string]interface{})
-		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "message" {
-			emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(item["content"]))
-			return true, nil
-		}
-		if _, exists := toolCalls[index]; !exists {
-			return true, nil
-		}
-		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "function_call" {
-			id := textFromUntypedProviderContent(item["call_id"])
-			if id == "" {
-				id = textFromUntypedProviderContent(item["id"])
-			}
-			name := textFromUntypedProviderContent(item["name"])
-			arguments := defaultJSONString(textFromUntypedProviderContent(item["arguments"]))
-			if id != "" && name != "" {
-				events <- types.NewToolUseEvent(id, name, arguments)
-				delete(toolCalls, index)
-			}
-		}
+		emitOpenAIResponsesOutputItem(events, currentText, index, item, toolCalls, emittedToolCalls, true)
+	case "response.output_item.added":
+		index := uint32FromInterface(frame["output_index"])
+		item, _ := frame["item"].(map[string]interface{})
+		emitOpenAIResponsesOutputItem(events, currentText, index, item, toolCalls, emittedToolCalls, false)
 	case "response.completed":
 		if response, ok := frame["response"].(map[string]interface{}); ok {
-			emitOpenAIResponsesUsage(events, response["usage"], totalPromptTokens, totalCompletionTokens)
+			emitOpenAIResponsesResponsePayload(events, currentText, response, totalPromptTokens, totalCompletionTokens, toolCalls, emittedToolCalls)
 		}
 	case "response.failed", "response.incomplete", "error":
 		if response, ok := frame["response"].(map[string]interface{}); ok {
@@ -1956,6 +1982,164 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 		}
 	}
 	return true, nil
+}
+
+func emitOpenAIResponsesRawResponse(events chan<- types.AssistantEvent, currentText *strings.Builder, body []byte, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return fmt.Errorf("failed to parse response: %w", err)
+	}
+	if message := providerErrorMessage(payload["error"]); message != "" {
+		return fmt.Errorf("provider response error: %s", message)
+	}
+	if response, ok := payload["response"].(map[string]interface{}); ok {
+		payload = response
+		if message := providerErrorMessage(payload["error"]); message != "" {
+			return fmt.Errorf("provider response error: %s", message)
+		}
+	}
+	emitOpenAIResponsesResponsePayload(events, currentText, payload, totalPromptTokens, totalCompletionTokens, toolCalls, emittedToolCalls)
+	return nil
+}
+
+func emitOpenAIResponsesResponsePayload(events chan<- types.AssistantEvent, currentText *strings.Builder, response map[string]interface{}, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+	if text := textFromUntypedProviderContent(response["output_text"]); text != "" {
+		emitOpenAIResponsesCompletedText(events, currentText, text)
+	}
+	emitOpenAIResponsesOutputItems(events, currentText, response["output"], toolCalls, emittedToolCalls)
+	emitOpenAIResponsesUsage(events, response["usage"], totalPromptTokens, totalCompletionTokens)
+}
+
+func emitOpenAIResponsesOutputItems(events chan<- types.AssistantEvent, currentText *strings.Builder, raw interface{}, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+	items, ok := raw.([]interface{})
+	if !ok {
+		return
+	}
+	for index, rawItem := range items {
+		item, _ := rawItem.(map[string]interface{})
+		emitOpenAIResponsesOutputItem(events, currentText, uint32(index), item, toolCalls, emittedToolCalls, true)
+	}
+}
+
+func emitOpenAIResponsesOutputItem(events chan<- types.AssistantEvent, currentText *strings.Builder, index uint32, item map[string]interface{}, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}, final bool) {
+	if len(item) == 0 {
+		return
+	}
+	switch strings.TrimSpace(textFromUntypedProviderContent(item["type"])) {
+	case "message":
+		emitOpenAIResponsesCompletedText(events, currentText, openAIResponsesOutputTextFromContent(item["content"]))
+	case "output_text", "text":
+		emitOpenAIResponsesCompletedText(events, currentText, openAIResponsesOutputTextFromContent(item))
+	case "function_call", "tool_call":
+		if final {
+			emitOpenAIResponsesFunctionCallItem(events, index, item, toolCalls, emittedToolCalls)
+		} else {
+			recordOpenAIResponsesFunctionCallItem(index, item, toolCalls)
+		}
+	}
+}
+
+func openAIResponsesOutputTextFromContent(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case []interface{}:
+		var out strings.Builder
+		for _, item := range v {
+			out.WriteString(openAIResponsesOutputTextFromContent(item))
+		}
+		return out.String()
+	case map[string]interface{}:
+		typ := strings.TrimSpace(textFromUntypedProviderContent(v["type"]))
+		switch typ {
+		case "", "message":
+			if text := openAIResponsesOutputTextFromContent(v["content"]); text != "" {
+				return text
+			}
+			return textFromUntypedProviderContent(v["text"])
+		case "output_text", "text":
+			if text := textFromUntypedProviderContent(v["text"]); text != "" {
+				return text
+			}
+			if text := textFromUntypedProviderContent(v["delta"]); text != "" {
+				return text
+			}
+			return openAIResponsesOutputTextFromContent(v["content"])
+		default:
+			return ""
+		}
+	default:
+		return textFromUntypedProviderContent(value)
+	}
+}
+
+func recordOpenAIResponsesFunctionCallItem(index uint32, item map[string]interface{}, toolCalls map[uint32]*openAICompatibleToolCallState) {
+	state := toolCalls[index]
+	if state == nil {
+		state = &openAICompatibleToolCallState{}
+		toolCalls[index] = state
+	}
+	mergeOpenAIResponsesFunctionCallItem(state, item)
+}
+
+func emitOpenAIResponsesFunctionCallItem(events chan<- types.AssistantEvent, index uint32, item map[string]interface{}, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+	state := toolCalls[index]
+	if state == nil {
+		state = &openAICompatibleToolCallState{}
+	}
+	mergeOpenAIResponsesFunctionCallItem(state, item)
+	if emitOpenAICompatibleToolUse(events, state, emittedToolCalls) {
+		delete(toolCalls, index)
+	}
+}
+
+func mergeOpenAIResponsesFunctionCallItem(state *openAICompatibleToolCallState, item map[string]interface{}) {
+	if state == nil {
+		return
+	}
+	if id := firstOpenAIResponsesFunctionCallString(item, "call_id", "id"); id != "" {
+		state.id = id
+	}
+	if name := firstOpenAIResponsesFunctionCallString(item, "name"); name != "" {
+		state.name = name
+	}
+	if arguments := firstOpenAIResponsesFunctionCallString(item, "arguments"); arguments != "" {
+		state.arguments.Reset()
+		state.arguments.WriteString(arguments)
+	}
+}
+
+func firstOpenAIResponsesFunctionCallString(item map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value := jsonStringFromUntypedProviderContent(item[key]); value != "" {
+			return value
+		}
+	}
+	if fn, ok := item["function"].(map[string]interface{}); ok {
+		for _, key := range keys {
+			if value := jsonStringFromUntypedProviderContent(fn[key]); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+func jsonStringFromUntypedProviderContent(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	default:
+		data, err := json.Marshal(v)
+		if err != nil || string(data) == "null" {
+			return ""
+		}
+		return string(data)
+	}
 }
 
 func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, currentText *strings.Builder, text string) {
@@ -2029,16 +2213,17 @@ type openAICompatibleToolCallState struct {
 	arguments strings.Builder
 }
 
-func flushOpenAICompatibleToolCallIndex(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, index uint32) {
+func flushOpenAICompatibleToolCallIndex(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, index uint32, emittedToolCalls map[string]struct{}) {
 	state := toolCalls[index]
-	if state == nil || state.id == "" || state.name == "" {
+	if state == nil {
 		return
 	}
-	events <- types.NewToolUseEvent(state.id, state.name, defaultJSONString(state.arguments.String()))
-	delete(toolCalls, index)
+	if emitOpenAICompatibleToolUse(events, state, emittedToolCalls) {
+		delete(toolCalls, index)
+	}
 }
 
-func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState) {
+func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
 	indices := make([]int, 0, len(toolCalls))
 	for index := range toolCalls {
 		indices = append(indices, int(index))
@@ -2047,13 +2232,28 @@ func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCall
 	for _, rawIndex := range indices {
 		index := uint32(rawIndex)
 		state := toolCalls[index]
-		if state == nil || state.id == "" || state.name == "" {
+		if state == nil {
 			delete(toolCalls, index)
 			continue
 		}
-		events <- types.NewToolUseEvent(state.id, state.name, defaultJSONString(state.arguments.String()))
-		delete(toolCalls, index)
+		if emitOpenAICompatibleToolUse(events, state, emittedToolCalls) {
+			delete(toolCalls, index)
+		}
 	}
+}
+
+func emitOpenAICompatibleToolUse(events chan<- types.AssistantEvent, state *openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) bool {
+	if state == nil || state.id == "" || state.name == "" {
+		return false
+	}
+	if emittedToolCalls != nil {
+		if _, ok := emittedToolCalls[state.id]; ok {
+			return false
+		}
+		emittedToolCalls[state.id] = struct{}{}
+	}
+	events <- types.NewToolUseEvent(state.id, state.name, defaultJSONString(state.arguments.String()))
+	return true
 }
 
 type openAICompatibleStreamChunk struct {

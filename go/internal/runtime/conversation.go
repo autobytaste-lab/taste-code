@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	promptpkg "github.com/autobytaste-lab/tastecode-go/internal/prompt"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -72,6 +73,8 @@ type ConversationRuntime struct {
 	logger                  *logger.Logger
 	toolDefinitionCacheKey  string
 	toolDefinitionCache     []api.ToolDef
+	sessionRepo             persist.Repository
+	sessionHandle           persist.SessionHandle
 }
 
 type ToolErrorDiagnostics interface {
@@ -186,6 +189,15 @@ func WithSessionTracer(t *SessionTracer) Option {
 	return func(r *ConversationRuntime) { r.sessionTracer = t }
 }
 
+// WithSessionRepository persists turn snapshots through a backend-neutral
+// repository instead of the legacy direct session path.
+func WithSessionRepository(repo persist.Repository, handle persist.SessionHandle) Option {
+	return func(r *ConversationRuntime) {
+		r.sessionRepo = repo
+		r.sessionHandle = handle
+	}
+}
+
 // WithToolErrorDiagnostics sets an optional best-effort recorder for failed tool executions.
 func WithToolErrorDiagnostics(recorder ToolErrorDiagnostics) Option {
 	return func(r *ConversationRuntime) { r.toolErrorDiagnostics = recorder }
@@ -288,6 +300,40 @@ func (r *ConversationRuntime) currentPluginTools() []PluginTool {
 	return r.pluginToolProvider()
 }
 
+func (r *ConversationRuntime) pushSessionMessage(ctx context.Context, msg types.ConversationMessage) error {
+	if r == nil || r.session == nil {
+		return fmt.Errorf("session is nil")
+	}
+	before := len(r.session.Messages)
+	if err := r.session.PushMessage(msg); err != nil {
+		return err
+	}
+	if r.sessionRepo == nil {
+		return nil
+	}
+	if err := r.sessionRepo.AppendMessage(ctx, r.repositorySessionHandle(), msg); err != nil {
+		if len(r.session.Messages) == before+1 {
+			r.session.Messages = r.session.Messages[:before]
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *ConversationRuntime) repositorySessionHandle() persist.SessionHandle {
+	handle := r.sessionHandle
+	if r == nil || r.session == nil {
+		return handle
+	}
+	if handle.ID == "" {
+		handle.ID = r.session.SessionID
+	}
+	if handle.WorkspaceRoot == "" {
+		handle.WorkspaceRoot = r.session.WorkspaceRoot()
+	}
+	return handle
+}
+
 func runtimeMaxTokensForClient(apiClient *api.Client) int {
 	if apiClient == nil {
 		return defaultMaxOutputTokens
@@ -375,7 +421,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 	if !sessionHasPendingWork {
 		r.InferSuperpowerFromUserText(userInput)
-		if err := r.session.PushUserText(userInput); err != nil {
+		if err := r.pushSessionMessage(ctx, types.NewUserText(userInput)); err != nil {
 			return nil, fmt.Errorf("push user text: %w", err)
 		}
 	}
@@ -542,7 +588,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			summary.AssistantMessages = append(summary.AssistantMessages, assistantMsg)
 
 			// Push assistant message to session after each iteration (Rust does this)
-			if err := r.session.PushMessage(assistantMsg); err != nil {
+			if err := r.pushSessionMessage(ctx, assistantMsg); err != nil {
 				return &summary, fmt.Errorf("push assistant message: %w", err)
 			}
 
@@ -571,7 +617,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 					"iteration", r.currentIteration,
 				)
 			}
-			if err := r.session.PushMessage(sessionResult); err != nil {
+			if err := r.pushSessionMessage(ctx, sessionResult); err != nil {
 				return &summary, fmt.Errorf("push tool result: %w", err)
 			}
 		}
@@ -598,8 +644,24 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	}
 	autoCompaction := mergeAutoCompactionEvents(preflightAutoCompaction, postTurnAutoCompaction)
 
-	// Save session after turn completion
-	if r.session.PersistencePath() != "" {
+	// Save session after turn completion.
+	if r.sessionRepo != nil {
+		handle := r.repositorySessionHandle()
+		saveURI := handle.URI
+		if saveURI == "" {
+			saveURI = r.session.PersistencePath()
+		}
+		start := time.Now()
+		if err := r.sessionRepo.SaveSnapshot(ctx, handle, r.session); err != nil {
+			if r.sessionTracer != nil {
+				r.sessionTracer.RecordSessionSave(saveURI, durationSinceMillis(start), err.Error())
+			}
+			return &summary, fmt.Errorf("save session: %w", err)
+		}
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordSessionSave(saveURI, durationSinceMillis(start), "")
+		}
+	} else if r.session.PersistencePath() != "" {
 		path := r.session.PersistencePath()
 		start := time.Now()
 		if err := r.session.SaveToPath(path); err != nil {
@@ -746,6 +808,8 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		for event := range eventsChan {
 			switch event.Type {
 			case types.EventTextDelta:
+				hasContent = true
+			case types.EventReasoningDelta:
 				hasContent = true
 			case types.EventToolUse:
 				hasContent = true
@@ -1049,7 +1113,11 @@ func (r *ConversationRuntime) bindSessionTodoStore() {
 		return
 	}
 	if exec, ok := r.toolExecutor.(*toolExecutor); ok {
-		exec.BindTodoSession(r.session.WorkspaceRoot(), r.session.SessionID, r.session.PersistencePath())
+		persistencePath := ""
+		if strings.TrimSpace(r.session.SessionID) == "" {
+			persistencePath = r.session.PersistencePath()
+		}
+		exec.BindTodoSession(r.session.WorkspaceRoot(), r.session.SessionID, persistencePath)
 	}
 }
 

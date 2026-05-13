@@ -33,6 +33,8 @@ class _ReviewPanel extends StatelessWidget {
     required this.onFetchTailnetDevices,
     required this.onFetchTailnetUsers,
     required this.onFetchTailnetPolicyPreview,
+    required this.onFetchSessionPersistence,
+    required this.onRunSessionPersistenceAction,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     required this.onInsertGsdPrompt,
@@ -96,6 +98,9 @@ class _ReviewPanel extends StatelessWidget {
   final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
   final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
   final Future<TailnetPolicyPreview> Function() onFetchTailnetPolicyPreview;
+  final Future<SessionPersistenceStatus> Function() onFetchSessionPersistence;
+  final Future<SessionPersistenceActionResult> Function(String)
+      onRunSessionPersistenceAction;
   final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final ValueChanged<String> onInsertGsdPrompt;
@@ -547,6 +552,10 @@ class _ReviewPanel extends StatelessWidget {
                                     onFetchTailnetUsers: onFetchTailnetUsers,
                                     onFetchTailnetPolicyPreview:
                                         onFetchTailnetPolicyPreview,
+                                    onFetchSessionPersistence:
+                                        onFetchSessionPersistence,
+                                    onRunSessionPersistenceAction:
+                                        onRunSessionPersistenceAction,
                                     onSaveRawSettings: onSaveRawSettings,
                                     onSaveWorkspaceSettings:
                                         onSaveWorkspaceSettings,
@@ -565,6 +574,10 @@ class _ReviewPanel extends StatelessWidget {
                                             onFetchTailnetUsers,
                                         onFetchTailnetPolicyPreview:
                                             onFetchTailnetPolicyPreview,
+                                        onFetchSessionPersistence:
+                                            onFetchSessionPersistence,
+                                        onRunSessionPersistenceAction:
+                                            onRunSessionPersistenceAction,
                                         onSaveRawSettings: onSaveRawSettings,
                                         onSaveWorkspaceSettings:
                                             onSaveWorkspaceSettings,

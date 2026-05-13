@@ -116,6 +116,9 @@ func TestTeamGetIncludesAgentConversationPreview(t *testing.T) {
 	if err := agentSession.PushMessage(types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "I am reading the gateway runtime and checking tests."}})); err != nil {
 		t.Fatal(err)
 	}
+	if err := agentSession.SaveToPath(agentSession.PersistencePath()); err != nil {
+		t.Fatal(err)
+	}
 	team := defaultTeamRegistry.Create("chat", []string{"task-a"}, []string{agentID})
 
 	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))

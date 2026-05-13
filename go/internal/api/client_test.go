@@ -28,6 +28,9 @@ func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Clie
 		Model:           &model,
 		DefaultProvider: ptrString(provider.String()),
 	}
+	if provider == config.ProviderOpenAI {
+		featureCfg.OpenAIAPI = "chat_completions"
+	}
 	if baseURL != "" {
 		featureCfg.BaseURL = &baseURL
 	}
@@ -50,6 +53,9 @@ func newTestClientWithModel(t *testing.T, provider config.Provider, baseURL stri
 	featureCfg := config.RuntimeFeatureConfig{
 		Model:           &model,
 		DefaultProvider: ptrString(provider.String()),
+	}
+	if provider == config.ProviderOpenAI {
+		featureCfg.OpenAIAPI = "chat_completions"
 	}
 	if baseURL != "" {
 		featureCfg.BaseURL = &baseURL
@@ -238,6 +244,7 @@ func TestClientNamedOpenAIProviderCanRequireOAuthTokenEnv(t *testing.T) {
 				providerName: {
 					Type:          "openai",
 					BaseURL:       baseURL,
+					OpenAIAPI:     "chat_completions",
 					Auth:          "oauth",
 					OAuthProvider: "chatgpt",
 					OAuthTokenEnv: "TASTECODE_TEST_OPENAI_OAUTH",

@@ -1120,6 +1120,20 @@ func TestParseArgs_ExportUnknownOption(t *testing.T) {
 	}
 }
 
+func TestParseArgs_SessionPersistenceCommand(t *testing.T) {
+	action, err := ParseArgs([]string{"session", "migrate", "--sqlite-path", ".tastecode/sessions.sqlite"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	cmd, ok := action.(*SessionPersistenceCommand)
+	if !ok {
+		t.Fatal("expected *SessionPersistenceCommand")
+	}
+	if strings.Join(cmd.Args, " ") != "migrate --sqlite-path .tastecode/sessions.sqlite" {
+		t.Fatalf("args = %#v", cmd.Args)
+	}
+}
+
 // ─── Argument Parsing — Resume ────────────────────────────────────────────────
 
 func TestParseArgs_Resume(t *testing.T) {

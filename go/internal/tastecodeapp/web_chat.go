@@ -1,0 +1,698 @@
+package tastecodeapp
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+)
+
+type webChatRuntime struct {
+	chatID          string
+	mu              sync.Mutex
+	emitMu          sync.Mutex
+	currentEmit     tui.BubbleREPLEmit
+	session         *session.Session
+	handle          session.SessionHandle
+	repoHandle      persist.SessionHandle
+	repo            persist.Repository
+	runtime         *runtimepkg.ConversationRuntime
+	monitor         *logger.Logger
+	telemetry       runtimeTelemetryHandle
+	store           *session.SessionStore
+	commandRegistry *commandspkg.CommandRegistry
+	askHandler      runtimepkg.AskUserQuestionHandler
+	prompter        runtimepkg.PermissionPrompter
+}
+
+type webChatManagerOptions struct {
+	BaseCWD                    string
+	RootStore                  *session.SessionStore
+	RootSessionID              func() string
+	RuntimeStore               *runtimepkg.RuntimeSQLiteStore
+	SessionResolver            *configured.Resolver
+	FallbackRepository         persist.Repository
+	Config                     *config.RuntimeConfig
+	Mode                       *config.PermissionMode
+	AllowedTools               []string
+	ProcessMonitor             *logger.Logger
+	MainMonitor                func() *logger.Logger
+	MonitorAgent               *monitorpkg.Agent
+	Client                     func() *api.Client
+	RootRuntime                func() *runtimepkg.ConversationRuntime
+	MCPManager                 *mcppkg.McpServerManager
+	PluginManager              *pluginpkg.PluginManager
+	HookConfigs                []runtimepkg.HookConfig
+	RootPluginTools            func() []runtimepkg.PluginTool
+	RootPluginToolProvider     func() []runtimepkg.PluginTool
+	InitialLocalBaseURL        string
+	InitialLocalModel          string
+	SwitchProvider             func(commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error)
+	AssistantTurnOptions       replAssistantTurnOptions
+	SupportsInteractivePrompts bool
+}
+
+type webChatManager struct {
+	webChatManagerOptions
+	mu    sync.Mutex
+	chats map[string]*webChatRuntime
+}
+
+func newWebChatManager(options webChatManagerOptions) *webChatManager {
+	return &webChatManager{
+		webChatManagerOptions: options,
+		chats:                 map[string]*webChatRuntime{},
+	}
+}
+
+func (m *webChatManager) Close() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, state := range m.chats {
+		if state == nil {
+			continue
+		}
+		state.telemetry.Close()
+		if state.monitor != nil && state.monitor != m.ProcessMonitor {
+			_ = state.monitor.Close()
+		}
+	}
+}
+
+func (m *webChatManager) ResolveWorkspaceRoot(requested string) string {
+	if m == nil {
+		return ""
+	}
+	requested = strings.TrimSpace(requested)
+	if requested == "" {
+		return m.BaseCWD
+	}
+	if abs, err := filepath.Abs(requested); err == nil {
+		requested = abs
+	}
+	info, err := os.Stat(requested)
+	if err != nil || !info.IsDir() {
+		return m.BaseCWD
+	}
+	return filepath.Clean(requested)
+}
+
+func (m *webChatManager) TodoStorePath(chatID string, workspaceRoot string) (string, error) {
+	chatID = strings.TrimSpace(chatID)
+	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
+	if chatID == "" || chatID == "default" {
+		if workspaceRoot == m.BaseCWD {
+			return session.TodoStorePath(m.BaseCWD, m.rootSessionID(), "")
+		}
+		return session.TodoStorePath(workspaceRoot, chatID, "")
+	}
+	state := m.getExisting(chatID, workspaceRoot)
+	if state == nil || state.session == nil {
+		return session.TodoStorePath(workspaceRoot, chatID, "")
+	}
+	return session.TodoStorePath(workspaceRoot, state.session.SessionID, "")
+}
+
+func (m *webChatManager) LogSessionForChat(chatID string, workspaceRoot string) (string, error) {
+	chatID = strings.TrimSpace(chatID)
+	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
+	if chatID == "" || chatID == "default" {
+		if workspaceRoot == m.BaseCWD {
+			return m.rootSessionID(), nil
+		}
+		return "", nil
+	}
+	state := m.getExisting(chatID, workspaceRoot)
+	if state == nil || state.session == nil {
+		return "", nil
+	}
+	return state.session.SessionID, nil
+}
+
+func (m *webChatManager) SuperpowerStatusForChat(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus {
+	state := m.Get(chatID, workspaceRoot)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.runtime == nil {
+		return runtimepkg.SuperpowerState{}.PublicStatus()
+	}
+	return state.runtime.SuperpowerState().PublicStatus()
+}
+
+func (m *webChatManager) SetSuperpowerForChat(chatID string, workspaceRoot string, superpowerState runtimepkg.SuperpowerState) {
+	state := m.Get(chatID, workspaceRoot)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.runtime != nil {
+		state.runtime.SetSuperpowerState(superpowerState)
+	}
+}
+
+func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+	input = strings.TrimSpace(input)
+	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
+	state := m.Get(chatID, workspaceRoot)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.emitMu.Lock()
+	state.currentEmit = emit
+	state.emitMu.Unlock()
+	defer func() {
+		state.emitMu.Lock()
+		state.currentEmit = nil
+		state.emitMu.Unlock()
+	}()
+	client := m.currentClient()
+	if input == "" {
+		return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
+	}
+	if strings.HasPrefix(input, "/") {
+		emitEstimatedContextWindow := func(extraChars int) {
+			emitEstimatedTUIContextWindow(emit, state.runtime, client.Model(), extraChars)
+		}
+		emitEstimatedContextWindow(len(input))
+		webPluginTools := runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
+		webPluginToolProvider := func() []runtimepkg.PluginTool {
+			return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
+		}
+		if output, handled := handleReplSlashCommand(input, state.store, &state.session, &state.handle, state.repo, &state.repoHandle, &state.runtime, client, state.commandRegistry, m.currentMode(), m.AllowedTools, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), m.ProcessMonitor, &state.monitor, state.askHandler, state.prompter, m.MCPManager, webPluginTools, webPluginToolProvider, m.HookConfigs, func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
+			state.telemetry.Close()
+			state.telemetry = newRuntimeTelemetryHandle(nextSession, nextMonitor, m.MonitorAgent, workspace)
+			return state.telemetry.Options()
+		}); handled {
+			emitEstimatedContextWindow(len(input) + len(output))
+			if state.monitor != nil {
+				state.monitor.Info("webui.command_handled", "chat_id", chatID, "session_id", state.session.SessionID, "command", slashCommandName(input), "cwd", workspaceRoot)
+			}
+			if state.runtime != nil {
+				state.runtime.RecordFeatureTelemetry("command", "handled", map[string]interface{}{"command": slashCommandName(input), "chat_id": chatID})
+			}
+			isGSDCommand := isGSDSlashCommand(input)
+			if isGSDCommand {
+				liveGSDChars := 0
+				updateGSDContext := func(extraChars int) {
+					liveGSDChars = max(liveGSDChars, extraChars)
+					emitEstimatedContextWindow(len(input) + len(output) + liveGSDChars)
+				}
+				if err := runGSDInteractiveDiscovery(ctx, output, state.commandRegistry, client, emit, updateGSDContext); err != nil {
+					return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, err
+				}
+				if gsdOutputHasInteractivePrompt(output) {
+					return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
+				}
+				if shouldRunGSDImproveLive(input, output) {
+					return runAssistantTurnFor(ctx, buildGSDImproveLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+				}
+				if shouldRunGSDWebsiteCopyLive(input, output) {
+					return runAssistantTurnFor(ctx, buildGSDWebsiteCopyLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+				}
+				if shouldRunGSDAutonomousLive(input, output) {
+					return runAssistantTurnFor(ctx, buildGSDAutonomousLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+				}
+				if shouldRunGSDDebugLive(input, output) {
+					return runAssistantTurnFor(ctx, buildGSDDebugLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+				}
+				if shouldRunGSDCodebaseMapLive(input, output) {
+					return runAssistantTurnFor(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+				}
+			}
+			if isSuperpowerSlashCommand(input) && shouldRunSuperpowerLive(input, output) {
+				return runAssistantTurnFor(ctx, buildSuperpowerLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+			}
+			if shouldRunDoctorLive(input, output) {
+				return runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+			}
+			if shouldSuppressGSDStaticTUIOutput(input, m.SupportsInteractivePrompts) {
+				return tui.BubbleREPLSubmitResult{
+					ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),
+					Provider:      replTUIProviderInfo(m.Config, client),
+				}, nil
+			}
+			return tui.BubbleREPLSubmitResult{
+				Output:        output,
+				ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),
+				Provider:      replTUIProviderInfo(m.Config, client),
+			}, nil
+		}
+	}
+	if handled, message, err := handleDirectFileRequest(ctx, workspaceRoot, m.currentMode(), input); handled {
+		if err != nil && state.monitor != nil {
+			state.monitor.Error("webui.chat_direct_file_request_failed", err, "chat_id", chatID, "session_id", state.session.SessionID)
+		}
+		return tui.BubbleREPLSubmitResult{
+			Output:        message,
+			ContextWindow: tuiContextWindow(state.runtime, client.Model()),
+		}, err
+	}
+	return runAssistantTurnFor(ctx, input, emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+}
+
+func (m *webChatManager) RefreshProviderForChats(result commandspkg.ProviderSwitchResult) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, state := range m.chats {
+		if state == nil || state.session == nil {
+			continue
+		}
+		state.mu.Lock()
+		client := m.currentClient()
+		state.session.Model = client.Model()
+		chatMonitor := state.monitor
+		if chatMonitor == nil {
+			chatMonitor = m.mainMonitor()
+		}
+		if chatMonitor == nil {
+			chatMonitor = logger.Default()
+		}
+		workspaceRoot := m.ResolveWorkspaceRoot(state.session.WorkspaceRoot())
+		chatAskHandler := m.askHandlerForState(state)
+		chatPermissionPrompter := m.prompterForState(state)
+		switchedRuntimeOptions := replRuntimeOptions(workspaceRoot, m.currentMode(), m.AllowedTools, chatMonitor, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), chatAskHandler, chatPermissionPrompter, m.MCPManager, m.rootPluginTools(), m.rootPluginToolProvider(), m.HookConfigs)
+		switchedRuntimeOptions = append(switchedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, chatMonitor))
+		switchedRuntimeOptions = append(switchedRuntimeOptions, state.telemetry.Options()...)
+		switchedRuntimeOptions = appendSessionRepositoryOption(switchedRuntimeOptions, state.repo, state.repoHandle)
+		state.runtime = runtimepkg.New(state.session, client, switchedRuntimeOptions...)
+		state.runtime.RecordFeatureTelemetry("provider", "switched", map[string]interface{}{
+			"provider": result.Provider,
+			"model":    result.Model,
+			"chat_id":  state.chatID,
+		})
+		state.mu.Unlock()
+	}
+}
+
+func (m *webChatManager) RefreshPermissionPolicy() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, state := range m.chats {
+		if state != nil && state.runtime != nil {
+			state.runtime.SetPermissionPolicy(replPermissionPolicy(m.currentMode(), m.AllowedTools, m.rootPluginTools()))
+		}
+	}
+}
+
+func (m *webChatManager) Get(chatID string, workspaceRoot string) *webChatRuntime {
+	chatID = normalizeWebChatID(chatID)
+	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
+	chatStore, err := session.FromCwd(workspaceRoot)
+	if err != nil {
+		workspaceRoot = m.BaseCWD
+		chatStore = m.RootStore
+	}
+	key := m.chatKey(chatID, workspaceRoot)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if state := m.chats[key]; state != nil {
+		return state
+	}
+	chatRepo, repoErr := m.SessionResolver.Repository(context.Background(), workspaceRoot)
+	if repoErr != nil {
+		m.log().Error("webui.chat_repository_failed", repoErr, "chat_id", chatID, "cwd", workspaceRoot)
+		chatRepo = m.FallbackRepository
+	}
+	var loaded *persist.LoadedSession
+	if loadedSession, err := chatRepo.Load(context.Background(), sessionRefFromReference(chatID, m.SessionResolver.Backend())); err == nil {
+		loaded = &loadedSession
+	} else if persistedReference := m.loadPersistedReference(chatID, workspaceRoot); persistedReference != "" {
+		if loadedSession, err := chatRepo.Load(context.Background(), sessionRefFromReference(persistedReference, m.SessionResolver.Backend())); err == nil {
+			loaded = &loadedSession
+		} else {
+			m.log().Error("webui.chat_session_mapping_resolve_failed", err, "chat_id", chatID, "session_reference", persistedReference, "cwd", workspaceRoot)
+		}
+	}
+	state := m.newRuntime(chatID, workspaceRoot, chatStore, chatRepo, loaded)
+	m.persistReference(chatID, workspaceRoot, state)
+	m.chats[key] = state
+	return state
+}
+
+func (m *webChatManager) getExisting(chatID string, workspaceRoot string) *webChatRuntime {
+	if m == nil {
+		return nil
+	}
+	key := m.chatKey(chatID, workspaceRoot)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.chats[key]
+}
+
+func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatStore *session.SessionStore, chatRepo persist.Repository, loaded *persist.LoadedSession) *webChatRuntime {
+	client := m.currentClient()
+	var chatSession *session.Session
+	var chatHandle session.SessionHandle
+	var chatRepoHandle persist.SessionHandle
+	if loaded != nil && loaded.Session != nil {
+		chatSession = loaded.Session
+		chatRepoHandle = loaded.Handle
+		chatHandle = legacySessionHandleFromPersist(chatRepoHandle)
+		chatSession.WithWorkspaceRoot(workspaceRoot)
+	} else {
+		created, createErr := chatRepo.Create(context.Background(), persist.CreateSessionRequest{
+			WorkspaceRoot: workspaceRoot,
+			Model:         client.Model(),
+		})
+		if createErr != nil {
+			m.log().Error("webui.chat_session_create_failed", createErr, "chat_id", chatID, "cwd", workspaceRoot)
+			chatSession = session.New().WithWorkspaceRoot(workspaceRoot)
+			chatRepoHandle = persist.SessionHandle{ID: chatSession.SessionID, WorkspaceRoot: workspaceRoot, Backend: m.SessionResolver.Backend()}
+		} else {
+			chatSession = created.Session
+			chatRepoHandle = created.Handle
+		}
+		chatHandle = legacySessionHandleFromPersist(chatRepoHandle)
+	}
+	chatSession.Model = client.Model()
+	chatMonitor := m.log()
+	if sessionMonitor, logErr := m.log().ForSession(chatSession.SessionID); logErr != nil {
+		m.log().Error("webui.chat_logger_failed", logErr, "chat_id", chatID, "session_id", chatSession.SessionID)
+	} else {
+		chatMonitor = sessionMonitor
+	}
+	state := &webChatRuntime{
+		chatID:     chatID,
+		session:    chatSession,
+		handle:     chatHandle,
+		repoHandle: chatRepoHandle,
+		repo:       chatRepo,
+		monitor:    chatMonitor,
+		store:      chatStore,
+	}
+	chatAskHandler := m.askHandlerForState(state)
+	chatPermissionPrompter := m.prompterForState(state)
+	state.askHandler = chatAskHandler
+	state.prompter = chatPermissionPrompter
+	webPluginTools := runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
+	webPluginToolProvider := func() []runtimepkg.PluginTool {
+		return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
+	}
+	state.telemetry = newRuntimeTelemetryHandle(chatSession, chatMonitor, m.MonitorAgent, workspaceRoot)
+	chatRuntimeOptions := replRuntimeOptions(workspaceRoot, m.currentMode(), m.AllowedTools, chatMonitor, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), chatAskHandler, chatPermissionPrompter, m.MCPManager, webPluginTools, webPluginToolProvider, m.HookConfigs)
+	chatRuntimeOptions = append(chatRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, chatSession, chatMonitor))
+	chatRuntimeOptions = append(chatRuntimeOptions, state.telemetry.Options()...)
+	chatRuntimeOptions = appendSessionRepositoryOption(chatRuntimeOptions, chatRepo, chatRepoHandle)
+	state.runtime = runtimepkg.New(chatSession, client, chatRuntimeOptions...)
+	state.runtime.RecordFeatureTelemetry("web_chat", "started", map[string]interface{}{"chat_id": chatID})
+	state.commandRegistry = m.newCommandRegistry(state, workspaceRoot, webPluginTools, chatAskHandler, chatPermissionPrompter)
+	chatMonitor.Info("webui.chat_started",
+		"chat_id", chatID,
+		"session_id", chatSession.SessionID,
+		"model", client.Model(),
+		"provider", client.Provider().String(),
+		"cwd", workspaceRoot,
+		"session_backend", chatRepoHandle.Backend,
+		"session_uri", sessionURIForDisplay(chatRepoHandle, chatHandle.Path),
+		"autosave_path", chatHandle.Path,
+	)
+	return state
+}
+
+func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot string, webPluginTools []runtimepkg.PluginTool, chatAskHandler runtimepkg.AskUserQuestionHandler, chatPermissionPrompter runtimepkg.PermissionPrompter) *commandspkg.CommandRegistry {
+	client := m.currentClient()
+	return commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
+		PermissionMode:      runtimePermissionMode(m.currentMode()),
+		Config:              &m.Config.FeatureConfig,
+		CWD:                 workspaceRoot,
+		Version:             "0.1.0",
+		ModelName:           client.Model(),
+		ProviderName:        firstNonEmptyString(providerLabelFromFeature(m.Config.FeatureConfig), client.Provider().String()),
+		ContextWindowTokens: contextWindowMaxForModel(client.Model()),
+		ActiveSession: func() *session.Session {
+			return state.session
+		},
+		ActiveRuntime: func() *runtimepkg.ConversationRuntime {
+			return state.runtime
+		},
+		MCPManager:    m.MCPManager,
+		PluginManager: m.PluginManager,
+		PersistPluginState: func(pluginID string, enabled bool) error {
+			return config.SetPluginStateInSettings(findConfigDir(), pluginID, enabled)
+		},
+		SetPlanMode: func(enabled bool, current runtimepkg.PermissionMode) (*config.PlanModeSettingsState, error) {
+			planState, err := config.SetPlanModeInSettings(findConfigDir(), enabled, configPermissionModeFromRuntime(current))
+			if err != nil {
+				return nil, err
+			}
+			*m.Mode = planState.ActivePermissionMode
+			m.Config.FeatureConfig.PlanMode.Enabled = planState.Enabled
+			m.Config.FeatureConfig.PlanMode.PreviousPermissionMode = planState.PreviousPermissionMode
+			active := planState.ActivePermissionMode
+			m.Config.FeatureConfig.PermissionMode = &active
+			if rt := m.RootRuntime(); rt != nil {
+				rt.SetPermissionPolicy(replPermissionPolicy(m.currentMode(), m.AllowedTools, m.rootPluginTools()))
+			}
+			if state.runtime != nil {
+				state.runtime.SetPermissionPolicy(replPermissionPolicy(m.currentMode(), m.AllowedTools, webPluginTools))
+			}
+			return planState, nil
+		},
+		SessionPath: func() string {
+			return state.handle.Path
+		},
+		SaveSession: func() error {
+			return saveSessionWithRepository(state.repo, state.repoHandle, state.session)
+		},
+		LoadSession: func(reference string) (*session.Session, string, error) {
+			if err := saveSessionWithRepository(state.repo, state.repoHandle, state.session); err != nil {
+				return nil, "", fmt.Errorf("save current session: %w", err)
+			}
+			loaded, err := state.repo.Load(context.Background(), sessionRefFromReference(reference, state.repoHandle.Backend))
+			if err != nil {
+				return nil, "", err
+			}
+			loaded.Session.WithWorkspaceRoot(workspaceRoot)
+			if loaded.Session.Model == "" {
+				loaded.Session.Model = m.currentClient().Model()
+			}
+			nextMonitor := state.monitor
+			if nextMonitor == nil {
+				nextMonitor = m.log()
+			}
+			if m.ProcessMonitor != nil {
+				if sessionMonitor, logErr := m.ProcessMonitor.ForSession(loaded.Session.SessionID); logErr != nil {
+					m.ProcessMonitor.Error("webui.chat_logger_failed", logErr, "chat_id", state.chatID, "session_id", loaded.Session.SessionID)
+				} else {
+					if state.monitor != nil && state.monitor != m.ProcessMonitor {
+						_ = state.monitor.Close()
+					}
+					state.monitor = sessionMonitor
+					nextMonitor = sessionMonitor
+				}
+			}
+			state.session = loaded.Session
+			state.repoHandle = loaded.Handle
+			state.handle = legacySessionHandleFromPersist(state.repoHandle)
+			m.persistReference(state.chatID, workspaceRoot, state)
+			state.telemetry.Close()
+			state.telemetry = newRuntimeTelemetryHandle(state.session, nextMonitor, m.MonitorAgent, workspaceRoot)
+			loadedRuntimeOptions := replRuntimeOptions(workspaceRoot, m.currentMode(), m.AllowedTools, nextMonitor, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), chatAskHandler, chatPermissionPrompter, m.MCPManager, webPluginTools, func() []runtimepkg.PluginTool {
+				return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
+			}, m.HookConfigs)
+			loadedRuntimeOptions = append(loadedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, nextMonitor))
+			loadedRuntimeOptions = append(loadedRuntimeOptions, state.telemetry.Options()...)
+			loadedRuntimeOptions = appendSessionRepositoryOption(loadedRuntimeOptions, state.repo, state.repoHandle)
+			state.runtime = runtimepkg.New(state.session, m.currentClient(), loadedRuntimeOptions...)
+			state.runtime.RecordFeatureTelemetry("session", "loaded", map[string]interface{}{"chat_id": state.chatID, "message_count": state.session.MessageCount()})
+			return state.session, sessionURIForDisplay(state.repoHandle, state.handle.Path), nil
+		},
+		ListSessions: func() ([]session.ManagedSessionSummary, error) {
+			summaries, err := state.repo.List(context.Background(), persist.ListSessionsQuery{
+				WorkspaceRoot:   workspaceRoot,
+				ActiveSessionID: state.session.SessionID,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return managedSummariesFromPersist(summaries), nil
+		},
+		ForkSession: func(branchName string) (*session.Session, string, error) {
+			if err := saveSessionWithRepository(state.repo, state.repoHandle, state.session); err != nil {
+				return nil, "", fmt.Errorf("save current session: %w", err)
+			}
+			forked, err := state.repo.Fork(context.Background(), state.repoHandle, persist.ForkSessionRequest{BranchName: branchName})
+			if err != nil {
+				return nil, "", err
+			}
+			nextMonitor := state.monitor
+			if nextMonitor == nil {
+				nextMonitor = m.log()
+			}
+			if m.ProcessMonitor != nil {
+				if sessionMonitor, logErr := m.ProcessMonitor.ForSession(forked.Session.SessionID); logErr != nil {
+					m.ProcessMonitor.Error("webui.chat_logger_failed", logErr, "chat_id", state.chatID, "session_id", forked.Session.SessionID)
+				} else {
+					if state.monitor != nil && state.monitor != m.ProcessMonitor {
+						_ = state.monitor.Close()
+					}
+					state.monitor = sessionMonitor
+					nextMonitor = sessionMonitor
+				}
+			}
+			forked.Session.Model = m.currentClient().Model()
+			forked.Session.WithWorkspaceRoot(workspaceRoot)
+			state.session = forked.Session
+			state.repoHandle = forked.Handle
+			state.handle = legacySessionHandleFromPersist(state.repoHandle)
+			m.persistReference(state.chatID, workspaceRoot, state)
+			state.telemetry.Close()
+			state.telemetry = newRuntimeTelemetryHandle(state.session, nextMonitor, m.MonitorAgent, workspaceRoot)
+			forkRuntimeOptions := replRuntimeOptions(workspaceRoot, m.currentMode(), m.AllowedTools, nextMonitor, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), chatAskHandler, chatPermissionPrompter, m.MCPManager, webPluginTools, func() []runtimepkg.PluginTool {
+				return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
+			}, m.HookConfigs)
+			forkRuntimeOptions = append(forkRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, nextMonitor))
+			forkRuntimeOptions = append(forkRuntimeOptions, state.telemetry.Options()...)
+			forkRuntimeOptions = appendSessionRepositoryOption(forkRuntimeOptions, state.repo, state.repoHandle)
+			state.runtime = runtimepkg.New(state.session, m.currentClient(), forkRuntimeOptions...)
+			state.runtime.RecordFeatureTelemetry("session", "forked", map[string]interface{}{"chat_id": state.chatID, "parent_session_id": sessionForkParentID(forked.Session)})
+			return state.session, sessionURIForDisplay(state.repoHandle, state.handle.Path), nil
+		},
+		ListProviders: func() []commandspkg.ProviderChoice {
+			return replProviderChoices(m.Config, m.currentClient(), m.InitialLocalBaseURL, m.InitialLocalModel)
+		},
+		SwitchProvider: m.SwitchProvider,
+	})
+}
+
+func (m *webChatManager) askHandlerForState(state *webChatRuntime) runtimepkg.AskUserQuestionHandler {
+	return runtimepkg.AskUserQuestionHandler(func(ctx context.Context, input string) (string, error) {
+		state.emitMu.Lock()
+		chatEmit := state.currentEmit
+		state.emitMu.Unlock()
+		if chatEmit == nil {
+			return "", fmt.Errorf("ask_user_question UI prompt is not available for chat %s", state.chatID)
+		}
+		return askUserQuestionViaTUI(ctx, input, chatEmit)
+	})
+}
+
+func (m *webChatManager) prompterForState(state *webChatRuntime) *tuiPermissionPrompter {
+	return &tuiPermissionPrompter{
+		emit: func() tui.BubbleREPLEmit {
+			state.emitMu.Lock()
+			defer state.emitMu.Unlock()
+			return state.currentEmit
+		},
+	}
+}
+
+func (m *webChatManager) loadPersistedReference(chatID string, workspaceRoot string) string {
+	if m.RuntimeStore == nil {
+		return ""
+	}
+	reference, ok, err := m.RuntimeStore.GetValue("web_chat_sessions", m.sessionMapKey(chatID, workspaceRoot))
+	if err != nil {
+		m.log().Error("webui.chat_session_mapping_load_failed", err, "chat_id", chatID, "cwd", workspaceRoot)
+		return ""
+	}
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(reference)
+}
+
+func (m *webChatManager) persistReference(chatID string, workspaceRoot string, state *webChatRuntime) {
+	if m.RuntimeStore == nil || state == nil || state.session == nil {
+		return
+	}
+	reference := strings.TrimSpace(state.session.SessionID)
+	if reference == "" && state.repoHandle.ID != "" {
+		reference = strings.TrimSpace(state.repoHandle.ID)
+	}
+	if reference == "" {
+		reference = strings.TrimSpace(state.handle.ID)
+	}
+	if reference == "" {
+		return
+	}
+	if err := m.RuntimeStore.PutValue("web_chat_sessions", m.sessionMapKey(chatID, workspaceRoot), reference); err != nil {
+		m.log().Error("webui.chat_session_mapping_save_failed", err, "chat_id", chatID, "session_id", reference, "cwd", workspaceRoot)
+	}
+}
+
+func (m *webChatManager) chatKey(chatID string, workspaceRoot string) string {
+	return filepath.Clean(workspaceRoot) + "\x00" + normalizeWebChatID(chatID)
+}
+
+func (m *webChatManager) sessionMapKey(chatID string, workspaceRoot string) string {
+	return filepath.Clean(workspaceRoot) + "\x00" + normalizeWebChatID(chatID)
+}
+
+func (m *webChatManager) rootSessionID() string {
+	if m.RootSessionID == nil {
+		return ""
+	}
+	return strings.TrimSpace(m.RootSessionID())
+}
+
+func (m *webChatManager) currentClient() *api.Client {
+	if m.Client == nil {
+		return nil
+	}
+	return m.Client()
+}
+
+func (m *webChatManager) currentMode() config.PermissionMode {
+	if m.Mode == nil {
+		return config.PermissionDangerFullAccess
+	}
+	return *m.Mode
+}
+
+func (m *webChatManager) mainMonitor() *logger.Logger {
+	if m.MainMonitor == nil {
+		return nil
+	}
+	return m.MainMonitor()
+}
+
+func (m *webChatManager) log() *logger.Logger {
+	if m.ProcessMonitor != nil {
+		return m.ProcessMonitor
+	}
+	return logger.Default()
+}
+
+func (m *webChatManager) rootPluginTools() []runtimepkg.PluginTool {
+	if m.RootPluginTools == nil {
+		return nil
+	}
+	return m.RootPluginTools()
+}
+
+func (m *webChatManager) rootPluginToolProvider() func() []runtimepkg.PluginTool {
+	if m.RootPluginToolProvider != nil {
+		return m.RootPluginToolProvider
+	}
+	return m.rootPluginTools
+}
+
+func normalizeWebChatID(chatID string) string {
+	chatID = strings.TrimSpace(chatID)
+	if chatID == "" {
+		return "default"
+	}
+	return chatID
+}

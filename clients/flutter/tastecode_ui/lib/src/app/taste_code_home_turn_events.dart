@@ -122,6 +122,21 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       case 'start':
         summary = withStatus('running', running: true, waiting: false);
         break;
+      case 'reasoning':
+        final reasoning = event.reasoning;
+        if (reasoning.isNotEmpty) {
+          final assistant = _ensureAssistantForChat(chat);
+          if (assistant.usesLMStudioConversationDisplay) {
+            _finishRunningToolsForChat(chat);
+          }
+          assistant.appendReasoning(reasoning);
+        }
+        summary = withStatus(
+          'reasoning',
+          running: chat.hasLiveWork,
+          waiting: false,
+        );
+        break;
       case 'tool':
         final tool = event.tool;
         if (tool != null) {
@@ -248,7 +263,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
     final result = event.result;
     if (result != null) {
-      if (assistant.text.trim().isEmpty && result.output.trim().isNotEmpty) {
+      if (shouldInsertFinalAssistantOutput(assistant, result.output)) {
         final output = isUnknownSuperpowerCommandOutput(
           activeInput: chat.activeInput,
           output: result.output,
@@ -264,7 +279,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
       chat.context = result.context;
     }
-    assistant.markTurnDone();
+    _markTurnDoneForChat(chat);
     chat.status = 'ready';
   }
 
@@ -274,11 +289,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   ) {
     final assistant = _ensureAssistantForChat(chat);
     final result = event.result;
-    if (result?.output.trim().isNotEmpty ?? false) {
-      assistant.insertTextBeforeToolsWhenEmpty(result!.output);
+    final resultOutput = result?.output ?? '';
+    if (shouldInsertFinalAssistantOutput(assistant, resultOutput)) {
+      assistant.insertTextBeforeToolsWhenEmpty(resultOutput);
     }
     assistant.appendText('\nError: ${event.error}');
-    assistant.markTurnDone();
+    _markTurnDoneForChat(chat);
     assistant.turnSummary =
         result?.turnSummary ?? event.turnSummary ?? assistant.turnSummary;
     if (result?.context != null) {
@@ -324,11 +340,27 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         case 'start':
           chat.status = 'running';
           break;
+        case 'reasoning':
+          final reasoning = event.reasoning;
+          if (reasoning.isNotEmpty) {
+            final assistant = _ensureAssistantForChat(chat);
+            if (assistant.usesLMStudioConversationDisplay) {
+              _finishRunningToolsForChat(chat);
+            }
+            assistant.appendReasoning(reasoning);
+            chat.status = 'reasoning';
+          }
+          break;
         case 'tool':
           final tool = event.tool;
           if (tool != null) {
             _ensureAssistantForChat(chat).upsertTool(tool);
             _upsertToolFeedForChat(chat, tool);
+            if (chat.toolFeed.any((item) => item.running)) {
+              chat.status = 'using tools';
+            } else if (chat.status == 'using tools') {
+              chat.status = 'tool complete';
+            }
           }
           break;
         case 'ask':
@@ -429,11 +461,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           break;
         case 'error':
           final assistant = _ensureAssistantForChat(chat);
-          if (event.result?.output.trim().isNotEmpty ?? false) {
-            assistant.insertTextBeforeToolsWhenEmpty(event.result!.output);
+          final resultOutput = event.result?.output ?? '';
+          if (shouldInsertFinalAssistantOutput(assistant, resultOutput)) {
+            assistant.insertTextBeforeToolsWhenEmpty(resultOutput);
           }
           assistant.appendText('\nError: ${event.error}');
-          assistant.markTurnDone();
+          _markTurnDoneForChat(chat);
           assistant.turnSummary = event.result?.turnSummary ??
               event.turnSummary ??
               assistant.turnSummary;
@@ -447,8 +480,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
           final result = event.result;
           if (result != null) {
-            if (assistant.text.trim().isEmpty &&
-                result.output.trim().isNotEmpty) {
+            if (shouldInsertFinalAssistantOutput(assistant, result.output)) {
               final output = isUnknownSuperpowerCommandOutput(
                 activeInput: chat.activeInput,
                 output: result.output,
@@ -478,7 +510,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
               }
             }
           }
-          assistant.markTurnDone();
+          _markTurnDoneForChat(chat);
           chat.status = 'ready';
           break;
       }

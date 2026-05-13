@@ -15,6 +15,7 @@ const (
 	ExportFormatMarkdown ExportFormat = "markdown"
 	ExportFormatText     ExportFormat = "text"
 	ExportFormatJSON     ExportFormat = "json"
+	ExportFormatJSONL    ExportFormat = "jsonl"
 )
 
 // ParseExportFormat parses a user-facing export format string.
@@ -26,6 +27,8 @@ func ParseExportFormat(value string) (ExportFormat, error) {
 		return ExportFormatText, nil
 	case "json":
 		return ExportFormatJSON, nil
+	case "jsonl":
+		return ExportFormatJSONL, nil
 	default:
 		return "", fmt.Errorf("unsupported export format %q", value)
 	}
@@ -36,6 +39,8 @@ func ParseExportFormat(value string) (ExportFormat, error) {
 func InferExportFormat(path string, fallback ExportFormat) ExportFormat {
 	lower := strings.ToLower(strings.TrimSpace(path))
 	switch {
+	case strings.HasSuffix(lower, ".jsonl"):
+		return ExportFormatJSONL
 	case strings.HasSuffix(lower, ".json"):
 		return ExportFormatJSON
 	case strings.HasSuffix(lower, ".txt"):
@@ -59,9 +64,23 @@ func RenderExport(sess *Session, format ExportFormat) ([]byte, error) {
 		return []byte(RenderTextExport(sess)), nil
 	case ExportFormatJSON:
 		return renderJSONExport(sess)
+	case ExportFormatJSONL:
+		return sess.RenderJSONL()
 	default:
 		return nil, fmt.Errorf("unsupported export format %q", format)
 	}
+}
+
+// RenderJSONL renders a session in the native JSONL persistence format.
+func (s *Session) RenderJSONL() ([]byte, error) {
+	if s == nil {
+		return nil, fmt.Errorf("session is nil")
+	}
+	data, err := s.renderJSONL()
+	if err != nil {
+		return nil, err
+	}
+	return []byte(data), nil
 }
 
 // RenderMarkdownExport renders a full markdown transcript, including tool input

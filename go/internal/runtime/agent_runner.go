@@ -491,6 +491,8 @@ func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.Assis
 		updateAgentCurrentActivity(manifest, "provider processing prompt")
 	case types.EventPromptProcessingDone:
 		updateAgentCurrentActivity(manifest, "reading provider response")
+	case types.EventReasoningDelta:
+		updateAgentCurrentActivity(manifest, "reasoning")
 	case types.EventTextDelta:
 		updateAgentCurrentActivity(manifest, "writing response")
 	case types.EventToolUse:
