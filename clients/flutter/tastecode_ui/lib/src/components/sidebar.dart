@@ -22,7 +22,6 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onArchiveAllHistory,
     required this.onOpenSettings,
     required this.onOpenProviderManager,
-    required this.onOpenSkills,
     required this.onOpenPlugins,
     required this.onRefresh,
     required this.settings,
@@ -47,7 +46,6 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenProviderManager;
-  final Future<void> Function() onOpenSkills;
   final Future<void> Function() onOpenPlugins;
   final Future<void> Function() onRefresh;
   final RuntimeSettings? settings;
@@ -77,11 +75,6 @@ class _ProjectSidebar extends StatelessWidget {
                   icon: Icons.grid_view_rounded,
                   label: 'Plugins',
                   onTap: () => unawaited(onOpenPlugins()),
-                ),
-                _SidebarAction(
-                  icon: Icons.psychology_alt_outlined,
-                  label: 'Skills',
-                  onTap: () => unawaited(onOpenSkills()),
                 ),
                 _SidebarAction(
                   icon: Icons.hub_outlined,
@@ -3607,19 +3600,45 @@ enum _PluginBuilderFilter {
 class _PluginMarketplacePage extends StatefulWidget {
   const _PluginMarketplacePage({
     required this.plugins,
+    required this.skills,
+    required this.selectedSkill,
+    required this.skillsLoading,
+    required this.skillsSaving,
+    required this.skillsError,
     required this.onRefresh,
     required this.onSetEnabled,
     required this.onCreateMcpGuide,
     required this.onReturnToChat,
+    required this.onRefreshSkills,
+    required this.onSelectSkill,
+    required this.onCreateSkill,
+    required this.onSaveSkill,
+    required this.onDeleteSkill,
+    required this.onCopySkill,
+    required this.onRunSkill,
+    required this.onAddSkillToChat,
   });
 
   final List<PluginSummaryItem> plugins;
+  final List<SkillCatalogEntry> skills;
+  final SkillDetail? selectedSkill;
+  final bool skillsLoading;
+  final bool skillsSaving;
+  final String skillsError;
   final Future<List<PluginSummaryItem>> Function() onRefresh;
   final Future<List<PluginSummaryItem>> Function(String id, bool enabled)
       onSetEnabled;
   final Future<PluginMcpGuideResult> Function(PluginMcpGuideRequest request)
       onCreateMcpGuide;
   final VoidCallback onReturnToChat;
+  final Future<void> Function() onRefreshSkills;
+  final Future<void> Function(SkillCatalogEntry skill) onSelectSkill;
+  final Future<void> Function(String name, String markdown) onCreateSkill;
+  final Future<void> Function(String id, String markdown) onSaveSkill;
+  final Future<void> Function(String id) onDeleteSkill;
+  final Future<void> Function(String id, String name) onCopySkill;
+  final Future<void> Function(SkillCatalogEntry skill) onRunSkill;
+  final Future<void> Function(SkillCatalogEntry skill) onAddSkillToChat;
 
   @override
   State<_PluginMarketplacePage> createState() => _PluginMarketplacePageState();
@@ -3867,20 +3886,34 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               builder: (context, constraints) {
                 final compact = constraints.maxWidth < 760;
                 final horizontalPadding = compact ? 14.0 : 28.0;
-                final content = _tab == _PluginMarketplaceTab.plugins &&
-                        selectedPlugin != null
+                if (_tab == _PluginMarketplaceTab.skills) {
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      compact ? 14 : 8,
+                      horizontalPadding,
+                      24,
+                    ),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 920),
+                        child: _buildSkillsContent(compact: compact),
+                      ),
+                    ),
+                  );
+                }
+                final content = selectedPlugin != null
                     ? _buildPluginDetailContent(
                         plugin: selectedPlugin,
                         compact: compact,
                       )
-                    : _tab == _PluginMarketplaceTab.plugins
-                        ? _buildPluginsContent(
-                            context: context,
-                            compact: compact,
-                            visiblePlugins: visiblePlugins,
-                            loading: loading,
-                          )
-                        : _buildSkillsContent(compact: compact);
+                    : _buildPluginsContent(
+                        context: context,
+                        compact: compact,
+                        visiblePlugins: visiblePlugins,
+                        loading: loading,
+                      );
                 return SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
@@ -3924,10 +3957,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           _PluginTabButton(
             label: 'Skills',
             selected: _tab == _PluginMarketplaceTab.skills,
-            onTap: () => setState(() {
-              _tab = _PluginMarketplaceTab.skills;
-              _selectedPluginId = '';
-            }),
+            onTap: () {
+              setState(() {
+                _tab = _PluginMarketplaceTab.skills;
+                _selectedPluginId = '';
+              });
+              if (!widget.skillsLoading && widget.skills.isEmpty) {
+                unawaited(widget.onRefreshSkills());
+              }
+            },
           ),
           const Spacer(),
           _PluginTopButton(
@@ -4040,25 +4078,20 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   }
 
   Widget _buildSkillsContent({required bool compact}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: Text(
-            'Make TasteCode work your way',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: tcText,
-              fontSize: compact ? 16 : 18,
-              fontWeight: tcAppFontWeight,
-              letterSpacing: 0,
-              height: 1.08,
-            ),
-          ),
-        ),
-        const SizedBox(height: 42),
-        const _PluginEmptyState(label: 'No skills found.'),
-      ],
+    return SkillsManagerPage(
+      skills: List.unmodifiable(widget.skills),
+      selectedSkill: widget.selectedSkill,
+      loading: widget.skillsLoading,
+      saving: widget.skillsSaving,
+      error: widget.skillsError,
+      onRefresh: widget.onRefreshSkills,
+      onSelectSkill: widget.onSelectSkill,
+      onCreateSkill: widget.onCreateSkill,
+      onSaveSkill: widget.onSaveSkill,
+      onDeleteSkill: widget.onDeleteSkill,
+      onCopySkill: widget.onCopySkill,
+      onRunSkill: widget.onRunSkill,
+      onAddSkillToChat: widget.onAddSkillToChat,
     );
   }
 

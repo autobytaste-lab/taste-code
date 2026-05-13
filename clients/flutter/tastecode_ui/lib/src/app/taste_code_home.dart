@@ -67,7 +67,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _developerLogsVisible = false;
   bool _developerLogsLoading = false;
   bool _pluginsPageVisible = false;
-  bool _skillsPageVisible = false;
   bool _providerManagerPageVisible = false;
   bool _providerManagerSaving = false;
   bool _providerLoading = false;
@@ -188,10 +187,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Widget build(BuildContext context) {
     _chatPerformanceProbe.recordHomeBuild();
     final showPluginsPage = _pluginsPageVisible;
-    final showSkillsPage = _skillsPageVisible;
     final showProviderManagerPage = _providerManagerPageVisible;
-    final showStandalonePage =
-        showPluginsPage || showSkillsPage || showProviderManagerPage;
+    final showStandalonePage = showPluginsPage || showProviderManagerPage;
     final showNewChatLanding = !showStandalonePage && _messages.isEmpty;
     final mobileLayout = isMobileLayout(context);
     return _TasteCodeHomeShell(
@@ -199,11 +196,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         scaffoldKey: _scaffoldKey,
         title: showProviderManagerPage
             ? 'Provider Manager'
-            : showSkillsPage
-                ? 'Skills'
-                : showPluginsPage
-                    ? 'Plugins'
-                    : _activeChatTitle,
+            : showPluginsPage
+                ? 'Plugins'
+                : _activeChatTitle,
         projectName: _projectName,
         diff: _diff,
         status: _status,
@@ -334,15 +329,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       mobileReviewDrawer: _buildMobileReviewDrawer(),
       projectSidebarBuilder: (_) => _buildProjectSidebar(),
       reviewPanelBuilder: (_) => _buildReviewPanel(),
-      mainSurface: showNewChatLanding
-          ? _buildNewChatLanding()
-          : showProviderManagerPage
-              ? _buildProviderManagerPage()
-              : showSkillsPage
-                  ? _buildSkillsPage()
-                  : showPluginsPage
-                      ? _buildPluginsPage()
-                      : _buildConversation(),
+      mainSurface: showProviderManagerPage
+          ? _buildProviderManagerPage()
+          : showPluginsPage
+              ? _buildPluginsPage()
+              : showNewChatLanding
+                  ? _buildNewChatLanding()
+                  : _buildConversation(),
       composerBuilder: ({
         required padding,
         required mobileLayout,

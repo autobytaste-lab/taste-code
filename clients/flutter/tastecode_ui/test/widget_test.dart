@@ -537,6 +537,9 @@ void main() {
     );
     await pumpUiTick(tester);
 
+    expect(find.text('Plugins'), findsWidgets);
+    expect(find.text('Skills'), findsNothing);
+
     await tester.tap(find.text('Plugins').first);
     await pumpUiTick(tester);
 
@@ -711,6 +714,47 @@ void main() {
     expect(find.text('Privacy'), findsOneWidget);
     expect(find.text('Author'), findsOneWidget);
     expect(find.text('Draft narration'), findsWidgets);
+  });
+
+  testWidgets('plugins page skills tab renders integrated skill manager',
+      (tester) async {
+    final client = _PluginMarketClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+    );
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.text('Make TasteCode work your way'), findsOneWidget);
+    expect(find.text('Voice'), findsWidgets);
+
+    await tester.tap(find.text('Skills').first);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(client.requestPaths, contains('/api/skills'));
+    expect(find.text('Skills'), findsWidgets);
+    expect(find.text('API Reviewer'), findsOneWidget);
+    expect(find.text('Review runtime APIs'), findsOneWidget);
+    expect(find.text('Select a skill to view or edit its instructions.'),
+        findsOneWidget);
+
+    await tester.tap(find.text('API Reviewer'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(
+      client.requestPaths,
+      contains('/api/skills/project%3Aapi-reviewer'),
+    );
+    expect(find.text('# API Reviewer'), findsOneWidget);
+    expect(find.text('Add to chat'), findsOneWidget);
   });
 
   testWidgets('gsd mode opens a closable and restorable right-panel tab',
@@ -1351,8 +1395,11 @@ class _TailnetSettingsClient extends http.BaseClient {
 }
 
 class _PluginMarketClient extends http.BaseClient {
+  final requestPaths = <String>[];
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requestPaths.add(request.url.path);
     if (request.url.path == '/api/plugins') {
       return _jsonResponse({
         'plugins': [
@@ -1395,6 +1442,41 @@ class _PluginMarketClient extends http.BaseClient {
             },
           },
         ],
+      });
+    }
+    if (request.url.path == '/api/skills') {
+      return _jsonResponse({
+        'skills': [
+          {
+            'id': 'project:api-reviewer',
+            'name': 'API Reviewer',
+            'slug': 'api-reviewer',
+            'description': 'Review runtime APIs',
+            'source': 'project',
+            'origin': '.tastecode',
+            'format': 'skill',
+            'path': '/repo/.tastecode/skills/api-reviewer/SKILL.md',
+            'editable': true,
+            'readOnly': false,
+          },
+        ],
+      });
+    }
+    if (request.url.path == '/api/skills/project%3Aapi-reviewer') {
+      return _jsonResponse({
+        'skill': {
+          'id': 'project:api-reviewer',
+          'name': 'API Reviewer',
+          'slug': 'api-reviewer',
+          'description': 'Review runtime APIs',
+          'source': 'project',
+          'origin': '.tastecode',
+          'format': 'skill',
+          'path': '/repo/.tastecode/skills/api-reviewer/SKILL.md',
+          'editable': true,
+          'readOnly': false,
+          'markdown': '# API Reviewer',
+        },
       });
     }
     return _jsonResponse({'error': 'offline'}, statusCode: 503);
