@@ -37,6 +37,8 @@ func RenderHelp() string {
 	b.WriteString("      Inspect grouped tool-error doctor diagnostics stored under ~/.tastecode/doctor\n")
 	b.WriteString("  tastecode auth [status|login|refresh]\n")
 	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
+	b.WriteString("  tastecode session [status|migrate|restore-jsonl|sources|export-jsonl]\n")
+	b.WriteString("      Inspect and move sessions between JSONL and SQLite backends\n")
 	b.WriteString("  tastecode acp [serve]\n")
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
 	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
@@ -74,6 +76,7 @@ func RenderHelp() string {
 	b.WriteString("  tastecode --allowedTools read,glob \"summarize Cargo.toml\"\n")
 	b.WriteString("  tastecode --resume latest\n")
 	b.WriteString("  tastecode --resume latest /status /diff /export notes.txt\n")
+	b.WriteString("  tastecode session migrate --sqlite-path .tastecode/sessions.sqlite\n")
 	b.WriteString("  tastecode agents\n")
 	b.WriteString("  tastecode mcp show my-server\n")
 	b.WriteString("  tastecode acpx codex sessions new\n")
@@ -150,6 +153,19 @@ func RenderHelpTopic(topic string) string {
   Lookup roots     project .claude/.tastecode/.codex/.agents/.omc, then user/global compatibility roots
   Examples         tastecode skills list · tastecode skills install ./my-skill · tastecode skills show reviewer
   Related          /skills · Skill tool`
+
+	case "session":
+		return `Session Persistence
+  Usage            tastecode session status
+                   tastecode session migrate [--sqlite-path PATH]
+                   tastecode session restore-jsonl [--sqlite-path PATH] [--jsonl-data-dir DIR]
+                   tastecode session sources <session-id> [--sqlite-path PATH]
+                   tastecode session export-jsonl --session <id|latest> --output <file.jsonl>
+  Purpose          inspect and move conversation sessions across JSONL and SQLite backends
+  Migrate          imports existing workspace JSONL sessions into SQLite and records source files
+  Restore          restores SQLite sessions into the workspace JSONL session store
+  Export           writes a selected repository-backed session as portable JSONL
+  Config           sessionPersistence.backend · sessionPersistence.sqlitePath`
 
 	case "monitor":
 		return `Monitor

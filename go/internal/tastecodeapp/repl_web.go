@@ -1,0 +1,206 @@
+package tastecodeapp
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
+	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/webui"
+)
+
+type replWebUIOptions struct {
+	WebOptions            *replWebOptions
+	UIConfig              tui.BubbleREPLConfig
+	RuntimeConfig         *config.RuntimeConfig
+	SessionResolver       *configured.Resolver
+	WebChatManager        *webChatManager
+	RuntimeStore          *runtimepkg.RuntimeSQLiteStore
+	GatewayRepository     *gateway.SQLiteRepository
+	GatewayAuth           *gateway.AuthService
+	TailnetNode           *tailnetpkg.RuntimeNode
+	TailnetListen         func(context.Context) (net.Listener, error)
+	TailnetAdmin          tailnetpkg.AdminReader
+	Submit                func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+	SubmitChat            func(context.Context, string, string, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+	SuperpowerStatus      func() runtimepkg.SuperpowerPublicStatus
+	SetSuperpower         func(runtimepkg.SuperpowerState)
+	ProviderChoices       func() []webui.ProviderChoice
+	ProviderModels        func(context.Context) ([]string, error)
+	CodexOAuthLogin       func(context.Context) (webui.ProviderAuthResult, error)
+	SwitchProvider        func(webui.ProviderSwitchRequest) (webui.ProviderSwitchResult, error)
+	SetPermissionMode     func(config.PermissionMode) error
+	StartCloudflareTunnel func(context.Context, string, *os.File) (string, func(), error)
+}
+
+func runWebUI(ctx context.Context, options replWebUIOptions) error {
+	cfg := options.RuntimeConfig
+	if cfg == nil {
+		return fmt.Errorf("runtime config is required")
+	}
+	if options.WebOptions == nil {
+		return fmt.Errorf("web options are required")
+	}
+	webSettings := cfg.FeatureConfig.WebUI
+	host := options.WebOptions.Host
+	if strings.TrimSpace(host) == "" {
+		host = webSettings.Host
+	}
+	port := options.WebOptions.Port
+	if port <= 0 {
+		port = webSettings.Port
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	var openURL func(string) error
+	if options.WebOptions.Open {
+		openURL = openBrowserURL
+	}
+	publicBaseURL := strings.TrimRight(strings.TrimSpace(options.WebOptions.PublicURL), "/")
+	startPublicTunnel := replPublicTunnelStarter(options.WebOptions, options.StartCloudflareTunnel)
+	tailnetPolicyPreview := tailnetpkg.DefaultPolicyPreviewOptions(
+		cfg.FeatureConfig.Tailscale.Tags,
+		cfg.FeatureConfig.Tailscale.ListenPort,
+		cfg.FeatureConfig.Tailscale.ServeRuntimeAPI,
+		cfg.FeatureConfig.Tailscale.ServeMonitor,
+	)
+	tailnetPolicyPreview.RuntimeLabels = cfg.FeatureConfig.Monitor.Labels
+	return webui.Serve(ctx, webui.Config{
+		Submit:         options.Submit,
+		SubmitChat:     options.SubmitChat,
+		Model:          options.UIConfig.Model,
+		Provider:       options.UIConfig.Provider,
+		ProviderHealth: options.UIConfig.ProviderHealth,
+		ProviderError:  options.UIConfig.ProviderError,
+		SessionID:      options.UIConfig.SessionID,
+		AutosavePath:   options.UIConfig.AutosavePath,
+		SessionBackend: options.UIConfig.SessionBackend,
+		SessionURI:     options.UIConfig.SessionURI,
+		SessionRepository: func(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
+			return options.SessionResolver.Repository(ctx, options.WebChatManager.ResolveWorkspaceRoot(workspaceRoot))
+		},
+		PermissionMode:          options.UIConfig.PermissionMode,
+		Theme:                   options.UIConfig.Theme,
+		CWD:                     options.UIConfig.CWD,
+		BaseCommit:              options.UIConfig.BaseCommit,
+		ReasoningEffort:         options.UIConfig.ReasoningEffort,
+		BroadCWDAllowed:         options.UIConfig.BroadCWDAllowed,
+		ContextUsed:             options.UIConfig.ContextUsed,
+		ContextMax:              options.UIConfig.ContextMax,
+		WorkforceStatus:         options.UIConfig.WorkforceStatus,
+		SuperpowerStatus:        options.SuperpowerStatus,
+		SetSuperpower:           options.SetSuperpower,
+		SuperpowerStatusForChat: options.WebChatManager.SuperpowerStatusForChat,
+		SetSuperpowerForChat:    options.WebChatManager.SetSuperpowerForChat,
+
+		Addr:              addr,
+		Stdout:            os.Stdout,
+		OpenURL:           openURL,
+		Settings:          webSettings,
+		PluginConfig:      cfg.FeatureConfig.Plugins,
+		ConfigHome:        findConfigDir(),
+		TodoStorePath:     options.WebChatManager.TodoStorePath,
+		LogSessionForChat: options.WebChatManager.LogSessionForChat,
+		RuntimeStore:      options.RuntimeStore,
+		RuntimePprofToken: runtimePprofTokenFromFeature(cfg.FeatureConfig),
+		RuntimeConfig:     *cfg,
+		GatewayRepository: options.GatewayRepository,
+		GatewayAuth:       options.GatewayAuth,
+		TailnetStatus: func() tailnetpkg.Status {
+			if options.TailnetNode == nil {
+				return tailnetpkg.DisabledStatus()
+			}
+			return options.TailnetNode.Status()
+		},
+		TailnetListen:        options.TailnetListen,
+		TailnetAdmin:         options.TailnetAdmin,
+		TailnetPolicyTags:    append([]string{}, cfg.FeatureConfig.Tailscale.Tags...),
+		TailnetPolicyPreview: tailnetPolicyPreview,
+
+		ProviderChoices:   options.ProviderChoices,
+		ProviderModels:    options.ProviderModels,
+		CodexOAuthLogin:   options.CodexOAuthLogin,
+		SwitchProvider:    options.SwitchProvider,
+		SetPermissionMode: options.SetPermissionMode,
+		PublicBaseURL:     publicBaseURL,
+		StartPublicTunnel: startPublicTunnel,
+	})
+}
+
+func replPublicTunnelStarter(webOptions *replWebOptions, startCloudflareTunnel func(context.Context, string, *os.File) (string, func(), error)) func(string) (string, func(), error) {
+	if webOptions == nil || (!webOptions.CloudflareTunnel && !webOptions.AutoTunnel) {
+		return nil
+	}
+	if startCloudflareTunnel == nil {
+		startCloudflareTunnel = startCloudflareQuickTunnel
+	}
+	return func(localURL string) (string, func(), error) {
+		if webOptions.AutoTunnel {
+			if _, err := exec.LookPath("cloudflared"); err != nil {
+				fmt.Fprintln(os.Stdout, "cloudflared not found; continuing with localhost + LAN only. Install it with: brew install cloudflared")
+				return "", nil, nil
+			}
+		}
+		tunnelURL, cleanup, tunnelErr := startCloudflareTunnel(context.Background(), localURL, os.Stdout)
+		if tunnelErr != nil {
+			if webOptions.AutoTunnel {
+				fmt.Fprintf(os.Stdout, "Cloudflare tunnel failed; continuing with localhost + LAN only: %v\n", tunnelErr)
+				return "", nil, nil
+			}
+			return "", nil, fmt.Errorf("Cloudflare tunnel failed: %w", tunnelErr)
+		}
+		return tunnelURL, cleanup, nil
+	}
+}
+
+func webProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialLocalBaseURL string, initialLocalModel string) []webui.ProviderChoice {
+	choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
+	out := make([]webui.ProviderChoice, 0, len(choices))
+	for _, choice := range choices {
+		out = append(out, webui.ProviderChoice{
+			ID:                  choice.ID,
+			Label:               choice.Label,
+			Type:                choice.Type,
+			Provider:            choice.Provider,
+			Model:               choice.Model,
+			BaseURL:             choice.BaseURL,
+			OpenAIAPI:           choice.OpenAIAPI,
+			Auth:                choice.Auth,
+			Local:               choice.Local,
+			ConversationDisplay: choice.ConversationDisplay,
+			Available:           choice.Available,
+			Active:              choice.Active,
+			Detail:              choice.Detail,
+		})
+	}
+	return out
+}
+
+func codexOAuthLoginForWeb(ctx context.Context) (webui.ProviderAuthResult, error) {
+	result, err := api.LoginCodexOAuth(ctx, api.CodexOAuthLoginOptions{
+		Originator:          "tastecode-ui",
+		ManualFallbackDelay: 5 * time.Minute,
+		OpenURL:             openBrowserURL,
+	})
+	if err != nil {
+		return webui.ProviderAuthResult{}, err
+	}
+	return webui.ProviderAuthResult{
+		Provider:  "codex",
+		Status:    "ok",
+		Path:      result.TokenPath,
+		AccountID: result.AccountID,
+		ExpiresAt: result.ExpiresAt,
+	}, nil
+}

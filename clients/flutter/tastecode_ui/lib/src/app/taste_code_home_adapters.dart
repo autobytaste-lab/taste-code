@@ -119,6 +119,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onFetchTailnetDevices: _fetchTailnetDevices,
       onFetchTailnetUsers: _fetchTailnetUsers,
       onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
+      onFetchSessionPersistence: _fetchSessionPersistenceStatus,
+      onRunSessionPersistenceAction: _runSessionPersistenceAction,
       onSaveRawSettings: _saveRawSettingsJSON,
       onSaveWorkspaceSettings: _saveWorkspaceSettings,
       onInsertGsdPrompt: _insertPrompt,

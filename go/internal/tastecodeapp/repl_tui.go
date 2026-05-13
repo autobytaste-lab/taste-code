@@ -1,0 +1,140 @@
+package tastecodeapp
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+)
+
+func isInteractiveTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
+func canOpenControllingTTY() bool {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return false
+	}
+	_ = tty.Close()
+	return true
+}
+func slashCommandName(input string) string {
+	fields := strings.Fields(strings.TrimSpace(input))
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
+func isGSDSlashCommand(input string) bool {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
+	return len(fields) > 0 && fields[0] == "/gsd"
+}
+func isSuperpowerSlashCommand(input string) bool {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
+	if len(fields) == 0 {
+		return false
+	}
+	return fields[0] == "/superpower" || fields[0] == "/superpowers"
+}
+func shouldSuppressGSDStaticTUIOutput(input string, interactive bool) bool {
+	return interactive && isGSDSlashCommand(input)
+}
+func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEffort, theme, baseCommit string, allowBroadCwd bool) {
+	fmt.Println(formatConnectedLine(model, provider))
+	if reasoningEffort != "" {
+		fmt.Printf("Reasoning effort: %s\n", reasoningEffort)
+	}
+	if theme != "" {
+		fmt.Printf("Theme: %s\n", theme)
+	}
+	if baseCommit != "" {
+		fmt.Printf("Base commit: %s\n", baseCommit)
+	}
+	if allowBroadCwd {
+		fmt.Println("Broad cwd: allowed")
+	}
+	fmt.Printf("Session: %s\n", sessionID)
+	fmt.Printf("Autosave: %s\n", autosavePath)
+	fmt.Println("Type /help for commands, /exit to quit.")
+}
+func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)) {
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for {
+		fmt.Print("> ")
+		if !scanner.Scan() {
+			break
+		}
+		input := strings.TrimSpace(scanner.Text())
+		lowerInput := strings.ToLower(input)
+		if lowerInput == "quit" || lowerInput == "exit" || lowerInput == "/quit" || lowerInput == "/exit" {
+			break
+		}
+		if input == "" {
+			continue
+		}
+		var streamed strings.Builder
+		result, err := submit(ctx, input, func(event tui.BubbleREPLStreamEvent) {
+			if event.Text == "" {
+				return
+			}
+			streamed.WriteString(event.Text)
+			fmt.Print(event.Text)
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			continue
+		}
+		printLegacyToolBlocks(result.Tools)
+		if streamed.Len() > 0 {
+			if !strings.HasSuffix(streamed.String(), "\n") {
+				fmt.Println()
+			}
+			continue
+		}
+		if strings.TrimSpace(result.Output) != "" {
+			fmt.Println(result.Output)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintf(os.Stderr, "input error: %v\n", err)
+	}
+}
+func tuiContextWindow(rt *runtimepkg.ConversationRuntime, model string) tui.BubbleREPLContextWindow {
+	if rt == nil {
+		return tui.BubbleREPLContextWindow{Max: contextWindowMaxForModel(model)}
+	}
+	return tui.BubbleREPLContextWindow{
+		Used: uint32FromNonNegativeInt(rt.ProviderContextEstimatedTokens()),
+		Max:  contextWindowMaxForModel(model),
+	}
+}
+func estimatedTUIContextWindow(rt *runtimepkg.ConversationRuntime, model string, extraChars int) tui.BubbleREPLContextWindow {
+	contextWindow := tuiContextWindow(rt, model)
+	contextWindow.Used = saturatingAddUint32(contextWindow.Used, uint32FromNonNegativeInt(estimateTextTokens(extraChars)))
+	return contextWindow
+}
+func emitEstimatedTUIContextWindow(emit tui.BubbleREPLEmit, rt *runtimepkg.ConversationRuntime, model string, extraChars int) {
+	if emit == nil {
+		return
+	}
+	contextWindow := estimatedTUIContextWindow(rt, model, extraChars)
+	emit(tui.BubbleREPLStreamEvent{ContextWindow: &contextWindow})
+}
+func contextWindowMaxForModel(model string) uint32 {
+	if limit := api.GetModelTokenLimit(model); limit != nil {
+		return limit.ContextWindowTokens
+	}
+	return defaultUnknownModelContextWindowTokens
+}
+
+const defaultUnknownModelContextWindowTokens uint32 = 256_000

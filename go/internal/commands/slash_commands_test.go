@@ -132,7 +132,7 @@ func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 		"model": "gpt-4o",
 		"baseURL": "https://api.openai.com/v1",
 		"providers": {
-			"local-lmstudio": {"type":"openai-compatible","baseURL":"http://127.0.0.1:1234/v1","enabled":true,"local":true}
+			"local-lmstudio": {"type":"openai-compatible","baseURL":"http://127.0.0.1:1234/v1","api":"responses","enabled":true,"local":true}
 		},
 		"models": {
 			"local-qwopus": {"provider":"local-lmstudio","model":"qwopus3.6-27b-v1-preview","capabilities":["tool_call","reasoning"],"responsibilities":["implement"],"enabled":true}

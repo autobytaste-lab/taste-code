@@ -148,10 +148,29 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (chat.activeAssistant != null) {
       return chat.activeAssistant!;
     }
-    final assistant = ChatMessage.assistant('', turnDone: !chat.busy);
+    if (chat.busy) {
+      for (final message in chat.messages.reversed) {
+        if (message.role == MessageRole.assistant && !message.turnDone) {
+          chat.activeAssistant = message;
+          return message;
+        }
+      }
+    }
+    final assistant = ChatMessage.assistant(
+      '',
+      turnDone: !chat.busy,
+      conversationDisplayMode: _currentConversationDisplayMode(),
+    );
     chat.activeAssistant = assistant;
     chat.messages.add(assistant);
     return assistant;
+  }
+
+  ConversationDisplayMode _currentConversationDisplayMode() {
+    return resolveConversationDisplayMode(
+      activeProviderChoice(_providerChoices, _session),
+      session: _session,
+    );
   }
 
   void _updateChatWorkforceStatus(
@@ -184,6 +203,21 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (chat.toolFeed.length > 30) {
       chat.toolFeed.removeLast();
     }
+  }
+
+  void _finishRunningToolsForChat(ChatConversation chat) {
+    chat.activeAssistant?.finishRunningTools();
+    for (var i = 0; i < chat.toolFeed.length; i += 1) {
+      final tool = chat.toolFeed[i];
+      if (tool.running) {
+        chat.toolFeed[i] = tool.copyWith(running: false);
+      }
+    }
+  }
+
+  void _markTurnDoneForChat(ChatConversation chat, {DateTime? at}) {
+    chat.activeAssistant?.markTurnDone(at);
+    _finishRunningToolsForChat(chat);
   }
 
   void _scrollToBottomIfActive(

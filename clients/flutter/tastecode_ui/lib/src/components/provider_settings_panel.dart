@@ -98,6 +98,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
   String _selectedProviderId = '';
   String _selectedType = 'openai-compatible';
   String _selectedAuth = 'api_key';
+  String _selectedConversationDisplay = 'auto';
   bool _selectedEnabled = false;
   bool _selectedLocal = false;
   bool _dirty = false;
@@ -189,6 +190,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       _selectedType =
           provider.type.isEmpty ? 'openai-compatible' : provider.type;
       _selectedAuth = provider.auth.isEmpty ? 'api_key' : provider.auth;
+      _selectedConversationDisplay =
+          _normalizeProviderConversationDisplay(provider.conversationDisplay);
       _selectedEnabled = provider.enabled;
       _selectedLocal = provider.local;
     } finally {
@@ -228,6 +231,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       ..baseUrl = _baseUrlController.text.trim()
       ..apiKeyEnv = _apiKeyEnvController.text.trim()
       ..auth = _selectedAuth.trim()
+      ..conversationDisplay =
+          _normalizeProviderConversationDisplay(_selectedConversationDisplay)
       ..enabled = _selectedEnabled
       ..local = _selectedLocal
       ..priority = parsedPriority;
@@ -541,6 +546,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                         : labelController.text.trim(),
                     type: type,
                     baseUrl: baseUrlController.text.trim(),
+                    openAIAPI: type == 'openai-compatible' ? 'responses' : '',
+                    conversationDisplay:
+                        type == 'openai-compatible' ? 'lmstudio' : 'auto',
                     auth: auth,
                     apiKeyEnv: '',
                     enabled: true,
@@ -953,6 +961,26 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             hintText: provider.baseUrl.isEmpty
                 ? 'https://api.${provider.id}.com'
                 : provider.baseUrl,
+          ),
+        ),
+        const SizedBox(height: 16),
+        _providerConfigRow(
+          title: 'Conversation Display',
+          subtitle: 'Choose how streamed Responses events are grouped',
+          control: _ProviderSegmentedControl(
+            values: _providerConversationDisplayOptions,
+            selected: _selectedConversationDisplay,
+            labelFor: _providerConversationDisplayLabel,
+            onSelected: widget.disabled || widget.saving
+                ? null
+                : (value) {
+                    setState(() {
+                      _selectedConversationDisplay =
+                          _normalizeProviderConversationDisplay(value);
+                      _applySelectedFieldChanges();
+                      _dirty = true;
+                    });
+                  },
           ),
         ),
         const SizedBox(height: 16),
@@ -1780,6 +1808,70 @@ class _ProviderCompactSwitch extends StatelessWidget {
   }
 }
 
+class _ProviderSegmentedControl extends StatelessWidget {
+  const _ProviderSegmentedControl({
+    required this.values,
+    required this.selected,
+    required this.labelFor,
+    required this.onSelected,
+  });
+
+  final List<String> values;
+  final String selected;
+  final String Function(String value) labelFor;
+  final ValueChanged<String>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onSelected == null;
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: const Color(0xff222222),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          for (final value in values) ...[
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: disabled ? null : () => onSelected!(value),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 130),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: value == selected
+                        ? const Color(0xff3a3a3d)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    labelFor(value),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: disabled
+                          ? tcMuted.withValues(alpha: 0.55)
+                          : value == selected
+                              ? tcText
+                              : tcMuted,
+                      fontSize: 11,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (value != values.last) const SizedBox(width: 3),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _ProviderModelIdChip extends StatelessWidget {
   const _ProviderModelIdChip({required this.label});
 
@@ -1902,6 +1994,8 @@ class _ProviderDraft {
     required this.label,
     required this.type,
     required this.baseUrl,
+    required this.openAIAPI,
+    required this.conversationDisplay,
     required this.auth,
     required this.apiKeyEnv,
     required this.enabled,
@@ -1916,6 +2010,8 @@ class _ProviderDraft {
   String label;
   String type;
   String baseUrl;
+  String openAIAPI;
+  String conversationDisplay;
   String auth;
   String apiKeyEnv;
   bool enabled;
@@ -1947,6 +2043,13 @@ class _ProviderDraft {
     };
     if (baseUrl.trim().isNotEmpty) {
       out['baseURL'] = baseUrl.trim();
+    }
+    if (openAIAPI.trim().isNotEmpty) {
+      out['openAIAPI'] = openAIAPI.trim();
+    }
+    final display = _normalizeProviderConversationDisplay(conversationDisplay);
+    if (display.isNotEmpty) {
+      out['conversationDisplay'] = display;
     }
     if (auth.trim().isNotEmpty) {
       out['auth'] = auth.trim();
@@ -2018,6 +2121,12 @@ const _providerAuthOptions = [
   'default',
 ];
 
+const _providerConversationDisplayOptions = [
+  'auto',
+  'codex',
+  'lmstudio',
+];
+
 _ProviderSettingsDrafts _providerDraftsFromSettings(
   WorkspaceSettingsBody settings,
   Map<String, SettingsSecretState> secrets,
@@ -2033,6 +2142,8 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     label: 'Anthropic',
     type: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
+    openAIAPI: '',
+    conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'ANTHROPIC_API_KEY',
     enabled: false,
@@ -2047,6 +2158,8 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     label: 'OpenAI',
     type: 'openai',
     baseUrl: 'https://api.openai.com/v1',
+    openAIAPI: 'responses',
+    conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'OPENAI_API_KEY',
     enabled: false,
@@ -2061,6 +2174,8 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     label: 'Codex OAuth',
     type: 'openai',
     baseUrl: 'https://chatgpt.com/backend-api/codex',
+    openAIAPI: 'responses',
+    conversationDisplay: 'codex',
     auth: 'oauth',
     apiKeyEnv: '',
     enabled: false,
@@ -2075,6 +2190,8 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     label: 'Local OpenAI',
     type: 'openai-compatible',
     baseUrl: 'http://localhost:1234/v1',
+    openAIAPI: 'responses',
+    conversationDisplay: 'lmstudio',
     auth: 'none',
     apiKeyEnv: '',
     enabled: false,
@@ -2089,6 +2206,8 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     label: 'xAI',
     type: 'xai',
     baseUrl: 'https://api.x.ai/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'XAI_API_KEY',
     enabled: false,
@@ -2103,6 +2222,8 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     label: 'DashScope',
     type: 'dashscope',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'DASHSCOPE_API_KEY',
     enabled: false,
@@ -2131,6 +2252,19 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
       baseUrl: _providerString(
         raw['baseURL'] ?? raw['baseUrl'] ?? raw['base_url'],
         fallback: existing?.baseUrl ?? '',
+      ),
+      openAIAPI: _providerString(
+        raw['openAIAPI'] ?? raw['openaiAPI'] ?? raw['openai_api'] ?? raw['api'],
+        fallback: existing?.openAIAPI ?? '',
+      ),
+      conversationDisplay: _normalizeProviderConversationDisplay(
+        _providerString(
+          raw['conversationDisplay'] ??
+              raw['conversation_display'] ??
+              raw['chatDisplay'] ??
+              raw['chat_display'],
+          fallback: existing?.conversationDisplay ?? 'auto',
+        ),
       ),
       auth: _providerString(raw['auth'], fallback: existing?.auth ?? 'api_key'),
       apiKeyEnv: _providerString(
@@ -2359,6 +2493,29 @@ String _providerString(Object? value, {String fallback = ''}) {
     return value;
   }
   return value.toString();
+}
+
+String _normalizeProviderConversationDisplay(String value) {
+  switch (
+      conversationDisplayModeValue(normalizeConversationDisplayMode(value))) {
+    case 'codex':
+      return 'codex';
+    case 'lmstudio':
+      return 'lmstudio';
+    default:
+      return 'auto';
+  }
+}
+
+String _providerConversationDisplayLabel(String value) {
+  switch (_normalizeProviderConversationDisplay(value)) {
+    case 'codex':
+      return 'Codex';
+    case 'lmstudio':
+      return 'LM Studio';
+    default:
+      return 'Auto';
+  }
 }
 
 bool _providerBool(Object? value, {bool fallback = false}) {

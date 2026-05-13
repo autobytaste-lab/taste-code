@@ -137,7 +137,11 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       visibleQueuedInputText(queued),
       attachments: queued.attachments,
     );
-    final assistant = ChatMessage.assistant('', turnDone: false);
+    final assistant = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: _currentConversationDisplayMode(),
+    );
     _mutateChatAndSummary(chat, () {
       chat.busy = true;
       chat.status = 'running';
@@ -203,7 +207,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       _mutateChatAndSummary(chat, () {
         final assistant = _ensureAssistantForChat(chat);
         assistant.appendText('\nError: $error');
-        assistant.markTurnDone();
+        _markTurnDoneForChat(chat);
         chat.status = 'error';
       });
       _scrollToBottomIfActive(chat);
@@ -226,11 +230,11 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
               } else {
                 assistant.appendText('\nStopped.\n');
               }
-              assistant.markTurnDone();
+              _markTurnDoneForChat(chat);
             }
             chat.status = 'stopped';
           } else if (chat.status != 'error') {
-            chat.activeAssistant?.markTurnDone();
+            _markTurnDoneForChat(chat);
           }
           if (chat.queuedInputs.isNotEmpty) {
             nextQueued = chat.queuedInputs.first;

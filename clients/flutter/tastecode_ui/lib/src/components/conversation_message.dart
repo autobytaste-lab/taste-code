@@ -150,6 +150,27 @@ class _MessageView extends StatelessWidget {
             summary: turnSummary,
           )
         : null;
+    final renderedElementWidgets = displayElements.isEmpty
+        ? const <Widget>[]
+        : _buildConversationElementWidgets(
+            displayElements,
+            messageRevealKey: message,
+            onAnswerAsk: onAnswerAsk,
+            onStopTurn: onStopTurn,
+            selectableText: message.turnDone,
+            workspacePath: workspacePath,
+            runtimeBaseUrl: runtimeBaseUrl,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+            isLatestAssistant: isLatestAssistant,
+            assistantText: message.text,
+            turnSummary: hasToolActivity ? turnSummary : null,
+            turnChangeControls: turnChangeControls,
+            dedupeRepeatedText: message.usesLMStudioConversationDisplay,
+            suppressAssistantText: message.usesLMStudioConversationDisplay,
+            renderReasoningBlocks: message.usesLMStudioConversationDisplay,
+          );
     return _MessageTimestampOnHover(
       message: message,
       alignment: CrossAxisAlignment.start,
@@ -181,29 +202,14 @@ class _MessageView extends StatelessWidget {
                     ),
                 ],
               ),
-              if (displayElements.isNotEmpty) ...[
+              if (renderedElementWidgets.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                ..._buildConversationElementWidgets(
-                  displayElements,
-                  messageRevealKey: message,
-                  onAnswerAsk: onAnswerAsk,
-                  onStopTurn: onStopTurn,
-                  selectableText: message.turnDone,
-                  workspacePath: workspacePath,
-                  runtimeBaseUrl: runtimeBaseUrl,
-                  onShowArtifactInReview: onShowArtifactInReview,
-                  onOpenBrowserTarget: onOpenBrowserTarget,
-                  onOpenArtifact: onOpenArtifact,
-                  isLatestAssistant: isLatestAssistant,
-                  assistantText: message.text,
-                  turnSummary: hasToolActivity ? turnSummary : null,
-                  turnChangeControls: turnChangeControls,
-                ),
-              ] else if (!message.turnDone) ...[
+                ...renderedElementWidgets,
+              ] else if (!message.turnDone && displayElements.isEmpty) ...[
                 const SizedBox(height: 12),
                 const _AssistantThinkingLine(),
               ],
-              if (!message.turnDone && displayElements.isNotEmpty) ...[
+              if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 const _StreamingCursorLine(),
               ],
@@ -603,6 +609,197 @@ class _AssistantThinkingLine extends StatelessWidget {
       ],
     );
   }
+}
+
+class _LMStudioReasoningBlock extends StatefulWidget {
+  const _LMStudioReasoningBlock({
+    required this.text,
+    required this.streaming,
+  });
+
+  final String text;
+  final bool streaming;
+
+  @override
+  State<_LMStudioReasoningBlock> createState() =>
+      _LMStudioReasoningBlockState();
+}
+
+class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _normalizeLMStudioReasoningText(widget.text);
+    if (text.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final toolCallFontSize = responsiveToolCallFontSize(context);
+    final compactText = text.replaceAll(RegExp(r'\s*\n+\s*'), ' ');
+    const reasoningBodyColor = Color(0xffaeb9c2);
+    final reasoningLabelStyle = TextStyle(
+      color: reasoningBodyColor,
+      fontSize: toolCallFontSize,
+      fontWeight: tcAppFontWeight,
+    );
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+            onTap: () {
+              setState(() {
+                _expanded = !_expanded;
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  if (widget.streaming)
+                    _LMStudioReasoningShimmerText(
+                      text: 'Reasoning',
+                      style: reasoningLabelStyle,
+                    ),
+                  const Spacer(),
+                  Text(
+                    widget.streaming ? 'streaming' : '${text.length} chars',
+                    style: TextStyle(
+                      color: tcMuted,
+                      fontSize: toolCallFontSize,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 15,
+                    color: tcMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 9),
+              child: _expanded
+                  ? SelectableText(
+                      text,
+                      style: TextStyle(
+                        color: reasoningBodyColor,
+                        fontSize: toolCallFontSize,
+                        height: 1.42,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    )
+                  : Text(
+                      compactText,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: reasoningBodyColor,
+                        fontSize: toolCallFontSize,
+                        height: 1.42,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LMStudioReasoningShimmerText extends StatefulWidget {
+  const _LMStudioReasoningShimmerText({
+    required this.text,
+    required this.style,
+  });
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_LMStudioReasoningShimmerText> createState() =>
+      _LMStudioReasoningShimmerTextState();
+}
+
+class _LMStudioReasoningShimmerTextState
+    extends State<_LMStudioReasoningShimmerText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      child: Text(widget.text, style: widget.style),
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) {
+            final width = math.max(bounds.width, 1.0);
+            final shimmerWidth = width * 2;
+            final left = -shimmerWidth + (shimmerWidth * 2 * _controller.value);
+            return const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0xffaeb9c2),
+                Color(0xffaeb9c2),
+                Color(0xffd7dde4),
+                Color(0xfff2f4f8),
+                Color(0xffd7dde4),
+                Color(0xffaeb9c2),
+                Color(0xffaeb9c2),
+              ],
+              stops: [0.0, 0.32, 0.44, 0.5, 0.56, 0.68, 1.0],
+            ).createShader(
+              Rect.fromLTWH(left, 0, shimmerWidth, bounds.height),
+            );
+          },
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+String _normalizeLMStudioReasoningText(String value) {
+  return value
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll(RegExp(r'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]'), '')
+      .replaceAll(RegExp(r'[\u200B\u200C\u200D\uFEFF]'), '')
+      .replaceAll(RegExp(r'[^\S\n]+'), ' ')
+      .replaceAll(RegExp(r' *\n *'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
 }
 
 class _StreamingCursorLine extends StatelessWidget {

@@ -29,6 +29,7 @@ type EventType string
 
 const (
 	EventTextDelta            EventType = "text_delta"
+	EventReasoningDelta       EventType = "reasoning_delta"
 	EventToolUse              EventType = "tool_use"
 	EventToolResult           EventType = "tool_result"
 	EventUsage                EventType = "usage"
@@ -47,6 +48,11 @@ const (
 // NewTextDeltaEvent creates a text delta event.
 func NewTextDeltaEvent(text string) AssistantEvent {
 	return AssistantEvent{Type: EventTextDelta, TextDelta: text}
+}
+
+// NewReasoningDeltaEvent creates a reasoning delta event.
+func NewReasoningDeltaEvent(text string) AssistantEvent {
+	return AssistantEvent{Type: EventReasoningDelta, TextDelta: text}
 }
 
 // NewToolUseEvent creates a tool use event.

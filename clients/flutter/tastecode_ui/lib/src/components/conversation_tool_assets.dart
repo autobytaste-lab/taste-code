@@ -373,10 +373,11 @@ class _ShortDetailLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final displayValue = previewText(value, max: 260);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
             width: 64,
@@ -393,14 +394,20 @@ class _ShortDetailLine extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: SelectableText(
-              value,
-              maxLines: 3,
-              style: TextStyle(
-                color: color,
-                fontSize: responsiveToolCallDetailFontSize(context),
-                height: 1.35,
-                fontFamily: 'monospace',
+            child: Tooltip(
+              message: value,
+              waitDuration: const Duration(milliseconds: 450),
+              child: Text(
+                displayValue,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: color,
+                  fontSize: responsiveToolCallDetailFontSize(context),
+                  height: 1.25,
+                  fontFamily: 'monospace',
+                ),
               ),
             ),
           ),

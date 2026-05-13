@@ -30,8 +30,13 @@ import (
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
+	jsonlsession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
+	sqlitesession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 	ptypkg "github.com/creack/pty"
 	"github.com/gorilla/websocket"
 )
@@ -76,6 +81,9 @@ type Config struct {
 	ProviderError           string
 	SessionID               string
 	AutosavePath            string
+	SessionBackend          string
+	SessionURI              string
+	SessionRepository       func(context.Context, string) (persist.Repository, error)
 	PermissionMode          string
 	Theme                   string
 	CWD                     string
@@ -335,6 +343,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/settings", server.handleSettings)
 	mux.HandleFunc("/api/settings/validate", server.handleSettingsValidate)
 	mux.HandleFunc("/api/settings/reset", server.handleSettingsReset)
+	mux.HandleFunc("/api/session-persistence", server.handleSessionPersistence)
 	mux.HandleFunc("/api/tailscale/status", server.handleTailnetStatus)
 	mux.HandleFunc("/api/tailscale/devices", server.handleTailnetDevices)
 	mux.HandleFunc("/api/tailscale/devices/", server.handleTailnetDevice)
@@ -469,6 +478,8 @@ type sessionResponse struct {
 	ProviderHealth  string                            `json:"providerHealth,omitempty"`
 	ProviderError   string                            `json:"providerError,omitempty"`
 	SessionID       string                            `json:"sessionId"`
+	SessionBackend  string                            `json:"sessionBackend,omitempty"`
+	SessionURI      string                            `json:"sessionUri,omitempty"`
 	AutosavePath    string                            `json:"autosavePath,omitempty"`
 	PermissionMode  string                            `json:"permissionMode,omitempty"`
 	Theme           string                            `json:"theme,omitempty"`
@@ -594,17 +605,53 @@ type settingsValidationResponse struct {
 	Errors []config.SettingsValidationError `json:"errors"`
 }
 
+type sessionPersistenceStatusResponse struct {
+	Backend            string `json:"backend"`
+	WorkspaceRoot      string `json:"workspaceRoot"`
+	SQLitePath         string `json:"sqlitePath"`
+	PostgresDsnEnv     string `json:"postgresDsnEnv"`
+	PostgresConfigured bool   `json:"postgresConfigured"`
+	ActiveSessions     int    `json:"activeSessions"`
+	JSONLSessions      int    `json:"jsonlSessions"`
+	SQLiteSessions     int    `json:"sqliteSessions"`
+	ActiveError        string `json:"activeError,omitempty"`
+	JSONLError         string `json:"jsonlError,omitempty"`
+	SQLiteError        string `json:"sqliteError,omitempty"`
+}
+
+type sessionPersistenceActionRequest struct {
+	Action     string `json:"action"`
+	SQLitePath string `json:"sqlitePath,omitempty"`
+}
+
+type sessionPersistenceActionResponse struct {
+	Kind          string                           `json:"kind"`
+	Action        string                           `json:"action"`
+	WorkspaceRoot string                           `json:"workspaceRoot"`
+	From          string                           `json:"from"`
+	To            string                           `json:"to"`
+	SQLitePath    string                           `json:"sqlitePath,omitempty"`
+	Imported      int                              `json:"imported"`
+	Skipped       int                              `json:"skipped"`
+	Sources       int                              `json:"sources,omitempty"`
+	Status        sessionPersistenceStatusResponse `json:"status"`
+}
+
 // ProviderChoice describes one selectable LLM provider profile for web clients.
 type ProviderChoice struct {
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	Provider  string `json:"provider,omitempty"`
-	Model     string `json:"model,omitempty"`
-	BaseURL   string `json:"baseUrl,omitempty"`
-	Auth      string `json:"auth,omitempty"`
-	Available bool   `json:"available"`
-	Active    bool   `json:"active"`
-	Detail    string `json:"detail,omitempty"`
+	ID                  string `json:"id"`
+	Label               string `json:"label"`
+	Type                string `json:"type,omitempty"`
+	Provider            string `json:"provider,omitempty"`
+	Model               string `json:"model,omitempty"`
+	BaseURL             string `json:"baseUrl,omitempty"`
+	OpenAIAPI           string `json:"openAIAPI,omitempty"`
+	Auth                string `json:"auth,omitempty"`
+	Local               bool   `json:"local,omitempty"`
+	ConversationDisplay string `json:"conversationDisplay,omitempty"`
+	Available           bool   `json:"available"`
+	Active              bool   `json:"active"`
+	Detail              string `json:"detail,omitempty"`
 }
 
 // ProviderSwitchRequest asks the runtime to switch the active LLM provider.
@@ -616,14 +663,18 @@ type ProviderSwitchRequest struct {
 
 // ProviderSwitchResult reports the active LLM provider after a switch.
 type ProviderSwitchResult struct {
-	ID           string `json:"id"`
-	Label        string `json:"label,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	BaseURL      string `json:"baseUrl,omitempty"`
-	Auth         string `json:"auth,omitempty"`
-	SettingsPath string `json:"settingsPath,omitempty"`
-	ContextMax   uint32 `json:"contextMax,omitempty"`
+	ID                  string `json:"id"`
+	Label               string `json:"label,omitempty"`
+	Type                string `json:"type,omitempty"`
+	Provider            string `json:"provider,omitempty"`
+	Model               string `json:"model,omitempty"`
+	BaseURL             string `json:"baseUrl,omitempty"`
+	OpenAIAPI           string `json:"openAIAPI,omitempty"`
+	Auth                string `json:"auth,omitempty"`
+	Local               bool   `json:"local,omitempty"`
+	ConversationDisplay string `json:"conversationDisplay,omitempty"`
+	SettingsPath        string `json:"settingsPath,omitempty"`
+	ContextMax          uint32 `json:"contextMax,omitempty"`
 }
 
 type ProviderAuthResult struct {
@@ -792,6 +843,9 @@ type sessionListResponse struct {
 type sessionDTO struct {
 	ID       string `json:"id"`
 	Path     string `json:"path"`
+	Backend  string `json:"backend,omitempty"`
+	URI      string `json:"uri,omitempty"`
+	Status   string `json:"status,omitempty"`
 	Active   bool   `json:"active"`
 	Size     int64  `json:"size,omitempty"`
 	Modified string `json:"modified,omitempty"`
@@ -993,6 +1047,7 @@ type terminalWSMessage struct {
 type streamEvent struct {
 	Type         string                             `json:"type"`
 	Text         string                             `json:"text,omitempty"`
+	Reasoning    string                             `json:"reasoning,omitempty"`
 	FinishReason string                             `json:"finishReason,omitempty"`
 	Tool         *toolDTO                           `json:"tool,omitempty"`
 	Ask          *askDTO                            `json:"ask,omitempty"`
@@ -1431,6 +1486,32 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.settingsResponse())
 	default:
 		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost+", "+http.MethodPut)
+	}
+}
+
+func (s *Server) handleSessionPersistence(w http.ResponseWriter, r *http.Request) {
+	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
+	if !workspaceOK {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root is invalid"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.sessionPersistenceStatus(r.Context(), workspaceRoot))
+	case http.MethodPost:
+		var req sessionPersistenceActionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		resp, err := s.runSessionPersistenceAction(r.Context(), workspaceRoot, req)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	default:
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
 	}
 }
 
@@ -2169,6 +2250,159 @@ func (s *Server) currentPermissionMode() string {
 	return mode.String()
 }
 
+func (s *Server) sessionPersistenceConfig(workspaceRoot string) config.SessionPersistenceConfig {
+	cfg := config.DefaultSessionPersistenceConfig()
+	loader := config.NewConfigLoader(workspaceRoot, s.userSettingsDir())
+	if loaded, err := loader.Load(); err == nil {
+		cfg = loaded.FeatureConfig.SessionPersistence
+	}
+	if strings.TrimSpace(cfg.Backend) == "" {
+		cfg.Backend = config.DefaultSessionPersistenceBackend
+	}
+	if strings.TrimSpace(cfg.SQLitePath) == "" {
+		cfg.SQLitePath = config.DefaultSessionPersistenceSQLitePath
+	}
+	if strings.TrimSpace(cfg.PostgresDsnEnv) == "" {
+		cfg.PostgresDsnEnv = config.DefaultSessionPersistencePostgresDsnEnv
+	}
+	return cfg
+}
+
+func (s *Server) sessionPersistenceStatus(ctx context.Context, workspaceRoot string) sessionPersistenceStatusResponse {
+	return s.sessionPersistenceStatusForSQLitePath(ctx, workspaceRoot, "")
+}
+
+func (s *Server) sessionPersistenceStatusForSQLitePath(ctx context.Context, workspaceRoot string, sqlitePath string) sessionPersistenceStatusResponse {
+	cfg := s.sessionPersistenceConfig(workspaceRoot)
+	resolver := configured.NewResolver(cfg, workspaceRoot)
+	if strings.TrimSpace(sqlitePath) == "" {
+		sqlitePath = resolver.SQLitePath(workspaceRoot)
+	}
+	resp := sessionPersistenceStatusResponse{
+		Backend:            cfg.NormalizedBackend(),
+		WorkspaceRoot:      filepath.ToSlash(workspaceRoot),
+		SQLitePath:         filepath.ToSlash(sqlitePath),
+		PostgresDsnEnv:     strings.TrimSpace(cfg.PostgresDsnEnv),
+		PostgresConfigured: strings.TrimSpace(os.Getenv(strings.TrimSpace(cfg.PostgresDsnEnv))) != "",
+	}
+	resp.JSONLSessions, resp.JSONLError = countSessionRepository(ctx, func() (persist.Repository, func(), error) {
+		repo, err := jsonlsession.FromCwd(workspaceRoot)
+		return repo, nil, err
+	}, workspaceRoot)
+	if sqlitePath == ":memory:" {
+		resp.SQLiteError = "sqlite status is unavailable for :memory:"
+	} else if _, err := os.Stat(sqlitePath); err == nil {
+		resp.SQLiteSessions, resp.SQLiteError = countSessionRepository(ctx, func() (persist.Repository, func(), error) {
+			repo, err := sqlitesession.Open(sqlitePath, workspaceRoot)
+			if err != nil {
+				return nil, nil, err
+			}
+			return repo, func() { _ = repo.Close() }, nil
+		}, workspaceRoot)
+	} else if err != nil && !os.IsNotExist(err) {
+		resp.SQLiteError = err.Error()
+	}
+	switch resp.Backend {
+	case persist.BackendJSONL:
+		resp.ActiveSessions = resp.JSONLSessions
+		resp.ActiveError = resp.JSONLError
+	case persist.BackendSQLite:
+		resp.ActiveSessions = resp.SQLiteSessions
+		resp.ActiveError = resp.SQLiteError
+	case persist.BackendPostgres:
+		if !resp.PostgresConfigured {
+			resp.ActiveError = fmt.Sprintf("%s is not set", resp.PostgresDsnEnv)
+		}
+	default:
+		resp.ActiveError = fmt.Sprintf("unsupported session persistence backend %q", resp.Backend)
+	}
+	return resp
+}
+
+func countSessionRepository(ctx context.Context, open func() (persist.Repository, func(), error), workspaceRoot string) (int, string) {
+	repo, closeRepo, err := open()
+	if closeRepo != nil {
+		defer closeRepo()
+	}
+	if err != nil {
+		return 0, err.Error()
+	}
+	summaries, err := repo.List(ctx, persist.ListSessionsQuery{WorkspaceRoot: workspaceRoot})
+	if err != nil {
+		return 0, err.Error()
+	}
+	return len(summaries), ""
+}
+
+func (s *Server) runSessionPersistenceAction(ctx context.Context, workspaceRoot string, req sessionPersistenceActionRequest) (sessionPersistenceActionResponse, error) {
+	cfg := s.sessionPersistenceConfig(workspaceRoot)
+	sqlitePath := sessionPersistenceSQLitePath(workspaceRoot, cfg, req.SQLitePath)
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case "migrate", "migrate-jsonl-to-sqlite", "jsonl-to-sqlite":
+		jsonlRepo, err := jsonlsession.FromCwd(workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		sqliteRepo, err := sqlitesession.Open(sqlitePath, workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		defer sqliteRepo.Close()
+		result, err := sqliteRepo.ImportFrom(ctx, jsonlRepo, workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		return sessionPersistenceActionResponse{
+			Kind:          "session_migration",
+			Action:        "migrate-jsonl-to-sqlite",
+			WorkspaceRoot: filepath.ToSlash(workspaceRoot),
+			From:          persist.BackendJSONL,
+			To:            persist.BackendSQLite,
+			SQLitePath:    filepath.ToSlash(sqlitePath),
+			Imported:      result.Imported,
+			Skipped:       result.Skipped,
+			Sources:       result.Sources,
+			Status:        s.sessionPersistenceStatusForSQLitePath(ctx, workspaceRoot, sqlitePath),
+		}, nil
+	case "restore", "restore-jsonl", "restore-sqlite-to-jsonl", "sqlite-to-jsonl":
+		sqliteRepo, err := sqlitesession.Open(sqlitePath, workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		defer sqliteRepo.Close()
+		jsonlRepo, err := jsonlsession.FromCwd(workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		result, err := persist.CopySnapshots(ctx, sqliteRepo, jsonlRepo, workspaceRoot, persist.BackendJSONL)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		return sessionPersistenceActionResponse{
+			Kind:          "session_restore_jsonl",
+			Action:        "restore-sqlite-to-jsonl",
+			WorkspaceRoot: filepath.ToSlash(workspaceRoot),
+			From:          persist.BackendSQLite,
+			To:            persist.BackendJSONL,
+			SQLitePath:    filepath.ToSlash(sqlitePath),
+			Imported:      result.Imported,
+			Skipped:       result.Skipped,
+			Status:        s.sessionPersistenceStatusForSQLitePath(ctx, workspaceRoot, sqlitePath),
+		}, nil
+	default:
+		return sessionPersistenceActionResponse{}, fmt.Errorf("action must be migrate-jsonl-to-sqlite or restore-sqlite-to-jsonl")
+	}
+}
+
+func sessionPersistenceSQLitePath(workspaceRoot string, cfg config.SessionPersistenceConfig, override string) string {
+	override = strings.TrimSpace(override)
+	if override != "" {
+		return resolveWebUIPath(workspaceRoot, override)
+	}
+	return configured.NewResolver(cfg, workspaceRoot).SQLitePath(workspaceRoot)
+}
+
 func (s *Server) requestWorkspaceRoot(r *http.Request) string {
 	root := ""
 	if r != nil {
@@ -2343,14 +2577,18 @@ func (s *Server) providersResponse() providersResponse {
 	active := s.currentProviderResult(choices)
 	if len(choices) == 0 && (active.Model != "" || active.Provider != "") {
 		choices = append(choices, ProviderChoice{
-			ID:        firstNonEmpty(active.ID, active.Provider, "active"),
-			Label:     firstNonEmpty(active.Label, active.Provider, active.ID, "active"),
-			Provider:  active.Provider,
-			Model:     active.Model,
-			BaseURL:   active.BaseURL,
-			Auth:      active.Auth,
-			Available: true,
-			Active:    true,
+			ID:                  firstNonEmpty(active.ID, active.Provider, "active"),
+			Label:               firstNonEmpty(active.Label, active.Provider, active.ID, "active"),
+			Type:                active.Type,
+			Provider:            active.Provider,
+			Model:               active.Model,
+			BaseURL:             active.BaseURL,
+			OpenAIAPI:           active.OpenAIAPI,
+			Auth:                active.Auth,
+			Local:               active.Local,
+			ConversationDisplay: active.ConversationDisplay,
+			Available:           true,
+			Active:              true,
 		})
 	}
 	return providersResponse{
@@ -2369,12 +2607,15 @@ func (s *Server) currentProviderResult(choices []ProviderChoice) ProviderSwitchR
 			provider = firstNonEmpty(choice.Provider, provider)
 			model = firstNonEmpty(choice.Model, model)
 			return ProviderSwitchResult{
-				ID:       id,
-				Label:    firstNonEmpty(choice.Label, id),
-				Provider: provider,
-				Model:    model,
-				BaseURL:  choice.BaseURL,
-				Auth:     choice.Auth,
+				ID:                  id,
+				Label:               firstNonEmpty(choice.Label, id),
+				Provider:            provider,
+				Model:               model,
+				BaseURL:             choice.BaseURL,
+				OpenAIAPI:           choice.OpenAIAPI,
+				Auth:                choice.Auth,
+				Local:               choice.Local,
+				ConversationDisplay: choice.ConversationDisplay,
 			}
 		}
 	}
@@ -2683,6 +2924,8 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		ProviderHealth:  s.cfg.ProviderHealth,
 		ProviderError:   s.cfg.ProviderError,
 		SessionID:       s.cfg.SessionID,
+		SessionBackend:  firstNonEmpty(s.cfg.SessionBackend, defaultSessionBackend(s.cfg.AutosavePath)),
+		SessionURI:      firstNonEmpty(s.cfg.SessionURI, s.cfg.AutosavePath),
 		AutosavePath:    s.cfg.AutosavePath,
 		PermissionMode:  s.currentPermissionMode(),
 		Theme:           s.cfg.Theme,
@@ -3752,7 +3995,11 @@ func (s *Server) todoStorePath(chatID string, workspaceRoot string) (string, err
 	if sessionID == "" {
 		sessionID = strings.TrimSpace(s.cfg.SessionID)
 	}
-	return todoStorePath(root, sessionID, strings.TrimSpace(s.cfg.AutosavePath))
+	persistencePath := ""
+	if sessionID == "" {
+		persistencePath = strings.TrimSpace(s.cfg.AutosavePath)
+	}
+	return todoStorePath(root, sessionID, persistencePath)
 }
 
 func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
@@ -3955,44 +4202,11 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: archived, Removed: archived})
 		return
 	}
-	paths, err := s.chatHistorySessionPaths(workspaceRoot)
+	history, err := s.chatHistorySummaries(r.Context(), workspaceRoot)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	history := make([]chatHistoryDTO, 0)
-	for _, path := range paths {
-		info, statErr := os.Stat(path)
-		if statErr != nil || info.IsDir() {
-			continue
-		}
-		item, ok := projectChatHistoryFromFile(path)
-		if !ok {
-			continue
-		}
-		item.Active = filepath.Clean(path) == filepath.Clean(s.cfg.AutosavePath)
-		item.Running = item.Active
-		if item.Active {
-			item.Status = "active"
-		} else if strings.TrimSpace(item.Status) == "" {
-			item.Status = "saved"
-		}
-		if strings.TrimSpace(item.Updated) == "" {
-			item.Updated = info.ModTime().Format(time.RFC3339)
-		}
-		if strings.TrimSpace(item.CreatedAt) == "" {
-			item.CreatedAt = item.Updated
-		}
-		history = append(history, item)
-	}
-	sort.SliceStable(history, func(i, j int) bool {
-		left := strings.TrimSpace(history[i].CreatedAt)
-		right := strings.TrimSpace(history[j].CreatedAt)
-		if left != right {
-			return left > right
-		}
-		return history[i].ChatID > history[j].ChatID
-	})
 	if limit := normalizeWebUISettings(s.cfg.Settings).ChatHistoryLimit; limit > 0 && len(history) > limit {
 		history = history[:limit]
 	}
@@ -4032,7 +4246,11 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, conversation)
 		return
 	}
-	path, ok := s.resolveChatHistoryPath(chatID, workspaceRoot)
+	handle, ok, err := s.resolveChatHistoryHandle(r.Context(), chatID, workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
 		return
@@ -4049,7 +4267,12 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if _, err := s.archiveChatHistoryPath(workspaceRoot, path); err != nil {
+		repo, err := s.chatHistoryRepository(r.Context(), workspaceRoot)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		if err := repo.Archive(r.Context(), handle); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
@@ -4078,30 +4301,32 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	root := filepath.Join(strings.TrimSpace(s.cfg.CWD), ".tastecode", "sessions")
-	sessions := make([]sessionDTO, 0)
-	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry == nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
-			return nil
-		}
-		info, statErr := entry.Info()
-		if statErr != nil {
-			return nil
-		}
-		rel, relErr := filepath.Rel(strings.TrimSpace(s.cfg.CWD), path)
-		if relErr != nil {
-			rel = path
-		}
-		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		sessions = append(sessions, sessionDTO{
-			ID:       id,
-			Path:     filepath.ToSlash(rel),
-			Active:   path == s.cfg.AutosavePath,
-			Size:     info.Size(),
-			Modified: info.ModTime().Format(time.RFC3339),
-		})
-		return nil
+	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
+	if !workspaceOK {
+		writeJSON(w, http.StatusOK, sessionListResponse{Sessions: []sessionDTO{}})
+		return
+	}
+	repo, err := s.chatHistoryRepository(r.Context(), workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	summaries, err := repo.List(r.Context(), persist.ListSessionsQuery{
+		WorkspaceRoot:   workspaceRoot,
+		ActiveSessionID: s.activeChatHistorySessionID(workspaceRoot),
 	})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	sessions := make([]sessionDTO, 0, len(summaries))
+	for _, summary := range summaries {
+		var handle persist.SessionHandle
+		if loaded, loadErr := repo.Load(r.Context(), persist.SessionRef{ID: summary.ID}); loadErr == nil {
+			handle = loaded.Handle
+		}
+		sessions = append(sessions, sessionDTOFromSummary(workspaceRoot, summary, handle))
+	}
 	sort.SliceStable(sessions, func(i, j int) bool {
 		if sessions[i].Active != sessions[j].Active {
 			return sessions[i].Active
@@ -4109,6 +4334,60 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		return sessions[i].Modified > sessions[j].Modified
 	})
 	writeJSON(w, http.StatusOK, sessionListResponse{Sessions: sessions})
+}
+
+func sessionDTOFromSummary(workspaceRoot string, summary persist.SessionSummary, handle persist.SessionHandle) sessionDTO {
+	backend := strings.TrimSpace(handle.Backend)
+	uri := strings.TrimSpace(handle.URI)
+	dto := sessionDTO{
+		ID:       summary.ID,
+		Backend:  backend,
+		URI:      uri,
+		Status:   summary.Status,
+		Active:   summary.Active,
+		Modified: timestampMSRFC3339(firstNonZeroUint64(summary.ModifiedEpochMillis, summary.UpdatedAtMS)),
+	}
+	if backend == persist.BackendJSONL {
+		path := localSessionURIPath(uri)
+		if path == "" {
+			return dto
+		}
+		if rel, err := filepath.Rel(strings.TrimSpace(workspaceRoot), path); err == nil && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+			dto.Path = filepath.ToSlash(rel)
+		} else {
+			dto.Path = filepath.ToSlash(path)
+		}
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			dto.Size = info.Size()
+			dto.Modified = info.ModTime().Format(time.RFC3339)
+		}
+	}
+	return dto
+}
+
+func localSessionURIPath(uri string) string {
+	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return ""
+	}
+	if filepath.IsAbs(uri) {
+		return filepath.Clean(uri)
+	}
+	if strings.HasPrefix(uri, "file://") {
+		if parsed, err := url.Parse(uri); err == nil {
+			return filepath.Clean(parsed.Path)
+		}
+	}
+	return ""
+}
+
+func firstNonZeroUint64(values ...uint64) uint64 {
+	for _, value := range values {
+		if value != 0 {
+			return value
+		}
+	}
+	return 0
 }
 
 func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
@@ -5179,6 +5458,9 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 	if event.Text != "" {
 		events = append(events, streamEvent{Type: "text", Text: event.Text})
 	}
+	if event.Reasoning != "" {
+		events = append(events, streamEvent{Type: "reasoning", Reasoning: event.Reasoning})
+	}
 	if event.FinishReason != "" {
 		events = append(events, streamEvent{Type: "finish", FinishReason: event.FinishReason})
 	}
@@ -5285,7 +5567,7 @@ func (w *streamWriter) Flush() {
 
 func streamEventFlushesImmediately(event streamEvent) bool {
 	switch event.Type {
-	case "text", "thinking":
+	case "text", "thinking", "reasoning":
 		return false
 	default:
 		return true
@@ -5713,15 +5995,15 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 		return chatConversationResponse{}, false, nil
 	}
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
-	store, err := sessionpkg.FromCwd(workspaceRoot)
+	repo, err := s.chatHistoryRepository(context.Background(), workspaceRoot)
 	if err != nil {
 		return chatConversationResponse{}, false, err
 	}
-	sessions, err := store.ListSessions()
+	sessions, err := repo.List(context.Background(), persist.ListSessionsQuery{WorkspaceRoot: workspaceRoot})
 	if err != nil {
 		return chatConversationResponse{}, false, err
 	}
-	var summary *sessionpkg.ManagedSessionSummary
+	var summary *persist.SessionSummary
 	for i := range sessions {
 		if sessions[i].ID == logicalID {
 			summary = &sessions[i]
@@ -5731,17 +6013,20 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 	if summary == nil {
 		return chatConversationResponse{}, false, nil
 	}
-	loaded, err := store.LoadSession(summary.ID)
+	loaded, err := repo.Load(context.Background(), persist.SessionRef{ID: summary.ID})
 	if err != nil {
 		return chatConversationResponse{}, false, err
 	}
 	loadedThrough := ""
 	if summary.ModifiedEpochMillis > 0 {
 		loadedThrough = time.UnixMilli(int64(summary.ModifiedEpochMillis)).UTC().Format(time.RFC3339Nano)
-	} else if info, statErr := os.Stat(loaded.Handle.Path); statErr == nil {
+	} else if info, statErr := os.Stat(loaded.Handle.URI); statErr == nil {
 		loadedThrough = info.ModTime().UTC().Format(time.RFC3339Nano)
 	}
-	title := chatHistoryTitleFromSession(loaded.Session, summary.ID)
+	title := chatHistoryTitleFromSession(loaded.Session, summary.ID, "")
+	if title == "" {
+		title = "Chat history"
+	}
 	return chatConversationResponse{
 		ChatID:        summary.ID,
 		Title:         title,
@@ -5776,86 +6061,218 @@ func canonicalChatHistoryID(chatID string) string {
 	return strings.TrimSpace(id)
 }
 
-func chatHistoryTitleFromSession(sess *sessionpkg.Session, fallback string) string {
+func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fallback string) string {
 	if sess == nil {
-		return fallback
+		return strings.TrimSpace(fallback)
 	}
-	if title := strings.TrimSpace(sess.Title); title != "" {
+	if title := chatHistorySummaryTitle(sess.Title, sessionID); title != "" {
 		return title
 	}
+	firstMessage := ""
 	for _, message := range sess.Messages {
-		if message.Role != "user" {
+		text := strings.TrimSpace(message.TextContent())
+		if text == "" {
 			continue
 		}
-		text := strings.TrimSpace(message.TextContent())
-		if text != "" {
+		if firstMessage == "" {
+			firstMessage = text
+		}
+		if message.Role == types.MessageRoleUser {
 			return compactHistoryText(text, 72)
 		}
 	}
-	return fallback
+	if firstMessage != "" {
+		return compactHistoryText(firstMessage, 72)
+	}
+	return strings.TrimSpace(fallback)
 }
 
-func (s *Server) chatHistorySessionPaths(workspaceRoot string) ([]string, error) {
+func (s *Server) chatHistoryRepository(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
-	store, err := sessionpkg.FromCwd(workspaceRoot)
+	if s.cfg.SessionRepository != nil {
+		return s.cfg.SessionRepository(ctx, workspaceRoot)
+	}
+	return jsonlsession.FromCwd(workspaceRoot)
+}
+
+func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string) ([]chatHistoryDTO, error) {
+	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	repo, err := s.chatHistoryRepository(ctx, workspaceRoot)
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := store.ListSessions()
+	summaries, err := repo.List(ctx, persist.ListSessionsQuery{
+		WorkspaceRoot:   workspaceRoot,
+		ActiveSessionID: s.activeChatHistorySessionID(workspaceRoot),
+	})
 	if err != nil {
 		return nil, err
 	}
-	paths := make([]string, 0, len(sessions))
-	seen := map[string]bool{}
-	for _, session := range sessions {
-		path := strings.TrimSpace(session.Path)
-		if path == "" {
+	history := make([]chatHistoryDTO, 0, len(summaries))
+	for _, summary := range summaries {
+		loaded, loadErr := repo.Load(ctx, persist.SessionRef{ID: summary.ID})
+		if loadErr != nil {
 			continue
 		}
-		clean := filepath.Clean(path)
-		if seen[clean] {
+		item, ok := chatHistoryDTOFromSession(summary, loaded.Session)
+		if !ok {
 			continue
 		}
-		seen[clean] = true
-		paths = append(paths, clean)
+		history = append(history, item)
 	}
-	return paths, nil
+	sort.SliceStable(history, func(i, j int) bool {
+		left := strings.TrimSpace(history[i].CreatedAt)
+		right := strings.TrimSpace(history[j].CreatedAt)
+		if left != right {
+			return left > right
+		}
+		return history[i].ChatID > history[j].ChatID
+	})
+	return history, nil
 }
 
-func (s *Server) resolveChatHistoryPath(chatID string, workspaceRoot string) (string, bool) {
-	chatID = strings.TrimSpace(chatID)
-	if chatID == "" {
-		return "", false
+func (s *Server) activeChatHistorySessionID(workspaceRoot string) string {
+	if filepath.Clean(workspaceRoot) != filepath.Clean(strings.TrimSpace(s.cfg.CWD)) {
+		return ""
 	}
-	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
-	if filepath.Clean(workspaceRoot) == filepath.Clean(strings.TrimSpace(s.cfg.CWD)) {
-		if path := strings.TrimSpace(s.cfg.AutosavePath); path != "" && sessionIDFromPath(path) == chatID {
-			if info, err := os.Stat(path); err == nil && !info.IsDir() {
-				return path, true
+	if id := strings.TrimSpace(s.cfg.SessionID); id != "" {
+		return id
+	}
+	return sessionIDFromPath(strings.TrimSpace(s.cfg.AutosavePath))
+}
+
+func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.Session) (chatHistoryDTO, bool) {
+	title := chatHistorySummaryTitle(summary.Title, summary.ID)
+	preview := strings.TrimSpace(summary.Preview)
+	createdAt := ""
+	updatedAt := ""
+	userCount := 0
+	assistantCount := 0
+	firstMessage := ""
+	if sess != nil {
+		if title == "" {
+			title = chatHistorySummaryTitle(sess.Title, summary.ID)
+		}
+		createdAt = timestampMSRFC3339(sess.CreatedAtMS)
+		updatedAt = timestampMSRFC3339(sess.UpdatedAtMS)
+		for _, message := range sess.Messages {
+			text := strings.TrimSpace(message.TextContent())
+			if text != "" && firstMessage == "" {
+				firstMessage = text
+			}
+			switch message.Role {
+			case types.MessageRoleUser:
+				userCount++
+				if text != "" {
+					if title == "" {
+						title = compactHistoryText(text, 72)
+					}
+					preview = compactHistoryText(text, 140)
+				}
+			case types.MessageRoleAssistant:
+				assistantCount++
+				if text != "" {
+					preview = compactHistoryText(text, 140)
+				}
 			}
 		}
 	}
-	paths, err := s.chatHistorySessionPaths(workspaceRoot)
-	if err != nil {
-		return "", false
+	if title == "" && firstMessage != "" {
+		title = compactHistoryText(firstMessage, 72)
 	}
-	for _, path := range paths {
-		if sessionIDFromPath(path) == chatID {
-			return path, true
+	if title == "" && preview != "" {
+		title = compactHistoryText(preview, 72)
+	}
+	if updatedAt == "" && summary.UpdatedAtMS > 0 {
+		updatedAt = timestampMSRFC3339(summary.UpdatedAtMS)
+	}
+	if updatedAt == "" && summary.ModifiedEpochMillis > 0 {
+		updatedAt = time.UnixMilli(int64(summary.ModifiedEpochMillis)).Format(time.RFC3339)
+	}
+	if createdAt == "" {
+		createdAt = updatedAt
+	}
+	if title == "" {
+		return chatHistoryDTO{}, false
+	}
+	status := strings.TrimSpace(summary.Status)
+	if status == "" {
+		status = "saved"
+	}
+	return chatHistoryDTO{
+		ChatID:         summary.ID,
+		Title:          title,
+		Preview:        preview,
+		CreatedAt:      createdAt,
+		Updated:        updatedAt,
+		TurnCount:      userCount,
+		UserCount:      userCount,
+		AssistantCount: assistantCount,
+		MessageCount:   userCount + assistantCount,
+		Active:         summary.Active,
+		Running:        summary.Active,
+		Status:         status,
+	}, true
+}
+
+func chatHistorySummaryTitle(title string, sessionID string) string {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return ""
+	}
+	if strings.TrimSpace(sessionID) != "" && title == strings.TrimSpace(sessionID) {
+		return ""
+	}
+	return title
+}
+
+func timestampMSRFC3339(ms uint64) string {
+	if ms == 0 {
+		return ""
+	}
+	return time.UnixMilli(int64(ms)).Format(time.RFC3339)
+}
+
+func (s *Server) resolveChatHistoryHandle(ctx context.Context, chatID string, workspaceRoot string) (persist.SessionHandle, bool, error) {
+	logicalID := canonicalChatHistoryID(chatID)
+	if logicalID == "" {
+		return persist.SessionHandle{}, false, nil
+	}
+	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	repo, err := s.chatHistoryRepository(ctx, workspaceRoot)
+	if err != nil {
+		return persist.SessionHandle{}, false, err
+	}
+	summaries, err := repo.List(ctx, persist.ListSessionsQuery{WorkspaceRoot: workspaceRoot})
+	if err != nil {
+		return persist.SessionHandle{}, false, err
+	}
+	for _, summary := range summaries {
+		if summary.ID == logicalID {
+			loaded, err := repo.Load(ctx, persist.SessionRef{ID: summary.ID})
+			if err != nil {
+				return persist.SessionHandle{}, false, err
+			}
+			return loaded.Handle, true, nil
 		}
 	}
-	return "", false
+	return persist.SessionHandle{}, false, nil
 }
 
 func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
-	paths, err := s.chatHistorySessionPaths(workspaceRoot)
+	repo, err := s.chatHistoryRepository(context.Background(), workspaceRoot)
+	if err != nil {
+		return 0, err
+	}
+	summaries, err := repo.List(context.Background(), persist.ListSessionsQuery{WorkspaceRoot: workspaceRoot})
 	if err != nil {
 		return 0, err
 	}
 	archived := 0
-	for _, path := range paths {
-		if _, archiveErr := s.archiveChatHistoryPath(workspaceRoot, path); archiveErr != nil {
+	for _, summary := range summaries {
+		handle := persist.SessionHandle{ID: summary.ID, WorkspaceRoot: workspaceRoot, Backend: strings.TrimSpace(s.cfg.SessionBackend)}
+		if archiveErr := repo.Archive(context.Background(), handle); archiveErr != nil {
 			return archived, archiveErr
 		}
 		archived++
@@ -7327,6 +7744,13 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func defaultSessionBackend(autosavePath string) string {
+	if strings.TrimSpace(autosavePath) == "" {
+		return ""
+	}
+	return "jsonl"
 }
 
 func uniqueSortedStrings(values []string) []string {

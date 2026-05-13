@@ -387,6 +387,22 @@ void main() {
       'preview': 'Start brainstorming: diagnose sidebar lag',
     });
     expect(item.title, 'diagnose sidebar lag');
+
+    final identifierTitleItem = ProjectChatHistoryItem.fromJson({
+      'chatId': 'sqlite-chat',
+      'title': 'sqlite-chat',
+      'preview': 'Build a useful chat title',
+    });
+    expect(identifierTitleItem.title, 'Build a useful chat title');
+
+    final identifierSummaryItem = ProjectChatHistoryItem.fromSummary(
+      ConversationSummary(
+        chatId: 'session-1778593658340-1',
+        title: 'session-1778593658340-1',
+        preview: 'Use summary preview title',
+      ),
+    );
+    expect(identifierSummaryItem.title, 'Use summary preview title');
   });
 
   test('chat history hides saved fork snapshot of running local chat', () {
@@ -531,6 +547,27 @@ void main() {
       afterArchive.map((item) => item.chatId),
       ['chat-first', 'chat-second', 'chat-third'],
     );
+  });
+
+  test('marking a turn done clears running assistant tools', () {
+    final assistant = ChatMessage.assistant('', turnDone: false);
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: 'sleep 10',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    expect(assistant.tools['tool-1']?.running, isTrue);
+    expect(assistant.displayElements.single.tool?.running, isTrue);
+
+    assistant.markTurnDone(DateTime.utc(2026, 5, 13, 12));
+
+    expect(assistant.turnDone, isTrue);
+    expect(assistant.tools['tool-1']?.running, isFalse);
+    expect(assistant.displayElements.single.tool?.running, isFalse);
   });
 
   test('chat conversation hides Superpower launch prefixes', () {
@@ -741,7 +778,8 @@ void main() {
         input: {
           'todos': [
             {
-              'content': 'Explore project context — check files, docs, recent commits',
+              'content':
+                  'Explore project context — check files, docs, recent commits',
               'activeForm': 'Exploring project context',
               'status': 'in_progress',
             },
@@ -760,7 +798,8 @@ void main() {
         input: {
           'todos': [
             {
-              'content': 'Explore project context — check files, docs, recent commits',
+              'content':
+                  'Explore project context — check files, docs, recent commits',
               'activeForm': 'Exploring project context',
               'status': 'in_progress',
             },
@@ -2133,6 +2172,8 @@ void main() {
       'provider': 'codex',
       'sessionId': 'session-1',
       'autosavePath': '',
+      'sessionBackend': 'jsonl',
+      'sessionUri': 'file:///repo/.tastecode/sessions/session-1.jsonl',
       'permissionMode': 'danger-full-access',
       'cwd': '/repo',
       'providerHealth': 'connected',
@@ -2151,6 +2192,9 @@ void main() {
 
     expect(session.superpower.active, isTrue);
     expect(session.superpower.label, 'brainstorming · gate active');
+    expect(session.sessionBackend, 'jsonl');
+    expect(
+        session.sessionUri, 'file:///repo/.tastecode/sessions/session-1.jsonl');
   });
 
   test('RuntimeEvent parses streamed superpower status', () {
@@ -2786,6 +2830,15 @@ void main() {
     expect(event.text, 'hello');
   });
 
+  test('RuntimeEvent parses streamed reasoning events', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'reasoning',
+      'reasoning': 'compare options',
+    });
+    expect(event.type, 'reasoning');
+    expect(event.reasoning, 'compare options');
+  });
+
   test('RuntimeEvent parses workforce SSE frames', () {
     final event = RuntimeEvent.fromSseFrame(
       'event: workforce\n'
@@ -2897,6 +2950,91 @@ void main() {
     expect(normalizePermissionMode('danger_full_access'), 'danger-full-access');
     expect(permissionModeLabel('readonly'), 'Read only');
     expect(permissionModeOptions, contains('danger-full-access'));
+  });
+
+  test('SessionPersistenceStatus parses migration status payloads', () {
+    final status = SessionPersistenceStatus.fromJson({
+      'backend': 'sqlite',
+      'workspaceRoot': '/repo',
+      'sqlitePath': '/repo/.tastecode/sessions.sqlite',
+      'postgresDsnEnv': 'TASTECODE_SESSION_DATABASE_URL',
+      'postgresConfigured': true,
+      'activeSessions': 3,
+      'jsonlSessions': 2,
+      'sqliteSessions': 3,
+    });
+
+    expect(status.backend, 'sqlite');
+    expect(status.workspaceRoot, '/repo');
+    expect(status.sqlitePath, endsWith('sessions.sqlite'));
+    expect(status.postgresConfigured, isTrue);
+    expect(status.activeSessions, 3);
+    expect(status.jsonlSessions, 2);
+    expect(status.sqliteSessions, 3);
+    expect(status.hasError, isFalse);
+  });
+
+  test('TasteCodeApi session persistence calls include workspace and action',
+      () async {
+    final requests = <http.Request>[];
+    final api = TasteCodeApi(
+      baseUrl: 'http://tastecode.test',
+      client: _FakeHttpClient((request) async {
+        requests.add(request);
+        expect(request.url.path, '/api/session-persistence');
+        expect(request.url.queryParameters['workspaceRoot'], '/repo');
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'backend': 'jsonl',
+              'workspaceRoot': '/repo',
+              'sqlitePath': '/repo/.tastecode/sessions.sqlite',
+              'postgresDsnEnv': 'TASTECODE_SESSION_DATABASE_URL',
+              'jsonlSessions': 1,
+            }),
+            200,
+          );
+        }
+        expect(request.method, 'POST');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['action'], sessionPersistenceActionMigrateJSONLToSQLite);
+        return http.Response(
+          jsonEncode({
+            'kind': 'session_migration',
+            'action': sessionPersistenceActionMigrateJSONLToSQLite,
+            'workspaceRoot': '/repo',
+            'from': 'jsonl',
+            'to': 'sqlite',
+            'sqlitePath': '/repo/.tastecode/sessions.sqlite',
+            'imported': 1,
+            'skipped': 0,
+            'sources': 1,
+            'status': {
+              'backend': 'jsonl',
+              'workspaceRoot': '/repo',
+              'sqlitePath': '/repo/.tastecode/sessions.sqlite',
+              'jsonlSessions': 1,
+              'sqliteSessions': 1,
+            },
+          }),
+          200,
+        );
+      }),
+    );
+
+    final status = await api.fetchSessionPersistence(cwd: '/repo');
+    final result = await api.runSessionPersistenceAction(
+      sessionPersistenceActionMigrateJSONLToSQLite,
+      cwd: '/repo',
+    );
+
+    expect(requests, hasLength(2));
+    expect(status.backend, 'jsonl');
+    expect(status.jsonlSessions, 1);
+    expect(result.kind, 'session_migration');
+    expect(result.imported, 1);
+    expect(result.status.sqliteSessions, 1);
+    api.dispose();
   });
 
   test('ProjectChatHistoryItem keeps user and assistant totals', () {
@@ -3131,6 +3269,16 @@ void main() {
     expect(chat.messages.last.role, MessageRole.assistant);
     expect(chat.preview, 'Done');
     expect(chat.superpowerBootstrapped, isFalse);
+
+    final identifierTitleConversation = ProjectChatConversation.fromJson({
+      'chatId': 'session-2',
+      'title': 'session-2',
+      'messages': [
+        {'role': 'user', 'text': 'Use message title'},
+        {'role': 'assistant', 'text': 'Assistant preview'},
+      ],
+    });
+    expect(identifierTitleConversation.title, 'Use message title');
   });
 
   test('ProjectChatConversation infers saved Superpower bootstrap', () {
@@ -3209,6 +3357,7 @@ void main() {
       isError: false,
       running: false,
     ));
+    assistant.appendReasoning('internal comparison');
     assistant.appendText('Next step ready.');
 
     expect(formatChatMessageCopyText(user), 'Build docs\nwith examples');
@@ -3218,6 +3367,234 @@ void main() {
     );
     expect(formatChatMessageCopyText(assistant), isNot(contains('Tool:')));
     expect(formatChatMessageCopyText(assistant), isNot(contains('rg docs')));
+    expect(formatChatMessageCopyText(assistant),
+        isNot(contains('internal comparison')));
+  });
+
+  test('LM Studio assistant copy keeps first pre-tool text', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    const repeated =
+        "I'll explore the workspace, then build an impressive website for it.";
+    assistant.appendText(repeated);
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'settings_json',
+      input: '{}',
+      output: 'success',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText(repeated);
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-2',
+      name: 'search_browser',
+      input: '{}',
+      output: 'success',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText(repeated);
+    assistant.appendText('\nFinal site is ready.');
+
+    expect(visibleLMStudioAssistantTextBlocks(assistant.displayElements),
+        [repeated, 'Final site is ready.']);
+    expect(formatChatMessageCopyText(assistant),
+        '$repeated\n\nFinal site is ready.');
+  });
+
+  test('LM Studio reasoning streams into separate conversation blocks', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+
+    assistant.appendReasoning('First phase');
+    assistant.appendReasoning(' continues.');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg duplicate"}',
+      output: 'match found',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendReasoning('Second phase.');
+    assistant.appendText('Final answer.');
+
+    expect(
+      assistant.displayElements.map((element) => element.kind).toList(),
+      [
+        ConversationElementKind.reasoning,
+        ConversationElementKind.tool,
+        ConversationElementKind.reasoning,
+        ConversationElementKind.text,
+      ],
+    );
+    expect(assistant.displayElements.first.text, 'First phase continues.');
+    expect(assistant.displayElements[2].text, 'Second phase.');
+    expect(formatChatMessageCopyText(assistant), 'Final answer.');
+  });
+
+  test('LM Studio assistant copy keeps streamed text before tools', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    const intro = 'I will inspect the workspace before making changes.';
+    const finalText = 'The issue is caused by repeated final output.';
+
+    assistant.appendText(intro);
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg duplicate"}',
+      output: 'match found',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText(finalText);
+
+    expect(
+      formatChatMessageCopyText(assistant),
+      '$intro\n\n$finalText',
+    );
+  });
+
+  test('LM Studio assistant copy strips repeated text after tools', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    const repeated = 'I will inspect the workspace before making changes.';
+    const finalText = 'The issue is caused by repeated final output.';
+
+    assistant.appendText(repeated);
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg duplicate"}',
+      output: 'match found',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText(repeated);
+    assistant.appendText('\n$finalText');
+
+    expect(
+      formatChatMessageCopyText(assistant),
+      '$repeated\n\n$finalText',
+    );
+  });
+
+  test('LM Studio assistant copy strips repeated paragraphs after tools', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    const repeated = 'I will inspect the workspace before making changes.';
+    const finalText = 'The issue is caused by repeated final output.';
+
+    assistant.appendText('$repeated\n\n$repeated\n\n$repeated');
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg duplicate"}',
+      output: 'match found',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText('$repeated\n\n$repeated\n\n$finalText');
+
+    expect(
+      visibleLMStudioAssistantTextBlocks(assistant.displayElements),
+      [repeated, finalText],
+    );
+    expect(formatChatMessageCopyText(assistant), '$repeated\n\n$finalText');
+  });
+
+  test('Codex assistant copy keeps text blocks around tools unchanged', () {
+    final assistant = ChatMessage.assistant('');
+    const repeated = 'I will inspect the workspace before making changes.';
+
+    assistant.appendText(repeated);
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg duplicate"}',
+      output: 'match found',
+      isError: false,
+      running: false,
+    ));
+    assistant.appendText(repeated);
+
+    expect(
+      formatChatMessageCopyText(assistant),
+      '$repeated\n\n$repeated',
+    );
+  });
+
+  test('LM Studio final output is skipped when it repeats streamed text', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    const streamed = 'The answer is ready.';
+    assistant.appendText(streamed);
+
+    expect(shouldInsertFinalAssistantOutput(assistant, streamed), isFalse);
+    expect(
+        shouldInsertFinalAssistantOutput(assistant, ' $streamed\n'), isFalse);
+  });
+
+  test('LM Studio final output is inserted when no streamed text exists', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+
+    expect(shouldInsertFinalAssistantOutput(assistant, 'The answer is ready.'),
+        isTrue);
+  });
+
+  test('LM Studio final output is skipped after visible pre-tool text', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    const planning = 'I will inspect the workspace before making changes.';
+    const finalText = 'The answer is ready after the tool run.';
+
+    assistant.appendText(planning);
+    assistant.upsertTool(RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg duplicate"}',
+      output: 'match found',
+      isError: false,
+      running: false,
+    ));
+
+    expect(shouldInsertFinalAssistantOutput(assistant, planning), isFalse);
+    expect(shouldInsertFinalAssistantOutput(assistant, finalText), isFalse);
+    expect(
+      shouldInsertFinalAssistantOutput(
+        assistant,
+        '$planning\n\n$finalText',
+      ),
+      isTrue,
+    );
+  });
+
+  test('Codex final output insertion keeps existing empty-text behavior', () {
+    final assistant = ChatMessage.assistant('');
+    assistant.appendText('Already streamed.');
+
+    expect(shouldInsertFinalAssistantOutput(assistant, 'Already streamed.'),
+        isFalse);
   });
 
   test('ChatConversation tracks active turn cancellation state', () async {
@@ -3968,6 +4345,35 @@ void main() {
       ],
     );
     expect(message.displayElements.first.text, 'I will inspect README first.');
+  });
+
+  test('ChatMessage inserts late assistant output after leading reasoning', () {
+    final message = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    message.appendReasoning('I will inspect README first.');
+    message.upsertTool(RuntimeTool(
+      id: 'read-1',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    message.insertTextBeforeToolsWhenEmpty('README is ready.');
+
+    expect(
+      message.displayElements.map((element) => element.kind).toList(),
+      [
+        ConversationElementKind.reasoning,
+        ConversationElementKind.text,
+        ConversationElementKind.tool,
+      ],
+    );
+    expect(message.displayElements[1].text, 'README is ready.');
   });
 
   test('parseDiffFileSummaries groups additions and removals by file', () {
@@ -5192,10 +5598,13 @@ diff --git a/README.md b/README.md
     final choice = RuntimeProviderChoice.fromJson({
       'id': 'codex',
       'label': 'codex',
+      'type': 'codex',
       'provider': 'openai',
       'model': 'gpt-5.5',
       'baseUrl': 'https://chatgpt.com/backend-api/codex/responses',
+      'openAIAPI': 'responses',
       'auth': 'oauth',
+      'conversationDisplay': 'codex',
       'available': true,
       'active': true,
       'detail': 'OAuth ready',
@@ -5203,6 +5612,9 @@ diff --git a/README.md b/README.md
 
     expect(choice.displayName, 'codex');
     expect(choice.summary, 'openai · gpt-5.5 · oauth');
+    expect(choice.type, 'codex');
+    expect(choice.openAIAPI, 'responses');
+    expect(choice.conversationDisplay, 'codex');
     expect(choice.available, isTrue);
     expect(choice.active, isTrue);
 
@@ -5224,6 +5636,8 @@ diff --git a/README.md b/README.md
     expect(composerModelChoices(session, [choice], ['gpt-5.5', 'o4-mini']),
         ['gpt-5.5', 'o4-mini']);
     expect(markActiveProviderChoice([choice], 'local').single.active, isFalse);
+    expect(resolveConversationDisplayMode(choice, session: session),
+        ConversationDisplayMode.codex);
 
     final expiredCodex = RuntimeProviderChoice.fromJson({
       'id': 'chatgpt',
@@ -5235,6 +5649,20 @@ diff --git a/README.md b/README.md
       'detail': 'OAuth token expired',
     });
     expect(expiredCodex.canReauthorizeOAuth, isTrue);
+
+    final local = RuntimeProviderChoice.fromJson({
+      'id': 'local',
+      'label': 'Local',
+      'type': 'openai-compatible',
+      'provider': 'openai-compatible',
+      'model': 'qwopus3.6-35b-a3b-v1',
+      'baseUrl': 'http://localhost:1234/v1',
+      'openAIAPI': 'responses',
+      'local': true,
+      'conversationDisplay': 'auto',
+    });
+    expect(resolveConversationDisplayMode(local),
+        ConversationDisplayMode.lmstudio);
   });
   test('RuntimeDiff parses branch baseline metadata and warning', () {
     final diff = RuntimeDiff.fromJson({

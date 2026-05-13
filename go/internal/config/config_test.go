@@ -35,6 +35,9 @@ func TestParseProvider(t *testing.T) {
 		{"Anthropic", ProviderAnthropic},
 		{"openai", ProviderOpenAI},
 		{"openai-compatible", ProviderOpenAI},
+		{"local", ProviderOpenAI},
+		{"lmstudio", ProviderOpenAI},
+		{"local-openai", ProviderOpenAI},
 		{"chatgpt", ProviderOpenAI},
 		{"codex", ProviderOpenAI},
 		{"xai", ProviderXAI},
@@ -289,22 +292,24 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 
 	enabled := true
 	state, err := SetProviderSelectionInSettings(configDir, ProviderSelectionSettings{
-		ID:             "codex",
-		Model:          "gpt-5.5",
-		BaseURL:        "https://api.openai.com/v1",
-		OpenAIAPI:      "responses",
-		Auth:           "oauth",
-		OAuthProvider:  "codex",
-		OAuthTokenPath: "/tmp/auth.json",
+		ID:                  "codex",
+		Model:               "gpt-5.5",
+		BaseURL:             "https://api.openai.com/v1",
+		OpenAIAPI:           "responses",
+		ConversationDisplay: "codex",
+		Auth:                "oauth",
+		OAuthProvider:       "codex",
+		OAuthTokenPath:      "/tmp/auth.json",
 		Endpoint: &ProviderEndpointConfig{
-			Type:           "codex",
-			BaseURL:        "https://api.openai.com/v1",
-			OpenAIAPI:      "responses",
-			Auth:           "oauth",
-			OAuthProvider:  "codex",
-			OAuthTokenPath: "/tmp/auth.json",
-			Enabled:        &enabled,
-			Priority:       100,
+			Type:                "codex",
+			BaseURL:             "https://api.openai.com/v1",
+			OpenAIAPI:           "responses",
+			ConversationDisplay: "codex",
+			Auth:                "oauth",
+			OAuthProvider:       "codex",
+			OAuthTokenPath:      "/tmp/auth.json",
+			Enabled:             &enabled,
+			Priority:            100,
 		},
 	})
 	if err != nil {
@@ -323,14 +328,15 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	for key, want := range map[string]string{
-		"defaultProvider": "codex",
-		"model":           "gpt-5.5",
-		"baseURL":         "https://api.openai.com/v1",
-		"openAIAPI":       "responses",
-		"auth":            "oauth",
-		"oauthProvider":   "codex",
-		"oauthTokenPath":  "/tmp/auth.json",
-		"permissionMode":  "danger-full-access",
+		"defaultProvider":     "codex",
+		"model":               "gpt-5.5",
+		"baseURL":             "https://api.openai.com/v1",
+		"openAIAPI":           "responses",
+		"conversationDisplay": "codex",
+		"auth":                "oauth",
+		"oauthProvider":       "codex",
+		"oauthTokenPath":      "/tmp/auth.json",
+		"permissionMode":      "danger-full-access",
 	} {
 		if got, _ := settings[key].(string); got != want {
 			t.Fatalf("%s = %q, want %q in %+v", key, got, want, settings)
@@ -571,6 +577,7 @@ func TestLoadFromDir(t *testing.T) {
 				"local-lmstudio": {
 					"type": "openai-compatible",
 					"baseURL": "http://127.0.0.1:1234/v1",
+					"api": "responses",
 					"apiKeyEnv": "",
 					"auth": "none",
 					"enabled": true,
@@ -676,7 +683,7 @@ func TestLoadFromDir(t *testing.T) {
 		t.Errorf("unexpected model capabilities override: %+v", got)
 	}
 	provider := cfg.FeatureConfig.Providers["local-lmstudio"]
-	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.Auth != "none" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
+	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.OpenAIAPI != "responses" || provider.Auth != "none" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
 		t.Errorf("unexpected provider routing config: %+v", provider)
 	}
 	chatgptProvider := cfg.FeatureConfig.Providers["openai-chatgpt"]
@@ -729,6 +736,7 @@ func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.
 			"local-lmstudio": {
 				"type": "openai-compatible",
 				"baseURL": "http://127.0.0.1:1234/v1",
+				"api": "responses",
 				"apiKeyEnv": "",
 				"enabled": true,
 				"priority": 80,
@@ -1022,6 +1030,33 @@ func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 	}
 }
 
+func TestLoadFromDirParsesSessionPersistenceSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	if err := os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{
+		"sessionPersistence": {
+			"backend": "sqlite",
+			"sqlitePath": ".tastecode/custom-sessions.sqlite",
+			"postgresDsnEnv": "CUSTOM_SESSION_DSN"
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	persistence := cfg.FeatureConfig.SessionPersistence
+	if persistence.Backend != "sqlite" || persistence.SQLitePath != ".tastecode/custom-sessions.sqlite" || persistence.PostgresDsnEnv != "CUSTOM_SESSION_DSN" {
+		t.Fatalf("sessionPersistence = %+v", persistence)
+	}
+}
+
 func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	tmpDir := t.TempDir()
 	settingsDir := filepath.Join(tmpDir, ".tastecode")
@@ -1134,6 +1169,31 @@ func TestLoadFromDirOpenAIBaseURLEnvOverridesSettings(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
 		"defaultProvider": "openai",
+		"baseURL": "https://settings.example.com/v1"
+	}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(projectDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "http://localhost:12345/v1" {
+		t.Fatalf("baseURL = %v, want OPENAI_BASE_URL override", cfg.FeatureConfig.BaseURL)
+	}
+}
+
+func TestLoadFromDirLocalProviderUsesOpenAIBaseURLEnv(t *testing.T) {
+	projectDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:12345/v1")
+
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "local",
 		"baseURL": "https://settings.example.com/v1"
 	}`), 0644); err != nil {
 		t.Fatalf("write settings: %v", err)
@@ -1800,6 +1860,11 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"performance": {
 			"toolReadParallelism": -1
 		},
+		"sessionPersistence": {
+			"backend": "bad",
+			"sqlitePath": "",
+			"postgresDsnEnv": "BAD ENV"
+		},
 		"knowledgeGraph": {
 			"maxImpactDepth": 9,
 			"embeddings": {"dimensions": 2}
@@ -1823,6 +1888,9 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"webUI.readHeaderTimeoutMs",
 		"webUI.chatHistoryLimit",
 		"performance.toolReadParallelism",
+		"sessionPersistence.backend",
+		"sessionPersistence.sqlitePath",
+		"sessionPersistence.postgresDsnEnv",
 		"knowledgeGraph.maxImpactDepth",
 		"knowledgeGraph.embeddings.dimensions",
 		"tailscale.hostname",

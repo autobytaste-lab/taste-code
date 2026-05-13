@@ -1,0 +1,303 @@
+package tastecodeapp
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+)
+
+type replProviderSwitcherOptions struct {
+	CWD                 string
+	Config              *config.RuntimeConfig
+	Client              **api.Client
+	Session             **session.Session
+	Runtime             **runtimepkg.ConversationRuntime
+	Mode                *config.PermissionMode
+	AllowedTools        []string
+	Monitor             **logger.Logger
+	AskHandler          runtimepkg.AskUserQuestionHandler
+	PermissionPrompter  runtimepkg.PermissionPrompter
+	MCPManager          *mcppkg.McpServerManager
+	PluginTools         []runtimepkg.PluginTool
+	PluginToolProvider  func() []runtimepkg.PluginTool
+	HookConfigs         []runtimepkg.HookConfig
+	SessionRepository   persist.Repository
+	SessionHandle       *persist.SessionHandle
+	TelemetryOptions    func() []runtimepkg.Option
+	InitialLocalBaseURL string
+	InitialLocalModel   string
+}
+
+type replProviderSwitcher struct {
+	replProviderSwitcherOptions
+}
+
+func newReplProviderSwitcher(options replProviderSwitcherOptions) *replProviderSwitcher {
+	return &replProviderSwitcher{replProviderSwitcherOptions: options}
+}
+
+func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error) {
+	cfg := s.Config
+	client := s.currentClient()
+	nextFeature := cfg.FeatureConfig
+	nextFeature.Providers = cloneProviderEndpointConfigMap(nextFeature.Providers)
+	target := strings.ToLower(strings.TrimSpace(req.ID))
+	var selectedEndpoint config.ProviderEndpointConfig
+	selectedEndpointSet := false
+	switch target {
+	case "codex", "chatgpt", "openai-codex", "openai_codex":
+		status := api.CodexOAuthStatus("")
+		if !status.Valid {
+			return commandspkg.ProviderSwitchResult{}, fmt.Errorf("Codex OAuth is not ready; run `tastecode auth login --token-path %s`", api.CodexOAuthDefaultTokenPath())
+		}
+		id := "codex"
+		existingEndpoint := nextFeature.Providers[id]
+		conversationDisplay := firstNonEmptyString(existingEndpoint.ConversationDisplay, "codex")
+		modelName := strings.TrimSpace(req.Model)
+		if modelName == "" || localModelLooksLocal(modelName) {
+			modelName = "gpt-5.5"
+		}
+		baseURL := api.CodexBackendBaseURL()
+		_ = os.Setenv("OPENAI_BASE_URL", baseURL)
+		nextFeature.DefaultProvider = &id
+		nextFeature.Model = &modelName
+		nextFeature.BaseURL = &baseURL
+		nextFeature.OpenAIAPI = "responses"
+		nextFeature.ConversationDisplay = conversationDisplay
+		nextFeature.Auth = "oauth"
+		nextFeature.OAuthProvider = "codex"
+		nextFeature.OAuthTokenPath = status.Path
+		selectedEndpoint = config.ProviderEndpointConfig{
+			Type:                "codex",
+			BaseURL:             baseURL,
+			OpenAIAPI:           "responses",
+			ConversationDisplay: conversationDisplay,
+			Auth:                "oauth",
+			OAuthProvider:       "codex",
+			OAuthTokenPath:      status.Path,
+			Enabled:             boolPtr(true),
+			Priority:            100,
+		}
+		selectedEndpointSet = true
+		nextFeature.Providers[id] = selectedEndpoint
+	case "local", "lmstudio", "local-openai", "openai-compatible":
+		id := "local"
+		existingEndpoint := nextFeature.Providers[id]
+		conversationDisplay := firstNonEmptyString(existingEndpoint.ConversationDisplay, "lmstudio")
+		modelName := strings.TrimSpace(req.Model)
+		if modelName == "" {
+			modelName = s.InitialLocalModel
+		}
+		baseURL := strings.TrimSpace(req.BaseURL)
+		if baseURL == "" {
+			baseURL = s.InitialLocalBaseURL
+		}
+		_ = os.Setenv("OPENAI_BASE_URL", baseURL)
+		nextFeature.DefaultProvider = &id
+		nextFeature.Model = &modelName
+		nextFeature.BaseURL = &baseURL
+		nextFeature.OpenAIAPI = "responses"
+		nextFeature.ConversationDisplay = conversationDisplay
+		nextFeature.Auth = "none"
+		nextFeature.OAuthProvider = ""
+		nextFeature.OAuthTokenPath = ""
+		selectedEndpoint = config.ProviderEndpointConfig{
+			Type:                "openai-compatible",
+			BaseURL:             baseURL,
+			OpenAIAPI:           "responses",
+			ConversationDisplay: conversationDisplay,
+			Auth:                "none",
+			Enabled:             boolPtr(true),
+			Local:               true,
+			Priority:            100,
+		}
+		selectedEndpointSet = true
+		nextFeature.Providers[id] = selectedEndpoint
+	case "openai", "api-key", "apikey":
+		id := "openai"
+		existingEndpoint := nextFeature.Providers[id]
+		conversationDisplay := firstNonEmptyString(existingEndpoint.ConversationDisplay, "codex")
+		modelName := strings.TrimSpace(req.Model)
+		if modelName == "" || localModelLooksLocal(modelName) {
+			modelName = "gpt-5.5"
+		}
+		baseURL := "https://api.openai.com/v1"
+		_ = os.Setenv("OPENAI_BASE_URL", baseURL)
+		nextFeature.DefaultProvider = &id
+		nextFeature.Model = &modelName
+		nextFeature.BaseURL = &baseURL
+		nextFeature.OpenAIAPI = "responses"
+		nextFeature.ConversationDisplay = conversationDisplay
+		nextFeature.Auth = "api_key"
+		nextFeature.OAuthProvider = ""
+		nextFeature.OAuthTokenPath = ""
+		selectedEndpoint = config.ProviderEndpointConfig{
+			Type:                "openai",
+			BaseURL:             baseURL,
+			OpenAIAPI:           "responses",
+			ConversationDisplay: conversationDisplay,
+			Auth:                "api_key",
+			Enabled:             boolPtr(true),
+			Priority:            100,
+		}
+		selectedEndpointSet = true
+		nextFeature.Providers[id] = selectedEndpoint
+	default:
+		endpoint, ok := nextFeature.Providers[target]
+		if !ok {
+			return commandspkg.ProviderSwitchResult{}, fmt.Errorf("unknown provider %q; use codex, local, openai, or a configured provider id", req.ID)
+		}
+		id := target
+		modelName := strings.TrimSpace(req.Model)
+		if modelName == "" {
+			modelName = client.Model()
+		}
+		baseURL := firstNonEmptyString(req.BaseURL, endpoint.BaseURL)
+		nextFeature.DefaultProvider = &id
+		if modelName != "" {
+			nextFeature.Model = &modelName
+		}
+		if baseURL != "" {
+			nextFeature.BaseURL = &baseURL
+			endpoint.BaseURL = baseURL
+			setBaseURLEnvForProviderType(endpoint.Type, baseURL)
+		}
+		if endpoint.OpenAIAPI != "" {
+			nextFeature.OpenAIAPI = endpoint.OpenAIAPI
+		}
+		nextFeature.ConversationDisplay = providerConversationDisplayForEndpoint(id, endpoint)
+		if endpoint.APIKeyEnv != "" {
+			nextFeature.APIKeyEnv = endpoint.APIKeyEnv
+		}
+		if endpoint.Auth != "" {
+			nextFeature.Auth = endpoint.Auth
+		}
+		if endpoint.OAuthProvider != "" {
+			nextFeature.OAuthProvider = endpoint.OAuthProvider
+		}
+		if endpoint.OAuthTokenEnv != "" {
+			nextFeature.OAuthTokenEnv = endpoint.OAuthTokenEnv
+		}
+		if endpoint.OAuthTokenPath != "" {
+			nextFeature.OAuthTokenPath = endpoint.OAuthTokenPath
+		}
+		endpoint.Enabled = boolPtr(true)
+		selectedEndpoint = endpoint
+		selectedEndpointSet = true
+		nextFeature.Providers[id] = endpoint
+	}
+	nextCfg := *cfg
+	nextCfg.FeatureConfig = nextFeature
+	nextClient, err := api.NewClient(&nextCfg)
+	if err != nil {
+		return commandspkg.ProviderSwitchResult{}, err
+	}
+	cfg.FeatureConfig = nextFeature
+	client = nextClient
+	*s.Client = client
+	sess := s.currentSession()
+	if sess != nil {
+		sess.Model = client.Model()
+	}
+	nextMonitor := s.currentMonitor()
+	if nextMonitor == nil {
+		nextMonitor = logger.Default()
+	}
+	nextRuntimeOptions := replRuntimeOptions(s.CWD, s.currentMode(), s.AllowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), s.AskHandler, s.PermissionPrompter, s.MCPManager, s.PluginTools, s.PluginToolProvider, s.HookConfigs)
+	nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(s.CWD, sess, nextMonitor))
+	nextRuntimeOptions = append(nextRuntimeOptions, s.telemetryOptions()...)
+	nextRuntimeOptions = appendSessionRepositoryOption(nextRuntimeOptions, s.SessionRepository, *s.SessionHandle)
+	*s.Runtime = runtimepkg.New(sess, client, nextRuntimeOptions...)
+	providerLabel := providerLabelFromFeature(cfg.FeatureConfig)
+	if providerLabel == "" {
+		providerLabel = client.Provider().String()
+	}
+	settingsPath := ""
+	var endpointForSettings *config.ProviderEndpointConfig
+	if selectedEndpointSet {
+		endpoint := selectedEndpoint
+		endpointForSettings = &endpoint
+	}
+	if state, persistErr := config.SetProviderSelectionInSettings(findConfigDir(), config.ProviderSelectionSettings{
+		ID:                  providerLabel,
+		Model:               client.Model(),
+		BaseURL:             client.BaseURL(),
+		OpenAIAPI:           cfg.FeatureConfig.OpenAIAPI,
+		ConversationDisplay: cfg.FeatureConfig.ConversationDisplay,
+		APIKeyEnv:           cfg.FeatureConfig.APIKeyEnv,
+		Auth:                cfg.FeatureConfig.Auth,
+		OAuthProvider:       cfg.FeatureConfig.OAuthProvider,
+		OAuthTokenEnv:       cfg.FeatureConfig.OAuthTokenEnv,
+		OAuthTokenPath:      cfg.FeatureConfig.OAuthTokenPath,
+		Endpoint:            endpointForSettings,
+	}); persistErr != nil {
+		nextMonitor.Error("repl.provider_persist_failed", persistErr, "provider", providerLabel)
+	} else if state != nil {
+		settingsPath = state.SettingsPath
+	}
+	nextMonitor.Info("repl.provider_switched", "model", client.Model(), "provider", providerLabel, "base_url", client.BaseURL())
+	if rt := *s.Runtime; rt != nil {
+		rt.RecordFeatureTelemetry("provider", "switched", map[string]interface{}{
+			"provider": providerLabel,
+			"model":    client.Model(),
+			"auth":     cfg.FeatureConfig.Auth,
+		})
+	}
+	return commandspkg.ProviderSwitchResult{
+		ID:                  providerLabel,
+		Label:               providerLabel,
+		Type:                selectedEndpoint.Type,
+		Provider:            providerLabel,
+		Model:               client.Model(),
+		BaseURL:             client.BaseURL(),
+		OpenAIAPI:           cfg.FeatureConfig.OpenAIAPI,
+		Auth:                cfg.FeatureConfig.Auth,
+		Local:               selectedEndpoint.Local,
+		ConversationDisplay: cfg.FeatureConfig.ConversationDisplay,
+		SettingsPath:        settingsPath,
+	}, nil
+}
+
+func (s *replProviderSwitcher) currentClient() *api.Client {
+	if s.Client == nil {
+		return nil
+	}
+	return *s.Client
+}
+
+func (s *replProviderSwitcher) currentSession() *session.Session {
+	if s.Session == nil {
+		return nil
+	}
+	return *s.Session
+}
+
+func (s *replProviderSwitcher) currentMode() config.PermissionMode {
+	if s.Mode == nil {
+		return config.PermissionDangerFullAccess
+	}
+	return *s.Mode
+}
+
+func (s *replProviderSwitcher) currentMonitor() *logger.Logger {
+	if s.Monitor == nil {
+		return nil
+	}
+	return *s.Monitor
+}
+
+func (s *replProviderSwitcher) telemetryOptions() []runtimepkg.Option {
+	if s.TelemetryOptions == nil {
+		return nil
+	}
+	return s.TelemetryOptions()
+}

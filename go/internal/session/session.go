@@ -127,12 +127,19 @@ func New() *Session {
 }
 
 // WithPersistencePath sets the file path for JSONL persistence.
+//
+// Deprecated: prefer carrying a persist.SessionHandle through repository-backed
+// runtime code. This path is retained for the JSONL adapter and legacy
+// import/debug/export flows.
 func (s *Session) WithPersistencePath(path string) *Session {
 	s.persistencePath = path
 	return s
 }
 
 // PersistencePath returns the configured persistence path.
+//
+// Deprecated: prefer repository handles and logical session IDs. This path is
+// retained for the JSONL adapter and legacy import/debug/export flows.
 func (s *Session) PersistencePath() string {
 	return s.persistencePath
 }
@@ -162,7 +169,11 @@ func (s *Session) Rename(title string) error {
 	return nil
 }
 
-// SaveToPath writes the session to a file using atomic write semantics.
+// SaveToPath writes the session to a JSONL file using atomic write semantics.
+//
+// Deprecated: use a persist.Repository for runtime persistence. Direct JSONL
+// writes are retained only for the JSONL adapter and explicit import/debug/export
+// compatibility flows.
 func (s *Session) SaveToPath(path string) error {
 	snapshot, err := s.renderJSONL()
 	if err != nil {
@@ -186,6 +197,10 @@ func (s *Session) SaveToPath(path string) error {
 }
 
 // LoadFromPath reads a session from a JSONL or legacy JSON file.
+//
+// Deprecated: use a persist.Repository for runtime persistence. Direct JSONL
+// reads are retained only for the JSONL adapter and explicit import/debug/export
+// compatibility flows.
 func LoadFromPath(path string) (*Session, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -207,19 +222,10 @@ func LoadFromPath(path string) (*Session, error) {
 	return sess, nil
 }
 
-// PushMessage appends a message to the session and persists it incrementally.
+// PushMessage appends a message to the in-memory session.
 func (s *Session) PushMessage(msg types.ConversationMessage) error {
 	touch(s)
 	s.Messages = append(s.Messages, msg)
-
-	if s.persistencePath != "" {
-		if err := s.appendPersistedMessage(&msg); err != nil {
-			// Rollback on persistence failure
-			s.Messages = s.Messages[:len(s.Messages)-1]
-			return &SessionError{Kind: SessionErrorIO, Msg: "persist message", Wrap: err}
-		}
-	}
-
 	return nil
 }
 
@@ -277,14 +283,6 @@ func (s *Session) PushPromptEntry(text string) error {
 		Text:        text,
 	}
 	s.PromptHistory = append(s.PromptHistory, entry)
-
-	if s.persistencePath != "" {
-		if err := s.appendPersistedPrompt(&entry); err != nil {
-			s.PromptHistory = s.PromptHistory[:len(s.PromptHistory)-1]
-			return &SessionError{Kind: SessionErrorIO, Msg: "persist prompt entry", Wrap: err}
-		}
-	}
-
 	return nil
 }
 
@@ -684,67 +682,6 @@ func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index 
 		}
 	}
 	return -1
-}
-
-// --- Persistence helpers ---
-
-func (s *Session) appendPersistedMessage(msg *types.ConversationMessage) error {
-	if s.persistencePath == "" {
-		return nil
-	}
-
-	needsBootstrap := !fileExists(s.persistencePath) || fileSize(s.persistencePath) == 0
-	if needsBootstrap {
-		return s.SaveToPath(s.persistencePath)
-	}
-
-	f, err := os.OpenFile(s.persistencePath, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	rec := map[string]interface{}{
-		"type":    jsonlTypeMessage,
-		"message": msg,
-	}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.WriteString(string(data) + "\n")
-	return err
-}
-
-func (s *Session) appendPersistedPrompt(entry *SessionPromptEntry) error {
-	if s.persistencePath == "" {
-		return nil
-	}
-
-	needsBootstrap := !fileExists(s.persistencePath) || fileSize(s.persistencePath) == 0
-	if needsBootstrap {
-		return s.SaveToPath(s.persistencePath)
-	}
-
-	f, err := os.OpenFile(s.persistencePath, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	rec := map[string]interface{}{
-		"type":         jsonlTypePromptEntry,
-		"timestamp_ms": entry.TimestampMS,
-		"text":         entry.Text,
-	}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.WriteString(string(data) + "\n")
-	return err
 }
 
 // --- Timestamp & ID generation (monotonic, thread-safe) ---

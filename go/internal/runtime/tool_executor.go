@@ -97,7 +97,11 @@ func (t *toolExecutor) BindTodoSession(workspaceRoot, sessionID, persistencePath
 	}
 	t.todoBaseDir = strings.TrimSpace(workspaceRoot)
 	t.todoSessionID = strings.TrimSpace(sessionID)
-	t.todoSessionPath = strings.TrimSpace(persistencePath)
+	if t.todoSessionID == "" {
+		t.todoSessionPath = strings.TrimSpace(persistencePath)
+	} else {
+		t.todoSessionPath = ""
+	}
 }
 
 // Execute dispatches a tool call to the appropriate handler.

@@ -1,0 +1,326 @@
+package tastecodeapp
+
+import (
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+)
+
+func replTUIProviderInfo(cfg *config.RuntimeConfig, client *api.Client) *tui.BubbleREPLProviderInfo {
+	if client == nil {
+		return nil
+	}
+	provider := client.Provider().String()
+	if cfg != nil {
+		provider = firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), provider)
+	}
+	return &tui.BubbleREPLProviderInfo{
+		Model:      client.Model(),
+		Provider:   provider,
+		ContextMax: contextWindowMaxForModel(client.Model()),
+	}
+}
+func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialLocalBaseURL string, initialLocalModel string) []commandspkg.ProviderChoice {
+	activeProvider := ""
+	activeModel := ""
+	activeBaseURL := ""
+	if client != nil {
+		activeProvider = client.Provider().String()
+		activeModel = client.Model()
+		activeBaseURL = client.BaseURL()
+	}
+	if cfg != nil {
+		activeProvider = firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), activeProvider)
+		if cfg.FeatureConfig.Model != nil {
+			activeModel = firstNonEmptyString(strings.TrimSpace(*cfg.FeatureConfig.Model), activeModel)
+		}
+		if cfg.FeatureConfig.BaseURL != nil {
+			activeBaseURL = firstNonEmptyString(strings.TrimSpace(*cfg.FeatureConfig.BaseURL), activeBaseURL)
+		}
+	}
+	activeID := normalizeProviderChoiceID(activeProvider)
+	localModel := initialLocalModel
+	localBaseURL := initialLocalBaseURL
+	if activeID == "local" {
+		localModel = firstNonEmptyString(activeModel, localModel)
+		localBaseURL = firstNonEmptyString(activeBaseURL, localBaseURL)
+	}
+
+	codexStatus := api.CodexOAuthStatus("")
+	codexDetail := fmt.Sprintf("run `tastecode auth login --manual --token-path %s`", api.CodexOAuthDefaultTokenPath())
+	if codexStatus.Valid {
+		codexDetail = fmt.Sprintf("OAuth ready at %s", codexStatus.Path)
+	} else if !codexStatus.Exists {
+		codexDetail = fmt.Sprintf("OAuth token not found at %s", codexStatus.Path)
+	} else if codexStatus.Expired {
+		codexDetail = fmt.Sprintf("OAuth token expired at %s", codexStatus.ExpiresAt.Format(time.RFC3339))
+	}
+	openAIKeyReady := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")) != ""
+	openAIDetail := "OPENAI_API_KEY is not set"
+	if openAIKeyReady {
+		openAIDetail = "OPENAI_API_KEY is set"
+	}
+	var codexEndpoint, localEndpoint, openAIEndpoint config.ProviderEndpointConfig
+	if cfg != nil {
+		codexEndpoint = cfg.FeatureConfig.Providers["codex"]
+		localEndpoint = cfg.FeatureConfig.Providers["local"]
+		openAIEndpoint = cfg.FeatureConfig.Providers["openai"]
+	}
+	codexOpenAIAPI := firstNonEmptyString(codexEndpoint.OpenAIAPI, "responses")
+	localOpenAIAPI := firstNonEmptyString(localEndpoint.OpenAIAPI, "responses")
+	openAIAPI := firstNonEmptyString(openAIEndpoint.OpenAIAPI, "responses")
+	codexConversationDisplay := firstNonEmptyString(codexEndpoint.ConversationDisplay, "codex")
+	localConversationDisplay := firstNonEmptyString(localEndpoint.ConversationDisplay, "lmstudio")
+	openAIConversationDisplay := firstNonEmptyString(openAIEndpoint.ConversationDisplay, "codex")
+
+	choices := []commandspkg.ProviderChoice{
+		{
+			ID:                  "codex",
+			Label:               "codex",
+			Type:                "codex",
+			Provider:            "openai",
+			Model:               choiceModelForActive(activeID == "codex", activeModel, "gpt-5.5"),
+			BaseURL:             api.CodexBackendBaseURL(),
+			OpenAIAPI:           codexOpenAIAPI,
+			Auth:                "oauth",
+			ConversationDisplay: codexConversationDisplay,
+			Available:           codexStatus.Valid,
+			Active:              activeID == "codex",
+			Detail:              codexDetail,
+		},
+		{
+			ID:                  "local",
+			Label:               "local",
+			Type:                "openai-compatible",
+			Provider:            "openai-compatible",
+			Model:               firstNonEmptyString(localModel, "qwopus3.6-27b-v1-preview"),
+			BaseURL:             firstNonEmptyString(localBaseURL, "http://localhost:1234/v1"),
+			OpenAIAPI:           localOpenAIAPI,
+			Auth:                "none",
+			Local:               true,
+			ConversationDisplay: localConversationDisplay,
+			Available:           true,
+			Active:              activeID == "local",
+			Detail:              "OpenAI-compatible local endpoint",
+		},
+		{
+			ID:                  "openai",
+			Label:               "openai",
+			Type:                "openai",
+			Provider:            "openai",
+			Model:               choiceModelForActive(activeID == "openai", activeModel, "gpt-5.5"),
+			BaseURL:             "https://api.openai.com/v1",
+			OpenAIAPI:           openAIAPI,
+			Auth:                "api_key",
+			ConversationDisplay: openAIConversationDisplay,
+			Available:           openAIKeyReady,
+			Active:              activeID == "openai",
+			Detail:              openAIDetail,
+		},
+	}
+	if cfg == nil || len(cfg.FeatureConfig.Providers) == 0 {
+		return choices
+	}
+	seen := map[string]bool{"codex": true, "local": true, "openai": true}
+	ids := make([]string, 0, len(cfg.FeatureConfig.Providers))
+	for id := range cfg.FeatureConfig.Providers {
+		normalized := normalizeProviderChoiceID(id)
+		if seen[normalized] || seen[strings.ToLower(strings.TrimSpace(id))] {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		endpoint := cfg.FeatureConfig.Providers[id]
+		enabled := endpoint.Enabled == nil || *endpoint.Enabled
+		auth := firstNonEmptyString(endpoint.Auth, cfg.FeatureConfig.Auth, "default")
+		choices = append(choices, commandspkg.ProviderChoice{
+			ID:                  id,
+			Label:               id,
+			Type:                endpoint.Type,
+			Provider:            firstNonEmptyString(endpoint.Type, "provider"),
+			Model:               choiceModelForActive(activeID == normalizeProviderChoiceID(id), activeModel, "configured"),
+			BaseURL:             endpoint.BaseURL,
+			OpenAIAPI:           endpoint.OpenAIAPI,
+			Auth:                auth,
+			Local:               endpoint.Local,
+			ConversationDisplay: providerConversationDisplayForEndpoint(id, endpoint),
+			Available:           enabled,
+			Active:              activeID == normalizeProviderChoiceID(id),
+			Detail:              "configured provider profile",
+		})
+	}
+	return choices
+}
+func providerConversationDisplayForEndpoint(id string, endpoint config.ProviderEndpointConfig) string {
+	if display := strings.TrimSpace(endpoint.ConversationDisplay); display != "" {
+		return display
+	}
+	if endpoint.Local || normalizeProviderChoiceID(id) == "local" || baseURLLooksLocal(endpoint.BaseURL) {
+		return "lmstudio"
+	}
+	if strings.EqualFold(strings.TrimSpace(endpoint.Type), "codex") {
+		return "codex"
+	}
+	return "auto"
+}
+func choiceModelForActive(active bool, activeModel string, fallback string) string {
+	if active {
+		return firstNonEmptyString(activeModel, fallback)
+	}
+	return fallback
+}
+func providerLabelFromFeature(feature config.RuntimeFeatureConfig) string {
+	auth := strings.ToLower(strings.TrimSpace(feature.Auth))
+	oauthProvider := strings.ToLower(strings.TrimSpace(feature.OAuthProvider))
+	if auth == "oauth" && oauthProvider != "" {
+		return normalizeProviderChoiceID(oauthProvider)
+	}
+	if feature.DefaultProvider != nil {
+		provider := normalizeProviderChoiceID(*feature.DefaultProvider)
+		if provider == "openai" && baseURLLooksLocal(stringPtrValue(feature.BaseURL)) {
+			return "local"
+		}
+		return provider
+	}
+	if strings.TrimSpace(feature.OpenAIAPI) != "" && baseURLLooksLocal(stringPtrValue(feature.BaseURL)) {
+		return "local"
+	}
+	return ""
+}
+func normalizeProviderChoiceID(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "chatgpt", "openai-codex", "openai_codex":
+		return "codex"
+	case "lmstudio", "local-openai", "openai-compatible", "openai_compatible":
+		return "local"
+	case "api-key", "apikey":
+		return "openai"
+	default:
+		return strings.ToLower(strings.TrimSpace(value))
+	}
+}
+func preferredLocalBaseURL(values ...string) string {
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" && baseURLLooksLocal(value) {
+			return value
+		}
+	}
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
+	}
+	return "http://localhost:1234/v1"
+}
+func baseURLLooksLocal(value string) bool {
+	host := baseURLHost(value)
+	if host == "" {
+		return false
+	}
+	if host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1" || host == "host.docker.internal" {
+		return true
+	}
+	if strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") {
+		return true
+	}
+	for i := 16; i <= 31; i++ {
+		if strings.HasPrefix(host, fmt.Sprintf("172.%d.", i)) {
+			return true
+		}
+	}
+	return false
+}
+func baseURLHost(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.TrimPrefix(value, "http://")
+	value = strings.TrimPrefix(value, "https://")
+	if idx := strings.Index(value, "/"); idx >= 0 {
+		value = value[:idx]
+	}
+	if idx := strings.LastIndex(value, "@"); idx >= 0 {
+		value = value[idx+1:]
+	}
+	value = strings.Trim(value, "[]")
+	if strings.Count(value, ":") == 1 {
+		value = strings.SplitN(value, ":", 2)[0]
+	}
+	return strings.TrimSpace(value)
+}
+func preferredLocalModel(model string) string {
+	model = strings.TrimSpace(model)
+	if model != "" && localModelLooksLocal(model) {
+		return model
+	}
+	return "qwopus3.6-27b-v1-preview"
+}
+func localModelLooksLocal(model string) bool {
+	model = strings.ToLower(strings.TrimSpace(model))
+	if model == "" {
+		return false
+	}
+	officialPrefixes := []string{
+		"gpt-", "o1", "o3", "o4", "o5", "claude", "gemini", "dall-e", "tts-", "whisper-",
+	}
+	for _, prefix := range officialPrefixes {
+		if strings.HasPrefix(model, prefix) {
+			return false
+		}
+	}
+	if strings.HasPrefix(model, "openai/") || strings.HasPrefix(model, "anthropic/") || strings.HasPrefix(model, "xai/") {
+		return false
+	}
+	return true
+}
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+func stringPtrValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
+}
+func boolPtr(value bool) *bool {
+	return &value
+}
+func cloneProviderEndpointConfigMap(values map[string]config.ProviderEndpointConfig) map[string]config.ProviderEndpointConfig {
+	cloned := make(map[string]config.ProviderEndpointConfig, len(values))
+	for key, value := range values {
+		cloned[key] = value
+	}
+	return cloned
+}
+func setBaseURLEnvForProviderType(providerType string, baseURL string) {
+	providerType = strings.ToLower(strings.TrimSpace(providerType))
+	var provider config.Provider
+	switch providerType {
+	case "anthropic", "claude":
+		provider = config.ProviderAnthropic
+	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
+		provider = config.ProviderOpenAI
+	case "xai", "grok":
+		provider = config.ProviderXAI
+	case "dashscope":
+		provider = config.ProviderDashScope
+	default:
+		return
+	}
+	if envName := config.ProviderBaseURLEnv(provider); envName != "" && strings.TrimSpace(baseURL) != "" {
+		_ = os.Setenv(envName, strings.TrimSpace(baseURL))
+	}
+}

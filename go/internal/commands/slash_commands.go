@@ -60,15 +60,19 @@ type CommandContext struct {
 
 // ProviderChoice describes one selectable model provider profile in the TUI.
 type ProviderChoice struct {
-	ID        string
-	Label     string
-	Provider  string
-	Model     string
-	BaseURL   string
-	Auth      string
-	Available bool
-	Active    bool
-	Detail    string
+	ID                  string
+	Label               string
+	Type                string
+	Provider            string
+	Model               string
+	BaseURL             string
+	OpenAIAPI           string
+	Auth                string
+	Local               bool
+	ConversationDisplay string
+	Available           bool
+	Active              bool
+	Detail              string
 }
 
 // ProviderSwitchRequest asks the host runtime to switch the active provider.
@@ -80,13 +84,17 @@ type ProviderSwitchRequest struct {
 
 // ProviderSwitchResult reports the live provider after a successful switch.
 type ProviderSwitchResult struct {
-	ID           string
-	Label        string
-	Provider     string
-	Model        string
-	BaseURL      string
-	Auth         string
-	SettingsPath string
+	ID                  string
+	Label               string
+	Type                string
+	Provider            string
+	Model               string
+	BaseURL             string
+	OpenAIAPI           string
+	Auth                string
+	Local               bool
+	ConversationDisplay string
+	SettingsPath        string
 }
 
 // CommandRegistry manages registered slash commands.

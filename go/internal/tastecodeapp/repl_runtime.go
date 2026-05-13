@@ -1,0 +1,610 @@
+package tastecodeapp
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"sort"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
+)
+
+func toolErrorDiagnosticsRuntimeOption(cwd string, sess *session.Session, monitor *logger.Logger) runtimepkg.Option {
+	workspaceRoot := strings.TrimSpace(cwd)
+	if sess != nil && strings.TrimSpace(sess.WorkspaceRoot()) != "" {
+		workspaceRoot = sess.WorkspaceRoot()
+	}
+	if monitor == nil {
+		monitor = logger.Default()
+	}
+	sessionID := ""
+	if sess != nil {
+		sessionID = sess.SessionID
+	}
+	return runtimepkg.WithToolErrorDiagnostics(runtimepkg.NewToolErrorDiagnosticsRecorder(runtimepkg.ToolErrorDiagnosticsOptions{
+		WorkspaceRoot: workspaceRoot,
+		SessionID:     sessionID,
+		Logger:        monitor,
+		Notify: func(notification runtimepkg.ToolErrorDiagnosticNotification) error {
+			message := strings.TrimSpace(notification.Message)
+			if message == "" {
+				message = "TasteCode diagnostics noticed repeated tool errors. Run systematic debugging."
+			}
+			fmt.Fprintf(os.Stderr, "\n⚠️  %s\n", message)
+			if err := notifyMacOS("TasteCode Diagnostics", "3 repeated tool errors", message); err != nil && monitor != nil {
+				monitor.Error("tool.diagnostics_macos_notification_failed", err, "session_id", notification.SessionID)
+			}
+			return nil
+		},
+	}))
+}
+func replRuntimeOptions(
+	cwd string,
+	mode config.PermissionMode,
+	allowedTools []string,
+	monitor *logger.Logger,
+	maxIterations int,
+	autoCompactionThreshold uint32,
+	parallelism runtimepkg.ParallelismConfig,
+	askHandler runtimepkg.AskUserQuestionHandler,
+	permissionPrompter runtimepkg.PermissionPrompter,
+	mcpManager *mcppkg.McpServerManager,
+	pluginTools []runtimepkg.PluginTool,
+	pluginToolProvider func() []runtimepkg.PluginTool,
+	hookConfigs []runtimepkg.HookConfig,
+) []runtimepkg.Option {
+	policy := replPermissionPolicy(mode, allowedTools, pluginTools)
+	options := []runtimepkg.Option{
+		runtimepkg.WithPermissionPolicy(policy),
+		runtimepkg.WithAllowedTools(allowedTools),
+		runtimepkg.WithPluginTools(pluginTools),
+		runtimepkg.WithPluginToolProvider(pluginToolProvider),
+		runtimepkg.WithLogger(monitor),
+		runtimepkg.WithMaxIterations(maxIterations),
+		runtimepkg.WithAutoCompactionThreshold(autoCompactionThreshold),
+		runtimepkg.WithParallelismConfig(parallelism),
+		runtimepkg.WithWorkspacePromptContext(cwd),
+	}
+	if permissionPrompter != nil {
+		options = append(options, runtimepkg.WithPermissionPrompter(permissionPrompter))
+	}
+	if len(hookConfigs) > 0 {
+		options = append(options, runtimepkg.WithHookRunner(runtimepkg.NewShellHookRunner(hookConfigs)))
+	}
+	switch {
+	case askHandler != nil:
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionAndMCP(cwd, askHandler, mcpManager)))
+	case mcpManager != nil:
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCP(cwd, mcpManager)))
+	}
+	return options
+}
+func replPermissionPolicy(mode config.PermissionMode, allowedTools []string, pluginTools []runtimepkg.PluginTool) runtimepkg.PermissionPolicy {
+	policy := runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)
+	for _, tool := range pluginTools {
+		required, err := runtimepkg.PermissionModeFromPlugin(tool.RequiredPermission())
+		if err == nil {
+			policy = policy.WithToolRequirement(tool.Definition().Name, required)
+		}
+	}
+	return policy
+}
+func mcpServerManagerFromConfig(collection config.McpConfigCollection, configHome string) *mcppkg.McpServerManager {
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if len(configs) == 0 && len(unsupported) == 0 {
+		return nil
+	}
+	manager := mcppkg.NewMcpServerManagerWithUnsupported(configs, unsupported, 15_000, 60_000)
+	if filepath.Base(configHome) != ".tastecode" {
+		configHome = filepath.Join(configHome, ".tastecode")
+	}
+	_ = manager.EnableStatusPersistence(filepath.Join(configHome, "mcp-status.json"))
+	return manager
+}
+func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome string, cwd string) (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
+	if filepath.Base(configHome) != ".tastecode" {
+		configHome = filepath.Join(configHome, ".tastecode")
+	}
+	cfg := pluginpkg.NewManagerConfig(configHome)
+	cfg.EnabledPlugins = copyBoolMap(pluginConfig.EnabledPlugins)
+	cfg.ExternalDirs = resolvePluginDirs(cwd, pluginConfig.ExternalDirectories)
+	if pluginConfig.InstallRoot != nil && strings.TrimSpace(*pluginConfig.InstallRoot) != "" {
+		cfg.InstallRoot = resolveConfigPath(cwd, *pluginConfig.InstallRoot)
+	}
+	if pluginConfig.RegistryPath != nil && strings.TrimSpace(*pluginConfig.RegistryPath) != "" {
+		cfg.RegistryPath = resolveConfigPath(cwd, *pluginConfig.RegistryPath)
+	}
+	if pluginConfig.BundledRoot != nil && strings.TrimSpace(*pluginConfig.BundledRoot) != "" {
+		cfg.BundledRoot = resolveConfigPath(cwd, *pluginConfig.BundledRoot)
+	} else if bundledRoot := findBundledPluginsRoot(cwd, configHome); bundledRoot != "" {
+		cfg.BundledRoot = bundledRoot
+	}
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	return manager, failures
+}
+func copyBoolMap(values map[string]bool) map[string]bool {
+	copied := make(map[string]bool, len(values))
+	for key, value := range values {
+		copied[key] = value
+	}
+	return copied
+}
+func resolvePluginDirs(cwd string, dirs []string) []string {
+	resolved := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		if strings.TrimSpace(dir) == "" {
+			continue
+		}
+		resolved = append(resolved, resolveConfigPath(cwd, dir))
+	}
+	return resolved
+}
+func findProjectPluginsRoot(cwd string) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return ""
+	}
+	for {
+		for _, candidate := range []string{
+			filepath.Join(abs, "plugins"),
+			filepath.Join(abs, "go", "plugins"),
+		} {
+			if pluginRootHasManifests(candidate) {
+				return candidate
+			}
+		}
+		parent := filepath.Dir(abs)
+		if parent == abs {
+			return ""
+		}
+		abs = parent
+	}
+}
+func findBundledPluginsRoot(cwd string, configHome string) string {
+	if root := findProjectPluginsRoot(cwd); root != "" {
+		return root
+	}
+
+	var candidates []string
+	if strings.TrimSpace(configHome) != "" {
+		home := configHome
+		if filepath.Base(home) != ".tastecode" {
+			home = filepath.Join(home, ".tastecode")
+		}
+		candidates = append(candidates, filepath.Join(home, "plugins", "bundled"))
+	}
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "plugins"),
+			filepath.Join(exeDir, "..", "plugins"),
+			filepath.Join(exeDir, "..", "share", "tastecode", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "plugins"),
+		)
+	}
+	if _, sourceFile, _, ok := goruntime.Caller(0); ok {
+		sourceRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", ".."))
+		candidates = append(candidates, filepath.Join(sourceRoot, "plugins"))
+	}
+
+	for _, candidate := range candidates {
+		if pluginRootHasManifests(candidate) {
+			return filepath.Clean(candidate)
+		}
+	}
+	return ""
+}
+func pluginRootHasManifests(root string) bool {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return false
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		if _, err := os.Stat(filepath.Join(dir, "plugin.json")); err == nil {
+			return true
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".claude-plugin", "plugin.json")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+func resolveConfigPath(cwd string, path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(cwd, path)
+}
+func enabledPluginTools(manager *pluginpkg.PluginManager) []*pluginpkg.PluginTool {
+	if manager == nil {
+		return nil
+	}
+	return manager.EnabledTools()
+}
+func initializeRegisteredPlugins(manager *pluginpkg.PluginManager) error {
+	if manager == nil {
+		return nil
+	}
+	return manager.Initialize()
+}
+func runPluginLifecycleCommand(p *pluginpkg.RegisteredPlugin, phase string, command string) error {
+	tool := &pluginpkg.PluginTool{
+		PluginID:   p.Metadata.ID,
+		PluginName: p.Metadata.Name,
+		Name:       "lifecycle_" + phase,
+		Command:    "sh",
+		Args:       []string{"-lc", command},
+		Root:       p.Metadata.Root,
+	}
+	_, err := tool.ExecuteJSON(`{"phase":` + jsonString(phase) + `}`)
+	return err
+}
+func hookConfigsFromFeatureConfig(base config.RuntimeHookConfig, manager *pluginpkg.PluginManager) []runtimepkg.HookConfig {
+	builder := runtimepkg.NewHookConfigBuilder(60)
+	addHooks := func(hooks config.RuntimeHookConfig) {
+		for _, cmd := range hooks.PreToolUse {
+			builder.AddPreToolUse(cmd)
+		}
+		for _, cmd := range hooks.PostToolUse {
+			builder.AddPostToolUse(cmd)
+		}
+		for _, cmd := range hooks.PostToolUseFailure {
+			builder.AddPostToolUseFailure(cmd)
+		}
+	}
+	addHooks(base)
+	if manager != nil {
+		pluginHooks := manager.AggregatedHooks()
+		addHooks(config.RuntimeHookConfig{
+			PreToolUse:         pluginHooks.PreToolUse,
+			PostToolUse:        pluginHooks.PostToolUse,
+			PostToolUseFailure: pluginHooks.PostToolUseFailure,
+		})
+	}
+	return builder.Build()
+}
+func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.ServerConfig {
+	configs, _ := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	return configs
+}
+func mcpServerConfigsAndUnsupportedFromConfig(collection config.McpConfigCollection) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
+	if len(collection.Servers) == 0 {
+		return []mcppkg.ServerConfig{defaultGitHubMcpServerConfig()}, nil
+	}
+	names := make([]string, 0, len(collection.Servers))
+	for name := range collection.Servers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	configs := make([]mcppkg.ServerConfig, 0, len(names))
+	unsupported := make([]mcppkg.UnsupportedMcpServer, 0)
+	for _, name := range names {
+		scoped := collection.Servers[name]
+		switch cfg := scoped.Config.(type) {
+		case config.McpStdioServerConfig:
+			configs = append(configs, mcpServerConfigFromStdio(name, cfg))
+		case *config.McpStdioServerConfig:
+			if cfg != nil {
+				configs = append(configs, mcpServerConfigFromStdio(name, *cfg))
+			}
+		case config.McpRemoteServerConfig:
+			transport := remoteMcpTransport(cfg.Transport)
+			configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), cfg.OAuth))
+		case *config.McpRemoteServerConfig:
+			if cfg != nil {
+				transport := remoteMcpTransport(cfg.Transport)
+				configs = append(configs, mcpServerConfigFromRemote(name, transport, cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), cfg.OAuth))
+			}
+		case config.McpWebSocketServerConfig:
+			configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), nil))
+		case *config.McpWebSocketServerConfig:
+			if cfg != nil {
+				configs = append(configs, mcpServerConfigFromRemote(name, "websocket", cfg.URL, cfg.Headers, stringPtrValue(cfg.HeadersHelper), nil))
+			}
+		case config.McpSdkServerConfig, *config.McpSdkServerConfig:
+			unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "sdk", Reason: "SDK MCP transport is configured but not available in this Go runtime yet"})
+		case config.McpManagedProxyServerConfig:
+			configs = append(configs, mcpServerConfigFromManagedProxy(name, cfg))
+		case *config.McpManagedProxyServerConfig:
+			if cfg != nil {
+				configs = append(configs, mcpServerConfigFromManagedProxy(name, *cfg))
+			}
+		default:
+			unsupported = append(unsupported, mcppkg.UnsupportedMcpServer{ServerName: name, Transport: "unknown", Reason: "unknown MCP transport configuration"})
+		}
+	}
+	return configs, unsupported
+}
+func remoteMcpTransport(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "sse":
+		return "sse"
+	case "streamable_http":
+		return "streamable_http"
+	default:
+		return "http"
+	}
+}
+func unsupportedMcpServerFromRemote(name, transport, url string, authRequired bool, oauth *config.McpOAuthConfig) mcppkg.UnsupportedMcpServer {
+	reason := fmt.Sprintf("%s MCP transport is configured for %s but native remote transport is not available in this Go runtime yet", transport, url)
+	if authRequired {
+		reason = fmt.Sprintf("%s MCP transport is configured for %s; authentication flow is required before startup", transport, url)
+	}
+	return mcppkg.UnsupportedMcpServer{
+		ServerName:   name,
+		Transport:    transport,
+		Reason:       reason,
+		AuthRequired: authRequired,
+		OAuth:        oauth,
+	}
+}
+func mcpServerConfigFromRemote(name, transport, url string, headers map[string]string, headersHelper string, oauth *config.McpOAuthConfig) mcppkg.ServerConfig {
+	copiedHeaders := make(map[string]string, len(headers))
+	for key, value := range headers {
+		copiedHeaders[key] = value
+	}
+	return mcppkg.ServerConfig{
+		Name:          name,
+		Transport:     transport,
+		URL:           url,
+		Headers:       copiedHeaders,
+		HeadersHelper: strings.TrimSpace(headersHelper),
+		OAuth:         oauth,
+	}
+}
+func mcpServerConfigFromManagedProxy(name string, cfg config.McpManagedProxyServerConfig) mcppkg.ServerConfig {
+	headers := map[string]string{}
+	if strings.TrimSpace(cfg.ID) != "" {
+		headers["X-TasteCode-MCP-Proxy-ID"] = strings.TrimSpace(cfg.ID)
+	}
+	return mcppkg.ServerConfig{
+		Name:      name,
+		Transport: "managed_proxy",
+		URL:       cfg.URL,
+		Headers:   headers,
+	}
+}
+func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
+	return mcppkg.ServerConfig{
+		Name:    "github",
+		Command: "docker",
+		Args: []string{
+			"run",
+			"-i",
+			"--rm",
+			"-e",
+			"GITHUB_PERSONAL_ACCESS_TOKEN",
+			"-e",
+			"GITHUB_TOOLSETS",
+			"ghcr.io/github/github-mcp-server",
+			"stdio",
+		},
+	}
+}
+func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcppkg.ServerConfig {
+	return mcppkg.ServerConfig{
+		Name:    name,
+		Command: cfg.Command,
+		Args:    append([]string(nil), cfg.Args...),
+		Env:     cloneStringMap(cfg.Env),
+	}
+}
+func registerLspServersFromConfig(collection config.LspConfigCollection, cwd string) []string {
+	if len(collection.Servers) == 0 {
+		return nil
+	}
+	languages := make([]string, 0, len(collection.Servers))
+	for language := range collection.Servers {
+		languages = append(languages, language)
+	}
+	sort.Strings(languages)
+
+	registered := make([]string, 0, len(languages))
+	registry := runtimepkg.GetLspRegistry()
+	for _, language := range languages {
+		cfg := collection.Servers[language]
+		if cfg.Disabled || strings.TrimSpace(cfg.Command) == "" {
+			continue
+		}
+		lang := normalizeLspLanguage(cfg.Language)
+		if lang == "" {
+			lang = normalizeLspLanguage(language)
+		}
+		var rootPath *string
+		if cfg.RootPath != "" {
+			root := cfg.RootPath
+			if !filepath.IsAbs(root) {
+				root = filepath.Join(cwd, root)
+			}
+			rootPath = &root
+		}
+		args := append([]string(nil), cfg.Args...)
+		if args == nil {
+			args = []string{"--stdio"}
+		}
+		registry.RegisterWithCommandArgs(lang, lsp.LspServerStatusConnected, rootPath, append([]string(nil), cfg.Capabilities...), cfg.Command, args)
+		registered = append(registered, lang)
+	}
+	return registered
+}
+
+type lspDefaultServer struct {
+	Language          string
+	CommandCandidates []string
+	Args              []string
+	Capabilities      []string
+}
+
+var defaultLspServers = []lspDefaultServer{
+	{
+		Language:          "go",
+		CommandCandidates: []string{"gopls"},
+		Args:              []string{"serve"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "rust",
+		CommandCandidates: []string{"rust-analyzer"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "typescript",
+		CommandCandidates: []string{"typescript-language-server", "vtsls"},
+		Args:              []string{"--stdio"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "javascript",
+		CommandCandidates: []string{"typescript-language-server", "vtsls"},
+		Args:              []string{"--stdio"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+	{
+		Language:          "python",
+		CommandCandidates: []string{"pyright-langserver", "pylsp"},
+		Args:              []string{"--stdio"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion"},
+	},
+	{
+		Language:          "lua",
+		CommandCandidates: []string{"lua-language-server"},
+		Capabilities:      []string{"diagnostics", "hover", "definition", "references", "symbols", "completion", "format"},
+	},
+}
+
+type lspCommandLookup func(string) (string, error)
+
+func configuredLspLanguageSet(collection config.LspConfigCollection) map[string]bool {
+	result := make(map[string]bool, len(collection.Servers))
+	for key, cfg := range collection.Servers {
+		language := normalizeLspLanguage(cfg.Language)
+		if language == "" {
+			language = normalizeLspLanguage(key)
+		}
+		if language != "" {
+			result[language] = true
+		}
+	}
+	return result
+}
+func registerDefaultLspServers(cwd string, skip map[string]bool, lookup lspCommandLookup) []string {
+	if lookup == nil {
+		lookup = exec.LookPath
+	}
+	registered := make([]string, 0)
+	registry := runtimepkg.GetLspRegistry()
+	for _, candidate := range defaultLspServers {
+		language := normalizeLspLanguage(candidate.Language)
+		if skip[language] || registry.Get(language) != nil {
+			continue
+		}
+		commandPath := resolveDefaultLspCommand(cwd, candidate.CommandCandidates, lookup)
+		if commandPath == "" {
+			continue
+		}
+		root := cwd
+		args := append([]string(nil), candidate.Args...)
+		registry.RegisterWithCommandArgs(language, lsp.LspServerStatusConnected, &root, append([]string(nil), candidate.Capabilities...), commandPath, args)
+		registered = append(registered, language)
+	}
+	sort.Strings(registered)
+	return registered
+}
+func normalizeLspLanguage(language string) string {
+	switch strings.ToLower(strings.TrimSpace(language)) {
+	case "golang":
+		return "go"
+	case "ts", "tsx":
+		return "typescript"
+	case "js", "jsx":
+		return "javascript"
+	default:
+		return strings.ToLower(strings.TrimSpace(language))
+	}
+}
+func resolveDefaultLspCommand(cwd string, candidates []string, lookup lspCommandLookup) string {
+	for _, command := range candidates {
+		if path, err := lookup(command); err == nil && strings.TrimSpace(path) != "" {
+			return path
+		}
+		if path := projectLocalLspCommand(cwd, command); path != "" {
+			return path
+		}
+		if path := userLocalLspCommand(command); path != "" {
+			return path
+		}
+	}
+	return ""
+}
+func projectLocalLspCommand(cwd string, command string) string {
+	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(command) == "" {
+		return ""
+	}
+	candidates := []string{filepath.Join(cwd, "node_modules", ".bin", command)}
+	if goruntime.GOOS == "windows" {
+		candidates = append(candidates, filepath.Join(cwd, "node_modules", ".bin", command+".cmd"))
+	}
+	for _, path := range candidates {
+		info, err := os.Stat(path)
+		if err == nil && !info.IsDir() {
+			return path
+		}
+	}
+	return ""
+}
+func userLocalLspCommand(command string) string {
+	if command != "gopls" {
+		return ""
+	}
+	candidates := make([]string, 0, 3)
+	if gobin := strings.TrimSpace(os.Getenv("GOBIN")); gobin != "" {
+		candidates = append(candidates, filepath.Join(gobin, command))
+	}
+	if gopath := strings.TrimSpace(os.Getenv("GOPATH")); gopath != "" {
+		candidates = append(candidates, filepath.Join(gopath, "bin", command))
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		candidates = append(candidates, filepath.Join(home, "go", "bin", command))
+	}
+	for _, path := range candidates {
+		info, err := os.Stat(path)
+		if err == nil && !info.IsDir() {
+			return path
+		}
+	}
+	return ""
+}
+func cloneStringMap(values map[string]string) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	cloned := make(map[string]string, len(values))
+	for key, value := range values {
+		cloned[key] = value
+	}
+	return cloned
+}

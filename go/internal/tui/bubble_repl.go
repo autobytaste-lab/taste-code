@@ -34,6 +34,8 @@ type BubbleREPLConfig struct {
 	ProviderError   string
 	SessionID       string
 	AutosavePath    string
+	SessionBackend  string
+	SessionURI      string
 	PermissionMode  string
 	Theme           string
 	CWD             string
@@ -48,6 +50,7 @@ type BubbleREPLConfig struct {
 // BubbleREPLStreamEvent streams assistant deltas and finish state into the active TUI response.
 type BubbleREPLStreamEvent struct {
 	Text          string
+	Reasoning     string
 	FinishReason  string
 	Tool          *BubbleREPLToolBlock
 	Ask           *BubbleREPLAskPrompt

@@ -2184,6 +2184,8 @@ bool _chatMessageHasTranscriptContent(ChatMessage message) {
           return true;
         }
         break;
+      case ConversationElementKind.reasoning:
+        break;
       case ConversationElementKind.tool:
         if (element.tool != null) {
           return true;
@@ -2211,6 +2213,8 @@ String formatChatMessageTranscript(ChatMessage message) {
         if (text.isNotEmpty) {
           lines.add(text);
         }
+        break;
+      case ConversationElementKind.reasoning:
         break;
       case ConversationElementKind.tool:
         final tool = element.tool;

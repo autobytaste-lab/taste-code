@@ -441,42 +441,20 @@ func TestSaveAndLoadWithWorkspaceRoot(t *testing.T) {
 	}
 }
 
-func TestIncrementalPersistence(t *testing.T) {
+func TestPushUserTextDoesNotPersistDirectly(t *testing.T) {
 	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "incremental.jsonl")
+	path := filepath.Join(tmpDir, "domain-only.jsonl")
 
 	sess := New()
 	sess.WithPersistencePath(path)
 
-	// First message triggers bootstrap (full save)
 	err := sess.PushUserText("First prompt")
 	if err != nil {
 		t.Fatalf("PushUserText error: %v", err)
 	}
 
-	data, _ := os.ReadFile(path)
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	metaLines := 0
-	for _, line := range lines {
-		if strings.Contains(line, `"type":"session_meta"`) || strings.Contains(line, `"type": "session_meta"`) {
-			metaLines++
-		}
-	}
-
-	if metaLines != 1 {
-		t.Errorf("expected 1 meta record in bootstrap, got %d", metaLines)
-	}
-
-	// Subsequent messages should append only the message line
-	initialSize := fileSize(path)
-	err = sess.PushUserText("Second prompt")
-	if err != nil {
-		t.Fatalf("PushUserText error: %v", err)
-	}
-
-	newSize := fileSize(path)
-	if newSize <= initialSize {
-		t.Errorf("file size should increase after append, %d -> %d", initialSize, newSize)
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("PushUserText should not write persistence path, stat error = %v", statErr)
 	}
 }
 

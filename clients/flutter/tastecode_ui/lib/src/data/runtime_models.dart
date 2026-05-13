@@ -20,7 +20,35 @@ import 'turn_summary.dart';
 
 enum MessageRole { user, assistant }
 
-enum ConversationElementKind { text, tool, ask }
+enum ConversationElementKind { text, reasoning, tool, ask }
+
+enum ConversationDisplayMode { auto, codex, lmstudio }
+
+ConversationDisplayMode normalizeConversationDisplayMode(String value) {
+  final normalized = value.trim().toLowerCase().replaceAll('_', '-');
+  switch (normalized) {
+    case 'lmstudio':
+    case 'lm-studio':
+    case 'local':
+      return ConversationDisplayMode.lmstudio;
+    case 'codex':
+    case 'openai':
+      return ConversationDisplayMode.codex;
+    default:
+      return ConversationDisplayMode.auto;
+  }
+}
+
+String conversationDisplayModeValue(ConversationDisplayMode mode) {
+  switch (mode) {
+    case ConversationDisplayMode.lmstudio:
+      return 'lmstudio';
+    case ConversationDisplayMode.codex:
+      return 'codex';
+    case ConversationDisplayMode.auto:
+      return 'auto';
+  }
+}
 
 String previewText(String raw, {int max = 120}) {
   final compact = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -352,14 +380,34 @@ String chatEndUserDisplayText(String text, {String fallback = ''}) {
 String chatHistoryDisplayTitle(String title,
     {String fallback = 'Chat history'}) {
   final displayText = chatEndUserDisplayText(title, fallback: fallback);
-  return displayText.isEmpty
+  if (displayText.isNotEmpty) {
+    return previewText(displayText, max: 72);
+  }
+  final fallbackText = chatEndUserDisplayText(fallback);
+  return fallbackText.isEmpty
       ? 'Chat history'
-      : previewText(displayText, max: 72);
+      : previewText(fallbackText, max: 72);
+}
+
+bool _isIdentifierHistoryTitle(String title, String chatId) {
+  final normalizedTitle = title.trim();
+  final normalizedId = chatId.trim();
+  return normalizedTitle.isNotEmpty &&
+      normalizedId.isNotEmpty &&
+      normalizedTitle == normalizedId;
 }
 
 class ConversationElement {
   ConversationElement.text(String text)
       : kind = ConversationElementKind.text,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null;
+
+  ConversationElement.reasoning(String text)
+      : kind = ConversationElementKind.reasoning,
         toolKey = '',
         _textBuffer = StringBuffer(text),
         _textCache = text,
@@ -412,19 +460,27 @@ class ChatMessage {
     List<ChatAttachment> attachments = const [],
   })  : role = MessageRole.user,
         attachments = List<ChatAttachment>.unmodifiable(attachments),
+        conversationDisplayMode = ConversationDisplayMode.codex,
         _textBuffer = StringBuffer(text),
         _textCache = text,
+        _reasoningBuffer = StringBuffer(),
+        _reasoningCache = '',
         turnDone = true,
         startedAt = startedAt ?? DateTime.now() {
     completedAt = this.startedAt;
   }
 
   ChatMessage.assistant(String text,
-      {this.turnDone = true, DateTime? startedAt})
+      {this.turnDone = true,
+      DateTime? startedAt,
+      this.conversationDisplayMode = ConversationDisplayMode.codex,
+      String reasoningText = ''})
       : role = MessageRole.assistant,
         attachments = const [],
         _textBuffer = StringBuffer(text),
         _textCache = text,
+        _reasoningBuffer = StringBuffer(reasoningText),
+        _reasoningCache = reasoningText,
         startedAt = startedAt ?? DateTime.now() {
     if (turnDone) {
       completedAt = this.startedAt;
@@ -434,8 +490,11 @@ class ChatMessage {
   final MessageRole role;
   final DateTime startedAt;
   final List<ChatAttachment> attachments;
+  final ConversationDisplayMode conversationDisplayMode;
   StringBuffer _textBuffer;
   String? _textCache;
+  final StringBuffer _reasoningBuffer;
+  String? _reasoningCache;
   int _renderRevision = 0;
   List<ConversationElement>? _displayElementsCache;
   String? _copyTextCache;
@@ -451,6 +510,11 @@ class ChatMessage {
   String turnChangeActionError = '';
 
   String get text => _textCache ??= _textBuffer.toString();
+
+  String get reasoningText => _reasoningCache ??= _reasoningBuffer.toString();
+
+  bool get usesLMStudioConversationDisplay =>
+      conversationDisplayMode == ConversationDisplayMode.lmstudio;
 
   set text(String value) {
     _textBuffer = StringBuffer(value);
@@ -471,12 +535,36 @@ class ChatMessage {
     if (cached != null) {
       return cached;
     }
-    final value = displayElements
-        .where((element) => element.kind == ConversationElementKind.text)
-        .map((element) => element.text)
-        .where((text) => text.trim().isNotEmpty)
-        .join('\n\n');
-    return _copyTextCache = value.trim().isNotEmpty ? value : text;
+    final seenLMStudioText = <String>[];
+    final segments = <String>[];
+    final elementsForCopy = displayElements;
+    for (var index = 0; index < elementsForCopy.length; index++) {
+      final element = elementsForCopy[index];
+      if (element.kind != ConversationElementKind.text) {
+        continue;
+      }
+      final segment = element.text;
+      if (segment.trim().isEmpty) {
+        continue;
+      }
+      var copySegment = segment;
+      if (usesLMStudioConversationDisplay) {
+        copySegment =
+            dedupeLMStudioRepeatedAssistantText(segment, seenLMStudioText);
+        rememberLMStudioRepeatedAssistantText(segment, seenLMStudioText);
+        if (copySegment.trim().isEmpty) {
+          continue;
+        }
+      } else {
+        seenLMStudioText.add(copySegment);
+      }
+      segments.add(copySegment);
+    }
+    final value = segments.join('\n\n');
+    if (value.trim().isNotEmpty) {
+      return _copyTextCache = value;
+    }
+    return _copyTextCache = usesLMStudioConversationDisplay ? '' : text;
   }
 
   Duration elapsed([DateTime? now]) {
@@ -488,6 +576,29 @@ class ChatMessage {
   void markTurnDone([DateTime? at]) {
     turnDone = true;
     completedAt ??= at ?? DateTime.now();
+    finishRunningTools();
+  }
+
+  void finishRunningTools() {
+    var changed = false;
+    for (final entry in tools.entries.toList()) {
+      final tool = entry.value;
+      if (!tool.running) {
+        continue;
+      }
+      final finished = tool.copyWith(running: false);
+      tools[entry.key] = finished;
+      for (final element in elements) {
+        if (element.kind == ConversationElementKind.tool &&
+            element.toolKey == entry.key) {
+          element.tool = finished;
+        }
+      }
+      changed = true;
+    }
+    if (changed) {
+      _markRenderDirty();
+    }
   }
 
   List<ConversationElement> get displayElements {
@@ -498,6 +609,8 @@ class ChatMessage {
     final value = elements.isNotEmpty
         ? List<ConversationElement>.unmodifiable(elements)
         : List<ConversationElement>.unmodifiable([
+            if (reasoningText.trim().isNotEmpty)
+              ConversationElement.reasoning(reasoningText),
             if (text.trim().isNotEmpty) ConversationElement.text(text),
             for (final tool in tools.values) ConversationElement.tool(tool),
             for (final ask in asks) ConversationElement.ask(ask),
@@ -521,6 +634,22 @@ class ChatMessage {
     _markRenderDirty();
   }
 
+  void appendReasoning(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    _reasoningBuffer.write(value);
+    _reasoningCache = null;
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == ConversationElementKind.reasoning) {
+      last.appendText(value);
+      _markRenderDirty();
+      return;
+    }
+    elements.add(ConversationElement.reasoning(value));
+    _markRenderDirty();
+  }
+
   void setText(String value) {
     text = value;
     if (value.trim().isEmpty) {
@@ -539,13 +668,18 @@ class ChatMessage {
       return;
     }
     text = value;
-    if (elements.isNotEmpty &&
-        elements.first.kind == ConversationElementKind.text) {
-      elements.first.text = value + elements.first.text;
+    var insertIndex = 0;
+    while (insertIndex < elements.length &&
+        elements[insertIndex].kind == ConversationElementKind.reasoning) {
+      insertIndex++;
+    }
+    if (insertIndex < elements.length &&
+        elements[insertIndex].kind == ConversationElementKind.text) {
+      elements[insertIndex].text = value + elements[insertIndex].text;
       _markRenderDirty();
       return;
     }
-    elements.insert(0, ConversationElement.text(value));
+    elements.insert(insertIndex, ConversationElement.text(value));
     _markRenderDirty();
   }
 
@@ -568,6 +702,190 @@ class ChatMessage {
     asks.add(ask);
     elements.add(ConversationElement.ask(ask));
     _markRenderDirty();
+  }
+}
+
+String lmStudioRepeatedAssistantTextKey(String text) {
+  final compact = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact.length < 24) {
+    return '';
+  }
+  return compact.toLowerCase();
+}
+
+bool conversationElementHasActionAfter(
+  List<ConversationElement> elements,
+  int index,
+) {
+  for (var i = index + 1; i < elements.length; i++) {
+    final element = elements[i];
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      return true;
+    }
+    if (element.kind == ConversationElementKind.ask && element.ask != null) {
+      return true;
+    }
+  }
+  return false;
+}
+
+List<String> visibleLMStudioAssistantTextBlocks(
+  List<ConversationElement> elements,
+) {
+  final seenTextBlocks = <String>[];
+  final visible = <String>[];
+  for (final element in elements) {
+    if (element.kind != ConversationElementKind.text) {
+      continue;
+    }
+    final text = element.text;
+    if (text.trim().isEmpty) {
+      continue;
+    }
+    final deduped = dedupeLMStudioRepeatedAssistantText(text, seenTextBlocks);
+    rememberLMStudioRepeatedAssistantText(text, seenTextBlocks);
+    if (deduped.trim().isEmpty) {
+      continue;
+    }
+    visible.add(deduped);
+  }
+  return visible;
+}
+
+List<String> lmStudioAssistantTextDedupeBlocks(
+  List<ConversationElement> elements,
+) {
+  final blocks = <String>[];
+  for (final element in elements) {
+    if (element.kind != ConversationElementKind.text) {
+      continue;
+    }
+    rememberLMStudioRepeatedAssistantText(element.text, blocks);
+  }
+  return blocks;
+}
+
+void rememberLMStudioRepeatedAssistantText(
+  String text,
+  List<String> previousTextBlocks,
+) {
+  final trimmed = text.trim();
+  if (lmStudioRepeatedAssistantTextKey(trimmed).isEmpty) {
+    return;
+  }
+  previousTextBlocks.add(trimmed);
+  for (final part in trimmed.split(RegExp(r'\n\s*\n+'))) {
+    final normalized = part.trim();
+    if (lmStudioRepeatedAssistantTextKey(normalized).isEmpty) {
+      continue;
+    }
+    if (lmStudioRepeatedAssistantTextKey(normalized) ==
+        lmStudioRepeatedAssistantTextKey(trimmed)) {
+      continue;
+    }
+    previousTextBlocks.add(normalized);
+  }
+}
+
+String dedupeLMStudioRepeatedAssistantText(
+  String text,
+  List<String> previousTextBlocks,
+) {
+  var value = text;
+  for (final previous in previousTextBlocks) {
+    value = _stripLMStudioRepeatedTextPrefix(value, previous);
+    if (value.trim().isEmpty) {
+      return '';
+    }
+  }
+  value = _collapseLMStudioRepeatedParagraphs(value);
+  final key = lmStudioRepeatedAssistantTextKey(value);
+  if (key.isEmpty) {
+    return value;
+  }
+  for (final previous in previousTextBlocks) {
+    if (lmStudioRepeatedAssistantTextKey(previous) == key) {
+      return '';
+    }
+  }
+  return value;
+}
+
+String _collapseLMStudioRepeatedParagraphs(String text) {
+  final parts = text
+      .trim()
+      .split(RegExp(r'\n\s*\n+'))
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .toList();
+  if (parts.length < 2) {
+    return text;
+  }
+  final collapsed = <String>[];
+  var lastKey = '';
+  for (final part in parts) {
+    final key = lmStudioRepeatedAssistantTextKey(part);
+    if (key.isNotEmpty && key == lastKey) {
+      continue;
+    }
+    collapsed.add(part);
+    lastKey = key;
+  }
+  return collapsed.join('\n\n');
+}
+
+bool shouldInsertFinalAssistantOutput(
+  ChatMessage assistant,
+  String finalOutput,
+) {
+  final output = finalOutput.trim();
+  if (output.isEmpty) {
+    return false;
+  }
+  final existing = assistant.text.trim();
+  if (existing.isEmpty) {
+    return true;
+  }
+  if (existing == output) {
+    return false;
+  }
+  if (!assistant.usesLMStudioConversationDisplay) {
+    return false;
+  }
+  final existingKey = lmStudioRepeatedAssistantTextKey(existing);
+  final outputKey = lmStudioRepeatedAssistantTextKey(output);
+  if (existingKey.isNotEmpty && existingKey == outputKey) {
+    return false;
+  }
+  final visibleBlocks =
+      visibleLMStudioAssistantTextBlocks(assistant.displayElements);
+  final deduped = dedupeLMStudioRepeatedAssistantText(
+    output,
+    lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
+  );
+  if (visibleBlocks.isEmpty) {
+    return deduped.trim().isNotEmpty;
+  }
+  return deduped.trim().isNotEmpty && deduped.trim() != output;
+}
+
+String _stripLMStudioRepeatedTextPrefix(String text, String previous) {
+  final previousTrimmed = previous.trim();
+  if (lmStudioRepeatedAssistantTextKey(previousTrimmed).isEmpty) {
+    return text;
+  }
+  var value = text;
+  while (true) {
+    final leftTrimmed = value.trimLeft();
+    if (!leftTrimmed.startsWith(previousTrimmed)) {
+      return value;
+    }
+    final leadingLength = value.length - leftTrimmed.length;
+    final tail = leftTrimmed.substring(previousTrimmed.length).trimLeft();
+    if (tail.isEmpty) {
+      return '';
+    }
+    value = '${value.substring(0, leadingLength)}$tail';
   }
 }
 
@@ -901,6 +1219,62 @@ RuntimeProviderChoice? activeProviderChoice(
     }
   }
   return null;
+}
+
+ConversationDisplayMode resolveConversationDisplayMode(
+  RuntimeProviderChoice? choice, {
+  RuntimeSession? session,
+}) {
+  final explicit = normalizeConversationDisplayMode(
+    choice?.conversationDisplay ?? '',
+  );
+  if (explicit != ConversationDisplayMode.auto) {
+    return explicit;
+  }
+  if (_providerChoiceLooksLMStudioLike(choice, session: session)) {
+    return ConversationDisplayMode.lmstudio;
+  }
+  return ConversationDisplayMode.codex;
+}
+
+bool _providerChoiceLooksLMStudioLike(
+  RuntimeProviderChoice? choice, {
+  RuntimeSession? session,
+}) {
+  final values = <String>[
+    choice?.id ?? '',
+    choice?.label ?? '',
+    choice?.provider ?? '',
+    choice?.type ?? '',
+    session?.provider ?? '',
+  ].map((value) => value.trim().toLowerCase()).toList();
+  if (choice?.local == true ||
+      values.any((value) =>
+          value == 'local' ||
+          value == 'lmstudio' ||
+          value == 'lm-studio' ||
+          value == 'openai-compatible')) {
+    return true;
+  }
+  if ((choice?.openAIAPI.trim().toLowerCase() ?? '') == 'responses' &&
+      _providerBaseUrlLooksLocal(choice?.baseUrl ?? '')) {
+    return true;
+  }
+  return false;
+}
+
+bool _providerBaseUrlLooksLocal(String value) {
+  final uri = Uri.tryParse(value.trim());
+  final host = uri?.host.trim().toLowerCase() ?? '';
+  if (host.isEmpty) {
+    return false;
+  }
+  return host == 'localhost' ||
+      host == '127.0.0.1' ||
+      host == '::1' ||
+      host.startsWith('192.168.') ||
+      host.startsWith('10.') ||
+      RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(host);
 }
 
 List<String> composerModelChoices(
@@ -2467,6 +2841,44 @@ class TasteCodeApi {
     return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<SessionPersistenceStatus> fetchSessionPersistence({
+    String? cwd,
+  }) async {
+    final response = await _client
+        .get(_uri(_withWorkspaceQuery('/api/session-persistence', cwd)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return SessionPersistenceStatus.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<SessionPersistenceActionResult> runSessionPersistenceAction(
+    String action, {
+    String? cwd,
+    String? sqlitePath,
+  }) async {
+    final body = <String, String>{
+      'action': action,
+    };
+    final trimmedSQLitePath = sqlitePath?.trim() ?? '';
+    if (trimmedSQLitePath.isNotEmpty) {
+      body['sqlitePath'] = trimmedSQLitePath;
+    }
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/session-persistence', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return SessionPersistenceActionResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
   Future<TailnetRuntimeStatus> fetchTailnetStatus() async {
     final response = await _client.get(_uri('/api/tailscale/status'));
     if (response.statusCode != 200) {
@@ -3256,6 +3668,99 @@ class RuntimeSettings {
       };
 }
 
+const sessionPersistenceActionMigrateJSONLToSQLite = 'migrate-jsonl-to-sqlite';
+const sessionPersistenceActionRestoreSQLiteToJSONL = 'restore-sqlite-to-jsonl';
+
+class SessionPersistenceStatus {
+  const SessionPersistenceStatus({
+    required this.backend,
+    required this.workspaceRoot,
+    required this.sqlitePath,
+    required this.postgresDsnEnv,
+    required this.postgresConfigured,
+    required this.activeSessions,
+    required this.jsonlSessions,
+    required this.sqliteSessions,
+    required this.activeError,
+    required this.jsonlError,
+    required this.sqliteError,
+  });
+
+  factory SessionPersistenceStatus.fromJson(Map<String, dynamic> json) {
+    return SessionPersistenceStatus(
+      backend: _string(json['backend'], fallback: 'jsonl'),
+      workspaceRoot: _string(json['workspaceRoot']),
+      sqlitePath: _string(json['sqlitePath']),
+      postgresDsnEnv: _string(json['postgresDsnEnv']),
+      postgresConfigured: _bool(json['postgresConfigured']),
+      activeSessions: _int(json['activeSessions']),
+      jsonlSessions: _int(json['jsonlSessions']),
+      sqliteSessions: _int(json['sqliteSessions']),
+      activeError: _string(json['activeError']),
+      jsonlError: _string(json['jsonlError']),
+      sqliteError: _string(json['sqliteError']),
+    );
+  }
+
+  final String backend;
+  final String workspaceRoot;
+  final String sqlitePath;
+  final String postgresDsnEnv;
+  final bool postgresConfigured;
+  final int activeSessions;
+  final int jsonlSessions;
+  final int sqliteSessions;
+  final String activeError;
+  final String jsonlError;
+  final String sqliteError;
+
+  bool get hasError =>
+      activeError.trim().isNotEmpty ||
+      jsonlError.trim().isNotEmpty ||
+      sqliteError.trim().isNotEmpty;
+}
+
+class SessionPersistenceActionResult {
+  const SessionPersistenceActionResult({
+    required this.kind,
+    required this.action,
+    required this.workspaceRoot,
+    required this.from,
+    required this.to,
+    required this.sqlitePath,
+    required this.imported,
+    required this.skipped,
+    required this.sources,
+    required this.status,
+  });
+
+  factory SessionPersistenceActionResult.fromJson(Map<String, dynamic> json) {
+    return SessionPersistenceActionResult(
+      kind: _string(json['kind']),
+      action: _string(json['action']),
+      workspaceRoot: _string(json['workspaceRoot']),
+      from: _string(json['from']),
+      to: _string(json['to']),
+      sqlitePath: _string(json['sqlitePath']),
+      imported: _int(json['imported']),
+      skipped: _int(json['skipped']),
+      sources: _int(json['sources']),
+      status: SessionPersistenceStatus.fromJson(_jsonMap(json['status'])),
+    );
+  }
+
+  final String kind;
+  final String action;
+  final String workspaceRoot;
+  final String from;
+  final String to;
+  final String sqlitePath;
+  final int imported;
+  final int skipped;
+  final int sources;
+  final SessionPersistenceStatus status;
+}
+
 class TailnetRuntimeStatus {
   TailnetRuntimeStatus({
     required this.enabled,
@@ -3733,10 +4238,14 @@ class RuntimeProviderChoice {
   RuntimeProviderChoice({
     required this.id,
     required this.label,
+    required this.type,
     required this.provider,
     required this.model,
     required this.baseUrl,
+    required this.openAIAPI,
     required this.auth,
+    required this.local,
+    required this.conversationDisplay,
     required this.available,
     required this.active,
     required this.detail,
@@ -3746,10 +4255,16 @@ class RuntimeProviderChoice {
     return RuntimeProviderChoice(
       id: _string(json['id']),
       label: _string(json['label']),
+      type: _string(json['type']),
       provider: _string(json['provider']),
       model: _string(json['model']),
       baseUrl: _string(json['baseUrl']),
+      openAIAPI: _string(json['openAIAPI'] ?? json['openaiAPI']),
       auth: _string(json['auth']),
+      local: _bool(json['local']),
+      conversationDisplay: _string(
+        json['conversationDisplay'] ?? json['conversation_display'],
+      ),
       available:
           json.containsKey('available') ? _bool(json['available']) : true,
       active: _bool(json['active']),
@@ -3759,10 +4274,14 @@ class RuntimeProviderChoice {
 
   final String id;
   final String label;
+  final String type;
   final String provider;
   final String model;
   final String baseUrl;
+  final String openAIAPI;
   final String auth;
+  final bool local;
+  final String conversationDisplay;
   final bool available;
   final bool active;
   final String detail;
@@ -3795,10 +4314,14 @@ class RuntimeProviderChoice {
     return RuntimeProviderChoice(
       id: id,
       label: label,
+      type: type,
       provider: provider,
       model: model,
       baseUrl: baseUrl,
+      openAIAPI: openAIAPI,
       auth: auth,
+      local: local,
+      conversationDisplay: conversationDisplay,
       available: available,
       active: active ?? this.active,
       detail: detail,
@@ -4310,6 +4833,8 @@ class RuntimeSession {
     required this.provider,
     required this.sessionId,
     required this.autosavePath,
+    this.sessionBackend = '',
+    this.sessionUri = '',
     required this.permissionMode,
     required this.cwd,
     required this.providerHealth,
@@ -4325,6 +4850,8 @@ class RuntimeSession {
       provider: _string(json['provider']),
       sessionId: _string(json['sessionId']),
       autosavePath: _string(json['autosavePath']),
+      sessionBackend: _string(json['sessionBackend']),
+      sessionUri: _string(json['sessionUri']),
       permissionMode: normalizePermissionMode(_string(
         json['permissionMode'],
         fallback: tcPermissionModeDangerFullAccess,
@@ -4342,6 +4869,8 @@ class RuntimeSession {
   final String provider;
   final String sessionId;
   final String autosavePath;
+  final String sessionBackend;
+  final String sessionUri;
   final String permissionMode;
   final String cwd;
   final String providerHealth;
@@ -4355,6 +4884,8 @@ class RuntimeSession {
     String? provider,
     int? contextMax,
     String? permissionMode,
+    String? sessionBackend,
+    String? sessionUri,
     RuntimeSuperpowerStatus? superpower,
   }) {
     return RuntimeSession(
@@ -4362,6 +4893,8 @@ class RuntimeSession {
       provider: provider ?? this.provider,
       sessionId: sessionId,
       autosavePath: autosavePath,
+      sessionBackend: sessionBackend ?? this.sessionBackend,
+      sessionUri: sessionUri ?? this.sessionUri,
       permissionMode: permissionMode ?? this.permissionMode,
       cwd: cwd,
       providerHealth: providerHealth,
@@ -4703,11 +5236,15 @@ class ProjectChatHistoryItem {
   }) : createdAt = createdAt ?? DateTime.now();
 
   factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
-    final rawTitle = _string(json['title'], fallback: 'Untitled chat');
+    final chatId = _string(json['chatId']);
+    final rawTitle = _string(json['title']);
     final preview = _string(json['preview']);
     return ProjectChatHistoryItem(
-      chatId: _string(json['chatId']),
-      title: chatHistoryDisplayTitle(rawTitle, fallback: preview),
+      chatId: chatId,
+      title: chatHistoryDisplayTitle(
+        _isIdentifierHistoryTitle(rawTitle, chatId) ? '' : rawTitle,
+        fallback: preview,
+      ),
       preview: preview,
       turnCount: _int(json['turnCount']),
       userCount: _int(json['userCount'], fallback: _int(json['turnCount'])),
@@ -4727,10 +5264,13 @@ class ProjectChatHistoryItem {
     ChatConversation chat, {
     required bool active,
   }) {
+    final rawTitle = chat.resolvedTitle;
     return ProjectChatHistoryItem(
       chatId: chat.id,
-      title:
-          chatHistoryDisplayTitle(chat.resolvedTitle, fallback: chat.preview),
+      title: chatHistoryDisplayTitle(
+        _isIdentifierHistoryTitle(rawTitle, chat.id) ? '' : rawTitle,
+        fallback: chat.preview,
+      ),
       preview: chat.preview,
       turnCount: chat.userCount,
       userCount: chat.userCount,
@@ -4744,10 +5284,12 @@ class ProjectChatHistoryItem {
   }
 
   factory ProjectChatHistoryItem.fromSummary(ConversationSummary summary) {
+    final rawTitle =
+        summary.title.trim().isEmpty ? 'Chat history' : summary.title;
     return ProjectChatHistoryItem(
       chatId: summary.chatId,
       title: chatHistoryDisplayTitle(
-        summary.title.trim().isEmpty ? 'Chat history' : summary.title,
+        _isIdentifierHistoryTitle(rawTitle, summary.chatId) ? '' : rawTitle,
         fallback: summary.preview,
       ),
       preview: summary.preview,
@@ -4797,13 +5339,27 @@ class ProjectChatConversation {
   });
 
   factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
+    final chatId = _string(json['chatId']);
+    final messages = _list(json['messages'])
+        .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
+        .where((message) => message.text.trim().isNotEmpty)
+        .toList();
+    final rawTitle = _string(json['title'], fallback: 'Chat history');
+    final fallbackTitle = messages
+        .firstWhere(
+          (message) => message.role.trim().toLowerCase() == 'user',
+          orElse: () => messages.isEmpty
+              ? ProjectChatMessage(role: '', text: '')
+              : messages.first,
+        )
+        .text;
     return ProjectChatConversation(
-      chatId: _string(json['chatId']),
-      title: _string(json['title'], fallback: 'Chat history'),
-      messages: _list(json['messages'])
-          .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
-          .where((message) => message.text.trim().isNotEmpty)
-          .toList(),
+      chatId: chatId,
+      title: chatHistoryDisplayTitle(
+        _isIdentifierHistoryTitle(rawTitle, chatId) ? '' : rawTitle,
+        fallback: fallbackTitle,
+      ),
+      messages: messages,
       activeSkills: _list(json['activeSkills'] ?? json['active_skills'])
           .map((item) => ActiveSkillRef.fromJson(_jsonMap(item)))
           .where((skill) => skill.id.trim().isNotEmpty)
@@ -6337,6 +6893,7 @@ class RuntimeEvent {
 
   String get type => _string(data['type']);
   String get text => _string(data['text']);
+  String get reasoning => _string(data['reasoning'] ?? data['text']);
   String get error => _string(data['error']);
   RuntimeTool? get tool => data['tool'] == null
       ? null
@@ -6502,6 +7059,28 @@ class RuntimeTool {
       return '';
     }
     return trimmed.length > 42 ? '${trimmed.substring(0, 42)}...' : trimmed;
+  }
+
+  RuntimeTool copyWith({
+    String? id,
+    String? name,
+    String? input,
+    String? output,
+    List<String>? imagePaths,
+    List<String>? imageUrls,
+    bool? isError,
+    bool? running,
+  }) {
+    return RuntimeTool(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      input: input ?? this.input,
+      output: output ?? this.output,
+      imagePaths: imagePaths ?? this.imagePaths,
+      imageUrls: imageUrls ?? this.imageUrls,
+      isError: isError ?? this.isError,
+      running: running ?? this.running,
+    );
   }
 }
 
