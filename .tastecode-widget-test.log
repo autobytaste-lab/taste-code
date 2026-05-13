@@ -1,0 +1,107 @@
+00:00 +0: loading /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/widget_test.dart
+00:00 +0: composeSkillPrompt prefixes skills in stack order
+00:00 +1: ChatConversation reusable empty chat excludes skill scoped chats
+00:00 +2: SkillsManagerPage filters and selects skills
+00:00 +3: SkillCatalogEntry parses source and mutability
+00:00 +4: SkillDetail parses markdown
+00:00 +5: superpower mode injects brainstorming only for armed first input
+00:00 +6: plugin MCP mode loads the bundled builder skill prompt
+00:00 +7: renders TasteCode shell
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:00 +8: superpower mode opens right sidebar tab and keeps default new-chat composer
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:00 +9: plugin MCP mode shows skill composer prefix
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:01 +10: settings opens as a right sidebar tab
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:01 +11: provider manager opens the provider settings page
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:01 +12: settings renders Tailnet status and inventory refresh
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:02 +13: plugins opens in the main conversation surface
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:02 +14: opening saved chat history renders saved messages
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] scrollToBottom immediate=false scheduledAlready=false count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=2 count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=user index=0 visible=true count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+00:02 +15: switching saved chats preserves cached message display
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] scrollToBottom immediate=false scheduledAlready=false count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=2 count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=user index=0 visible=true count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+00:02 +16: slower history hydration cannot replace newer active chat
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] scrollToBottom immediate=false scheduledAlready=false count=1 counters={homeBuilds: 4, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=2 count=1 counters={homeBuilds: 5, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=user index=0 visible=true count=1 counters={homeBuilds: 5, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+00:03 +17: new chat clears visible saved history conversation
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] scrollToBottom immediate=false scheduledAlready=false count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=2 count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=user index=0 visible=true count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+00:03 +18: history hydration failure does not wipe cached chat messages
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] scrollToBottom immediate=false scheduledAlready=false count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=2 count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=user index=0 visible=true count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+00:03 +19: plugin row opens marketplace detail page
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:03 +20: plugins page skills tab renders integrated skill manager
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:03 +21: gsd mode opens a closable and restorable right-panel tab
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:03 +22: closing gsd sidebar tab leaves default new-chat composer visible
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:03 +23: conversation store integration preserves empty shell
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:03 +24: compacted chat loading state is user visible
+00:03 +25: conversation message repaint boundaries do not hide content
+00:04 +26: server control exposes public tunnel terminal handoff
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:04 +27: mobile layout omits inline workspace panels
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:04 +28: mobile superpower mode keeps composer default and uses review drawer tab
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:04 +29: browser tab exposes editable address field and navigates typed URL
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] scrollToBottom immediate=false scheduledAlready=false count=1 counters={homeBuilds: 3, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 1, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=2 count=1 counters={homeBuilds: 4, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 3, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=user index=0 visible=true count=1 counters={homeBuilds: 4, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 3, skippedScrollToBottomRequests: 0}
+00:04 +30: server control shows mobile diagnostics and push status
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:04 +31: server control avoids RenderFlex overflow on narrow doctor route
+[chat_perf] homeBuild count=1 counters={homeBuilds: 1, conversationSurfaceBuilds: 0, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] conversationSurfaceBuild messages=1 count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 0, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+[chat_perf] messageBuild role=assistant index=0 visible=true count=1 counters={homeBuilds: 2, conversationSurfaceBuilds: 1, messageBuilds: 1, activeConversationRevisions: 0, streamTextFlushes: 0, scrollToBottomRequests: 0, skippedScrollToBottomRequests: 0}
+00:04 +32: All tests passed!

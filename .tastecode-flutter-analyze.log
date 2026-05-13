@@ -1,0 +1,8 @@
+Analyzing tastecode_ui...                                       
+
+   info • The member 'state' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:74:26 • annotate_overrides
+   info • The member 'signIn' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:105:16 • annotate_overrides
+   info • The member 'retryExchange' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:110:16 • annotate_overrides
+   info • The member 'logout' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:112:16 • annotate_overrides
+
+4 issues found. (ran in 2.8s)
