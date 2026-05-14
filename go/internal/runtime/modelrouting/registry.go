@@ -150,6 +150,8 @@ func buildModelEntry(id, providerID, model string, cfg config.ModelRegistryEntry
 	if cfg.MaxOutputTokens > 0 {
 		maxOutputTokens = cfg.MaxOutputTokens
 	}
+	compactContextWindow := cfg.CompactContextWindow
+	effectiveContextWindow := EffectiveContextWindow(contextWindow, compactContextWindow)
 	enabled := true
 	if cfg.Enabled != nil {
 		enabled = *cfg.Enabled
@@ -165,18 +167,20 @@ func buildModelEntry(id, providerID, model string, cfg config.ModelRegistryEntry
 	sort.Slice(responsibilities, func(i, j int) bool { return responsibilities[i] < responsibilities[j] })
 	quality, speed, cost := defaultScoresForModel(model)
 	return ModelEntry{
-		ID:               id,
-		ProviderID:       providerID,
-		Model:            model,
-		Capabilities:     sortedModelCapabilities(capabilities),
-		Responsibilities: responsibilities,
-		Quality:          clampScore(cfg.Quality, quality),
-		Speed:            clampScore(cfg.Speed, speed),
-		Cost:             clampScore(cfg.Cost, cost),
-		ContextWindow:    contextWindow,
-		MaxOutputTokens:  maxOutputTokens,
-		Enabled:          enabled,
-		Source:           source,
+		ID:                     id,
+		ProviderID:             providerID,
+		Model:                  model,
+		Capabilities:           sortedModelCapabilities(capabilities),
+		Responsibilities:       responsibilities,
+		Quality:                clampScore(cfg.Quality, quality),
+		Speed:                  clampScore(cfg.Speed, speed),
+		Cost:                   clampScore(cfg.Cost, cost),
+		ContextWindow:          contextWindow,
+		CompactContextWindow:   compactContextWindow,
+		EffectiveContextWindow: effectiveContextWindow,
+		MaxOutputTokens:        maxOutputTokens,
+		Enabled:                enabled,
+		Source:                 source,
 	}
 }
 
