@@ -186,6 +186,30 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 		generated := uint32FromNonNegativeInt(estimateTextTokens(liveGeneratedChars))
 		return saturatingAddUint32(base, generated)
 	}
+	streamedAutoCompaction := false
+	emitAutoCompactionEvent := func(event *types.AutoCompactionEvent) {
+		if event == nil {
+			return
+		}
+		if event.RemovedMessageCount == 0 && event.BackupPath == "" {
+			return
+		}
+		streamedAutoCompaction = true
+		emit(tui.BubbleREPLStreamEvent{Compaction: &tui.BubbleREPLCompactionEvent{
+			Reason:              event.Reason,
+			TaskKind:            event.TaskKind,
+			BackupID:            backupIDFromPath(event.BackupPath),
+			RemovedMessageCount: event.RemovedMessageCount,
+			BeforeTokens:        event.BeforeTokens,
+			AfterTokens:         event.AfterTokens,
+		}})
+	}
+	emitAutoCompaction := func(summary *types.TurnSummary) {
+		if streamedAutoCompaction || summary == nil {
+			return
+		}
+		emitAutoCompactionEvent(summary.AutoCompaction)
+	}
 	emitContextWindow(saturatingAddUint32(
 		uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens()),
 		uint32FromNonNegativeInt(estimateTextTokens(len(input))),
@@ -261,22 +285,17 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 			if event.Type == types.EventMessageDelta && event.StopReason != "" {
 				emit(tui.BubbleREPLStreamEvent{FinishReason: event.StopReason})
 			}
+			if event.Type == types.EventAutoCompaction && event.AutoCompaction != nil {
+				emitAutoCompactionEvent(event.AutoCompaction)
+			}
 		}),
 	)
 	if err != nil {
+		emitAutoCompaction(summary)
 		turnMonitor.Error("repl.turn_failed", err, "session_id", turnSession.SessionID)
 		return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(turnRT, model)}, err
 	}
-	if summary.AutoCompaction != nil && (summary.AutoCompaction.RemovedMessageCount > 0 || summary.AutoCompaction.BackupPath != "") {
-		emit(tui.BubbleREPLStreamEvent{Compaction: &tui.BubbleREPLCompactionEvent{
-			Reason:              summary.AutoCompaction.Reason,
-			TaskKind:            summary.AutoCompaction.TaskKind,
-			BackupID:            backupIDFromPath(summary.AutoCompaction.BackupPath),
-			RemovedMessageCount: summary.AutoCompaction.RemovedMessageCount,
-			BeforeTokens:        summary.AutoCompaction.BeforeTokens,
-			AfterTokens:         summary.AutoCompaction.AfterTokens,
-		}})
-	}
+	emitAutoCompaction(summary)
 	result := tui.BubbleREPLSubmitResult{
 		ContextWindow: tuiContextWindow(turnRT, model),
 	}

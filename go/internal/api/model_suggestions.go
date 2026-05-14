@@ -147,6 +147,9 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 		oauthTokenPath: strings.TrimSpace(endpoint.OAuthTokenPath),
 	}
 	authSettings.inferOAuthFromAlias(endpoint.Type)
+	authSettings.inferLMStudioFromAlias(endpoint.Type)
+	authSettings.inferVMLXFromAlias(endpoint.Type)
+	authSettings.finalizeProviderDefaults()
 	if timeout <= 0 {
 		timeout = 8 * time.Second
 	}
@@ -166,6 +169,9 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 
 func (c *Client) providerModelsEndpoint() string {
 	base := strings.TrimRight(strings.TrimSpace(c.baseURL), "/")
+	if c.usesLMStudioAPI() {
+		return lmStudioModelsEndpoint(base)
+	}
 	if c.provider == config.ProviderAnthropic {
 		if strings.HasSuffix(base, "/v1") {
 			return base + "/models"
@@ -216,13 +222,13 @@ func parseProviderModelIDs(body []byte) []string {
 				walk(item)
 			}
 		case map[string]interface{}:
-			for _, key := range []string{"id", "name", "model"} {
+			for _, key := range []string{"id", "key", "model", "name"} {
 				if text, ok := v[key].(string); ok {
 					add(text)
 					return
 				}
 			}
-			for _, key := range []string{"data", "models"} {
+			for _, key := range []string{"data", "models", "loaded_instances"} {
 				if nested, ok := v[key]; ok {
 					walk(nested)
 				}
@@ -363,6 +369,9 @@ func (c *Client) providerDisplayName() string {
 	case config.ProviderAnthropic:
 		return "Anthropic"
 	case config.ProviderOpenAI:
+		if c.usesLMStudioAPI() {
+			return "LM Studio"
+		}
 		if strings.TrimSpace(c.oauthProvider) != "" {
 			return "OpenAI/" + strings.TrimSpace(c.oauthProvider)
 		}

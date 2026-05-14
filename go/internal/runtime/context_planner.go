@@ -984,6 +984,9 @@ func contextTaskNeedsLargeReserve(kind ContextTaskKind) bool {
 
 func modelContextWindowForClient(client *api.Client, threshold uint32) int {
 	if client != nil {
+		if effective := client.EffectiveContextWindow(); effective > 0 {
+			return int(effective)
+		}
 		if limit := api.GetModelTokenLimit(client.Model()); limit != nil && limit.ContextWindowTokens > 0 {
 			return int(limit.ContextWindowTokens)
 		}

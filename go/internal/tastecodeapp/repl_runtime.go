@@ -52,6 +52,7 @@ func replRuntimeOptions(
 	mode config.PermissionMode,
 	allowedTools []string,
 	monitor *logger.Logger,
+	reasoningEffort string,
 	maxIterations int,
 	autoCompactionThreshold uint32,
 	parallelism runtimepkg.ParallelismConfig,
@@ -73,6 +74,9 @@ func replRuntimeOptions(
 		runtimepkg.WithAutoCompactionThreshold(autoCompactionThreshold),
 		runtimepkg.WithParallelismConfig(parallelism),
 		runtimepkg.WithWorkspacePromptContext(cwd),
+	}
+	if strings.TrimSpace(reasoningEffort) != "" {
+		options = append(options, runtimepkg.WithReasoningEffort(reasoningEffort))
 	}
 	if permissionPrompter != nil {
 		options = append(options, runtimepkg.WithPermissionPrompter(permissionPrompter))

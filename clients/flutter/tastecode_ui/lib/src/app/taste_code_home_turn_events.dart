@@ -87,6 +87,42 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     _upsertSummaryForChat(chat, notify: true);
   }
 
+  String _appendContextOverLimitNoticeToChat(
+    ChatConversation chat,
+    RuntimeContext context,
+  ) {
+    final notice = formatRuntimeContextOverLimitNotice(context);
+    if (notice.isEmpty || chat.contextOverLimitNoticeShown) {
+      return '';
+    }
+    chat.contextOverLimitNoticeShown = true;
+    _ensureAssistantForChat(chat).appendText('\n$notice\n');
+    return notice;
+  }
+
+  String _appendCompactionNoticeToChat(
+    ChatConversation chat,
+    RuntimeCompaction compaction,
+  ) {
+    final notice = formatRuntimeCompactionNotice(compaction);
+    if (notice.isEmpty) {
+      return '';
+    }
+    final key = [
+      compaction.reason,
+      compaction.taskKind,
+      compaction.backupId,
+      compaction.removedMessageCount.toString(),
+      compaction.beforeTokens.toString(),
+      compaction.afterTokens.toString(),
+    ].join('|');
+    if (!chat.compactionNoticeKeys.add(key)) {
+      return '';
+    }
+    _ensureAssistantForChat(chat).appendText('\n$notice\n');
+    return notice;
+  }
+
   void _applyInactiveEventToSummary(ChatConversation chat, RuntimeEvent event) {
     var summary = _summaryForChat(chat).copyWith(
       active: false,
@@ -169,18 +205,30 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           waiting: false,
         );
         break;
-      case 'compaction':
-        final compaction = event.compaction;
-        if (compaction != null) {
-          _ensureAssistantForChat(chat).appendText(
-            '\n[context compacted: ${compaction.afterTokens} tokens]\n',
+      case 'finish':
+        final finishReason = event.finishReason;
+        if (finishReason.isNotEmpty) {
+          _ensureAssistantForChat(chat).setFinishReason(finishReason);
+          summary = withStatus(
+            'stop reason: $finishReason',
+            running: chat.hasLiveWork,
+            waiting: false,
           );
         }
+        break;
+      case 'compaction':
+        final compaction = event.compaction;
+        var notice = '';
+        if (compaction != null) {
+          notice = _appendCompactionNoticeToChat(chat, compaction);
+        }
         summary = withStatus(
-          'compacting context',
+          'compacting context; continuing',
           running: chat.hasLiveWork,
           waiting: false,
-          preview: '[context compacted]',
+          preview: notice.isEmpty
+              ? 'Context compacted; continuing'
+              : previewText(notice, max: 140),
         );
         break;
       case 'workforce':
@@ -205,9 +253,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         );
         break;
       case 'heartbeat':
+        final status = chat.status.trim();
         summary = summary.copyWith(
           running: chat.hasLiveWork,
-          status: summary.status.trim().isEmpty && chat.hasLiveWork
+          status: (summary.status.trim().isEmpty ||
+                      status.startsWith('reconnecting')) &&
+                  chat.hasLiveWork
               ? 'running'
               : summary.status,
           updatedAt: DateTime.now(),
@@ -242,6 +293,20 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         );
         break;
       case 'context':
+        final context = event.context;
+        if (context != null) {
+          chat.context = context;
+          final notice = _appendContextOverLimitNoticeToChat(chat, context);
+          if (notice.isNotEmpty) {
+            summary = withStatus(
+              'context window over limit',
+              running: chat.hasLiveWork,
+              waiting: false,
+              preview: previewText(notice, max: 140),
+            );
+          }
+        }
+        break;
       case 'provider':
       case 'superpower_state_changed':
         break;
@@ -278,6 +343,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       }
       assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
       chat.context = result.context;
+      _appendContextOverLimitNoticeToChat(chat, result.context);
     }
     _markTurnDoneForChat(chat);
     chat.status = 'ready';
@@ -299,6 +365,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         result?.turnSummary ?? event.turnSummary ?? assistant.turnSummary;
     if (result?.context != null) {
       chat.context = result!.context;
+      _appendContextOverLimitNoticeToChat(chat, result.context);
     }
     chat.status = 'error';
   }
@@ -371,8 +438,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           }
           break;
         case 'context':
-          if (event.context != null) {
-            chat.context = event.context;
+          final context = event.context;
+          if (context != null) {
+            chat.context = context;
+            final notice = _appendContextOverLimitNoticeToChat(chat, context);
+            if (notice.isNotEmpty) {
+              chat.status = 'context window over limit';
+            }
           }
           break;
         case 'superpower_state_changed':
@@ -419,13 +491,19 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             }
           }
           break;
+        case 'finish':
+          final finishReason = event.finishReason;
+          if (finishReason.isNotEmpty) {
+            _ensureAssistantForChat(chat).setFinishReason(finishReason);
+            chat.status = 'stop reason: $finishReason';
+          }
+          break;
         case 'compaction':
           final compaction = event.compaction;
           if (compaction != null) {
-            _ensureAssistantForChat(chat).appendText(
-              '\n[context compacted: ${compaction.afterTokens} tokens]\n',
-            );
+            _appendCompactionNoticeToChat(chat, compaction);
           }
+          chat.status = 'compacting context; continuing';
           break;
         case 'workforce':
           final workforce = event.workforce;
@@ -447,7 +525,8 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           }
           break;
         case 'heartbeat':
-          if (chat.status.trim().isEmpty) {
+          final status = chat.status.trim();
+          if (status.isEmpty || status.startsWith('reconnecting')) {
             chat.status = 'running';
           }
           break;
@@ -472,6 +551,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
               assistant.turnSummary;
           if (event.result?.context != null) {
             chat.context = event.result!.context;
+            _appendContextOverLimitNoticeToChat(chat, event.result!.context);
           }
           chat.status = 'error';
           break;
@@ -495,6 +575,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             }
             assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
             chat.context = result.context;
+            _appendContextOverLimitNoticeToChat(chat, result.context);
             final provider = result.provider;
             final session = _session;
             if (provider != null && session != null) {

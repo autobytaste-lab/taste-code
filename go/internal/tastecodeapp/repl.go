@@ -125,7 +125,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			},
 		}
 	}
-	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, reasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 	runtimeOptions = append(runtimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, monitor))
 	runtimeOptions = append(runtimeOptions, refreshMainTelemetry(sess, monitor)...)
 	runtimeOptions = appendSessionRepositoryOption(runtimeOptions, sessionRepo, sessionHandle)
@@ -148,6 +148,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		SessionRepository:   sessionRepo,
 		SessionHandle:       &sessionHandle,
 		TelemetryOptions:    mainTelemetry.Options,
+		ReasoningEffort:     reasoningEffort,
 		InitialLocalBaseURL: initialLocalBaseURL,
 		InitialLocalModel:   initialLocalModel,
 	})
@@ -176,6 +177,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		RefreshTelemetry: func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
 			return refreshMainTelemetry(nextSession, nextMonitor)
 		},
+		ReasoningEffort:     reasoningEffort,
 		InitialLocalBaseURL: initialLocalBaseURL,
 		InitialLocalModel:   initialLocalModel,
 		SwitchProvider:      switchProvider,
@@ -228,6 +230,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		PluginToolProvider:         pluginToolProvider,
 		HookConfigs:                hookConfigs,
 		SupportsInteractivePrompts: supportsInteractivePrompts,
+		ReasoningEffort:            reasoningEffort,
 		RefreshTelemetry: func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
 			return refreshMainTelemetry(nextSession, nextMonitor)
 		},
@@ -254,6 +257,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		HookConfigs:                hookConfigs,
 		RootPluginTools:            func() []runtimepkg.PluginTool { return pluginTools },
 		RootPluginToolProvider:     pluginToolProvider,
+		ReasoningEffort:            reasoningEffort,
 		InitialLocalBaseURL:        initialLocalBaseURL,
 		InitialLocalModel:          initialLocalModel,
 		SwitchProvider:             switchProvider,

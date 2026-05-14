@@ -43,6 +43,91 @@ func newConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	return client
 }
 
+func newLocalResponsesConversationTestClient(t *testing.T, baseURL string) *api.Client {
+	t.Helper()
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	model := "qwopus3.6-35b-a3b-v1"
+	provider := "local"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Providers: map[string]config.ProviderEndpointConfig{
+				provider: {
+					Type:      "openai-compatible",
+					BaseURL:   baseURL,
+					Auth:      "none",
+					Local:     true,
+					OpenAIAPI: "responses",
+				},
+			},
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	return client
+}
+
+func newOpenAICompatibleChatConversationTestClient(t *testing.T, baseURL string) *api.Client {
+	t.Helper()
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	model := "gpt-4o"
+	provider := config.ProviderOpenAI.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+			OpenAIAPI:       "chat_completions",
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	return client
+}
+
+func newLocalOpenAICompatibleChatConversationTestClient(t *testing.T, baseURL string) *api.Client {
+	t.Helper()
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	model := "local-chat-model"
+	provider := "lmstudio"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Providers: map[string]config.ProviderEndpointConfig{
+				provider: {
+					Type:      "openai-compatible",
+					BaseURL:   baseURL,
+					Auth:      "none",
+					Local:     true,
+					OpenAIAPI: "chat_completions",
+				},
+			},
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	return client
+}
+
 func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 	t.Helper()
 
@@ -142,6 +227,95 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 	if got := sess.Messages[1].TextContent(); got != "Hello world" {
 		t.Fatalf("persisted assistant text = %q; want Hello world", got)
+	}
+}
+
+func TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		idx := requests.Add(1)
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		if idx == 1 {
+			encoded, _ := json.Marshal(body["messages"])
+			if !strings.Contains(string(encoded), "This session is being continued from a previous conversation that ran out of context") {
+				t.Fatalf("first request did not use compacted session context; messages=%s", string(encoded))
+			}
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"content":"I'll inspect the code and run tests now."},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":9,"total_tokens":129}}`,
+				`[DONE]`,
+			)
+			return
+		}
+		if idx == 2 {
+			encoded, _ := json.Marshal(body["messages"])
+			if !strings.Contains(string(encoded), progressOnlyContinuationPrompt) {
+				t.Fatalf("second request missing progress-only continuation prompt; messages=%s", string(encoded))
+			}
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"content":"Final answer after continuing."},"finish_reason":"stop"}],"usage":{"prompt_tokens":130,"completion_tokens":5,"total_tokens":135}}`,
+				`[DONE]`,
+			)
+			return
+		}
+		t.Fatalf("unexpected provider request %d", idx)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	priorContextChunk := strings.Repeat("large local transcript context line\n", 10_000)
+	for i := 0; i < 12; i++ {
+		if err := sess.PushMessage(types.NewUserText(fmt.Sprintf("prior request %d", i))); err != nil {
+			t.Fatalf("seed user message: %v", err)
+		}
+		if err := sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(priorContextChunk)})); err != nil {
+			t.Fatalf("seed assistant message: %v", err)
+		}
+	}
+	rt := New(sess, newLocalOpenAICompatibleChatConversationTestClient(t, server.URL), WithMaxIterations(3))
+
+	var streamedEvents []types.AssistantEvent
+	summary, err := rt.RunTurn(context.Background(), "continue the local-provider task", WithStreamCallback(func(event types.AssistantEvent) {
+		streamedEvents = append(streamedEvents, event)
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("provider requests = %d; want 2", got)
+	}
+	if summary.Iterations != 2 {
+		t.Fatalf("iterations = %d; want 2", summary.Iterations)
+	}
+	if summary.AutoCompaction == nil {
+		t.Fatal("summary.AutoCompaction = nil, want active-turn compaction recorded")
+	}
+	compactionIdx, textIdx := -1, -1
+	for i, event := range streamedEvents {
+		switch event.Type {
+		case types.EventAutoCompaction:
+			if compactionIdx == -1 {
+				compactionIdx = i
+			}
+		case types.EventTextDelta:
+			if textIdx == -1 {
+				textIdx = i
+			}
+		}
+	}
+	if compactionIdx == -1 {
+		t.Fatalf("streamed events missing auto compaction event: %+v", streamedEvents)
+	}
+	if textIdx == -1 || compactionIdx > textIdx {
+		t.Fatalf("streamed compaction index = %d, first text index = %d, want compaction before provider text", compactionIdx, textIdx)
+	}
+	if len(summary.AssistantMessages) != 2 {
+		t.Fatalf("assistant messages = %d; want progress + final", len(summary.AssistantMessages))
+	}
+	if got := summary.AssistantMessages[1].TextContent(); got != "Final answer after continuing." {
+		t.Fatalf("final assistant text = %q", got)
 	}
 }
 
@@ -508,6 +682,207 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 			sess.Messages[2].Role,
 			sess.Messages[3].Role,
 		})
+	}
+}
+
+func TestRunTurnAutoContinuesLocalProgressOnlyAssistant(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
+		}
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"response.output_text.delta","delta":"I'll inspect the files first."}`,
+			)
+		case 2:
+			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
+				t.Fatalf("decode second request: %v", err)
+			}
+			if secondRequest["tool_choice"] != "required" {
+				t.Fatalf("second request tool_choice = %#v, want required", secondRequest["tool_choice"])
+			}
+			input := secondRequest["input"].([]interface{})
+			last := input[len(input)-1].(map[string]interface{})
+			if last["role"] != "user" || !strings.Contains(fmt.Sprint(last["content"]), "previous response only described intended work") {
+				t.Fatalf("second request missing hidden continuation nudge: %#v", input)
+			}
+			writeSSE(t, w,
+				`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}}`,
+			)
+		default:
+			writeSSE(t, w,
+				`{"type":"response.output_text.delta","delta":"Done after reading."}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess,
+		newLocalResponsesConversationTestClient(t, server.URL+"/v1"),
+		WithToolExecutor(fakeToolExecutor{output: "readme contents"}),
+		WithAllowedTools([]string{"read_file"}),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), "inspect the README")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 3 {
+		t.Fatalf("request count = %d, want progress retry + tool + final", got)
+	}
+	if summary.Iterations != 3 || len(summary.ToolResults) != 1 {
+		t.Fatalf("summary iterations/tool results = %d/%d, want 3/1", summary.Iterations, len(summary.ToolResults))
+	}
+	userMessages := 0
+	for _, msg := range sess.Messages {
+		if msg.Role == types.MessageRoleUser {
+			userMessages++
+			if strings.Contains(msg.TextContent(), "previous response only described intended work") {
+				t.Fatalf("hidden continuation nudge was persisted in session: %#v", sess.Messages)
+			}
+		}
+	}
+	if userMessages != 1 {
+		t.Fatalf("persisted user messages = %d, want only the original user prompt", userMessages)
+	}
+	if got := sess.Messages[len(sess.Messages)-1].TextContent(); got != "Done after reading." {
+		t.Fatalf("final assistant text = %q", got)
+	}
+}
+
+func TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch requests.Add(1) {
+		case 1:
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Now let me inspect the remaining files."},"finish_reason":"stop"}]}`+"\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		case 2:
+			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
+				t.Fatalf("decode second request: %v", err)
+			}
+			if secondRequest["tool_choice"] != "required" {
+				t.Fatalf("second request tool_choice = %#v, want required", secondRequest["tool_choice"])
+			}
+			messages := secondRequest["messages"].([]interface{})
+			last := messages[len(messages)-1].(map[string]interface{})
+			if last["role"] != "user" || !strings.Contains(fmt.Sprint(last["content"]), "previous response only described intended work") {
+				t.Fatalf("second request missing hidden continuation nudge: %#v", messages)
+			}
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_read","function":{"name":"read_file","arguments":"{\\\"path\\\":\\\"README.md\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		default:
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Done after compacted resume."},"finish_reason":"stop"}]}`+"\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		}
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	sess.Compaction = &session.SessionCompaction{Count: 1, RemovedMessageCount: 3, Summary: "Previous session hit the provider context limit and was compacted."}
+	rt := New(sess,
+		newOpenAICompatibleChatConversationTestClient(t, server.URL+"/v1"),
+		WithToolExecutor(fakeToolExecutor{output: "readme contents"}),
+		WithAllowedTools([]string{"read_file"}),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), "continue")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 3 {
+		t.Fatalf("request count = %d, want progress retry + tool + final", got)
+	}
+	if summary.Iterations != 3 || len(summary.ToolResults) != 1 {
+		t.Fatalf("summary iterations/tool results = %d/%d, want 3/1", summary.Iterations, len(summary.ToolResults))
+	}
+	for _, msg := range sess.Messages {
+		if msg.Role == types.MessageRoleUser && strings.Contains(msg.TextContent(), "previous response only described intended work") {
+			t.Fatalf("hidden continuation nudge was persisted in session: %#v", sess.Messages)
+		}
+	}
+	if got := sess.Messages[len(sess.Messages)-1].TextContent(); got != "Done after compacted resume." {
+		t.Fatalf("final assistant text = %q", got)
+	}
+}
+
+func TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		writeSSE(t, w,
+			`{"choices":[{"delta":{"content":"I'll inspect the code now."},"finish_reason":"stop"}]}`,
+			`[DONE]`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	priorContextChunk := strings.Repeat("large local transcript context line\n", 10_000)
+	for i := 0; i < 12; i++ {
+		if err := sess.PushMessage(types.NewUserText(fmt.Sprintf("prior request %d", i))); err != nil {
+			t.Fatalf("seed user message: %v", err)
+		}
+		if err := sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(priorContextChunk)})); err != nil {
+			t.Fatalf("seed assistant message: %v", err)
+		}
+	}
+	rt := New(sess, newLocalOpenAICompatibleChatConversationTestClient(t, server.URL), WithMaxIterations(5))
+
+	summary, err := rt.RunTurn(context.Background(), "continue after compaction")
+	if err == nil {
+		t.Fatal("RunTurn error = nil, want explicit continuation-limit diagnostic")
+	}
+	if !strings.Contains(err.Error(), "Context was compacted") || !strings.Contains(err.Error(), "retry attempts") {
+		t.Fatalf("RunTurn error = %q, want context compaction continuation diagnostic", err.Error())
+	}
+	if summary == nil || len(summary.AssistantMessages) != maxProgressOnlyAutoContinuations+1 {
+		got := 0
+		if summary != nil {
+			got = len(summary.AssistantMessages)
+		}
+		t.Fatalf("assistant messages = %d, want %d", got, maxProgressOnlyAutoContinuations+1)
+	}
+	if got := requests.Load(); got != int32(maxProgressOnlyAutoContinuations+1) {
+		t.Fatalf("provider requests = %d, want %d", got, maxProgressOnlyAutoContinuations+1)
+	}
+}
+
+func TestRunTurnErrorsWhenMaxIterationsReachedBeforeFinalAssistant(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"read_file","input":{"path":"README.md"}}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	rt := New(session.New(),
+		newConversationTestClient(t, server.URL),
+		WithToolExecutor(fakeToolExecutor{output: "readme contents"}),
+		WithAllowedTools([]string{"read_file"}),
+		WithMaxIterations(1),
+	)
+
+	_, err := rt.RunTurn(context.Background(), "read then finish")
+	if err == nil || !strings.Contains(err.Error(), "maximum assistant/tool iterations") {
+		t.Fatalf("RunTurn err = %v, want max iterations error", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("request count = %d, want one capped iteration", got)
 	}
 }
 

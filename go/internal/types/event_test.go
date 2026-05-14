@@ -81,6 +81,20 @@ func TestNewPromptCacheEvent(t *testing.T) {
 	}
 }
 
+func TestNewAutoCompactionEvent(t *testing.T) {
+	compaction := AutoCompactionEvent{RemovedMessageCount: 3, Reason: "emergency"}
+	e := NewAutoCompactionEvent(compaction)
+	if e.Type != EventAutoCompaction {
+		t.Errorf("expected type %q, got %q", EventAutoCompaction, e.Type)
+	}
+	if e.AutoCompaction == nil {
+		t.Fatal("AutoCompaction should not be nil")
+	}
+	if e.AutoCompaction.RemovedMessageCount != 3 || e.AutoCompaction.Reason != "emergency" {
+		t.Errorf("unexpected auto compaction event: %+v", *e.AutoCompaction)
+	}
+}
+
 func TestNewMessageStopEvent(t *testing.T) {
 	e := NewMessageStopEvent()
 	if e.Type != EventMessageStop {
@@ -95,6 +109,7 @@ func TestEventTypeConstants(t *testing.T) {
 	expected := []EventType{
 		EventTextDelta, EventReasoningDelta, EventToolUse, EventUsage,
 		EventPromptCache, EventMessageStop, EventPromptProcessingDone,
+		EventAutoCompaction,
 	}
 	for _, et := range expected {
 		if et == "" {

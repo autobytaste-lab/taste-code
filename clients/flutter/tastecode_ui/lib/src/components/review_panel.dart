@@ -2125,6 +2125,7 @@ List<_MarkdownArtifactBlock> _splitMarkdownArtifactBlocks(String data) {
   final mermaid = StringBuffer();
   var inFence = false;
   var mermaidFence = false;
+  var fenceMarker = '';
 
   void flushMarkdown() {
     final text = buffer.toString();
@@ -2144,11 +2145,12 @@ List<_MarkdownArtifactBlock> _splitMarkdownArtifactBlocks(String data) {
 
   for (final line in data.split('\n')) {
     final trimmed = line.trimRight();
-    final fenceStart =
-        RegExp(r'^```\s*([A-Za-z0-9_-]+)?\s*$').firstMatch(trimmed);
+    final fenceStart = RegExp(r'^\s{0,3}(```|~~~)\s*([A-Za-z0-9_-]+)?\s*$')
+        .firstMatch(trimmed);
     if (!inFence && fenceStart != null) {
       inFence = true;
-      mermaidFence = (fenceStart.group(1) ?? '').toLowerCase() == 'mermaid';
+      fenceMarker = fenceStart.group(1) ?? '';
+      mermaidFence = (fenceStart.group(2) ?? '').toLowerCase() == 'mermaid';
       if (mermaidFence) {
         flushMarkdown();
       } else {
@@ -2156,7 +2158,10 @@ List<_MarkdownArtifactBlock> _splitMarkdownArtifactBlocks(String data) {
       }
       continue;
     }
-    if (inFence && trimmed == '```') {
+    if (inFence &&
+        fenceMarker.isNotEmpty &&
+        RegExp(r'^\s{0,3}' + RegExp.escape(fenceMarker) + r'\s*$')
+            .hasMatch(trimmed)) {
       if (mermaidFence) {
         flushMermaid();
       } else {
@@ -2164,6 +2169,7 @@ List<_MarkdownArtifactBlock> _splitMarkdownArtifactBlocks(String data) {
       }
       inFence = false;
       mermaidFence = false;
+      fenceMarker = '';
       continue;
     }
     if (inFence && mermaidFence) {
@@ -2179,14 +2185,118 @@ List<_MarkdownArtifactBlock> _splitMarkdownArtifactBlocks(String data) {
   return blocks;
 }
 
-class _MermaidDiagramCard extends StatelessWidget {
+const _mermaidRendererCdnUrl =
+    'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
+const _mermaidInitialHeight = 260.0;
+const _mermaidMinHeight = 160.0;
+const _mermaidMaxHeight = 720.0;
+
+class _MermaidDiagramCard extends StatefulWidget {
   const _MermaidDiagramCard({required this.source});
 
   final String source;
 
   @override
+  State<_MermaidDiagramCard> createState() => _MermaidDiagramCardState();
+}
+
+class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
+  WebViewController? _controller;
+  var _height = _mermaidInitialHeight;
+  var _rendered = false;
+  var _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = _createController();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MermaidDiagramCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source == widget.source) {
+      return;
+    }
+    setState(() {
+      _height = _mermaidInitialHeight;
+      _rendered = false;
+      _error = '';
+    });
+    unawaited(_controller?.loadHtmlString(_mermaidDiagramHtml(widget.source)));
+  }
+
+  WebViewController? _createController() {
+    if (WebViewPlatform.instance == null) {
+      return null;
+    }
+    final controller = _createBrowserPreviewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.transparent)
+      ..addJavaScriptChannel(
+        'MermaidRendered',
+        onMessageReceived: _handleRendererMessage,
+      )
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: _handleNavigationRequest,
+          onWebResourceError: (_) {
+            if (!mounted) {
+              return;
+            }
+            setState(() {
+              _error = 'Mermaid renderer failed to load.';
+            });
+          },
+        ),
+      );
+    unawaited(controller.loadHtmlString(_mermaidDiagramHtml(widget.source)));
+    return controller;
+  }
+
+  NavigationDecision _handleNavigationRequest(NavigationRequest request) {
+    final uri = Uri.tryParse(request.url);
+    if (uri == null) {
+      return NavigationDecision.prevent;
+    }
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'about' || scheme == 'data') {
+      return NavigationDecision.navigate;
+    }
+    if (scheme == 'https' && uri.host == 'cdn.jsdelivr.net') {
+      return NavigationDecision.navigate;
+    }
+    return NavigationDecision.prevent;
+  }
+
+  void _handleRendererMessage(JavaScriptMessage message) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(message.message);
+    } catch (_) {
+      decoded = null;
+    }
+    if (decoded is! Map<String, dynamic> || !mounted) {
+      return;
+    }
+    final payload = decoded;
+    final status = payload['status']?.toString() ?? '';
+    final rawHeight = payload['height'];
+    final nextHeight = rawHeight is num
+        ? rawHeight.toDouble().clamp(_mermaidMinHeight, _mermaidMaxHeight)
+        : _height;
+    setState(() {
+      _height = nextHeight;
+      _rendered = status == 'rendered';
+      _error = status == 'error'
+          ? payload['message']?.toString() ?? 'Mermaid render failed.'
+          : '';
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final diagram = _parseMermaidDiagram(source);
+    final controller = _controller;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 14),
@@ -2203,18 +2313,54 @@ class _MermaidDiagramCard extends StatelessWidget {
             children: [
               const Icon(Icons.account_tree_outlined, size: 16, color: tcBlue),
               const SizedBox(width: 8),
-              Text(
-                diagram.title,
-                style: const TextStyle(
-                  color: tcYellow,
+              const Text(
+                'Mermaid diagram',
+                style: TextStyle(
+                  color: tcBlue,
                   fontSize: 12,
-                  fontWeight: tcAppFontWeight,
+                  fontWeight: tcConversationFontWeight,
                 ),
               ),
+              const Spacer(),
+              if (_error.isNotEmpty)
+                const Icon(Icons.error_outline, size: 15, color: tcRed)
+              else if (!_rendered)
+                const SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                ),
             ],
           ),
           const SizedBox(height: 12),
-          _MermaidDiagramView(diagram: diagram),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOutCubic,
+              height: controller == null ? null : _height,
+              constraints: const BoxConstraints(minHeight: _mermaidMinHeight),
+              decoration: BoxDecoration(
+                color: const Color(0xff0b1118),
+                border: Border.all(color: const Color(0x553b4352)),
+              ),
+              child: controller == null
+                  ? _MermaidRendererUnavailable(source: widget.source)
+                  : WebViewWidget(controller: controller),
+            ),
+          ),
+          if (_error.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error,
+              style: const TextStyle(
+                color: tcRed,
+                fontSize: 12,
+                height: 1.3,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -2231,7 +2377,7 @@ class _MermaidDiagramCard extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: SelectableText(
-                    source,
+                    widget.source,
                     style: const TextStyle(
                       color: Color(0xfff7f2d4),
                       fontFamily: 'Menlo',
@@ -2249,292 +2395,197 @@ class _MermaidDiagramCard extends StatelessWidget {
   }
 }
 
-class _MermaidDiagram {
-  const _MermaidDiagram({
-    required this.title,
-    required this.nodes,
-    required this.edges,
-    this.sequence = false,
-  });
+class _MermaidRendererUnavailable extends StatelessWidget {
+  const _MermaidRendererUnavailable({required this.source});
 
-  final String title;
-  final List<_MermaidNode> nodes;
-  final List<_MermaidEdge> edges;
-  final bool sequence;
-}
-
-class _MermaidNode {
-  const _MermaidNode(this.id, this.label);
-
-  final String id;
-  final String label;
-}
-
-class _MermaidEdge {
-  const _MermaidEdge(this.from, this.to, this.label);
-
-  final String from;
-  final String to;
-  final String label;
-}
-
-_MermaidDiagram _parseMermaidDiagram(String source) {
-  final lines = source.split('\n').map((line) => line.trim()).where((line) {
-    return line.isNotEmpty && !line.startsWith('subgraph ') && line != 'end';
-  }).toList();
-  if (lines.isNotEmpty && lines.first.startsWith('sequenceDiagram')) {
-    return _parseMermaidSequence(lines.skip(1));
-  }
-  return _parseMermaidFlowchart(lines);
-}
-
-_MermaidDiagram _parseMermaidSequence(Iterable<String> lines) {
-  final labels = <String, String>{};
-  final edges = <_MermaidEdge>[];
-  for (final line in lines) {
-    final participant =
-        RegExp(r'^participant\s+(\S+)\s+as\s+(.+)$').firstMatch(line);
-    if (participant != null) {
-      labels[participant.group(1)!] = _cleanMermaidLabel(participant.group(2)!);
-      continue;
-    }
-    final edge = RegExp(r'^(\S+)\s*[-.]+>>\s*(\S+):\s*(.+)$').firstMatch(line);
-    if (edge != null) {
-      final from = edge.group(1)!;
-      final to = edge.group(2)!;
-      labels.putIfAbsent(from, () => from);
-      labels.putIfAbsent(to, () => to);
-      edges.add(_MermaidEdge(from, to, _cleanMermaidLabel(edge.group(3)!)));
-    }
-  }
-  return _MermaidDiagram(
-    title: 'Sequence diagram',
-    sequence: true,
-    nodes: [
-      for (final entry in labels.entries) _MermaidNode(entry.key, entry.value),
-    ],
-    edges: edges,
-  );
-}
-
-_MermaidDiagram _parseMermaidFlowchart(List<String> lines) {
-  final labels = <String, String>{};
-  final edges = <_MermaidEdge>[];
-  for (final line in lines
-      .skip(lines.isNotEmpty && lines.first.startsWith('flowchart') ? 1 : 0)) {
-    final edge =
-        RegExp(r'^(.+?)\s*--(?:>|\s*\|(.+?)\|\s*)\s*(.+)$').firstMatch(line);
-    if (edge == null) {
-      _collectMermaidNode(line, labels);
-      continue;
-    }
-    final fromExpr = edge.group(1)!.trim();
-    final toExpr = edge.group(3)!.trim();
-    final from = _collectMermaidNode(fromExpr, labels);
-    final to = _collectMermaidNode(toExpr, labels);
-    if (from.isNotEmpty && to.isNotEmpty) {
-      edges
-          .add(_MermaidEdge(from, to, _cleanMermaidLabel(edge.group(2) ?? '')));
-    }
-  }
-  return _MermaidDiagram(
-    title: 'Flowchart diagram',
-    nodes: [
-      for (final entry in labels.entries) _MermaidNode(entry.key, entry.value),
-    ],
-    edges: edges,
-  );
-}
-
-String _collectMermaidNode(String expression, Map<String, String> labels) {
-  final text = expression.trim();
-  if (text.isEmpty) {
-    return '';
-  }
-  final match = RegExp(r'^(\w+)\s*(?:\[(.+)\])?$').firstMatch(text);
-  if (match == null) {
-    final id = text.split(RegExp(r'\s+')).first;
-    labels.putIfAbsent(id, () => id);
-    return id;
-  }
-  final id = match.group(1)!;
-  final label = match.group(2);
-  labels.putIfAbsent(id, () => _cleanMermaidLabel(label ?? id));
-  return id;
-}
-
-String _cleanMermaidLabel(String value) {
-  return value
-      .trim()
-      .replaceAll(RegExp(r'^"|"$'), '')
-      .replaceAll('\\n', ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-}
-
-class _MermaidDiagramView extends StatelessWidget {
-  const _MermaidDiagramView({required this.diagram});
-
-  final _MermaidDiagram diagram;
+  final String source;
 
   @override
   Widget build(BuildContext context) {
-    if (diagram.nodes.isEmpty) {
-      return const Text('Diagram has no parsed nodes.',
-          style: TextStyle(color: tcMuted));
-    }
-    if (diagram.sequence) {
-      return _SequenceDiagramView(diagram: diagram);
-    }
-    return _FlowchartDiagramView(diagram: diagram);
-  }
-}
-
-class _FlowchartDiagramView extends StatelessWidget {
-  const _FlowchartDiagramView({required this.diagram});
-
-  final _MermaidDiagram diagram;
-
-  @override
-  Widget build(BuildContext context) {
-    final outgoing = <String, List<_MermaidEdge>>{};
-    for (final edge in diagram.edges) {
-      outgoing.putIfAbsent(edge.from, () => <_MermaidEdge>[]).add(edge);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final node in diagram.nodes) _MermaidNodeChip(node: node),
-          ],
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: SelectableText(
+        source,
+        style: const TextStyle(
+          color: Color(0xfff7f2d4),
+          fontFamily: 'Menlo',
+          fontSize: 11.5,
+          height: 1.35,
         ),
-        const SizedBox(height: 12),
-        for (final edge in diagram.edges)
-          _MermaidEdgeRow(
-            from: _nodeLabel(diagram, edge.from),
-            to: _nodeLabel(diagram, edge.to),
-            label: edge.label,
-          ),
-      ],
-    );
-  }
-}
-
-class _SequenceDiagramView extends StatelessWidget {
-  const _SequenceDiagramView({required this.diagram});
-
-  final _MermaidDiagram diagram;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final node in diagram.nodes) _MermaidNodeChip(node: node),
-          ],
-        ),
-        const SizedBox(height: 12),
-        for (final edge in diagram.edges)
-          _MermaidEdgeRow(
-            from: _nodeLabel(diagram, edge.from),
-            to: _nodeLabel(diagram, edge.to),
-            label: edge.label,
-            sequence: true,
-          ),
-      ],
-    );
-  }
-}
-
-class _MermaidNodeChip extends StatelessWidget {
-  const _MermaidNodeChip({required this.node});
-
-  final _MermaidNode node;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 210),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0x187dd3fc),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x557dd3fc)),
-      ),
-      child: Text(
-        node.label,
-        style: const TextStyle(color: tcText, fontSize: 12, height: 1.25),
       ),
     );
   }
 }
 
-class _MermaidEdgeRow extends StatelessWidget {
-  const _MermaidEdgeRow({
-    required this.from,
-    required this.to,
-    required this.label,
-    this.sequence = false,
-  });
-
-  final String from;
-  final String to;
-  final String label;
-  final bool sequence;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-              child: Text(from,
-                  style: const TextStyle(color: tcText, fontSize: 12))),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Icon(
-              sequence
-                  ? Icons.keyboard_double_arrow_right
-                  : Icons.arrow_forward,
-              color: tcYellow,
-              size: 16,
-            ),
-          ),
-          Expanded(
-              child: Text(to,
-                  style: const TextStyle(color: tcText, fontSize: 12))),
-          if (label.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(
-                    color: tcMuted, fontSize: 11.5, height: 1.25),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
+String _mermaidDiagramHtml(String source) {
+  final encodedSource = _inlineJavaScriptString(source);
+  final encodedCdnUrl = _inlineJavaScriptString(_mermaidRendererCdnUrl);
+  return '''
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
-}
+  body { overflow: auto; }
+  #diagram {
+    box-sizing: border-box;
+    min-height: 120px;
+    padding: 10px;
+  }
+  #diagram svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+    background: transparent !important;
+  }
+  .mermaid-error {
+    margin: 0;
+    padding: 10px;
+    border: 1px solid rgba(239, 68, 68, 0.65);
+    border-radius: 8px;
+    background: rgba(239, 68, 68, 0.08);
+    color: #fecaca;
+    white-space: pre-wrap;
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+</style>
+</head>
+<body>
+<div id="diagram"></div>
+<script>
+const MERMAID_SOURCE = $encodedSource;
+const MERMAID_CDN_URL = $encodedCdnUrl;
 
-String _nodeLabel(_MermaidDiagram diagram, String id) {
-  for (final node in diagram.nodes) {
-    if (node.id == id) {
-      return node.label;
+function postMermaidMessage(payload) {
+  try {
+    if (window.MermaidRendered &&
+        typeof window.MermaidRendered.postMessage === 'function') {
+      window.MermaidRendered.postMessage(JSON.stringify(payload));
     }
+  } catch (_) {}
+}
+
+function currentDiagramHeight() {
+  const svg = document.querySelector('#diagram svg');
+  const svgHeight = svg ? svg.getBoundingClientRect().height : 0;
+  return Math.ceil(Math.max(
+    120,
+    svgHeight + 24,
+    document.body.scrollHeight,
+    document.documentElement.scrollHeight
+  ));
+}
+
+function notifyMermaid(status, extra = {}) {
+  postMermaidMessage(Object.assign({
+    status,
+    height: currentDiagramHeight()
+  }, extra));
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showMermaidError(error) {
+  const message = error && error.message ? error.message : String(error);
+  document.getElementById('diagram').innerHTML =
+    '<pre class="mermaid-error">' + escapeHtml(message) + '</pre>';
+  notifyMermaid('error', { message });
+}
+
+async function renderMermaid() {
+  if (!window.mermaid) {
+    showMermaidError('Mermaid renderer could not be loaded. Check network access.');
+    return;
   }
-  return id;
+  try {
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'dark',
+      darkMode: true,
+      flowchart: { useMaxWidth: true, htmlLabels: true },
+      sequence: { useMaxWidth: true },
+      gantt: { useMaxWidth: true },
+      journey: { useMaxWidth: true },
+      timeline: { useMaxWidth: true },
+      mindmap: { useMaxWidth: true },
+      themeVariables: {
+        background: 'transparent',
+        mainBkg: '#111827',
+        secondBkg: '#1f2937',
+        tertiaryColor: '#0f172a',
+        primaryColor: '#1f2937',
+        primaryTextColor: '#e5e7eb',
+        primaryBorderColor: '#7dd3fc',
+        lineColor: '#f0d35a',
+        textColor: '#e5e7eb',
+        nodeTextColor: '#e5e7eb',
+        edgeLabelBackground: '#111827',
+        clusterBkg: '#0f172a',
+        clusterBorder: '#374151'
+      }
+    });
+    const renderId = 'tastecode-mermaid-' +
+      Math.random().toString(36).slice(2);
+    const result = await window.mermaid.render(renderId, MERMAID_SOURCE);
+    const diagram = document.getElementById('diagram');
+    diagram.innerHTML = result.svg;
+    if (typeof result.bindFunctions === 'function') {
+      result.bindFunctions(diagram);
+    }
+    requestAnimationFrame(() => {
+      const svg = diagram.querySelector('svg');
+      if (svg) {
+        svg.removeAttribute('height');
+        svg.style.maxWidth = '100%';
+        svg.style.height = 'auto';
+      }
+      notifyMermaid('rendered');
+      setTimeout(() => notifyMermaid('rendered'), 250);
+    });
+  } catch (error) {
+    showMermaidError(error);
+  }
+}
+
+function loadMermaid() {
+  const script = document.createElement('script');
+  script.src = MERMAID_CDN_URL;
+  script.crossOrigin = 'anonymous';
+  script.onload = renderMermaid;
+  script.onerror = () => showMermaidError(
+    'Mermaid renderer could not be loaded. Check network access.'
+  );
+  document.head.appendChild(script);
+}
+
+window.addEventListener('resize', () => notifyMermaid('rendered'));
+loadMermaid();
+</script>
+</body>
+</html>
+''';
+}
+
+String _inlineJavaScriptString(String value) {
+  return jsonEncode(value).replaceAll('</', r'<\/');
 }
 
 class _ReviewDiffView extends StatelessWidget {

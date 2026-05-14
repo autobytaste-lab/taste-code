@@ -3230,6 +3230,60 @@ String formatContextUsage({
   return '${formatContextTokens(clamped)}$suffix';
 }
 
+String formatRuntimeContextOverLimitNotice(RuntimeContext context) {
+  if (!context.overLimit || context.max <= 0) {
+    return '';
+  }
+  final rawUsed = math.max(context.rawUsed, context.used);
+  return 'Context warning: context window over limit '
+      '(${formatContextTokens(rawUsed)} used, limit '
+      '${formatContextTokens(context.max)}). The runtime may compact '
+      'automatically before continuing.';
+}
+
+String formatRuntimeCompactionNotice(
+  RuntimeCompaction compaction, {
+  bool continuing = true,
+}) {
+  final details = <String>[];
+  final reason = runtimeCompactionReasonLabel(compaction.reason);
+  if (reason.isNotEmpty) {
+    details.add('reason: $reason');
+  }
+  if (compaction.beforeTokens > 0 && compaction.afterTokens > 0) {
+    details.add(
+      '${formatContextTokens(compaction.beforeTokens)} -> '
+      '${formatContextTokens(compaction.afterTokens)}',
+    );
+  } else if (compaction.afterTokens > 0) {
+    details.add('${formatContextTokens(compaction.afterTokens)} after');
+  }
+  if (compaction.removedMessageCount > 0) {
+    final suffix = compaction.removedMessageCount == 1 ? '' : 's';
+    details.add('removed ${compaction.removedMessageCount} message$suffix');
+  }
+  if (compaction.taskKind.trim().isNotEmpty) {
+    details.add('task: ${runtimeCompactionReasonLabel(compaction.taskKind)}');
+  }
+  if (compaction.backupId.trim().isNotEmpty) {
+    details.add('backup: ${compaction.backupId.trim()}');
+  }
+  final tail = continuing ? '; continuing...' : '';
+  if (details.isEmpty) {
+    return 'context compacted$tail';
+  }
+  return 'context compacted (${details.join('; ')})$tail';
+}
+
+String runtimeCompactionReasonLabel(String reason) {
+  return reason
+      .split(',')
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .map((part) => part.replaceAll(RegExp(r'[_-]+'), ' '))
+      .join(', ');
+}
+
 RuntimeContext? freshChatRuntimeContext(RuntimeSession? session) {
   if (session == null) {
     return null;
@@ -3255,7 +3309,20 @@ String formatContextTokens(int tokens) {
 
 String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
   final prefix = message.turnDone ? 'Worked' : 'Working';
-  return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
+  final base = '$prefix for ${formatTurnDuration(message.elapsed(now))}';
+  final finishReason = finishReasonDisplayText(message.finishReason);
+  if (finishReason.isEmpty) {
+    return base;
+  }
+  return '$base - stop reason: $finishReason';
+}
+
+String finishReasonDisplayText(String reason) {
+  final compact = reason.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact.isEmpty) {
+    return '';
+  }
+  return previewText(compact, max: 72);
 }
 
 String formatConversationMessageTimestamp(ChatMessage message) {

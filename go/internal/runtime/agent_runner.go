@@ -457,7 +457,7 @@ func writeAgentFailureConversationPreview(job *tools.AgentJob, cause error) {
 
 func logRuntimeAgentProgressEvent(agentID string, event types.AssistantEvent, streamedChars int) {
 	switch event.Type {
-	case types.EventMessageStart, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventToolUse, types.EventToolResult, types.EventMessageStop, "error":
+	case types.EventMessageStart, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventToolUse, types.EventToolResult, types.EventMessageStop, types.EventAutoCompaction, "error":
 	default:
 		if !event.IsText() {
 			return
@@ -513,6 +513,8 @@ func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.Assis
 		}
 	case types.EventMessageStop:
 		updateAgentCurrentActivity(manifest, "finishing")
+	case types.EventAutoCompaction:
+		updateAgentCurrentActivity(manifest, "compacting context")
 	case "error":
 		updateAgentCurrentActivity(manifest, "provider error")
 	}
@@ -951,7 +953,7 @@ func (t *agentRunTracker) observeEvent(event types.AssistantEvent) {
 		return
 	}
 	switch event.Type {
-	case "", types.EventMessageStart, types.EventUsage, types.EventPromptCache, types.EventPromptProcessing, types.EventPromptProcessingDone:
+	case "", types.EventMessageStart, types.EventUsage, types.EventPromptCache, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventAutoCompaction:
 		return
 	}
 	t.mu.Lock()

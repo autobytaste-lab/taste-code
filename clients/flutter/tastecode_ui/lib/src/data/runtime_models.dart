@@ -92,8 +92,10 @@ class ChatConversation {
   bool busy = false;
   bool stopRequested = false;
   bool superpowerBootstrapped = false;
+  bool contextOverLimitNoticeShown = false;
   String activeInput = '';
   String status;
+  final compactionNoticeKeys = <String>{};
 
   int get userCount =>
       messages.where((message) => message.role == MessageRole.user).length;
@@ -458,6 +460,7 @@ class ChatMessage {
     String text, {
     DateTime? startedAt,
     List<ChatAttachment> attachments = const [],
+    this.finishReason = '',
   })  : role = MessageRole.user,
         attachments = List<ChatAttachment>.unmodifiable(attachments),
         conversationDisplayMode = ConversationDisplayMode.codex,
@@ -474,7 +477,8 @@ class ChatMessage {
       {this.turnDone = true,
       DateTime? startedAt,
       this.conversationDisplayMode = ConversationDisplayMode.codex,
-      String reasoningText = ''})
+      String reasoningText = '',
+      this.finishReason = ''})
       : role = MessageRole.assistant,
         attachments = const [],
         _textBuffer = StringBuffer(text),
@@ -508,6 +512,7 @@ class ChatMessage {
   bool turnChangesReverted = false;
   bool turnChangeActionRunning = false;
   String turnChangeActionError = '';
+  String finishReason;
 
   String get text => _textCache ??= _textBuffer.toString();
 
@@ -599,6 +604,15 @@ class ChatMessage {
     if (changed) {
       _markRenderDirty();
     }
+  }
+
+  void setFinishReason(String value) {
+    final normalized = value.trim();
+    if (normalized.isEmpty || normalized == finishReason) {
+      return;
+    }
+    finishReason = normalized;
+    _markRenderDirty();
   }
 
   List<ConversationElement> get displayElements {
@@ -852,21 +866,18 @@ bool shouldInsertFinalAssistantOutput(
   if (!assistant.usesLMStudioConversationDisplay) {
     return false;
   }
-  final existingKey = lmStudioRepeatedAssistantTextKey(existing);
-  final outputKey = lmStudioRepeatedAssistantTextKey(output);
-  if (existingKey.isNotEmpty && existingKey == outputKey) {
-    return false;
-  }
+  final outputCompareKey = _lmStudioAssistantTextCompareKey(output);
   final visibleBlocks =
       visibleLMStudioAssistantTextBlocks(assistant.displayElements);
+  if (visibleBlocks.any(
+      (block) => _lmStudioAssistantTextCompareKey(block) == outputCompareKey)) {
+    return false;
+  }
   final deduped = dedupeLMStudioRepeatedAssistantText(
     output,
     lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
   );
-  if (visibleBlocks.isEmpty) {
-    return deduped.trim().isNotEmpty;
-  }
-  return deduped.trim().isNotEmpty && deduped.trim() != output;
+  return deduped.trim().isNotEmpty;
 }
 
 String _stripLMStudioRepeatedTextPrefix(String text, String previous) {
@@ -887,6 +898,10 @@ String _stripLMStudioRepeatedTextPrefix(String text, String previous) {
     }
     value = '${value.substring(0, leadingLength)}$tail';
   }
+}
+
+String _lmStudioAssistantTextCompareKey(String text) {
+  return text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 }
 
 class ChatAttachment {
@@ -1253,6 +1268,8 @@ bool _providerChoiceLooksLMStudioLike(
           value == 'local' ||
           value == 'lmstudio' ||
           value == 'lm-studio' ||
+          value == 'vmlx' ||
+          value == 'mlx-studio' ||
           value == 'openai-compatible')) {
     return true;
   }
@@ -2684,11 +2701,19 @@ class TasteCodeApi {
     String input, {
     String? chatId,
     String? workspaceRoot,
+    bool resume = false,
+    int afterSeq = 0,
   }) async* {
     final body = <String, Object>{
       'input': input,
       'dangerouslyDisableSandbox': true,
     };
+    if (resume) {
+      body['resume'] = true;
+    }
+    if (afterSeq > 0) {
+      body['afterSeq'] = afterSeq;
+    }
     final trimmedChatId = chatId?.trim() ?? '';
     if (trimmedChatId.isNotEmpty) {
       body['chatId'] = trimmedChatId;
@@ -6891,10 +6916,18 @@ class RuntimeEvent {
 
   final Map<String, dynamic> data;
 
+  int get seq => _int(data['seq']);
   String get type => _string(data['type']);
   String get text => _string(data['text']);
   String get reasoning => _string(data['reasoning'] ?? data['text']);
   String get error => _string(data['error']);
+  String get finishReason => _string(
+        data['finishReason'] ??
+            data['finish_reason'] ??
+            data['stopReason'] ??
+            data['stop_reason'] ??
+            data['reason'],
+      );
   RuntimeTool? get tool => data['tool'] == null
       ? null
       : RuntimeTool.fromJson(_jsonMap(data['tool']));
@@ -7621,12 +7654,32 @@ class RuntimeTokenSpeed {
 }
 
 class RuntimeCompaction {
-  RuntimeCompaction({required this.afterTokens});
+  RuntimeCompaction({
+    this.reason = '',
+    this.taskKind = '',
+    this.backupId = '',
+    this.removedMessageCount = 0,
+    this.beforeTokens = 0,
+    required this.afterTokens,
+  });
 
   factory RuntimeCompaction.fromJson(Map<String, dynamic> json) {
-    return RuntimeCompaction(afterTokens: _int(json['afterTokens']));
+    return RuntimeCompaction(
+      reason: _string(json['reason']),
+      taskKind: _string(json['taskKind'] ?? json['task_kind']),
+      backupId: _string(json['backupId'] ?? json['backup_id']),
+      removedMessageCount:
+          _int(json['removedMessageCount'] ?? json['removed_message_count']),
+      beforeTokens: _int(json['beforeTokens'] ?? json['before_tokens']),
+      afterTokens: _int(json['afterTokens'] ?? json['after_tokens']),
+    );
   }
 
+  final String reason;
+  final String taskKind;
+  final String backupId;
+  final int removedMessageCount;
+  final int beforeTokens;
   final int afterTokens;
 }
 

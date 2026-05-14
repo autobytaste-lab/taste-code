@@ -20,6 +20,16 @@ RuntimeTool _tool({
   );
 }
 
+Finder _compactReasoningPreview(String text) {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is Text &&
+        (widget.data?.contains(text) ?? false) &&
+        widget.maxLines == 1 &&
+        widget.overflow == TextOverflow.ellipsis,
+  );
+}
+
 void main() {
   testWidgets('LM Studio renderer hides assistant text before inline tools',
       (tester) async {
@@ -92,6 +102,154 @@ void main() {
         find.textContaining('The duplicate display is fixed.'), findsNothing);
   });
 
+  testWidgets('LM Studio latest turn summary shows assistant preview',
+      (tester) async {
+    const planningText = 'I will inspect the workspace first.';
+    const finalText = 'The duplicate display is fixed.';
+    final elements = <ConversationElement>[
+      ConversationElement.text(planningText),
+      ConversationElement.reasoning('I compare the available files.'),
+      ConversationElement.tool(_tool(id: 'tool-1', name: 'settings_json')),
+      ConversationElement.reasoning('I inspect the command result.'),
+      ConversationElement.tool(_tool(id: 'tool-2', name: 'search_browser')),
+      ConversationElement.text(finalText),
+    ];
+
+    await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+      elements: elements,
+      assistantText: '$planningText\n\n$finalText',
+      assistantSummaryText: '$planningText\n\n$finalText',
+      dedupeRepeatedText: true,
+      suppressAssistantText: true,
+      renderReasoningBlocks: true,
+      showAssistantTextInTurnSummary: true,
+    ));
+
+    expect(
+        find.byKey(const ValueKey('turn-activity-summary')), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('turn-activity-assistant-summary')),
+        findsOneWidget);
+    expect(find.text(finalText), findsOneWidget);
+    expect(find.textContaining(planningText), findsNothing);
+  });
+
+  testWidgets('LM Studio completed tool turn hides unfinished assignment text',
+      (tester) async {
+    const planningText = 'I will inspect the workspace first.';
+    final elements = <ConversationElement>[
+      ConversationElement.text(planningText),
+      ConversationElement.tool(_tool(id: 'tool-1', name: 'settings_json')),
+    ];
+
+    await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+      elements: elements,
+      assistantText: planningText,
+      assistantSummaryText: planningText,
+      dedupeRepeatedText: true,
+      suppressAssistantText: true,
+      renderReasoningBlocks: true,
+      showAssistantTextInTurnSummary: true,
+    ));
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-assistant-summary')),
+        findsNothing);
+    expect(find.textContaining(planningText), findsNothing);
+  });
+
+  testWidgets('LM Studio completed text-only turn shows assistant summary',
+      (tester) async {
+    const finalText = 'The direct answer is ready.';
+    final elements = <ConversationElement>[
+      ConversationElement.text(finalText),
+    ];
+
+    await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+      elements: elements,
+      assistantText: finalText,
+      dedupeRepeatedText: true,
+      suppressAssistantText: true,
+      renderReasoningBlocks: true,
+      showAssistantTextInTurnSummary: true,
+    ));
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-assistant-summary')),
+        findsOneWidget);
+    expect(find.text(finalText), findsOneWidget);
+  });
+
+  testWidgets('LM Studio streaming turn summary hides assistant preview',
+      (tester) async {
+    const finalText = 'The duplicate display is fixed.';
+    final elements = <ConversationElement>[
+      ConversationElement.reasoning('I compare the available files.'),
+      ConversationElement.tool(_tool(id: 'tool-1', name: 'settings_json')),
+      ConversationElement.text(finalText),
+    ];
+
+    await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+      elements: elements,
+      assistantText: finalText,
+      assistantSummaryText: finalText,
+      selectableText: false,
+      dedupeRepeatedText: true,
+      suppressAssistantText: true,
+      renderReasoningBlocks: true,
+      showAssistantTextInTurnSummary: true,
+    ));
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-assistant-summary')),
+        findsNothing);
+    expect(find.text(finalText), findsNothing);
+  });
+
+  testWidgets('LM Studio streaming text-only turn hides assistant summary',
+      (tester) async {
+    const finalText = 'The direct answer is still streaming.';
+    final elements = <ConversationElement>[
+      ConversationElement.text(finalText),
+    ];
+
+    await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+      elements: elements,
+      assistantText: finalText,
+      selectableText: false,
+      dedupeRepeatedText: true,
+      suppressAssistantText: true,
+      renderReasoningBlocks: true,
+      showAssistantTextInTurnSummary: true,
+    ));
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-assistant-summary')),
+        findsNothing);
+    expect(find.text(finalText), findsNothing);
+  });
+
+  testWidgets('LM Studio renderer shows final answer after tools',
+      (tester) async {
+    const planningText = 'I will inspect the workspace first.';
+    const finalText = 'The final answer is ready.';
+    final elements = <ConversationElement>[
+      ConversationElement.text(planningText),
+      ConversationElement.tool(_tool(id: 'tool-1', name: 'settings_json')),
+      ConversationElement.text(finalText),
+    ];
+
+    await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+      elements: elements,
+      assistantText: '$planningText\n\n$finalText',
+      dedupeRepeatedText: true,
+      renderReasoningBlocks: true,
+    ));
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining(planningText), findsOneWidget);
+    expect(find.text(finalText), findsOneWidget);
+  });
+
   testWidgets('LM Studio reasoning is compact by default', (tester) async {
     const reasoning = 'I compare options.\nThen inspect files.';
     final elements = <ConversationElement>[
@@ -107,14 +265,14 @@ void main() {
 
     const reasoningBodyColor = Color(0xffaeb9c2);
     final label = tester.widget<Text>(find.text('Reasoning'));
-    final status = tester.widget<Text>(find.text('streaming'));
     expect(label.style?.fontSize, tcToolCallFontSize);
     expect(label.style?.color, reasoningBodyColor);
-    expect(status.style?.fontSize, tcToolCallFontSize);
+    expect(find.text('streaming'), findsNothing);
+    expect(find.textContaining('chars'), findsNothing);
     expect(find.byIcon(Icons.psychology_alt_outlined), findsNothing);
     expect(find.byType(ShaderMask), findsOneWidget);
     final compactBody =
-        tester.widget<Text>(find.textContaining('I compare options.'));
+        tester.widget<Text>(_compactReasoningPreview('I compare options.'));
     expect(compactBody.style?.color, reasoningBodyColor);
     expect(compactBody.style?.fontSize, tcToolCallFontSize);
     expect(compactBody.maxLines, 1);
@@ -126,6 +284,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.byType(SelectableText), findsOneWidget);
+    expect(_compactReasoningPreview('I compare options.'), findsNothing);
     final body = tester.widget<SelectableText>(find.byType(SelectableText));
     expect(body.style?.color, reasoningBodyColor);
     expect(body.style?.fontSize, tcToolCallFontSize);
@@ -148,14 +307,14 @@ void main() {
     ));
 
     expect(find.text('Reasoning'), findsNothing);
-    expect(find.text('${reasoning.length} chars'), findsOneWidget);
+    expect(find.text('streaming'), findsNothing);
+    expect(find.textContaining('chars'), findsNothing);
     expect(find.byType(ShaderMask), findsNothing);
     expect(find.textContaining('I compare options.'), findsOneWidget);
   });
 
-  testWidgets('LM Studio reasoning count ignores empty streamed chars',
+  testWidgets('LM Studio reasoning normalizes empty streamed chars',
       (tester) async {
-    const normalized = 'I compare options.\n\nThen inspect files.';
     final elements = <ConversationElement>[
       ConversationElement.reasoning(
           '  I compare   options.  \n\n\n   \nThen   inspect files.   \u200B'),
@@ -167,12 +326,14 @@ void main() {
       renderReasoningBlocks: true,
     ));
 
-    expect(find.text('${normalized.length} chars'), findsOneWidget);
+    expect(find.textContaining('chars'), findsNothing);
     expect(find.textContaining('I compare options.'), findsOneWidget);
 
-    await tester.tap(find.text('${normalized.length} chars'));
+    await tester.tap(find.textContaining('I compare options.'));
     await tester.pumpAndSettle();
 
+    expect(find.byType(SelectableText), findsOneWidget);
+    expect(_compactReasoningPreview('I compare options.'), findsNothing);
     expect(find.textContaining('I compare options.'), findsOneWidget);
     expect(find.textContaining('Then inspect files.'), findsOneWidget);
   });

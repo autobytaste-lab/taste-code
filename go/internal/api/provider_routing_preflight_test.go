@@ -52,6 +52,58 @@ func TestPreflightMessageRequestExceedsLimit(t *testing.T) {
 	}
 }
 
+func TestPreflightMessageRequestExceedsConfiguredEffectiveContextWindow(t *testing.T) {
+	request := &MessageRequest{
+		Model:                  "claude-sonnet-4-6",
+		MaxTokens:              100,
+		EffectiveContextWindow: 10,
+		Messages:               []InputMessage{UserText("hello world")},
+	}
+	err := PreflightMessageRequest(request)
+	if err == nil {
+		t.Fatal("expected configured effective context window error")
+	}
+	var apiErr *ApiError
+	if !asApiError(err, &apiErr) || apiErr.Kind != KindContextWindowExceeded {
+		t.Fatalf("expected KindContextWindowExceeded, got %T: %v", err, err)
+	}
+	if apiErr.ContextWindowTokens != 10 {
+		t.Fatalf("expected context window 10, got %d", apiErr.ContextWindowTokens)
+	}
+}
+
+func TestPreflightMessageRequestUsesConfiguredEffectiveContextWindowForUnknownModel(t *testing.T) {
+	request := &MessageRequest{
+		Model:                  "local/custom-model",
+		MaxTokens:              100,
+		EffectiveContextWindow: 10,
+		Messages:               []InputMessage{UserText("hello world")},
+	}
+	err := PreflightMessageRequest(request)
+	if err == nil {
+		t.Fatal("expected configured effective context window error for unknown model")
+	}
+	var apiErr *ApiError
+	if !asApiError(err, &apiErr) || apiErr.Kind != KindContextWindowExceeded {
+		t.Fatalf("expected KindContextWindowExceeded, got %T: %v", err, err)
+	}
+	if apiErr.ContextWindowTokens != 10 {
+		t.Fatalf("expected context window 10, got %d", apiErr.ContextWindowTokens)
+	}
+}
+
+func TestEffectiveContextWindowTokens(t *testing.T) {
+	if got := EffectiveContextWindowTokens("claude-sonnet-4-6", 1234); got != 1234 {
+		t.Fatalf("expected configured window 1234, got %d", got)
+	}
+	if got := EffectiveContextWindowTokens("claude-sonnet-4-6", 0); got != 200000 {
+		t.Fatalf("expected known model default window 200000, got %d", got)
+	}
+	if got := EffectiveContextWindowTokens("unknown-model", 0); got != 0 {
+		t.Fatalf("expected unknown model with no override to return 0, got %d", got)
+	}
+}
+
 // --- estimateSerializedTokens ---
 
 func TestEstimateSerializedTokensNil(t *testing.T) {

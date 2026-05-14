@@ -67,17 +67,20 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 	if openAIKeyReady {
 		openAIDetail = "OPENAI_API_KEY is set"
 	}
-	var codexEndpoint, localEndpoint, openAIEndpoint config.ProviderEndpointConfig
+	var codexEndpoint, localEndpoint, vmlxEndpoint, openAIEndpoint config.ProviderEndpointConfig
 	if cfg != nil {
 		codexEndpoint = cfg.FeatureConfig.Providers["codex"]
 		localEndpoint = cfg.FeatureConfig.Providers["local"]
+		vmlxEndpoint = cfg.FeatureConfig.Providers["vmlx"]
 		openAIEndpoint = cfg.FeatureConfig.Providers["openai"]
 	}
 	codexOpenAIAPI := firstNonEmptyString(codexEndpoint.OpenAIAPI, "responses")
 	localOpenAIAPI := firstNonEmptyString(localEndpoint.OpenAIAPI, "responses")
+	vmlxOpenAIAPI := firstNonEmptyString(vmlxEndpoint.OpenAIAPI, "chat_completions")
 	openAIAPI := firstNonEmptyString(openAIEndpoint.OpenAIAPI, "responses")
 	codexConversationDisplay := firstNonEmptyString(codexEndpoint.ConversationDisplay, "codex")
 	localConversationDisplay := firstNonEmptyString(localEndpoint.ConversationDisplay, "lmstudio")
+	vmlxConversationDisplay := firstNonEmptyString(vmlxEndpoint.ConversationDisplay, "lmstudio")
 	openAIConversationDisplay := firstNonEmptyString(openAIEndpoint.ConversationDisplay, "codex")
 
 	choices := []commandspkg.ProviderChoice{
@@ -111,6 +114,21 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			Detail:              "OpenAI-compatible local endpoint",
 		},
 		{
+			ID:                  "vmlx",
+			Label:               "vMLX",
+			Type:                "vmlx",
+			Provider:            "vmlx",
+			Model:               choiceModelForActive(activeID == "vmlx", activeModel, api.DefaultVMLXModel),
+			BaseURL:             firstNonEmptyString(vmlxEndpoint.BaseURL, api.DefaultVMLXBaseURL),
+			OpenAIAPI:           vmlxOpenAIAPI,
+			Auth:                "none",
+			Local:               true,
+			ConversationDisplay: vmlxConversationDisplay,
+			Available:           true,
+			Active:              activeID == "vmlx",
+			Detail:              "vMLX local OpenAI-compatible endpoint",
+		},
+		{
 			ID:                  "openai",
 			Label:               "openai",
 			Type:                "openai",
@@ -128,7 +146,7 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 	if cfg == nil || len(cfg.FeatureConfig.Providers) == 0 {
 		return choices
 	}
-	seen := map[string]bool{"codex": true, "local": true, "openai": true}
+	seen := map[string]bool{"codex": true, "local": true, "vmlx": true, "openai": true}
 	ids := make([]string, 0, len(cfg.FeatureConfig.Providers))
 	for id := range cfg.FeatureConfig.Providers {
 		normalized := normalizeProviderChoiceID(id)
@@ -164,7 +182,7 @@ func providerConversationDisplayForEndpoint(id string, endpoint config.ProviderE
 	if display := strings.TrimSpace(endpoint.ConversationDisplay); display != "" {
 		return display
 	}
-	if endpoint.Local || normalizeProviderChoiceID(id) == "local" || baseURLLooksLocal(endpoint.BaseURL) {
+	if endpoint.Local || normalizeProviderChoiceID(id) == "local" || normalizeProviderChoiceID(id) == "vmlx" || valueLooksVMLXProvider(endpoint.Type) || baseURLLooksLocal(endpoint.BaseURL) {
 		return "lmstudio"
 	}
 	if strings.EqualFold(strings.TrimSpace(endpoint.Type), "codex") {
@@ -200,12 +218,23 @@ func normalizeProviderChoiceID(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "chatgpt", "openai-codex", "openai_codex":
 		return "codex"
+	case "vmlx", "mlxstudio", "mlx-studio", "mlx_studio":
+		return "vmlx"
 	case "lmstudio", "local-openai", "openai-compatible", "openai_compatible":
 		return "local"
 	case "api-key", "apikey":
 		return "openai"
 	default:
 		return strings.ToLower(strings.TrimSpace(value))
+	}
+}
+
+func valueLooksVMLXProvider(value string) bool {
+	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "_", "-")) {
+	case "vmlx", "mlx-studio", "mlxstudio":
+		return true
+	default:
+		return false
 	}
 }
 func preferredLocalBaseURL(values ...string) string {
@@ -313,6 +342,12 @@ func setBaseURLEnvForProviderType(providerType string, baseURL string) {
 		provider = config.ProviderAnthropic
 	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
 		provider = config.ProviderOpenAI
+	case "vmlx", "mlx-studio", "mlx_studio", "mlxstudio":
+		if strings.TrimSpace(baseURL) != "" {
+			_ = os.Setenv("VMLX_BASE_URL", strings.TrimSpace(baseURL))
+			_ = os.Setenv("OPENAI_BASE_URL", strings.TrimSpace(baseURL))
+		}
+		return
 	case "xai", "grok":
 		provider = config.ProviderXAI
 	case "dashscope":

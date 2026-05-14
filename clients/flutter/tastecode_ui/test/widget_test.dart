@@ -179,7 +179,7 @@ void main() {
     expect(find.text('Skills'), findsOneWidget);
     expect(find.text('API Reviewer'), findsWidgets);
     expect(find.text('Project'), findsWidgets);
-    expect(find.text('Editable'), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsWidgets);
     expect(find.text('# API Reviewer'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, 'writing');
@@ -464,6 +464,63 @@ void main() {
     expect(
         find.byKey(const ValueKey('review-tab-close-Providers')), findsNothing);
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('provider manager saves compact context window in model payload',
+      (tester) async {
+    final client = _ProviderManagerSettingsClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await tester.tap(find.text('Provider Manager').first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.byTooltip('Add model').first);
+    await pumpUiTick(tester);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Model ID'),
+        'qwen2.5-coder-32b-instruct');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Context window'), '32768');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Compact context window'), '8192');
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await pumpUiTick(tester);
+
+    expect(find.text('qwen2.5-coder-32b-instruct'), findsWidgets);
+    expect(find.textContaining('Compact 8192'), findsWidgets);
+
+    await tester.tap(find.text('Qwen2.5 Coder 32b Instruct').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Model config'), findsOneWidget);
+    expect(
+        find.text(
+          'Compact context window is the effective budget used before compaction. Leave blank to use the full context window.',
+        ),
+        findsOneWidget);
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Compact context window'), '12288');
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await pumpUiTick(tester);
+
+    expect(find.textContaining('Compact 12288'), findsWidgets);
+
+    await tester.tap(find.text('Save providers'));
+    await pumpUiTick(tester);
+
+    final body = client.lastSettingsPost;
+    expect(body, isNotNull);
+    final settings = body!['settings'] as Map<String, dynamic>;
+    final models = settings['models'] as Map<String, dynamic>;
+    final saved = models.values.cast<Map<String, dynamic>>().singleWhere(
+          (model) => model['model'] == 'qwen2.5-coder-32b-instruct',
+        );
+    expect(saved['provider'], 'local');
+    expect(saved['contextWindow'], 32768);
+    expect(saved['compactContextWindow'], 12288);
   });
 
   testWidgets('settings renders Tailnet status and inventory refresh',
@@ -874,6 +931,200 @@ void main() {
     expect(find.textContaining('Hello'), findsWidgets);
   });
 
+  testWidgets('compaction event shows continuing activity before done',
+      (tester) async {
+    final client = _StreamingTurnClient(events: [
+      {'type': 'start'},
+      {
+        'type': 'compaction',
+        'compaction': {
+          'reason': 'emergency',
+          'beforeTokens': 120000,
+          'afterTokens': 32000,
+          'removedMessageCount': 3,
+        },
+      },
+      {'type': 'text', 'text': 'Final answer after continuation.'},
+      {
+        'type': 'done',
+        'result': {'output': 'Final answer after continuation.'},
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+    await openFreshNewChat(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Continue after compaction');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.textContaining('context compacted'), findsWidgets);
+    expect(find.textContaining('reason: emergency'), findsWidgets);
+    expect(find.textContaining('continuing'), findsWidgets);
+    expect(
+        find.textContaining('Final answer after continuation.'), findsWidgets);
+  });
+
+  testWidgets('compaction continuation failure is rendered explicitly',
+      (tester) async {
+    const message =
+        'Context was compacted, but the model stopped without continuing the task after 2 retry attempts.';
+    final client = _StreamingTurnClient(events: [
+      {'type': 'start'},
+      {
+        'type': 'compaction',
+        'compaction': {
+          'reason': 'emergency',
+          'beforeTokens': 120000,
+          'afterTokens': 32000,
+        },
+      },
+      {'type': 'error', 'error': message},
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+    await openFreshNewChat(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Continue after compaction');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.textContaining('Context was compacted'), findsWidgets);
+    expect(find.textContaining('retry attempts'), findsWidgets);
+  });
+
+  testWidgets('context over-limit warning is rendered in chat', (tester) async {
+    final client = _StreamingTurnClient(events: [
+      {'type': 'start'},
+      {
+        'type': 'context',
+        'context': {
+          'used': 300000,
+          'max': 256000,
+        },
+      },
+      {
+        'type': 'done',
+        'result': {
+          'output': '',
+          'context': {
+            'used': 300000,
+            'max': 256000,
+          },
+        },
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+    await openFreshNewChat(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Check context warning');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.textContaining('Context warning'), findsWidgets);
+    expect(find.textContaining('context window over limit'), findsWidgets);
+    expect(find.textContaining('compact automatically'), findsWidgets);
+  });
+
+  testWidgets('finish event displays stop reason in chat', (tester) async {
+    final client = _StreamingTurnClient(events: [
+      {'type': 'start'},
+      {'type': 'text', 'text': 'Partial answer before stop.'},
+      {'type': 'finish', 'finishReason': 'length'},
+      {
+        'type': 'done',
+        'result': {'output': 'Partial answer before stop.'},
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+    await openFreshNewChat(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Show stop reason');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.textContaining('Partial answer before stop.'), findsWidgets);
+    expect(find.textContaining('stop reason: length'), findsWidgets);
+  });
+
+  testWidgets('local provider displays final done answer after tool use',
+      (tester) async {
+    const planning = 'I will inspect the workspace first.';
+    const finalAnswer = 'Final assistant answer after the local tool run.';
+    final client = _LocalStreamingTurnClient(events: [
+      {'type': 'start'},
+      {'type': 'text', 'text': planning},
+      {
+        'type': 'tool',
+        'tool': {
+          'id': 'tool-1',
+          'name': 'settings_json',
+          'input': '{}',
+          'output': 'settings loaded',
+          'isError': false,
+          'running': false,
+        },
+      },
+      {
+        'type': 'done',
+        'result': {'output': finalAnswer},
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+    await openFreshNewChat(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Use the local provider');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.textContaining(planning), findsWidgets);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining(finalAnswer), findsWidgets);
+  });
+
   testWidgets('server control exposes public tunnel terminal handoff',
       (tester) async {
     await tester.pumpWidget(
@@ -1214,6 +1465,124 @@ class _ChatHistoryClient extends http.BaseClient {
   }
 }
 
+class _StreamingTurnClient extends _ChatHistoryClient {
+  _StreamingTurnClient({required this.events});
+
+  final List<Map<String, Object?>> events;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.url.path == '/api/turn') {
+      final body = events.map((event) => '${jsonEncode(event)}\n').join();
+      return http.StreamedResponse(
+        Stream<List<int>>.value(utf8.encode(body)),
+        200,
+        headers: const {'content-type': 'text/event-stream'},
+      );
+    }
+    return super.send(request);
+  }
+}
+
+class _LocalStreamingTurnClient extends _StreamingTurnClient {
+  _LocalStreamingTurnClient({required super.events});
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    switch (request.url.path) {
+      case '/api/session':
+        return _jsonResponse({
+          'model': 'local-model',
+          'provider': 'local',
+          'sessionId': 'session-local',
+          'autosavePath': '',
+          'permissionMode': 'workspace-write',
+          'cwd': '/repo',
+          'providerHealth': 'ok',
+          'providerError': '',
+          'contextUsed': 1200,
+          'contextMax': 32768,
+        });
+      case '/api/providers':
+        return _jsonResponse({
+          'providers': [
+            {
+              'id': 'local',
+              'label': 'Local',
+              'type': 'openai-compatible',
+              'provider': 'local',
+              'model': 'local-model',
+              'baseUrl': 'http://localhost:1234/v1',
+              'openAIAPI': 'responses',
+              'auth': 'none',
+              'local': true,
+              'conversationDisplay': 'lmstudio',
+              'available': true,
+              'active': true,
+            },
+          ],
+        });
+      case '/api/providers/models':
+        return _jsonResponse({
+          'models': ['local-model'],
+        });
+    }
+    return super.send(request);
+  }
+}
+
+class _ProviderManagerSettingsClient extends _ChatHistoryClient {
+  Map<String, dynamic>? lastSettingsPost;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.url.path == '/api/settings') {
+      if (request.method == 'POST' && request is http.Request) {
+        lastSettingsPost =
+            Map<String, dynamic>.from(jsonDecode(request.body) as Map);
+        return _jsonResponse(_settingsBody());
+      }
+      return _jsonResponse(_settingsBody());
+    }
+    if (request.url.path == '/api/providers') {
+      return _jsonResponse({
+        'providers': ['local', 'anthropic', 'openai'],
+      });
+    }
+    if (request.url.path == '/api/providers/models') {
+      return _jsonResponse({'models': <Object>[]});
+    }
+    return super.send(request);
+  }
+
+  Map<String, Object?> _settingsBody() {
+    return {
+      'permissionMode': 'danger-full-access',
+      'settings': {
+        'teamAgent': {},
+        'monitor': {},
+        'tailscale': {},
+        'agentModelRouting': {},
+        'providers': {
+          'local': {
+            'type': 'openai-compatible',
+            'baseURL': 'http://localhost:1234/v1',
+            'openAIAPI': 'responses',
+            'conversationDisplay': 'lmstudio',
+            'auth': 'none',
+            'enabled': true,
+            'local': true,
+          },
+        },
+        'models': {},
+        'performance': {},
+      },
+      'secrets': {},
+      'schemaVersion': 1,
+    };
+  }
+}
+
 class _TailnetSettingsClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -1551,6 +1920,10 @@ class _BrowserPreviewClient extends http.BaseClient {
         return _jsonResponse({'history': <Object>[]});
       case '/api/turn':
         final body = [
+          '${jsonEncode({
+                'type': 'text',
+                'text': 'Preview is ready at http://127.0.0.1:5173/',
+              })}\n',
           '${jsonEncode({
                 'type': 'tool',
                 'tool': {

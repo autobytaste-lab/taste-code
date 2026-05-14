@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -3229,6 +3230,107 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 }
 
+func TestTurnEndpointStreamsCompactionBeforeContinuationDone(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if input != "continue" {
+				t.Fatalf("input = %q, want continue", input)
+			}
+			emit(tui.BubbleREPLStreamEvent{Compaction: &tui.BubbleREPLCompactionEvent{
+				RemovedMessageCount: 3,
+				Reason:              "emergency",
+				BeforeTokens:        120000,
+				AfterTokens:         32000,
+			}})
+			emit(tui.BubbleREPLStreamEvent{Text: "I'll inspect the code now."})
+			emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+				ToolUseID: "tool-1",
+				Name:      "read_file",
+				Input:     `{"path":"/repo/main.go"}`,
+				Running:   true,
+			}})
+			emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+				ToolUseID: "tool-1",
+				Name:      "read_file",
+				Output:    "package main",
+			}})
+			emit(tui.BubbleREPLStreamEvent{Text: "Final answer after continuation."})
+			return tui.BubbleREPLSubmitResult{Output: "Final answer after continuation."}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"continue"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var events []streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	compactionIdx, toolIdx, doneIdx := -1, -1, -1
+	for i, event := range events {
+		switch event.Type {
+		case "compaction":
+			compactionIdx = i
+		case "tool":
+			if toolIdx == -1 {
+				toolIdx = i
+			}
+		case "done":
+			doneIdx = i
+		}
+	}
+	if compactionIdx == -1 || toolIdx == -1 || doneIdx == -1 {
+		t.Fatalf("missing compaction/tool/done events: %#v", events)
+	}
+	if !(compactionIdx < toolIdx && toolIdx < doneIdx) {
+		t.Fatalf("event order compaction=%d tool=%d done=%d, want compaction before continuation tool before done", compactionIdx, toolIdx, doneIdx)
+	}
+}
+
+func TestTurnEndpointStreamsExplicitCompactionContinuationFailure(t *testing.T) {
+	failure := "Context was compacted, but the model stopped without continuing the task after 2 retry attempts."
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			emit(tui.BubbleREPLStreamEvent{Compaction: &tui.BubbleREPLCompactionEvent{
+				Reason:       "emergency",
+				BeforeTokens: 120000,
+				AfterTokens:  32000,
+			}})
+			return tui.BubbleREPLSubmitResult{Output: failure}, fmt.Errorf("%s", failure)
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"continue"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want streaming 200 with terminal error event: %s", rec.Code, rec.Body.String())
+	}
+
+	var errEvent *streamEvent
+	if err := scanNDJSON(strings.NewReader(rec.Body.String()), func(event streamEvent) error {
+		if event.Type == "error" {
+			errEvent = &event
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if errEvent == nil {
+		t.Fatalf("missing error event in stream: %s", rec.Body.String())
+	}
+	if !strings.Contains(errEvent.Error, "Context was compacted") || !strings.Contains(errEvent.Error, "retry attempts") {
+		t.Fatalf("error event = %#v, want explicit compaction continuation diagnostic", errEvent)
+	}
+}
+
 func TestTurnEndpointReturnsLatestTurnGitDiff(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -3869,7 +3971,7 @@ func TestWorkforceEventsEndpointPublishesChangedSnapshots(t *testing.T) {
 	}
 }
 
-func TestChatTurnKeepsRunningWhenClientStreamCloses(t *testing.T) {
+func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {
 	entered := make(chan context.Context, 1)
 	release := make(chan struct{})
 	done := make(chan error, 1)
@@ -3906,18 +4008,111 @@ func TestChatTurnKeepsRunningWhenClientStreamCloses(t *testing.T) {
 
 	select {
 	case <-turnCtx.Done():
-		t.Fatal("chat turn context should not be tied to the client stream")
-	case <-time.After(80 * time.Millisecond):
+		t.Fatal("chat turn should stay running after stream client disconnects")
+	case <-time.After(100 * time.Millisecond):
 	}
 
+	resumeRes, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-a","input":"wait","resume":true,"afterSeq":1}`))
+	if err != nil {
+		t.Fatalf("resume turn: %v", err)
+	}
+	defer resumeRes.Body.Close()
+	if resumeRes.StatusCode != http.StatusOK {
+		t.Fatalf("resume status = %d, want 200", resumeRes.StatusCode)
+	}
 	close(release)
+	var events []streamEvent
+	if err := scanNDJSON(resumeRes.Body, func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan resumed stream: %v", err)
+	}
+	if !hasEvent(events, "done") {
+		t.Fatalf("resumed stream missing done event: %#v", events)
+	}
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("turn ended with error: %v", err)
+			t.Fatalf("turn ended with error %v, want nil", err)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for released turn")
+		t.Fatal("timed out waiting for resumed turn")
+	}
+}
+
+func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 2)
+	var calls atomic.Int32
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if calls.Add(1) == 1 {
+				close(entered)
+			}
+			select {
+			case <-release:
+				emit(tui.BubbleREPLStreamEvent{Text: "ok"})
+				done <- nil
+				return tui.BubbleREPLSubmitResult{}, nil
+			case <-ctx.Done():
+				done <- ctx.Err()
+				return tui.BubbleREPLSubmitResult{}, ctx.Err()
+			}
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-race","input":"wait"}`))
+	if err != nil {
+		t.Fatalf("post turn: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for chat turn")
+	}
+	_ = res.Body.Close()
+
+	retryRes, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"chat-race","input":"wait"}`))
+	if err != nil {
+		t.Fatalf("retry turn: %v", err)
+	}
+	defer retryRes.Body.Close()
+	if retryRes.StatusCode != http.StatusOK {
+		t.Fatalf("retry status = %d, want 200", retryRes.StatusCode)
+	}
+	close(release)
+	var events []streamEvent
+	if err := scanNDJSON(retryRes.Body, func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan retry stream: %v", err)
+	}
+	for _, event := range events {
+		if event.Type == "error" {
+			t.Fatalf("retry stream returned error event: %#v", event)
+		}
+	}
+	if !hasEvent(events, "done") {
+		t.Fatalf("retry stream missing done event: %#v", events)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("submit calls = %d, want 1", got)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("turn ended with error %v, want nil", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for retried turn")
 	}
 }
 
@@ -4846,5 +5041,127 @@ func TestSkillsAPIListCreateGetUpdateCopyDelete(t *testing.T) {
 	handler.ServeHTTP(deleteRec, deleteReq)
 	if deleteRec.Code != http.StatusNoContent {
 		t.Fatalf("delete status/body = %d %s", deleteRec.Code, deleteRec.Body.String())
+	}
+}
+
+func TestProviderModelProfilesCRUDPersistsCompactContextWindow(t *testing.T) {
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "permissionMode": "plan",
+  "models": {
+    "existing": {"provider": "openai", "model": "gpt-4.1", "contextWindow": 128000}
+  }
+}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+
+	body := strings.NewReader(`{
+  "provider": "local",
+  "model": "qwen/qwen3-coder",
+  "capabilities": ["tools", "reasoning"],
+  "contextWindow": 131072,
+  "compactContextWindow": 65536,
+  "maxOutputTokens": 4096,
+  "enabled": true
+}`)
+	req := httptest.NewRequest(http.MethodPut, "/api/providers/model-profiles/local-coder", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	listReq := httptest.NewRequest(http.MethodGet, "/api/providers/model-profiles", nil)
+	listRec := httptest.NewRecorder()
+	handler.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list status = %d body=%s", listRec.Code, listRec.Body.String())
+	}
+	var listed providerModelProfilesResponse
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	var found providerModelProfileDTO
+	for _, profile := range listed.Models {
+		if profile.ID == "local-coder" {
+			found = profile
+			break
+		}
+	}
+	if found.ID == "" {
+		t.Fatalf("local-coder missing from list: %+v", listed.Models)
+	}
+	if found.CompactContextWindow != 65536 {
+		t.Fatalf("compactContextWindow = %d, want 65536", found.CompactContextWindow)
+	}
+	if found.ContextWindow != 131072 {
+		t.Fatalf("contextWindow = %d, want 131072", found.ContextWindow)
+	}
+
+	data, err := os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted map[string]any
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	if persisted["permissionMode"] != "plan" {
+		t.Fatalf("unrelated setting was not preserved: %+v", persisted)
+	}
+	models := persisted["models"].(map[string]any)
+	localRaw, ok := models["local-coder"]
+	if !ok {
+		t.Fatalf("persisted local-coder missing: %+v", models)
+	}
+	local := localRaw.(map[string]any)
+	if got := local["compactContextWindow"]; got != float64(65536) {
+		t.Fatalf("persisted compactContextWindow = %#v", got)
+	}
+	if _, ok := models["existing"]; !ok {
+		t.Fatalf("existing model profile was not preserved: %+v", models)
+	}
+
+	deleteReq := httptest.NewRequest(http.MethodDelete, "/api/providers/model-profiles/local-coder", nil)
+	deleteRec := httptest.NewRecorder()
+	handler.ServeHTTP(deleteRec, deleteReq)
+	if deleteRec.Code != http.StatusOK {
+		t.Fatalf("delete status = %d body=%s", deleteRec.Code, deleteRec.Body.String())
+	}
+	data, err = os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted = map[string]any{}
+	if err := json.Unmarshal(data, &persisted); err != nil {
+		t.Fatal(err)
+	}
+	models = persisted["models"].(map[string]any)
+	if _, ok := models["local-coder"]; ok {
+		t.Fatalf("deleted model profile still present: %+v", models)
+	}
+	if _, ok := models["existing"]; !ok {
+		t.Fatalf("existing model profile was not preserved after delete: %+v", models)
+	}
+}
+
+func TestProviderModelProfileRejectsCompactWindowAboveContextWindow(t *testing.T) {
+	workspace := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+	body := strings.NewReader(`{"provider":"local","model":"tiny","contextWindow":4096,"compactContextWindow":8192}`)
+	req := httptest.NewRequest(http.MethodPut, "/api/providers/model-profiles/tiny", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "compactContextWindow") {
+		t.Fatalf("error should mention compactContextWindow: %s", rec.Body.String())
 	}
 }

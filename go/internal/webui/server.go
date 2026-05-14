@@ -47,6 +47,7 @@ const pairedRuntimeTokenTTL = 30 * 24 * time.Hour
 
 var turnStreamHeartbeatInterval = 10 * time.Second
 var turnStreamFlushInterval = 50 * time.Millisecond
+var turnStreamReplayRetention = 2 * time.Minute
 var workforcePubSubInterval = 2 * time.Second
 
 var webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*tui.BubbleREPLWorkforceEvent, error) {
@@ -355,6 +356,8 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/tailscale/policy/preview", server.handleTailnetPolicyPreview)
 	mux.HandleFunc("/api/tailscale/settings", server.handleTailnetSettings)
 	mux.HandleFunc("/api/workspaces", server.handleWorkspaces)
+	mux.HandleFunc("/api/providers/model-profiles", server.handleProviderModelProfiles)
+	mux.HandleFunc("/api/providers/model-profiles/", server.handleProviderModelProfile)
 	mux.HandleFunc("/api/providers", server.handleProviders)
 	mux.HandleFunc("/api/providers/models", server.handleProviderModels)
 	mux.HandleFunc("/api/providers/switch", server.handleProviderSwitch)
@@ -457,6 +460,116 @@ type pendingAsk struct {
 type activeTurn struct {
 	ID     uint64
 	Cancel context.CancelFunc
+	Hub    *turnEventHub
+}
+
+type turnEventHub struct {
+	mu          sync.Mutex
+	nextSeq     int64
+	history     []streamEvent
+	subscribers map[chan streamEvent]struct{}
+	closed      bool
+}
+
+func newTurnEventHub() *turnEventHub {
+	return &turnEventHub{
+		subscribers: make(map[chan streamEvent]struct{}),
+	}
+}
+
+func (h *turnEventHub) Publish(event streamEvent) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	h.nextSeq++
+	event.Seq = h.nextSeq
+	h.history = append(h.history, event)
+	subscribers := make([]chan streamEvent, 0, len(h.subscribers))
+	for subscriber := range h.subscribers {
+		subscribers = append(subscribers, subscriber)
+	}
+	h.mu.Unlock()
+	for _, subscriber := range subscribers {
+		sendTurnEventToSubscriber(subscriber, event)
+	}
+}
+
+func sendTurnEventToSubscriber(subscriber chan streamEvent, event streamEvent) {
+	defer func() {
+		_ = recover()
+	}()
+	subscriber <- event
+}
+
+func (h *turnEventHub) Subscribe(afterSeq int64) (<-chan streamEvent, func()) {
+	if h == nil {
+		ch := make(chan streamEvent)
+		close(ch)
+		return ch, func() {}
+	}
+	h.mu.Lock()
+	replay := make([]streamEvent, 0, len(h.history))
+	for _, event := range h.history {
+		if event.Seq > afterSeq {
+			replay = append(replay, event)
+		}
+	}
+	ch := make(chan streamEvent, len(replay)+256)
+	for _, event := range replay {
+		ch <- event
+	}
+	if h.closed {
+		close(ch)
+		h.mu.Unlock()
+		return ch, func() {}
+	}
+	h.subscribers[ch] = struct{}{}
+	h.mu.Unlock()
+
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			h.mu.Lock()
+			delete(h.subscribers, ch)
+			h.mu.Unlock()
+		})
+	}
+	return ch, unsubscribe
+}
+
+func (h *turnEventHub) Close() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	h.closed = true
+	subscribers := make([]chan streamEvent, 0, len(h.subscribers))
+	for subscriber := range h.subscribers {
+		subscribers = append(subscribers, subscriber)
+		delete(h.subscribers, subscriber)
+	}
+	h.mu.Unlock()
+	for _, subscriber := range subscribers {
+		close(subscriber)
+	}
+}
+
+func (h *turnEventHub) Closed() bool {
+	if h == nil {
+		return true
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.closed
 }
 
 type terminalSession struct {
@@ -542,6 +655,8 @@ type turnRequest struct {
 	ChatID                    string `json:"chatId,omitempty"`
 	WorkspaceRoot             string `json:"workspaceRoot,omitempty"`
 	DangerouslyDisableSandbox bool   `json:"dangerouslyDisableSandbox,omitempty"`
+	Resume                    bool   `json:"resume,omitempty"`
+	AfterSeq                  int64  `json:"afterSeq,omitempty"`
 }
 
 type turnStopRequest struct {
@@ -706,6 +821,25 @@ type providerModelsRequest struct {
 	OAuthTokenEnv  string `json:"oauthTokenEnv,omitempty"`
 	OAuthTokenPath string `json:"oauthTokenPath,omitempty"`
 	Model          string `json:"model,omitempty"`
+}
+
+type providerModelProfileDTO struct {
+	ID                   string   `json:"id"`
+	Provider             string   `json:"provider"`
+	Model                string   `json:"model"`
+	Capabilities         []string `json:"capabilities,omitempty"`
+	Responsibilities     []string `json:"responsibilities,omitempty"`
+	Quality              int      `json:"quality,omitempty"`
+	Speed                int      `json:"speed,omitempty"`
+	Cost                 int      `json:"cost,omitempty"`
+	ContextWindow        uint32   `json:"contextWindow,omitempty"`
+	CompactContextWindow uint32   `json:"compactContextWindow,omitempty"`
+	MaxOutputTokens      uint32   `json:"maxOutputTokens,omitempty"`
+	Enabled              *bool    `json:"enabled,omitempty"`
+}
+
+type providerModelProfilesResponse struct {
+	Models []providerModelProfileDTO `json:"models"`
 }
 
 type fileTreeResponse struct {
@@ -1045,6 +1179,7 @@ type terminalWSMessage struct {
 }
 
 type streamEvent struct {
+	Seq          int64                              `json:"seq,omitempty"`
 	Type         string                             `json:"type"`
 	Text         string                             `json:"text,omitempty"`
 	Reasoning    string                             `json:"reasoning,omitempty"`
@@ -2450,6 +2585,274 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.providersResponse())
+}
+
+func (s *Server) handleProviderModelProfiles(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	settings, err := loadProviderModelSettings(workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	profiles := make([]providerModelProfileDTO, 0, len(settings))
+	for id, raw := range settings {
+		profile := providerModelProfileFromSettings(id, raw)
+		if profile.ID != "" {
+			profiles = append(profiles, profile)
+		}
+	}
+	sort.Slice(profiles, func(i, j int) bool { return profiles[i].ID < profiles[j].ID })
+	writeJSON(w, http.StatusOK, providerModelProfilesResponse{Models: profiles})
+}
+
+func (s *Server) handleProviderModelProfile(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/providers/model-profiles/")
+	id = strings.Trim(strings.TrimSpace(id), "/")
+	if unescaped, err := url.PathUnescape(id); err == nil {
+		id = strings.TrimSpace(unescaped)
+	}
+	if id == "" || strings.Contains(id, "/") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "model profile id is required"})
+		return
+	}
+	switch r.Method {
+	case http.MethodPut:
+		s.handleProviderModelProfilePut(w, r, id)
+	case http.MethodDelete:
+		s.handleProviderModelProfileDelete(w, r, id)
+	default:
+		methodNotAllowed(w, http.MethodPut+", "+http.MethodDelete)
+	}
+}
+
+func (s *Server) handleProviderModelProfilePut(w http.ResponseWriter, r *http.Request, id string) {
+	var req providerModelProfileDTO
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	req.ID = id
+	req.Provider = strings.TrimSpace(req.Provider)
+	req.Model = strings.TrimSpace(req.Model)
+	if req.Provider == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provider is required"})
+		return
+	}
+	if req.Model == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "model is required"})
+		return
+	}
+	if req.CompactContextWindow > 0 && req.ContextWindow > 0 && req.CompactContextWindow > req.ContextWindow {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "compactContextWindow must be less than or equal to contextWindow"})
+		return
+	}
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	settings, err := readWorkspaceSettingsMap(workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	models, _ := settings["models"].(map[string]interface{})
+	if models == nil {
+		models = map[string]interface{}{}
+		settings["models"] = models
+	}
+	models[id] = providerModelProfileSettingsMap(req)
+	if err := writeWorkspaceSettingsMap(workspaceRoot, settings); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (s *Server) handleProviderModelProfileDelete(w http.ResponseWriter, r *http.Request, id string) {
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	settings, err := readWorkspaceSettingsMap(workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	models, _ := settings["models"].(map[string]interface{})
+	if models != nil {
+		delete(models, id)
+	}
+	if err := writeWorkspaceSettingsMap(workspaceRoot, settings); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func loadProviderModelSettings(workspaceRoot string) (map[string]interface{}, error) {
+	settings, err := readWorkspaceSettingsMap(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	models, _ := settings["models"].(map[string]interface{})
+	if models == nil {
+		models = map[string]interface{}{}
+	}
+	return models, nil
+}
+
+func readWorkspaceSettingsMap(workspaceRoot string) (map[string]interface{}, error) {
+	configDir := filepath.Join(workspaceRoot, ".tastecode")
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		return nil, fmt.Errorf("create settings dir: %w", err)
+	}
+	settings := map[string]interface{}{}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return settings, nil
+		}
+		return nil, fmt.Errorf("read settings: %w", err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return settings, nil
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return nil, fmt.Errorf("parse settings: %w", err)
+	}
+	return settings, nil
+}
+
+func writeWorkspaceSettingsMap(workspaceRoot string, settings map[string]interface{}) error {
+	configDir := filepath.Join(workspaceRoot, ".tastecode")
+	settingsPath := filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		return fmt.Errorf("create settings dir: %w", err)
+	}
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal settings: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
+		return fmt.Errorf("write settings: %w", err)
+	}
+	return nil
+}
+
+func providerModelProfileFromSettings(id string, raw interface{}) providerModelProfileDTO {
+	obj, ok := raw.(map[string]interface{})
+	if !ok {
+		return providerModelProfileDTO{}
+	}
+	profile := providerModelProfileDTO{ID: strings.TrimSpace(id)}
+	profile.Provider = stringFromMap(obj, "provider")
+	profile.Model = stringFromMap(obj, "model")
+	profile.Capabilities = stringsFromMap(obj, "capabilities")
+	profile.Responsibilities = stringsFromMap(obj, "responsibilities")
+	profile.Quality = intFromMap(obj, "quality")
+	profile.Speed = intFromMap(obj, "speed")
+	profile.Cost = intFromMap(obj, "cost")
+	profile.ContextWindow = uint32FromMap(obj, "contextWindow", "context_window")
+	profile.CompactContextWindow = uint32FromMap(obj, "compactContextWindow", "compact_context_window")
+	profile.MaxOutputTokens = uint32FromMap(obj, "maxOutputTokens", "max_output_tokens")
+	if enabled, ok := obj["enabled"].(bool); ok {
+		profile.Enabled = &enabled
+	}
+	return profile
+}
+
+func providerModelProfileSettingsMap(profile providerModelProfileDTO) map[string]interface{} {
+	out := map[string]interface{}{
+		"provider": profile.Provider,
+		"model":    profile.Model,
+	}
+	if len(profile.Capabilities) > 0 {
+		out["capabilities"] = trimNonEmptyStrings(profile.Capabilities)
+	}
+	if len(profile.Responsibilities) > 0 {
+		out["responsibilities"] = trimNonEmptyStrings(profile.Responsibilities)
+	}
+	if profile.Quality != 0 {
+		out["quality"] = profile.Quality
+	}
+	if profile.Speed != 0 {
+		out["speed"] = profile.Speed
+	}
+	if profile.Cost != 0 {
+		out["cost"] = profile.Cost
+	}
+	if profile.ContextWindow != 0 {
+		out["contextWindow"] = profile.ContextWindow
+	}
+	if profile.CompactContextWindow != 0 {
+		out["compactContextWindow"] = profile.CompactContextWindow
+	}
+	if profile.MaxOutputTokens != 0 {
+		out["maxOutputTokens"] = profile.MaxOutputTokens
+	}
+	if profile.Enabled != nil {
+		out["enabled"] = *profile.Enabled
+	}
+	return out
+}
+
+func stringFromMap(obj map[string]interface{}, key string) string {
+	if value, ok := obj[key].(string); ok {
+		return strings.TrimSpace(value)
+	}
+	return ""
+}
+
+func stringsFromMap(obj map[string]interface{}, key string) []string {
+	values, ok := obj[key].([]interface{})
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if s, ok := value.(string); ok && strings.TrimSpace(s) != "" {
+			out = append(out, strings.TrimSpace(s))
+		}
+	}
+	return out
+}
+
+func trimNonEmptyStrings(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func intFromMap(obj map[string]interface{}, key string) int {
+	switch value := obj[key].(type) {
+	case float64:
+		return int(value)
+	case json.Number:
+		if n, err := value.Int64(); err == nil {
+			return int(n)
+		}
+	}
+	return 0
+}
+
+func uint32FromMap(obj map[string]interface{}, keys ...string) uint32 {
+	for _, key := range keys {
+		switch value := obj[key].(type) {
+		case float64:
+			if value > 0 {
+				return uint32(value)
+			}
+		case json.Number:
+			if n, err := value.Int64(); err == nil && n > 0 {
+				return uint32(n)
+			}
+		}
+	}
+	return 0
 }
 
 func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
@@ -4896,10 +5299,15 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	encoder := json.NewEncoder(w)
 	writer := &streamWriter{encoder: encoder, flusher: flusher}
+	workspaceRoot := firstNonEmpty(strings.TrimSpace(req.WorkspaceRoot), s.requestWorkspaceRoot(r))
+	if s.cfg.SubmitChat != nil {
+		s.handleChatTurnStream(r, req, writer, workspaceRoot, start)
+		return
+	}
+
 	writer.Write(streamEvent{Type: "start"})
 	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start)
 	defer stopHeartbeat()
-	workspaceRoot := firstNonEmpty(strings.TrimSpace(req.WorkspaceRoot), s.requestWorkspaceRoot(r))
 	turnGit := captureTurnGitSnapshot(r.Context(), workspaceRoot)
 
 	emit := func(event tui.BubbleREPLStreamEvent) {
@@ -4909,29 +5317,16 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	var result tui.BubbleREPLSubmitResult
 	var err error
-	if s.cfg.SubmitChat != nil {
-		chatID := strings.TrimSpace(req.ChatID)
-		if chatID == "" {
-			chatID = "default"
-		}
-		turnCtx, finishTurn := s.beginTurnContext(chatID)
-		defer finishTurn()
-		if req.DangerouslyDisableSandbox {
-			turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
-		}
-		result, err = s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, emit)
-	} else {
-		if !s.turnMu.TryLock() {
-			writer.Write(streamEvent{Type: "queued"})
-			s.turnMu.Lock()
-		}
-		defer s.turnMu.Unlock()
-		turnCtx := r.Context()
-		if req.DangerouslyDisableSandbox {
-			turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
-		}
-		result, err = s.cfg.Submit(turnCtx, req.Input, emit)
+	if !s.turnMu.TryLock() {
+		writer.Write(streamEvent{Type: "queued"})
+		s.turnMu.Lock()
 	}
+	defer s.turnMu.Unlock()
+	turnCtx := r.Context()
+	if req.DangerouslyDisableSandbox {
+		turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
+	}
+	result, err = s.cfg.Submit(turnCtx, req.Input, emit)
 	turnSummary := finishTurnGitSnapshot(r.Context(), turnGit)
 	if err != nil {
 		stopHeartbeat()
@@ -4953,6 +5348,108 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		writer.Write(streamEvent{Type: "ui_error_summary", UIErrors: summary})
 	}
 	writer.Write(streamEvent{
+		Type:       "done",
+		Result:     submitResultFromTUI(result, turnSummary),
+		DurationMS: time.Since(start).Milliseconds(),
+	})
+}
+
+func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *streamWriter, workspaceRoot string, start time.Time) {
+	chatID := strings.TrimSpace(req.ChatID)
+	if chatID == "" {
+		chatID = "default"
+	}
+	hub, started := s.chatTurnHub(chatID, req, workspaceRoot, start)
+	if hub == nil {
+		writer.Write(streamEvent{
+			Type:  "error",
+			Error: "chat turn is not available to resume; retry without resume to start a new turn",
+		})
+		return
+	}
+	if req.Resume && !started {
+		writer.Write(streamEvent{Type: "heartbeat", DurationMS: time.Since(start).Milliseconds()})
+	}
+	events, unsubscribe := hub.Subscribe(req.AfterSeq)
+	defer unsubscribe()
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				writer.Flush()
+				return
+			}
+			writer.Write(event)
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot string, start time.Time) (*turnEventHub, bool) {
+	key := turnContextKey(chatID)
+	s.turnCancelMu.Lock()
+	if current, ok := s.activeTurns[key]; ok && current.Hub != nil {
+		if !current.Hub.Closed() || req.Resume {
+			hub := current.Hub
+			s.turnCancelMu.Unlock()
+			return hub, false
+		}
+	}
+	if req.Resume {
+		s.turnCancelMu.Unlock()
+		return nil, false
+	}
+
+	s.nextTurnID++
+	turnID := s.nextTurnID
+	hub := newTurnEventHub()
+	turnCtx, cancel := context.WithCancel(context.Background())
+	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, Hub: hub}
+	s.turnCancelMu.Unlock()
+
+	go s.runChatTurn(turnCtx, cancel, turnID, chatID, workspaceRoot, req, hub, start)
+	return hub, true
+}
+
+func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, turnID uint64, chatID string, workspaceRoot string, req turnRequest, hub *turnEventHub, start time.Time) {
+	defer cancel()
+	defer hub.Close()
+	defer s.finishChatTurn(chatID, turnID)
+
+	hub.Publish(streamEvent{Type: "start"})
+	stopHeartbeat := startTurnHubHeartbeat(ctx, hub, start)
+	defer stopHeartbeat()
+	turnGit := captureTurnGitSnapshot(context.Background(), workspaceRoot)
+	emit := func(event tui.BubbleREPLStreamEvent) {
+		for _, outbound := range s.convertStreamEvent(event) {
+			hub.Publish(outbound)
+		}
+	}
+	turnCtx := ctx
+	if req.DangerouslyDisableSandbox {
+		turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
+	}
+	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, emit)
+	turnSummary := finishTurnGitSnapshot(context.Background(), turnGit)
+	if err != nil {
+		stopHeartbeat()
+		if summary := s.drainUIErrorSummary(); summary != nil {
+			hub.Publish(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+		}
+		hub.Publish(streamEvent{
+			Type:       "error",
+			Error:      err.Error(),
+			Result:     submitResultFromTUI(result, turnSummary),
+			DurationMS: time.Since(start).Milliseconds(),
+		})
+		return
+	}
+	stopHeartbeat()
+	if summary := s.drainUIErrorSummary(); summary != nil {
+		hub.Publish(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+	}
+	hub.Publish(streamEvent{
 		Type:       "done",
 		Result:     submitResultFromTUI(result, turnSummary),
 		DurationMS: time.Since(start).Milliseconds(),
@@ -5160,9 +5657,12 @@ func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "not_running"})
 }
 
-func (s *Server) beginTurnContext(chatID string) (context.Context, func()) {
+func (s *Server) beginTurnContext(parent context.Context, chatID string) (context.Context, func()) {
 	key := turnContextKey(chatID)
-	ctx, cancel := context.WithCancel(context.Background())
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 
 	s.turnCancelMu.Lock()
 	s.nextTurnID++
@@ -5181,11 +5681,33 @@ func (s *Server) beginTurnContext(chatID string) (context.Context, func()) {
 	return ctx, finish
 }
 
+func (s *Server) finishChatTurn(chatID string, turnID uint64) {
+	key := turnContextKey(chatID)
+	s.turnCancelMu.Lock()
+	if current, ok := s.activeTurns[key]; ok && current.ID == turnID {
+		current.Cancel = nil
+		s.activeTurns[key] = current
+	}
+	s.turnCancelMu.Unlock()
+
+	retention := turnStreamReplayRetention
+	if retention <= 0 {
+		return
+	}
+	time.AfterFunc(retention, func() {
+		s.turnCancelMu.Lock()
+		if current, ok := s.activeTurns[key]; ok && current.ID == turnID && current.Cancel == nil {
+			delete(s.activeTurns, key)
+		}
+		s.turnCancelMu.Unlock()
+	})
+}
+
 func (s *Server) cancelTurn(chatID string) bool {
 	key := turnContextKey(chatID)
 	s.turnCancelMu.Lock()
 	turn, ok := s.activeTurns[key]
-	if ok {
+	if ok && turn.Cancel != nil {
 		delete(s.activeTurns, key)
 	}
 	s.turnCancelMu.Unlock()
@@ -5218,6 +5740,37 @@ func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started
 			select {
 			case <-ticker.C:
 				writer.Write(streamEvent{
+					Type:       "heartbeat",
+					DurationMS: time.Since(started).Milliseconds(),
+				})
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() {
+		once.Do(func() {
+			close(done)
+		})
+	}
+}
+
+func startTurnHubHeartbeat(ctx context.Context, hub *turnEventHub, started time.Time) func() {
+	interval := turnStreamHeartbeatInterval
+	if interval <= 0 || hub == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				hub.Publish(streamEvent{
 					Type:       "heartbeat",
 					DurationMS: time.Since(started).Milliseconds(),
 				})

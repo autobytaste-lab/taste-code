@@ -26,7 +26,7 @@ func appendHostEnvironmentContext(systemPrompt string) string {
 }
 
 func assistantVisibilityPromptSection() string {
-	return "## Assistant Visibility\n- All text output outside of tool use is displayed to the user.\n- Before calling one or more tools, briefly state the immediate visible action you are taking, unless the user explicitly asked for no narration."
+	return "## Assistant Visibility\n- All text output outside of tool use is displayed to the user.\n- Before calling one or more tools, briefly state the immediate visible action you are taking, unless the user explicitly asked for no narration.\n- If the task is not complete, do not stop after only describing the next action; emit the needed tool call in the same response. Only provide a final answer after the requested work is actually complete."
 }
 
 func hostEnvironmentPromptSection() string {

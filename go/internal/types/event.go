@@ -1,4 +1,4 @@
-// AssistantEvent: typed stream events (text delta, tool use, tool result, usage, stop reason) with IsText/IsToolUse helpers for runtime event dispatching during conversation turns.
+// AssistantEvent: typed stream events (text delta, tool use, tool result, usage, stop reason, compaction) with IsText/IsToolUse helpers for runtime event dispatching during conversation turns.
 package types
 
 // AssistantEvent represents a streamed event emitted while processing a single assistant turn.
@@ -18,6 +18,8 @@ type AssistantEvent struct {
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// For PromptCache events
 	PromptCacheEvent *PromptCacheEvent `json:"prompt_cache_event,omitempty"`
+	// For automatic compaction events
+	AutoCompaction *AutoCompactionEvent `json:"auto_compaction,omitempty"`
 	// Additional fields used by OpenAI-compatible provider
 	RequestID  *string    `json:"request_id,omitempty"`
 	StopReason string     `json:"stop_reason,omitempty"`
@@ -43,6 +45,7 @@ const (
 	EventContentBlockStop     EventType = "content_block_stop"
 	EventPromptProcessing     EventType = "prompt_processing"
 	EventToolUseStop          EventType = "tool_use_stop"
+	EventAutoCompaction       EventType = "auto_compaction"
 )
 
 // NewTextDeltaEvent creates a text delta event.
@@ -78,6 +81,11 @@ func NewUsageEvent(u TokenUsage) AssistantEvent {
 // NewPromptCacheEvent creates a prompt cache telemetry event.
 func NewPromptCacheEvent(event PromptCacheEvent) AssistantEvent {
 	return AssistantEvent{Type: EventPromptCache, PromptCacheEvent: &event}
+}
+
+// NewAutoCompactionEvent creates an automatic compaction stream event.
+func NewAutoCompactionEvent(event AutoCompactionEvent) AssistantEvent {
+	return AssistantEvent{Type: EventAutoCompaction, AutoCompaction: &event}
 }
 
 // NewMessageStopEvent creates a message stop event.
