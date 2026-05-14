@@ -404,7 +404,7 @@ func ParseArgs(args []string) (CliAction, error) {
 			value := args[index+1]
 			if !isValidReasoningEffort(value) {
 				return nil, fmt.Errorf(
-					"invalid value for --reasoning-effort: '%s'; must be low, medium, or high",
+					"invalid value for --reasoning-effort: '%s'; must be one of none, minimal, low, medium, high, or xhigh",
 					value,
 				)
 			}
@@ -415,7 +415,7 @@ func ParseArgs(args []string) (CliAction, error) {
 			value := arg[19:]
 			if !isValidReasoningEffort(value) {
 				return nil, fmt.Errorf(
-					"invalid value for --reasoning-effort: '%s'; must be low, medium, or high",
+					"invalid value for --reasoning-effort: '%s'; must be one of none, minimal, low, medium, high, or xhigh",
 					value,
 				)
 			}
@@ -1284,7 +1284,7 @@ func getConfigAlias(alias string) string {
 
 func isValidReasoningEffort(value string) bool {
 	switch value {
-	case "low", "medium", "high":
+	case "none", "minimal", "low", "medium", "high", "xhigh":
 		return true
 	default:
 		return false

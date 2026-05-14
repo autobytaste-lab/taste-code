@@ -94,6 +94,36 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	}
 }
 
+func TestParseBashToolInputHandlesLocalProviderNullMetadata(t *testing.T) {
+	input := `{"allowedMounts":null,"autoInstallMissingTools":true,"command":"printf ok","namespaceRestrictions":null,"stdin":null}`
+	parsed := parseBashToolInput(input)
+	if parsed.Command != "printf ok" {
+		t.Fatalf("command = %q, want printf ok", parsed.Command)
+	}
+	if parsed.AllowedMounts != nil {
+		t.Fatalf("allowed mounts = %#v, want nil", parsed.AllowedMounts)
+	}
+	if parsed.Stdin != nil {
+		t.Fatalf("stdin = %#v, want nil", parsed.Stdin)
+	}
+}
+
+func TestParseBashToolInputExtractsCommandFromMalformedLocalProviderInput(t *testing.T) {
+	input := `"allowedMounts":null,"command":"printf local-ok","stdin":null`
+	parsed := parseBashToolInput(input)
+	if parsed.Command != "printf local-ok" {
+		t.Fatalf("command = %q, want printf local-ok", parsed.Command)
+	}
+}
+
+func TestParseBashToolInputDoesNotExecuteMalformedJSONAsCommand(t *testing.T) {
+	input := `{"allowedMounts":null,"stdin":null`
+	parsed := parseBashToolInput(input)
+	if parsed.Command != "" {
+		t.Fatalf("malformed JSON-like tool input should not become a shell command: %q", parsed.Command)
+	}
+}
+
 func TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace(t *testing.T) {
 	repoRoot := t.TempDir()
 	workspaceRoot := filepath.Join(repoRoot, "clients", "flutter", "tastecode_ui")

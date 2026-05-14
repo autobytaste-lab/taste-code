@@ -2193,7 +2193,7 @@ func TestAllModelAliasesResolve(t *testing.T) {
 // ─── Integration: Reasoning effort validation ─────────────────────────────────
 
 func TestIsValidReasoningEffort(t *testing.T) {
-	valid := []string{"low", "medium", "high"}
+	valid := []string{"none", "minimal", "low", "medium", "high", "xhigh"}
 	for _, v := range valid {
 		if !isValidReasoningEffort(v) {
 			t.Errorf("'%s' should be valid", v)

@@ -56,7 +56,7 @@ func RenderHelp() string {
 	b.WriteString("  --dangerously-skip-permissions  Skip all permission checks\n")
 	b.WriteString("  --allowedTools TOOLS       Restrict enabled tools (repeatable; comma-separated aliases supported)\n")
 	b.WriteString("  --base-commit COMMIT       Set the expected base commit for stale branch detection\n")
-	b.WriteString("  --reasoning-effort EFFORT  Set reasoning effort: low, medium, or high\n")
+	b.WriteString("  --reasoning-effort EFFORT  Set reasoning effort: none, minimal, low, medium, high, or xhigh\n")
 	b.WriteString("  --allow-broad-cwd          Allow running from home directory or filesystem root\n")
 	b.WriteString("  --theme THEME              Set the UI theme (e.g., dark, light)\n")
 	b.WriteString("  --version, -V              Print version and build information locally\n")

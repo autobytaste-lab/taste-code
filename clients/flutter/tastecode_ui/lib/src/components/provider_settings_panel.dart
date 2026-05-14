@@ -424,6 +424,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           capabilities: const ['tool_call'],
           responsibilities: const [],
           contextWindow: 0,
+          compactContextWindow: 0,
         ));
         added++;
       }
@@ -454,6 +455,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           capabilities: const ['tool_call'],
           responsibilities: const [],
           contextWindow: 0,
+          compactContextWindow: 0,
         ));
         added++;
       }
@@ -565,11 +567,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           );
         },
       ),
-    ).whenComplete(() {
-      idController.dispose();
-      labelController.dispose();
-      baseUrlController.dispose();
-    });
+    );
     if (result == null || !mounted) {
       return;
     }
@@ -593,6 +591,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     }
     final modelController = TextEditingController();
     final contextController = TextEditingController();
+    final compactContextController = TextEditingController();
     final result = await showDialog<_ProviderModelDraft>(
       context: context,
       builder: (context) => AlertDialog(
@@ -609,6 +608,11 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 contextController,
                 keyboardType: TextInputType.number,
               ),
+              _providerDialogField(
+                'Compact context window',
+                compactContextController,
+                keyboardType: TextInputType.number,
+              ),
             ],
           ),
         ),
@@ -623,6 +627,19 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               if (model.isEmpty) {
                 return;
               }
+              final contextWindow =
+                  int.tryParse(contextController.text.trim()) ?? 0;
+              final compactContextWindow =
+                  int.tryParse(compactContextController.text.trim()) ?? 0;
+              if (contextWindow > 0 &&
+                  compactContextWindow > 0 &&
+                  compactContextWindow > contextWindow) {
+                setState(() {
+                  _localError =
+                      'Compact context window must be less than or equal to context window.';
+                });
+                return;
+              }
               Navigator.of(context).pop(_ProviderModelDraft(
                 id: _stableModelEntryId(provider.id, model),
                 providerId: provider.id,
@@ -630,17 +647,15 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 enabled: true,
                 capabilities: const ['tool_call'],
                 responsibilities: const [],
-                contextWindow: int.tryParse(contextController.text.trim()) ?? 0,
+                contextWindow: contextWindow,
+                compactContextWindow: compactContextWindow,
               ));
             },
             child: const Text('Add'),
           ),
         ],
       ),
-    ).whenComplete(() {
-      modelController.dispose();
-      contextController.dispose();
-    });
+    );
     if (result == null || !mounted) {
       return;
     }
@@ -650,6 +665,104 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     }
     setState(() {
       _models.add(result);
+      _dirty = true;
+      _localError = null;
+    });
+  }
+
+  Future<void> _showEditModelDialog(_ProviderModelDraft model) async {
+    final contextController = TextEditingController(
+      text: model.contextWindow > 0 ? model.contextWindow.toString() : '',
+    );
+    final compactContextController = TextEditingController(
+      text: model.compactContextWindow > 0
+          ? model.compactContextWindow.toString()
+          : '',
+    );
+    final result = await showDialog<_ProviderModelDraft>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: tcSurface,
+        title: const Text('Model config', style: TextStyle(color: tcText)),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                model.model,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: tcText,
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _providerDialogField(
+                'Context window',
+                contextController,
+                keyboardType: TextInputType.number,
+              ),
+              _providerDialogField(
+                'Compact context window',
+                compactContextController,
+                keyboardType: TextInputType.number,
+              ),
+              const Text(
+                'Compact context window is the effective budget used before compaction. Leave blank to use the full context window.',
+                style: TextStyle(color: tcMuted, fontSize: 11, height: 1.25),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final contextWindow =
+                  int.tryParse(contextController.text.trim()) ?? 0;
+              final compactContextWindow =
+                  int.tryParse(compactContextController.text.trim()) ?? 0;
+              if (contextWindow > 0 &&
+                  compactContextWindow > 0 &&
+                  compactContextWindow > contextWindow) {
+                setState(() {
+                  _localError =
+                      'Compact context window must be less than or equal to context window.';
+                });
+                return;
+              }
+              Navigator.of(context).pop(_ProviderModelDraft(
+                id: model.id,
+                providerId: model.providerId,
+                model: model.model,
+                enabled: model.enabled,
+                capabilities: model.capabilities,
+                responsibilities: model.responsibilities,
+                contextWindow: contextWindow,
+                compactContextWindow: compactContextWindow,
+              ));
+            },
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+    final index = _models.indexWhere((entry) => entry.id == model.id);
+    if (index < 0) {
+      return;
+    }
+    setState(() {
+      _models[index] = result;
       _dirty = true;
       _localError = null;
     });
@@ -1323,68 +1436,87 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
   }
 
   Widget _buildModelRow(_ProviderModelDraft model) {
+    final canEdit = !widget.disabled && !widget.saving;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          const _ProviderModelAvatar(),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Tooltip(
+        message: canEdit
+            ? 'Open model config'
+            : 'Model config unavailable while settings are disabled',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: canEdit ? () => unawaited(_showEditModelDialog(model)) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _modelDisplayName(model.model),
+                const _ProviderModelAvatar(),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              _modelDisplayName(model.model),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: tcText,
+                                fontSize: 13,
+                                fontWeight: tcAppFontWeight,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          _ProviderModelIdChip(label: model.model),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _modelMetaText(model),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: tcText,
-                          fontSize: 13,
-                          fontWeight: tcAppFontWeight,
+                          color: Color(0xffa0a0a4),
+                          fontSize: 11,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 7),
-                    _ProviderModelIdChip(label: model.model),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  _modelMetaText(model),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xffa0a0a4),
-                    fontSize: 11,
+                const SizedBox(width: 10),
+                const _ProviderFeatureChip(icon: Icons.visibility_outlined),
+                const SizedBox(width: 4),
+                const _ProviderFeatureChip(
+                  icon: Icons.build_outlined,
+                  color: Color(0xff144d58),
+                  iconColor: Color(0xff7ce8ff),
+                ),
+                const SizedBox(width: 4),
+                _ProviderTextBadge(label: _modelContextLabel(model)),
+                const SizedBox(width: 6),
+                const Icon(Icons.tune, size: 15, color: tcMuted),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {},
+                  child: _ProviderCompactSwitch(
+                    value: model.enabled,
+                    onChanged: widget.disabled || widget.saving
+                        ? null
+                        : (value) => setState(() {
+                              model.enabled = value;
+                              _dirty = true;
+                            }),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          const _ProviderFeatureChip(icon: Icons.visibility_outlined),
-          const SizedBox(width: 4),
-          const _ProviderFeatureChip(
-            icon: Icons.build_outlined,
-            color: Color(0xff144d58),
-            iconColor: Color(0xff7ce8ff),
-          ),
-          const SizedBox(width: 4),
-          _ProviderTextBadge(label: _modelContextLabel(model)),
-          const SizedBox(width: 10),
-          _ProviderCompactSwitch(
-            value: model.enabled,
-            onChanged: widget.disabled || widget.saving
-                ? null
-                : (value) => setState(() {
-                      model.enabled = value;
-                      _dirty = true;
-                    }),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2076,6 +2208,7 @@ class _ProviderModelDraft {
     required this.capabilities,
     required this.responsibilities,
     required this.contextWindow,
+    required this.compactContextWindow,
   });
 
   final String id;
@@ -2085,6 +2218,7 @@ class _ProviderModelDraft {
   final List<String> capabilities;
   final List<String> responsibilities;
   final int contextWindow;
+  final int compactContextWindow;
 
   Map<String, dynamic> toJson() {
     final out = <String, dynamic>{
@@ -2101,6 +2235,9 @@ class _ProviderModelDraft {
     if (contextWindow > 0) {
       out['contextWindow'] = contextWindow;
     }
+    if (compactContextWindow > 0) {
+      out['compactContextWindow'] = compactContextWindow;
+    }
     return out;
   }
 }
@@ -2109,6 +2246,7 @@ const _providerTypeOptions = [
   'anthropic',
   'openai',
   'openai-compatible',
+  'vmlx',
   'codex',
   'xai',
   'dashscope',
@@ -2198,6 +2336,22 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     configured: false,
     local: true,
     priority: 70,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'vmlx',
+    label: 'vMLX',
+    type: 'vmlx',
+    baseUrl: 'http://localhost:8000/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'lmstudio',
+    auth: 'none',
+    apiKeyEnv: '',
+    enabled: false,
+    configured: false,
+    local: true,
+    priority: 65,
     secretConfigured: false,
     secretSource: '',
   ));
@@ -2303,6 +2457,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
       responsibilities: _providerStringList(raw['responsibilities']),
       contextWindow:
           _providerInt(raw['contextWindow'] ?? raw['context_window']),
+      compactContextWindow: _providerInt(
+        raw['compactContextWindow'] ?? raw['compact_context_window'],
+      ),
     ));
   }
 
@@ -2331,6 +2488,8 @@ List<String> _defaultModelTemplates(String providerId) {
       return const ['gpt-5.5', 'gpt-5.4'];
     case 'local':
       return const ['qwopus3.6-27b-v1-preview', 'llama-local'];
+    case 'vmlx':
+      return const ['local', 'mlx-community/Qwen3-8B-4bit'];
     case 'xai':
       return const ['grok-4', 'grok-code'];
     case 'dashscope':
@@ -2352,6 +2511,8 @@ String _providerDisplayFamily(_ProviderDraft provider) {
       return 'Grok';
     case 'dashscope':
       return 'Qwen';
+    case 'vmlx':
+      return 'MLX';
     default:
       return _titleFromProviderId(provider.type);
   }
@@ -2367,6 +2528,8 @@ Color _providerBrandColor(String providerId) {
       return const Color(0xff4285f4);
     case 'local':
       return const Color(0xff4f78ff);
+    case 'vmlx':
+      return const Color(0xff24a37a);
     case 'xai':
       return const Color(0xff1f1f1f);
     case 'dashscope':
@@ -2404,9 +2567,14 @@ String _modelVersionSuffix(String model) {
 }
 
 String _modelMetaText(_ProviderModelDraft model) {
-  final released = model.contextWindow > 0
-      ? 'Context ${model.contextWindow}'
-      : 'Configured model';
+  final windows = <String>[];
+  if (model.contextWindow > 0) {
+    windows.add('Context ${model.contextWindow}');
+  }
+  if (model.compactContextWindow > 0) {
+    windows.add('Compact ${model.compactContextWindow}');
+  }
+  final released = windows.isEmpty ? 'Configured model' : windows.join(' · ');
   final capability = model.capabilities.isEmpty
       ? 'Chat'
       : model.capabilities.take(2).join(' · ');
@@ -2414,13 +2582,16 @@ String _modelMetaText(_ProviderModelDraft model) {
 }
 
 String _modelContextLabel(_ProviderModelDraft model) {
-  if (model.contextWindow >= 1000000) {
-    return '${model.contextWindow ~/ 1000000}M';
+  final effective = model.compactContextWindow > 0
+      ? model.compactContextWindow
+      : model.contextWindow;
+  if (effective >= 1000000) {
+    return '${effective ~/ 1000000}M';
   }
-  if (model.contextWindow >= 1000) {
-    return '${model.contextWindow ~/ 1000}K';
+  if (effective >= 1000) {
+    return '${effective ~/ 1000}K';
   }
-  return '1M';
+  return effective > 0 ? effective.toString() : '1M';
 }
 
 String _stableModelEntryId(String providerId, String model) {

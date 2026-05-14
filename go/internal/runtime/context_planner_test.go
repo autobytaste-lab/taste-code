@@ -357,6 +357,35 @@ func TestMaybeProactiveContextCompactionUsesGraphTaskContext(t *testing.T) {
 	}
 }
 
+func TestModelContextWindowForClientPrefersConfiguredEffectiveWindow(t *testing.T) {
+	model := "claude-sonnet-4-20250514"
+	provider := config.ProviderAnthropic.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					ContextWindow:        200_000,
+					CompactContextWindow: 64_000,
+				},
+			},
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	if got := modelContextWindowForClient(client, UnlimitedAutoCompactionThreshold); got != 64_000 {
+		t.Fatalf("modelContextWindowForClient = %d, want configured compact window", got)
+	}
+}
+
 func TestRunTurnReturnsProactiveCompactionSummary(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(t, w,

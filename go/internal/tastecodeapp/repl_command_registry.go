@@ -36,6 +36,7 @@ type rootCommandRegistryOptions struct {
 	PluginToolProvider  func() []runtimepkg.PluginTool
 	HookConfigs         []runtimepkg.HookConfig
 	RefreshTelemetry    runtimeTelemetryOptionsProvider
+	ReasoningEffort     string
 	InitialLocalBaseURL string
 	InitialLocalModel   string
 	SwitchProvider      func(commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error)
@@ -136,7 +137,7 @@ func (o rootCommandRegistryOptions) loadSession(reference string) (*session.Sess
 	*o.Session = loaded.Session
 	*o.SessionHandle = loaded.Handle
 	*o.Handle = legacySessionHandleFromPersist(*o.SessionHandle)
-	loadedRuntimeOptions := replRuntimeOptions(o.CWD, o.currentMode(), o.AllowedTools, nextMonitor, runtimeMaxIterations(&o.Config.FeatureConfig), runtimeAutoCompactionThreshold(&o.Config.FeatureConfig), runtimeParallelismConfig(&o.Config.FeatureConfig), o.AskHandler, o.PermissionPrompter, o.MCPManager, o.PluginTools, o.PluginToolProvider, o.HookConfigs)
+	loadedRuntimeOptions := replRuntimeOptions(o.CWD, o.currentMode(), o.AllowedTools, nextMonitor, o.ReasoningEffort, runtimeMaxIterations(&o.Config.FeatureConfig), runtimeAutoCompactionThreshold(&o.Config.FeatureConfig), runtimeParallelismConfig(&o.Config.FeatureConfig), o.AskHandler, o.PermissionPrompter, o.MCPManager, o.PluginTools, o.PluginToolProvider, o.HookConfigs)
 	loadedRuntimeOptions = append(loadedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(o.CWD, o.currentSession(), nextMonitor))
 	loadedRuntimeOptions = append(loadedRuntimeOptions, o.refreshTelemetry(o.currentSession(), nextMonitor)...)
 	loadedRuntimeOptions = appendSessionRepositoryOption(loadedRuntimeOptions, o.SessionRepository, *o.SessionHandle)
@@ -182,7 +183,7 @@ func (o rootCommandRegistryOptions) forkSession(branchName string) (*session.Ses
 	*o.Session = forked.Session
 	*o.SessionHandle = forked.Handle
 	*o.Handle = legacySessionHandleFromPersist(*o.SessionHandle)
-	forkRuntimeOptions := replRuntimeOptions(o.CWD, o.currentMode(), o.AllowedTools, nextMonitor, runtimeMaxIterations(&o.Config.FeatureConfig), runtimeAutoCompactionThreshold(&o.Config.FeatureConfig), runtimeParallelismConfig(&o.Config.FeatureConfig), o.AskHandler, o.PermissionPrompter, o.MCPManager, o.PluginTools, o.PluginToolProvider, o.HookConfigs)
+	forkRuntimeOptions := replRuntimeOptions(o.CWD, o.currentMode(), o.AllowedTools, nextMonitor, o.ReasoningEffort, runtimeMaxIterations(&o.Config.FeatureConfig), runtimeAutoCompactionThreshold(&o.Config.FeatureConfig), runtimeParallelismConfig(&o.Config.FeatureConfig), o.AskHandler, o.PermissionPrompter, o.MCPManager, o.PluginTools, o.PluginToolProvider, o.HookConfigs)
 	forkRuntimeOptions = append(forkRuntimeOptions, toolErrorDiagnosticsRuntimeOption(o.CWD, o.currentSession(), nextMonitor))
 	forkRuntimeOptions = append(forkRuntimeOptions, o.refreshTelemetry(o.currentSession(), nextMonitor)...)
 	forkRuntimeOptions = appendSessionRepositoryOption(forkRuntimeOptions, o.SessionRepository, *o.SessionHandle)

@@ -92,12 +92,39 @@ func TestMetadataForModel(t *testing.T) {
 	})
 }
 
+func TestGetModelTokenLimitForLMStudioLocalModels(t *testing.T) {
+	tests := []struct {
+		name  string
+		model string
+	}{
+		{name: "configured qwopus preview", model: "qwopus3.6-27b-v1-preview"},
+		{name: "LM Studio qwopus local variant", model: "qwopus3.6-35b-a3b-v1"},
+		{name: "provider-prefixed LM Studio qwopus variant", model: "openai/qwopus3.6-35b-a3b-v1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			limit := GetModelTokenLimit(tt.model)
+			if limit == nil {
+				t.Fatalf("GetModelTokenLimit(%q) returned nil", tt.model)
+			}
+			if limit.ContextWindowTokens != 256000 {
+				t.Fatalf("ContextWindowTokens = %d, want 256000", limit.ContextWindowTokens)
+			}
+			if limit.MaxOutputTokens != 16000 {
+				t.Fatalf("MaxOutputTokens = %d, want 16000", limit.MaxOutputTokens)
+			}
+		})
+	}
+}
+
 func TestDetectProviderKind(t *testing.T) {
 	os.Unsetenv("OPENAI_BASE_URL")
 	os.Unsetenv("ANTHROPIC_API_KEY")
 	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
 	os.Unsetenv("OPENAI_API_KEY")
 	os.Unsetenv("XAI_API_KEY")
+	os.Unsetenv("VMLX_BASE_URL")
+	os.Unsetenv("MLX_STUDIO_BASE_URL")
 
 	t.Run("claude model defaults to anthropic", func(t *testing.T) {
 		if got := DetectProviderKind("claude-3-opus"); got != ProviderAnthropic {
@@ -122,6 +149,14 @@ func TestDetectProviderKind(t *testing.T) {
 		defer os.Unsetenv("OPENAI_BASE_URL")
 		if got := DetectProviderKind("unknown-model"); got != ProviderOpenAI {
 			t.Errorf("expected ProviderOpenAI for unknown model with OPENAI_BASE_URL, got %v", got)
+		}
+	})
+
+	t.Run("VMLX_BASE_URL hints openai for unknown models", func(t *testing.T) {
+		os.Setenv("VMLX_BASE_URL", "http://localhost:8000/v1")
+		defer os.Unsetenv("VMLX_BASE_URL")
+		if got := DetectProviderKind("unknown-model"); got != ProviderOpenAI {
+			t.Errorf("expected ProviderOpenAI for unknown model with VMLX_BASE_URL, got %v", got)
 		}
 	})
 
@@ -202,6 +237,7 @@ func TestGetModelTokenLimit(t *testing.T) {
 		{"kimi-k2.5", 16384, 256000, true},
 		{"qwopus3.6-27B-v1-preview", 16000, 256000, true},
 		{"openai/qwopus3.6-27b-v1-preview", 16000, 256000, true},
+		{"vmlx/qwopus3.6-27b-v1-preview", 16000, 256000, true},
 		{"unknown-model", 0, 0, false},
 	}
 

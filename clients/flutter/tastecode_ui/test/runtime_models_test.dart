@@ -2143,6 +2143,45 @@ void main() {
     expect(cappedContext.overLimit, isTrue);
   });
 
+  test('runtime context over-limit notice is chat-ready', () {
+    final context = RuntimeContext.fromJson({
+      'used': 300000,
+      'max': 256000,
+    });
+
+    final notice = formatRuntimeContextOverLimitNotice(context);
+
+    expect(notice, contains('Context warning'));
+    expect(notice, contains('300k used'));
+    expect(notice, contains('limit 256k'));
+    expect(notice, contains('compact automatically'));
+  });
+
+  test('runtime compaction parses and formats diagnostic details', () {
+    final compaction = RuntimeCompaction.fromJson({
+      'reason': 'emergency_threshold_compact',
+      'taskKind': 'debug',
+      'backupId': 'backup-1',
+      'removedMessageCount': 3,
+      'beforeTokens': 120000,
+      'afterTokens': 32000,
+    });
+
+    expect(compaction.reason, 'emergency_threshold_compact');
+    expect(compaction.taskKind, 'debug');
+    expect(compaction.backupId, 'backup-1');
+    expect(compaction.removedMessageCount, 3);
+    expect(compaction.beforeTokens, 120000);
+    expect(compaction.afterTokens, 32000);
+
+    final notice = formatRuntimeCompactionNotice(compaction);
+    expect(notice, contains('context compacted'));
+    expect(notice, contains('reason: emergency threshold compact'));
+    expect(notice, contains('120k -> 32k'));
+    expect(notice, contains('removed 3 messages'));
+    expect(notice, contains('continuing'));
+  });
+
   test('RuntimeSuperpowerStatus parses active gate status', () {
     final status = RuntimeSuperpowerStatus.fromJson({
       'active': true,
@@ -2821,13 +2860,43 @@ void main() {
     );
   });
 
+  test('assistant turn status includes stop reason when available', () {
+    final startedAt = DateTime.utc(2026, 5, 6, 10);
+    final message = ChatMessage.assistant(
+      'Partial response',
+      turnDone: false,
+      startedAt: startedAt,
+      finishReason: 'length',
+    );
+    message.markTurnDone(startedAt.add(const Duration(milliseconds: 1500)));
+
+    expect(
+      assistantTurnStatusLabel(
+        message,
+        startedAt.add(const Duration(seconds: 5)),
+      ),
+      'Worked for 1.5s - stop reason: length',
+    );
+  });
+
   test('RuntimeEvent parses streamed text events', () {
     final event = RuntimeEvent.fromJson({
+      'seq': 7,
       'type': 'text',
       'text': 'hello',
     });
+    expect(event.seq, 7);
     expect(event.type, 'text');
     expect(event.text, 'hello');
+  });
+
+  test('RuntimeEvent parses streamed finish reason events', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'finish',
+      'finishReason': 'length',
+    });
+    expect(event.type, 'finish');
+    expect(event.finishReason, 'length');
   });
 
   test('RuntimeEvent parses streamed reasoning events', () {
@@ -3227,6 +3296,30 @@ void main() {
     expect(client.requestBody['chatId'], 'chat-a');
     expect(client.requestBody['workspaceRoot'], '/repo');
     expect(client.requestBody['dangerouslyDisableSandbox'], isTrue);
+    expect(client.requestBody.containsKey('resume'), isFalse);
+    expect(client.requestBody.containsKey('afterSeq'), isFalse);
+  });
+
+  test('streamTurn can resume a live chat stream after the last sequence',
+      () async {
+    final client = _CaptureTurnStreamClient();
+    final api = TasteCodeApi(
+      baseUrl: 'http://127.0.0.1:1',
+      streamClientFactory: () => client,
+    );
+
+    final events = await api
+        .streamTurn(
+          'run tests',
+          chatId: 'chat-a',
+          resume: true,
+          afterSeq: 12,
+        )
+        .toList();
+
+    expect(events.map((event) => event.type), ['done']);
+    expect(client.requestBody['resume'], isTrue);
+    expect(client.requestBody['afterSeq'], 12);
   });
 
   test('archive fallback errors are detected for chat history fallback', () {
@@ -3560,7 +3653,7 @@ void main() {
         isTrue);
   });
 
-  test('LM Studio final output is skipped after visible pre-tool text', () {
+  test('LM Studio final output is inserted after visible pre-tool text', () {
     final assistant = ChatMessage.assistant(
       '',
       conversationDisplayMode: ConversationDisplayMode.lmstudio,
@@ -3579,7 +3672,7 @@ void main() {
     ));
 
     expect(shouldInsertFinalAssistantOutput(assistant, planning), isFalse);
-    expect(shouldInsertFinalAssistantOutput(assistant, finalText), isFalse);
+    expect(shouldInsertFinalAssistantOutput(assistant, finalText), isTrue);
     expect(
       shouldInsertFinalAssistantOutput(
         assistant,
@@ -5973,7 +6066,13 @@ diff --git a/README.md b/README.md
         'providers': {
           'openai': {'model': 'gpt-5'}
         },
-        'models': {},
+        'models': {
+          'gpt-5': {
+            'model': 'gpt-5',
+            'contextWindow': 200000,
+            'compactContextWindow': 64000,
+          },
+        },
         'performance': {'agentLaneParallelism': 2},
       },
       'secrets': {
@@ -5998,6 +6097,10 @@ diff --git a/README.md b/README.md
         settings.workspace.settings.tailscale.adminAPI.tailnet, 'example.com');
     expect(settings.workspace.settings.tailscale.adminAPI.scopes,
         ['devices:core', 'users:read']);
+    expect(
+        settings.workspace.settings.models['gpt-5']?['contextWindow'], 200000);
+    expect(settings.workspace.settings.models['gpt-5']?['compactContextWindow'],
+        64000);
     expect(settings.workspace.secrets['monitor.token']?.configured, isTrue);
     expect(settings.workspace.secrets['tailscale.authKey']?.source, 'env');
     expect(settings.restartRequired, isTrue);
@@ -6018,7 +6121,13 @@ diff --git a/README.md b/README.md
         ),
         agentModelRouting: const {'enabled': true},
         providers: const {},
-        models: const {},
+        models: const {
+          'gpt-5': {
+            'model': 'gpt-5',
+            'contextWindow': 200000,
+            'compactContextWindow': 64000,
+          },
+        },
         performance: const {},
       ),
     );
@@ -6030,6 +6139,9 @@ diff --git a/README.md b/README.md
         patch.toJson()['settings']['tailscale']['hostname'], 'tastecode-dev');
     expect(patch.toJson()['settings']['tailscale']['adminAPI']['tailnet'],
         'example.com');
+    expect(
+        patch.toJson()['settings']['models']['gpt-5']['compactContextWindow'],
+        64000);
   });
 
   test('Tailnet runtime and admin read models parse JSON', () {

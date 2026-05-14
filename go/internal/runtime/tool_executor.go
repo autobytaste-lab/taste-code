@@ -685,11 +685,89 @@ func rewriteShellCommandWords(command string, rewrite func(string) string) strin
 }
 
 func parseBashToolInput(input string) tools.BashCommandInput {
+	trimmed := strings.TrimSpace(input)
 	var bashInput tools.BashCommandInput
-	if err := json.Unmarshal([]byte(input), &bashInput); err != nil {
-		bashInput.Command = strings.TrimSpace(input)
+	if err := json.Unmarshal([]byte(trimmed), &bashInput); err == nil {
+		return bashInput
 	}
+	var nested string
+	if err := json.Unmarshal([]byte(trimmed), &nested); err == nil {
+		return parseBashToolInput(nested)
+	}
+	if command := malformedJSONToolStringField(trimmed, "command"); command != "" {
+		bashInput.Command = command
+		return bashInput
+	}
+	if command := malformedJSONToolStringField(trimmed, "cmd"); command != "" {
+		bashInput.Command = command
+		return bashInput
+	}
+	if looksLikeJSONToolInput(trimmed) {
+		return bashInput
+	}
+	bashInput.Command = trimmed
 	return bashInput
+}
+
+func looksLikeJSONToolInput(input string) bool {
+	trimmed := strings.TrimSpace(input)
+	return strings.HasPrefix(trimmed, "{") ||
+		strings.Contains(trimmed, `"command"`) ||
+		strings.Contains(trimmed, `"cmd"`) ||
+		strings.Contains(trimmed, `"allowedMounts"`) ||
+		strings.Contains(trimmed, `"allowed_mounts"`)
+}
+
+func malformedJSONToolStringField(input string, key string) string {
+	needle := `"` + key + `"`
+	offset := 0
+	for {
+		index := strings.Index(input[offset:], needle)
+		if index < 0 {
+			return ""
+		}
+		index += offset + len(needle)
+		index = skipJSONWhitespace(input, index)
+		if index >= len(input) || input[index] != ':' {
+			offset = index
+			continue
+		}
+		index = skipJSONWhitespace(input, index+1)
+		if index >= len(input) || input[index] != '"' {
+			offset = index
+			continue
+		}
+		end := index + 1
+		escaped := false
+		for end < len(input) {
+			ch := input[end]
+			if escaped {
+				escaped = false
+			} else if ch == '\\' {
+				escaped = true
+			} else if ch == '"' {
+				var value string
+				if err := json.Unmarshal([]byte(input[index:end+1]), &value); err == nil {
+					return strings.TrimSpace(value)
+				}
+				return ""
+			}
+			end++
+		}
+		return ""
+	}
+}
+
+func skipJSONWhitespace(input string, index int) int {
+	for index < len(input) {
+		switch input[index] {
+		case ' ', '\n', '\r', '\t':
+			index++
+		default:
+			return index
+		}
+	}
+	return index
 }
 
 func disableModelBashTimeouts(input tools.BashCommandInput) tools.BashCommandInput {

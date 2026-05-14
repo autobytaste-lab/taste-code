@@ -114,6 +114,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
     super.key,
     required this.display,
     this.assistantText = '',
+    this.assistantPreviewText = '',
     this.workspacePath = '',
     this.runtimeBaseUrl = '',
     this.onOpenBrowserTarget,
@@ -121,6 +122,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
 
   final TurnActivitySummaryDisplay display;
   final String assistantText;
+  final String assistantPreviewText;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String>? onOpenBrowserTarget;
@@ -130,6 +132,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
     return _TurnActivitySummary(
       display: display,
       assistantText: assistantText,
+      assistantPreviewText: assistantPreviewText,
       workspacePath: workspacePath,
       runtimeBaseUrl: runtimeBaseUrl,
       onShowArtifactInReview: (_) {},
@@ -146,6 +149,7 @@ class _TurnActivitySummary extends StatefulWidget {
     this.onStopRunningTool,
     this.turnChangeControls,
     this.assistantText = '',
+    this.assistantPreviewText = '',
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
@@ -158,6 +162,7 @@ class _TurnActivitySummary extends StatefulWidget {
   final VoidCallback? onStopRunningTool;
   final TurnChangeSummaryControls? turnChangeControls;
   final String assistantText;
+  final String assistantPreviewText;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
@@ -210,6 +215,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       widget.assistantText.trim(),
       sourceKey: 'assistant-summary',
     );
+    final assistantPreview = widget.assistantPreviewText.trim();
     final controls = widget.turnChangeControls;
     return InkWell(
       key: const ValueKey('turn-activity-summary'),
@@ -306,6 +312,22 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   color: tcRed,
                   fontSize: 12,
                   height: 1.25,
+                ),
+              ),
+            ],
+            if (assistantPreview.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                previewText(assistantPreview, max: 220),
+                key: const ValueKey('turn-activity-assistant-summary'),
+                maxLines: 2,
+                softWrap: true,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: tcText,
+                  fontSize: responsiveToolCallFontSize(context),
+                  height: 1.35,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
             ],

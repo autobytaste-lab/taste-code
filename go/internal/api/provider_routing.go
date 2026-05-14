@@ -140,8 +140,11 @@ func DetectProviderKind(model string) ProviderKind {
 		return meta.Provider
 	}
 
-	// If OPENAI_BASE_URL is set, prefer OpenAI-compatible for unknown models
-	// (common for local providers like Ollama, LM Studio, vLLM).
+	// If an OpenAI-compatible local base URL is set, prefer OpenAI-compatible for
+	// unknown models (common for local providers like Ollama, LM Studio, vLLM, vMLX).
+	if os.Getenv("VMLX_BASE_URL") != "" || os.Getenv("MLX_STUDIO_BASE_URL") != "" {
+		return ProviderOpenAI
+	}
 	if os.Getenv("OPENAI_BASE_URL") != "" && hasAPIKey("OPENAI_API_KEY") {
 		return ProviderOpenAI
 	}
@@ -197,6 +200,12 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 	if idx := strings.LastIndex(canonical, "/"); idx >= 0 {
 		canonical = canonical[idx+1:]
 	}
+	switch {
+	case strings.HasPrefix(canonical, "qwopus"):
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	case strings.HasPrefix(canonical, "qwen") && strings.Contains(canonical, "coder"):
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	}
 	switch canonical {
 	case "claude-opus-4-6":
 		return &ModelTokenLimit{MaxOutputTokens: 32000, ContextWindowTokens: 200000}
@@ -239,7 +248,7 @@ func StripRoutingPrefix(model string) string {
 	if idx := strings.Index(model, "/"); idx >= 0 {
 		prefix := model[:idx]
 		switch prefix {
-		case "openai", "xai", "grok", "qwen", "kimi":
+		case "openai", "xai", "grok", "qwen", "kimi", "vmlx":
 			return model[idx+1:]
 		}
 	}
@@ -278,24 +287,41 @@ func hasDotenvValue(key string) bool {
 // context window before sending it to the provider. Returns an error if the
 // estimated total tokens exceed the context window. Skips unknown models.
 func PreflightMessageRequest(request *MessageRequest) error {
-	limit := GetModelTokenLimit(request.Model)
-	if limit == nil {
-		return nil // unknown model — skip preflight
+	if request == nil {
+		return nil
+	}
+	windowTokens := EffectiveContextWindowTokens(request.Model, request.EffectiveContextWindow)
+	if windowTokens == 0 {
+		return nil // unknown model and no configured context window — skip preflight
 	}
 
 	estimatedInput := estimateMessageRequestInputTokens(request)
 	estimatedTotal := estimatedInput + request.MaxTokens
-	if estimatedTotal > limit.ContextWindowTokens {
+	if estimatedTotal > windowTokens {
 		return ContextWindowExceeded(
 			ResolveModelAlias(request.Model),
 			estimatedInput,
 			request.MaxTokens,
 			estimatedTotal,
-			limit.ContextWindowTokens,
+			windowTokens,
 		)
 	}
 
 	return nil
+}
+
+// EffectiveContextWindowTokens returns the configured effective context window
+// when supplied, otherwise the known model context window. A zero result means
+// the model is unknown and no configured context limit is available.
+func EffectiveContextWindowTokens(model string, configuredEffective uint32) uint32 {
+	if configuredEffective > 0 {
+		return configuredEffective
+	}
+	limit := GetModelTokenLimit(model)
+	if limit == nil {
+		return 0
+	}
+	return limit.ContextWindowTokens
 }
 
 // estimateMessageRequestInputTokens estimates the input token count for a

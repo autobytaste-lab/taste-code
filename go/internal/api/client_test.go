@@ -97,6 +97,47 @@ func TestDefaultBaseURL(t *testing.T) {
 	}
 }
 
+func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	provider := config.ProviderOpenAI.String()
+	model := "gpt-5.5"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if !client.usesOpenAIResponsesAPI() {
+		t.Fatalf("OpenAI API mode = %q, want responses", client.openAIAPI)
+	}
+}
+
+func TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	provider := config.ProviderOpenAI.String()
+	model := "gpt-4o"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			OpenAIAPI:       "chat_completions",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.usesOpenAIResponsesAPI() {
+		t.Fatalf("OpenAI API mode = %q, want chat_completions", client.openAIAPI)
+	}
+}
+
 func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
 	client := newSharedHTTPClient()
 	if client.Timeout != 0 {
@@ -754,6 +795,158 @@ func TestClientSendMessageResponsesAPIOutputTextDoneDoesNotDuplicateDelta(t *tes
 	}
 }
 
+func TestClientSendMessageResponsesAPIStreamsRefusal(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.refusal.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.refusal.delta\",\"delta\":\"I can't\"}\n\n")
+		fmt.Fprint(w, "event: response.refusal.done\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.refusal.done\",\"refusal\":\"I can't help with that.\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("reply briefly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventTextDelta {
+			text.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if text.String() != "I can't help with that." {
+		t.Fatalf("text = %q, want refusal", text.String())
+	}
+}
+
+func TestClientSendMessageResponsesAPIStreamsReasoningSummary(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.reasoning_summary_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"Checking constraints.\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("reply briefly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var reasoning strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == types.EventReasoningDelta {
+			reasoning.WriteString(evt.TextDelta)
+		}
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+	}
+	if reasoning.String() != "Checking constraints." {
+		t.Fatalf("reasoning = %q, want summary delta", reasoning.String())
+	}
+}
+
+func TestClientSendMessageResponsesAPIIncompleteReturnsError(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	model := "gpt-5.5"
+	provider := config.ProviderOpenAI.String()
+	apiMode := "responses"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.incomplete\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         ptrString(server.URL + "/v1"),
+			OpenAIAPI:       apiMode,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("reply briefly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var gotErr string
+	for evt := range eventsCh {
+		if evt.Type == "error" {
+			gotErr = evt.TextDelta
+		}
+	}
+	if !strings.Contains(gotErr, "response incomplete: max_output_tokens") {
+		t.Fatalf("error = %q, want incomplete reason", gotErr)
+	}
+}
+
+func TestTextFromOpenAIResponsesResponseRefusal(t *testing.T) {
+	text, err := textFromOpenAIResponsesResponse([]byte(`{
+		"output":[{"type":"message","content":[{"type":"refusal","refusal":"I can't help with that."}]}]
+	}`))
+	if err != nil {
+		t.Fatalf("textFromOpenAIResponsesResponse error: %v", err)
+	}
+	if text != "I can't help with that." {
+		t.Fatalf("text = %q, want refusal", text)
+	}
+}
+
 func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	temp := 0.2
@@ -807,6 +1000,28 @@ func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	requireStringSet(t, params["required"], []string{"location", "unit"})
 	if params["additionalProperties"] != false {
 		t.Fatalf("parameters.additionalProperties = %v, want false", params["additionalProperties"])
+	}
+}
+
+func TestBuildOpenAIResponsesRequestIncludesReasoningEffort(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-5.5")
+	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("Solve carefully."),
+	}, SendOptions{MaxTokens: 64, ReasoningEffort: "high"}, "gpt-5.5", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+	reasoning, ok := req["reasoning"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("reasoning = %#v, want object", req["reasoning"])
+	}
+	if reasoning["effort"] != "high" {
+		t.Fatalf("reasoning.effort = %#v, want high", reasoning["effort"])
 	}
 }
 
@@ -943,8 +1158,8 @@ func TestOpenAIResponsesToolsRequireAllPropertiesForStrictSchemas(t *testing.T) 
 		t.Fatalf("optional timeout type = %v, want integer|null", timeout["type"])
 	}
 	allowedMounts := props["allowedMounts"].(map[string]interface{})
-	if !schemaTypeContains(allowedMounts, "array") || !schemaTypeContains(allowedMounts, "null") {
-		t.Fatalf("optional allowedMounts type = %v, want array|null", allowedMounts["type"])
+	if !schemaTypeContains(allowedMounts, "array") || schemaTypeContains(allowedMounts, "null") {
+		t.Fatalf("optional allowedMounts type = %v, want array without null", allowedMounts["type"])
 	}
 	filesystemMode := props["filesystemMode"].(map[string]interface{})
 	if !schemaTypeContains(filesystemMode, "string") || !schemaTypeContains(filesystemMode, "null") {
@@ -1555,9 +1770,13 @@ func TestClientStreamingOpenAI(t *testing.T) {
 	}
 
 	var textDeltas []string
+	var stopReason string
 	for evt := range eventsCh {
 		if evt.Type == "text_delta" {
 			textDeltas = append(textDeltas, evt.TextDelta)
+		}
+		if evt.Type == types.EventMessageDelta {
+			stopReason = evt.StopReason
 		}
 	}
 
@@ -1570,6 +1789,9 @@ func TestClientStreamingOpenAI(t *testing.T) {
 				t.Errorf("delta[%d] = %q, want %q", i, got, expected[i])
 			}
 		}
+	}
+	if stopReason != "end_turn" {
+		t.Fatalf("stop reason = %q, want end_turn", stopReason)
 	}
 }
 

@@ -188,7 +188,7 @@ func ParseProvider(s string) (Provider, error) {
 	switch strings.ToLower(s) {
 	case "anthropic":
 		return ProviderAnthropic, nil
-	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "local-openai", "local_openai", "chatgpt", "codex":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex":
 		return ProviderOpenAI, nil
 	case "xai", "xAI":
 		return ProviderXAI, nil
@@ -1068,7 +1068,7 @@ type ModelCapabilityOverride struct {
 
 // ProviderEndpointConfig configures a named LLM provider endpoint used by
 // multi-provider agent routing. Type accepts provider names such as
-// anthropic, openai, openai-compatible, chatgpt, codex, xai, and dashscope.
+// anthropic, openai, openai-compatible, lmstudio, vmlx, chatgpt, codex, xai, and dashscope.
 type ProviderEndpointConfig struct {
 	Type                string
 	BaseURL             string

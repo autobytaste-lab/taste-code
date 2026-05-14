@@ -1,0 +1,519 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
+)
+
+const (
+	DefaultLMStudioBaseURL   = "http://localhost:1234"
+	DefaultLMStudioAPIKeyEnv = "LM_API_TOKEN"
+)
+
+func shouldPreferLMStudioNativeAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpointConfig) bool {
+	if cfg == nil {
+		return false
+	}
+	if explicit := normalizeOpenAIAPI(cfg.FeatureConfig.OpenAIAPI); explicit != "" {
+		return explicit == "lmstudio"
+	}
+	if named != nil {
+		if explicit := normalizeOpenAIAPI(named.OpenAIAPI); explicit != "" {
+			return explicit == "lmstudio"
+		}
+		return valueLooksLMStudioNative(named.Type)
+	}
+	if cfg.FeatureConfig.DefaultProvider != nil && valueLooksLMStudioNative(*cfg.FeatureConfig.DefaultProvider) {
+		return true
+	}
+	return false
+}
+
+func valueLooksLMStudioNative(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "lmstudio", "lm-studio", "lm_studio":
+		return true
+	default:
+		return false
+	}
+}
+
+func lmStudioBaseURLEnvValue() string {
+	for _, env := range []string{"LMSTUDIO_BASE_URL", "LM_STUDIO_BASE_URL"} {
+		if value := strings.TrimSpace(os.Getenv(env)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, opts SendOptions, model string, maxTokens int, stream bool) ([]byte, error) {
+	wireModel := stripRoutingPrefix(model)
+	payload := map[string]interface{}{
+		"model":             wireModel,
+		"input":             lmStudioChatInput(messages),
+		"stream":            stream,
+		"store":             false,
+		"max_output_tokens": maxTokens,
+	}
+	if strings.TrimSpace(opts.SystemPrompt) != "" {
+		payload["system_prompt"] = opts.SystemPrompt
+	}
+	if opts.Temperature != nil {
+		payload["temperature"] = *opts.Temperature
+	}
+	if opts.EffectiveContextWindow > 0 {
+		payload["context_length"] = opts.EffectiveContextWindow
+	}
+	if reasoning := normalizeLMStudioReasoning(opts.ReasoningEffort); reasoning != "" {
+		payload["reasoning"] = reasoning
+	}
+	return json.Marshal(payload)
+}
+
+func normalizeLMStudioReasoning(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "none", "off":
+		return "off"
+	case "minimal", "low":
+		return "low"
+	case "medium":
+		return "medium"
+	case "high", "xhigh":
+		return "high"
+	case "on":
+		return "on"
+	default:
+		return ""
+	}
+}
+
+func lmStudioChatInput(messages []types.ConversationMessage) interface{} {
+	if text, ok := lmStudioSingleUserTextInput(messages); ok {
+		return text
+	}
+	items := make([]map[string]interface{}, 0, len(messages)+1)
+	if transcript := lmStudioTranscript(messages); strings.TrimSpace(transcript) != "" {
+		items = append(items, map[string]interface{}{
+			"type":    "message",
+			"content": transcript,
+		})
+	}
+	items = append(items, lmStudioImageInputs(messages)...)
+	if len(items) == 0 {
+		return ""
+	}
+	return items
+}
+
+func lmStudioSingleUserTextInput(messages []types.ConversationMessage) (string, bool) {
+	if len(messages) != 1 || messages[0].Role != types.MessageRoleUser || blocksHaveAttachments(messages[0].Blocks) {
+		return "", false
+	}
+	for _, block := range messages[0].Blocks {
+		if block.Type != "text" {
+			return "", false
+		}
+	}
+	return textFromBlocks(messages[0].Blocks), true
+}
+
+func lmStudioTranscript(messages []types.ConversationMessage) string {
+	var out strings.Builder
+	for _, msg := range messages {
+		text := lmStudioTextForMessage(msg)
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		if out.Len() > 0 {
+			out.WriteString("\n\n")
+		}
+		out.WriteString(lmStudioRoleLabel(msg.Role))
+		out.WriteString(": ")
+		out.WriteString(text)
+	}
+	return out.String()
+}
+
+func lmStudioRoleLabel(role types.MessageRole) string {
+	switch role {
+	case types.MessageRoleAssistant:
+		return "Assistant"
+	case types.MessageRoleSystem:
+		return "System"
+	case types.MessageRoleTool:
+		return "Tool"
+	default:
+		return "User"
+	}
+}
+
+func lmStudioTextForMessage(msg types.ConversationMessage) string {
+	var parts []string
+	for _, block := range msg.Blocks {
+		switch block.Type {
+		case "text":
+			if strings.TrimSpace(block.Text) != "" {
+				parts = append(parts, block.Text)
+			}
+		case "tool_use":
+			name := strings.TrimSpace(block.ToolName)
+			if name == "" {
+				name = "tool"
+			}
+			parts = append(parts, fmt.Sprintf("[Tool call %s: %s]", name, defaultJSONString(block.ToolInput)))
+		case "tool_result":
+			name := strings.TrimSpace(block.ToolName)
+			if name == "" {
+				name = "tool"
+			}
+			parts = append(parts, fmt.Sprintf("[Tool result %s: %s]", name, block.Output))
+		case "image":
+			label := strings.TrimSpace(block.FileName)
+			if label == "" {
+				label = strings.TrimSpace(block.Path)
+			}
+			if label == "" {
+				label = "image"
+			}
+			parts = append(parts, "[Attached image: "+label+"]")
+		case "file":
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				parts = append(parts, attachmentFallbackText(block, err))
+				continue
+			}
+			parts = append(parts, fmt.Sprintf("Attached file %s (%s), base64 data URL:\n%s", resolved.FileName, resolved.MediaType, dataURL(resolved.MediaType, resolved.Data)))
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func lmStudioImageInputs(messages []types.ConversationMessage) []map[string]interface{} {
+	var out []map[string]interface{}
+	for _, msg := range messages {
+		for _, block := range msg.Blocks {
+			if block.Type != "image" {
+				continue
+			}
+			resolved, err := resolveAttachmentBlock(block)
+			if err != nil {
+				continue
+			}
+			out = append(out, map[string]interface{}{
+				"type":     "image",
+				"data_url": dataURL(resolved.MediaType, resolved.Data),
+			})
+		}
+	}
+	return out
+}
+
+func (c *Client) doLMStudioChatRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, lmStudioChatEndpoint(c.baseURL), bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if bearer := c.providerBearerToken(); bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	return c.httpClient.Do(req)
+}
+
+func lmStudioChatEndpoint(baseURL string) string {
+	base := lmStudioAPIBaseURL(baseURL)
+	if strings.HasSuffix(base, "/api/v1/chat") {
+		return base
+	}
+	return strings.TrimRight(base, "/") + "/api/v1/chat"
+}
+
+func lmStudioModelsEndpoint(baseURL string) string {
+	base := lmStudioAPIBaseURL(baseURL)
+	if strings.HasSuffix(base, "/api/v1/models") {
+		return base
+	}
+	return strings.TrimRight(base, "/") + "/api/v1/models"
+}
+
+func lmStudioAPIBaseURL(baseURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = DefaultLMStudioBaseURL
+	}
+	lower := strings.ToLower(base)
+	for _, suffix := range []string{"/api/v1/chat", "/api/v1/models", "/api/v1", "/v1/responses", "/v1/chat/completions", "/v1"} {
+		if strings.HasSuffix(lower, suffix) {
+			return strings.TrimRight(base[:len(base)-len(suffix)], "/")
+		}
+	}
+	return base
+}
+
+func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
+	var currentText strings.Builder
+	var currentReasoning strings.Builder
+	var rawBody strings.Builder
+	var sawDataFrame bool
+	var currentEvent string
+	var promptProcessingEndEmitted bool
+	var stopReasonEmitted bool
+
+	err := forEachStreamLine(body, func(line string) (bool, error) {
+		if ctx.Err() != nil {
+			return false, nil
+		}
+		if line == "" {
+			currentEvent = ""
+			return true, nil
+		}
+		if strings.HasPrefix(line, "event:") {
+			currentEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			promptProcessingEndEmitted = false
+			switch currentEvent {
+			case "prompt_processing.start", "prompt_processing.progress":
+				events <- types.AssistantEvent{Type: types.EventPromptProcessing}
+			case "prompt_processing.end":
+				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
+				promptProcessingEndEmitted = true
+			}
+			return true, nil
+		}
+		if !strings.HasPrefix(line, "data:") {
+			rawBody.WriteString(line)
+			rawBody.WriteByte('\n')
+			return true, nil
+		}
+		sawDataFrame = true
+		dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if currentEvent == "prompt_processing.start" || currentEvent == "prompt_processing.progress" || currentEvent == "prompt_processing.end" {
+			if currentEvent == "prompt_processing.end" && !promptProcessingEndEmitted {
+				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
+				promptProcessingEndEmitted = true
+			}
+			return true, nil
+		}
+		if dataStr == "[DONE]" {
+			return false, nil
+		}
+		if err := processLMStudioChatFrame(dataStr, currentEvent, events, &currentText, &currentReasoning, &stopReasonEmitted); err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
+			return true, nil
+		}
+		return true, nil
+	})
+	if err != nil {
+		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
+		return
+	}
+	if !sawDataFrame && strings.TrimSpace(rawBody.String()) != "" {
+		payload, err := lmStudioChatPayloadFromBody([]byte(rawBody.String()))
+		if err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
+			return
+		}
+		emitLMStudioChatResult(events, &currentText, &currentReasoning, payload, &stopReasonEmitted)
+		return
+	}
+	if sawDataFrame && !stopReasonEmitted {
+		events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
+	}
+}
+
+func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, stopReasonEmitted *bool) error {
+	var frame map[string]interface{}
+	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
+		return err
+	}
+	eventType := strings.TrimSpace(textFromUntypedProviderContent(frame["type"]))
+	if eventType == "" {
+		eventType = strings.TrimSpace(eventName)
+	}
+	switch eventType {
+	case "chat.start", "message.start", "reasoning.start", "reasoning.end", "model_load.start", "model_load.progress", "model_load.end":
+		return nil
+	case "message.end":
+		if reason := finishReasonFromProviderPayload(frame); reason != "" {
+			events <- types.NewMessageDeltaEvent(reason, types.TokenUsage{})
+			*stopReasonEmitted = true
+		}
+		return nil
+	case "tool_call.start", "tool_call.arguments", "tool_call.success":
+		// Native LM Studio tool calls are executed by LM Studio integrations, not
+		// by TasteCode's local tool loop, so do not emit runtime tool_use events.
+		return nil
+	case "message.delta":
+		text := textFromUntypedProviderContent(frame["content"])
+		if text == "" {
+			text = textFromUntypedProviderContent(frame["delta"])
+		}
+		if text != "" {
+			events <- types.NewTextDeltaEvent(text)
+			currentText.WriteString(text)
+		}
+	case "reasoning.delta":
+		text := textFromUntypedProviderContent(frame["content"])
+		if text == "" {
+			text = textFromUntypedProviderContent(frame["delta"])
+		}
+		if text != "" {
+			events <- types.NewReasoningDeltaEvent(text)
+			currentReasoning.WriteString(text)
+		}
+	case "prompt_processing.start", "prompt_processing.progress":
+		events <- types.AssistantEvent{Type: types.EventPromptProcessing}
+	case "prompt_processing.end":
+		events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
+	case "tool_call.failure", "invalid_tool_call":
+		if message := providerErrorMessage(frame["error"]); message != "" {
+			return fmt.Errorf("provider stream error: %s", message)
+		}
+		if reason := textFromUntypedProviderContent(frame["reason"]); reason != "" {
+			return fmt.Errorf("provider tool call error: %s", reason)
+		}
+	case "chat.end":
+		result, _ := frame["result"].(map[string]interface{})
+		if len(result) == 0 {
+			result = frame
+		}
+		emitLMStudioChatResult(events, currentText, currentReasoning, result, stopReasonEmitted)
+	case "error":
+		if message := providerErrorMessage(frame["error"]); message != "" {
+			return fmt.Errorf("provider stream error: %s", message)
+		}
+		if message := providerErrorMessage(frame); message != "" {
+			return fmt.Errorf("provider stream error: %s", message)
+		}
+		return fmt.Errorf("provider stream error")
+	}
+	return nil
+}
+
+func textFromLMStudioChatResponse(body []byte) (string, error) {
+	payload, err := lmStudioChatPayloadFromBody(body)
+	if err != nil {
+		return "", err
+	}
+	return textFromLMStudioChatResult(payload), nil
+}
+
+func textFromLMStudioChatResult(raw interface{}) string {
+	payload, ok := raw.(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	if result, ok := payload["result"].(map[string]interface{}); ok {
+		payload = result
+	}
+	if text := textFromUntypedProviderContent(payload["output_text"]); text != "" {
+		return text
+	}
+	var out strings.Builder
+	if items, ok := payload["output"].([]interface{}); ok {
+		for _, rawItem := range items {
+			item, _ := rawItem.(map[string]interface{})
+			if text := lmStudioOutputItemText(item); text != "" {
+				out.WriteString(text)
+			}
+		}
+	}
+	return out.String()
+}
+
+func lmStudioChatPayloadFromBody(body []byte) (map[string]interface{}, error) {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", err)
+	}
+	if message := providerErrorMessage(payload["error"]); message != "" {
+		return nil, fmt.Errorf("provider response error: %s", message)
+	}
+	if result, ok := payload["result"].(map[string]interface{}); ok {
+		payload = result
+		if message := providerErrorMessage(payload["error"]); message != "" {
+			return nil, fmt.Errorf("provider response error: %s", message)
+		}
+	}
+	return payload, nil
+}
+
+func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, result map[string]interface{}, stopReasonEmitted *bool) {
+	if len(result) == 0 {
+		return
+	}
+	if text := textFromUntypedProviderContent(result["output_text"]); text != "" {
+		emitOpenAIResponsesCompletedText(events, currentText, text)
+	}
+	if items, ok := result["output"].([]interface{}); ok {
+		for _, rawItem := range items {
+			item, _ := rawItem.(map[string]interface{})
+			switch strings.TrimSpace(textFromUntypedProviderContent(item["type"])) {
+			case "message", "":
+				emitOpenAIResponsesCompletedText(events, currentText, lmStudioOutputItemText(item))
+			case "reasoning":
+				if currentReasoning.Len() == 0 {
+					if text := lmStudioOutputItemText(item); text != "" {
+						events <- types.NewReasoningDeltaEvent(text)
+						currentReasoning.WriteString(text)
+					}
+				}
+			}
+		}
+	}
+	if usage, ok := lmStudioUsageFromStats(result["stats"]); ok {
+		events <- types.NewUsageEvent(usage)
+	}
+	events <- types.NewMessageDeltaEvent(lmStudioFinishReason(result), types.TokenUsage{})
+	*stopReasonEmitted = true
+}
+
+func lmStudioFinishReason(result map[string]interface{}) string {
+	if reason := finishReasonFromProviderPayload(result); reason != "" {
+		return reason
+	}
+	return "end_turn"
+}
+
+func lmStudioOutputItemText(item map[string]interface{}) string {
+	if len(item) == 0 {
+		return ""
+	}
+	typ := strings.TrimSpace(textFromUntypedProviderContent(item["type"]))
+	switch typ {
+	case "", "message", "reasoning":
+		return textFromUntypedProviderContent(item["content"])
+	default:
+		return ""
+	}
+}
+
+func lmStudioUsageFromStats(raw interface{}) (types.TokenUsage, bool) {
+	stats, ok := raw.(map[string]interface{})
+	if !ok {
+		return types.TokenUsage{}, false
+	}
+	inputTokens := intFromInterface(stats["input_tokens"])
+	outputTokens := intFromInterface(stats["total_output_tokens"])
+	if outputTokens == 0 {
+		outputTokens = intFromInterface(stats["output_tokens"])
+	}
+	totalTokens := inputTokens + outputTokens
+	if inputTokens == 0 && outputTokens == 0 {
+		return types.TokenUsage{}, false
+	}
+	return types.TokenUsage{
+		InputTokens:  uint32(inputTokens),
+		OutputTokens: uint32(outputTokens),
+		TotalTokens:  uint32(totalTokens),
+	}, true
+}

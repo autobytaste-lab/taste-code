@@ -33,6 +33,7 @@ type replProviderSwitcherOptions struct {
 	SessionRepository   persist.Repository
 	SessionHandle       *persist.SessionHandle
 	TelemetryOptions    func() []runtimepkg.Option
+	ReasoningEffort     string
 	InitialLocalBaseURL string
 	InitialLocalModel   string
 }
@@ -122,6 +123,40 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		}
 		selectedEndpointSet = true
 		nextFeature.Providers[id] = selectedEndpoint
+	case "vmlx", "mlxstudio", "mlx-studio", "mlx_studio":
+		id := "vmlx"
+		existingEndpoint := nextFeature.Providers[id]
+		conversationDisplay := firstNonEmptyString(existingEndpoint.ConversationDisplay, "lmstudio")
+		modelName := strings.TrimSpace(req.Model)
+		if modelName == "" || !localModelLooksLocal(modelName) {
+			modelName = api.DefaultVMLXModel
+		}
+		baseURL := strings.TrimSpace(req.BaseURL)
+		if baseURL == "" {
+			baseURL = firstNonEmptyString(existingEndpoint.BaseURL, api.DefaultVMLXBaseURL)
+		}
+		_ = os.Setenv("VMLX_BASE_URL", baseURL)
+		_ = os.Setenv("OPENAI_BASE_URL", baseURL)
+		nextFeature.DefaultProvider = &id
+		nextFeature.Model = &modelName
+		nextFeature.BaseURL = &baseURL
+		nextFeature.OpenAIAPI = "chat_completions"
+		nextFeature.ConversationDisplay = conversationDisplay
+		nextFeature.Auth = "none"
+		nextFeature.OAuthProvider = ""
+		nextFeature.OAuthTokenPath = ""
+		selectedEndpoint = config.ProviderEndpointConfig{
+			Type:                "vmlx",
+			BaseURL:             baseURL,
+			OpenAIAPI:           "chat_completions",
+			ConversationDisplay: conversationDisplay,
+			Auth:                "none",
+			Enabled:             boolPtr(true),
+			Local:               true,
+			Priority:            95,
+		}
+		selectedEndpointSet = true
+		nextFeature.Providers[id] = selectedEndpoint
 	case "openai", "api-key", "apikey":
 		id := "openai"
 		existingEndpoint := nextFeature.Providers[id]
@@ -154,7 +189,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 	default:
 		endpoint, ok := nextFeature.Providers[target]
 		if !ok {
-			return commandspkg.ProviderSwitchResult{}, fmt.Errorf("unknown provider %q; use codex, local, openai, or a configured provider id", req.ID)
+			return commandspkg.ProviderSwitchResult{}, fmt.Errorf("unknown provider %q; use codex, local, vmlx, openai, or a configured provider id", req.ID)
 		}
 		id := target
 		modelName := strings.TrimSpace(req.Model)
@@ -212,7 +247,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 	if nextMonitor == nil {
 		nextMonitor = logger.Default()
 	}
-	nextRuntimeOptions := replRuntimeOptions(s.CWD, s.currentMode(), s.AllowedTools, nextMonitor, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), s.AskHandler, s.PermissionPrompter, s.MCPManager, s.PluginTools, s.PluginToolProvider, s.HookConfigs)
+	nextRuntimeOptions := replRuntimeOptions(s.CWD, s.currentMode(), s.AllowedTools, nextMonitor, s.ReasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), s.AskHandler, s.PermissionPrompter, s.MCPManager, s.PluginTools, s.PluginToolProvider, s.HookConfigs)
 	nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(s.CWD, sess, nextMonitor))
 	nextRuntimeOptions = append(nextRuntimeOptions, s.telemetryOptions()...)
 	nextRuntimeOptions = appendSessionRepositoryOption(nextRuntimeOptions, s.SessionRepository, *s.SessionHandle)

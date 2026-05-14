@@ -27,6 +27,7 @@ func handleReplSlashCommand(
 	registry *commandspkg.CommandRegistry,
 	mode config.PermissionMode,
 	allowedTools []string,
+	reasoningEffort string,
 	maxIterations int,
 	autoCompactionThreshold uint32,
 	parallelism runtimepkg.ParallelismConfig,
@@ -92,7 +93,7 @@ func handleReplSlashCommand(
 			*sess = next
 			*handle = nextHandle
 			*repoHandle = nextRepoHandle
-			nextRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, maxIterations, autoCompactionThreshold, parallelism, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+			nextRuntimeOptions := replRuntimeOptions(cwd, mode, allowedTools, nextMonitor, reasoningEffort, maxIterations, autoCompactionThreshold, parallelism, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 			nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, next, nextMonitor))
 			nextRuntimeOptions = append(nextRuntimeOptions, telemetryOptionsForSession(telemetryOptions, next, nextMonitor, cwd)...)
 			nextRuntimeOptions = appendSessionRepositoryOption(nextRuntimeOptions, repo, nextRepoHandle)

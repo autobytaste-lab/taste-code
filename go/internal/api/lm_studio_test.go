@@ -70,6 +70,188 @@ func TestClientBuildsLMStudioResponsesRequest(t *testing.T) {
 	}
 }
 
+func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
+	client := newNativeLMStudioTestClient(t, "http://localhost:1234")
+	if got := client.openAIAPI; got != "lmstudio" {
+		t.Fatalf("openAIAPI = %q, want lmstudio", got)
+	}
+	if got := client.apiKeyEnv; got != DefaultLMStudioAPIKeyEnv {
+		t.Fatalf("apiKeyEnv = %q, want %s", got, DefaultLMStudioAPIKeyEnv)
+	}
+
+	temp := 0.2
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{
+		types.NewUserText("Hello"),
+	}, SendOptions{
+		SystemPrompt:           "You are helpful",
+		MaxTokens:              32,
+		Temperature:            &temp,
+		ReasoningEffort:        "medium",
+		EffectiveContextWindow: 8192,
+	}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["model"] != "qwopus3.6-35b-a3b-v1" {
+		t.Fatalf("model = %v; body=%s", req["model"], body)
+	}
+	if req["input"] != "Hello" {
+		t.Fatalf("input = %#v; body=%s", req["input"], body)
+	}
+	if req["system_prompt"] != "You are helpful" {
+		t.Fatalf("system_prompt = %#v; body=%s", req["system_prompt"], body)
+	}
+	if req["stream"] != true || req["store"] != false {
+		t.Fatalf("stream/store = %#v/%#v; body=%s", req["stream"], req["store"], body)
+	}
+	if req["max_output_tokens"] != float64(32) || req["temperature"] != temp || req["reasoning"] != "medium" || req["context_length"] != float64(8192) {
+		t.Fatalf("unexpected LM Studio options: %#v", req)
+	}
+	for _, key := range []string{"messages", "instructions", "tools"} {
+		if _, ok := req[key]; ok {
+			t.Fatalf("native LM Studio chat request should not include %q: %s", key, body)
+		}
+	}
+}
+
+func TestClientStreamsNativeLMStudioChat(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	t.Setenv(DefaultLMStudioAPIKeyEnv, "")
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if r.URL.Path != "/api/v1/chat" {
+			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
+		}
+		var req map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if req["input"] != "Hello" || req["system_prompt"] != "You are helpful" || req["stream"] != true {
+			t.Fatalf("unexpected request: %#v", req)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: prompt_processing.start\n")
+		fmt.Fprint(w, "data: {}\n\n")
+		fmt.Fprint(w, "event: reasoning.delta\n")
+		fmt.Fprint(w, `data: {"content":"Thinking."}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Hello "}`+"\n\n")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Hello world"}],"stats":{"input_tokens":3,"total_output_tokens":2,"reasoning_output_tokens":1}}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL+"/v1")
+	events := collectNativeLMStudioEvents(t, client, SendOptions{SystemPrompt: "You are helpful", MaxTokens: 32})
+
+	if gotAuth != "" {
+		t.Fatalf("Authorization = %q, want empty without LM_API_TOKEN", gotAuth)
+	}
+	var text strings.Builder
+	var reasoning strings.Builder
+	var promptProcessing bool
+	var usage *types.TokenUsage
+	var stopReason string
+	for _, event := range events {
+		switch event.Type {
+		case types.EventTextDelta:
+			text.WriteString(event.TextDelta)
+		case types.EventReasoningDelta:
+			reasoning.WriteString(event.TextDelta)
+		case types.EventPromptProcessing:
+			promptProcessing = true
+		case types.EventUsage:
+			usage = event.Usage
+		case types.EventMessageDelta:
+			stopReason = event.StopReason
+		}
+	}
+	if !promptProcessing {
+		t.Fatalf("expected prompt processing event")
+	}
+	if text.String() != "Hello world" {
+		t.Fatalf("text = %q, want Hello world", text.String())
+	}
+	if reasoning.String() != "Thinking." {
+		t.Fatalf("reasoning = %q, want Thinking.", reasoning.String())
+	}
+	if usage == nil || usage.InputTokens != 3 || usage.OutputTokens != 2 || usage.TotalTokens != 5 {
+		t.Fatalf("usage = %#v, want 3/2/5", usage)
+	}
+	if stopReason != "end_turn" {
+		t.Fatalf("stop reason = %q, want end_turn", stopReason)
+	}
+}
+
+func TestClientStreamsNativeLMStudioChatNonSSEJSONFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/chat" {
+			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"output":[{"type":"message","content":"Fallback"}],"stats":{"input_tokens":4,"total_output_tokens":6}}`)
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL)
+	events := collectNativeLMStudioEvents(t, client, SendOptions{MaxTokens: 32})
+	if got := textFromEvents(events); got != "Fallback" {
+		t.Fatalf("text = %q, want Fallback", got)
+	}
+	usage := usageEvent(events)
+	if usage == nil || usage.InputTokens != 4 || usage.OutputTokens != 6 {
+		t.Fatalf("usage = %#v, want 4/6", usage)
+	}
+}
+
+func TestClientFetchesNativeLMStudioModels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/models" {
+			t.Fatalf("request path = %q, want /api/v1/models", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"models":[{"key":"qwen/qwen3-coder","display_name":"Qwen Coder","loaded_instances":[{"id":"qwen/qwen3-coder"}]}]}`)
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL+"/api/v1")
+	models, err := client.ProviderModels(context.Background())
+	if err != nil {
+		t.Fatalf("ProviderModels error: %v", err)
+	}
+	if len(models) != 1 || models[0] != "qwen/qwen3-coder" {
+		t.Fatalf("models = %#v, want qwen/qwen3-coder", models)
+	}
+}
+
+func TestFetchProviderModelsForNativeLMStudioEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/models" {
+			t.Fatalf("request path = %q, want /api/v1/models", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"models":[{"key":"local/model-a"}]}`)
+	}))
+	defer server.Close()
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:    "lmstudio",
+		BaseURL: server.URL + "/v1",
+	}, 0)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if len(models) != 1 || models[0] != "local/model-a" {
+		t.Fatalf("models = %#v, want local/model-a", models)
+	}
+}
+
 func TestClientStreamsLMStudioResponses(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -274,6 +456,61 @@ func TestClientDefaultsLocalOpenAIBaseURLToResponses(t *testing.T) {
 	}
 }
 
+func TestClientBuildsLMStudioResponsesToolsWithoutStrictRequiredBashOptionalFields(t *testing.T) {
+	client := newLMStudioTestClient(t, "http://127.0.0.1:1234/v1")
+	desc := "Execute a shell command"
+	body, err := client.buildRequest([]types.ConversationMessage{
+		types.NewUserText("inspect"),
+	}, SendOptions{
+		MaxTokens: 32,
+		Tools: []ToolDef{{
+			Name:        "bash",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{
+				"type":"object",
+				"required":["command"],
+				"properties":{
+					"allowedMounts":{"type":"array","items":{"type":"string"}},
+					"autoInstallMissingTools":{"type":"boolean"},
+					"command":{"type":"string"},
+					"dangerouslyDisableSandbox":{"type":"boolean"},
+					"description":{"type":"string"},
+					"filesystemMode":{"type":"string","enum":["off","workspace-only","allow-list"]},
+					"isolateNetwork":{"type":"boolean"},
+					"namespaceRestrictions":{"type":"boolean"},
+					"run_in_background":{"type":"boolean"},
+					"stdin":{"type":"string"}
+				},
+				"additionalProperties":false
+			}`),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("request JSON error: %v", err)
+	}
+	tools, _ := req["tools"].([]interface{})
+	if len(tools) != 1 {
+		t.Fatalf("tools len = %d, want 1: %#v", len(tools), req["tools"])
+	}
+	tool := tools[0].(map[string]interface{})
+	if _, ok := tool["strict"]; ok {
+		t.Fatalf("LM Studio local Responses tool should not use OpenAI strict mode: %#v", tool)
+	}
+	params := tool["parameters"].(map[string]interface{})
+	requireStringSet(t, params["required"], []string{"command"})
+	props := params["properties"].(map[string]interface{})
+	for _, key := range []string{"allowedMounts", "autoInstallMissingTools", "dangerouslyDisableSandbox", "description", "filesystemMode", "isolateNetwork", "namespaceRestrictions", "run_in_background", "stdin"} {
+		prop := props[key].(map[string]interface{})
+		if schemaTypeContains(prop, "null") {
+			t.Fatalf("LM Studio local schema property %s = %#v, should not be nullable-for-strict-required", key, prop)
+		}
+	}
+}
+
 func TestClientStreamsLMStudioResponsesOutputItemDoneToolCall(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
@@ -295,6 +532,59 @@ func TestClientStreamsLMStudioResponsesOutputItemDoneToolCall(t *testing.T) {
 	}
 	if tools[0].ToolUseID != "call_bash" || tools[0].ToolName != "bash" || tools[0].ToolInput != `{"command":"pwd"}` {
 		t.Fatalf("tool event = %#v, want call_bash bash pwd", tools[0])
+	}
+}
+
+func TestClientStreamsLMStudioResponsesUsesSSEEventNameWhenTypeMissing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, `data: {"delta":"I will inspect the workspace."}`+"\n\n")
+		fmt.Fprint(w, "event: response.output_item.done\n")
+		fmt.Fprint(w, `data: {"output_index":1,"item":{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newLMStudioTestClient(t, server.URL+"/v1")
+	events := collectLMStudioEvents(t, client, lmStudioToolOptions("read_file"))
+
+	if got := textFromEvents(events); got != "I will inspect the workspace." {
+		t.Fatalf("text = %q, want streamed assistant text", got)
+	}
+	tools := toolUseEvents(events)
+	if len(tools) != 1 {
+		t.Fatalf("tool events = %#v, want one", tools)
+	}
+	if tools[0].ToolUseID != "call_read" || tools[0].ToolName != "read_file" || tools[0].ToolInput != `{"path":"README.md"}` {
+		t.Fatalf("tool event = %#v, want call_read read_file README", tools[0])
+	}
+}
+
+func TestClientStreamsLMStudioResponsesConvertsNullAllowedMountsToEmptyArray(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_item.done\n")
+		fmt.Fprint(w, `data: {"output_index":0,"item":{"type":"function_call","call_id":"call_bash","name":"bash","arguments":{"allowedMounts":null,"autoInstallMissingTools":false,"command":"pwd","stdin":null}}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newLMStudioTestClient(t, server.URL+"/v1")
+	events := collectLMStudioEvents(t, client, lmStudioToolOptions("bash"))
+
+	tools := toolUseEvents(events)
+	if len(tools) != 1 {
+		t.Fatalf("tool events = %#v, want one", tools)
+	}
+	if tools[0].ToolInput != `{"allowedMounts":[],"autoInstallMissingTools":false,"command":"pwd"}` {
+		t.Fatalf("tool input = %q, want allowedMounts null converted to empty array", tools[0].ToolInput)
 	}
 }
 
@@ -326,6 +616,9 @@ func TestClientStreamsLMStudioResponsesCompletedOutputPayload(t *testing.T) {
 	usage := usageEvent(events)
 	if usage == nil || usage.InputTokens != 2 || usage.OutputTokens != 3 {
 		t.Fatalf("usage = %#v, want 2/3", usage)
+	}
+	if reason := stopReasonEvent(events); reason != "end_turn" {
+		t.Fatalf("stop reason = %q, want end_turn", reason)
 	}
 }
 
@@ -409,6 +702,28 @@ func newLMStudioTestClient(t *testing.T, baseURL string) *Client {
 	return client
 }
 
+func newNativeLMStudioTestClient(t *testing.T, baseURL string) *Client {
+	t.Helper()
+	t.Setenv("OPENAI_BASE_URL", "")
+	provider := "local-lmstudio"
+	model := "qwopus3.6-35b-a3b-v1"
+	cfg := &config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{}}
+	cfg.FeatureConfig.DefaultProvider = &provider
+	cfg.FeatureConfig.Model = &model
+	cfg.FeatureConfig.Providers = map[string]config.ProviderEndpointConfig{
+		provider: {
+			Type:    "lmstudio",
+			BaseURL: baseURL,
+			Local:   true,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	return client
+}
+
 func lmStudioToolOptions(name string) SendOptions {
 	desc := "Test tool"
 	return SendOptions{
@@ -422,6 +737,24 @@ func lmStudioToolOptions(name string) SendOptions {
 }
 
 func collectLMStudioEvents(t *testing.T, client *Client, opts SendOptions) []types.AssistantEvent {
+	t.Helper()
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("Hello"),
+	}, opts)
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var events []types.AssistantEvent
+	for event := range eventsCh {
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+		events = append(events, event)
+	}
+	return events
+}
+
+func collectNativeLMStudioEvents(t *testing.T, client *Client, opts SendOptions) []types.AssistantEvent {
 	t.Helper()
 	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
 		types.NewUserText("Hello"),
@@ -466,4 +799,13 @@ func usageEvent(events []types.AssistantEvent) *types.TokenUsage {
 		}
 	}
 	return nil
+}
+
+func stopReasonEvent(events []types.AssistantEvent) string {
+	for _, event := range events {
+		if event.Type == types.EventMessageDelta && event.StopReason != "" {
+			return event.StopReason
+		}
+	}
+	return ""
 }

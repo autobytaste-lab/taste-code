@@ -165,11 +165,13 @@ class _MessageView extends StatelessWidget {
             onOpenArtifact: onOpenArtifact,
             isLatestAssistant: isLatestAssistant,
             assistantText: message.text,
+            assistantSummaryText: copyText,
             turnSummary: hasToolActivity ? turnSummary : null,
             turnChangeControls: turnChangeControls,
             dedupeRepeatedText: message.usesLMStudioConversationDisplay,
-            suppressAssistantText: message.usesLMStudioConversationDisplay,
+            suppressAssistantText: false,
             renderReasoningBlocks: message.usesLMStudioConversationDisplay,
+            showAssistantTextInTurnSummary: false,
           );
     return _MessageTimestampOnHover(
       message: message,
@@ -224,6 +226,7 @@ class _MessageView extends StatelessWidget {
                   onStopRunningTool: onStopTurn,
                   turnChangeControls: turnChangeControls,
                   assistantText: message.text,
+                  assistantPreviewText: '',
                   workspacePath: workspacePath,
                   runtimeBaseUrl: runtimeBaseUrl,
                   onShowArtifactInReview: onShowArtifactInReview,
@@ -574,12 +577,16 @@ class _AssistantTurnStatusLine extends StatelessWidget {
             const Icon(Icons.check_circle_outline, size: 11, color: tcMuted),
             const SizedBox(width: 5),
           ],
-          Text(
-            label,
-            style: const TextStyle(
-              color: tcMuted,
-              fontSize: 12,
-              fontWeight: tcAppFontWeight,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: tcMuted,
+                fontSize: 12,
+                fontWeight: tcAppFontWeight,
+              ),
             ),
           ),
         ],
@@ -611,6 +618,37 @@ class _AssistantThinkingLine extends StatelessWidget {
   }
 }
 
+class _LMStudioAssistantSummaryBlock extends StatelessWidget {
+  const _LMStudioAssistantSummaryBlock({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = text.trim();
+    if (summary.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      key: const ValueKey('turn-activity-assistant-summary'),
+      constraints: const BoxConstraints(maxWidth: 760),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Text(
+        previewText(summary, max: 220),
+        maxLines: 2,
+        softWrap: true,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: tcText,
+          fontSize: responsiveToolCallFontSize(context),
+          height: 1.35,
+          fontWeight: tcAppFontWeight,
+        ),
+      ),
+    );
+  }
+}
+
 class _LMStudioReasoningBlock extends StatefulWidget {
   const _LMStudioReasoningBlock({
     required this.text,
@@ -637,7 +675,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
     final toolCallFontSize = responsiveToolCallFontSize(context);
     final compactText = text.replaceAll(RegExp(r'\s*\n+\s*'), ' ');
     const reasoningBodyColor = Color(0xffaeb9c2);
-    final reasoningLabelStyle = TextStyle(
+    final reasoningTextStyle = TextStyle(
       color: reasoningBodyColor,
       fontSize: toolCallFontSize,
       fontWeight: tcAppFontWeight,
@@ -661,17 +699,21 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
                   if (widget.streaming)
                     _LMStudioReasoningShimmerText(
                       text: 'Reasoning',
-                      style: reasoningLabelStyle,
+                      style: reasoningTextStyle,
                     ),
-                  const Spacer(),
-                  Text(
-                    widget.streaming ? 'streaming' : '${text.length} chars',
-                    style: TextStyle(
-                      color: tcMuted,
-                      fontSize: toolCallFontSize,
-                      fontWeight: tcAppFontWeight,
-                    ),
-                  ),
+                  if (widget.streaming && !_expanded) const SizedBox(width: 8),
+                  if (!_expanded)
+                    Expanded(
+                      child: Text(
+                        compactText,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: reasoningTextStyle.copyWith(height: 1.42),
+                      ),
+                    )
+                  else
+                    const Spacer(),
                   const SizedBox(width: 6),
                   Icon(
                     _expanded
@@ -688,31 +730,17 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
             duration: const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 9),
-              child: _expanded
-                  ? SelectableText(
+            child: _expanded
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 9),
+                    child: SelectableText(
                       text,
-                      style: TextStyle(
-                        color: reasoningBodyColor,
-                        fontSize: toolCallFontSize,
+                      style: reasoningTextStyle.copyWith(
                         height: 1.42,
-                        fontWeight: tcAppFontWeight,
-                      ),
-                    )
-                  : Text(
-                      compactText,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: reasoningBodyColor,
-                        fontSize: toolCallFontSize,
-                        height: 1.42,
-                        fontWeight: tcAppFontWeight,
                       ),
                     ),
-            ),
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
       ),

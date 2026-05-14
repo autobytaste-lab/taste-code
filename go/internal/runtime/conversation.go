@@ -26,6 +26,8 @@ const (
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
 	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
+	maxProgressOnlyAutoContinuations          = 2
+	progressOnlyContinuationPrompt            = "Continue the task. Your previous response only described intended work and did not call a tool. If work remains, call the next appropriate tool now. Only provide the final answer after the requested work is complete."
 )
 
 // DefaultMaxIterations returns the unbounded-by-policy runtime iteration cap.
@@ -53,6 +55,7 @@ type ConversationRuntime struct {
 	systemPrompt            string
 	promptContextProvider   promptpkg.ContextProvider
 	temperature             *float64
+	reasoningEffort         string
 	maxTokens               int
 	stopSequences           []string
 	allowedTools            []string
@@ -115,6 +118,13 @@ func WithAutoCompactionThreshold(t uint32) Option {
 			return
 		}
 		r.autoCompactionThreshold = t
+	}
+}
+
+// WithReasoningEffort sets provider reasoning effort for models that support it.
+func WithReasoningEffort(effort string) Option {
+	return func(r *ConversationRuntime) {
+		r.reasoningEffort = strings.TrimSpace(effort)
 	}
 }
 
@@ -400,6 +410,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	r.mu.Unlock()
 
 	// Session-health canary: probe if context was compacted
+	turnHadAutoCompaction := r.session.Compaction != nil
 	if r.session.Compaction != nil {
 		if err := r.runSessionHealthProbe(); err != nil {
 			r.logError("turn.session_health_probe_failed", err,
@@ -452,6 +463,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	// unrelated or reserve-heavy history before waiting for the fixed threshold.
 	// The hard threshold below remains the provider safety net.
 	if r.maybeProactiveContextCompaction(ctx, userInput) {
+		turnHadAutoCompaction = true
 		r.logInfo("turn.proactive_context_compacted",
 			"session_id", r.session.SessionID,
 			"estimated_tokens", r.EstimatedTokens(),
@@ -460,6 +472,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	} else {
 		beforeTokens := r.EstimatedTokens()
 		if r.maybeRelevanceCompaction(userInput) {
+			turnHadAutoCompaction = true
 			afterTokens := r.EstimatedTokens()
 			removed := 0
 			if r.session.Compaction != nil {
@@ -502,6 +515,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				BeforeTokens:        beforeTokens,
 				AfterTokens:         r.apiClient.EstimateTokens(r.session.Messages),
 			})
+			turnHadAutoCompaction = true
 			// CompactSession mutates the active session and records compaction
 			// metadata; the request will be built from the reduced transcript.
 		} else if err != nil {
@@ -525,7 +539,40 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	r.mu.Unlock()
 
 	var summary types.TurnSummary
+	attachCurrentAutoCompaction := func() {
+		r.mu.Lock()
+		preflight := cloneAutoCompactionEvent(r.preflightAutoCompaction)
+		r.mu.Unlock()
+		if preflight != nil {
+			summary.AutoCompaction = mergeAutoCompactionEvents(summary.AutoCompaction, preflight)
+		}
+	}
+	streamedAutoCompactions := make(map[string]struct{})
+	streamAutoCompaction := func(event *types.AutoCompactionEvent) {
+		if runOpts.StreamCallback == nil || event == nil {
+			return
+		}
+		if event.RemovedMessageCount == 0 && strings.TrimSpace(event.BackupPath) == "" {
+			return
+		}
+		key := autoCompactionStreamKey(event)
+		if _, ok := streamedAutoCompactions[key]; ok {
+			return
+		}
+		streamedAutoCompactions[key] = struct{}{}
+		runOpts.StreamCallback(types.NewAutoCompactionEvent(*event))
+	}
+	streamCurrentPreflightAutoCompaction := func() {
+		r.mu.Lock()
+		preflight := cloneAutoCompactionEvent(r.preflightAutoCompaction)
+		r.mu.Unlock()
+		streamAutoCompaction(preflight)
+	}
+	streamCurrentPreflightAutoCompaction()
 	pendingToolUses := make([]types.AssistantEvent, 0)
+	var transientProviderMessages []types.ConversationMessage
+	forceRequiredToolChoice := false
+	progressOnlyContinuations := 0
 
 	// Create an abort signal for this turn's hook execution
 	abortSignal := NewHookAbortSignal()
@@ -547,9 +594,15 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		if r.maybePreflightCompaction(ctx) {
 			break
 		}
+		r.mu.Lock()
+		turnHadAutoCompaction = turnHadAutoCompaction || r.preflightAutoCompaction != nil
+		r.mu.Unlock()
+		streamCurrentPreflightAutoCompaction()
 
 		// Send message and stream response
-		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback)
+		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback, transientProviderMessages, forceRequiredToolChoice)
+		transientProviderMessages = nil
+		forceRequiredToolChoice = false
 		if err != nil {
 			errMsg := fmt.Sprintf("send stream message: %s", err)
 			r.recordTurnFailed("send_stream", r.currentIteration, errMsg)
@@ -557,6 +610,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				"session_id", r.session.SessionID,
 				"iteration", r.currentIteration,
 			)
+			attachCurrentAutoCompaction()
 			return &summary, fmt.Errorf("send stream message: %w", err)
 		}
 
@@ -569,6 +623,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				"session_id", r.session.SessionID,
 				"iteration", r.currentIteration,
 			)
+			attachCurrentAutoCompaction()
 			return &summary, fmt.Errorf("build assistant message: %w", err)
 		}
 
@@ -589,6 +644,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 			// Push assistant message to session after each iteration (Rust does this)
 			if err := r.pushSessionMessage(ctx, assistantMsg); err != nil {
+				attachCurrentAutoCompaction()
 				return &summary, fmt.Errorf("push assistant message: %w", err)
 			}
 
@@ -600,13 +656,37 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 		// Execute pending tool uses
 		if len(pendingToolUses) == 0 {
+			if r.shouldAutoContinueProgressOnlyAssistant(assistantMsg, turnHadAutoCompaction) {
+				if progressOnlyContinuations >= maxProgressOnlyAutoContinuations {
+					err := fmt.Errorf("Context was compacted, but the model stopped without continuing the task after %d retry attempts. The last response only described intended work and did not call a tool or provide a final answer.", progressOnlyContinuations)
+					r.recordTurnFailed("progress_only_no_tool", r.currentIteration, err.Error())
+					r.logError("turn.progress_only_without_tool", err,
+						"session_id", r.session.SessionID,
+						"iteration", r.currentIteration,
+						"continuation_attempts", progressOnlyContinuations,
+					)
+					attachCurrentAutoCompaction()
+					return &summary, err
+				}
+				progressOnlyContinuations++
+				transientProviderMessages = []types.ConversationMessage{types.NewUserText(progressOnlyContinuationPrompt)}
+				forceRequiredToolChoice = true
+				r.logInfo("turn.progress_only_auto_continue",
+					"session_id", r.session.SessionID,
+					"iteration", r.currentIteration,
+					"attempt", progressOnlyContinuations,
+				)
+				continue
+			}
 			break // No more tools to execute — turn is complete
 		}
+		progressOnlyContinuations = 0
 
 		toolResults, err := r.executeToolUses(ctx, pendingToolUses, abortSignal, runOpts.StreamCallback)
 		if err != nil {
 			errMsg := fmt.Sprintf("execute tools: %s", err)
 			r.recordTurnFailed("execute_tools", r.currentIteration, errMsg)
+			attachCurrentAutoCompaction()
 			return &summary, err
 		}
 		for _, result := range toolResults {
@@ -618,6 +698,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				)
 			}
 			if err := r.pushSessionMessage(ctx, sessionResult); err != nil {
+				attachCurrentAutoCompaction()
 				return &summary, fmt.Errorf("push tool result: %w", err)
 			}
 		}
@@ -632,6 +713,19 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		userInput = toolContext.String()
 	}
 
+	if len(pendingToolUses) > 0 || len(transientProviderMessages) > 0 {
+		err := fmt.Errorf("maximum assistant/tool iterations (%d) reached before a final assistant response", r.maxIterations)
+		r.recordTurnFailed("max_iterations", r.currentIteration, err.Error())
+		r.logError("turn.max_iterations_exhausted", err,
+			"session_id", r.session.SessionID,
+			"iteration", r.currentIteration,
+			"pending_tool_uses", len(pendingToolUses),
+			"pending_progress_continuation", len(transientProviderMessages) > 0,
+		)
+		attachCurrentAutoCompaction()
+		return &summary, err
+	}
+
 	summary.Iterations = r.currentIteration
 
 	// Post-turn: check if we need to compact based on cumulative input tokens
@@ -641,8 +735,10 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	postTurnAutoCompaction := r.maybePostTurnCompaction()
 	if postTurnAutoCompaction != nil {
 		r.traceContextCompaction("post_turn", postTurnAutoCompaction)
+		streamAutoCompaction(postTurnAutoCompaction)
 	}
 	autoCompaction := mergeAutoCompactionEvents(preflightAutoCompaction, postTurnAutoCompaction)
+	summary.AutoCompaction = autoCompaction
 
 	// Save session after turn completion.
 	if r.sessionRepo != nil {
@@ -674,8 +770,6 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), "")
 		}
 	}
-
-	summary.AutoCompaction = autoCompaction
 
 	// Record turn completed telemetry
 	if r.sessionTracer != nil {
@@ -730,8 +824,13 @@ func countMessageBlocks(messages []types.ConversationMessage) int {
 // sendStreamMessage sends a message to the LLM and streams back events.
 // It uses session.Messages directly — no need to duplicate user input
 // because the user message is already pushed to the session in RunTurn.
-func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string, streamCallback func(types.AssistantEvent)) (<-chan types.AssistantEvent, error) {
-	messages, contextCompacted := messagesForProviderContext(r.session.Messages)
+func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string, streamCallback func(types.AssistantEvent), transientMessages []types.ConversationMessage, forceRequiredToolChoice bool) (<-chan types.AssistantEvent, error) {
+	sessionMessages := r.session.Messages
+	providerMessages := sessionMessages
+	if len(transientMessages) > 0 {
+		providerMessages = append(append([]types.ConversationMessage(nil), sessionMessages...), transientMessages...)
+	}
+	messages, contextCompacted := messagesForProviderContext(providerMessages)
 	if contextCompacted {
 		originalTokens := r.apiClient.EstimateTokens(r.session.Messages)
 		projectedTokens := r.apiClient.EstimateTokens(messages)
@@ -753,14 +852,20 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	}
 
 	opts := api.SendOptions{
-		SystemPrompt:  r.enrichedSystemPrompt(systemPrompt, latestUserText(messages)),
-		Tools:         tools,
-		Temperature:   r.temperature,
-		MaxTokens:     r.maxTokens,
-		StopSequences: r.stopSequences,
+		SystemPrompt:           r.enrichedSystemPrompt(systemPrompt, latestUserText(sessionMessages)),
+		Tools:                  tools,
+		Temperature:            r.temperature,
+		ReasoningEffort:        r.reasoningEffort,
+		MaxTokens:              r.maxTokens,
+		EffectiveContextWindow: r.apiClient.EffectiveContextWindow(),
+		StopSequences:          r.stopSequences,
 	}
 	if len(tools) > 0 {
-		opts.ToolChoice = &api.ToolChoice{Type: "auto"}
+		toolChoice := "auto"
+		if forceRequiredToolChoice {
+			toolChoice = "required"
+		}
+		opts.ToolChoice = &api.ToolChoice{Type: toolChoice}
 	}
 
 	var lastErr error
@@ -1022,6 +1127,74 @@ func collectToolUses(msg types.ConversationMessage) []types.AssistantEvent {
 		}
 	}
 	return toolUses
+}
+
+func (r *ConversationRuntime) shouldAutoContinueProgressOnlyAssistant(msg types.ConversationMessage, turnHadAutoCompaction bool) bool {
+	if r == nil || r.apiClient == nil {
+		return false
+	}
+	if !turnHadAutoCompaction && !r.apiClient.UsesLocalOpenAICompatibleAPI() {
+		return false
+	}
+	if len(msg.ToolUses()) > 0 {
+		return false
+	}
+	return assistantTextLooksProgressOnly(msg.TextContent())
+}
+
+func assistantTextLooksProgressOnly(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(strings.Join(strings.Fields(trimmed), " "))
+	if len([]rune(lower)) > 700 && (strings.Contains(trimmed, "\n#") || strings.Contains(lower, "what changed") || strings.Contains(lower, "summary")) {
+		return false
+	}
+	for _, phrase := range []string{
+		"implemented", "fixed", "completed", "done.", "all tests passed", "verified", "what changed", "summary",
+	} {
+		if strings.Contains(lower, phrase) {
+			return false
+		}
+	}
+	intent := false
+	for _, phrase := range []string{
+		"i'll ", "i will ", "i'm going to ", "i am going to ", "let me ", "now let me ", "i need to ", "i should ", "next i'll ", "next, i'll ",
+	} {
+		if strings.Contains(lower, phrase) {
+			intent = true
+			break
+		}
+	}
+	if !intent {
+		return false
+	}
+	for _, action := range []string{
+		"inspect", "explore", "check", "look", "read", "search", "run", "rerun", "open", "edit", "update", "modify", "verify", "test", "review", "compare", "investigate", "examine", "fix", "apply", "patch", "format",
+	} {
+		if strings.Contains(lower, action) {
+			return true
+		}
+	}
+	return false
+}
+
+func autoCompactionStreamKey(event *types.AutoCompactionEvent) string {
+	if event == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s|%s|%s|%d|%d|%d|%d|%d|%.6f",
+		event.Reason,
+		event.TaskKind,
+		event.BackupPath,
+		event.RemovedMessageCount,
+		event.BeforeTokens,
+		event.AfterTokens,
+		event.RequiredFreeTokens,
+		event.AvailableFreeTokens,
+		event.Pressure,
+	)
 }
 
 func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName string, input string) (string, toolExecutionMetadata, error) {

@@ -15,17 +15,30 @@ List<Widget> _buildConversationElementWidgets(
       onOpenArtifact,
   required bool isLatestAssistant,
   String assistantText = '',
+  String assistantSummaryText = '',
   TurnToolSummary? turnSummary,
   TurnChangeSummaryControls? turnChangeControls,
   bool dedupeRepeatedText = false,
   bool suppressAssistantText = false,
   bool suppressTextBeforeActions = false,
   bool renderReasoningBlocks = false,
+  bool showAssistantTextInTurnSummary = false,
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
   final seenTextBlocks = <String>[];
   final toolLoopCount = _conversationToolLoopCount(elements);
+  final lastToolIndex = _lastConversationToolIndex(elements);
+  final lastActionIndex = _lastConversationActionIndex(elements);
+  final hasToolActivity = lastToolIndex >= 0;
+  final assistantTurnSummaryText = _assistantTurnSummaryPreviewText(
+    elements,
+    assistantSummaryText: assistantSummaryText,
+    assistantText: assistantText,
+    suppressAssistantText: suppressAssistantText,
+    lastActionIndex: lastActionIndex,
+  );
+  var toolBufferLastIndex = -1;
   var blockIndex = 0;
 
   void addGap() {
@@ -44,6 +57,7 @@ List<Widget> _buildConversationElementWidgets(
   void addToolActivity(
     List<RuntimeTool> tools, {
     bool loopActive = false,
+    bool showAssistantPreview = false,
   }) {
     if (tools.isEmpty) {
       return;
@@ -66,6 +80,8 @@ List<Widget> _buildConversationElementWidgets(
         onStopRunningTool: onStopTurn,
         turnChangeControls: toolLoopCount == 1 ? turnChangeControls : null,
         assistantText: assistantText,
+        assistantPreviewText:
+            showAssistantPreview ? assistantTurnSummaryText : '',
         workspacePath: workspacePath,
         runtimeBaseUrl: runtimeBaseUrl,
         onShowArtifactInReview: onShowArtifactInReview,
@@ -83,8 +99,12 @@ List<Widget> _buildConversationElementWidgets(
     addToolActivity(
       List<RuntimeTool>.unmodifiable(toolBuffer),
       loopActive: loopActive,
+      showAssistantPreview: selectableText &&
+          showAssistantTextInTurnSummary &&
+          toolBufferLastIndex == lastToolIndex,
     );
     toolBuffer.clear();
+    toolBufferLastIndex = -1;
   }
 
   for (var index = 0; index < elements.length; index++) {
@@ -157,6 +177,7 @@ List<Widget> _buildConversationElementWidgets(
         final tool = element.tool;
         if (tool != null) {
           toolBuffer.add(tool);
+          toolBufferLastIndex = index;
         }
         break;
       case ConversationElementKind.ask:
@@ -178,6 +199,16 @@ List<Widget> _buildConversationElementWidgets(
     }
   }
   flushTools(loopActive: !selectableText);
+  if (selectableText &&
+      showAssistantTextInTurnSummary &&
+      !hasToolActivity &&
+      assistantTurnSummaryText.trim().isNotEmpty) {
+    addGap();
+    addAnimatedBlock(
+      _LMStudioAssistantSummaryBlock(text: assistantTurnSummaryText),
+      'assistant-summary',
+    );
+  }
   return widgets;
 }
 
@@ -234,6 +265,50 @@ int _conversationToolLoopCount(List<ConversationElement> elements) {
     inToolLoop = false;
   }
   return count;
+}
+
+int _lastConversationToolIndex(List<ConversationElement> elements) {
+  for (var index = elements.length - 1; index >= 0; index--) {
+    final element = elements[index];
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+int _lastConversationActionIndex(List<ConversationElement> elements) {
+  for (var index = elements.length - 1; index >= 0; index--) {
+    final element = elements[index];
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      return index;
+    }
+    if (element.kind == ConversationElementKind.ask && element.ask != null) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+String _assistantTurnSummaryPreviewText(
+  List<ConversationElement> elements, {
+  required String assistantSummaryText,
+  required String assistantText,
+  required bool suppressAssistantText,
+  required int lastActionIndex,
+}) {
+  if (suppressAssistantText && lastActionIndex >= 0) {
+    return visibleLMStudioAssistantTextBlocks(
+      elements.skip(lastActionIndex + 1).toList(growable: false),
+    ).join('\n\n');
+  }
+  if (assistantSummaryText.trim().isNotEmpty) {
+    return assistantSummaryText;
+  }
+  if (suppressAssistantText) {
+    return visibleLMStudioAssistantTextBlocks(elements).join('\n\n');
+  }
+  return assistantText;
 }
 
 class _AssistantStreamingPlaceholder extends StatelessWidget {
@@ -374,20 +449,24 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
     super.key,
     required this.elements,
     this.assistantText = '',
+    this.assistantSummaryText = '',
     this.selectableText = true,
     this.dedupeRepeatedText = false,
     this.suppressAssistantText = false,
     this.suppressTextBeforeActions = false,
     this.renderReasoningBlocks = false,
+    this.showAssistantTextInTurnSummary = false,
   });
 
   final List<ConversationElement> elements;
   final String assistantText;
+  final String assistantSummaryText;
   final bool selectableText;
   final bool dedupeRepeatedText;
   final bool suppressAssistantText;
   final bool suppressTextBeforeActions;
   final bool renderReasoningBlocks;
+  final bool showAssistantTextInTurnSummary;
 
   @override
   Widget build(BuildContext context) {
@@ -409,10 +488,12 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
               onOpenArtifact: (_, __) async {},
               isLatestAssistant: true,
               assistantText: assistantText,
+              assistantSummaryText: assistantSummaryText,
               dedupeRepeatedText: dedupeRepeatedText,
               suppressAssistantText: suppressAssistantText,
               suppressTextBeforeActions: suppressTextBeforeActions,
               renderReasoningBlocks: renderReasoningBlocks,
+              showAssistantTextInTurnSummary: showAssistantTextInTurnSummary,
             ),
           ),
         ),
@@ -450,26 +531,15 @@ class _AssistantMarkdownBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MarkdownBody(
-      data: _cachedLinkifiedMarkdown(text),
+    return _AssistantMarkdownContent(
+      text: text,
       selectable: selectable,
-      softLineBreak: true,
-      fitContent: false,
-      styleSheet: _assistantMarkdownStyleSheet(context, baseStyle),
+      baseStyle: baseStyle,
+      workspacePath: workspacePath,
       syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
-      imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
-        uri: uri,
-        title: title,
-        alt: alt,
-        workspacePath: workspacePath,
-        onOpenArtifact: onOpenArtifact,
-      ),
-      onTapLink: (_, href, __) => _handleMarkdownHref(
-        href,
-        workspacePath: workspacePath,
-        onShowArtifactInReview: onShowArtifactInReview,
-        onOpenBrowserTarget: onOpenBrowserTarget,
-      ),
+      onShowArtifactInReview: onShowArtifactInReview,
+      onOpenBrowserTarget: onOpenBrowserTarget,
+      onOpenArtifact: onOpenArtifact,
     );
   }
 }
@@ -579,33 +649,150 @@ class _StreamingAssistantMarkdownBlockState
                 'stream-md-section-$_generation-${_sectionRenderKeys[index]}'),
             animate: animateSections,
             delay: _streamingSectionDelay(index),
-            child: MarkdownBody(
-              data: _cachedLinkifiedMarkdown(sections[index]),
+            child: _AssistantMarkdownContent(
+              text: sections[index],
               selectable: false,
-              softLineBreak: true,
-              fitContent: false,
-              styleSheet: styleSheet,
+              baseStyle: widget.baseStyle,
+              workspacePath: widget.workspacePath,
               syntaxHighlighter: enableSyntaxHighlight
                   ? _TasteCodeMarkdownSyntaxHighlighter()
                   : null,
-              imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
-                uri: uri,
-                title: title,
-                alt: alt,
-                workspacePath: widget.workspacePath,
-                onOpenArtifact: widget.onOpenArtifact,
-              ),
-              onTapLink: (_, href, __) => _handleMarkdownHref(
-                href,
-                workspacePath: widget.workspacePath,
-                onShowArtifactInReview: widget.onShowArtifactInReview,
-                onOpenBrowserTarget: widget.onOpenBrowserTarget,
-              ),
+              styleSheet: styleSheet,
+              onShowArtifactInReview: widget.onShowArtifactInReview,
+              onOpenBrowserTarget: widget.onOpenBrowserTarget,
+              onOpenArtifact: widget.onOpenArtifact,
             ),
           ),
       ],
     );
   }
+}
+
+class _AssistantMarkdownContent extends StatelessWidget {
+  const _AssistantMarkdownContent({
+    required this.text,
+    required this.selectable,
+    required this.baseStyle,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+    this.syntaxHighlighter,
+    this.styleSheet,
+  });
+
+  final String text;
+  final bool selectable;
+  final TextStyle baseStyle;
+  final String workspacePath;
+  final SyntaxHighlighter? syntaxHighlighter;
+  final MarkdownStyleSheet? styleSheet;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveStyleSheet =
+        styleSheet ?? _assistantMarkdownStyleSheet(context, baseStyle);
+    if (!_markdownContainsMermaidFence(text)) {
+      return _AssistantMarkdownBody(
+        text: text,
+        selectable: selectable,
+        styleSheet: effectiveStyleSheet,
+        syntaxHighlighter: syntaxHighlighter,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
+      );
+    }
+
+    final blocks = _splitMarkdownArtifactBlocks(text);
+    if (blocks.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final block in blocks)
+          if (block.isMermaid)
+            _MermaidDiagramCard(source: block.content)
+          else if (block.content.trim().isNotEmpty)
+            _AssistantMarkdownBody(
+              text: block.content,
+              selectable: selectable,
+              styleSheet: effectiveStyleSheet,
+              syntaxHighlighter: syntaxHighlighter,
+              workspacePath: workspacePath,
+              onShowArtifactInReview: onShowArtifactInReview,
+              onOpenBrowserTarget: onOpenBrowserTarget,
+              onOpenArtifact: onOpenArtifact,
+            ),
+      ],
+    );
+  }
+}
+
+class _AssistantMarkdownBody extends StatelessWidget {
+  const _AssistantMarkdownBody({
+    required this.text,
+    required this.selectable,
+    required this.styleSheet,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+    this.syntaxHighlighter,
+  });
+
+  final String text;
+  final bool selectable;
+  final MarkdownStyleSheet styleSheet;
+  final SyntaxHighlighter? syntaxHighlighter;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return MarkdownBody(
+      data: _cachedLinkifiedMarkdown(text),
+      selectable: selectable,
+      softLineBreak: true,
+      fitContent: false,
+      styleSheet: styleSheet,
+      syntaxHighlighter: syntaxHighlighter,
+      imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
+        uri: uri,
+        title: title,
+        alt: alt,
+        workspacePath: workspacePath,
+        onOpenArtifact: onOpenArtifact,
+      ),
+      onTapLink: (_, href, __) => _handleMarkdownHref(
+        href,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+      ),
+    );
+  }
+}
+
+bool _markdownContainsMermaidFence(String markdown) {
+  if (!markdown.toLowerCase().contains('mermaid')) {
+    return false;
+  }
+  return RegExp(
+    r'^\s{0,3}(?:```|~~~)\s*mermaid\s*$',
+    multiLine: true,
+    caseSensitive: false,
+  ).hasMatch(markdown);
 }
 
 class _AssistantMarkdownImagePreview extends StatelessWidget {

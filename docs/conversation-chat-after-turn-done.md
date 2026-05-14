@@ -2,6 +2,84 @@
 
 This note documents what the conversation view shows when an assistant turn is marked done (`turnDone = true`). It covers the Flutter conversation UI and the compact terminal-style turn summary.
 
+## Conversation chat flow
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Flutter as Flutter chat UI
+    participant WebUI as Go webui /turn stream
+    participant Runtime as ConversationRuntime.RunTurn
+    participant Provider as LLM provider
+    participant Tools as Tools and session store
+
+    User->>Flutter: Send message
+    Flutter->>Flutter: Compose mode prompt and attachments
+    Flutter->>Flutter: Add user row and empty streaming assistant row
+    Flutter->>WebUI: POST /turn with chatId, workspaceRoot, input
+    WebUI-->>Flutter: start and heartbeat events
+    WebUI->>Runtime: SubmitChat -> RunTurn
+    Runtime->>Tools: Repair session, push user message
+
+    alt Context is too large before provider request
+        Runtime->>Tools: Automatically compact older conversation history
+        Tools-->>Runtime: Compact summary plus recent messages
+        Runtime-->>WebUI: Compaction event
+        WebUI-->>Flutter: compaction
+        Flutter->>Flutter: Show compacting context; continuing
+    end
+
+    loop Assistant/tool iterations
+        Runtime->>Provider: Stream messages, system prompt, and tool definitions
+        Provider-->>Runtime: text, reasoning, tool_use, usage, message_stop
+        Runtime-->>WebUI: Stream callback events
+        WebUI-->>Flutter: text, reasoning, tool, context, provider, compaction
+        Flutter->>Flutter: Buffer text deltas, flush to assistant row, update status
+
+        alt Runtime compacts during the active turn
+            Runtime->>Tools: Automatically compact conversation
+            Tools-->>Runtime: Continue with compact summary plus recent turns
+            Runtime-->>WebUI: Compaction event
+            WebUI-->>Flutter: compaction
+            Flutter->>Flutter: Keep turn running and show continuing activity
+        end
+
+        alt Assistant requested tools
+            Runtime->>Tools: Execute tool uses
+            Tools-->>Runtime: tool_result messages
+            Runtime-->>WebUI: tool result stream events
+            WebUI-->>Flutter: tool updates
+            Runtime->>Tools: Push compacted tool results to session
+        else Weak progress text after compaction
+            Runtime->>Runtime: Add transient internal continuation prompt
+            Runtime->>Provider: Continue same RunTurn
+        else Final assistant answer
+            Runtime->>Tools: Post-turn compaction and save session
+        end
+    end
+
+    alt Post-turn compaction needed for a future turn
+        Runtime->>Tools: Automatically compact conversation before saving
+        Tools-->>Runtime: Durable compact summary plus recent turns
+        Runtime-->>WebUI: Compaction event
+        WebUI-->>Flutter: compaction
+        Flutter->>Flutter: Preserve current chat and continue normally
+    end
+
+    Runtime-->>WebUI: TurnSummary, usage, context, tool results
+    WebUI-->>Flutter: done or error
+    Flutter->>Flutter: Flush pending text and mark turnDone = true
+    Flutter->>Flutter: Attach turn summary, refresh diff when needed
+    Flutter->>Flutter: Run next queued input or return focus to composer
+```
+
+Key runtime boundaries:
+
+- Flutter owns visible chat state, queued inputs, reconnection/resume attempts, text buffering, scrolling, and `turnDone` display state.
+- The Go web UI owns the `/turn` stream, per-chat turn hubs, stream replay by sequence, heartbeats, terminal-style event conversion, and final `done` / `error` payloads.
+- `ConversationRuntime.RunTurn` owns session repair, user/assistant/tool message persistence, provider streaming, tool loops, context compaction, usage tracking, and turn summary creation.
+- Auto-compaction is a runtime continuation checkpoint. Flutter displays compaction activity, but `ConversationRuntime.RunTurn` decides whether to continue the same turn, save a compacted transcript for the next turn, or return an explicit error.
+
 ## Completed assistant message
 
 When an assistant turn finishes, the chat row is rendered as a completed assistant message instead of an active streaming message.

@@ -149,6 +149,8 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       chat.activeTurnSubscription = null;
       chat.activeTurnDone = null;
       chat.activeInput = queued.input;
+      chat.contextOverLimitNoticeShown = false;
+      chat.compactionNoticeKeys.clear();
       chat.messages.add(user);
       chat.messages.add(assistant);
       chat.activeAssistant = assistant;
@@ -159,11 +161,15 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
 
     final done = Completer<void>();
     StreamSubscription<RuntimeEvent>? subscription;
+    var receivedTerminalEvent = false;
     try {
       subscription = _streamTurnWithConnectionRetry(chat, queued).listen(
         (event) {
           if (!mounted) {
             return;
+          }
+          if (event.type == 'done' || event.type == 'error') {
+            receivedTerminalEvent = true;
           }
           _applyEventToChat(chat, event);
         },
@@ -230,9 +236,21 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
               } else {
                 assistant.appendText('\nStopped.\n');
               }
+              assistant.setFinishReason('stopped by user');
               _markTurnDoneForChat(chat);
             }
             chat.status = 'stopped';
+          } else if (!receivedTerminalEvent && chat.status != 'error') {
+            final assistant = _ensureAssistantForChat(chat);
+            const message =
+                'Turn stream ended before the runtime sent completion. The task may be incomplete.';
+            if (assistant.text.trim().isEmpty) {
+              assistant.setText(message);
+            } else {
+              assistant.appendText('\n$message\n');
+            }
+            _markTurnDoneForChat(chat);
+            chat.status = 'error';
           } else if (chat.status != 'error') {
             _markTurnDoneForChat(chat);
           }
@@ -265,8 +283,11 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
   ) async* {
     const maxAttempts = 5;
     var attempt = 0;
+    var lastSeq = 0;
+    var resume = false;
     while (true) {
       var receivedEvent = false;
+      var receivedTerminalEvent = false;
       try {
         final promptForRuntime =
             await _promptForRuntimeTurn(chat, queued.input);
@@ -274,26 +295,55 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           promptForRuntime,
           chatId: chat.id,
           workspaceRoot: chat.workspacePath,
+          resume: resume,
+          afterSeq: lastSeq,
         )) {
           receivedEvent = true;
+          if (event.seq > lastSeq) {
+            lastSeq = event.seq;
+          }
+          if (event.type == 'done' || event.type == 'error') {
+            receivedTerminalEvent = true;
+          }
           if (!_serverOnline) {
             _markServerOnline();
           }
           yield event;
         }
-        return;
+        if (receivedTerminalEvent || chat.stopRequested) {
+          return;
+        }
+        if (attempt >= maxAttempts - 1) {
+          throw StateError(
+            'Turn stream ended before the runtime sent completion.',
+          );
+        }
+        attempt += 1;
+        resume = receivedEvent || lastSeq > 0;
+        _markServerOffline(StateError('turn stream closed'));
+        if (mounted) {
+          _mutateChatAndSummary(chat, () {
+            chat.status = 'reconnecting live $attempt/$maxAttempts';
+            if (_chatIsActive(chat)) {
+              _status = 'reconnecting';
+            }
+          });
+        }
+        await _waitForServerReconnect(attempt);
       } catch (error) {
         if (chat.stopRequested ||
-            receivedEvent ||
             !isTasteCodeConnectionError(error) ||
             attempt >= maxAttempts - 1) {
           rethrow;
         }
         attempt += 1;
+        resume = receivedEvent || lastSeq > 0 || resume;
         _markServerOffline(error);
         if (mounted) {
           _mutateChatAndSummary(chat, () {
-            chat.status = 'reconnecting $attempt/$maxAttempts';
+            chat.status = resume
+                ? 'reconnecting live $attempt/$maxAttempts'
+                : 'reconnecting $attempt/$maxAttempts';
             if (_chatIsActive(chat)) {
               _status = 'reconnecting';
             }

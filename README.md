@@ -213,6 +213,7 @@ runtime settings.
 |---|---|
 | Anthropic | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` |
 | OpenAI-compatible | `OPENAI_API_KEY`, optionally `OPENAI_BASE_URL` |
+| vMLX | no key by default; optionally `VMLX_BASE_URL` |
 | xAI | `XAI_API_KEY` |
 | DashScope | `DASHSCOPE_API_KEY` |
 
