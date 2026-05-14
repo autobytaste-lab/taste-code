@@ -1086,16 +1086,17 @@ type ProviderEndpointConfig struct {
 
 // ModelRegistryEntryConfig configures one named model entry for agent routing.
 type ModelRegistryEntryConfig struct {
-	Provider         string
-	Model            string
-	Capabilities     []string
-	Responsibilities []string
-	Quality          int
-	Speed            int
-	Cost             int
-	ContextWindow    uint32
-	MaxOutputTokens  uint32
-	Enabled          *bool
+	Provider             string
+	Model                string
+	Capabilities         []string
+	Responsibilities     []string
+	Quality              int
+	Speed                int
+	Cost                 int
+	ContextWindow        uint32
+	CompactContextWindow uint32
+	MaxOutputTokens      uint32
+	Enabled              *bool
 }
 
 // AgentModelRoutingConfig controls responsibility-aware model routing.
@@ -1219,6 +1220,12 @@ func (c *RuntimeConfig) Validate() error {
 	}
 	if c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds <= 0 {
 		c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds = 60
+	}
+	for id, model := range c.FeatureConfig.Models {
+		field := "models." + strings.TrimSpace(id) + ".compactContextWindow"
+		if model.CompactContextWindow > 0 && model.ContextWindow > 0 && model.CompactContextWindow > model.ContextWindow {
+			return fmt.Errorf("%s must be <= contextWindow (%d > %d)", field, model.CompactContextWindow, model.ContextWindow)
+		}
 	}
 	return nil
 }
@@ -2091,6 +2098,11 @@ func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]Model
 			cfg.ContextWindow = uint32(contextWindow)
 		} else if contextWindow, ok := obj["context_window"].(float64); ok {
 			cfg.ContextWindow = uint32(contextWindow)
+		}
+		if compactContextWindow, ok := obj["compactContextWindow"].(float64); ok {
+			cfg.CompactContextWindow = uint32(compactContextWindow)
+		} else if compactContextWindow, ok := obj["compact_context_window"].(float64); ok {
+			cfg.CompactContextWindow = uint32(compactContextWindow)
 		}
 		if maxOutputTokens, ok := obj["maxOutputTokens"].(float64); ok {
 			cfg.MaxOutputTokens = uint32(maxOutputTokens)
