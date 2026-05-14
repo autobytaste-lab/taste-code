@@ -105,6 +105,69 @@ func TestResolveRoutesResponsibilitiesToConfiguredModels(t *testing.T) {
 	}
 }
 
+func TestLoadRegistryComputesEffectiveContextWindow(t *testing.T) {
+	cfg := routingTestConfig()
+	model := cfg.FeatureConfig.Models["local-qwopus"]
+	model.CompactContextWindow = 32768
+	cfg.FeatureConfig.Models["local-qwopus"] = model
+
+	reg, diagnostics := LoadRegistry(cfg)
+	if diagnostics.HasErrors() {
+		t.Fatalf("LoadRegistry diagnostics = %+v", diagnostics)
+	}
+	entry := reg.Models["local-qwopus"]
+	if entry.ContextWindow != 256000 {
+		t.Fatalf("ContextWindow = %d, want 256000", entry.ContextWindow)
+	}
+	if entry.CompactContextWindow != 32768 {
+		t.Fatalf("CompactContextWindow = %d, want 32768", entry.CompactContextWindow)
+	}
+	if entry.EffectiveContextWindow != 32768 {
+		t.Fatalf("EffectiveContextWindow = %d, want 32768", entry.EffectiveContextWindow)
+	}
+}
+
+func TestResolveIncludesCompactAndEffectiveContextWindow(t *testing.T) {
+	cfg := routingTestConfig()
+	model := cfg.FeatureConfig.Models["local-qwopus"]
+	model.CompactContextWindow = 32768
+	cfg.FeatureConfig.Models["local-qwopus"] = model
+
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "implement the parser"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "local-qwopus" {
+		t.Fatalf("ModelEntryID = %q, want local-qwopus; decision=%+v", decision.ModelEntryID, decision)
+	}
+	if decision.ContextWindow != 256000 {
+		t.Fatalf("ContextWindow = %d, want 256000", decision.ContextWindow)
+	}
+	if decision.CompactContextWindow != 32768 {
+		t.Fatalf("CompactContextWindow = %d, want 32768", decision.CompactContextWindow)
+	}
+	if decision.EffectiveContextWindow != 32768 {
+		t.Fatalf("EffectiveContextWindow = %d, want 32768", decision.EffectiveContextWindow)
+	}
+}
+
+func TestResolveEffectiveContextWindowFallsBackToContextWindow(t *testing.T) {
+	cfg := routingTestConfig()
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilitySummary, Prompt: "summarize this session"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "summary-fast" {
+		t.Fatalf("ModelEntryID = %q, want summary-fast; decision=%+v", decision.ModelEntryID, decision)
+	}
+	if decision.CompactContextWindow != 0 {
+		t.Fatalf("CompactContextWindow = %d, want 0", decision.CompactContextWindow)
+	}
+	if decision.EffectiveContextWindow != decision.ContextWindow {
+		t.Fatalf("EffectiveContextWindow = %d, want ContextWindow %d", decision.EffectiveContextWindow, decision.ContextWindow)
+	}
+}
+
 func TestResolveReplacesProviderIncompatibleExplicitModelWithDefault(t *testing.T) {
 	cfg := routingTestConfig()
 	defaultProvider := "codex"

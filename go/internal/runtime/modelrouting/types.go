@@ -66,18 +66,20 @@ type ProviderEndpoint struct {
 }
 
 type ModelEntry struct {
-	ID               string
-	ProviderID       string
-	Model            string
-	Capabilities     []api.ModelCapability
-	Responsibilities []AgentResponsibility
-	Quality          int
-	Speed            int
-	Cost             int
-	ContextWindow    uint32
-	MaxOutputTokens  uint32
-	Enabled          bool
-	Source           string
+	ID                     string
+	ProviderID             string
+	Model                  string
+	Capabilities           []api.ModelCapability
+	Responsibilities       []AgentResponsibility
+	Quality                int
+	Speed                  int
+	Cost                   int
+	ContextWindow          uint32
+	CompactContextWindow   uint32
+	EffectiveContextWindow uint32
+	MaxOutputTokens        uint32
+	Enabled                bool
+	Source                 string
 }
 
 type RoutingPolicy struct {
@@ -134,28 +136,37 @@ type CapabilityPlan struct {
 }
 
 type RouteDecision struct {
-	ModelEntryID          string
-	ProviderID            string
-	Provider              string
-	Model                 string
-	BaseURL               string
-	OpenAIAPI             string
-	APIKeyEnv             string
-	Auth                  string
-	OAuthProvider         string
-	OAuthTokenEnv         string
-	OAuthTokenPath        string
-	Responsibility        AgentResponsibility
-	RequiredCapabilities  []api.ModelCapability
-	PreferredCapabilities []api.ModelCapability
-	Capabilities          []api.ModelCapability
-	ContextWindow         uint32
-	MaxOutputTokens       uint32
-	Privacy               PrivacyHint
-	FallbackChain         []string
-	SelectionReason       string
-	Warnings              []string
-	SelectedBy            string
+	ModelEntryID           string
+	ProviderID             string
+	Provider               string
+	Model                  string
+	BaseURL                string
+	OpenAIAPI              string
+	APIKeyEnv              string
+	Auth                   string
+	OAuthProvider          string
+	OAuthTokenEnv          string
+	OAuthTokenPath         string
+	Responsibility         AgentResponsibility
+	RequiredCapabilities   []api.ModelCapability
+	PreferredCapabilities  []api.ModelCapability
+	Capabilities           []api.ModelCapability
+	ContextWindow          uint32
+	CompactContextWindow   uint32
+	EffectiveContextWindow uint32
+	MaxOutputTokens        uint32
+	Privacy                PrivacyHint
+	FallbackChain          []string
+	SelectionReason        string
+	Warnings               []string
+	SelectedBy             string
+}
+
+func EffectiveContextWindow(contextWindow, compactContextWindow uint32) uint32 {
+	if compactContextWindow > 0 {
+		return compactContextWindow
+	}
+	return contextWindow
 }
 
 func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *config.RuntimeConfig {
