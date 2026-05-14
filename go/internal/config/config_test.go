@@ -559,6 +559,68 @@ func TestRuntimeConfigAsJSON(t *testing.T) {
 	}
 }
 
+func TestModelRegistryParsesCompactContextWindowSpellings(t *testing.T) {
+	tmpDir := t.TempDir()
+	isolateConfigHome(t)
+	content := `{
+		"models": {
+			"camel": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"contextWindow": 131072,
+				"compactContextWindow": 32768,
+				"maxOutputTokens": 8192,
+				"enabled": true
+			},
+			"snake": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"context_window": 131072,
+				"compact_context_window": 65536,
+				"max_output_tokens": 4096,
+				"enabled": true
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode.json"), []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write config: %v", err)
+	}
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+
+	if got := cfg.FeatureConfig.Models["camel"].CompactContextWindow; got != 32768 {
+		t.Fatalf("camel compactContextWindow = %d, want 32768", got)
+	}
+	if got := cfg.FeatureConfig.Models["snake"].CompactContextWindow; got != 65536 {
+		t.Fatalf("snake compact_context_window = %d, want 65536", got)
+	}
+}
+
+func TestValidateRejectsCompactContextWindowAboveContextWindow(t *testing.T) {
+	enabled := true
+	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{
+		Models: map[string]ModelRegistryEntryConfig{
+			"bad": {
+				Provider:             "local",
+				Model:                "qwen/qwen3-coder",
+				ContextWindow:        8192,
+				CompactContextWindow: 16384,
+				Enabled:              &enabled,
+			},
+		},
+	}}
+
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want compact/context validation error")
+	}
+	if !strings.Contains(err.Error(), "models.bad.compactContextWindow") || !strings.Contains(err.Error(), "must be <= contextWindow") {
+		t.Fatalf("Validate() error = %q, want compact context detail", err.Error())
+	}
+}
+
 func TestLoadFromDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
