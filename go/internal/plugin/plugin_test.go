@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 )
 
 func TestPluginRegistry_AddAndGet(t *testing.T) {
@@ -833,6 +835,9 @@ func TestPluginManifestParsesMcpServers(t *testing.T) {
 				"transport":"stdio",
 				"command":"npx",
 				"args":["-y","@modelcontextprotocol/server-github"],
+				"oauth":{
+					"auth_server_metadata_url":"https://example.test/.well-known/oauth-authorization-server"
+				},
 				"env":{
 					"GITHUB_TOKEN":{
 						"secret":true,
@@ -859,6 +864,9 @@ func TestPluginManifestParsesMcpServers(t *testing.T) {
 	}
 	if server.Transport != "stdio" || server.Command != "npx" {
 		t.Fatalf("unexpected server config: %+v", server)
+	}
+	if server.OAuth == nil || server.OAuth.AuthServerMetadataURL == nil || *server.OAuth.AuthServerMetadataURL != "https://example.test/.well-known/oauth-authorization-server" {
+		t.Fatalf("unexpected OAuth config: %+v", server.OAuth)
 	}
 	secret := server.Env["GITHUB_TOKEN"]
 	if !secret.Secret || !secret.Required || secret.Scope != "user" || secret.Prompt != "GitHub token" {
@@ -918,6 +926,23 @@ func TestValidatePluginMcpServersAllowsNonSecretEnvValue(t *testing.T) {
 	}
 	if err := ValidatePluginMcpServers("demo@external", manifest.McpServers); err != nil {
 		t.Fatalf("non-secret localhost env values should be accepted: %v", err)
+	}
+}
+
+func TestValidatePluginMcpServersAllowsRemoteHTTP(t *testing.T) {
+	manifest := PluginManifest{
+		Name: "demo",
+		McpServers: map[string]PluginMcpServerSpec{
+			"github": {
+				Transport:     "http",
+				URL:           "https://api.githubcopilot.com/mcp/",
+				HeadersHelper: `printf '{"Authorization":"Bearer %s"}' "$GITHUB_PERSONAL_ACCESS_TOKEN"`,
+				SmokeTests:    []PluginMcpSmokeTestSpec{{Name: "me", Tool: "get_me", Expect: PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	if err := ValidatePluginMcpServers("demo@external", manifest.McpServers); err != nil {
+		t.Fatalf("remote HTTP MCP server should be accepted: %v", err)
 	}
 }
 
@@ -999,5 +1024,44 @@ func TestLoadPluginDirectoryCopiesMcpServers(t *testing.T) {
 	}
 	if server.Command != "node" || len(server.SmokeTests) != 1 {
 		t.Fatalf("unexpected MCP server declaration: %+v", server)
+	}
+}
+
+func TestPluginManagerSummariesIncludeMCPConnectClients(t *testing.T) {
+	dir := t.TempDir()
+	registry := mcpconnect.NewRegistry(filepath.Join(dir, "clients.json"))
+	_, err := registry.Upsert(mcpconnect.ClientEntry{
+		ID:                      "mcp-client-github-example-repo",
+		DisplayName:             "GitHub: example/repo",
+		SourceURL:               "https://github.com/example/repo",
+		Intent:                  mcpconnect.IntentGitHubRepository,
+		ServerKey:               "github",
+		TransportSummary:        "http https://api.githubcopilot.com/mcp/",
+		AuthStatus:              "Requires GITHUB_PERSONAL_ACCESS_TOKEN or GITHUB_PAT_TOKEN for GitHub MCP.",
+		Status:                  mcpconnect.StatusNotConnected,
+		DiscoveredToolCount:     0,
+		DiscoveredResourceCount: 0,
+	})
+	if err != nil {
+		t.Fatalf("registry Upsert: %v", err)
+	}
+	pm := NewPluginManagerWithConfig(&ManagerConfig{})
+	pm.SetMCPConnectRegistry(registry)
+	summaries := pm.Summaries()
+	if len(summaries) != 1 {
+		t.Fatalf("len(summaries) = %d", len(summaries))
+	}
+	got := summaries[0]
+	if got.ID != "mcp-client-github-example-repo" || got.Name != "GitHub: example/repo" {
+		t.Fatalf("summary identity = %+v", got)
+	}
+	if got.MCPClient.SourceURL != "https://github.com/example/repo" {
+		t.Fatalf("MCPClient = %+v", got.MCPClient)
+	}
+	if got.MCPClient.Status != "Not connected" {
+		t.Fatalf("status = %q", got.MCPClient.Status)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", got), "ghp_") {
+		t.Fatalf("summary leaked secret-like value: %+v", got)
 	}
 }

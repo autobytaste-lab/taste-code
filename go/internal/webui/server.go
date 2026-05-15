@@ -26,6 +26,7 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -893,6 +894,20 @@ type pluginDTO struct {
 	Root        string                      `json:"root,omitempty"`
 	UI          *pluginpkg.PluginUIManifest `json:"ui,omitempty"`
 	MCP         pluginMCPSummaryDTO         `json:"mcp"`
+	MCPClient   pluginMCPClientDTO          `json:"mcpClient,omitempty"`
+}
+
+type pluginMCPClientDTO struct {
+	ClientKind              string `json:"clientKind,omitempty"`
+	SourceURL               string `json:"sourceUrl,omitempty"`
+	Intent                  string `json:"intent,omitempty"`
+	ServerKey               string `json:"serverKey,omitempty"`
+	TransportSummary        string `json:"transportSummary,omitempty"`
+	AuthStatus              string `json:"authStatus,omitempty"`
+	Status                  string `json:"status,omitempty"`
+	LastTestResult          string `json:"lastTestResult,omitempty"`
+	DiscoveredToolCount     int    `json:"discoveredToolCount,omitempty"`
+	DiscoveredResourceCount int    `json:"discoveredResourceCount,omitempty"`
 }
 
 type pluginMCPSummaryDTO struct {
@@ -6233,29 +6248,33 @@ func providerFromTUI(provider *tui.BubbleREPLProviderInfo) *providerDTO {
 func (s *Server) pluginsResponse() pluginsResponse {
 	manager, failures := s.pluginManager()
 	items := make([]pluginDTO, 0)
-	for _, item := range manager.List() {
+	for _, summary := range manager.Summaries() {
 		dto := pluginDTO{
-			ID:          item.Name(),
-			Name:        item.Name(),
-			Description: item.Description(),
-			Version:     item.Version(),
-			Enabled:     item.Enabled(),
+			ID:          summary.ID,
+			Name:        summary.Name,
+			Description: summary.Description,
+			Version:     summary.Version,
+			Kind:        summary.Kind.String(),
+			Enabled:     summary.Enabled,
+			State:       summary.State.String(),
+			LastError:   summary.LastError,
+			ToolCount:   summary.ToolCount,
+			Root:        filepath.ToSlash(summary.Root),
+			MCPClient:   pluginMCPClientDTOFromSummary(summary.MCPClient),
 		}
-		if registered, ok := item.(*pluginpkg.RegisteredPlugin); ok {
-			dto.ID = registered.Metadata.ID
-			dto.Name = registered.Metadata.Name
-			dto.Description = registered.Metadata.Description
-			dto.Version = registered.Metadata.Version
-			dto.Kind = registered.Metadata.Kind.String()
-			dto.Enabled = registered.Active
-			dto.State = registered.State.String()
-			dto.LastError = registered.LastError
-			dto.ToolCount = len(registered.Tools)
-			dto.Root = filepath.ToSlash(registered.Metadata.Root)
-			dto.MCP = s.pluginMCPSummary(registered)
-			if !registered.UI.IsEmpty() {
-				ui := registered.UI
-				dto.UI = &ui
+		if dto.ID == "" {
+			dto.ID = summary.Metadata.ID
+		}
+		if dto.Name == "" {
+			dto.Name = summary.Metadata.Name
+		}
+		if !summary.UI.IsEmpty() {
+			ui := summary.UI
+			dto.UI = &ui
+		}
+		if registered, err := manager.Get(summary.ID); err == nil {
+			if rp, ok := registered.(*pluginpkg.RegisteredPlugin); ok {
+				dto.MCP = s.pluginMCPSummary(rp)
 			}
 		}
 		items = append(items, dto)
@@ -6298,6 +6317,21 @@ func (s *Server) findRegisteredPlugin(id string) (*pluginpkg.RegisteredPlugin, b
 func (s *Server) pluginMCPSummary(plugin *pluginpkg.RegisteredPlugin) pluginMCPSummaryDTO {
 	status := s.pluginMCPStatusResponse(plugin)
 	return status.Summary
+}
+
+func pluginMCPClientDTOFromSummary(summary pluginpkg.PluginMCPClientSummary) pluginMCPClientDTO {
+	return pluginMCPClientDTO{
+		ClientKind:              summary.ClientKind,
+		SourceURL:               summary.SourceURL,
+		Intent:                  summary.Intent,
+		ServerKey:               summary.ServerKey,
+		TransportSummary:        summary.TransportSummary,
+		AuthStatus:              summary.AuthStatus,
+		Status:                  summary.Status,
+		LastTestResult:          summary.LastTestResult,
+		DiscoveredToolCount:     summary.DiscoveredToolCount,
+		DiscoveredResourceCount: summary.DiscoveredResourceCount,
+	}
 }
 
 func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) pluginMCPStatusResponse {
@@ -6410,6 +6444,7 @@ func (s *Server) pluginManager() (*pluginpkg.PluginManager, []pluginpkg.PluginLo
 		managerConfig.BundledRoot = findWebUIBundledPluginsRoot(s.cfg.CWD, configHome)
 	}
 	manager := pluginpkg.NewPluginManagerWithConfig(managerConfig)
+	manager.SetMCPConnectRegistry(mcpconnect.NewRegistry(filepath.Join(configHome, "mcp-connect-clients.json")))
 	_, failures := manager.DiscoverConfigured()
 	return manager, failures
 }

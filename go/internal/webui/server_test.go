@@ -1706,6 +1706,60 @@ func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
 	}
 }
 
+func TestPluginsEndpointListsMCPConnectRegistryClients(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, ".tastecode")
+	registryPath := filepath.Join(configHome, "mcp-connect-clients.json")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	registryPayload := `[
+		{
+			"id":"mcp-client-github-abc123",
+			"displayName":"MCP: GitHub",
+			"sourceUrl":"https://github.com/modelcontextprotocol/servers",
+			"intent":"github_repository",
+			"serverKey":"github-abc123",
+			"transportSummary":"http https://api.githubcopilot.com/mcp/",
+			"authStatus":"Requires GITHUB_PERSONAL_ACCESS_TOKEN or GITHUB_PAT_TOKEN for GitHub MCP.",
+			"status":"not_connected",
+			"lastTestResult":"waiting for confirmation",
+			"discoveredToolCount":2,
+			"discoveredResourceCount":1
+		}
+	]`
+	if err := os.WriteFile(registryPath, []byte(registryPayload), 0o644); err != nil {
+		t.Fatalf("write registry: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome})
+	req := httptest.NewRequest(http.MethodGet, "/api/plugins", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body pluginsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode plugins: %v", err)
+	}
+	if len(body.Plugins) != 1 {
+		t.Fatalf("plugins len = %d: %+v", len(body.Plugins), body)
+	}
+	plugin := body.Plugins[0]
+	if plugin.ID != "mcp-client-github-abc123" || plugin.Name != "MCP: GitHub" {
+		t.Fatalf("unexpected generated MCP client plugin: %+v", plugin)
+	}
+	if plugin.MCPClient.ClientKind != "mcp-connect" || plugin.MCPClient.ServerKey != "github-abc123" || plugin.MCPClient.Status != "not_connected" {
+		t.Fatalf("unexpected mcp client metadata: %+v", plugin.MCPClient)
+	}
+	if plugin.MCPClient.DiscoveredToolCount != 2 || plugin.MCPClient.DiscoveredResourceCount != 1 || plugin.ToolCount != 2 {
+		t.Fatalf("unexpected discovery counts: plugin=%+v mcpClient=%+v", plugin, plugin.MCPClient)
+	}
+	if strings.Contains(rec.Body.String(), "TOKEN_VALUE") || strings.Contains(rec.Body.String(), "secret") {
+		t.Fatalf("plugins response leaked secret-looking value: %s", rec.Body.String())
+	}
+}
+
 func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")

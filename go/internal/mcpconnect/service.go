@@ -17,6 +17,7 @@ import (
 type ServiceConfig struct {
 	SettingsPath string
 	RegistryPath string
+	Registry     *Registry
 	Tester       ConnectionTester
 }
 
@@ -97,9 +98,13 @@ func missingEnvVarsFromError(message string) []string {
 }
 
 func NewService(cfg ServiceConfig) *Service {
+	registry := cfg.Registry
+	if registry == nil {
+		registry = NewRegistry(cfg.RegistryPath)
+	}
 	return &Service{
 		settings:  cfg.SettingsPath,
-		registry:  NewRegistry(cfg.RegistryPath),
+		registry:  registry,
 		tester:    cfg.Tester,
 		proposals: map[string]Proposal{},
 	}

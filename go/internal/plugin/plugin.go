@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
 // PluginKind identifies the source of a plugin.
@@ -205,6 +207,7 @@ type PluginMcpServerSpec struct {
 	URL           string                         `json:"url,omitempty"`
 	Headers       map[string]PluginMcpSecretSpec `json:"headers,omitempty"`
 	HeadersHelper string                         `json:"headersHelper,omitempty"`
+	OAuth         *config.McpOAuthConfig         `json:"oauth,omitempty"`
 	SmokeTests    []PluginMcpSmokeTestSpec       `json:"smokeTests,omitempty"`
 }
 
@@ -307,7 +310,7 @@ func (p *RegisteredPlugin) Cleanup() error {
 }
 
 func (p *RegisteredPlugin) Summary() PluginSummary {
-	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition, UI: p.UI}
+	return PluginSummary{Metadata: p.Metadata, ID: p.Metadata.ID, Name: p.Metadata.Name, Version: p.Metadata.Version, Description: p.Metadata.Description, Kind: p.Metadata.Kind, Root: p.Metadata.Root, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition, UI: p.UI}
 }
 
 func (p *RegisteredPlugin) Runnable() bool {
@@ -335,14 +338,35 @@ func (p *RegisteredPlugin) markState(state PluginState, err string) {
 	p.LastTransition = time.Now().Unix()
 }
 
+type PluginMCPClientSummary struct {
+	ClientKind              string `json:"clientKind,omitempty"`
+	SourceURL               string `json:"sourceUrl,omitempty"`
+	Intent                  string `json:"intent,omitempty"`
+	ServerKey               string `json:"serverKey,omitempty"`
+	TransportSummary        string `json:"transportSummary,omitempty"`
+	AuthStatus              string `json:"authStatus,omitempty"`
+	Status                  string `json:"status,omitempty"`
+	LastTestResult          string `json:"lastTestResult,omitempty"`
+	DiscoveredToolCount     int    `json:"discoveredToolCount,omitempty"`
+	DiscoveredResourceCount int    `json:"discoveredResourceCount,omitempty"`
+}
+
 // PluginSummary is a lightweight view of a plugin.
 type PluginSummary struct {
-	Metadata       PluginMetadata
-	Enabled        bool
-	State          PluginState
-	LastError      string
-	LastTransition int64
-	UI             PluginUIManifest
+	Metadata       PluginMetadata         `json:"metadata"`
+	ID             string                 `json:"id,omitempty"`
+	Name           string                 `json:"name,omitempty"`
+	Version        string                 `json:"version,omitempty"`
+	Description    string                 `json:"description,omitempty"`
+	Kind           PluginKind             `json:"kind,omitempty"`
+	Root           string                 `json:"root,omitempty"`
+	Enabled        bool                   `json:"enabled"`
+	State          PluginState            `json:"state"`
+	LastError      string                 `json:"lastError,omitempty"`
+	LastTransition int64                  `json:"lastTransition,omitempty"`
+	ToolCount      int                    `json:"toolCount,omitempty"`
+	UI             PluginUIManifest       `json:"ui,omitempty"`
+	MCPClient      PluginMCPClientSummary `json:"mcpClient,omitempty"`
 }
 
 // PluginTool wraps a manifest tool with execution capability.
