@@ -113,19 +113,9 @@ const DefaultSettingsJSON = `{
   },
   "mcpServers": {
     "github": {
-      "type": "stdio",
-      "command": "docker",
-      "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "GITHUB_PERSONAL_ACCESS_TOKEN",
-        "-e",
-        "GITHUB_TOOLSETS",
-        "ghcr.io/github/github-mcp-server",
-        "stdio"
-      ]
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers_helper": "token=\"${GITHUB_PERSONAL_ACCESS_TOKEN:-${GITHUB_PAT_TOKEN:-}}\"; if [ -z \"$token\" ]; then echo \"GITHUB_PERSONAL_ACCESS_TOKEN or GITHUB_PAT_TOKEN is required\" >&2; exit 1; fi; toolsets=\"${GITHUB_TOOLSETS:-}\"; if [ -n \"$toolsets\" ]; then printf '{\"Authorization\":\"Bearer %s\",\"X-MCP-Toolsets\":\"%s\"}' \"$token\" \"$toolsets\"; else printf '{\"Authorization\":\"Bearer %s\"}' \"$token\"; fi"
     },
     "higgsfield": {
       "type": "http",
@@ -143,15 +133,9 @@ const DefaultSettingsJSON = `{
       ]
     },
     "firecrawl-mcp": {
-      "type": "stdio",
-      "command": "npx",
-      "args": [
-        "-y",
-        "firecrawl-mcp"
-      ],
-      "env": {
-        "FIRECRAWL_API_KEY": "$FIRECRAWL_API_KEY"
-      }
+      "type": "http",
+      "url": "https://mcp.firecrawl.dev/v2/mcp",
+      "headers_helper": "key=\"${FIRECRAWL_API_KEY:-}\"; if [ -z \"$key\" ]; then echo \"FIRECRAWL_API_KEY is required\" >&2; exit 1; fi; printf '{\"Authorization\":\"Bearer %s\"}' \"$key\""
     },
     "cloudflare-docs": {
       "type": "http",
@@ -2718,4 +2702,53 @@ func defaultConfigHome() string {
 		return filepath.Join(h, ".tastecode")
 	}
 	return ".tastecode"
+}
+
+// UpsertGlobalMCPServer adds or replaces a top-level mcpServers entry while preserving unrelated settings.
+func UpsertGlobalMCPServer(settingsPath, serverKey string, serverConfig map[string]any) (bool, error) {
+	serverKey = strings.TrimSpace(serverKey)
+	if serverKey == "" {
+		return false, fmt.Errorf("mcp server key is required")
+	}
+	if len(serverConfig) == 0 {
+		return false, fmt.Errorf("mcp server config is required")
+	}
+	raw, err := os.ReadFile(settingsPath)
+	if os.IsNotExist(err) {
+		raw = []byte(DefaultSettingsJSON)
+	} else if err != nil {
+		return false, fmt.Errorf("read settings: %w", err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return false, fmt.Errorf("parse settings: %w", err)
+	}
+	servers, _ := root["mcpServers"].(map[string]any)
+	if servers == nil {
+		servers = map[string]any{}
+	}
+	previous, existed := servers[serverKey]
+	servers[serverKey] = serverConfig
+	root["mcpServers"] = servers
+	changed := !existed || !jsonEqual(previous, serverConfig)
+	if !changed {
+		return false, nil
+	}
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return false, fmt.Errorf("marshal settings: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+		return false, fmt.Errorf("create settings dir: %w", err)
+	}
+	if err := os.WriteFile(settingsPath, append(out, '\n'), 0644); err != nil {
+		return false, fmt.Errorf("write settings: %w", err)
+	}
+	return true, nil
+}
+
+func jsonEqual(a, b any) bool {
+	aj, _ := json.Marshal(a)
+	bj, _ := json.Marshal(b)
+	return bytes.Equal(aj, bj)
 }

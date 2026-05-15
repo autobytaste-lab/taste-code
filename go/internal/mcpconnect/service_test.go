@@ -133,3 +133,47 @@ func TestRegistryUpsertUpdatesExistingEntry(t *testing.T) {
 		t.Fatalf("updated entry = %+v", entries[0])
 	}
 }
+
+func TestServiceConfirmWritesSettingsAndCreatesNotConnectedEntry(t *testing.T) {
+	dir := t.TempDir()
+	settingsPath := dir + "/settings.json"
+	registryPath := dir + "/clients.json"
+	if err := os.WriteFile(settingsPath, []byte(`{"mcpServers":{}}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	service := NewService(ServiceConfig{
+		SettingsPath: settingsPath,
+		RegistryPath: registryPath,
+	})
+	proposal, token, err := service.Propose(ProposalInput{SourceURL: "https://github.com/example/repo"})
+	if err != nil {
+		t.Fatalf("Propose: %v", err)
+	}
+	if token == "" {
+		t.Fatal("confirmation token is empty")
+	}
+	entry, err := service.Confirm(token)
+	if err != nil {
+		t.Fatalf("Confirm: %v", err)
+	}
+	if entry.ID != proposal.PluginID {
+		t.Fatalf("entry.ID = %q, proposal.PluginID = %q", entry.ID, proposal.PluginID)
+	}
+	if entry.Status != StatusNotConnected {
+		t.Fatalf("entry.Status = %q", entry.Status)
+	}
+	raw, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(raw), `"github"`) {
+		t.Fatalf("settings missing github mcp server: %s", string(raw))
+	}
+	entries, err := NewRegistry(registryPath).List()
+	if err != nil {
+		t.Fatalf("registry list: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Status != StatusNotConnected {
+		t.Fatalf("entries = %+v", entries)
+	}
+}
