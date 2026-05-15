@@ -328,14 +328,15 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
     final result = event.result;
     if (result != null) {
-      if (shouldInsertFinalAssistantOutput(assistant, result.output)) {
-        final output = isUnknownSuperpowerCommandOutput(
-          activeInput: chat.activeInput,
-          output: result.output,
-        )
-            ? superpowerBackendCompatibilityMessage()
-            : result.output;
-        assistant.insertTextBeforeToolsWhenEmpty(output);
+      final output = isUnknownSuperpowerCommandOutput(
+        activeInput: chat.activeInput,
+        output: result.output,
+      )
+          ? superpowerBackendCompatibilityMessage()
+          : result.output;
+      final outputToInsert = finalAssistantOutputToInsert(assistant, output);
+      if (outputToInsert.trim().isNotEmpty) {
+        assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
       }
       for (final tool in result.tools) {
         assistant.upsertTool(tool);
@@ -356,8 +357,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     final assistant = _ensureAssistantForChat(chat);
     final result = event.result;
     final resultOutput = result?.output ?? '';
-    if (shouldInsertFinalAssistantOutput(assistant, resultOutput)) {
-      assistant.insertTextBeforeToolsWhenEmpty(resultOutput);
+    final outputToInsert =
+        finalAssistantOutputToInsert(assistant, resultOutput);
+    if (outputToInsert.trim().isNotEmpty) {
+      assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
     }
     assistant.appendText('\nError: ${event.error}');
     _markTurnDoneForChat(chat);
@@ -541,8 +544,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         case 'error':
           final assistant = _ensureAssistantForChat(chat);
           final resultOutput = event.result?.output ?? '';
-          if (shouldInsertFinalAssistantOutput(assistant, resultOutput)) {
-            assistant.insertTextBeforeToolsWhenEmpty(resultOutput);
+          final outputToInsert =
+              finalAssistantOutputToInsert(assistant, resultOutput);
+          if (outputToInsert.trim().isNotEmpty) {
+            assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
           }
           assistant.appendText('\nError: ${event.error}');
           _markTurnDoneForChat(chat);
@@ -560,14 +565,18 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
           final result = event.result;
           if (result != null) {
-            if (shouldInsertFinalAssistantOutput(assistant, result.output)) {
-              final output = isUnknownSuperpowerCommandOutput(
-                activeInput: chat.activeInput,
-                output: result.output,
-              )
-                  ? superpowerBackendCompatibilityMessage()
-                  : result.output;
-              assistant.insertTextBeforeToolsWhenEmpty(output);
+            final output = isUnknownSuperpowerCommandOutput(
+              activeInput: chat.activeInput,
+              output: result.output,
+            )
+                ? superpowerBackendCompatibilityMessage()
+                : result.output;
+            final outputToInsert = finalAssistantOutputToInsert(
+              assistant,
+              output,
+            );
+            if (outputToInsert.trim().isNotEmpty) {
+              assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
             }
             for (final tool in result.tools) {
               assistant.upsertTool(tool);

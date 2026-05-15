@@ -967,6 +967,23 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if len(stdio.Args) == 0 || stdio.Args[len(stdio.Args)-1] != "stdio" {
 		t.Fatalf("github MCP args should end with stdio, got %v", stdio.Args)
 	}
+	higgsfieldServer := cfg.FeatureConfig.Mcp.Get("higgsfield")
+	if higgsfieldServer == nil {
+		t.Fatal("default settings should configure Higgsfield MCP server")
+	}
+	higgsfieldRemote, ok := higgsfieldServer.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("higgsfield MCP config type = %T, want McpRemoteServerConfig", higgsfieldServer.Config)
+	}
+	if higgsfieldRemote.Transport != "http" || higgsfieldRemote.URL != "https://mcp.higgsfield.ai/mcp" {
+		t.Fatalf("higgsfield MCP = transport %q URL %q, want hosted HTTP endpoint", higgsfieldRemote.Transport, higgsfieldRemote.URL)
+	}
+	if higgsfieldRemote.OAuth == nil {
+		t.Fatal("higgsfield MCP should declare OAuth so clients require connect before use")
+	}
+	if higgsfieldRemote.OAuth.AuthServerMetadataURL == nil || *higgsfieldRemote.OAuth.AuthServerMetadataURL != "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server" {
+		t.Fatalf("higgsfield OAuth metadata URL = %#v", higgsfieldRemote.OAuth.AuthServerMetadataURL)
+	}
 	railwayServer := cfg.FeatureConfig.Mcp.Get("railway-mcp-server")
 	if railwayServer == nil {
 		t.Fatal("default settings should configure railway MCP server")

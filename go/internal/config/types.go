@@ -127,6 +127,13 @@ const DefaultSettingsJSON = `{
         "stdio"
       ]
     },
+    "higgsfield": {
+      "type": "http",
+      "url": "https://mcp.higgsfield.ai/mcp",
+      "oauth": {
+        "auth_server_metadata_url": "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server"
+      }
+    },
     "railway-mcp-server": {
       "type": "stdio",
       "command": "npx",

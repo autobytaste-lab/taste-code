@@ -7,7 +7,9 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       return _ensureLocalChat(activate: true);
     }
     for (final chat in _chats) {
-      if (chat.id == _activeChatId && _chatBelongsToActiveWorkspace(chat)) {
+      if (chat.id == _activeChatId &&
+          (normalizeWorkspacePath(chat.workspacePath).isEmpty ||
+              _chatBelongsToActiveWorkspace(chat))) {
         return chat;
       }
     }
@@ -72,6 +74,20 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     final chat = createFreshLocalChat(
       chats: _chats,
       workspacePath: _workspacePath,
+      nextId: () => newLocalChatId(_nextChatId++),
+      context: freshChatRuntimeContext(_session),
+    );
+    if (activate || _activeChatId.isEmpty) {
+      _activeChatId = chat.id;
+      _conversationStore.activateHydrated(chat);
+    }
+    return chat;
+  }
+
+  ChatConversation _createFreshStandaloneChat({required bool activate}) {
+    final chat = createFreshLocalChat(
+      chats: _chats,
+      workspacePath: '',
       nextId: () => newLocalChatId(_nextChatId++),
       context: freshChatRuntimeContext(_session),
     );

@@ -62,6 +62,49 @@ func TestPluginToolsFromManifestsSkipsBuiltinToolConflicts(t *testing.T) {
 	}
 }
 
+func TestBundledHiggsfieldPluginToolAdvertisesToRuntime(t *testing.T) {
+	root := filepath.Join("..", "..", "plugins")
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = root
+	mgr := pluginpkg.NewPluginManagerWithConfig(cfg)
+	plugins, failures := mgr.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin discovery failures: %v", failures)
+	}
+	found := false
+	for _, p := range plugins {
+		if p.Metadata.ID == "higgsfield@bundled" {
+			found = true
+			if !p.Active {
+				t.Fatalf("bundled higgsfield plugin should be active by default")
+			}
+			if len(p.UI.RightSidebarTabs) == 0 || p.UI.RightSidebarTabs[0].Tool != "higgsfield" {
+				t.Fatalf("higgsfield plugin should declare a right-sidebar tab using higgsfield tool: %#v", p.UI.RightSidebarTabs)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("higgsfield@bundled was not discovered; plugins=%#v", plugins)
+	}
+	tools := PluginToolsFromManifestsForWorkspace(mgr.EnabledTools(), t.TempDir())
+	for _, tool := range tools {
+		def := tool.Definition()
+		if def.Name == "higgsfield" {
+			if tool.RequiredPermission() != "read-only" {
+				t.Fatalf("higgsfield permission = %q, want read-only", tool.RequiredPermission())
+			}
+			props, ok := def.InputSchema["properties"].(map[string]interface{})
+			if !ok {
+				t.Fatalf("higgsfield schema should include properties: %#v", def.InputSchema)
+			}
+			if _, ok := props["action"]; !ok {
+				t.Fatalf("higgsfield schema should include action property: %#v", props)
+			}
+			return
+		}
+	}
+	t.Fatalf("higgsfield plugin tool was not advertised to runtime; tools=%#v", tools)
+}
 func TestBundledGitHubPluginToolAdvertisesToRuntime(t *testing.T) {
 	root := filepath.Join("..", "..", "plugins")
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())

@@ -211,10 +211,18 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       display.tools.map((toolDisplay) => toolDisplay.tool),
       workspacePath: widget.workspacePath,
     );
-    final previewUrls = detectConversationHttpUrls(
+    final previewUrls = _toolConversationPreviewUrls(
+      display.tools.map((toolDisplay) => toolDisplay.tool),
+      sourcePrefix: 'turn-tool',
+    );
+    final assistantPreviewUrls = detectConversationHttpUrls(
       widget.assistantText.trim(),
       sourceKey: 'assistant-summary',
     );
+    final collapsedPreviewUrls = _mergeDetectedPreviewUrls([
+      ...previewUrls,
+      ...assistantPreviewUrls,
+    ]);
     final assistantPreview = widget.assistantPreviewText.trim();
     final controls = widget.turnChangeControls;
     return InkWell(
@@ -331,10 +339,10 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 ),
               ),
             ],
-            if (!_expanded && previewUrls.isNotEmpty) ...[
+            if (!_expanded && collapsedPreviewUrls.isNotEmpty) ...[
               const SizedBox(height: 8),
               _ToolBrowserPreviewActions(
-                urls: previewUrls,
+                urls: collapsedPreviewUrls,
                 onOpenBrowserTarget: widget.onOpenBrowserTarget,
               ),
             ],

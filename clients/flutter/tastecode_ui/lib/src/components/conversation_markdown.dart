@@ -40,6 +40,7 @@ List<Widget> _buildConversationElementWidgets(
   );
   var toolBufferLastIndex = -1;
   var blockIndex = 0;
+  var deferredStreamingPlaceholder = false;
 
   void addGap() {
     if (widgets.isNotEmpty) {
@@ -131,11 +132,25 @@ List<Widget> _buildConversationElementWidgets(
             continue;
           }
         }
+        final placeholderOnly = !selectableText &&
+            assistantVisibleStreamingText(text).trim().isEmpty;
+        if (placeholderOnly &&
+            _hasLaterRenderableElement(
+              elements,
+              index,
+              suppressAssistantText: suppressAssistantText,
+            )) {
+          deferredStreamingPlaceholder = true;
+          continue;
+        }
+        deferredStreamingPlaceholder = false;
         flushTools();
         addGap();
         addAnimatedBlock(
           _AssistantTextBlock(
             text: text,
+            duplicateSourceText:
+                assistantText.trim().isEmpty ? text : assistantText,
             revealKey: assistantRevealKey(
               messageRevealKey: messageRevealKey,
               blockIndex: blockIndex,
@@ -184,6 +199,7 @@ List<Widget> _buildConversationElementWidgets(
         flushTools();
         final ask = element.ask;
         if (ask != null) {
+          deferredStreamingPlaceholder = false;
           addGap();
           addAnimatedBlock(
             _AskPromptView(
@@ -199,6 +215,13 @@ List<Widget> _buildConversationElementWidgets(
     }
   }
   flushTools(loopActive: !selectableText);
+  if (deferredStreamingPlaceholder && !selectableText) {
+    addGap();
+    addAnimatedBlock(
+      const RepaintBoundary(child: _AssistantStreamingPlaceholder()),
+      'thinking-latest',
+    );
+  }
   if (selectableText &&
       showAssistantTextInTurnSummary &&
       !hasToolActivity &&
@@ -330,6 +353,7 @@ class _AssistantStreamingPlaceholder extends StatelessWidget {
 class _AssistantTextBlock extends StatelessWidget {
   const _AssistantTextBlock({
     required this.text,
+    required this.duplicateSourceText,
     required this.revealKey,
     required this.selectable,
     required this.workspacePath,
@@ -339,6 +363,7 @@ class _AssistantTextBlock extends StatelessWidget {
   });
 
   final String text;
+  final String duplicateSourceText;
   final Object revealKey;
   final bool selectable;
   final String workspacePath;
@@ -366,6 +391,9 @@ class _AssistantTextBlock extends StatelessWidget {
     final artifactLinks = selectable
         ? extractArtifactFileLinks(renderText, workspacePath)
         : const <ArtifactFileLink>[];
+    final markdownArtifactLinks = artifactLinks
+        .where((link) => isMarkdownArtifactPath(link.reviewPath))
+        .toList(growable: false);
     Widget body;
     if (selectable) {
       body = _AssistantMarkdownBlock(
@@ -410,6 +438,22 @@ class _AssistantTextBlock extends StatelessWidget {
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
           ),
+          if (markdownArtifactLinks.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (var index = 0;
+                index < markdownArtifactLinks.length;
+                index++) ...[
+              _InlineMarkdownArtifactPreview(
+                link: markdownArtifactLinks[index],
+                sourceText: duplicateSourceText,
+                workspacePath: workspacePath,
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenArtifact: onOpenArtifact,
+              ),
+              if (index != markdownArtifactLinks.length - 1)
+                const SizedBox(height: 10),
+            ],
+          ],
         ],
       ),
     );
@@ -431,6 +475,7 @@ class AssistantStreamingTextTestHarness extends StatelessWidget {
   Widget build(BuildContext context) {
     return _AssistantTextBlock(
       text: text,
+      duplicateSourceText: text,
       revealKey: assistantRevealKey(
         messageRevealKey: 'test-assistant-message',
       ),
@@ -456,6 +501,8 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
     this.suppressTextBeforeActions = false,
     this.renderReasoningBlocks = false,
     this.showAssistantTextInTurnSummary = false,
+    this.workspacePath = '',
+    this.onOpenBrowserTarget,
   });
 
   final List<ConversationElement> elements;
@@ -467,6 +514,8 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
   final bool suppressTextBeforeActions;
   final bool renderReasoningBlocks;
   final bool showAssistantTextInTurnSummary;
+  final String workspacePath;
+  final ValueChanged<String>? onOpenBrowserTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -481,10 +530,10 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
               onAnswerAsk: (_, __) async {},
               onStopTurn: () {},
               selectableText: selectableText,
-              workspacePath: '',
+              workspacePath: workspacePath,
               runtimeBaseUrl: '',
               onShowArtifactInReview: (_) {},
-              onOpenBrowserTarget: (_) {},
+              onOpenBrowserTarget: onOpenBrowserTarget ?? (_) {},
               onOpenArtifact: (_, __) async {},
               isLatestAssistant: true,
               assistantText: assistantText,
@@ -507,6 +556,318 @@ Object assistantRevealKey({
   int blockIndex = 0,
 }) {
   return Object.hash(messageRevealKey, blockIndex);
+}
+
+class _InlineMarkdownArtifactPreview extends StatefulWidget {
+  const _InlineMarkdownArtifactPreview({
+    required this.link,
+    required this.sourceText,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final ArtifactFileLink link;
+  final String sourceText;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  State<_InlineMarkdownArtifactPreview> createState() =>
+      _InlineMarkdownArtifactPreviewState();
+}
+
+class _InlineMarkdownArtifactPreviewState
+    extends State<_InlineMarkdownArtifactPreview> {
+  late Future<String> _content;
+  var _expanded = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _content = _readContent();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InlineMarkdownArtifactPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.link.absolutePath != widget.link.absolutePath) {
+      _content = _readContent();
+      _expanded = true;
+    }
+  }
+
+  Future<String> _readContent() => Future<String>.microtask(_readContentSync);
+
+  String _readContentSync() {
+    if (kIsWeb) {
+      throw UnsupportedError(
+          'Markdown file previews are not available on web.');
+    }
+    final absolutePath = artifactAbsolutePath(
+      widget.link.absolutePath,
+      widget.workspacePath,
+    );
+    if (absolutePath.trim().isEmpty) {
+      return '';
+    }
+    final file = io.File(absolutePath);
+    if (!file.existsSync()) {
+      throw io.FileSystemException('File not found', absolutePath);
+    }
+    const maxPreviewBytes = 1024 * 1024;
+    final length = file.lengthSync();
+    if (length > maxPreviewBytes) {
+      throw const io.FileSystemException(
+        'Markdown file is larger than the 1 MB inline preview limit',
+      );
+    }
+    return file.readAsStringSync();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tcLine),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0d000000),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _InlineMarkdownArtifactHeader(
+            link: widget.link,
+            expanded: _expanded,
+            onToggleExpanded: () {
+              setState(() => _expanded = !_expanded);
+            },
+            onShowArtifactInReview: widget.onShowArtifactInReview,
+            onOpenArtifact: widget.onOpenArtifact,
+          ),
+          AnimatedCrossFade(
+            firstChild: const SizedBox.shrink(),
+            secondChild: _InlineMarkdownArtifactBody(
+              content: _content,
+              sourceText: widget.sourceText,
+              link: widget.link,
+              workspacePath: widget.workspacePath,
+              onShowArtifactInReview: widget.onShowArtifactInReview,
+              onOpenArtifact: widget.onOpenArtifact,
+            ),
+            crossFadeState: _expanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 160),
+            sizeCurve: Curves.easeOutCubic,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+@visibleForTesting
+bool markdownArtifactPreviewDuplicatesAssistant({
+  required String artifactMarkdown,
+  required String assistantText,
+  required ArtifactFileLink link,
+}) {
+  final artifact = _normalizeMarkdownArtifactPreviewText(artifactMarkdown);
+  if (artifact.length < 80) {
+    return false;
+  }
+  var source = _normalizeMarkdownArtifactPreviewText(assistantText);
+  final pathKeys = {
+    _normalizeMarkdownArtifactPreviewText(link.absolutePath),
+    _normalizeMarkdownArtifactPreviewText(link.reviewPath),
+    _normalizeMarkdownArtifactPreviewText(link.displayPath),
+  }..removeWhere((value) => value.isEmpty);
+  for (final pathKey in pathKeys) {
+    source = source.replaceAll(pathKey, ' ');
+  }
+  source = _normalizeMarkdownArtifactPreviewText(source);
+  if (source.length < artifact.length) {
+    return false;
+  }
+  return source.contains(artifact);
+}
+
+String _normalizeMarkdownArtifactPreviewText(String value) {
+  return value
+      .trim()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAllMapped(RegExp(r'\s+([,.;:!?])'), (match) => match.group(1)!)
+      .toLowerCase();
+}
+
+class _InlineMarkdownArtifactHeader extends StatelessWidget {
+  const _InlineMarkdownArtifactHeader({
+    required this.link,
+    required this.expanded,
+    required this.onToggleExpanded,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final ArtifactFileLink link;
+  final bool expanded;
+  final VoidCallback onToggleExpanded;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xfffafafa),
+      child: InkWell(
+        onTap: onToggleExpanded,
+        onSecondaryTapDown: (details) => showArtifactLinkMenu(
+          context,
+          details.globalPosition,
+          link,
+          onOpenArtifact,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Icon(
+                expanded ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+                color: tcMuted,
+              ),
+              const SizedBox(width: 6),
+              const Icon(Icons.description_outlined, size: 16, color: tcText),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  link.displayPath,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => onShowArtifactInReview(link.reviewPath),
+                icon: const Icon(Icons.open_in_new, size: 14),
+                label: const Text('Open'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineMarkdownArtifactBody extends StatelessWidget {
+  const _InlineMarkdownArtifactBody({
+    required this.content,
+    required this.sourceText,
+    required this.link,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final Future<String> content;
+  final String sourceText;
+  final ArtifactFileLink link;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String>(
+      future: content,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.all(18),
+            child: Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        }
+        if (snapshot.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              'Could not display Markdown inline: ${snapshot.error}',
+              style: const TextStyle(color: tcRed, fontSize: 12, height: 1.35),
+            ),
+          );
+        }
+        final data = snapshot.data ?? '';
+        if (markdownArtifactPreviewDuplicatesAssistant(
+          artifactMarkdown: data,
+          assistantText: sourceText,
+          link: link,
+        )) {
+          return const SizedBox.shrink();
+        }
+        if (data.trim().isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.all(14),
+            child: Text(
+              'Markdown file is empty.',
+              style: TextStyle(color: tcMuted, fontSize: 12),
+            ),
+          );
+        }
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 720),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+            child: _AssistantMarkdownContent(
+              text: data,
+              selectable: true,
+              baseStyle: const TextStyle(
+                color: tcConversationText,
+                fontWeight: tcConversationFontWeight,
+                height: 1.5,
+                fontSize: 13,
+              ),
+              workspacePath: workspacePath,
+              syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+              onShowArtifactInReview: onShowArtifactInReview,
+              onOpenBrowserTarget: (_) {},
+              onOpenArtifact: onOpenArtifact,
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _AssistantMarkdownBlock extends StatelessWidget {

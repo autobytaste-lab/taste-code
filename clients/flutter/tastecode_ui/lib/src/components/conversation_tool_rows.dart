@@ -1,6 +1,58 @@
 // Extracted from conversation.dart to keep conversation UI maintainable.
 part of '../tastecode_ui.dart';
 
+List<DetectedPreviewUrl> _toolConversationPreviewUrls(
+  Iterable<RuntimeTool> tools, {
+  required String sourcePrefix,
+}) {
+  final urls = <DetectedPreviewUrl>[];
+  var index = 0;
+  for (final tool in tools) {
+    if (!_shouldSurfaceConversationUrlsForTool(tool)) {
+      index += 1;
+      continue;
+    }
+    final text = [tool.input, tool.output]
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .join('\n');
+    urls.addAll(
+      detectConversationHttpUrls(
+        text,
+        sourceKey: '$sourcePrefix-${tool.key.isEmpty ? index : tool.key}',
+      ),
+    );
+    index += 1;
+  }
+  return _mergeDetectedPreviewUrls(urls);
+}
+
+bool _shouldSurfaceConversationUrlsForTool(RuntimeTool tool) {
+  final name = tool.name.trim().toLowerCase();
+  if (name.contains('mcp')) {
+    return true;
+  }
+  final input = tool.input.trim().toLowerCase();
+  if (input.contains('"mcp"') ||
+      input.contains("'mcp'") ||
+      input.contains('mcp_') ||
+      input.contains('mcp-') ||
+      input.contains('mcp.')) {
+    return true;
+  }
+  return false;
+}
+
+List<DetectedPreviewUrl> _mergeDetectedPreviewUrls(
+  Iterable<DetectedPreviewUrl> urls,
+) {
+  final seen = <String>{};
+  return [
+    for (final url in urls)
+      if (seen.add(url.key)) url,
+  ];
+}
+
 class _ToolRow extends StatefulWidget {
   const _ToolRow({
     required this.tool,
@@ -36,6 +88,10 @@ class _ToolRowState extends State<_ToolRow> {
       workspacePath: widget.workspacePath,
     );
     final summary = buildToolLineSummary(tool);
+    final previewUrls = _toolConversationPreviewUrls(
+      [tool],
+      sourcePrefix: 'tool-row',
+    );
     final statusText = toolLineStatusText(tool);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
     final changeArtifactLink = summary.filePath.trim().isEmpty ||
@@ -57,7 +113,8 @@ class _ToolRowState extends State<_ToolRow> {
     final success = toolLineSucceeded(tool);
     final hasDetails = tool.input.trim().isNotEmpty ||
         tool.output.trim().isNotEmpty ||
-        imageRefs.isNotEmpty;
+        imageRefs.isNotEmpty ||
+        previewUrls.isNotEmpty;
     return InkWell(
       onTap: !hasDetails
           ? null
@@ -181,6 +238,13 @@ class _ToolRowState extends State<_ToolRow> {
                 ],
               ],
             ),
+            if (previewUrls.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _ToolBrowserPreviewActions(
+                urls: previewUrls,
+                onOpenBrowserTarget: widget.onOpenBrowserTarget,
+              ),
+            ],
             if (_expanded || imageRefs.isNotEmpty) ...[
               const SizedBox(height: 8),
               if (simplifyToolName(tool.name) == 'terminal')

@@ -2189,7 +2189,7 @@ const _mermaidRendererCdnUrl =
     'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
 const _mermaidInitialHeight = 260.0;
 const _mermaidMinHeight = 160.0;
-const _mermaidMaxHeight = 720.0;
+const _mermaidMaxHeight = 1100.0;
 
 class _MermaidDiagramCard extends StatefulWidget {
   const _MermaidDiagramCard({required this.source});
@@ -2202,14 +2202,20 @@ class _MermaidDiagramCard extends StatefulWidget {
 
 class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
   WebViewController? _controller;
+  late _MermaidRenderSource _renderSource;
   var _height = _mermaidInitialHeight;
+  var _width = 0.0;
   var _rendered = false;
   var _error = '';
+  var _svg = '';
+  Timer? _renderTimeout;
 
   @override
   void initState() {
     super.initState();
+    _renderSource = _mermaidRenderSource(widget.source);
     _controller = _createController();
+    _loadDiagram();
   }
 
   @override
@@ -2219,11 +2225,20 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
       return;
     }
     setState(() {
+      _renderSource = _mermaidRenderSource(widget.source);
       _height = _mermaidInitialHeight;
+      _width = 0;
       _rendered = false;
       _error = '';
+      _svg = '';
     });
-    unawaited(_controller?.loadHtmlString(_mermaidDiagramHtml(widget.source)));
+    _loadDiagram();
+  }
+
+  @override
+  void dispose() {
+    _renderTimeout?.cancel();
+    super.dispose();
   }
 
   WebViewController? _createController() {
@@ -2250,8 +2265,27 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
           },
         ),
       );
-    unawaited(controller.loadHtmlString(_mermaidDiagramHtml(widget.source)));
     return controller;
+  }
+
+  void _loadDiagram() {
+    final controller = _controller;
+    if (controller == null) {
+      return;
+    }
+    _renderTimeout?.cancel();
+    _renderTimeout = Timer(const Duration(seconds: 8), () {
+      if (!mounted || _rendered || _error.isNotEmpty) {
+        return;
+      }
+      setState(() {
+        _error =
+            'Mermaid renderer timed out. Check network access or open Source to inspect the diagram text.';
+      });
+    });
+    unawaited(
+      controller.loadHtmlString(_mermaidDiagramHtml(_renderSource.source)),
+    );
   }
 
   NavigationDecision _handleNavigationRequest(NavigationRequest request) {
@@ -2282,12 +2316,23 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
     final payload = decoded;
     final status = payload['status']?.toString() ?? '';
     final rawHeight = payload['height'];
+    final rawWidth = payload['width'];
     final nextHeight = rawHeight is num
         ? rawHeight.toDouble().clamp(_mermaidMinHeight, _mermaidMaxHeight)
         : _height;
+    final nextWidth =
+        rawWidth is num && rawWidth > 0 ? rawWidth.toDouble() : 0.0;
+    final svg = payload['svg']?.toString() ?? '';
+    if (status == 'rendered' || status == 'error') {
+      _renderTimeout?.cancel();
+    }
     setState(() {
       _height = nextHeight;
-      _rendered = status == 'rendered';
+      _width = nextWidth;
+      _rendered = status == 'rendered' && svg.trim().isNotEmpty;
+      if (_rendered) {
+        _svg = svg;
+      }
       _error = status == 'error'
           ? payload['message']?.toString() ?? 'Mermaid render failed.'
           : '';
@@ -2321,6 +2366,26 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
                   fontWeight: tcConversationFontWeight,
                 ),
               ),
+              if (_renderSource.normalized) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0x187dd3fc),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: const Color(0x337dd3fc)),
+                  ),
+                  child: const Text(
+                    'normalized',
+                    style: TextStyle(
+                      color: tcMuted,
+                      fontSize: 10,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                ),
+              ],
               const Spacer(),
               if (_error.isNotEmpty)
                 const Icon(Icons.error_outline, size: 15, color: tcRed)
@@ -2338,7 +2403,9 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOutCubic,
-              height: controller == null ? null : _height,
+              height: controller == null
+                  ? null
+                  : (_svg.isEmpty ? _mermaidMinHeight : _height),
               constraints: const BoxConstraints(minHeight: _mermaidMinHeight),
               decoration: BoxDecoration(
                 color: const Color(0xff0b1118),
@@ -2346,21 +2413,15 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
               ),
               child: controller == null
                   ? _MermaidRendererUnavailable(source: widget.source)
-                  : WebViewWidget(controller: controller),
+                  : _MermaidRenderedBody(
+                      controller: controller,
+                      svg: _svg,
+                      width: _width,
+                      height: _height,
+                      error: _error,
+                    ),
             ),
           ),
-          if (_error.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              _error,
-              style: const TextStyle(
-                color: tcRed,
-                fontSize: 12,
-                height: 1.3,
-                fontWeight: tcAppFontWeight,
-              ),
-            ),
-          ],
           const SizedBox(height: 10),
           Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -2395,6 +2456,128 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
   }
 }
 
+class _MermaidRenderedBody extends StatelessWidget {
+  const _MermaidRenderedBody({
+    required this.controller,
+    required this.svg,
+    required this.width,
+    required this.height,
+    required this.error,
+  });
+
+  final WebViewController controller;
+  final String svg;
+  final double width;
+  final double height;
+  final String error;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          top: 0,
+          width: 1,
+          height: 1,
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 0.01,
+              child: WebViewWidget(controller: controller),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: svg.trim().isNotEmpty
+              ? _MermaidSvgView(svg: svg, width: width, height: height)
+              : _MermaidRenderStatus(error: error),
+        ),
+      ],
+    );
+  }
+}
+
+class _MermaidSvgView extends StatelessWidget {
+  const _MermaidSvgView({
+    required this.svg,
+    required this.width,
+    required this.height,
+  });
+
+  final String svg;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveWidth = math.max(
+          constraints.maxWidth,
+          width > 0 ? width : constraints.maxWidth,
+        );
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: effectiveWidth,
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: SvgPicture.string(
+                svg,
+                fit: BoxFit.contain,
+                alignment: Alignment.topCenter,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MermaidRenderStatus extends StatelessWidget {
+  const _MermaidRenderStatus({required this.error});
+
+  final String error;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasError = error.trim().isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (hasError)
+              const Icon(Icons.error_outline, size: 16, color: tcRed)
+            else
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                hasError ? error : 'Rendering diagram…',
+                style: TextStyle(
+                  color: hasError ? tcRed : tcMuted,
+                  fontSize: 12,
+                  height: 1.35,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MermaidRendererUnavailable extends StatelessWidget {
   const _MermaidRendererUnavailable({required this.source});
 
@@ -2415,6 +2598,107 @@ class _MermaidRendererUnavailable extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MermaidRenderSource {
+  const _MermaidRenderSource({
+    required this.source,
+    required this.normalized,
+  });
+
+  final String source;
+  final bool normalized;
+}
+
+_MermaidRenderSource _mermaidRenderSource(String source) {
+  if (!_mermaidSourceLooksLikeFlowchart(source)) {
+    return _MermaidRenderSource(source: source, normalized: false);
+  }
+
+  var changed = false;
+  var generatedGroupIndex = 0;
+  final lines = source.split('\n');
+  final normalized = <String>[];
+  for (final line in lines) {
+    final leading = RegExp(r'^\s*').firstMatch(line)?.group(0) ?? '';
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) {
+      normalized.add(line);
+      continue;
+    }
+
+    if (trimmed.startsWith('alt ')) {
+      final rest = trimmed.substring(4).trim();
+      if (_mermaidLooksLikeFlowchartEdge(rest)) {
+        normalized.add('$leading$rest');
+      } else {
+        generatedGroupIndex += 1;
+        final id = _mermaidGeneratedId('Alt', rest, generatedGroupIndex);
+        normalized.add(
+          '$leading subgraph $id["${_escapeMermaidQuotedLabel(rest)}"]',
+        );
+      }
+      changed = true;
+      continue;
+    }
+
+    final shorthandSubgraph =
+        RegExp(r'^sub\s+([A-Za-z_][\w-]*)\s*$').firstMatch(trimmed);
+    if (shorthandSubgraph != null) {
+      final id = shorthandSubgraph.group(1)!;
+      normalized
+          .add('$leading subgraph $id["${_escapeMermaidQuotedLabel(id)}"]');
+      changed = true;
+      continue;
+    }
+
+    final generatedSubgraph =
+        RegExp(r'^(Subgraph[A-Za-z0-9_-]*)\s*\[(.+)\]\s*$').firstMatch(trimmed);
+    if (generatedSubgraph != null) {
+      final id = generatedSubgraph.group(1)!;
+      final label = generatedSubgraph.group(2)!;
+      normalized.add('$leading subgraph $id[$label]');
+      changed = true;
+      continue;
+    }
+
+    normalized.add(line);
+  }
+
+  return _MermaidRenderSource(
+    source: changed ? normalized.join('\n') : source,
+    normalized: changed,
+  );
+}
+
+bool _mermaidSourceLooksLikeFlowchart(String source) {
+  for (final line in source.split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('%%')) {
+      continue;
+    }
+    return trimmed.startsWith('flowchart') || trimmed.startsWith('graph');
+  }
+  return false;
+}
+
+bool _mermaidLooksLikeFlowchartEdge(String value) {
+  return value.contains('-->') ||
+      value.contains('---') ||
+      value.contains('-.') ||
+      value.contains('==>');
+}
+
+String _mermaidGeneratedId(String prefix, String label, int index) {
+  final safe = label
+      .replaceAll(RegExp(r'[^A-Za-z0-9_]+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
+  final suffix = safe.isEmpty ? index.toString() : safe;
+  return '$prefix${index}_$suffix';
+}
+
+String _escapeMermaidQuotedLabel(String value) {
+  return value.replaceAll('\\', r'\\').replaceAll('"', r'\"');
 }
 
 String _mermaidDiagramHtml(String source) {
@@ -2486,10 +2770,22 @@ function currentDiagramHeight() {
   ));
 }
 
+function currentDiagramWidth() {
+  const svg = document.querySelector('#diagram svg');
+  if (!svg) {
+    return Math.ceil(document.body.scrollWidth || 0);
+  }
+  const rectWidth = svg.getBoundingClientRect().width;
+  const viewBox = svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal : null;
+  const viewBoxWidth = viewBox && viewBox.width ? viewBox.width : 0;
+  return Math.ceil(Math.max(rectWidth, viewBoxWidth, document.body.scrollWidth || 0));
+}
+
 function notifyMermaid(status, extra = {}) {
   postMermaidMessage(Object.assign({
     status,
-    height: currentDiagramHeight()
+    height: currentDiagramHeight(),
+    width: currentDiagramWidth()
   }, extra));
 }
 
@@ -2517,7 +2813,7 @@ async function renderMermaid() {
   try {
     window.mermaid.initialize({
       startOnLoad: false,
-      securityLevel: 'strict',
+      securityLevel: 'antiscript',
       theme: 'dark',
       darkMode: true,
       flowchart: { useMaxWidth: true, htmlLabels: true },
@@ -2557,8 +2853,8 @@ async function renderMermaid() {
         svg.style.maxWidth = '100%';
         svg.style.height = 'auto';
       }
-      notifyMermaid('rendered');
-      setTimeout(() => notifyMermaid('rendered'), 250);
+      notifyMermaid('rendered', { svg: diagram.innerHTML });
+      setTimeout(() => notifyMermaid('rendered', { svg: diagram.innerHTML }), 250);
     });
   } catch (error) {
     showMermaidError(error);

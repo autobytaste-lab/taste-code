@@ -716,6 +716,40 @@ void main() {
     expect(find.byType(TextField), findsWidgets);
   });
 
+  testWidgets('sidebar new chat starts a standalone turn', (tester) async {
+    final client = _StreamingTurnClient(events: [
+      {
+        'type': 'done',
+        'result': {'output': 'Standalone response.'},
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+
+    final createNewChat = find.text('Create new chat');
+    await tester.ensureVisible(createNewChat);
+    await tester.tap(createNewChat);
+    await pumpUiTick(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Start without a workspace owner');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(client.turnRequests, hasLength(1));
+    expect(client.turnRequests.single.containsKey('workspaceRoot'), isFalse);
+    expect(
+        (client.turnRequests.single['chatId'] as String).startsWith('local-'),
+        isTrue);
+  });
+
   testWidgets('history hydration failure does not wipe cached chat messages',
       (tester) async {
     final client = _ChatHistoryClient();
@@ -1469,10 +1503,16 @@ class _StreamingTurnClient extends _ChatHistoryClient {
   _StreamingTurnClient({required this.events});
 
   final List<Map<String, Object?>> events;
+  final turnRequests = <Map<String, dynamic>>[];
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (request.url.path == '/api/turn') {
+      if (request is http.Request) {
+        turnRequests.add(
+          Map<String, dynamic>.from(jsonDecode(request.body) as Map),
+        );
+      }
       final body = events.map((event) => '${jsonEncode(event)}\n').join();
       return http.StreamedResponse(
         Stream<List<int>>.value(utf8.encode(body)),

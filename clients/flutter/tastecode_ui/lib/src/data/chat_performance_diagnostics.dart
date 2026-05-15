@@ -274,4 +274,6 @@ class ChatPerformanceProbe {
   }
 }
 
-bool get chatPerformanceDiagnosticsEnabled => kDebugMode || kProfileMode;
+bool get chatPerformanceDiagnosticsEnabled =>
+    const bool.fromEnvironment('TASTECODE_CHAT_PERF') &&
+    (kDebugMode || kProfileMode);

@@ -3672,13 +3672,22 @@ void main() {
     ));
 
     expect(shouldInsertFinalAssistantOutput(assistant, planning), isFalse);
+    expect(finalAssistantOutputToInsert(assistant, planning), '');
     expect(shouldInsertFinalAssistantOutput(assistant, finalText), isTrue);
+    expect(finalAssistantOutputToInsert(assistant, finalText), finalText);
     expect(
       shouldInsertFinalAssistantOutput(
         assistant,
         '$planning\n\n$finalText',
       ),
       isTrue,
+    );
+    expect(
+      finalAssistantOutputToInsert(
+        assistant,
+        '$planning\n\n$finalText',
+      ),
+      finalText,
     );
   });
 

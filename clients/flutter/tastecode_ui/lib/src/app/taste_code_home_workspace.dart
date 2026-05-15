@@ -365,10 +365,17 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
 
   Future<void> _refreshTodos() async {
     try {
-      final activeChatId = _activeChat.id;
+      final activeChat = _activeChat;
+      final workspacePath = normalizeWorkspacePath(activeChat.workspacePath);
+      if (workspacePath.isEmpty) {
+        _setHomeState(() {
+          _workspaceTodos = const [];
+        });
+        return;
+      }
       final todos = await _api.fetchTodos(
-        chatId: activeChatId,
-        cwd: _workspacePath,
+        chatId: activeChat.id,
+        cwd: workspacePath,
       );
       if (!mounted) {
         return;

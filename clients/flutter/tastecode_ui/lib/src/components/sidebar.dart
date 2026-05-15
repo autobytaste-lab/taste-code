@@ -4,6 +4,7 @@ part of '../tastecode_ui.dart';
 class _ProjectSidebar extends StatelessWidget {
   const _ProjectSidebar({
     required this.projects,
+    required this.standaloneChats,
     required this.historyByWorkspace,
     required this.expandedProjectPaths,
     required this.historyLoadingWorkspaces,
@@ -18,6 +19,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onCloseProject,
     required this.onToggleProjectHistory,
     required this.onOpenHistory,
+    required this.onOpenStandaloneChat,
     required this.onArchiveHistory,
     required this.onArchiveAllHistory,
     required this.onOpenSettings,
@@ -28,6 +30,7 @@ class _ProjectSidebar extends StatelessWidget {
   });
 
   final List<SidebarProject> projects;
+  final List<ProjectChatHistoryItem> standaloneChats;
   final Map<String, List<ProjectChatHistoryItem>> historyByWorkspace;
   final Set<String> expandedProjectPaths;
   final Set<String> historyLoadingWorkspaces;
@@ -42,6 +45,7 @@ class _ProjectSidebar extends StatelessWidget {
   final ValueChanged<SidebarProject> onCloseProject;
   final ValueChanged<SidebarProject> onToggleProjectHistory;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
+  final ValueChanged<ProjectChatHistoryItem> onOpenStandaloneChat;
   final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
   final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
@@ -53,6 +57,12 @@ class _ProjectSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final query = searchQuery.trim().toLowerCase();
+    final filteredStandaloneChats = query.isEmpty
+        ? standaloneChats
+        : standaloneChats.where((item) {
+            return item.title.toLowerCase().contains(query) ||
+                item.preview.toLowerCase().contains(query);
+          }).toList();
     return Container(
       color: tcSidebarBackground,
       child: Column(
@@ -153,6 +163,24 @@ class _ProjectSidebar extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (filteredStandaloneChats.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  for (final item in filteredStandaloneChats)
+                    _StandaloneChatRow(
+                      item: item,
+                      onTap: onOpenStandaloneChat,
+                    ),
+                ] else if (standaloneChats.isNotEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'No matching chats.',
+                        style: TextStyle(color: tcMuted, fontSize: 13),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -161,6 +189,80 @@ class _ProjectSidebar extends StatelessWidget {
             onOpenSettings: onOpenSettings,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StandaloneChatRow extends StatelessWidget {
+  const _StandaloneChatRow({
+    required this.item,
+    required this.onTap,
+  });
+
+  final ProjectChatHistoryItem item;
+  final ValueChanged<ProjectChatHistoryItem> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = item.active;
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => onTap(item),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 7, 4, 7),
+        child: Row(
+          children: [
+            Icon(
+              active ? Icons.chat_bubble : Icons.chat_bubble_outline,
+              size: 16,
+              color: active ? tcYellow : tcMuted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: active ? tcYellow : tcText,
+                      fontSize: 13,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  if (item.preview.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      item.preview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: tcMuted, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (item.running) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message:
+                    item.status.trim().isEmpty ? 'Running' : item.status.trim(),
+                child: const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tcYellow,
+                    backgroundColor: Color(0x223b4352),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -1515,7 +1617,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         children: [
           Row(
             children: [
-              Icon(Icons.storage_outlined, color: tcBlue, size: 18),
+              const Icon(Icons.storage_outlined, color: tcBlue, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

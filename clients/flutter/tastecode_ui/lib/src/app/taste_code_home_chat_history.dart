@@ -13,6 +13,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _focusNode.requestFocus();
   }
 
+  void _startNewStandaloneChat() {
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _createFreshStandaloneChat(activate: true);
+      _workspaceTodos = const [];
+    });
+    _focusNode.requestFocus();
+  }
+
   void _insertPrompt(String prompt) {
     if (_pluginsPageVisible || _providerManagerPageVisible) {
       _setHomeState(() {
@@ -132,6 +142,42 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _insertPrompt(
       'Continue from project chat "${item.title}" and use the current project context.',
     );
+  }
+
+  void _openStandaloneChat(ProjectChatHistoryItem item) {
+    final chatId = item.chatId.trim();
+    if (chatId.isEmpty) {
+      return;
+    }
+    ChatConversation? chat;
+    for (final candidate in _chats) {
+      if (candidate.id == chatId &&
+          normalizeWorkspacePath(candidate.workspacePath).isEmpty) {
+        chat = candidate;
+        break;
+      }
+    }
+    final cached = _conversationStore.detailFor(chatId)?.chat;
+    if (chat == null &&
+        cached != null &&
+        normalizeWorkspacePath(cached.workspacePath).isEmpty) {
+      chat = cached;
+    }
+    final selectedChat = chat;
+    if (selectedChat == null) {
+      return;
+    }
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _chats.removeWhere((candidate) => candidate.id == chatId);
+      _chats.insert(0, selectedChat);
+      _activeChatId = chatId;
+      _conversationStore.activateHydrated(selectedChat);
+      _workspaceTodos = const [];
+      _status = selectedChat.busy ? selectedChat.status : 'ready';
+    });
+    _focusNode.requestFocus();
   }
 
   ChatConversation _ensureHistoryPlaceholder(ProjectChatHistoryItem item) {
@@ -585,11 +631,41 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   String get _projectName {
+    if (normalizeWorkspacePath(_activeChat.workspacePath).isEmpty) {
+      return 'No workspace';
+    }
     final activeProject = _activeSidebarProject;
     if (activeProject.name.trim().isNotEmpty) {
       return activeProject.name.trim();
     }
     return projectNameFromPath(_workspacePath, fallback: 'taste-code');
+  }
+
+  List<ProjectChatHistoryItem> get _standaloneChatHistory {
+    final byId = <String, ProjectChatHistoryItem>{};
+    for (final summary in _conversationStore.summaries.values) {
+      if (normalizeWorkspacePath(summary.workspacePath).isNotEmpty) {
+        continue;
+      }
+      if (!summary.active && summary.messageCount == 0 && !summary.running) {
+        continue;
+      }
+      final item = ProjectChatHistoryItem.fromSummary(summary);
+      byId[item.chatId] = item;
+    }
+    for (final chat in _chats) {
+      if (normalizeWorkspacePath(chat.workspacePath).isNotEmpty) {
+        continue;
+      }
+      if (!chat.isReusableEmptyChat || _chatIsActive(chat)) {
+        final item = ProjectChatHistoryItem.fromChat(
+          chat,
+          active: _chatIsActive(chat),
+        );
+        byId[item.chatId] = item;
+      }
+    }
+    return sortProjectChatHistoryByCreatedDesc(byId.values);
   }
 
   SidebarProject get _activeSidebarProject {
@@ -647,7 +723,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   TurnToolSummary? get _latestTurnChangeSummary {
     return latestTurnChangeSummary(
       _activeChat.messages,
-      workspacePath: _workspacePath,
+      workspacePath: _activeChat.workspacePath,
     );
   }
 
@@ -685,7 +761,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
             ? null
             : buildTurnToolSummary(
                 message.tools.values.toList(),
-                workspacePath: _workspacePath,
+                workspacePath: _activeChat.workspacePath,
               ));
     if (!(summary?.hasChanges ?? false)) {
       return null;
@@ -693,7 +769,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     final patch = buildTurnPatchForApply(
       summary: summary,
       tools: message.tools.values.toList(),
-      workspacePath: _workspacePath,
+      workspacePath: _activeChat.workspacePath,
     );
     if (patch.trim().isEmpty) {
       return null;
