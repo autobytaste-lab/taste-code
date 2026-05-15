@@ -139,47 +139,72 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visibleTabs = tabs.where((tab) => tab.visible).toList();
-    return Row(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < visibleTabs.length; i += 1) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  _RightSidebarTabButton(
-                    tab: visibleTabs[i],
-                  ),
+    return SizedBox(
+      height: 34,
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < visibleTabs.length; i += 1) ...[
+                    if (i > 0) const SizedBox(width: 4),
+                    _RightSidebarTabButton(
+                      tab: visibleTabs[i],
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        _RightSidebarTabManagerButton<T>(
-          tabs: tabs,
-          onRestore: onRestore,
-          onCollapse: onCollapse,
-        ),
-        _RightSidebarRestoreTabsButton<T>(
-          tabs: tabs,
-          onRestore: onRestore,
-        ),
-        IconButton(
-          tooltip: 'Refresh diff',
-          onPressed: onRefresh,
-          icon: const Icon(Icons.refresh, size: 18, color: tcMuted),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8),
-          child: Icon(
-            Icons.open_in_full,
-            size: 17,
-            color: Color(0xff6f7787),
+          const SizedBox(width: 6),
+          _RightSidebarTabManagerButton<T>(
+            tabs: tabs,
+            onRestore: onRestore,
+            onCollapse: onCollapse,
           ),
-        ),
-      ],
+          _RightSidebarRestoreTabsButton<T>(
+            tabs: tabs,
+            onRestore: onRestore,
+          ),
+          _RightPanelIconButton(
+            tooltip: 'Refresh diff',
+            onPressed: onRefresh,
+            icon: Icons.refresh,
+          ),
+          if (onCollapse != null)
+            _RightPanelIconButton(
+              tooltip: 'Collapse right panel',
+              onPressed: onCollapse,
+              icon: Icons.keyboard_tab_rounded,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RightPanelIconButton extends StatelessWidget {
+  const _RightPanelIconButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.icon,
+  });
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+      icon: Icon(icon, size: 17, color: tcMuted),
     );
   }
 }
@@ -192,54 +217,65 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = tab.selected ? tcText : tcMuted;
-    return Material(
-      color: tab.selected ? const Color(0xff242426) : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: tab.onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(tab.icon, size: 15, color: foreground),
-              const SizedBox(width: 6),
-              Text(
-                tab.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: foreground,
-                  fontWeight: tcAppFontWeight,
-                  fontSize: 13,
-                ),
+    final showLabel = tab.selected;
+    final useCase = (tab.useCase ?? '').trim();
+    final tooltip = useCase.isEmpty ? tab.label : '${tab.label}: $useCase';
+    return Tooltip(
+      message: tooltip,
+      waitDuration: const Duration(milliseconds: 450),
+      child: Material(
+        color: tab.selected ? const Color(0xff242426) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: ValueKey('right-panel-tab-${tab.id}'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: tab.onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: showLabel ? 0 : 30,
+              minHeight: 30,
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: showLabel ? 8 : 6,
+                vertical: 6,
               ),
-              if ((tab.useCase ?? '').trim().isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Tooltip(
-                  message: tab.useCase!,
-                  child: Icon(
-                    Icons.circle,
-                    size: 5,
-                    color: tab.selected ? tcBlue : const Color(0xff4f596a),
-                  ),
-                ),
-              ],
-              if (tab.closable && tab.onClose != null) ...[
-                const SizedBox(width: 4),
-                InkResponse(
-                  key: ValueKey('review-tab-close-${tab.label}'),
-                  radius: 12,
-                  onTap: tab.onClose,
-                  child: Icon(
-                    Icons.close,
-                    size: 13,
-                    color: tab.selected ? tcMuted : const Color(0xff6f7787),
-                  ),
-                ),
-              ],
-            ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(tab.icon, size: 15, color: foreground),
+                  if (showLabel) ...[
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        tab.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: foreground,
+                          fontWeight: tcAppFontWeight,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    if (tab.closable && tab.onClose != null) ...[
+                      const SizedBox(width: 3),
+                      InkResponse(
+                        key: ValueKey('review-tab-close-${tab.label}'),
+                        radius: 10,
+                        onTap: tab.onClose,
+                        child: Icon(
+                          Icons.close,
+                          size: 12,
+                          color:
+                              tab.selected ? tcMuted : const Color(0xff6f7787),
+                        ),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -332,28 +368,28 @@ class _RightSidebarUseCaseHeader<T> extends StatelessWidget {
     if (useCase.isEmpty) {
       return const SizedBox.shrink();
     }
-    return Row(
-      children: [
-        Icon(tab.icon, size: 15, color: tcBlue),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            useCase,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.25),
+    return SizedBox(
+      height: 26,
+      child: Row(
+        children: [
+          Icon(tab.icon, size: 13, color: tcBlue),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              useCase,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: tcMuted, fontSize: 11, height: 1.2),
+            ),
           ),
-        ),
-        if ((tab.guide ?? '').trim().isNotEmpty)
-          IconButton(
-            key: ValueKey('right-panel-active-info-${tab.id}'),
-            tooltip: 'About ${tab.label}',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => showRightSidebarTabGuide(context, tab),
-            icon: const Icon(Icons.info_outline_rounded,
-                size: 18, color: tcMuted),
-          ),
-      ],
+          if ((tab.guide ?? '').trim().isNotEmpty)
+            _RightPanelIconButton(
+              tooltip: 'About ${tab.label}',
+              onPressed: () => showRightSidebarTabGuide(context, tab),
+              icon: Icons.info_outline_rounded,
+            ),
+        ],
+      ),
     );
   }
 }
@@ -371,11 +407,10 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      key: const ValueKey('right-panel-tab-manager-button'),
+    return _RightPanelIconButton(
       tooltip: 'Manage right panel tabs',
       onPressed: () => _showTabManager(context),
-      icon: const Icon(Icons.tab_outlined, size: 18, color: tcMuted),
+      icon: Icons.tab_outlined,
     );
   }
 
@@ -766,11 +801,12 @@ class _RightSidebarRestoreTabsButton<T> extends StatelessWidget {
             ),
           ),
       ],
-      child: Padding(
-        padding: const EdgeInsets.all(8),
+      child: SizedBox(
+        width: 30,
+        height: 30,
         child: Icon(
           Icons.add,
-          size: 18,
+          size: 17,
           color: hasClosedTabs ? tcMuted : const Color(0xff4f596a),
         ),
       ),
