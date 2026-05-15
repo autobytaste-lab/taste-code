@@ -6437,6 +6437,119 @@ diff --git a/README.md b/README.md
     expect(preview.proposedPatch?.hujsonSnippet, '{"tagOwners":{}}');
     expect(policyClient.path, '/api/tailscale/policy/preview');
   });
+
+  group('plugin right-sidebar action execution', () {
+    PluginSummaryItem pluginFixture(Map<String, Object?> actionJson) {
+      return PluginSummaryItem.fromJson({
+        'id': 'github',
+        'name': 'GitHub',
+        'version': '0.1.0',
+        'description': 'GitHub workflows',
+        'kind': 'builtin',
+        'enabled': true,
+        'state': 'ready',
+        'lastError': '',
+        'toolCount': 1,
+        'root': '/tmp/github',
+        'ui': {
+          'rightSidebarTabs': [
+            {
+              'id': 'github',
+              'title': 'GitHub',
+              'icon': 'web',
+              'renderer': 'workflowPanel',
+              'tool': 'github',
+              'inputLabel': 'Repository or task',
+              'actions': [actionJson],
+            },
+          ],
+        },
+      });
+    }
+
+    test('parses explicit assistant workflow execution', () {
+      final plugin = pluginFixture({
+        'id': 'issue-plan',
+        'label': 'Issue Plan',
+        'action': 'issue_plan',
+        'execution': 'assistant_workflow',
+        'primary': true,
+      });
+
+      final action = plugin.ui.rightSidebarTabs.single.actions.single;
+
+      expect(action.execution, pluginActionExecutionAssistantWorkflow);
+      expect(action.isAssistantWorkflow, isTrue);
+      expect(action.isDirectExecution, isFalse);
+    });
+
+    test('unknown workflow panel execution falls back to assistant workflow',
+        () {
+      final plugin = pluginFixture({
+        'id': 'custom-workflow',
+        'label': 'Custom Workflow',
+        'action': 'custom_workflow',
+        'execution': 'custom_future_value',
+      });
+      final tab = plugin.ui.rightSidebarTabs.single;
+      final action = tab.actions.single;
+
+      expect(pluginRightSidebarActionExecution(tab, action),
+          pluginActionExecutionAssistantWorkflow);
+    });
+
+    test('direct action keeps direct plugin command prompt', () {
+      final plugin = pluginFixture({
+        'id': 'status',
+        'label': 'Status',
+        'action': 'status',
+        'execution': 'direct',
+      });
+      final tab = plugin.ui.rightSidebarTabs.single;
+      final action = tab.actions.single;
+
+      final prompt = pluginSidebarDirectActionPrompt(
+        plugin: plugin,
+        tab: tab,
+        action: action,
+        input: 'owner/repo',
+      );
+
+      expect(prompt,
+          '/plugin run github {"action":"status","args":"owner/repo","objective":"owner/repo"}');
+    });
+
+    test(
+        'assistant workflow prompt is user-facing and hides plugin run command',
+        () {
+      final plugin = pluginFixture({
+        'id': 'issue-plan',
+        'label': 'Issue Plan',
+        'action': 'issue_plan',
+        'execution': 'assistant_workflow',
+      });
+      final tab = plugin.ui.rightSidebarTabs.single;
+      final action = tab.actions.single;
+
+      final prompt = pluginSidebarAssistantWorkflowPrompt(
+        plugin: plugin,
+        tab: tab,
+        action: action,
+        input: 'autobytaste/taste-code issue 123',
+      );
+
+      expect(prompt,
+          contains('Run the GitHub right-panel workflow "Issue Plan".'));
+      expect(prompt, contains('autobytaste/taste-code issue 123'));
+      expect(prompt, contains('Use the configured MCP server'));
+      expect(
+          prompt,
+          contains(
+              'Do not post comments, apply labels, merge, close, create releases'));
+      expect(prompt, isNot(contains('/plugin run')));
+      expect(prompt, isNot(contains('Plugin tool: github')));
+    });
+  });
 }
 
 Future<void> _runTestGit(String cwd, List<String> args) async {

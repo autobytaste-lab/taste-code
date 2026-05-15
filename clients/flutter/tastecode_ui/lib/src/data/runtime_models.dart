@@ -6001,6 +6001,9 @@ class PluginRightSidebarTabItem {
   final List<PluginRightSidebarActionItem> actions;
 }
 
+const pluginActionExecutionAssistantWorkflow = 'assistant_workflow';
+const pluginActionExecutionDirect = 'direct';
+
 class PluginRightSidebarActionItem {
   const PluginRightSidebarActionItem({
     required this.id,
@@ -6009,6 +6012,7 @@ class PluginRightSidebarActionItem {
     required this.tool,
     required this.action,
     required this.promptTemplate,
+    required this.execution,
     required this.primary,
   });
 
@@ -6021,6 +6025,7 @@ class PluginRightSidebarActionItem {
       tool: _string(json['tool']),
       action: action,
       promptTemplate: _string(json['promptTemplate']),
+      execution: _string(json['execution']),
       primary: _bool(json['primary']),
     );
   }
@@ -6031,7 +6036,28 @@ class PluginRightSidebarActionItem {
   final String tool;
   final String action;
   final String promptTemplate;
+  final String execution;
   final bool primary;
+
+  bool get isAssistantWorkflow =>
+      execution.trim() == pluginActionExecutionAssistantWorkflow;
+
+  bool get isDirectExecution => execution.trim() == pluginActionExecutionDirect;
+}
+
+String pluginRightSidebarActionExecution(
+  PluginRightSidebarTabItem tab,
+  PluginRightSidebarActionItem action,
+) {
+  final execution = action.execution.trim();
+  if (execution == pluginActionExecutionDirect ||
+      execution == pluginActionExecutionAssistantWorkflow) {
+    return execution;
+  }
+  if (tab.renderer.trim() == 'workflowPanel') {
+    return pluginActionExecutionAssistantWorkflow;
+  }
+  return pluginActionExecutionDirect;
 }
 
 String pluginRightSidebarTabKey(
@@ -6041,7 +6067,20 @@ String pluginRightSidebarTabKey(
   return '${plugin.id}:${tab.id}';
 }
 
-String pluginSidebarActionPrompt({
+String pluginSidebarActionDisplayText({
+  required PluginSummaryItem plugin,
+  required PluginRightSidebarActionItem action,
+}) {
+  final pluginName =
+      plugin.name.trim().isEmpty ? plugin.id.trim() : plugin.name.trim();
+  final actionLabel = action.label.trim();
+  if (actionLabel.isEmpty) {
+    return '$pluginName action';
+  }
+  return '$pluginName: $actionLabel';
+}
+
+String pluginSidebarDirectActionPrompt({
   required PluginSummaryItem plugin,
   required PluginRightSidebarTabItem tab,
   required PluginRightSidebarActionItem action,
@@ -6068,6 +6107,75 @@ String pluginSidebarActionPrompt({
   }
   final encoded = jsonEncode(payload);
   return '/plugin run ${tool.isEmpty ? plugin.name : tool} $encoded';
+}
+
+String pluginSidebarActionPrompt({
+  required PluginSummaryItem plugin,
+  required PluginRightSidebarTabItem tab,
+  required PluginRightSidebarActionItem action,
+  required String input,
+}) {
+  return pluginSidebarDirectActionPrompt(
+    plugin: plugin,
+    tab: tab,
+    action: action,
+    input: input,
+  );
+}
+
+String pluginSidebarAssistantWorkflowPrompt({
+  required PluginSummaryItem plugin,
+  required PluginRightSidebarTabItem tab,
+  required PluginRightSidebarActionItem action,
+  required String input,
+}) {
+  final pluginName =
+      plugin.name.trim().isEmpty ? plugin.id.trim() : plugin.name.trim();
+  final actionLabel =
+      action.label.trim().isEmpty ? action.action.trim() : action.label.trim();
+  final actionName = action.action.trim();
+  final tool = (action.tool.trim().isNotEmpty ? action.tool : tab.tool).trim();
+  final trimmedInput = input.trim();
+  final buffer = StringBuffer()
+    ..writeln('Run the $pluginName right-panel workflow "$actionLabel".')
+    ..writeln()
+    ..writeln('Workflow metadata:')
+    ..writeln('- Plugin: $pluginName')
+    ..writeln('- Tool: ${tool.isEmpty ? plugin.id : tool}')
+    ..writeln('- Action: ${actionName.isEmpty ? action.id : actionName}')
+    ..writeln('- Source: right panel')
+    ..writeln();
+  if (trimmedInput.isNotEmpty) {
+    buffer
+      ..writeln('User-provided context:')
+      ..writeln(trimmedInput)
+      ..writeln();
+  } else {
+    buffer
+      ..writeln('User-provided context: none')
+      ..writeln();
+  }
+  buffer
+    ..writeln('Instructions:')
+    ..writeln(
+      '1. Use the configured MCP server for live $pluginName state when the workflow needs live repository data.',
+    )
+    ..writeln(
+      '2. Discover available MCP tools before attempting live $pluginName operations.',
+    )
+    ..writeln(
+      '3. Ask only for missing blockers, such as repository, issue, pull request, or release context.',
+    )
+    ..writeln(
+      '4. Do not post comments, apply labels, merge, close, create releases, or change repository settings unless the user explicitly approves that mutation in this conversation.',
+    )
+    ..writeln(
+      '5. If the $pluginName MCP server is unavailable, explain the recovery steps clearly and avoid exposing raw plugin workflow JSON.',
+    )
+    ..writeln(
+      '6. Present the result as a concise assistant response for the user, not as a plugin tool transcript.',
+    );
+  return buffer.toString().trimRight();
 }
 
 class RuntimeDiff {
