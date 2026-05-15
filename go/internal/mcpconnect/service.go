@@ -1,13 +1,17 @@
 package mcpconnect
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 )
 
 type ServiceConfig struct {
@@ -34,6 +38,62 @@ type ConnectionResult struct {
 	ToolCount     int
 	ResourceCount int
 	MissingEnv    []string
+}
+
+type ManagerTester struct {
+	manager *mcppkg.McpServerManager
+}
+
+func NewManagerTester(manager *mcppkg.McpServerManager) *ManagerTester {
+	return &ManagerTester{manager: manager}
+}
+
+func (t *ManagerTester) Test(serverKey string) ConnectionResult {
+	if t == nil || t.manager == nil {
+		return ConnectionResult{Status: StatusFailed, Message: "MCP manager is not configured"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	resolved, ok := t.manager.ResolveServerName(serverKey)
+	if !ok {
+		return ConnectionResult{Status: StatusFailed, Message: "MCP server is not configured: " + serverKey}
+	}
+	tools, err := t.manager.DiscoverTools(ctx)
+	if err != nil {
+		missing := missingEnvVarsFromError(err.Error())
+		if len(missing) > 0 {
+			return ConnectionResult{Status: StatusMissingCredentials, Message: err.Error(), MissingEnv: missing}
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "oauth") {
+			return ConnectionResult{Status: StatusNeedsAuth, Message: err.Error()}
+		}
+		return ConnectionResult{Status: StatusFailed, Message: err.Error()}
+	}
+	toolCount := 0
+	for _, tool := range tools {
+		if tool.ServerName == resolved {
+			toolCount++
+		}
+	}
+	resourceCount := 0
+	if resources, err := t.manager.ListResources(ctx, resolved); err == nil && resources != nil {
+		resourceCount = len(resources.Resources)
+	}
+	return ConnectionResult{Status: StatusConnected, Message: "connected", ToolCount: toolCount, ResourceCount: resourceCount}
+}
+
+func missingEnvVarsFromError(message string) []string {
+	re := regexp.MustCompile(`\$\{?([A-Z][A-Z0-9_]{2,})\}?`)
+	seen := map[string]bool{}
+	var out []string
+	for _, match := range re.FindAllStringSubmatch(message, -1) {
+		if len(match) < 2 || seen[match[1]] {
+			continue
+		}
+		seen[match[1]] = true
+		out = append(out, match[1])
+	}
+	return out
 }
 
 func NewService(cfg ServiceConfig) *Service {
