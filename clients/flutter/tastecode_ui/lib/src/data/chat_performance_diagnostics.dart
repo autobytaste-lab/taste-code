@@ -16,12 +16,16 @@ class ChatPerformanceSnapshot {
     required this.pendingStreamTextChars,
     required this.hydratedConversationCount,
     required this.cachedSummaryCount,
+    required this.visibleMessageCountEstimate,
+    required this.markdownBlockCountEstimate,
   });
 
   const ChatPerformanceSnapshot.empty({
     required this.activeChatId,
     this.hydratedConversationCount = 0,
     this.cachedSummaryCount = 0,
+    this.visibleMessageCountEstimate = 0,
+    this.markdownBlockCountEstimate = 0,
   })  : messageCount = 0,
         userMessageCount = 0,
         assistantMessageCount = 0,
@@ -36,6 +40,8 @@ class ChatPerformanceSnapshot {
     int pendingStreamTextChars = 0,
     int hydratedConversationCount = 0,
     int cachedSummaryCount = 0,
+    int visibleMessageCountEstimate = 0,
+    int markdownBlockCountEstimate = 0,
   }) {
     var userMessages = 0;
     var assistantMessages = 0;
@@ -63,6 +69,8 @@ class ChatPerformanceSnapshot {
       pendingStreamTextChars: pendingStreamTextChars,
       hydratedConversationCount: hydratedConversationCount,
       cachedSummaryCount: cachedSummaryCount,
+      visibleMessageCountEstimate: visibleMessageCountEstimate,
+      markdownBlockCountEstimate: markdownBlockCountEstimate,
     );
   }
 
@@ -77,6 +85,8 @@ class ChatPerformanceSnapshot {
   final int pendingStreamTextChars;
   final int hydratedConversationCount;
   final int cachedSummaryCount;
+  final int visibleMessageCountEstimate;
+  final int markdownBlockCountEstimate;
 
   Map<String, Object> toLogFields() {
     return {
@@ -91,6 +101,8 @@ class ChatPerformanceSnapshot {
       'pendingStreamTextChars': pendingStreamTextChars,
       'hydratedConversationCount': hydratedConversationCount,
       'cachedSummaryCount': cachedSummaryCount,
+      'visibleMessageCountEstimate': visibleMessageCountEstimate,
+      'markdownBlockCountEstimate': markdownBlockCountEstimate,
     };
   }
 
@@ -108,6 +120,16 @@ class ChatPerformanceCounters {
     this.streamTextFlushes = 0,
     this.scrollToBottomRequests = 0,
     this.skippedScrollToBottomRequests = 0,
+    this.activeChatEvents = 0,
+    this.inactiveChatEvents = 0,
+    this.activeStreamTextFlushes = 0,
+    this.inactiveStreamTextFlushes = 0,
+    this.summaryRevisions = 0,
+    this.sidebarBuilds = 0,
+    this.rightPanelBuilds = 0,
+    this.markdownPressureSamples = 0,
+    this.historyHydrations = 0,
+    this.throttledScrollToBottomRequests = 0,
   });
 
   final int homeBuilds;
@@ -117,6 +139,16 @@ class ChatPerformanceCounters {
   final int streamTextFlushes;
   final int scrollToBottomRequests;
   final int skippedScrollToBottomRequests;
+  final int activeChatEvents;
+  final int inactiveChatEvents;
+  final int activeStreamTextFlushes;
+  final int inactiveStreamTextFlushes;
+  final int summaryRevisions;
+  final int sidebarBuilds;
+  final int rightPanelBuilds;
+  final int markdownPressureSamples;
+  final int historyHydrations;
+  final int throttledScrollToBottomRequests;
 
   ChatPerformanceCounters copyWith({
     int? homeBuilds,
@@ -126,6 +158,16 @@ class ChatPerformanceCounters {
     int? streamTextFlushes,
     int? scrollToBottomRequests,
     int? skippedScrollToBottomRequests,
+    int? activeChatEvents,
+    int? inactiveChatEvents,
+    int? activeStreamTextFlushes,
+    int? inactiveStreamTextFlushes,
+    int? summaryRevisions,
+    int? sidebarBuilds,
+    int? rightPanelBuilds,
+    int? markdownPressureSamples,
+    int? historyHydrations,
+    int? throttledScrollToBottomRequests,
   }) {
     return ChatPerformanceCounters(
       homeBuilds: homeBuilds ?? this.homeBuilds,
@@ -139,6 +181,20 @@ class ChatPerformanceCounters {
           scrollToBottomRequests ?? this.scrollToBottomRequests,
       skippedScrollToBottomRequests:
           skippedScrollToBottomRequests ?? this.skippedScrollToBottomRequests,
+      activeChatEvents: activeChatEvents ?? this.activeChatEvents,
+      inactiveChatEvents: inactiveChatEvents ?? this.inactiveChatEvents,
+      activeStreamTextFlushes:
+          activeStreamTextFlushes ?? this.activeStreamTextFlushes,
+      inactiveStreamTextFlushes:
+          inactiveStreamTextFlushes ?? this.inactiveStreamTextFlushes,
+      summaryRevisions: summaryRevisions ?? this.summaryRevisions,
+      sidebarBuilds: sidebarBuilds ?? this.sidebarBuilds,
+      rightPanelBuilds: rightPanelBuilds ?? this.rightPanelBuilds,
+      markdownPressureSamples:
+          markdownPressureSamples ?? this.markdownPressureSamples,
+      historyHydrations: historyHydrations ?? this.historyHydrations,
+      throttledScrollToBottomRequests: throttledScrollToBottomRequests ??
+          this.throttledScrollToBottomRequests,
     );
   }
 
@@ -151,6 +207,16 @@ class ChatPerformanceCounters {
       'streamTextFlushes': streamTextFlushes,
       'scrollToBottomRequests': scrollToBottomRequests,
       'skippedScrollToBottomRequests': skippedScrollToBottomRequests,
+      'activeChatEvents': activeChatEvents,
+      'inactiveChatEvents': inactiveChatEvents,
+      'activeStreamTextFlushes': activeStreamTextFlushes,
+      'inactiveStreamTextFlushes': inactiveStreamTextFlushes,
+      'summaryRevisions': summaryRevisions,
+      'sidebarBuilds': sidebarBuilds,
+      'rightPanelBuilds': rightPanelBuilds,
+      'markdownPressureSamples': markdownPressureSamples,
+      'historyHydrations': historyHydrations,
+      'throttledScrollToBottomRequests': throttledScrollToBottomRequests,
     };
   }
 }
@@ -221,15 +287,27 @@ class ChatPerformanceProbe {
     );
   }
 
-  void recordStreamTextFlush(ChatPerformanceSnapshot snapshot) {
+  void recordStreamTextFlush(
+    ChatPerformanceSnapshot snapshot, {
+    bool active = true,
+    String? chatId,
+  }) {
     if (!enabled) {
       return;
     }
     lastSnapshot = snapshot;
-    counters =
-        counters.copyWith(streamTextFlushes: counters.streamTextFlushes + 1);
+    counters = counters.copyWith(
+      streamTextFlushes: counters.streamTextFlushes + 1,
+      activeStreamTextFlushes: active
+          ? counters.activeStreamTextFlushes + 1
+          : counters.activeStreamTextFlushes,
+      inactiveStreamTextFlushes: active
+          ? counters.inactiveStreamTextFlushes
+          : counters.inactiveStreamTextFlushes + 1,
+    );
     _logCounterIfDue(
-      'streamTextFlush snapshot=${snapshot.toLogFields()}',
+      'streamTextFlush active=$active chatId=${chatId ?? snapshot.activeChatId} '
+      'snapshot=${snapshot.toLogFields()}',
       counters.streamTextFlushes,
     );
   }
@@ -237,6 +315,7 @@ class ChatPerformanceProbe {
   void recordScrollToBottom({
     required bool immediate,
     required bool scheduledAlready,
+    bool throttled = false,
   }) {
     if (!enabled) {
       return;
@@ -246,10 +325,114 @@ class ChatPerformanceProbe {
       skippedScrollToBottomRequests: scheduledAlready
           ? counters.skippedScrollToBottomRequests + 1
           : counters.skippedScrollToBottomRequests,
+      throttledScrollToBottomRequests: throttled
+          ? counters.throttledScrollToBottomRequests + 1
+          : counters.throttledScrollToBottomRequests,
     );
     _logCounterIfDue(
-      'scrollToBottom immediate=$immediate scheduledAlready=$scheduledAlready',
+      'scrollToBottom immediate=$immediate scheduledAlready=$scheduledAlready '
+      'throttled=$throttled',
       counters.scrollToBottomRequests,
+    );
+  }
+
+  void recordChatEvent({
+    required String chatId,
+    required bool active,
+    required String eventType,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters = counters.copyWith(
+      activeChatEvents:
+          active ? counters.activeChatEvents + 1 : counters.activeChatEvents,
+      inactiveChatEvents: active
+          ? counters.inactiveChatEvents
+          : counters.inactiveChatEvents + 1,
+    );
+    _logCounterIfDue(
+      'chatEvent active=$active type=$eventType chatId=$chatId',
+      active ? counters.activeChatEvents : counters.inactiveChatEvents,
+    );
+  }
+
+  void recordSummaryRevision({required String reason}) {
+    if (!enabled) {
+      return;
+    }
+    counters = counters.copyWith(
+      summaryRevisions: counters.summaryRevisions + 1,
+    );
+    _logCounterIfDue(
+      'summaryRevision reason=$reason',
+      counters.summaryRevisions,
+    );
+  }
+
+  void recordSidebarBuild({
+    required int projectCount,
+    required int historyCount,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters = counters.copyWith(sidebarBuilds: counters.sidebarBuilds + 1);
+    _logCounterIfDue(
+      'sidebarBuild projects=$projectCount history=$historyCount',
+      counters.sidebarBuilds,
+    );
+  }
+
+  void recordRightPanelBuild({
+    required int tabCount,
+    required String selectedMode,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters =
+        counters.copyWith(rightPanelBuilds: counters.rightPanelBuilds + 1);
+    _logCounterIfDue(
+      'rightPanelBuild tabs=$tabCount selectedMode=$selectedMode',
+      counters.rightPanelBuilds,
+    );
+  }
+
+  void recordMarkdownPressure({
+    required String chatId,
+    required int textLength,
+    required int blockCount,
+    required bool cacheHit,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters = counters.copyWith(
+      markdownPressureSamples: counters.markdownPressureSamples + 1,
+    );
+    _logCounterIfDue(
+      'markdownPressure chatId=$chatId textLength=$textLength '
+      'blockCount=$blockCount cacheHit=$cacheHit',
+      counters.markdownPressureSamples,
+    );
+  }
+
+  void recordHistoryHydration({
+    required String chatId,
+    required int messageCount,
+    required int retainedTextChars,
+    required Duration duration,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters =
+        counters.copyWith(historyHydrations: counters.historyHydrations + 1);
+    _logCounterIfDue(
+      'historyHydration chatId=$chatId messages=$messageCount '
+      'retainedTextChars=$retainedTextChars durationMs=${duration.inMilliseconds}',
+      counters.historyHydrations,
     );
   }
 

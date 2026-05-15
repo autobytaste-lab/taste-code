@@ -79,6 +79,30 @@ void main() {
       expect(snapshot.toLogFields()['hydratedConversationCount'], 3);
       expect(snapshot.toLogFields()['cachedSummaryCount'], 8);
     });
+
+    test('fromChat records render pressure fields without content', () {
+      final chat = ChatConversation(id: 'chat-pressure', title: 'Pressure')
+        ..busy = true;
+      chat.messages.add(ChatMessage.user('secret prompt'));
+      final assistant = ChatMessage.assistant('## Heading\n\n- secret item');
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+
+      final snapshot = ChatPerformanceSnapshot.fromChat(
+        chat,
+        pendingStreamTextChars: 11,
+        hydratedConversationCount: 4,
+        cachedSummaryCount: 9,
+        visibleMessageCountEstimate: 2,
+        markdownBlockCountEstimate: 3,
+      );
+
+      expect(snapshot.visibleMessageCountEstimate, 2);
+      expect(snapshot.markdownBlockCountEstimate, 3);
+      expect(snapshot.toLogFields()['visibleMessageCountEstimate'], 2);
+      expect(snapshot.toLogFields()['markdownBlockCountEstimate'], 3);
+      expect(snapshot.toLogFields().toString(), isNot(contains('secret')));
+    });
   });
 
   group('ConversationStore diagnostics', () {
@@ -184,6 +208,79 @@ void main() {
       expect(logs.single, contains('role=user'));
       expect(logs.single, contains('index=42'));
       expect(logs.single, isNot(contains('secret')));
+    });
+
+    test('enabled probe records active inactive and panel pressure counters',
+        () {
+      final logs = <String>[];
+      final probe = ChatPerformanceProbe(
+        enabled: true,
+        logSink: logs.add,
+        logEvery: 1,
+      );
+      const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-1');
+
+      probe.recordChatEvent(chatId: 'chat-1', active: true, eventType: 'text');
+      probe.recordChatEvent(chatId: 'chat-2', active: false, eventType: 'tool');
+      probe.recordSummaryRevision(reason: 'status');
+      probe.recordSidebarBuild(projectCount: 2, historyCount: 10);
+      probe.recordRightPanelBuild(tabCount: 4, selectedMode: 'review');
+      probe.recordMarkdownPressure(
+        chatId: 'chat-1',
+        textLength: 5000,
+        blockCount: 12,
+        cacheHit: false,
+      );
+      probe.recordHistoryHydration(
+        chatId: 'chat-1',
+        messageCount: 25,
+        retainedTextChars: 12000,
+        duration: const Duration(milliseconds: 240),
+      );
+      probe.recordScrollToBottom(
+        immediate: true,
+        scheduledAlready: true,
+        throttled: true,
+      );
+      probe.recordStreamTextFlush(snapshot, active: false, chatId: 'chat-2');
+
+      expect(probe.counters.activeChatEvents, 1);
+      expect(probe.counters.inactiveChatEvents, 1);
+      expect(probe.counters.summaryRevisions, 1);
+      expect(probe.counters.sidebarBuilds, 1);
+      expect(probe.counters.rightPanelBuilds, 1);
+      expect(probe.counters.markdownPressureSamples, 1);
+      expect(probe.counters.historyHydrations, 1);
+      expect(probe.counters.throttledScrollToBottomRequests, 1);
+      expect(probe.counters.inactiveStreamTextFlushes, 1);
+      expect(logs.join('\\n'), contains('chatEvent active=true type=text'));
+      expect(logs.join('\\n'), contains('historyHydration'));
+      expect(logs.join('\\n'), isNot(contains('secret')));
+    });
+
+    test('stream flush records active and inactive separately', () {
+      final logs = <String>[];
+      final probe = ChatPerformanceProbe(
+        enabled: true,
+        logSink: logs.add,
+        logEvery: 1,
+      );
+      const snapshot =
+          ChatPerformanceSnapshot.empty(activeChatId: 'chat-active');
+
+      probe.recordStreamTextFlush(snapshot,
+          active: true, chatId: 'chat-active');
+      probe.recordStreamTextFlush(
+        snapshot,
+        active: false,
+        chatId: 'chat-inactive',
+      );
+
+      expect(probe.counters.streamTextFlushes, 2);
+      expect(probe.counters.activeStreamTextFlushes, 1);
+      expect(probe.counters.inactiveStreamTextFlushes, 1);
+      expect(logs.join('\n'), contains('active=true'));
+      expect(logs.join('\n'), contains('active=false'));
     });
   });
 }
