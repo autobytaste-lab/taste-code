@@ -404,7 +404,11 @@ class _AssistantTextBlock extends StatelessWidget {
         .toList(growable: false);
     Widget body;
     if (deferRichContent) {
-      body = Text(renderText, style: _style);
+      body = Text(
+        renderText,
+        key: const ValueKey('cheap-streaming-assistant-text'),
+        style: _style,
+      );
     } else if (selectable) {
       body = _AssistantMarkdownBlock(
         text: renderText,

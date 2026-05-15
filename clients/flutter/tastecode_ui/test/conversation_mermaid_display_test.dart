@@ -35,6 +35,8 @@ The flow is ready.
 
     expect(find.text('Mermaid diagram'), findsOneWidget);
     expect(find.text('Rendering diagram…'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+        findsNothing);
     expect(webViews.loadedHtml, hasLength(1));
     expect(webViews.loadedHtml.single, contains('mermaid@11'));
     expect(webViews.loadedHtml.single, contains('window.mermaid.render'));
