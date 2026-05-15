@@ -957,15 +957,15 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if githubServer == nil {
 		t.Fatal("default settings should configure github MCP server")
 	}
-	stdio, ok := githubServer.Config.(McpStdioServerConfig)
+	remote, ok := githubServer.Config.(McpRemoteServerConfig)
 	if !ok {
-		t.Fatalf("github MCP config type = %T, want McpStdioServerConfig", githubServer.Config)
+		t.Fatalf("github MCP config type = %T, want McpRemoteServerConfig", githubServer.Config)
 	}
-	if stdio.Command != "docker" {
-		t.Fatalf("github MCP command = %q, want docker", stdio.Command)
+	if remote.Transport != "http" || remote.URL != "https://api.githubcopilot.com/mcp/" {
+		t.Fatalf("github MCP = transport %q URL %q, want hosted http endpoint", remote.Transport, remote.URL)
 	}
-	if len(stdio.Args) == 0 || stdio.Args[len(stdio.Args)-1] != "stdio" {
-		t.Fatalf("github MCP args should end with stdio, got %v", stdio.Args)
+	if remote.HeadersHelper == nil || !strings.Contains(*remote.HeadersHelper, "GITHUB_PERSONAL_ACCESS_TOKEN") || !strings.Contains(*remote.HeadersHelper, "GITHUB_PAT_TOKEN") {
+		t.Fatalf("github headers helper = %#v, want GitHub PAT env helper", remote.HeadersHelper)
 	}
 	higgsfieldServer := cfg.FeatureConfig.Mcp.Get("higgsfield")
 	if higgsfieldServer == nil {
@@ -1002,21 +1002,15 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if firecrawlServer == nil {
 		t.Fatal("default settings should configure Firecrawl MCP server")
 	}
-	firecrawlStdio, ok := firecrawlServer.Config.(McpStdioServerConfig)
+	firecrawlRemote, ok := firecrawlServer.Config.(McpRemoteServerConfig)
 	if !ok {
-		t.Fatalf("firecrawl MCP config type = %T, want McpStdioServerConfig", firecrawlServer.Config)
+		t.Fatalf("firecrawl MCP config type = %T, want McpRemoteServerConfig", firecrawlServer.Config)
 	}
-	if firecrawlStdio.Command != "npx" {
-		t.Fatalf("firecrawl MCP command = %q, want npx", firecrawlStdio.Command)
+	if firecrawlRemote.Transport != "http" || firecrawlRemote.URL != "https://mcp.firecrawl.dev/v2/mcp" {
+		t.Fatalf("firecrawl MCP = transport %q URL %q, want hosted HTTP endpoint", firecrawlRemote.Transport, firecrawlRemote.URL)
 	}
-	if len(firecrawlStdio.Args) != 2 || firecrawlStdio.Args[0] != "-y" || firecrawlStdio.Args[1] != "firecrawl-mcp" {
-		t.Fatalf("firecrawl MCP args = %v, want [-y firecrawl-mcp]", firecrawlStdio.Args)
-	}
-	if firecrawlStdio.Env["FIRECRAWL_API_KEY"] != "$FIRECRAWL_API_KEY" {
-		t.Fatalf("firecrawl FIRECRAWL_API_KEY env = %q", firecrawlStdio.Env["FIRECRAWL_API_KEY"])
-	}
-	if _, ok := firecrawlStdio.Env["FIRECRAWL_API_URL"]; ok {
-		t.Fatalf("default Firecrawl MCP config should not force FIRECRAWL_API_URL; use env override only for explicit local/self-hosted mode")
+	if firecrawlRemote.HeadersHelper == nil || !strings.Contains(*firecrawlRemote.HeadersHelper, "FIRECRAWL_API_KEY") || !strings.Contains(*firecrawlRemote.HeadersHelper, "Authorization") {
+		t.Fatalf("firecrawl headers helper = %#v, want Firecrawl API key bearer helper", firecrawlRemote.HeadersHelper)
 	}
 	cloudflareDocs := cfg.FeatureConfig.Mcp.Get("cloudflare-docs")
 	if cloudflareDocs == nil {
@@ -2011,5 +2005,52 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 func TestValidateSettingsJSONAcceptsDefaultSettings(t *testing.T) {
 	if errors := ValidateSettingsJSON(DefaultSettingsJSON); len(errors) != 0 {
 		t.Fatalf("default settings validation errors: %+v", errors)
+	}
+}
+
+func TestUpsertGlobalMCPServerPreservesUnrelatedSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	initial := []byte(`{
+	  "defaultProvider": "anthropic",
+	  "webUI": {"port": 9999},
+	  "mcpServers": {
+	    "github": {"type": "http", "url": "https://old.example/mcp"}
+	  }
+	}`)
+	if err := os.WriteFile(path, initial, 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	changed, err := UpsertGlobalMCPServer(path, "remote-example", map[string]any{
+		"type": "http",
+		"url":  "https://mcp.example.com/mcp",
+	})
+	if err != nil {
+		t.Fatalf("UpsertGlobalMCPServer: %v", err)
+	}
+	if !changed {
+		t.Fatal("changed = false, want true")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal settings: %v", err)
+	}
+	if decoded["defaultProvider"] != "anthropic" {
+		t.Fatalf("defaultProvider not preserved: %#v", decoded["defaultProvider"])
+	}
+	webUI := decoded["webUI"].(map[string]any)
+	if webUI["port"].(float64) != 9999 {
+		t.Fatalf("webUI.port not preserved: %#v", webUI["port"])
+	}
+	servers := decoded["mcpServers"].(map[string]any)
+	if _, ok := servers["github"]; !ok {
+		t.Fatal("existing github server removed")
+	}
+	remote := servers["remote-example"].(map[string]any)
+	if remote["url"] != "https://mcp.example.com/mcp" {
+		t.Fatalf("remote url = %#v", remote["url"])
 	}
 }
