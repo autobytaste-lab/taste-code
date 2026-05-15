@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	mcpconnectpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -46,6 +47,7 @@ type CommandContext struct {
 	ActiveSession       func() *session.Session
 	ActiveRuntime       func() *runtime.ConversationRuntime
 	MCPManager          *mcppkg.McpServerManager
+	MCPConnectService   *mcpconnectpkg.Service
 	PluginManager       *pluginpkg.PluginManager
 	PersistPluginState  func(pluginID string, enabled bool) error
 	SetPlanMode         func(enabled bool, current runtime.PermissionMode) (*config.PlanModeSettingsState, error)
@@ -2001,14 +2003,52 @@ func (r *CommandRegistry) handleModels(args string, ctx *CommandContext) (string
 }
 
 func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, error) {
-	if ctx == nil || ctx.MCPManager == nil {
-		return "MCP servers: none configured", nil
-	}
-
 	parts := strings.Fields(args)
 	action := "list"
 	if len(parts) > 0 {
 		action = strings.ToLower(parts[0])
+	}
+
+	switch action {
+	case "connect", "add":
+		if ctx == nil || ctx.MCPConnectService == nil {
+			return "MCP Connect\n  Error            MCP Connect service is not configured.", nil
+		}
+		input := strings.TrimSpace(strings.TrimPrefix(args, parts[0]))
+		input = strings.Trim(input, "\"")
+		proposal, token, err := ctx.MCPConnectService.Propose(mcpconnectpkg.ProposalInput{SourceURL: input})
+		if err != nil {
+			return fmt.Sprintf("MCP Connect\n  Unsupported      %s", err.Error()), nil
+		}
+		return renderMCPConnectProposal(proposal, token), nil
+	case "confirm":
+		if ctx == nil || ctx.MCPConnectService == nil {
+			return "MCP Connect\n  Error            MCP Connect service is not configured.", nil
+		}
+		if len(parts) < 2 {
+			return "Usage: /mcp confirm <token>", nil
+		}
+		entry, err := ctx.MCPConnectService.Confirm(parts[1])
+		if err != nil {
+			return fmt.Sprintf("MCP Connect\n  Error            %v", err), nil
+		}
+		return fmt.Sprintf("MCP Connect\n  Client           %s\n  Server key       %s\n  Status           %s\n  Next             Open Plugins Manager or right panel and click Connect.", entry.DisplayName, entry.ServerKey, entry.Status), nil
+	case "connect-test", "test-connect":
+		if ctx == nil || ctx.MCPConnectService == nil {
+			return "MCP Connect\n  Error            MCP Connect service is not configured.", nil
+		}
+		if len(parts) < 2 {
+			return "Usage: /mcp connect-test <client-id|server-key>", nil
+		}
+		entry, err := ctx.MCPConnectService.Connect(parts[1])
+		if err != nil {
+			return fmt.Sprintf("MCP Connect\n  Error            %v", err), nil
+		}
+		return fmt.Sprintf("MCP Connect\n  Client           %s\n  Server key       %s\n  Status           %s\n  Tools            %d\n  Resources        %d\n  Result           %s", entry.DisplayName, entry.ServerKey, entry.Status, entry.DiscoveredToolCount, entry.DiscoveredResourceCount, entry.LastTestResult), nil
+	}
+
+	if ctx == nil || ctx.MCPManager == nil {
+		return "MCP servers: none configured", nil
 	}
 
 	switch action {
@@ -2042,10 +2082,28 @@ func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, e
 		}
 		return restartMcpServers(ctx.MCPManager, parts[1]), nil
 	case "help", "-h", "--help":
-		return "Usage: /mcp [list|status [server]|show <server>|tools [server]|resources [server]|restart <server|all>|help]", nil
+		return "Usage: /mcp [connect <url>|confirm <token>|connect-test <client-id|server-key>|list|status [server]|show <server>|tools [server]|resources [server]|restart <server|all>|help]", nil
 	default:
 		return fmt.Sprintf("Unknown MCP action: %s. Use /mcp list or /mcp help", action), nil
 	}
+}
+
+func renderMCPConnectProposal(proposal mcpconnectpkg.Proposal, token string) string {
+	var sb strings.Builder
+	sb.WriteString("MCP Connect proposal\n")
+	sb.WriteString(fmt.Sprintf("  Client           %s\n", proposal.DisplayName))
+	sb.WriteString(fmt.Sprintf("  Source URL       %s\n", proposal.SourceURL))
+	sb.WriteString(fmt.Sprintf("  Intent           %s\n", proposal.Intent))
+	sb.WriteString(fmt.Sprintf("  Settings target  %s\n", proposal.SettingsTarget))
+	sb.WriteString(fmt.Sprintf("  Transport        %s\n", proposal.TransportSummary))
+	sb.WriteString(fmt.Sprintf("  Auth             %s\n", proposal.Auth.Summary))
+	sb.WriteString("  Config preview\n")
+	for _, line := range strings.Split(proposal.ConfigPreview, "\n") {
+		sb.WriteString("    " + line + "\n")
+	}
+	sb.WriteString(fmt.Sprintf("  Action           %s\n", proposal.ActionLabel))
+	sb.WriteString(fmt.Sprintf("  Confirm          /mcp confirm %s", token))
+	return sb.String()
 }
 
 func (r *CommandRegistry) handleLSP(args string, ctx *CommandContext) (string, error) {

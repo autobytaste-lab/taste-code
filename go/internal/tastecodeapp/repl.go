@@ -94,6 +94,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	integrations, cleanupIntegrations := startReplRuntimeIntegrations(cwd, cfg, monitor, sess)
 	defer cleanupIntegrations()
 	mcpManager := integrations.MCPManager
+	mcpConnectService := integrations.MCPConnectService
 	pluginManager := integrations.PluginManager
 	pluginTools := integrations.PluginTools
 	pluginToolProvider := integrations.PluginToolProvider
@@ -170,6 +171,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		AskHandler:         askHandler,
 		PermissionPrompter: permissionPrompter,
 		MCPManager:         mcpManager,
+		MCPConnectService:  mcpConnectService,
 		PluginManager:      pluginManager,
 		PluginTools:        pluginTools,
 		PluginToolProvider: pluginToolProvider,

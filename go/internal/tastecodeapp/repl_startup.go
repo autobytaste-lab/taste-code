@@ -15,6 +15,7 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -274,6 +275,7 @@ type replRuntimeIntegrations struct {
 	PluginManager      *pluginpkg.PluginManager
 	PluginTools        []runtimepkg.PluginTool
 	PluginToolProvider func() []runtimepkg.PluginTool
+	MCPConnectService  *mcpconnect.Service
 	HookConfigs        []runtimepkg.HookConfig
 }
 
@@ -303,6 +305,12 @@ func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor
 			monitor.Info("lsp.configured", "session_id", sess.SessionID, "servers", strings.Join(lspServers, ","))
 		}
 	}
+	registryPath := filepath.Join(configHome, "mcp-connect-clients.json")
+	integrations.MCPConnectService = mcpconnect.NewService(mcpconnect.ServiceConfig{
+		SettingsPath: filepath.Join(configHome, "settings.json"),
+		RegistryPath: registryPath,
+		Tester:       mcpconnect.NewManagerTester(integrations.MCPManager),
+	})
 	pluginManager, pluginFailures := pluginManagerFromConfig(cfg.FeatureConfig.Plugins, configHome, cwd)
 	integrations.PluginManager = pluginManager
 	if pluginManager != nil {

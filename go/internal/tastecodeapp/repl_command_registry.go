@@ -9,6 +9,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -31,6 +32,7 @@ type rootCommandRegistryOptions struct {
 	AskHandler          runtimepkg.AskUserQuestionHandler
 	PermissionPrompter  runtimepkg.PermissionPrompter
 	MCPManager          *mcppkg.McpServerManager
+	MCPConnectService   *mcpconnect.Service
 	PluginManager       *pluginpkg.PluginManager
 	PluginTools         []runtimepkg.PluginTool
 	PluginToolProvider  func() []runtimepkg.PluginTool
@@ -57,8 +59,9 @@ func newRootCommandRegistry(options rootCommandRegistryOptions) *commandspkg.Com
 		ActiveRuntime: func() *runtimepkg.ConversationRuntime {
 			return options.currentRuntime()
 		},
-		MCPManager:    options.MCPManager,
-		PluginManager: options.PluginManager,
+		MCPManager:        options.MCPManager,
+		MCPConnectService: options.MCPConnectService,
+		PluginManager:     options.PluginManager,
 		PersistPluginState: func(pluginID string, enabled bool) error {
 			return config.SetPluginStateInSettings(findConfigDir(), pluginID, enabled)
 		},

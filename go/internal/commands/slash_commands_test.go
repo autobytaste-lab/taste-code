@@ -18,6 +18,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -3262,5 +3263,70 @@ func TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "clean-session", "fix_status.json")); !os.IsNotExist(err) {
 		t.Fatalf("clean session should not get fix_status.json, err=%v", err)
+	}
+}
+
+func TestCommandRegistryMCPConnectRendersConfirmationProposal(t *testing.T) {
+	dir := t.TempDir()
+	service := mcpconnect.NewService(mcpconnect.ServiceConfig{
+		SettingsPath: filepath.Join(dir, "settings.json"),
+		RegistryPath: filepath.Join(dir, "clients.json"),
+	})
+	registry := NewCommandRegistry(&CommandContext{MCPConnectService: service})
+	out, err := registry.Execute("/mcp connect \"https://github.com/example/repo\"")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	for _, want := range []string{
+		"MCP Connect proposal",
+		"GitHub: example/repo",
+		"global TasteCode settings: mcpServers.github",
+		"Add MCP Client",
+		"/mcp confirm",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "ghp_") {
+		t.Fatalf("output leaked token-like secret:\n%s", out)
+	}
+}
+
+type fakeMCPConnectTester struct{ result mcpconnect.ConnectionResult }
+
+func (f fakeMCPConnectTester) Test(serverKey string) mcpconnect.ConnectionResult { return f.result }
+
+func TestCommandRegistryMCPConfirmAndConnectTest(t *testing.T) {
+	dir := t.TempDir()
+	service := mcpconnect.NewService(mcpconnect.ServiceConfig{
+		SettingsPath: filepath.Join(dir, "settings.json"),
+		RegistryPath: filepath.Join(dir, "clients.json"),
+		Tester: fakeMCPConnectTester{result: mcpconnect.ConnectionResult{
+			Status:        mcpconnect.StatusConnected,
+			Message:       "connected",
+			ToolCount:     3,
+			ResourceCount: 2,
+		}},
+	})
+	registry := NewCommandRegistry(&CommandContext{MCPConnectService: service})
+	proposalOut, err := registry.Execute("/mcp connect https://github.com/example/repo")
+	if err != nil {
+		t.Fatalf("proposal Execute: %v", err)
+	}
+	token := proposalOut[strings.LastIndex(proposalOut, "/mcp confirm ")+len("/mcp confirm "):]
+	confirmOut, err := registry.Execute("/mcp confirm " + strings.TrimSpace(token))
+	if err != nil {
+		t.Fatalf("confirm Execute: %v", err)
+	}
+	if !strings.Contains(confirmOut, "Status           Not connected") {
+		t.Fatalf("confirm output:\n%s", confirmOut)
+	}
+	testOut, err := registry.Execute("/mcp connect-test mcp-client-github-example-repo")
+	if err != nil {
+		t.Fatalf("connect-test Execute: %v", err)
+	}
+	if !strings.Contains(testOut, "Status           Connected") || !strings.Contains(testOut, "Tools            3") {
+		t.Fatalf("connect-test output:\n%s", testOut)
 	}
 }

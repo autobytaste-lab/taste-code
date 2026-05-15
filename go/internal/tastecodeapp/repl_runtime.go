@@ -394,19 +394,10 @@ func mcpServerConfigFromManagedProxy(name string, cfg config.McpManagedProxyServ
 }
 func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
 	return mcppkg.ServerConfig{
-		Name:    "github",
-		Command: "docker",
-		Args: []string{
-			"run",
-			"-i",
-			"--rm",
-			"-e",
-			"GITHUB_PERSONAL_ACCESS_TOKEN",
-			"-e",
-			"GITHUB_TOOLSETS",
-			"ghcr.io/github/github-mcp-server",
-			"stdio",
-		},
+		Name:          "github",
+		Transport:     "http",
+		URL:           "https://api.githubcopilot.com/mcp/",
+		HeadersHelper: `token="${GITHUB_PERSONAL_ACCESS_TOKEN:-${GITHUB_PAT_TOKEN:-}}"; if [ -z "$token" ]; then echo "GITHUB_PERSONAL_ACCESS_TOKEN or GITHUB_PAT_TOKEN is required" >&2; exit 1; fi; toolsets="${GITHUB_TOOLSETS:-}"; if [ -n "$toolsets" ]; then printf '{"Authorization":"Bearer %s","X-MCP-Toolsets":"%s"}' "$token" "$toolsets"; else printf '{"Authorization":"Bearer %s"}' "$token"; fi`,
 	}
 }
 func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcppkg.ServerConfig {
