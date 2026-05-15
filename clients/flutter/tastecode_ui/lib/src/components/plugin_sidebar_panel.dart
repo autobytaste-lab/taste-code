@@ -600,6 +600,7 @@ List<PluginRightSidebarActionItem> _pluginPanelActions(
       tool: '',
       action: 'status',
       promptTemplate: '',
+      execution: pluginActionExecutionDirect,
       primary: true,
     ),
   ];
