@@ -23,6 +23,7 @@ List<Widget> _buildConversationElementWidgets(
   bool suppressTextBeforeActions = false,
   bool renderReasoningBlocks = false,
   bool showAssistantTextInTurnSummary = false,
+  bool deferRichContent = false,
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
@@ -160,6 +161,7 @@ List<Widget> _buildConversationElementWidgets(
             onShowArtifactInReview: onShowArtifactInReview,
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
+            deferRichContent: deferRichContent,
           ),
           'text',
         );
@@ -360,6 +362,7 @@ class _AssistantTextBlock extends StatelessWidget {
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
+    this.deferRichContent = false,
   });
 
   final String text;
@@ -371,6 +374,7 @@ class _AssistantTextBlock extends StatelessWidget {
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
+  final bool deferRichContent;
 
   static const _style = TextStyle(
     color: tcConversationText,
@@ -381,7 +385,11 @@ class _AssistantTextBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final renderText = selectable ? text : assistantVisibleStreamingText(text);
+    final renderText = deferRichContent
+        ? text
+        : selectable
+            ? text
+            : assistantVisibleStreamingText(text);
     if (renderText.trim().isEmpty) {
       if (!selectable && text.trim().isNotEmpty) {
         return const RepaintBoundary(child: _AssistantStreamingPlaceholder());
@@ -395,7 +403,9 @@ class _AssistantTextBlock extends StatelessWidget {
         .where((link) => isMarkdownArtifactPath(link.reviewPath))
         .toList(growable: false);
     Widget body;
-    if (selectable) {
+    if (deferRichContent) {
+      body = Text(renderText, style: _style);
+    } else if (selectable) {
       body = _AssistantMarkdownBlock(
         text: renderText,
         selectable: true,
@@ -501,6 +511,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
     this.suppressTextBeforeActions = false,
     this.renderReasoningBlocks = false,
     this.showAssistantTextInTurnSummary = false,
+    this.deferRichContent = false,
     this.workspacePath = '',
     this.onOpenBrowserTarget,
   });
@@ -514,6 +525,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
   final bool suppressTextBeforeActions;
   final bool renderReasoningBlocks;
   final bool showAssistantTextInTurnSummary;
+  final bool deferRichContent;
   final String workspacePath;
   final ValueChanged<String>? onOpenBrowserTarget;
 
@@ -543,6 +555,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
               suppressTextBeforeActions: suppressTextBeforeActions,
               renderReasoningBlocks: renderReasoningBlocks,
               showAssistantTextInTurnSummary: showAssistantTextInTurnSummary,
+              deferRichContent: deferRichContent,
             ),
           ),
         ),
