@@ -105,6 +105,123 @@ void main() {
     });
   });
 
+  group('ChatPerformancePolicy', () {
+    const policy = ChatPerformancePolicy();
+
+    test('classifies short idle chats as normal', () {
+      const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-1');
+
+      final decision = policy.evaluate(snapshot);
+
+      expect(decision.pressure, ChatPerformancePressure.normal);
+      expect(decision.deferLatestAssistantRichContent, isFalse);
+      expect(decision.relaxStreamFlushCadence, isFalse);
+      expect(decision.evictInactiveDetails, isFalse);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 16));
+    });
+
+    test('classifies retained text pressure as long conversation', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-long',
+        messageCount: 80,
+        userMessageCount: 40,
+        assistantMessageCount: 40,
+        totalRetainedTextChars: 220000,
+        activeAssistantTextChars: 0,
+        queuedInputCount: 0,
+        busy: false,
+        pendingStreamTextChars: 0,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 24,
+        markdownBlockCountEstimate: 0,
+      );
+
+      final decision = policy.evaluate(snapshot);
+
+      expect(decision.pressure, ChatPerformancePressure.longConversation);
+      expect(decision.deferLatestAssistantRichContent, isFalse);
+      expect(decision.evictInactiveDetails, isFalse);
+    });
+
+    test(
+        'defers rich latest assistant rendering during high-pressure streaming',
+        () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-stream',
+        messageCount: 90,
+        userMessageCount: 45,
+        assistantMessageCount: 45,
+        totalRetainedTextChars: 260000,
+        activeAssistantTextChars: 65000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 4096,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 28,
+        markdownBlockCountEstimate: 45,
+      );
+
+      final decision = policy.evaluate(snapshot);
+
+      expect(decision.pressure, ChatPerformancePressure.streamingHighPressure);
+      expect(decision.deferLatestAssistantRichContent, isTrue);
+      expect(decision.relaxStreamFlushCadence, isTrue);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 96));
+      expect(decision.evictInactiveDetails, isFalse);
+    });
+
+    test('classifies too many hydrated details as multi-chat pressure', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-many',
+        messageCount: 8,
+        userMessageCount: 4,
+        assistantMessageCount: 4,
+        totalRetainedTextChars: 1200,
+        activeAssistantTextChars: 0,
+        queuedInputCount: 0,
+        busy: false,
+        pendingStreamTextChars: 0,
+        hydratedConversationCount: 5,
+        cachedSummaryCount: 12,
+        visibleMessageCountEstimate: 8,
+        markdownBlockCountEstimate: 0,
+      );
+
+      final decision = policy.evaluate(snapshot);
+
+      expect(decision.pressure, ChatPerformancePressure.multiChatPressure);
+      expect(decision.deferLatestAssistantRichContent, isFalse);
+      expect(decision.evictInactiveDetails, isTrue);
+    });
+
+    test('toLogFields contains policy state without message content', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-secret',
+        messageCount: 100,
+        userMessageCount: 50,
+        assistantMessageCount: 50,
+        totalRetainedTextChars: 300000,
+        activeAssistantTextChars: 80000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 8192,
+        hydratedConversationCount: 4,
+        cachedSummaryCount: 9,
+        visibleMessageCountEstimate: 25,
+        markdownBlockCountEstimate: 50,
+      );
+
+      final fields = policy.evaluate(snapshot).toLogFields();
+
+      expect(fields['pressure'], 'streamingHighPressure');
+      expect(fields['deferLatestAssistantRichContent'], true);
+      expect(fields['streamFlushDelayMs'], 96);
+      expect(fields.toString(), isNot(contains('secret prompt')));
+    });
+  });
+
   group('ConversationStore diagnostics', () {
     test('reports cached summary and hydrated detail counts', () {
       final store = ConversationStore();
