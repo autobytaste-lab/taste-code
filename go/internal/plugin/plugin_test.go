@@ -178,6 +178,49 @@ func TestPluginLoadFailure_Error(t *testing.T) {
 	}
 }
 
+func TestPluginManifest_RightSidebarActionExecution(t *testing.T) {
+	var manifest PluginManifest
+	data := []byte(`{
+		"name": "github",
+		"version": "0.1.0",
+		"ui": {
+			"rightSidebarTabs": [
+				{
+					"id": "github",
+					"title": "GitHub",
+					"renderer": "workflowPanel",
+					"tool": "github",
+					"actions": [
+						{
+							"id": "issue-plan",
+							"label": "Issue Plan",
+							"action": "issue_plan",
+							"execution": "assistant_workflow",
+							"primary": true
+						},
+						{
+							"id": "status",
+							"label": "Status",
+							"action": "status",
+							"execution": "direct"
+						}
+					]
+				}
+			]
+		}
+	}`)
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	actions := manifest.UI.RightSidebarTabs[0].Actions
+	if got := actions[0].Execution; got != "assistant_workflow" {
+		t.Fatalf("issue plan execution = %q, want assistant_workflow", got)
+	}
+	if got := actions[1].Execution; got != "direct" {
+		t.Fatalf("status execution = %q, want direct", got)
+	}
+}
+
 func TestPluginManifest_Validation(t *testing.T) {
 	cfg := NewManagerConfig("")
 
@@ -825,6 +868,45 @@ func TestValidatePluginMcpServersRejectsEmbeddedSecretValue(t *testing.T) {
 	err := ValidatePluginMcpServers("demo@external", manifest.McpServers)
 	if err != nil {
 		t.Fatalf("prompt labels are allowed and must not be treated as secret values: %v", err)
+	}
+}
+
+func TestValidatePluginMcpServersAllowsNonSecretEnvValue(t *testing.T) {
+	manifest := PluginManifest{
+		Name: "demo",
+		McpServers: map[string]PluginMcpServerSpec{
+			"demo": {
+				Transport: "stdio",
+				Command:   "node",
+				Env: map[string]PluginMcpSecretSpec{
+					"API_URL": {Value: "http://localhost:3002"},
+				},
+				SmokeTests: []PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	if err := ValidatePluginMcpServers("demo@external", manifest.McpServers); err != nil {
+		t.Fatalf("non-secret localhost env values should be accepted: %v", err)
+	}
+}
+
+func TestValidatePluginMcpServersRejectsSecretEnvValue(t *testing.T) {
+	manifest := PluginManifest{
+		Name: "demo",
+		McpServers: map[string]PluginMcpServerSpec{
+			"demo": {
+				Transport: "stdio",
+				Command:   "node",
+				Env: map[string]PluginMcpSecretSpec{
+					"TOKEN": {Secret: true, Required: true, Scope: "user", Value: "secret-token"},
+				},
+				SmokeTests: []PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	err := ValidatePluginMcpServers("demo@external", manifest.McpServers)
+	if err == nil || !strings.Contains(err.Error(), "must not include values") {
+		t.Fatalf("expected secret value rejection, got %v", err)
 	}
 }
 
