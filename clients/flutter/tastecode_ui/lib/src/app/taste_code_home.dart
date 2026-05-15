@@ -24,6 +24,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _conversationSummariesRevision = ValueNotifier<int>(0);
   final _activeConversationRevision = ValueNotifier<int>(0);
   late final ChatPerformanceProbe _chatPerformanceProbe;
+  final ChatPerformancePolicy _chatPerformancePolicy =
+      const ChatPerformancePolicy();
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
@@ -139,6 +141,20 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       hydratedConversationCount: _conversationStore.hydratedDetailCount,
       cachedSummaryCount: _conversationStore.cachedSummaryCount,
     );
+  }
+
+  ChatPerformanceDecision _evaluateChatPerformance(ChatConversation chat) {
+    final snapshot = _chatPerformanceSnapshotFor(chat);
+    final decision = _chatPerformancePolicy.evaluate(snapshot);
+    _chatPerformanceProbe.recordPolicyDecision(
+      decision,
+      snapshot: snapshot,
+      cheapStreamingRenderActive: decision.deferLatestAssistantRichContent,
+    );
+    _chatPerformanceProbe.recordDetailEvictions(
+      _conversationStore.detailEvictionCount,
+    );
+    return decision;
   }
 
   @override
