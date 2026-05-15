@@ -59,6 +59,9 @@ func validatePluginMcpSecrets(pluginID, serverName, location string, values map[
 		if spec.Secret && strings.TrimSpace(spec.Scope) != "user" {
 			return fmt.Errorf("plugin %s mcp server %s %s %s: only user secret scope is supported", pluginID, serverName, location, key)
 		}
+		if spec.Secret && strings.TrimSpace(spec.Value) != "" {
+			return fmt.Errorf("plugin %s mcp server %s %s %s: secret entries must not include values", pluginID, serverName, location, key)
+		}
 	}
 	return nil
 }

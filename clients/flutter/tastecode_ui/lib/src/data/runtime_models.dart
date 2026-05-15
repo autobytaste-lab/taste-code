@@ -255,6 +255,10 @@ bool _projectHistoryItemIsBetter(
   ProjectChatHistoryItem candidate,
   ProjectChatHistoryItem existing,
 ) {
+  final byActivity = candidate.updatedAt.compareTo(existing.updatedAt);
+  if (byActivity != 0) {
+    return byActivity > 0;
+  }
   final byCreated = candidate.createdAt.compareTo(existing.createdAt);
   if (byCreated != 0) {
     return byCreated > 0;
@@ -295,6 +299,10 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
+    final byActivity = b.updatedAt.compareTo(a.updatedAt);
+    if (byActivity != 0) {
+      return byActivity;
+    }
     final byCreated = b.createdAt.compareTo(a.createdAt);
     if (byCreated != 0) {
       return byCreated;
@@ -5065,7 +5073,7 @@ class ConversationSummary {
       status: status ?? this.status,
       hydrated: hydrated ?? this.hydrated,
       createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? DateTime.now(),
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -5156,8 +5164,9 @@ class ConversationStore {
   void activateHydrated(ChatConversation chat) {
     activeChatId = chat.id;
     _details[chat.id] = ConversationDetail(chat: chat);
+    final previousUpdatedAt = summaries[chat.id]?.updatedAt;
     summaries[chat.id] = ConversationSummary.fromChat(chat, active: true)
-        .copyWith(hydrated: true);
+        .copyWith(hydrated: true, updatedAt: previousUpdatedAt);
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
@@ -5165,10 +5174,11 @@ class ConversationStore {
   void hydrate(ConversationDetail detail) {
     activeChatId = detail.chat.id;
     _details[detail.chat.id] = detail.markAccessed();
+    final previousUpdatedAt = summaries[detail.chat.id]?.updatedAt;
     summaries[detail.chat.id] = ConversationSummary.fromChat(
       detail.chat,
       active: true,
-    ).copyWith(hydrated: true);
+    ).copyWith(hydrated: true, updatedAt: previousUpdatedAt);
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
@@ -5176,10 +5186,11 @@ class ConversationStore {
   void cacheHydratedDetail(ConversationDetail detail) {
     final chatId = detail.chat.id;
     _details[chatId] = detail.markAccessed();
+    final previousUpdatedAt = summaries[chatId]?.updatedAt;
     summaries[chatId] = ConversationSummary.fromChat(
       detail.chat,
       active: chatId == activeChatId,
-    ).copyWith(hydrated: true);
+    ).copyWith(hydrated: true, updatedAt: previousUpdatedAt);
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
@@ -5265,7 +5276,9 @@ class ProjectChatHistoryItem {
     required this.running,
     required this.status,
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+    DateTime? updatedAt,
+  })  : createdAt = createdAt ?? updatedAt ?? DateTime.now(),
+        updatedAt = updatedAt ?? createdAt ?? DateTime.now();
 
   factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
     final chatId = _string(json['chatId']);
@@ -5287,6 +5300,13 @@ class ProjectChatHistoryItem {
       status: _string(json['status']),
       createdAt: _dateTime(
         json['createdAt'] ?? json['created'] ?? json['updated'],
+        fallback: DateTime.fromMillisecondsSinceEpoch(0),
+      ),
+      updatedAt: _dateTime(
+        json['updatedAt'] ??
+            json['updated'] ??
+            json['createdAt'] ??
+            json['created'],
         fallback: DateTime.fromMillisecondsSinceEpoch(0),
       ),
     );
@@ -5312,6 +5332,7 @@ class ProjectChatHistoryItem {
       running: chat.hasLiveWork,
       status: chat.status,
       createdAt: chat.createdAt,
+      updatedAt: chat.createdAt,
     );
   }
 
@@ -5333,6 +5354,7 @@ class ProjectChatHistoryItem {
       running: summary.running,
       status: summary.status,
       createdAt: summary.createdAt,
+      updatedAt: summary.updatedAt,
     );
   }
 
@@ -5347,6 +5369,7 @@ class ProjectChatHistoryItem {
   final bool running;
   final String status;
   final DateTime createdAt;
+  final DateTime updatedAt;
 }
 
 class ChatHistoryMutationResult {

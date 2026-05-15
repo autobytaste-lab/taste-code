@@ -411,10 +411,11 @@ func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
 }
 func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcppkg.ServerConfig {
 	return mcppkg.ServerConfig{
-		Name:    name,
-		Command: cfg.Command,
-		Args:    append([]string(nil), cfg.Args...),
-		Env:     cloneStringMap(cfg.Env),
+		Name:         name,
+		Command:      cfg.Command,
+		Args:         append([]string(nil), cfg.Args...),
+		Env:          cloneStringMap(cfg.Env),
+		StdioFraming: cfg.StdioFraming,
 	}
 }
 func registerLspServersFromConfig(collection config.LspConfigCollection, cwd string) []string {

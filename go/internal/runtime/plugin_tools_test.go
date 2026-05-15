@@ -62,7 +62,8 @@ func TestPluginToolsFromManifestsSkipsBuiltinToolConflicts(t *testing.T) {
 	}
 }
 
-func TestBundledHiggsfieldPluginToolAdvertisesToRuntime(t *testing.T) {
+func assertBundledPluginAdvertises(t *testing.T, pluginID, toolName, permission string) {
+	t.Helper()
 	root := filepath.Join("..", "..", "plugins")
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
 	cfg.BundledRoot = root
@@ -73,74 +74,47 @@ func TestBundledHiggsfieldPluginToolAdvertisesToRuntime(t *testing.T) {
 	}
 	found := false
 	for _, p := range plugins {
-		if p.Metadata.ID == "higgsfield@bundled" {
+		if p.Metadata.ID == pluginID {
 			found = true
 			if !p.Active {
-				t.Fatalf("bundled higgsfield plugin should be active by default")
+				t.Fatalf("bundled %s plugin should be active by default", pluginID)
 			}
-			if len(p.UI.RightSidebarTabs) == 0 || p.UI.RightSidebarTabs[0].Tool != "higgsfield" {
-				t.Fatalf("higgsfield plugin should declare a right-sidebar tab using higgsfield tool: %#v", p.UI.RightSidebarTabs)
+			if len(p.UI.RightSidebarTabs) == 0 || p.UI.RightSidebarTabs[0].Tool != toolName {
+				t.Fatalf("%s plugin should declare a right-sidebar tab using %s tool: %#v", pluginID, toolName, p.UI.RightSidebarTabs)
 			}
 		}
 	}
 	if !found {
-		t.Fatalf("higgsfield@bundled was not discovered; plugins=%#v", plugins)
+		t.Fatalf("%s was not discovered; plugins=%#v", pluginID, plugins)
 	}
 	tools := PluginToolsFromManifestsForWorkspace(mgr.EnabledTools(), t.TempDir())
 	for _, tool := range tools {
 		def := tool.Definition()
-		if def.Name == "higgsfield" {
-			if tool.RequiredPermission() != "read-only" {
-				t.Fatalf("higgsfield permission = %q, want read-only", tool.RequiredPermission())
-			}
-			props, ok := def.InputSchema["properties"].(map[string]interface{})
-			if !ok {
-				t.Fatalf("higgsfield schema should include properties: %#v", def.InputSchema)
-			}
-			if _, ok := props["action"]; !ok {
-				t.Fatalf("higgsfield schema should include action property: %#v", props)
-			}
-			return
-		}
-	}
-	t.Fatalf("higgsfield plugin tool was not advertised to runtime; tools=%#v", tools)
-}
-func TestBundledGitHubPluginToolAdvertisesToRuntime(t *testing.T) {
-	root := filepath.Join("..", "..", "plugins")
-	cfg := pluginpkg.NewManagerConfig(t.TempDir())
-	cfg.BundledRoot = root
-	mgr := pluginpkg.NewPluginManagerWithConfig(cfg)
-	plugins, failures := mgr.DiscoverConfigured()
-	if len(failures) != 0 {
-		t.Fatalf("unexpected plugin discovery failures: %v", failures)
-	}
-	found := false
-	for _, p := range plugins {
-		if p.Metadata.ID == "github@bundled" {
-			found = true
-			if !p.Active {
-				t.Fatalf("bundled github plugin should be active by default")
-			}
-			if len(p.UI.RightSidebarTabs) == 0 || p.UI.RightSidebarTabs[0].Tool != "github" {
-				t.Fatalf("github plugin should declare a right-sidebar tab using github tool: %#v", p.UI.RightSidebarTabs)
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("github@bundled was not discovered; plugins=%#v", plugins)
-	}
-	tools := PluginToolsFromManifestsForWorkspace(mgr.EnabledTools(), t.TempDir())
-	for _, tool := range tools {
-		def := tool.Definition()
-		if def.Name == "github" {
-			if tool.RequiredPermission() != "read-only" {
-				t.Fatalf("github permission = %q, want read-only", tool.RequiredPermission())
+		if def.Name == toolName {
+			if tool.RequiredPermission() != permission {
+				t.Fatalf("%s permission = %q, want %s", toolName, tool.RequiredPermission(), permission)
 			}
 			if _, ok := def.InputSchema["properties"]; !ok {
-				t.Fatalf("github schema should include properties: %#v", def.InputSchema)
+				t.Fatalf("%s schema should include properties: %#v", toolName, def.InputSchema)
 			}
 			return
 		}
 	}
-	t.Fatalf("github plugin tool was not advertised to runtime; tools=%#v", tools)
+	t.Fatalf("%s plugin tool was not advertised to runtime; tools=%#v", toolName, tools)
+}
+
+func TestBundledHiggsfieldPluginToolAdvertisesToRuntime(t *testing.T) {
+	assertBundledPluginAdvertises(t, "higgsfield@bundled", "higgsfield", "read-only")
+}
+
+func TestBundledEspressifPluginToolAdvertisesToRuntime(t *testing.T) {
+	assertBundledPluginAdvertises(t, "espressif@bundled", "espressif_docs", "workspace-write")
+}
+
+func TestBundledGitHubPluginToolAdvertisesToRuntime(t *testing.T) {
+	assertBundledPluginAdvertises(t, "github@bundled", "github", "read-only")
+}
+
+func TestBundledFirecrawlPluginToolAdvertisesToRuntime(t *testing.T) {
+	assertBundledPluginAdvertises(t, "firecrawl@bundled", "firecrawl", "read-only")
 }

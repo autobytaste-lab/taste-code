@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,9 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		return fmt.Errorf("web options are required")
 	}
 	webSettings := cfg.FeatureConfig.WebUI
+	if webSettings.AutoStartFirecrawlLocal {
+		startFirecrawlLocalService(ctx, options.UIConfig.CWD)
+	}
 	host := options.WebOptions.Host
 	if strings.TrimSpace(host) == "" {
 		host = webSettings.Host
@@ -203,4 +207,30 @@ func codexOAuthLoginForWeb(ctx context.Context) (webui.ProviderAuthResult, error
 		AccountID: result.AccountID,
 		ExpiresAt: result.ExpiresAt,
 	}, nil
+}
+
+func startFirecrawlLocalService(ctx context.Context, cwd string) {
+	if strings.TrimSpace(cwd) == "" {
+		if current, err := os.Getwd(); err == nil {
+			cwd = current
+		}
+	}
+	helper := filepath.Join(cwd, ".tastecode", "firecrawl-local.sh")
+	if _, err := os.Stat(helper); err != nil {
+		fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl auto-start skipped; helper not found at %s\n", helper)
+		return
+	}
+	cmd := exec.CommandContext(ctx, helper, "start")
+	cmd.Dir = cwd
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl auto-start failed: %v\n", err)
+		return
+	}
+	go func() {
+		if err := cmd.Wait(); err != nil {
+			fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl local service exited: %v\n", err)
+		}
+	}()
 }

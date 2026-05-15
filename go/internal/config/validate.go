@@ -218,6 +218,7 @@ var topLevelFields = []fieldSpec{
 	{"providerFallbacks", FieldTypeObject},
 	{"trustedRoots", FieldTypeStringArray},
 	{"knowledgeGraph", FieldTypeObject},
+	{"webUI", FieldTypeObject},
 }
 
 var hooksFields = []fieldSpec{
@@ -260,6 +261,17 @@ var performanceFields = []fieldSpec{
 	{"explorerParallelism", FieldTypeNumber},
 	{"agentLaneParallelism", FieldTypeNumber},
 	{"mcpParallelismPerServer", FieldTypeNumber},
+}
+
+var webUIFields = []fieldSpec{
+	{"host", FieldTypeString},
+	{"port", FieldTypeNumber},
+	{"readHeaderTimeoutMs", FieldTypeNumber},
+	{"read_header_timeout_ms", FieldTypeNumber},
+	{"fileTreeDefaultDepth", FieldTypeNumber},
+	{"fileTreeMaxDepth", FieldTypeNumber},
+	{"chatHistoryLimit", FieldTypeNumber},
+	{"autoStartFirecrawlLocal", FieldTypeBool},
 }
 
 var sessionPersistenceFields = []fieldSpec{
@@ -543,6 +555,9 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 	}
 	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
 		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
+	}
+	if webUIVal, ok := object["webUI"]; ok && webUIVal.Type == JsonObject {
+		result.merge(validateObjectKeys(webUIVal.AsObject(), webUIFields, "webUI", source, pathDisplay))
 	}
 	if persistenceVal, ok := object["sessionPersistence"]; ok && persistenceVal.Type == JsonObject {
 		result.merge(validateObjectKeys(persistenceVal.AsObject(), sessionPersistenceFields, "sessionPersistence", source, pathDisplay))

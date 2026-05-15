@@ -1,0 +1,235 @@
+{
+  "name": "firecrawl",
+  "version": "0.1.0",
+  "description": "Firecrawl web search, scrape, crawl, map, and local MCP setup guidance for TasteCode.",
+  "homepage": "https://firecrawl.dev",
+  "repository": "https://github.com/firecrawl/firecrawl",
+  "defaultEnabled": true,
+  "permissions": ["read", "write"],
+  "mcpServers": {
+    "firecrawl-mcp": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "firecrawl-mcp"],
+      "env": {
+        "FIRECRAWL_API_KEY": {
+          "secret": true,
+          "required": false,
+          "scope": "user",
+          "prompt": "Firecrawl API key, optional for self-hosted instances that do not require auth"
+        },
+        "FIRECRAWL_API_URL": {
+          "value": "${FIRECRAWL_API_URL:-}"
+        }
+      },
+      "smokeTests": [
+        {
+          "name": "map-example",
+          "tool": "firecrawl_map",
+          "input": {
+            "url": "https://example.com",
+            "limit": 1
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ]
+    }
+  },
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "firecrawl",
+        "title": "Firecrawl",
+        "icon": "web",
+        "description": "Prepare Firecrawl search, scrape, crawl, map, and MCP setup workflows for web data tasks.",
+        "renderer": "workflowPanel",
+        "tool": "firecrawl",
+        "inputLabel": "URL or research task",
+        "inputHint": "Example: scrape https://example.com or research competitors",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "scrape",
+            "label": "Scrape Plan",
+            "action": "scrape",
+            "primary": true
+          },
+          {
+            "id": "search",
+            "label": "Search Plan",
+            "action": "search"
+          },
+          {
+            "id": "crawl",
+            "label": "Crawl Plan",
+            "action": "crawl"
+          },
+          {
+            "id": "mcp-setup",
+            "label": "MCP Setup",
+            "action": "mcp_setup"
+          },
+          {
+            "id": "self-host",
+            "label": "Self Host",
+            "action": "self_host_plan"
+          },
+          {
+            "id": "setup-local",
+            "label": "Setup Local",
+            "tool": "firecrawl_setup",
+            "action": "self_host_setup"
+          },
+          {
+            "id": "verify-local",
+            "label": "Verify Local",
+            "action": "self_host_verify"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "firecrawl",
+      "description": "Prepare Firecrawl web-data workflows and setup guidance for the firecrawl MCP server without requiring live credentials in default tests.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "guide",
+              "status",
+              "mcp_config",
+              "mcp_setup",
+          "self_host_plan",
+          "self-host",
+          "self_host_setup",
+          "self_host_verify",
+          "search",
+          "scrape",
+              "crawl",
+              "map",
+              "agent",
+              "extract"
+            ],
+            "description": "Firecrawl workflow action. Use mcp_setup for local MCP configuration, self_host_plan for local service planning, and workflow actions for safe prompts before live web-data operations."
+          },
+          "url": {
+            "type": "string",
+            "description": "Optional target URL for scrape, crawl, map, or extraction workflows."
+          },
+          "urls": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Optional list of target URLs for agent or batch workflows."
+          },
+          "query": {
+            "type": "string",
+            "description": "Optional search query."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Research, scraping, crawling, or extraction objective."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "args": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "formats": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Optional requested Firecrawl output formats such as markdown, html, screenshot, links, or json."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional crawl/search limit."
+          },
+          "local": {
+            "type": "boolean",
+            "description": "When true for mcp_config, include FIRECRAWL_API_URL for a local/self-hosted Firecrawl service."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          }
+        }
+      },
+      "command": "./tools/firecrawl.py",
+      "requiredPermission": "read-only"
+    },
+    {
+      "name": "firecrawl_setup",
+      "description": "Install or refresh the workspace-local Firecrawl self-host helper and localhost MCP settings without printing secrets.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "self_host_setup",
+              "self-host-setup",
+              "self_host_verify",
+              "self-host-verify"
+            ],
+            "description": "Use self_host_setup to write the helper/settings and self_host_verify to inspect acceptance."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          },
+          "service_dir": {
+            "type": "string",
+            "description": "Optional Firecrawl checkout path for the generated helper. Defaults to $HOME/.tastecode/services/firecrawl."
+          },
+          "repo_url": {
+            "type": "string",
+            "description": "Optional Firecrawl repository URL for the generated helper."
+          },
+          "api_url": {
+            "type": "string",
+            "description": "Optional local Firecrawl API URL. Defaults to http://localhost:3002."
+          },
+          "auto_start": {
+            "type": "boolean",
+            "description": "When true, set webUI.autoStartFirecrawlLocal in workspace settings."
+          },
+          "write_settings": {
+            "type": "boolean",
+            "description": "When true, update .tastecode/settings.json with the local firecrawl-mcp config."
+          },
+          "create_local_key": {
+            "type": "boolean",
+            "description": "When true, create .tastecode/firecrawl-api-key if missing without printing the value."
+          }
+        }
+      },
+      "command": "./tools/firecrawl.py",
+      "requiredPermission": "workspace-write"
+    }
+  ]
+}

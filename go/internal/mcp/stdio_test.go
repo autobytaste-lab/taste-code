@@ -830,6 +830,37 @@ func TestManagerDiscoversToolsFromStdioConfig(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+func TestManagerZeroTimeoutsUseDefaults(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	script := writeMcpServerScript(t)
+	config := ServerConfig{
+		Name:    "test-server",
+		Command: "python3",
+		Args:    []string{script},
+		Env:     nil,
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 0, 0)
+	if manager.initializeTimeoutMs != DefaultMcpInitializeTimeoutMs {
+		t.Fatalf("expected initialize timeout default %d, got %d", DefaultMcpInitializeTimeoutMs, manager.initializeTimeoutMs)
+	}
+	if manager.listToolsTimeoutMs != DefaultMcpListToolsTimeoutMs {
+		t.Fatalf("expected list-tools timeout default %d, got %d", DefaultMcpListToolsTimeoutMs, manager.listToolsTimeoutMs)
+	}
+
+	tools, err := manager.DiscoverTools(ctx)
+	if err != nil {
+		t.Fatalf("discover tools with defaulted zero timeouts: %v", err)
+	}
+	if len(tools) != 1 {
+		t.Fatalf("expected 1 tool, got %d", len(tools))
+	}
+
+	manager.Shutdown(ctx)
+}
+
 func TestManagerInitializeFailureIncludesServerMethodAndStderr(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -964,6 +995,49 @@ func TestManagerCompatibleWithStrictMcpHandshakeAndToolList(t *testing.T) {
 	}
 	if !hasTextContent(result, "echo:hello") {
 		t.Fatalf("expected echo result, got %#v", result)
+	}
+
+	manager.Shutdown(ctx)
+}
+
+// ============================================================================
+// Test: manager_preserves_initialize_timeout_in_error
+// ============================================================================
+
+func TestManagerPreservesInitializeTimeoutInError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	dir := makeTempDir(t)
+	script := writeScript(t, dir, "silent-mcp.py", `#!/usr/bin/env python3
+import time
+# Keep stdin/stdout open without replying so initialize hits the configured timeout.
+time.sleep(10)
+`)
+
+	config := ServerConfig{
+		Name:    "silent-server",
+		Command: "python3",
+		Args:    []string{script},
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 75, 5000)
+	_, err := manager.DiscoverTools(ctx)
+	if err == nil {
+		t.Fatal("expected initialize timeout error, got nil")
+	}
+	managerErr, ok := err.(*McpServerManagerError)
+	if !ok {
+		t.Fatalf("expected McpServerManagerError, got %T: %v", err, err)
+	}
+	if managerErr.Kind != "timeout" {
+		t.Fatalf("expected timeout error, got %q: %v", managerErr.Kind, err)
+	}
+	if managerErr.TimeoutMs != 75 {
+		t.Fatalf("expected timeout 75 ms, got %d in %q", managerErr.TimeoutMs, err.Error())
+	}
+	if strings.Contains(err.Error(), "after 0 ms") {
+		t.Fatalf("timeout error still reports zero milliseconds: %v", err)
 	}
 
 	manager.Shutdown(ctx)
@@ -2562,4 +2636,93 @@ while True:
 	}
 
 	manager.Shutdown(ctx)
+}
+
+func TestLineStdioFramingRoundTripsInitialize(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	script := writeLineJsonRpcScript(t)
+	config := &ServerConfig{
+		Name:         "line-jsonrpc-server",
+		Command:      "python3",
+		Args:         []string{script},
+		StdioFraming: "line",
+	}
+
+	proc, err := McpStdioProcessSpawn(config)
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	defer proc.Shutdown(ctx)
+
+	req := JsonRpcRequest{
+		JSONRPC: "2.0",
+		ID:      makeJsonRpcId(7),
+		Method:  "initialize",
+		Params:  json.RawMessage(`{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"0.1.0"}}`),
+	}
+
+	resp, err := proc.SendRequest(ctx, req)
+	if err != nil {
+		t.Fatalf("SendRequest: %v", err)
+	}
+	if resp.ID.Value != 7 {
+		t.Fatalf("response id = %v, want 7", resp.ID.Value)
+	}
+	result, ok := resp.Result.(map[string]interface{})
+	if !ok {
+		t.Fatalf("result type = %T", resp.Result)
+	}
+	if result["protocolVersion"] != "2025-03-26" {
+		t.Fatalf("protocolVersion = %v", result["protocolVersion"])
+	}
+}
+
+func TestFirecrawlMcpDefaultsToLineStdioFraming(t *testing.T) {
+	cfg := &ServerConfig{Name: "firecrawl-mcp", Command: "npx", Args: []string{"-y", "firecrawl-mcp"}}
+	if got := normalizeStdioFraming(cfg); got != "line" {
+		t.Fatalf("normalizeStdioFraming(firecrawl) = %q, want line", got)
+	}
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+		t.Fatalf("firecrawl frame = %q, want newline-delimited JSON", got)
+	}
+}
+
+func TestEncodeLineFrame(t *testing.T) {
+	payload := []byte(`{"jsonrpc":"2.0","id":1}`)
+	if got := string(encodeLineFrame(payload)); got != string(payload)+"\n" {
+		t.Fatalf("encodeLineFrame = %q", got)
+	}
+}
+
+const lineJsonrpcScript = `#!/usr/bin/env python3
+import json, sys
+
+for line in sys.stdin.buffer:
+    if not line.strip():
+        continue
+    request = json.loads(line.decode())
+    if 'id' not in request:
+        continue
+    if request.get('method') == 'initialize':
+        response = {
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'protocolVersion': request['params']['protocolVersion'],
+                'capabilities': {'tools': {}},
+                'serverInfo': {'name': 'line-fake-mcp', 'version': '0.1.0'},
+            },
+        }
+    else:
+        response = {'jsonrpc': '2.0', 'id': request['id'], 'result': {}}
+    sys.stdout.buffer.write((json.dumps(response) + '\n').encode())
+    sys.stdout.buffer.flush()
+`
+
+func writeLineJsonRpcScript(t *testing.T) string {
+	t.Helper()
+	dir := makeTempDir(t)
+	return writeScript(t, dir, "line-jsonrpc-mcp.py", lineJsonrpcScript)
 }

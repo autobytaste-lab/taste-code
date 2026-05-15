@@ -28,7 +28,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _sidebarSearch = value;
         });
       },
-      onNewChat: _startNewStandaloneChat,
+      onNewChat: _startNewLocalChat,
+      onNewStandaloneChat: _startNewStandaloneChat,
       onAddProject: _openAddProjectDialog,
       onOpenProject: _openSidebarProject,
       onRevealProject: _revealSidebarProject,
@@ -43,6 +44,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onOpenPlugins: _openPluginsPage,
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
+      performanceProbe: _chatPerformanceProbe,
     );
   }
 
@@ -200,6 +202,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _rightPanelVisible = false;
         });
       },
+      performanceProbe: _chatPerformanceProbe,
       onReadMarkdownArtifact: (tab) {
         return _api.fetchFileContent(
           tab.absolutePath,

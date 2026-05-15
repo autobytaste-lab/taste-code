@@ -24,24 +24,36 @@ MONITOR_TOKEN="${TASTECODE_MONITOR_TOKEN:-tastecode-local-monitor}"
 MONITOR_RETENTION_DAYS="${TASTECODE_MONITOR_RETENTION_DAYS:-30}"
 MONITOR_RUNTIME_ID="${TASTECODE_MONITOR_RUNTIME_ID:-local-runtime-api}"
 MONITOR_RUNTIME_NAME="${TASTECODE_MONITOR_RUNTIME_NAME:-Local TasteCode runtime API}"
+FIRECRAWL_HELPER="$ROOT_DIR/.tastecode/firecrawl-local.sh"
+FIRECRAWL_LOG="$ROOT_DIR/.tastecode/firecrawl-local.log"
+FIRECRAWL_MODE="${TASTECODE_FIRECRAWL_MODE:-}"
+FIRECRAWL_API_URL="${FIRECRAWL_API_URL:-}"
+FIRECRAWL_API_KEY_FILE="${FIRECRAWL_API_KEY_FILE:-$ROOT_DIR/.tastecode/firecrawl-api-key}"
+FIRECRAWL_LOCAL_DEFAULT_API_URL="http://localhost:3002"
 
 usage() {
   cat >&2 <<'EOF'
-Usage: ./server.sh [--host HOST] [--port PORT] [--tunnel|--no-tunnel] [--monitor|--no-monitor]
+Usage: ./server.sh [--host HOST] [--port PORT] [--tunnel|--no-tunnel] [--monitor|--no-monitor] [--firecrawl|--no-firecrawl]
 
 Defaults:
   --host 0.0.0.0       Listen on localhost and LAN interfaces for iPhone access
   --port 8765
   tunnel auto          Start a Cloudflare quick tunnel when cloudflared is installed
   monitor auto         Start/use local runtime monitor telemetry by default
+  firecrawl auto       Start local Firecrawl when webUI.autoStartFirecrawlLocal is true
 
 Environment:
-  TASTECODE_WEB_HOST     Override default host
-  TASTECODE_WEB_PORT     Override default port
-  TASTECODE_TUNNEL_MODE  auto, on, or off
-  TASTECODE_MONITOR_MODE auto, on, or off
-  TASTECODE_MONITOR_PORT 8775
-  TASTECODE_MONITOR_TOKEN tastecode-local-monitor
+  TASTECODE_WEB_HOST       Override default host
+  TASTECODE_WEB_PORT       Override default port
+  TASTECODE_TUNNEL_MODE    auto, on, or off
+  TASTECODE_MONITOR_MODE   auto, on, or off
+  TASTECODE_MONITOR_PORT   8775
+  TASTECODE_MONITOR_TOKEN  tastecode-local-monitor
+  TASTECODE_FIRECRAWL_MODE auto, on, or off
+  FIRECRAWL_SERVICE_DIR    Firecrawl checkout, default ~/.tastecode/services/firecrawl
+  FIRECRAWL_API_URL        Local Firecrawl API URL used only with --firecrawl/TASTECODE_FIRECRAWL_MODE, default http://localhost:3002
+  FIRECRAWL_API_KEY        Local/hosted Firecrawl key for firecrawl-mcp
+  FIRECRAWL_API_KEY_FILE   Auto-generated local key file, default .tastecode/firecrawl-api-key
 EOF
 }
 
@@ -61,6 +73,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-monitor)
       MONITOR_MODE="off"
+      shift
+      ;;
+    --firecrawl)
+      FIRECRAWL_MODE="on"
+      shift
+      ;;
+    --no-firecrawl)
+      FIRECRAWL_MODE="off"
       shift
       ;;
     --host)
@@ -120,6 +140,159 @@ case "$monitor_mode_normalized" in
     exit 1
     ;;
 esac
+
+read_firecrawl_auto_setting() {
+  python3 - "$ROOT_DIR/.tastecode/settings.json" "$LOCAL_SETTINGS" <<'PY'
+import json
+import os
+import sys
+
+value = False
+for path in sys.argv[1:]:
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        continue
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except Exception:
+        continue
+    if not isinstance(data, dict):
+        continue
+    web_ui = data.get("webUI")
+    if isinstance(web_ui, dict) and "autoStartFirecrawlLocal" in web_ui:
+        value = bool(web_ui.get("autoStartFirecrawlLocal"))
+print("true" if value else "false")
+PY
+}
+
+firecrawl_mode_normalized="$(printf '%s' "${FIRECRAWL_MODE:-auto}" | tr '[:upper:]' '[:lower:]')"
+case "$firecrawl_mode_normalized" in
+  auto|"")
+    if [[ "$(read_firecrawl_auto_setting)" == "true" ]]; then
+      FIRECRAWL_MODE="auto"
+    else
+      FIRECRAWL_MODE="off"
+    fi
+    ;;
+  on|1|true|yes|enabled) FIRECRAWL_MODE="on" ;;
+  off|0|false|no|disabled) FIRECRAWL_MODE="off" ;;
+  *)
+    echo "server.sh: invalid TASTECODE_FIRECRAWL_MODE '$FIRECRAWL_MODE' (expected auto, on, or off)" >&2
+    exit 1
+    ;;
+esac
+
+firecrawl_check_host_port() {
+  python3 - "$FIRECRAWL_API_URL" <<'PY'
+from urllib.parse import urlparse
+import sys
+
+parsed = urlparse(sys.argv[1])
+host = parsed.hostname or "127.0.0.1"
+port = parsed.port or (443 if parsed.scheme == "https" else 80)
+print(host)
+print(port)
+PY
+}
+
+firecrawl_http_ready() {
+  if ! command -v curl >/dev/null 2>&1; then
+    return 1
+  fi
+  curl -fsS -m 5 "$FIRECRAWL_API_URL" >/dev/null 2>&1
+}
+
+ensure_firecrawl_api_key() {
+  if [[ -n "${FIRECRAWL_API_KEY:-}" ]]; then
+    export FIRECRAWL_API_KEY
+    return 0
+  fi
+
+  mkdir -p "$(dirname "$FIRECRAWL_API_KEY_FILE")"
+  if [[ -s "$FIRECRAWL_API_KEY_FILE" ]]; then
+    FIRECRAWL_API_KEY="$(tr -d '\r\n' <"$FIRECRAWL_API_KEY_FILE")"
+  else
+    if command -v openssl >/dev/null 2>&1; then
+      FIRECRAWL_API_KEY="fc-local-$(openssl rand -hex 24)"
+    else
+      FIRECRAWL_API_KEY="$(python3 - <<'PY'
+import secrets
+print("fc-local-" + secrets.token_hex(24))
+PY
+)"
+    fi
+    umask 077
+    printf '%s\n' "$FIRECRAWL_API_KEY" >"$FIRECRAWL_API_KEY_FILE"
+  fi
+
+  export FIRECRAWL_API_KEY
+  echo "Firecrawl local API key is set from $FIRECRAWL_API_KEY_FILE"
+}
+
+start_firecrawl_if_enabled() {
+  if [[ "$FIRECRAWL_MODE" == "off" ]]; then
+    return 0
+  fi
+
+  if [[ -z "${FIRECRAWL_API_URL:-}" ]]; then
+    FIRECRAWL_API_URL="$FIRECRAWL_LOCAL_DEFAULT_API_URL"
+  fi
+  export FIRECRAWL_API_URL
+  ensure_firecrawl_api_key
+  if firecrawl_http_ready; then
+    echo "Firecrawl local API already reachable at $FIRECRAWL_API_URL"
+    return 0
+  fi
+
+  if [[ ! -x "$FIRECRAWL_HELPER" ]]; then
+    echo "server.sh: Firecrawl helper is missing or not executable: $FIRECRAWL_HELPER" >&2
+    [[ "$FIRECRAWL_MODE" == "on" ]] && exit 1
+    return 0
+  fi
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "server.sh: docker is required to auto-start self-hosted Firecrawl" >&2
+    [[ "$FIRECRAWL_MODE" == "on" ]] && exit 1
+    return 0
+  fi
+
+  echo "Starting self-hosted Firecrawl local API at $FIRECRAWL_API_URL; log: $FIRECRAWL_LOG"
+  if [[ "$FIRECRAWL_MODE" == "auto" ]]; then
+    (
+      if ! "$FIRECRAWL_HELPER" start >"$FIRECRAWL_LOG" 2>&1; then
+        {
+          echo
+          echo "server.sh: Firecrawl local background start failed. See log above."
+        } >>"$FIRECRAWL_LOG"
+      fi
+    ) &
+    FIRECRAWL_START_PID="$!"
+    echo "Firecrawl local startup is running in the background; TasteCode will continue starting."
+    return 0
+  fi
+
+  if ! "$FIRECRAWL_HELPER" start >"$FIRECRAWL_LOG" 2>&1; then
+    echo "server.sh: Firecrawl local start failed. Log: $FIRECRAWL_LOG" >&2
+    tail -120 "$FIRECRAWL_LOG" >&2 || true
+    [[ "$FIRECRAWL_MODE" == "on" ]] && exit 1
+    return 0
+  fi
+
+  local firecrawl_host_port firecrawl_host firecrawl_port
+  firecrawl_host_port="$(firecrawl_check_host_port)"
+  firecrawl_host="$(printf '%s\n' "$firecrawl_host_port" | sed -n '1p')"
+  firecrawl_port="$(printf '%s\n' "$firecrawl_host_port" | sed -n '2p')"
+  for _ in {1..60}; do
+    if firecrawl_http_ready || port_open "$firecrawl_host" "$firecrawl_port"; then
+      echo "Firecrawl local API is starting/reachable at $FIRECRAWL_API_URL"
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo "server.sh: timed out waiting for Firecrawl local API at $FIRECRAWL_API_URL. Log: $FIRECRAWL_LOG" >&2
+  tail -120 "$FIRECRAWL_LOG" >&2 || true
+  [[ "$FIRECRAWL_MODE" == "on" ]] && exit 1
+}
 
 local_check_host() {
   case "$1" in
@@ -344,6 +517,7 @@ echo "Building TasteCode runtime"
 )
 
 start_monitor_if_enabled
+start_firecrawl_if_enabled
 
 runtime_args=(web --host "$WEB_HOST" --port "$WEB_PORT")
 if [[ "$MONITOR_MODE" != "off" ]]; then

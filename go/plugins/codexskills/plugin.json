@@ -1,0 +1,89 @@
+{
+  "name": "codexskills",
+  "version": "0.1.0",
+  "description": "Independent TasteCode plugin for loading skills from the local Codex plugin cache at /Users/dev/.codex/plugins/cache.",
+  "defaultEnabled": true,
+  "permissions": ["read", "write"],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "codexskills",
+        "title": "Codex Skills",
+        "icon": "extension",
+        "description": "List, search, load, and run skills discovered from the local Codex plugin cache independently of Superpower.",
+        "renderer": "workflowPanel",
+        "tool": "codex_skill",
+        "inputLabel": "Skill or search query",
+        "inputHint": "Example: documents, spreadsheets, presentations, gmail, or docx",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "search",
+            "label": "Search",
+            "action": "search",
+            "primary": true
+          },
+          {
+            "id": "list",
+            "label": "List",
+            "action": "list"
+          },
+          {
+            "id": "guide",
+            "label": "Guide",
+            "action": "guide"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "codex_skill",
+      "description": "Load and run independent skills discovered from /Users/dev/.codex/plugins/cache. This plugin is separate from Superpower.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["guide", "status", "list", "search", "load", "run"],
+            "description": "Skill operation. Use list/search to discover cache skills, load to read a skill, and run to compose a prompt using a skill."
+          },
+          "name": {
+            "type": "string",
+            "description": "Skill name such as documents, presentations, spreadsheets, gmail, or gmail-inbox-triage."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over cache skill names, descriptions, and contents."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional task or context to include when composing a prompt with action=run."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Alias for args/query depending on action."
+          },
+          "cache_root": {
+            "type": "string",
+            "description": "Optional Codex plugin cache root. Defaults to /Users/dev/.codex/plugins/cache."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./tools/codex_skill.py",
+      "requiredPermission": "read-only"
+    }
+  ]
+}

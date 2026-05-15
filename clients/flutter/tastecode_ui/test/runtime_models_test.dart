@@ -12,6 +12,7 @@ void main() {
     String title = 'Chat history',
     String preview = 'preview',
     DateTime? createdAt,
+    DateTime? updatedAt,
     bool active = false,
     bool running = false,
     int userCount = 1,
@@ -29,6 +30,7 @@ void main() {
       running: running,
       status: running ? 'running' : 'ready',
       createdAt: createdAt ?? DateTime.utc(2026, 5, 12),
+      updatedAt: updatedAt,
     );
   }
 
@@ -508,6 +510,75 @@ void main() {
       ['chat-newest', 'chat-duplicate', 'chat-oldest'],
     );
     expect(merged[1].title, 'newer duplicate');
+  });
+
+  test('project chat history sorts latest activity datetime first', () {
+    final olderCreatedRecentlyUpdated = historyItem(
+      'chat-recent-activity',
+      title: 'recent activity',
+      createdAt: DateTime.utc(2026, 5, 10, 12),
+      updatedAt: DateTime.utc(2026, 5, 12, 12, 10),
+    );
+    final newerCreatedOlderActivity = historyItem(
+      'chat-newer-created',
+      title: 'newer created',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 9),
+      updatedAt: DateTime.utc(2026, 5, 12, 12, 9),
+    );
+    final oldestActivity = historyItem(
+      'chat-oldest-activity',
+      title: 'oldest activity',
+      createdAt: DateTime.utc(2026, 5, 11, 12),
+      updatedAt: DateTime.utc(2026, 5, 11, 12),
+    );
+
+    final merged = mergeProjectChatHistory(
+      local: const [],
+      saved: [
+        newerCreatedOlderActivity,
+        oldestActivity,
+        olderCreatedRecentlyUpdated
+      ],
+    );
+
+    expect(
+      merged.map((item) => item.chatId),
+      ['chat-recent-activity', 'chat-newer-created', 'chat-oldest-activity'],
+    );
+  });
+
+  test('activating a hydrated chat does not change its history order datetime',
+      () {
+    final store = ConversationStore();
+    final oldActivity = DateTime.utc(2026, 5, 12, 12);
+    final newerActivity = DateTime.utc(2026, 5, 12, 13);
+    store.upsertSummary(ConversationSummary(
+      chatId: 'chat-old',
+      title: 'older chat',
+      createdAt: DateTime.utc(2026, 5, 10),
+      updatedAt: oldActivity,
+      messageCount: 1,
+    ));
+    store.upsertSummary(ConversationSummary(
+      chatId: 'chat-new',
+      title: 'newer chat',
+      createdAt: DateTime.utc(2026, 5, 11),
+      updatedAt: newerActivity,
+      messageCount: 1,
+    ));
+
+    store.activateHydrated(ChatConversation(
+      id: 'chat-old',
+      title: 'older chat',
+      createdAt: DateTime.utc(2026, 5, 10),
+    )..messages.add(ChatMessage.user('older chat')));
+
+    final history = sortProjectChatHistoryByCreatedDesc(
+      store.summaries.values.map(ProjectChatHistoryItem.fromSummary),
+    );
+
+    expect(history.map((item) => item.chatId), ['chat-new', 'chat-old']);
+    expect(store.summaryFor('chat-old')?.updatedAt, oldActivity);
   });
 
   test('project chat history archive removal does not rotate remaining items',

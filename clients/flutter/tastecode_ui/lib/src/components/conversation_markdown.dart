@@ -630,16 +630,17 @@ class _InlineMarkdownArtifactPreviewState
   @override
   Widget build(BuildContext context) {
     return Container(
+      key: const ValueKey('inline-markdown-artifact-dark-container'),
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: const Color(0xff0b0f17),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: const Color(0x663b4352)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x0d000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
+            color: Color(0x33000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
           ),
         ],
       ),
@@ -732,7 +733,8 @@ class _InlineMarkdownArtifactHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xfffafafa),
+      key: const ValueKey('inline-markdown-artifact-dark-header'),
+      color: const Color(0xff0f1520),
       child: InkWell(
         onTap: onToggleExpanded,
         onSecondaryTapDown: (details) => showArtifactLinkMenu(
@@ -1057,8 +1059,9 @@ class _AssistantMarkdownContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final effectiveStyleSheet =
         styleSheet ?? _assistantMarkdownStyleSheet(context, baseStyle);
+    final Widget content;
     if (!_markdownContainsMermaidFence(text)) {
-      return _AssistantMarkdownBody(
+      content = _AssistantMarkdownBody(
         text: text,
         selectable: selectable,
         styleSheet: effectiveStyleSheet,
@@ -1068,32 +1071,34 @@ class _AssistantMarkdownContent extends StatelessWidget {
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       );
+    } else {
+      final blocks = _splitMarkdownArtifactBlocks(text);
+      if (blocks.isEmpty) {
+        content = const SizedBox.shrink();
+      } else {
+        content = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final block in blocks)
+              if (block.isMermaid)
+                _MermaidDiagramCard(source: block.content)
+              else if (block.content.trim().isNotEmpty)
+                _AssistantMarkdownBody(
+                  text: block.content,
+                  selectable: selectable,
+                  styleSheet: effectiveStyleSheet,
+                  syntaxHighlighter: syntaxHighlighter,
+                  workspacePath: workspacePath,
+                  onShowArtifactInReview: onShowArtifactInReview,
+                  onOpenBrowserTarget: onOpenBrowserTarget,
+                  onOpenArtifact: onOpenArtifact,
+                ),
+          ],
+        );
+      }
     }
-
-    final blocks = _splitMarkdownArtifactBlocks(text);
-    if (blocks.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final block in blocks)
-          if (block.isMermaid)
-            _MermaidDiagramCard(source: block.content)
-          else if (block.content.trim().isNotEmpty)
-            _AssistantMarkdownBody(
-              text: block.content,
-              selectable: selectable,
-              styleSheet: effectiveStyleSheet,
-              syntaxHighlighter: syntaxHighlighter,
-              workspacePath: workspacePath,
-              onShowArtifactInReview: onShowArtifactInReview,
-              onOpenBrowserTarget: onOpenBrowserTarget,
-              onOpenArtifact: onOpenArtifact,
-            ),
-      ],
-    );
+    return content;
   }
 }
 

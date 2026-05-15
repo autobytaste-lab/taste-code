@@ -97,6 +97,19 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     return null;
   }
 
+  ChatConversation? _chatByIdAnyScope(String id) {
+    final target = id.trim();
+    if (target.isEmpty) {
+      return null;
+    }
+    for (final chat in _chats) {
+      if (chat.id == target) {
+        return chat;
+      }
+    }
+    return null;
+  }
+
   ChatConversation? _cachedHistoryChat(String chatId) {
     final id = chatId.trim();
     if (id.isEmpty) {
@@ -219,6 +232,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (chatId.isEmpty || _hydratingChatIds.contains(chatId)) {
       return;
     }
+    final hydrationStartedAt = DateTime.now();
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
@@ -244,6 +258,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         conversation,
         workspacePath: _workspacePath,
         context: freshChatRuntimeContext(_session),
+      );
+      final retainedTextChars = detail.chat.messages.fold<int>(
+        0,
+        (total, message) => total + message.text.length,
+      );
+      _chatPerformanceProbe.recordHistoryHydration(
+        chatId: chatId,
+        messageCount: detail.chat.messages.length,
+        retainedTextChars: retainedTextChars,
+        duration: DateTime.now().difference(hydrationStartedAt),
       );
       _setHomeState(() {
         final wasActive = _activeChatId == chatId;

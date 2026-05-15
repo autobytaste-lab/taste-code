@@ -18,7 +18,18 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
-const mcpDiscoveryCacheTTL = 30 * time.Second
+const (
+	mcpDiscoveryCacheTTL          = 30 * time.Second
+	DefaultMcpInitializeTimeoutMs = uint64(15000)
+	DefaultMcpListToolsTimeoutMs  = uint64(30000)
+)
+
+func normalizeMcpTimeoutMs(value, fallback uint64) uint64 {
+	if value == 0 {
+		return fallback
+	}
+	return value
+}
 
 // ============================================================================
 // MCP Protocol Types (not already in server.go)
@@ -96,7 +107,7 @@ func (e *McpServerManagerError) Error() string {
 	}
 }
 
-func annotateMcpProcessError(err error, serverName, method string, process *McpStdioProcess) error {
+func annotateMcpProcessError(err error, serverName, method string, process *McpStdioProcess, timeoutMs uint64) error {
 	if err == nil {
 		return nil
 	}
@@ -111,6 +122,9 @@ func annotateMcpProcessError(err error, serverName, method string, process *McpS
 		}
 		if annotated.Method == "" {
 			annotated.Method = method
+		}
+		if annotated.Kind == "timeout" && annotated.TimeoutMs == 0 {
+			annotated.TimeoutMs = timeoutMs
 		}
 		if message != err.Error() {
 			annotated.Message = message
@@ -218,6 +232,8 @@ type ManagedMcpServer struct {
 
 // NewMcpServerManager creates a new server manager from the given configs.
 func NewMcpServerManager(configs []ServerConfig, initializeTimeoutMs, listToolsTimeoutMs uint64) *McpServerManager {
+	initializeTimeoutMs = normalizeMcpTimeoutMs(initializeTimeoutMs, DefaultMcpInitializeTimeoutMs)
+	listToolsTimeoutMs = normalizeMcpTimeoutMs(listToolsTimeoutMs, DefaultMcpListToolsTimeoutMs)
 	sm := &McpServerManager{
 		servers:             make(map[string]*ManagedMcpServer),
 		toolIndex:           make(map[string]ToolRoute),
@@ -1292,7 +1308,8 @@ func (sm *McpServerManager) initializeServer(ctx context.Context, serverName str
 		Params:  json.RawMessage(initJSON),
 	}
 
-	ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(sm.initializeTimeoutMs)*time.Millisecond)
+	timeoutMs := normalizeMcpTimeoutMs(sm.initializeTimeoutMs, DefaultMcpInitializeTimeoutMs)
+	ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
 	process := server.process
@@ -1313,7 +1330,7 @@ func (sm *McpServerManager) initializeServer(ctx context.Context, serverName str
 			if shouldResetServer(err) {
 				sm.resetServer(serverName)
 			}
-			annotated := annotateMcpProcessError(err, serverName, "initialize", process)
+			annotated := annotateMcpProcessError(err, serverName, "initialize", process, timeoutMs)
 			sm.markServerError(serverName, "initialize_handshake", annotated)
 			return annotated
 		}
@@ -1490,7 +1507,8 @@ func (sm *McpServerManager) initializeWebSocketServer(ctx context.Context, serve
 			return err
 		}
 		server.wsClient = NewMcpWebSocketClient(serverName, server.config.URL, mergedMcpOAuthHeaders(serverName, server.config.Headers), server.config.HeadersHelper, sm.listToolsTimeoutMs)
-		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(sm.initializeTimeoutMs)*time.Millisecond)
+		connectTimeoutMs := normalizeMcpTimeoutMs(sm.initializeTimeoutMs, DefaultMcpInitializeTimeoutMs)
+		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(connectTimeoutMs)*time.Millisecond)
 		defer cancel()
 		if err := server.wsClient.Connect(connectCtx); err != nil {
 			managerErr := &McpServerManagerError{
@@ -1592,7 +1610,8 @@ func (sm *McpServerManager) initializeSSEServer(ctx context.Context, serverName 
 		cfg.Headers = headers
 		cfg.Timeout = timeout
 		sseClient := NewSSEClient(cfg)
-		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(sm.initializeTimeoutMs)*time.Millisecond)
+		connectTimeoutMs := normalizeMcpTimeoutMs(sm.initializeTimeoutMs, DefaultMcpInitializeTimeoutMs)
+		connectCtx, cancel := context.WithTimeout(ctx, time.Duration(connectTimeoutMs)*time.Millisecond)
 		defer cancel()
 		if err := sseClient.Start(connectCtx); err != nil {
 			managerErr := &McpServerManagerError{
@@ -1683,6 +1702,7 @@ func hasAuthorizationHeader(headers map[string]string) bool {
 }
 
 func (sm *McpServerManager) sendServerRequest(ctx context.Context, serverName, method string, params json.RawMessage, timeoutMs uint64) (*JsonRpcResponse, error) {
+	timeoutMs = normalizeMcpTimeoutMs(timeoutMs, sm.listToolsTimeoutMs)
 	requestID := sm.nextRequestID.Add(1)
 	req := JsonRpcRequest{
 		JSONRPC: "2.0",
@@ -1718,7 +1738,7 @@ func (sm *McpServerManager) sendServerRequest(ctx context.Context, serverName, m
 		}
 		response, err := process.SendRequest(ctxWithTimeout, req)
 		if err != nil {
-			return nil, annotateMcpProcessError(err, serverName, method, process)
+			return nil, annotateMcpProcessError(err, serverName, method, process, timeoutMs)
 		}
 		return response, nil
 	}
@@ -1786,6 +1806,7 @@ func (sm *McpServerManager) sendServerRequest(ctx context.Context, serverName, m
 }
 
 func (sm *McpServerManager) sendServerNotification(ctx context.Context, serverName, method string, params json.RawMessage, timeoutMs uint64) error {
+	timeoutMs = normalizeMcpTimeoutMs(timeoutMs, sm.listToolsTimeoutMs)
 	ctxWithTimeout, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 
@@ -2096,6 +2117,7 @@ type McpStdioProcess struct {
 	stdout           io.ReadCloser
 	stderr           io.ReadCloser
 	stderrTail       *processOutputTail
+	stdioFraming     string
 	pid              uint32
 	killed           atomic.Bool
 	writeMu          sync.Mutex
@@ -2152,6 +2174,7 @@ func McpStdioProcessSpawn(config *ServerConfig) (*McpStdioProcess, error) {
 		stdout:           stdout,
 		stderr:           stderr,
 		stderrTail:       stderrTail,
+		stdioFraming:     normalizeStdioFraming(config),
 		pid:              uint32(cmd.Process.Pid),
 		pendingResponses: make(map[string]chan mcpResponseResult),
 		readerDone:       make(chan struct{}),
@@ -2202,8 +2225,7 @@ func (p *McpStdioProcess) SendRequest(ctx context.Context, req JsonRpcRequest) (
 		}
 	}
 
-	// Encode as Content-Length framed message
-	framed := encodeFrame(requestData)
+	framed := p.encodeStdioMessage(requestData)
 	key, err := jsonRpcIDKey(req.ID)
 	if err != nil {
 		return nil, err
@@ -2270,7 +2292,7 @@ func (p *McpStdioProcess) SendNotification(notification JsonRpcNotification) err
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
-	if _, err := p.stdin.Write(encodeFrame(requestData)); err != nil {
+	if _, err := p.stdin.Write(p.encodeStdioMessage(requestData)); err != nil {
 		return &McpServerManagerError{
 			Kind:    "transport",
 			Message: fmt.Sprintf("failed to write notification: %v", err),
@@ -2353,8 +2375,7 @@ func jsonRpcIDKey(id JsonRpcId) (string, error) {
 
 // readResponse reads a JSON-RPC response from the process stdout.
 func (p *McpStdioProcess) readResponse() (*JsonRpcResponse, error) {
-	// Read Content-Length framed message
-	payload, err := p.readFrame()
+	payload, err := p.readStdioMessage()
 	if err != nil {
 		return nil, &McpServerManagerError{
 			Kind:    "transport",
@@ -2380,6 +2401,20 @@ func (p *McpStdioProcess) readResponse() (*JsonRpcResponse, error) {
 	}
 
 	return &response, nil
+}
+
+func (p *McpStdioProcess) encodeStdioMessage(payload []byte) []byte {
+	if isLineStdioFraming(p.stdioFraming) {
+		return encodeLineFrame(payload)
+	}
+	return encodeFrame(payload)
+}
+
+func (p *McpStdioProcess) readStdioMessage() ([]byte, error) {
+	if isLineStdioFraming(p.stdioFraming) {
+		return p.readLineFrame()
+	}
+	return p.readFrame()
 }
 
 // readFrame reads a Content-Length framed message from stdout.
@@ -2424,6 +2459,22 @@ func (p *McpStdioProcess) readFrame() ([]byte, error) {
 	}
 
 	return payload, nil
+}
+
+// readLineFrame reads a newline-delimited JSON message from stdout.
+func (p *McpStdioProcess) readLineFrame() ([]byte, error) {
+	line, err := p.readLine()
+	if err != nil {
+		return nil, err
+	}
+	line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+	if strings.TrimSpace(line) == "" {
+		return nil, &McpServerManagerError{
+			Kind:    "invalid_response",
+			Message: "empty line-delimited JSON-RPC response",
+		}
+	}
+	return []byte(line), nil
 }
 
 // readLine reads a single line from stdout.
@@ -2515,6 +2566,36 @@ func (p *McpStdioProcess) Shutdown(ctx context.Context) error {
 // Helper Functions
 // ============================================================================
 
+func normalizeStdioFraming(config *ServerConfig) string {
+	if config == nil {
+		return "content-length"
+	}
+	framing := strings.ToLower(strings.TrimSpace(config.StdioFraming))
+	if framing != "" {
+		return framing
+	}
+	if strings.EqualFold(strings.TrimSpace(config.Name), "firecrawl-mcp") {
+		return "line"
+	}
+	if strings.EqualFold(strings.TrimSpace(config.Command), "npx") {
+		for _, arg := range config.Args {
+			if strings.EqualFold(strings.TrimSpace(arg), "firecrawl-mcp") {
+				return "line"
+			}
+		}
+	}
+	return "content-length"
+}
+
+func isLineStdioFraming(framing string) bool {
+	switch strings.ToLower(strings.TrimSpace(framing)) {
+	case "line", "jsonl", "newline", "newline-json":
+		return true
+	default:
+		return false
+	}
+}
+
 // encodeFrame encodes a payload as a Content-Length framed message.
 func encodeFrame(payload []byte) []byte {
 	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(payload))
@@ -2522,6 +2603,14 @@ func encodeFrame(payload []byte) []byte {
 	framed.WriteString(header)
 	framed.Write(payload)
 	return framed.Bytes()
+}
+
+// encodeLineFrame encodes a payload as newline-delimited JSON.
+func encodeLineFrame(payload []byte) []byte {
+	framed := make([]byte, 0, len(payload)+1)
+	framed = append(framed, payload...)
+	framed = append(framed, '\n')
+	return framed
 }
 
 // isRetryableError checks if an error is retryable.
