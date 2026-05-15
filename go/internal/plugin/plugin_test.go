@@ -221,6 +221,37 @@ func TestPluginManifest_RightSidebarActionExecution(t *testing.T) {
 	}
 }
 
+func TestBundledGitHubManifest_RightSidebarActionExecution(t *testing.T) {
+	manifestPath := filepath.Join("..", "..", "plugins", "github", "plugin.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read github plugin manifest: %v", err)
+	}
+	var manifest PluginManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("unmarshal github plugin manifest: %v", err)
+	}
+	if len(manifest.UI.RightSidebarTabs) != 1 {
+		t.Fatalf("right sidebar tab count = %d, want 1", len(manifest.UI.RightSidebarTabs))
+	}
+	actions := map[string]string{}
+	for _, action := range manifest.UI.RightSidebarTabs[0].Actions {
+		actions[action.Action] = action.Execution
+	}
+	want := map[string]string{
+		"issue_plan":    "assistant_workflow",
+		"pr_review":     "assistant_workflow",
+		"release_notes": "assistant_workflow",
+		"mcp_setup":     "direct",
+		"status":        "direct",
+	}
+	for action, execution := range want {
+		if got := actions[action]; got != execution {
+			t.Fatalf("github action %s execution = %q, want %q", action, got, execution)
+		}
+	}
+}
+
 func TestPluginManifest_Validation(t *testing.T) {
 	cfg := NewManagerConfig("")
 
