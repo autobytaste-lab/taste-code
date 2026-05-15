@@ -934,7 +934,7 @@ git commit -m "feat(ui): render high-pressure streams cheaply"
 - Modify: `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_text.dart`
 - Test: `clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart`
 
-- [ ] **Step 1: Add pure helper test for scroll following**
+- [x] **Step 1: Add pure helper test for scroll following**
 
 Append to `ChatPerformancePolicy` tests:
 
@@ -961,7 +961,7 @@ test('shouldFollowStreamingOutput only follows near bottom', () {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run:
 
@@ -972,7 +972,7 @@ flutter test test/chat_performance_diagnostics_test.dart --plain-name "shouldFol
 
 Expected: FAIL because `shouldFollowStreamingOutput` does not exist.
 
-- [ ] **Step 3: Implement scroll-follow helper**
+- [x] **Step 3: Implement scroll-follow helper**
 
 Add to `ChatPerformancePolicy`:
 
@@ -988,7 +988,7 @@ Add to `ChatPerformancePolicy`:
   }
 ```
 
-- [ ] **Step 4: Use helper before autoscroll during streaming**
+- [x] **Step 4: Use helper before autoscroll during streaming**
 
 Find the existing `_scrollToBottom` or `_scheduleScrollToBottom` call after stream text flush in `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_text.dart`. Gate automatic streaming scrolls with:
 
@@ -1014,7 +1014,7 @@ Find the existing `_scrollToBottom` or `_scheduleScrollToBottom` call after stre
 
 Keep explicit user-triggered navigation scrolls unchanged.
 
-- [ ] **Step 5: Run diagnostics tests**
+- [x] **Step 5: Run diagnostics tests**
 
 Run:
 

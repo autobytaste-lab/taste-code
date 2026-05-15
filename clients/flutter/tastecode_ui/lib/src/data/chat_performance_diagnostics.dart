@@ -165,6 +165,16 @@ class ChatPerformancePolicy {
   final Duration normalStreamFlushDelay;
   final Duration relaxedStreamFlushDelay;
 
+  bool shouldFollowStreamingOutput({
+    required double pixels,
+    required double maxScrollExtent,
+    required double viewportDimension,
+  }) {
+    final distanceFromBottom = maxScrollExtent - pixels;
+    final threshold = viewportDimension * 0.35;
+    return distanceFromBottom <= threshold;
+  }
+
   ChatPerformanceDecision evaluate(ChatPerformanceSnapshot snapshot) {
     final longConversation =
         snapshot.messageCount >= longConversationMessageThreshold ||
