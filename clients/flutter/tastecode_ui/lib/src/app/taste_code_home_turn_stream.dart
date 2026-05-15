@@ -299,8 +299,12 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           afterSeq: lastSeq,
         )) {
           receivedEvent = true;
-          if (event.seq > lastSeq) {
-            lastSeq = event.seq;
+          final seq = event.seq;
+          if (seq > 0) {
+            if (seq <= lastSeq) {
+              continue;
+            }
+            lastSeq = seq;
           }
           if (event.type == 'done' || event.type == 'error') {
             receivedTerminalEvent = true;

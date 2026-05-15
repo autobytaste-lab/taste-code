@@ -13,8 +13,8 @@ Use this together with the beta acceptance checklist in
 - App display name: `TasteCode`.
 - iOS bundle identifier: `com.autobytaste.tastecode` unless you intentionally
   change the App Store Connect app record.
-- Flutter app location: `clients/flutter/tastecode_ui`.
-- iOS workspace: `clients/flutter/tastecode_ui/ios/Runner.xcworkspace`.
+- Flutter app location: `clients/flutter/tastecode_ios`.
+- iOS workspace: `clients/flutter/tastecode_ios/ios/Runner.xcworkspace`.
 - Runtime model: the app is a thin mobile client that pairs with `tastecode web`
   on a Mac; it does not embed the Go runtime.
 
@@ -36,7 +36,7 @@ Confirm the local toolchain from the repository root:
 
 ```sh
 flutter doctor -v
-cd clients/flutter/tastecode_ui
+cd clients/flutter/tastecode_ios
 flutter pub get
 flutter analyze
 flutter test
@@ -45,7 +45,7 @@ flutter test
 If CocoaPods state is stale, refresh it:
 
 ```sh
-cd clients/flutter/tastecode_ui/ios
+cd clients/flutter/tastecode_ios/ios
 pod install
 ```
 
@@ -72,7 +72,7 @@ In Apple Developer and App Store Connect, verify:
 Open the Flutter iOS workspace, not the project file:
 
 ```sh
-open clients/flutter/tastecode_ui/ios/Runner.xcworkspace
+open clients/flutter/tastecode_ios/ios/Runner.xcworkspace
 ```
 
 In Xcode, select **Runner** → **Runner target** → **Signing & Capabilities** and
@@ -117,7 +117,7 @@ Rules of thumb:
 - Keep App Store Connect release notes aligned with the runtime capability set
   you expect testers to validate.
 
-You can optionally update `clients/flutter/tastecode_ui/pubspec.yaml` to include
+You can optionally update `clients/flutter/tastecode_ios/pubspec.yaml` to include
 the same version. Flutter also accepts command-line values during build, which is
 useful for release automation.
 
@@ -126,7 +126,7 @@ useful for release automation.
 From the Flutter app directory:
 
 ```sh
-cd clients/flutter/tastecode_ui
+cd clients/flutter/tastecode_ios
 flutter clean
 flutter pub get
 flutter analyze
@@ -156,7 +156,7 @@ to inspect.
 
 ### Option A: Archive with Xcode
 
-1. Open `clients/flutter/tastecode_ui/ios/Runner.xcworkspace`.
+1. Open `clients/flutter/tastecode_ios/ios/Runner.xcworkspace`.
 2. Select the **Runner** scheme.
 3. Select **Any iOS Device (arm64)** or a connected physical iPhone as the
    destination. Do not archive for a simulator.
@@ -170,7 +170,7 @@ to inspect.
 From the Flutter app directory:
 
 ```sh
-cd clients/flutter/tastecode_ui
+cd clients/flutter/tastecode_ios
 flutter build ipa --release \
   --build-name "$TASTECODE_IOS_VERSION" \
   --build-number "$TASTECODE_IOS_BUILD"
@@ -179,7 +179,7 @@ flutter build ipa --release \
 The IPA is written under:
 
 ```text
-clients/flutter/tastecode_ui/build/ios/ipa/
+clients/flutter/tastecode_ios/build/ios/ipa/
 ```
 
 If your signing setup requires an export options plist, create one for the

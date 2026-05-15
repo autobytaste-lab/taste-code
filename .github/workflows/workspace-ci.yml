@@ -15,6 +15,7 @@ on:
       - README.md
       - go/**
       - clients/flutter/tastecode_ui/**
+      - clients/flutter/tastecode_ios/**
       - landing/tastecode/**
       - server.sh
       - client.sh
@@ -31,6 +32,7 @@ on:
       - README.md
       - go/**
       - clients/flutter/tastecode_ui/**
+      - clients/flutter/tastecode_ios/**
       - landing/tastecode/**
       - server.sh
       - client.sh

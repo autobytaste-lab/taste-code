@@ -112,10 +112,107 @@ func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
 	if req["max_output_tokens"] != float64(32) || req["temperature"] != temp || req["reasoning"] != "medium" || req["context_length"] != float64(8192) {
 		t.Fatalf("unexpected LM Studio options: %#v", req)
 	}
-	for _, key := range []string{"messages", "instructions", "tools"} {
+	for _, key := range []string{"messages", "instructions"} {
 		if _, ok := req[key]; ok {
 			t.Fatalf("native LM Studio chat request should not include %q: %s", key, body)
 		}
+	}
+}
+
+func TestClientBuildsNativeLMStudioChatRequestWithTools(t *testing.T) {
+	client := newNativeLMStudioTestClient(t, "http://localhost:1234")
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{
+		types.NewUserText("inspect"),
+	}, lmStudioToolOptions("bash"), true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	tools, _ := req["tools"].([]interface{})
+	if len(tools) != 1 {
+		t.Fatalf("tools = %#v, want one native LM Studio tool", req["tools"])
+	}
+	tool := tools[0].(map[string]interface{})
+	if tool["type"] != "function" {
+		t.Fatalf("tool type = %#v", tool)
+	}
+	fn := tool["function"].(map[string]interface{})
+	if fn["name"] != "bash" {
+		t.Fatalf("function = %#v, want bash", fn)
+	}
+	params := fn["parameters"].(map[string]interface{})
+	props := params["properties"].(map[string]interface{})
+	if _, ok := props["command"]; !ok {
+		t.Fatalf("parameters missing command property: %#v", params)
+	}
+	if _, ok := tool["strict"]; ok {
+		t.Fatalf("native LM Studio chat tool should use chat-compatible schema, not strict Responses schema: %#v", tool)
+	}
+}
+
+func TestClientStreamsNativeLMStudioToolCall(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/chat" {
+			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
+		}
+		var req map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if _, ok := req["tools"]; !ok {
+			t.Fatalf("native LM Studio request missing tools: %#v", req)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: tool_call.start\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","name":"bash"}`+"\n\n")
+		fmt.Fprint(w, "event: tool_call.arguments\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","delta":"{\"command\":"}`+"\n\n")
+		fmt.Fprint(w, "event: tool_call.arguments\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","delta":"\"pwd\"}"}`+"\n\n")
+		fmt.Fprint(w, "event: tool_call.success\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","name":"bash"}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL+"/v1")
+	events := collectNativeLMStudioEvents(t, client, lmStudioToolOptions("bash"))
+
+	tools := toolUseEvents(events)
+	if len(tools) != 1 {
+		t.Fatalf("tool events = %#v, want one", tools)
+	}
+	if tools[0].ToolUseID != "call_bash" || tools[0].ToolName != "bash" || tools[0].ToolInput != `{"command":"pwd"}` {
+		t.Fatalf("tool event = %#v, want call_bash bash pwd", tools[0])
+	}
+}
+
+func TestClientStreamsNativeLMStudioChatEndToolCall(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/chat" {
+			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}],"stats":{"input_tokens":1,"total_output_tokens":1}}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL+"/v1")
+	events := collectNativeLMStudioEvents(t, client, lmStudioToolOptions("read_file"))
+
+	tools := toolUseEvents(events)
+	if len(tools) != 1 {
+		t.Fatalf("tool events = %#v, want one", tools)
+	}
+	if tools[0].ToolUseID != "call_read" || tools[0].ToolName != "read_file" || tools[0].ToolInput != `{"path":"README.md"}` {
+		t.Fatalf("tool event = %#v, want call_read read_file README", tools[0])
+	}
+	if usage := usageEvent(events); usage == nil || usage.InputTokens != 1 || usage.OutputTokens != 1 {
+		t.Fatalf("usage = %#v, want 1/1", usage)
 	}
 }
 

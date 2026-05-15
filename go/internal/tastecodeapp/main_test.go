@@ -23,6 +23,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
@@ -1402,10 +1403,16 @@ func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 		t.Fatalf("LoadFromDir: %v", err)
 	}
 	servers := mcpServerConfigsFromConfig(cfg.FeatureConfig.Mcp)
-	if len(servers) != 5 {
-		t.Fatalf("servers len = %d, want 5: %+v", len(servers), servers)
+	wantServers := []string{
+		"cloudflare-bindings",
+		"cloudflare-docs",
+		"cloudflare-observability",
+		"github",
+		"higgsfield",
+		"railway-mcp-server",
 	}
 	byName := map[string]mcpServerConfigSummary{}
+	fullByName := map[string]mcppkg.ServerConfig{}
 	for _, server := range servers {
 		byName[server.Name] = mcpServerConfigSummary{
 			transport:     server.Transport,
@@ -1414,6 +1421,15 @@ func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 			url:           server.URL,
 			headersHelper: server.HeadersHelper,
 		}
+		fullByName[server.Name] = server
+	}
+	for _, name := range wantServers {
+		if _, ok := byName[name]; !ok {
+			t.Fatalf("default MCP server %q missing; got %+v", name, servers)
+		}
+	}
+	if len(byName) != len(wantServers) {
+		t.Fatalf("servers len = %d, want %d: %+v", len(byName), len(wantServers), servers)
 	}
 	github := byName["github"]
 	if github.command != "docker" {
@@ -1440,6 +1456,13 @@ func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 	cloudflareObservability := byName["cloudflare-observability"]
 	if cloudflareObservability.transport != "http" || cloudflareObservability.url != "https://observability.mcp.cloudflare.com/mcp" || !strings.Contains(cloudflareObservability.headersHelper, "CLOUDFLARE_API_TOKEN") {
 		t.Fatalf("unexpected Cloudflare observability MCP server config: %+v", cloudflareObservability)
+	}
+	higgsfield := fullByName["higgsfield"]
+	if higgsfield.Transport != "http" || higgsfield.URL != "https://mcp.higgsfield.ai/mcp" {
+		t.Fatalf("unexpected Higgsfield MCP server config: %+v", higgsfield)
+	}
+	if higgsfield.OAuth == nil || higgsfield.OAuth.AuthServerMetadataURL == nil || *higgsfield.OAuth.AuthServerMetadataURL != "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server" {
+		t.Fatalf("unexpected Higgsfield OAuth config: %+v", higgsfield.OAuth)
 	}
 }
 

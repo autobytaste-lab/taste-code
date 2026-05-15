@@ -852,32 +852,39 @@ bool shouldInsertFinalAssistantOutput(
   ChatMessage assistant,
   String finalOutput,
 ) {
+  return finalAssistantOutputToInsert(assistant, finalOutput).trim().isNotEmpty;
+}
+
+String finalAssistantOutputToInsert(
+  ChatMessage assistant,
+  String finalOutput,
+) {
   final output = finalOutput.trim();
   if (output.isEmpty) {
-    return false;
+    return '';
   }
   final existing = assistant.text.trim();
   if (existing.isEmpty) {
-    return true;
+    return output;
   }
   if (existing == output) {
-    return false;
+    return '';
   }
   if (!assistant.usesLMStudioConversationDisplay) {
-    return false;
+    return '';
   }
   final outputCompareKey = _lmStudioAssistantTextCompareKey(output);
   final visibleBlocks =
       visibleLMStudioAssistantTextBlocks(assistant.displayElements);
   if (visibleBlocks.any(
       (block) => _lmStudioAssistantTextCompareKey(block) == outputCompareKey)) {
-    return false;
+    return '';
   }
   final deduped = dedupeLMStudioRepeatedAssistantText(
     output,
     lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
   );
-  return deduped.trim().isNotEmpty;
+  return deduped.trim();
 }
 
 String _stripLMStudioRepeatedTextPrefix(String text, String previous) {

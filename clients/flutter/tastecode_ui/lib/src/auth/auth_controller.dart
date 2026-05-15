@@ -71,6 +71,7 @@ class TasteCodeAuthController extends ChangeNotifier
 
   TasteCodeAuthState _state =
       const TasteCodeAuthState(AuthStateKind.checkingAuth);
+  @override
   TasteCodeAuthState get state => _state;
 
   Future<void> start() async {
@@ -102,13 +103,16 @@ class TasteCodeAuthController extends ChangeNotifier
     await _exchangeCurrentClerkToken();
   }
 
+  @override
   Future<void> signIn(String provider) async {
     await clerk.signInWithProvider(provider.trim());
     await _exchangeCurrentClerkToken();
   }
 
+  @override
   Future<void> retryExchange() => _exchangeCurrentClerkToken();
 
+  @override
   Future<void> logout() async {
     final token = await tokenStore.read();
     if (token != null) {

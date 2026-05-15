@@ -1,0 +1,126 @@
+{
+  "name": "higgsfield",
+  "version": "0.1.0",
+  "description": "Higgsfield creative media workflow guidance for skills, CLI setup, and the hosted Higgsfield MCP server.",
+  "homepage": "https://higgsfield.ai/mcp",
+  "repository": "https://github.com/higgsfield-ai/skills",
+  "defaultEnabled": true,
+  "permissions": ["read"],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "higgsfield",
+        "title": "Higgsfield",
+        "icon": "image",
+        "description": "Prepare Higgsfield image, video, Soul ID, product photoshoot, marketplace-card, and MCP setup workflows.",
+        "renderer": "workflowPanel",
+        "tool": "higgsfield",
+        "inputLabel": "Creative brief",
+        "inputHint": "Example: make a UGC ad video for this product URL",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "generate",
+            "label": "Generate Brief",
+            "action": "generate",
+            "primary": true
+          },
+          {
+            "id": "product-photoshoot",
+            "label": "Photoshoot",
+            "action": "product_photoshoot"
+          },
+          {
+            "id": "soul-id",
+            "label": "Soul ID",
+            "action": "soul_id"
+          },
+          {
+            "id": "marketplace-cards",
+            "label": "Marketplace Cards",
+            "action": "marketplace_cards"
+          },
+          {
+            "id": "mcp-setup",
+            "label": "MCP Setup",
+            "action": "mcp_setup"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "higgsfield",
+      "description": "Prepare Higgsfield AI creative workflows and setup guidance for the hosted Higgsfield MCP server and upstream skills without requiring live credentials in default tests.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "guide",
+              "status",
+              "mcp_config",
+              "mcp_setup",
+              "skills_setup",
+              "generate",
+              "soul_id",
+              "soul-id",
+              "product_photoshoot",
+              "product-photoshoot",
+              "marketplace_cards",
+              "marketplace-cards",
+              "virality"
+            ],
+            "description": "Higgsfield workflow action. Use mcp_setup for hosted MCP setup, skills_setup for upstream skill/CLI install guidance, and the workflow actions for safe prompts before live creative generation."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Creative objective, prompt, product brief, or workflow context."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "args": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "product_url": {
+            "type": "string",
+            "description": "Optional product, listing, or brand URL for product photoshoots, marketplace cards, or Marketing Studio briefs."
+          },
+          "reference_id": {
+            "type": "string",
+            "description": "Optional Higgsfield Soul reference_id to use in identity-aware generation."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Optional Higgsfield mode such as ugc, product_showcase, lifestyle_scene, hero_banner, or marketplace main image."
+          },
+          "asset_path": {
+            "type": "string",
+            "description": "Optional local image/video path to reference in a prompt or virality analysis plan."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          }
+        }
+      },
+      "command": "./tools/higgsfield.py",
+      "requiredPermission": "read-only"
+    }
+  ]
+}

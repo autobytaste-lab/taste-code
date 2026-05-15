@@ -12,6 +12,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
   Widget _buildProjectSidebarContent() {
     return _ProjectSidebar(
       projects: _sidebarProjects,
+      standaloneChats: _standaloneChatHistory,
       historyByWorkspace: {
         for (final project in _sidebarProjects)
           normalizeWorkspacePath(project.path):
@@ -27,13 +28,14 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _sidebarSearch = value;
         });
       },
-      onNewChat: _startNewLocalChat,
+      onNewChat: _startNewStandaloneChat,
       onAddProject: _openAddProjectDialog,
       onOpenProject: _openSidebarProject,
       onRevealProject: _revealSidebarProject,
       onCloseProject: _closeSidebarProject,
       onToggleProjectHistory: _toggleProjectHistory,
       onOpenHistory: _openProjectHistory,
+      onOpenStandaloneChat: _openStandaloneChat,
       onArchiveHistory: _archiveProjectChatHistory,
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsTab,
@@ -382,7 +384,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       messages: _messages,
       revision: _activeConversationRevision,
       scrollController: _scrollController,
-      workspacePath: _workspacePath,
+      workspacePath: _activeChat.workspacePath,
       runtimeBaseUrl: _api.baseUrl,
       onAnswerAsk: _answerAsk,
       onStopTurn: _stopActiveChatTurn,

@@ -287,6 +287,37 @@ void main() {
     expect(find.textContaining('Hidden tail'), findsNothing);
   });
 
+  testWidgets('streaming placeholder follows later tool activity',
+      (tester) async {
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        selectableText: false,
+        elements: [
+          ConversationElement.text('Partial paragraph'),
+          ConversationElement.tool(RuntimeTool(
+            id: 'tool-1',
+            name: 'bash',
+            input: 'echo ok',
+            output: '',
+            isError: false,
+            running: true,
+          )),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    final activity = find.byKey(const ValueKey('turn-activity-summary'));
+    final thinking = find.text('Thinking');
+
+    expect(activity, findsOneWidget);
+    expect(thinking, findsOneWidget);
+    expect(
+      tester.getTopLeft(thinking).dy,
+      greaterThan(tester.getTopLeft(activity).dy),
+    );
+  });
+
   testWidgets('final selectable assistant text bypasses streaming placeholder',
       (tester) async {
     await tester.pumpWidget(

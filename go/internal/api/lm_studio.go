@@ -77,6 +77,12 @@ func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, 
 	if reasoning := normalizeLMStudioReasoning(opts.ReasoningEffort); reasoning != "" {
 		payload["reasoning"] = reasoning
 	}
+	if len(opts.Tools) > 0 {
+		payload["tools"] = openAICompatibleTools(opts.Tools)
+	}
+	if opts.ToolChoice != nil {
+		payload["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
+	}
 	return json.Marshal(payload)
 }
 
@@ -268,6 +274,8 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 	var currentEvent string
 	var promptProcessingEndEmitted bool
 	var stopReasonEmitted bool
+	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
+	emittedToolCalls := make(map[string]struct{})
 
 	err := forEachStreamLine(body, func(line string) (bool, error) {
 		if ctx.Err() != nil {
@@ -306,7 +314,7 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 		if dataStr == "[DONE]" {
 			return false, nil
 		}
-		if err := processLMStudioChatFrame(dataStr, currentEvent, events, &currentText, &currentReasoning, &stopReasonEmitted); err != nil {
+		if err := processLMStudioChatFrame(dataStr, currentEvent, events, &currentText, &currentReasoning, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			return true, nil
 		}
@@ -322,15 +330,16 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
 			return
 		}
-		emitLMStudioChatResult(events, &currentText, &currentReasoning, payload, &stopReasonEmitted)
+		emitLMStudioChatResult(events, &currentText, &currentReasoning, payload, &stopReasonEmitted, toolCalls, emittedToolCalls)
 		return
 	}
 	if sawDataFrame && !stopReasonEmitted {
+		flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
 		events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
 	}
 }
 
-func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, stopReasonEmitted *bool) error {
+func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
@@ -338,6 +347,9 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 	eventType := strings.TrimSpace(textFromUntypedProviderContent(frame["type"]))
 	if eventType == "" {
 		eventType = strings.TrimSpace(eventName)
+		if eventType != "" {
+			frame["type"] = eventType
+		}
 	}
 	switch eventType {
 	case "chat.start", "message.start", "reasoning.start", "reasoning.end", "model_load.start", "model_load.progress", "model_load.end":
@@ -348,9 +360,8 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 			*stopReasonEmitted = true
 		}
 		return nil
-	case "tool_call.start", "tool_call.arguments", "tool_call.success":
-		// Native LM Studio tool calls are executed by LM Studio integrations, not
-		// by TasteCode's local tool loop, so do not emit runtime tool_use events.
+	case "tool_call.start", "tool_call.arguments", "tool_call.delta", "tool_call.success", "tool_call.end":
+		processLMStudioNativeToolCallFrame(eventType, frame, events, toolCalls, emittedToolCalls)
 		return nil
 	case "message.delta":
 		text := textFromUntypedProviderContent(frame["content"])
@@ -386,7 +397,7 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 		if len(result) == 0 {
 			result = frame
 		}
-		emitLMStudioChatResult(events, currentText, currentReasoning, result, stopReasonEmitted)
+		emitLMStudioChatResult(events, currentText, currentReasoning, result, stopReasonEmitted, toolCalls, emittedToolCalls)
 	case "error":
 		if message := providerErrorMessage(frame["error"]); message != "" {
 			return fmt.Errorf("provider stream error: %s", message)
@@ -397,6 +408,85 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 		return fmt.Errorf("provider stream error")
 	}
 	return nil
+}
+
+func processLMStudioNativeToolCallFrame(eventType string, frame map[string]interface{}, events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+	index := uint32FromInterface(firstLMStudioNativeToolCallValue(frame, "index", "tool_call_index", "output_index"))
+	state := toolCalls[index]
+	if state == nil {
+		state = &openAICompatibleToolCallState{}
+		toolCalls[index] = state
+	}
+	mergeLMStudioNativeToolCallFrame(state, frame)
+	if eventType == "tool_call.success" || eventType == "tool_call.end" {
+		flushOpenAICompatibleToolCallIndex(events, toolCalls, index, emittedToolCalls)
+	}
+}
+
+func mergeLMStudioNativeToolCallFrame(state *openAICompatibleToolCallState, frame map[string]interface{}) {
+	if state == nil {
+		return
+	}
+	if id := textFromUntypedProviderContent(firstLMStudioNativeToolCallValue(frame, "call_id", "tool_call_id", "id")); id != "" {
+		state.id = id
+	}
+	if name := textFromUntypedProviderContent(firstLMStudioNativeToolCallValue(frame, "name")); name != "" {
+		state.name = name
+	}
+	if fn, ok := frame["function"].(map[string]interface{}); ok {
+		if name := textFromUntypedProviderContent(fn["name"]); name != "" {
+			state.name = name
+		}
+		if arguments := jsonStringFromUntypedProviderContent(fn["arguments"]); arguments != "" {
+			if isLMStudioToolArgumentDelta(frame) {
+				state.arguments.WriteString(arguments)
+			} else {
+				state.arguments.Reset()
+				state.arguments.WriteString(arguments)
+			}
+		}
+	}
+	if arguments := jsonStringFromUntypedProviderContent(firstLMStudioNativeToolCallValue(frame, "arguments", "args", "input")); arguments != "" {
+		if isLMStudioToolArgumentDelta(frame) {
+			state.arguments.WriteString(arguments)
+		} else {
+			state.arguments.Reset()
+			state.arguments.WriteString(arguments)
+		}
+	}
+	if delta := textFromUntypedProviderContent(firstLMStudioNativeToolCallValue(frame, "arguments_delta", "delta")); delta != "" {
+		state.arguments.WriteString(delta)
+	}
+}
+
+func firstLMStudioNativeToolCallValue(frame map[string]interface{}, keys ...string) interface{} {
+	for _, key := range keys {
+		if value, ok := frame[key]; ok && value != nil {
+			return value
+		}
+	}
+	for _, containerKey := range []string{"tool_call", "toolCall", "call"} {
+		if nested, ok := frame[containerKey].(map[string]interface{}); ok {
+			for _, key := range keys {
+				if value, ok := nested[key]; ok && value != nil {
+					return value
+				}
+			}
+			if fn, ok := nested["function"].(map[string]interface{}); ok {
+				for _, key := range keys {
+					if value, ok := fn[key]; ok && value != nil {
+						return value
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func isLMStudioToolArgumentDelta(frame map[string]interface{}) bool {
+	eventType := strings.TrimSpace(textFromUntypedProviderContent(frame["type"]))
+	return eventType == "tool_call.arguments" || eventType == "tool_call.delta"
 }
 
 func textFromLMStudioChatResponse(body []byte) (string, error) {
@@ -447,7 +537,7 @@ func lmStudioChatPayloadFromBody(body []byte) (map[string]interface{}, error) {
 	return payload, nil
 }
 
-func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, result map[string]interface{}, stopReasonEmitted *bool) {
+func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, result map[string]interface{}, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
 	if len(result) == 0 {
 		return
 	}
@@ -467,9 +557,12 @@ func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, cur
 						currentReasoning.WriteString(text)
 					}
 				}
+			case "function_call", "tool_call":
+				emitOpenAIResponsesFunctionCallItem(events, uint32(len(toolCalls)), item, toolCalls, emittedToolCalls)
 			}
 		}
 	}
+	flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
 	if usage, ok := lmStudioUsageFromStats(result["stats"]); ok {
 		events <- types.NewUsageEvent(usage)
 	}
