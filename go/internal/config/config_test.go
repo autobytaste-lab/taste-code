@@ -998,6 +998,26 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if len(railwayStdio.Args) != 2 || railwayStdio.Args[0] != "-y" || railwayStdio.Args[1] != "@railway/mcp-server" {
 		t.Fatalf("railway MCP args = %v, want [-y @railway/mcp-server]", railwayStdio.Args)
 	}
+	firecrawlServer := cfg.FeatureConfig.Mcp.Get("firecrawl-mcp")
+	if firecrawlServer == nil {
+		t.Fatal("default settings should configure Firecrawl MCP server")
+	}
+	firecrawlStdio, ok := firecrawlServer.Config.(McpStdioServerConfig)
+	if !ok {
+		t.Fatalf("firecrawl MCP config type = %T, want McpStdioServerConfig", firecrawlServer.Config)
+	}
+	if firecrawlStdio.Command != "npx" {
+		t.Fatalf("firecrawl MCP command = %q, want npx", firecrawlStdio.Command)
+	}
+	if len(firecrawlStdio.Args) != 2 || firecrawlStdio.Args[0] != "-y" || firecrawlStdio.Args[1] != "firecrawl-mcp" {
+		t.Fatalf("firecrawl MCP args = %v, want [-y firecrawl-mcp]", firecrawlStdio.Args)
+	}
+	if firecrawlStdio.Env["FIRECRAWL_API_KEY"] != "$FIRECRAWL_API_KEY" {
+		t.Fatalf("firecrawl FIRECRAWL_API_KEY env = %q", firecrawlStdio.Env["FIRECRAWL_API_KEY"])
+	}
+	if _, ok := firecrawlStdio.Env["FIRECRAWL_API_URL"]; ok {
+		t.Fatalf("default Firecrawl MCP config should not force FIRECRAWL_API_URL; use env override only for explicit local/self-hosted mode")
+	}
 	cloudflareDocs := cfg.FeatureConfig.Mcp.Get("cloudflare-docs")
 	if cloudflareDocs == nil {
 		t.Fatal("default settings should configure Cloudflare docs MCP server")
@@ -1095,7 +1115,8 @@ func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 			"readHeaderTimeoutMs": 31000,
 			"fileTreeDefaultDepth": 3,
 			"fileTreeMaxDepth": 8,
-			"chatHistoryLimit": 25
+			"chatHistoryLimit": 25,
+			"autoStartFirecrawlLocal": true
 		}
 	}`
 	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
@@ -1107,7 +1128,7 @@ func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 		t.Fatalf("LoadFromDir: %v", err)
 	}
 	web := cfg.FeatureConfig.WebUI
-	if web.Host != "0.0.0.0" || web.Port != 9191 || web.ReadHeaderTimeoutMS != 31000 || web.FileTreeDefaultDepth != 3 || web.FileTreeMaxDepth != 8 || web.ChatHistoryLimit != 25 {
+	if web.Host != "0.0.0.0" || web.Port != 9191 || web.ReadHeaderTimeoutMS != 31000 || web.FileTreeDefaultDepth != 3 || web.FileTreeMaxDepth != 8 || web.ChatHistoryLimit != 25 || !web.AutoStartFirecrawlLocal {
 		t.Fatalf("webUI = %+v", web)
 	}
 }
@@ -1151,12 +1172,13 @@ func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	}
 
 	if err := SetWebUIInSettings(tmpDir, WebUIConfig{
-		Host:                 " localhost ",
-		Port:                 9000,
-		ReadHeaderTimeoutMS:  20000,
-		FileTreeDefaultDepth: 4,
-		FileTreeMaxDepth:     2,
-		ChatHistoryLimit:     12,
+		Host:                    " localhost ",
+		Port:                    9000,
+		ReadHeaderTimeoutMS:     20000,
+		FileTreeDefaultDepth:    4,
+		FileTreeMaxDepth:        2,
+		ChatHistoryLimit:        12,
+		AutoStartFirecrawlLocal: true,
 	}); err != nil {
 		t.Fatalf("SetWebUIInSettings: %v", err)
 	}
@@ -1176,7 +1198,7 @@ func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	if !ok {
 		t.Fatalf("webUI missing or wrong type: %+v", saved["webUI"])
 	}
-	if web["host"] != "localhost" || web["port"] != float64(9000) || web["readHeaderTimeoutMs"] != float64(20000) || web["fileTreeDefaultDepth"] != float64(4) || web["fileTreeMaxDepth"] != float64(4) || web["chatHistoryLimit"] != float64(12) {
+	if web["host"] != "localhost" || web["port"] != float64(9000) || web["readHeaderTimeoutMs"] != float64(20000) || web["fileTreeDefaultDepth"] != float64(4) || web["fileTreeMaxDepth"] != float64(4) || web["chatHistoryLimit"] != float64(12) || web["autoStartFirecrawlLocal"] != true {
 		t.Fatalf("webUI settings = %+v", web)
 	}
 }

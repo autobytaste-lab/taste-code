@@ -3291,3 +3291,54 @@ func TestFitViewportDefaultsInvalidSize(t *testing.T) {
 		}
 	}
 }
+
+func TestBubbleREPLBrowserPreviewRendersOnceInTurnSummaryNotToolRow(t *testing.T) {
+	pngPath := filepath.Join(t.TempDir(), "browser-preview.png")
+	if err := os.WriteFile(pngPath, []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+		0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54,
+		0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03,
+		0x01, 0x01, 0x00, 0xc9, 0xfe, 0x92, 0xef, 0x00, 0x00,
+		0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60,
+		0x82,
+	}, 0o644); err != nil {
+		t.Fatalf("write png: %v", err)
+	}
+
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{
+			Output: "Opened browser preview.",
+			Tools: []BubbleREPLToolBlock{{
+				ToolUseID:  "browser-1",
+				Name:       "browser_screenshot",
+				Output:     `{"success":true,"screenshot_path":"` + pngPath + `"}`,
+				ImagePaths: []string{pngPath},
+			}},
+		}, nil
+	})
+	model.width = 100
+	model.height = 80
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("open browser preview")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	view := stripANSI(model.View())
+	if got := strings.Count(view, "browser preview:"); got != 1 {
+		t.Fatalf("browser preview should render once in turn summary, got %d:\n%s", got, view)
+	}
+	if got := strings.Count(view, "image asset: "); got != 1 {
+		t.Fatalf("image asset should render once in turn summary, got %d:\n%s", got, view)
+	}
+	if strings.Contains(view, "screenshot captured") {
+		t.Fatalf("browser screenshot preview should not render in tool result row:\n%s", view)
+	}
+}

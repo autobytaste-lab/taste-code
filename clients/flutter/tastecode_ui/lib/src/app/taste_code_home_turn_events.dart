@@ -43,6 +43,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         status: chat.status,
         active: _chatIsActive(chat),
         hydrated: _conversationStore.detailFor(chat.id) != null,
+        updatedAt: DateTime.now(),
       ),
     );
   }
@@ -379,6 +380,11 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       return;
     }
     _flushPendingAssistantText(chat: chat);
+    _chatPerformanceProbe.recordChatEvent(
+      chatId: chat.id,
+      active: _chatIsActive(chat),
+      eventType: event.type,
+    );
     if (!mounted) {
       return;
     }

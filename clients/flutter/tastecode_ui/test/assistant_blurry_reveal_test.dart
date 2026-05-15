@@ -1,3 +1,4 @@
+import 'dart:io' as io;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,78 @@ Duration _assistantRevealSettleDuration(int textLength) {
 }
 
 void main() {
+  testWidgets('markdown-formatted assistant text renders without dark background panel',
+      (tester) async {
+    const panelKey = ValueKey('conversation-markdown-dark-background');
+
+    Widget build(String text) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: text,
+            selectable: true,
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Plain assistant response.'));
+    expect(find.byKey(panelKey), findsNothing);
+
+    await tester.pumpWidget(build('## Heading\n\n- item one\n- item two'));
+    await tester.pump();
+
+    expect(find.byKey(panelKey), findsNothing);
+    expect(find.text('Heading'), findsOneWidget);
+    expect(find.text('item one'), findsOneWidget);
+  });
+
+  testWidgets('inline markdown artifact preview uses dark container',
+      (tester) async {
+    final workspace = io.Directory(
+      '${io.Directory.current.path}/.dart_tool/test_markdown_preview',
+    );
+    if (workspace.existsSync()) {
+      workspace.deleteSync(recursive: true);
+    }
+    workspace.createSync(recursive: true);
+    addTearDown(() {
+      if (workspace.existsSync()) {
+        workspace.deleteSync(recursive: true);
+      }
+    });
+    final docs = io.Directory('${workspace.path}/docs')..createSync();
+    final markdownFile = io.File('${docs.path}/preview.md')
+      ..writeAsStringSync('# Artifact preview\n\nPreview body.');
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        workspacePath: workspace.path,
+        elements: [
+          ConversationElement.text(
+            'Created ${markdownFile.path} for review.',
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final containerFinder =
+        find.byKey(const ValueKey('inline-markdown-artifact-dark-container'));
+    expect(containerFinder, findsOneWidget);
+    final container = tester.widget<Container>(containerFinder);
+    final containerDecoration = container.decoration as BoxDecoration;
+    expect(containerDecoration.color, const Color(0xff0b0f17));
+
+    final headerFinder =
+        find.byKey(const ValueKey('inline-markdown-artifact-dark-header'));
+    expect(headerFinder, findsOneWidget);
+    expect(tester.widget<Material>(headerFinder).color, const Color(0xff0f1520));
+    expect(find.text('Artifact preview'), findsOneWidget);
+  });
+
   testWidgets('streaming assistant placeholder shows Thinking shimmer',
       (tester) async {
     await tester.pumpWidget(

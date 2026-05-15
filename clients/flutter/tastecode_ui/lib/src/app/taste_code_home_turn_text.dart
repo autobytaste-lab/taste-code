@@ -6,8 +6,19 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (text.isEmpty) {
       return;
     }
-    if (!_chatIsActive(chat)) {
+    final active = _chatIsActive(chat);
+    _chatPerformanceProbe.recordChatEvent(
+      chatId: chat.id,
+      active: active,
+      eventType: 'text',
+    );
+    if (!active) {
       _appendInactiveAssistantText(chat, text);
+      _chatPerformanceProbe.recordStreamTextFlush(
+        _chatPerformanceSnapshotFor(chat),
+        active: false,
+        chatId: chat.id,
+      );
       return;
     }
     final buffer = _pendingAssistantText.putIfAbsent(
@@ -82,7 +93,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     var shouldScrollActive = false;
     final activeEntries = <MapEntry<ChatConversation, String>>[];
     for (final entry in entries) {
-      final target = _chatById(entry.key);
+      final target = _chatByIdAnyScope(entry.key);
       if (target == null) {
         continue;
       }
@@ -103,6 +114,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       if (activeEntries.isNotEmpty) {
         _chatPerformanceProbe.recordStreamTextFlush(
           _chatPerformanceSnapshotFor(activeEntries.last.key),
+          active: true,
+          chatId: activeEntries.last.key.id,
         );
       }
       _notifyActiveConversationChanged();
@@ -235,6 +248,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     _chatPerformanceProbe.recordScrollToBottom(
       immediate: immediate,
       scheduledAlready: scheduledAlready,
+      throttled: scheduledAlready,
     );
     if (!_scrollController.hasClients) {
       return;

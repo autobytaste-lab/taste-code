@@ -167,6 +167,67 @@ Example stdio server:
 
 When adding default MCP presets, update config defaults, docs, doctor/status behavior if applicable, and focused tests. MCP behavior must remain mockable; do not require live credentials in unit tests.
 
+### MCP Debugging Lessons To Preserve
+
+Remember fixes that required live debugging and encode them into the integration contract so the same mistakes do not recur:
+
+1. **Verify stdio framing before blaming credentials or startup.**
+   - MCP stdio servers are not all `Content-Length` framed. Some npm/FastMCP-style servers, including `firecrawl-mcp`, speak newline-delimited JSON-RPC over stdio.
+   - Inspect the installed package or transport implementation when a server starts but never answers `initialize`.
+   - Support or configure explicit framing (`content-length`, `line`, or `jsonl`) instead of hardcoding one protocol for every stdio server.
+   - Add a regression test with a fake server that uses the discovered framing.
+2. **Smoke test the raw protocol outside TasteCode.**
+   - Send a direct `initialize`, `notifications/initialized`, then `tools/list` request to the exact configured command before changing runtime code.
+   - Capture stdout, stderr, exit code, and startup time separately. Silent stdout with no stderr often indicates framing mismatch, not missing tools.
+   - On macOS, do not rely on GNU `timeout`; use a small Python harness or background process with explicit deadlines.
+3. **Carry timeout values into user-visible errors.**
+   - If a manager wraps process errors, preserve the effective timeout in the annotated error. Avoid messages such as `timed out after 0 ms`.
+   - Normalize zero timeout settings to documented defaults before creating contexts.
+   - Test both configured timeout and default-timeout paths.
+4. **Do not confuse endpoint reachability with a specific health path.**
+   - A local API may be live even when `/serverHealthCheck` or another guessed path returns 404.
+   - Verification should distinguish: port reachable, HTTP endpoint returns any response, documented health endpoint healthy, and MCP tool discovery successful.
+   - Report `accepted_for_self_host_setup` separately from `ready_for_live_self_host_mcp` so setup can pass before the local service is fully running.
+5. **Make self-host helpers conservative and reproducible.**
+   - Prefer upstream prebuilt images when source builds are too heavy for common Docker Desktop VMs.
+   - For low-resource local smoke tests, reduce worker counts/concurrency and increase startup timeouts rather than repeatedly restarting the same failing stack.
+   - Keep helper overrides visible in generated files and environment-variable overrideable.
+6. **Validate the full path, not only the external package.**
+   - External command raw protocol success is necessary but not sufficient. Also verify settings parsing, config propagation, process spawn, initialize, tool discovery, and `mcp`/resource commands through TasteCode.
+   - Add focused tests near every repaired layer so the remembered failure becomes executable knowledge.
+
+### Firecrawl MCP Experience Snapshot
+
+The Firecrawl integration exposed a concrete failure pattern:
+
+- Symptom: local API was reachable and `npx -y firecrawl-mcp` started, but TasteCode MCP discovery timed out during `initialize`.
+- Wrong assumption to avoid: all stdio MCP servers use `Content-Length` framing.
+- Actual cause: `firecrawl-mcp` expected newline-delimited JSON-RPC.
+- Durable fix: add/configure stdio framing support, default Firecrawl to line framing, test newline-framed fake servers, and run a raw `initialize` + `tools/list` smoke test.
+- Secondary fix: propagate effective timeout values so diagnostics show real defaults instead of `0 ms`.
+- Self-host lesson: treat any HTTP response from the configured local API URL as basic reachability unless upstream documents a health endpoint; tool discovery is the real MCP readiness check.
+
+### GitHub Repo Self-Host MCP Workflow
+
+When the user provides a GitHub repository and asks for a plugin MCP server, prefer a self-hostable bundle when the repo contains an MCP server, local API, Docker Compose stack, or runnable package.
+
+Required workflow:
+
+1. Inspect the repository source of truth first: `README`, self-host docs, package manifests, Docker Compose files, and any MCP/server entrypoints. Use the repo's current commands; do not invent start commands from the project name.
+2. Generate or update a plugin bundle with `plugin.json` `mcpServers` declarations. Include `transport`, command/URL, args, safe non-secret env defaults such as localhost URLs, secret refs for tokens only, and at least one smoke test.
+3. For self-hosted local APIs, provide a workspace-local helper under `.tastecode/<plugin>-local.sh` or an equivalent plugin setup action. The helper may clone/build/start the external repo when the user explicitly runs it, and it must keep the checkout outside the TasteCode source tree by default.
+4. Wire localhost configuration into settings or the plugin-owned MCP declaration. Prefer `http://localhost:<port>` defaults only when the upstream docs identify the port. Keep secrets as env names or user-scoped plugin MCP secrets.
+5. Add a status/setup/verify action that reports: helper path, repository URL, service directory, local API URL, dependency checks (`git`, `docker`, `node`/`npx` as relevant), MCP settings acceptance, endpoint reachability, and exact recovery steps. Do not print generated API keys.
+6. If auto-start is requested, make it opt-in through a visible setting or script flag. Auto-start may start a local helper on TasteCode launch, but the helper must stay inspectable and overrideable by environment variables.
+
+Acceptance for self-hosted MCP setup:
+
+- Plugin discovery succeeds and `/api/plugins` shows the plugin enabled with MCP summary.
+- The setup action writes the helper/settings without secrets in stdout, logs, manifests, or API responses.
+- The verify action can distinguish `accepted_for_self_host_setup` from `ready_for_live_self_host_mcp`; accepted means the plugin/helper/settings are wired, live means the localhost service is reachable.
+- The MCP config discovers tools with `mcp` server `<name>` tool `__list_tools` before any live operation.
+- Focused tests cover manifest MCP declarations, local helper/settings generation, secret redaction, and localhost verification shape without requiring the third-party service to be running.
+
 ### MCP + Plugin Completion Checklist
 
 When a plugin wraps an MCP server, implement both halves and make the boundary obvious:

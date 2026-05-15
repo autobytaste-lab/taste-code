@@ -221,6 +221,7 @@ type bubbleREPLModel struct {
 	llmDecodeTime      time.Duration
 	turnChangedFiles   []string
 	turnChangedStats   []changedFileSummary
+	turnPreviewImages  []string
 	turnSummaryIndex   int
 	currentToolLoop    int
 	compactionNotice   string
@@ -269,6 +270,7 @@ type bubbleEntry struct {
 	DecodeTime    time.Duration
 	ChangedFiles  []string
 	ChangedStats  []changedFileSummary
+	PreviewImages []string
 	RevealStart   int
 	RevealEnd     int
 	RevealFrame   int
@@ -414,6 +416,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.llmDecodeTime = 0
 		m.turnChangedFiles = nil
 		m.turnChangedStats = nil
+		m.turnPreviewImages = nil
 		m.turnSummaryIndex = -1
 		m.updateProviderInfo(msg.Result.Provider)
 		m.updateSuperpowerStatus(msg.Result.Superpower)
@@ -857,6 +860,7 @@ func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText s
 	m.llmDecodeTime = 0
 	m.turnChangedFiles = nil
 	m.turnChangedStats = nil
+	m.turnPreviewImages = nil
 	m.turnSummaryIndex = len(m.history) - 1
 	m.scrollToBottom()
 	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.cfg.CWD, m.streamCh), waitBubbleStreamCmd(m.ctx, m.streamCh))
@@ -1850,6 +1854,7 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 	m.history[idx].DecodeTime = m.llmDecodeTime
 	m.history[idx].ChangedFiles = append([]string(nil), m.turnChangedFiles...)
 	m.history[idx].ChangedStats = append([]changedFileSummary(nil), m.turnChangedStats...)
+	m.history[idx].PreviewImages = append([]string(nil), m.turnPreviewImages...)
 	m.turnSummaryIndex = idx
 }
 
@@ -1943,6 +1948,7 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 				entry.ParallelIndex = m.history[i].ParallelIndex
 				entry.ParallelTotal = m.history[i].ParallelTotal
 				m.history[i] = entry
+				m.recordPreviewImagesFromToolEntry(entry)
 				m.recordChangedFilesFromToolEntry(entry)
 				m.markParallelRunningTools()
 				return
@@ -1950,6 +1956,7 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 		}
 	}
 	m.history = append(m.history, entry)
+	m.recordPreviewImagesFromToolEntry(entry)
 	m.recordChangedFilesFromToolEntry(entry)
 	m.markParallelRunningTools()
 }
@@ -2040,17 +2047,18 @@ func (m *bubbleREPLModel) completeEmptyStreamingAssistantWithChangedFiles(durati
 	idx := m.streamingAssistantIndex()
 	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{
-			Role:         "assistant",
-			Content:      content,
-			Duration:     duration,
-			Finish:       finish,
-			OutputTokens: m.llmOutputTokens,
-			TokenSpeed:   m.llmTokenSpeed,
-			PromptTime:   m.llmPromptTime,
-			TTFT:         m.llmTTFT,
-			DecodeTime:   m.llmDecodeTime,
-			ChangedFiles: append([]string(nil), m.turnChangedFiles...),
-			ChangedStats: append([]changedFileSummary(nil), m.turnChangedStats...),
+			Role:          "assistant",
+			Content:       content,
+			Duration:      duration,
+			Finish:        finish,
+			OutputTokens:  m.llmOutputTokens,
+			TokenSpeed:    m.llmTokenSpeed,
+			PromptTime:    m.llmPromptTime,
+			TTFT:          m.llmTTFT,
+			DecodeTime:    m.llmDecodeTime,
+			ChangedFiles:  append([]string(nil), m.turnChangedFiles...),
+			ChangedStats:  append([]changedFileSummary(nil), m.turnChangedStats...),
+			PreviewImages: append([]string(nil), m.turnPreviewImages...),
 		})
 		m.turnSummaryIndex = len(m.history) - 1
 		return true
@@ -2091,7 +2099,7 @@ func (m *bubbleREPLModel) recordChangedFilesFromToolEntry(entry bubbleEntry) {
 }
 
 func (m *bubbleREPLModel) applyTurnChangedFilesToSummary() {
-	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 {
+	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 && len(m.turnPreviewImages) == 0 {
 		return
 	}
 	idx := m.turnSummaryIndex
@@ -2110,6 +2118,7 @@ func (m *bubbleREPLModel) applyTurnChangedFilesToSummary() {
 	m.turnSummaryIndex = idx
 	m.history[idx].ChangedFiles = append([]string(nil), m.turnChangedFiles...)
 	m.history[idx].ChangedStats = append([]changedFileSummary(nil), m.turnChangedStats...)
+	m.history[idx].PreviewImages = append([]string(nil), m.turnPreviewImages...)
 }
 
 func (m *bubbleREPLModel) rebuildTurnChangedFilesFromHistory() {
@@ -2860,6 +2869,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	} else {
 		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
 	}
+	lines = append(lines, renderTurnPreviewImages(entry.PreviewImages, width)...)
 	lines = append(lines, renderChangedFilesSummary(entry.ChangedFiles, entry.ChangedStats, width)...)
 	lines = append(lines, "")
 	return lines
@@ -3434,6 +3444,27 @@ func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int)
 	}
 	lines = append(lines, renderChangedFilesSummary(entry.ChangedFiles, entry.ChangedStats, width)...)
 	lines = append(lines, "")
+	return lines
+}
+
+func renderTurnPreviewImages(paths []string, width int) []string {
+	paths = uniqueStrings(paths)
+	if len(paths) == 0 {
+		return nil
+	}
+	path := strings.TrimSpace(paths[0])
+	if path == "" {
+		return nil
+	}
+	var lines []string
+	lineWidth := max(20, width-2)
+	lines = append(lines, changedFileSummaryHeaderStyle.Width(lineWidth).Render("  browser preview:"))
+	if preview := renderSmallImagePreview(path, 32, 10); len(preview) > 0 {
+		for _, line := range preview {
+			lines = append(lines, responseStyle.Render("  ")+line)
+		}
+	}
+	lines = append(lines, changedFileSummaryLineStyle.Render("  image asset: "+shortenMiddle(path, max(8, lineWidth-15))))
 	return lines
 }
 
@@ -4283,6 +4314,25 @@ func toolHeaderTodoCount(input, output map[string]interface{}) int {
 	return 0
 }
 
+func isBrowserPreviewToolName(name string) bool {
+	token := strings.ToLower(strings.TrimSpace(name))
+	return token == "browser_screenshot"
+}
+
+func (m *bubbleREPLModel) recordPreviewImagesFromToolEntry(entry bubbleEntry) {
+	if entry.Running || entry.IsError || !isBrowserPreviewToolName(entry.ToolName) {
+		return
+	}
+	for _, path := range entry.ImagePaths {
+		path = strings.TrimSpace(path)
+		if path == "" || containsString(m.turnPreviewImages, path) {
+			continue
+		}
+		m.turnPreviewImages = append(m.turnPreviewImages, path)
+	}
+	m.applyTurnChangedFilesToSummary()
+}
+
 func changedFilesFromToolEntry(entry bubbleEntry) []string {
 	return changedFilePathsFromSummaries(changedFileSummariesFromToolEntry(entry))
 }
@@ -4803,7 +4853,7 @@ func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
 	if entry.Role != "tool" || entry.Running || entry.IsError {
 		return false
 	}
-	if len(entry.ImagePaths) > 0 {
+	if len(entry.ImagePaths) > 0 && !isBrowserPreviewToolName(entry.ToolName) {
 		return false
 	}
 	if strings.TrimSpace(entry.Content) == "" {
@@ -4859,7 +4909,7 @@ func isMarkdownToolOutputEntry(entry bubbleEntry) bool {
 }
 
 func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
-	if len(entry.ImagePaths) > 0 {
+	if len(entry.ImagePaths) > 0 && !isBrowserPreviewToolName(entry.ToolName) {
 		lines := make([]string, 0, len(entry.ImagePaths)*10+1)
 		if strings.TrimSpace(entry.Content) != "" {
 			lines = append(lines, "screenshot captured")

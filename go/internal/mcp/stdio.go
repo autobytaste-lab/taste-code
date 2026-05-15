@@ -52,8 +52,11 @@ type ServerConfig struct {
 	Command   string            `json:"command,omitempty"`
 	Args      []string          `json:"args,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
-	URL       string            `json:"url,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
+	// StdioFraming controls stdio JSON-RPC message framing. Supported values are
+	// "content-length" (default) and "line"/"jsonl" for newline-delimited JSON.
+	StdioFraming string            `json:"stdio_framing,omitempty"`
+	URL          string            `json:"url,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
 	// HeadersHelper is an optional command that returns dynamic HTTP headers for remote MCP requests.
 	HeadersHelper string                 `json:"headers_helper,omitempty"`
 	OAuth         *config.McpOAuthConfig `json:"oauth,omitempty"`

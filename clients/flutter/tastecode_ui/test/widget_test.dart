@@ -376,8 +376,9 @@ void main() {
 
     await switchToSuperpowerMode(tester);
 
-    expect(find.text('Todos'), findsWidgets);
-    expect(find.text('Review'), findsWidgets);
+    expect(find.byKey(const ValueKey('right-panel-tab-todos')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('right-panel-tab-review')), findsOneWidget);
     expect(find.text('Superpower'), findsWidgets);
     expect(find.text('Superpower workflow'), findsOneWidget);
     expect(find.text('Requirement'), findsOneWidget);
@@ -716,11 +717,11 @@ void main() {
     expect(find.byType(TextField), findsWidgets);
   });
 
-  testWidgets('sidebar new chat starts a standalone turn', (tester) async {
+  testWidgets('sidebar new chat starts a workspace turn', (tester) async {
     final client = _StreamingTurnClient(events: [
       {
         'type': 'done',
-        'result': {'output': 'Standalone response.'},
+        'result': {'output': 'Workspace response.'},
       },
     ]);
     await pumpDesktopTasteCodeApp(
@@ -732,9 +733,103 @@ void main() {
       ),
     );
 
-    final createNewChat = find.text('Create new chat');
-    await tester.ensureVisible(createNewChat);
-    await tester.tap(createNewChat);
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-workspace-chat')));
+    await pumpUiTick(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Start with the active workspace');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(client.turnRequests, hasLength(1));
+    expect(client.turnRequests.single['workspaceRoot'], '/repo');
+    expect(
+        (client.turnRequests.single['chatId'] as String).startsWith('local-'),
+        isTrue);
+  });
+
+  testWidgets('sidebar displays live workspace chat status', (tester) async {
+    final client = _StreamingTurnClient(
+      events: [
+        {'type': 'start'},
+        {
+          'type': 'tool',
+          'tool': {
+            'id': 'tool-1',
+            'name': 'terminal',
+            'input': '{"command":"flutter test"}',
+            'output': '',
+            'isError': false,
+            'running': true,
+          },
+        },
+      ],
+      keepTurnStreamOpen: true,
+    );
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-workspace-chat')));
+    await pumpUiTick(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Run the tests and keep me posted');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    final chatId = client.turnRequests.single['chatId'] as String;
+    final status = find.byKey(ValueKey('sidebar-conversation-status-$chatId'));
+    if (status.evaluate().isEmpty) {
+      await openProjectHistoryTree(tester);
+      await pumpUiTick(tester);
+    }
+    expect(status, findsOneWidget);
+    expect(
+      find.descendant(of: status, matching: find.text('using tools')),
+      findsOneWidget,
+    );
+
+    client.addTurnEvent({
+      'type': 'done',
+      'result': {'output': 'Done.'},
+    });
+    await client.closeTurnStream();
+    await pumpUiTick(tester);
+  });
+
+  testWidgets('sidebar standalone chat starts a standalone turn',
+      (tester) async {
+    final client = _StreamingTurnClient(events: [
+      {
+        'type': 'text',
+        'text': 'Standalone streamed response.',
+      },
+      {
+        'type': 'done',
+        'result': {'output': ''},
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+
+    final createStandalone =
+        find.byKey(const ValueKey('sidebar-new-standalone-chat'));
+    await tester.ensureVisible(createStandalone);
+    await tester.tap(createStandalone);
     await pumpUiTick(tester);
 
     final composer = find.byType(TextField).last;
@@ -748,6 +843,7 @@ void main() {
     expect(
         (client.turnRequests.single['chatId'] as String).startsWith('local-'),
         isTrue);
+    expect(find.text('Standalone streamed response.'), findsWidgets);
   });
 
   testWidgets('history hydration failure does not wipe cached chat messages',
@@ -866,8 +962,9 @@ void main() {
     expect(find.text('GSD Product Builder'), findsWidgets);
     expect(find.byKey(const ValueKey('gsd-sidebar-body')), findsOneWidget);
     expect(find.text('Build from an idea'), findsWidgets);
-    expect(find.text('Todos'), findsWidgets);
-    expect(find.text('Review'), findsWidgets);
+    expect(find.byKey(const ValueKey('right-panel-tab-todos')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('right-panel-tab-review')), findsOneWidget);
 
     final gsdCloseButton = find.byKey(const ValueKey('review-tab-close-GSD'));
     await tester.ensureVisible(gsdCloseButton);
@@ -1500,10 +1597,25 @@ class _ChatHistoryClient extends http.BaseClient {
 }
 
 class _StreamingTurnClient extends _ChatHistoryClient {
-  _StreamingTurnClient({required this.events});
+  _StreamingTurnClient({
+    required this.events,
+    this.keepTurnStreamOpen = false,
+  });
 
   final List<Map<String, Object?>> events;
+  final bool keepTurnStreamOpen;
   final turnRequests = <Map<String, dynamic>>[];
+  StreamController<List<int>>? _turnStreamController;
+
+  void addTurnEvent(Map<String, Object?> event) {
+    _turnStreamController?.add(utf8.encode('${jsonEncode(event)}\n'));
+  }
+
+  Future<void> closeTurnStream() async {
+    final controller = _turnStreamController;
+    _turnStreamController = null;
+    await controller?.close();
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -1514,6 +1626,20 @@ class _StreamingTurnClient extends _ChatHistoryClient {
         );
       }
       final body = events.map((event) => '${jsonEncode(event)}\n').join();
+      if (keepTurnStreamOpen) {
+        final controller = StreamController<List<int>>();
+        _turnStreamController = controller;
+        scheduleMicrotask(() {
+          if (!controller.isClosed && body.isNotEmpty) {
+            controller.add(utf8.encode(body));
+          }
+        });
+        return http.StreamedResponse(
+          controller.stream,
+          200,
+          headers: const {'content-type': 'text/event-stream'},
+        );
+      }
       return http.StreamedResponse(
         Stream<List<int>>.value(utf8.encode(body)),
         200,

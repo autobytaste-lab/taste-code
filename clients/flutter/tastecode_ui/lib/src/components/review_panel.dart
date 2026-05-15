@@ -66,6 +66,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRefresh,
     required this.onCollapseRightPanel,
     required this.onReadMarkdownArtifact,
+    this.performanceProbe,
   });
 
   final RuntimeDiff? diff;
@@ -142,6 +143,7 @@ class _ReviewPanel extends StatelessWidget {
   final VoidCallback onCollapseRightPanel;
   final Future<String> Function(_MarkdownArtifactTab tab)
       onReadMarkdownArtifact;
+  final ChatPerformanceProbe? performanceProbe;
 
   @override
   Widget build(BuildContext context) {
@@ -351,12 +353,16 @@ class _ReviewPanel extends StatelessWidget {
     ];
     final hasOpenTabs = hasOpenRightSidebarTabs(rightSidebarTabs);
     final activeTab = _activeRightSidebarTab(rightSidebarTabs, effectiveMode);
+    performanceProbe?.recordRightPanelBuild(
+      tabCount: visibleRightSidebarTabs(rightSidebarTabs).length,
+      selectedMode: effectiveMode.name,
+    );
     return Container(
       color: tcSidebarBackground,
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
+            padding: const EdgeInsets.fromLTRB(12, 10, 10, 8),
             child: Column(
               children: [
                 _RightSidebarTabStrip<ReviewPanelMode>(
@@ -365,10 +371,10 @@ class _ReviewPanel extends StatelessWidget {
                   onRefresh: onRefresh,
                   onCollapse: onCollapseRightPanel,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 if (activeTab != null)
                   _RightSidebarUseCaseHeader<ReviewPanelMode>(tab: activeTab),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 if (effectiveMode == ReviewPanelMode.todos)
                   _TodoProgressHeader(progress: todoProgress)
                 else if (effectiveMode == ReviewPanelMode.review)

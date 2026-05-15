@@ -13,6 +13,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.searchQuery,
     required this.onSearchChanged,
     required this.onNewChat,
+    required this.onNewStandaloneChat,
     required this.onAddProject,
     required this.onOpenProject,
     required this.onRevealProject,
@@ -27,6 +28,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onOpenPlugins,
     required this.onRefresh,
     required this.settings,
+    this.performanceProbe,
   });
 
   final List<SidebarProject> projects;
@@ -39,6 +41,7 @@ class _ProjectSidebar extends StatelessWidget {
   final String searchQuery;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onNewChat;
+  final VoidCallback onNewStandaloneChat;
   final VoidCallback onAddProject;
   final ValueChanged<SidebarProject> onOpenProject;
   final ValueChanged<SidebarProject> onRevealProject;
@@ -53,9 +56,19 @@ class _ProjectSidebar extends StatelessWidget {
   final Future<void> Function() onOpenPlugins;
   final Future<void> Function() onRefresh;
   final RuntimeSettings? settings;
+  final ChatPerformanceProbe? performanceProbe;
 
   @override
   Widget build(BuildContext context) {
+    final totalHistoryCount = standaloneChats.length +
+        historyByWorkspace.values.fold<int>(
+          0,
+          (total, history) => total + history.length,
+        );
+    performanceProbe?.recordSidebarBuild(
+      projectCount: projects.length,
+      historyCount: totalHistoryCount,
+    );
     final query = searchQuery.trim().toLowerCase();
     final filteredStandaloneChats = query.isEmpty
         ? standaloneChats
@@ -72,6 +85,7 @@ class _ProjectSidebar extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
               children: [
                 _SidebarAction(
+                  key: const ValueKey('sidebar-new-workspace-chat'),
                   icon: Icons.edit_square,
                   label: 'New chat',
                   onTap: onNewChat,
@@ -132,6 +146,7 @@ class _ProjectSidebar extends StatelessWidget {
                             history: history,
                             filteredHistory: filteredHistory,
                             loading: loading,
+                            onNewChat: onNewChat,
                             onOpenHistory: onOpenHistory,
                             onArchiveHistory: onArchiveHistory,
                             onArchiveAllHistory: onArchiveAllHistory,
@@ -142,12 +157,13 @@ class _ProjectSidebar extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
                 _SidebarSectionHeader(
-                  title: 'Chats',
-                  onAdd: onNewChat,
+                  title: 'Standalone chats',
+                  onAdd: onNewStandaloneChat,
                 ),
                 InkWell(
+                  key: const ValueKey('sidebar-new-standalone-chat'),
                   borderRadius: BorderRadius.circular(10),
-                  onTap: onNewChat,
+                  onTap: onNewStandaloneChat,
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                     child: Row(
@@ -155,9 +171,13 @@ class _ProjectSidebar extends StatelessWidget {
                         Icon(Icons.add_comment_outlined,
                             size: 17, color: tcMuted),
                         SizedBox(width: 8),
-                        Text(
-                          'Create new chat',
-                          style: TextStyle(color: tcMuted, fontSize: 13),
+                        Expanded(
+                          child: Text(
+                            'Create standalone chat',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: tcMuted, fontSize: 13),
+                          ),
                         ),
                       ],
                     ),
@@ -242,30 +262,104 @@ class _StandaloneChatRow extends StatelessWidget {
                       style: const TextStyle(color: tcMuted, fontSize: 12),
                     ),
                   ],
+                  _ConversationStatusLine(item: item),
                 ],
               ),
             ),
-            if (item.running) ...[
-              const SizedBox(width: 8),
-              Tooltip(
-                message:
-                    item.status.trim().isEmpty ? 'Running' : item.status.trim(),
-                child: const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: tcYellow,
-                    backgroundColor: Color(0x223b4352),
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),
     );
   }
+}
+
+class _ConversationStatusLine extends StatelessWidget {
+  const _ConversationStatusLine({required this.item});
+
+  final ProjectChatHistoryItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = _sidebarConversationStatusLabel(item);
+    if (label.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final color = _sidebarConversationStatusColor(item);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        key: ValueKey('sidebar-conversation-status-${item.chatId}'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (item.running) ...[
+            const SizedBox(
+              width: 11,
+              height: 11,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.8,
+                color: tcYellow,
+                backgroundColor: Color(0x223b4352),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ] else ...[
+            Icon(
+              _sidebarConversationStatusIcon(item),
+              size: 12,
+              color: color,
+            ),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 11.5,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _sidebarConversationStatusLabel(ProjectChatHistoryItem item) {
+  final status = item.status.trim();
+  final normalized = status.toLowerCase().replaceAll('_', ' ');
+  if (item.running) {
+    if (normalized.isEmpty || normalized == 'active') {
+      return 'Running';
+    }
+    return status;
+  }
+  if (normalized.isEmpty || normalized == 'ready' || normalized == 'saved') {
+    return '';
+  }
+  return status;
+}
+
+Color _sidebarConversationStatusColor(ProjectChatHistoryItem item) {
+  final status = item.status.trim().toLowerCase();
+  if (item.running || status == 'waiting' || status.contains('queued')) {
+    return tcYellow;
+  }
+  if (status.contains('error') || status.contains('failed')) {
+    return tcRed;
+  }
+  return tcMuted;
+}
+
+IconData _sidebarConversationStatusIcon(ProjectChatHistoryItem item) {
+  final status = item.status.trim().toLowerCase();
+  if (status.contains('error') || status.contains('failed')) {
+    return Icons.error_outline;
+  }
+  return Icons.info_outline;
 }
 
 class _SettingsFooter extends StatelessWidget {
@@ -3265,6 +3359,7 @@ class _SidebarResizeHandleState extends State<_SidebarResizeHandle> {
 
 class _SidebarAction extends StatelessWidget {
   const _SidebarAction({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
@@ -3552,6 +3647,7 @@ class _ProjectHistoryTree extends StatefulWidget {
     required this.history,
     required this.filteredHistory,
     required this.loading,
+    required this.onNewChat,
     required this.onOpenHistory,
     required this.onArchiveHistory,
     required this.onArchiveAllHistory,
@@ -3560,6 +3656,7 @@ class _ProjectHistoryTree extends StatefulWidget {
   final List<ProjectChatHistoryItem> history;
   final List<ProjectChatHistoryItem> filteredHistory;
   final bool loading;
+  final VoidCallback onNewChat;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
   final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
   final VoidCallback onArchiveAllHistory;
@@ -3620,6 +3717,19 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                         child: Text(
                           'Chat history',
                           style: TextStyle(color: tcMuted, fontSize: 12),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'New project chat',
+                        child: IconButton(
+                          key: const ValueKey('project-history-new-chat'),
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                              width: 28, height: 28),
+                          padding: EdgeInsets.zero,
+                          onPressed: widget.onNewChat,
+                          icon: const Icon(Icons.add_comment_outlined,
+                              size: 16, color: tcMuted),
                         ),
                       ),
                       if (history.isNotEmpty)
@@ -6396,26 +6506,10 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                         style: const TextStyle(color: tcMuted, fontSize: 12),
                       ),
                     ],
+                    _ConversationStatusLine(item: item),
                   ],
                 ),
               ),
-              if (item.running) ...[
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: item.status.trim().isEmpty
-                      ? 'Running'
-                      : item.status.trim(),
-                  child: const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: tcYellow,
-                      backgroundColor: Color(0x223b4352),
-                    ),
-                  ),
-                ),
-              ],
               const SizedBox(width: 4),
               _HoverReveal(
                 visible: _hovered,

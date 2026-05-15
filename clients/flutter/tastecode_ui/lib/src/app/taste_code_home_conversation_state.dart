@@ -44,6 +44,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (!mounted) {
       return;
     }
+    _chatPerformanceProbe.recordSummaryRevision(reason: 'conversationSummary');
     _conversationSummariesRevision.value += 1;
   }
 
@@ -111,7 +112,8 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
   }
 
   void _syncTurnElapsedTimer() {
-    final hasRunningVisibleTurn = _chatById(_activeChatId)?.busy ?? false;
+    final hasRunningVisibleTurn =
+        _chatByIdAnyScope(_activeChatId)?.busy ?? false;
     if (!hasRunningVisibleTurn) {
       _turnElapsedTimer?.cancel();
       _turnElapsedTimer = null;
@@ -124,7 +126,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
-      if (!(_chatById(_activeChatId)?.busy ?? false)) {
+      if (!(_chatByIdAnyScope(_activeChatId)?.busy ?? false)) {
         _turnElapsedTimer?.cancel();
         _turnElapsedTimer = null;
         return;

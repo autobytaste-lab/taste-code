@@ -1407,6 +1407,7 @@ func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 		"cloudflare-bindings",
 		"cloudflare-docs",
 		"cloudflare-observability",
+		"firecrawl-mcp",
 		"github",
 		"higgsfield",
 		"railway-mcp-server",
@@ -1444,6 +1445,10 @@ func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 	}
 	if len(railway.args) != 2 || railway.args[0] != "-y" || railway.args[1] != "@railway/mcp-server" {
 		t.Fatalf("railway MCP args = %+v, want [-y @railway/mcp-server]", railway.args)
+	}
+	firecrawl := byName["firecrawl-mcp"]
+	if firecrawl.command != "npx" || len(firecrawl.args) != 2 || firecrawl.args[0] != "-y" || firecrawl.args[1] != "firecrawl-mcp" {
+		t.Fatalf("unexpected Firecrawl MCP server config: %+v", firecrawl)
 	}
 	cloudflareDocs := byName["cloudflare-docs"]
 	if cloudflareDocs.transport != "http" || cloudflareDocs.url != "https://docs.mcp.cloudflare.com/mcp" {

@@ -142,6 +142,17 @@ const DefaultSettingsJSON = `{
         "@railway/mcp-server"
       ]
     },
+    "firecrawl-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "firecrawl-mcp"
+      ],
+      "env": {
+        "FIRECRAWL_API_KEY": "$FIRECRAWL_API_KEY"
+      }
+    },
     "cloudflare-docs": {
       "type": "http",
       "url": "https://docs.mcp.cloudflare.com/mcp"
@@ -327,6 +338,7 @@ type McpStdioServerConfig struct {
 	Command           string            `json:"command"`
 	Args              []string          `json:"args,omitempty"`
 	Env               map[string]string `json:"env,omitempty"`
+	StdioFraming      string            `json:"stdio_framing,omitempty"`
 	ToolCallTimeoutMs *uint64           `json:"tool_call_timeout_ms,omitempty"`
 }
 
@@ -641,13 +653,15 @@ func SetWebUIInSettings(configDir string, web WebUIConfig) error {
 	if web.ChatHistoryLimit > 0 {
 		normalized.ChatHistoryLimit = web.ChatHistoryLimit
 	}
+	normalized.AutoStartFirecrawlLocal = web.AutoStartFirecrawlLocal
 	settings["webUI"] = map[string]interface{}{
-		"host":                 normalized.Host,
-		"port":                 normalized.Port,
-		"readHeaderTimeoutMs":  normalized.ReadHeaderTimeoutMS,
-		"fileTreeDefaultDepth": normalized.FileTreeDefaultDepth,
-		"fileTreeMaxDepth":     normalized.FileTreeMaxDepth,
-		"chatHistoryLimit":     normalized.ChatHistoryLimit,
+		"host":                    normalized.Host,
+		"port":                    normalized.Port,
+		"readHeaderTimeoutMs":     normalized.ReadHeaderTimeoutMS,
+		"fileTreeDefaultDepth":    normalized.FileTreeDefaultDepth,
+		"fileTreeMaxDepth":        normalized.FileTreeMaxDepth,
+		"chatHistoryLimit":        normalized.ChatHistoryLimit,
+		"autoStartFirecrawlLocal": normalized.AutoStartFirecrawlLocal,
 	}
 	return writeSettingsMap(settingsPath, settings)
 }
@@ -934,12 +948,13 @@ const (
 
 // WebUIConfig holds runtime API server and workspace panel settings.
 type WebUIConfig struct {
-	Host                 string `json:"host,omitempty"`
-	Port                 int    `json:"port,omitempty"`
-	ReadHeaderTimeoutMS  int    `json:"readHeaderTimeoutMs,omitempty"`
-	FileTreeDefaultDepth int    `json:"fileTreeDefaultDepth,omitempty"`
-	FileTreeMaxDepth     int    `json:"fileTreeMaxDepth,omitempty"`
-	ChatHistoryLimit     int    `json:"chatHistoryLimit,omitempty"`
+	Host                    string `json:"host,omitempty"`
+	Port                    int    `json:"port,omitempty"`
+	ReadHeaderTimeoutMS     int    `json:"readHeaderTimeoutMs,omitempty"`
+	FileTreeDefaultDepth    int    `json:"fileTreeDefaultDepth,omitempty"`
+	FileTreeMaxDepth        int    `json:"fileTreeMaxDepth,omitempty"`
+	ChatHistoryLimit        int    `json:"chatHistoryLimit,omitempty"`
+	AutoStartFirecrawlLocal bool   `json:"autoStartFirecrawlLocal,omitempty"`
 }
 
 func DefaultWebUIConfig() WebUIConfig {
@@ -1512,6 +1527,9 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			}
 			if n, ok := web["chatHistoryLimit"].(float64); ok && n > 0 {
 				cfg.ChatHistoryLimit = int(n)
+			}
+			if enabled, ok := web["autoStartFirecrawlLocal"].(bool); ok {
+				cfg.AutoStartFirecrawlLocal = enabled
 			}
 			if cfg.FileTreeMaxDepth < cfg.FileTreeDefaultDepth {
 				cfg.FileTreeMaxDepth = cfg.FileTreeDefaultDepth

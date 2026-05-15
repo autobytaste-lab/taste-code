@@ -187,22 +187,34 @@ func (c *Coordinator) resolveSecrets(pluginID, declaredName string, spec pluginp
 	env := map[string]string{}
 	headers := map[string]string{}
 	for key, secret := range spec.Env {
-		value, ok := c.resolveSecret(pluginID, declaredName, key)
-		if !ok && secret.Required {
-			missing = append(missing, MissingSecret{Key: key, Prompt: secret.Prompt, Scope: "user"})
+		if secret.Secret {
+			value, ok := c.resolveSecret(pluginID, declaredName, key)
+			if !ok && secret.Required {
+				missing = append(missing, MissingSecret{Key: key, Prompt: secret.Prompt, Scope: "user"})
+				continue
+			}
+			if ok {
+				env[key] = value
+			}
 			continue
 		}
-		if ok {
+		if value := strings.TrimSpace(secret.Value); value != "" {
 			env[key] = value
 		}
 	}
 	for key, secret := range spec.Headers {
-		value, ok := c.resolveSecret(pluginID, declaredName, key)
-		if !ok && secret.Required {
-			missing = append(missing, MissingSecret{Key: key, Prompt: secret.Prompt, Scope: "user"})
+		if secret.Secret {
+			value, ok := c.resolveSecret(pluginID, declaredName, key)
+			if !ok && secret.Required {
+				missing = append(missing, MissingSecret{Key: key, Prompt: secret.Prompt, Scope: "user"})
+				continue
+			}
+			if ok {
+				headers[key] = value
+			}
 			continue
 		}
-		if ok {
+		if value := strings.TrimSpace(secret.Value); value != "" {
 			headers[key] = value
 		}
 	}

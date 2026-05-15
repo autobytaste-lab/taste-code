@@ -91,6 +91,32 @@ func TestCoordinatorStartsDiscoversAndRunsSmokeTest(t *testing.T) {
 	}
 }
 
+func TestCoordinatorPassesNonSecretEnvValuesWithoutBlocking(t *testing.T) {
+	runtime := &fakeMcpRuntime{}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "demo@external", Name: "demo"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"github": {
+				Transport: "stdio", Command: "node",
+				Env: map[string]pluginpkg.PluginMcpSecretSpec{
+					"API_URL": {Value: "http://localhost:3002"},
+				},
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	server := status.Servers[0]
+	if server.State != StateReady {
+		t.Fatalf("expected ready server, got %+v", server)
+	}
+	if len(runtime.added) != 1 || runtime.added[0].Env["API_URL"] != "http://localhost:3002" {
+		t.Fatalf("expected non-secret env value in runtime config, got %+v", runtime.added)
+	}
+}
+
 func TestCoordinatorDisableRemovesPluginServers(t *testing.T) {
 	runtime := &fakeMcpRuntime{}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
