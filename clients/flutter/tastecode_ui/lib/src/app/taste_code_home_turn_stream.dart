@@ -43,6 +43,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     }
     final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
     final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
+    final mcpConnectMode = _uiMode == TasteCodeUIMode.mcpConnect;
     final explicitSuperpowerPrompt = isSuperpowerSlashPrompt(typedInput);
     final projectSuperpowerActive = _projectSuperpower.active;
     final injectBrainstorming = shouldInjectSuperpowerBrainstormingPrompt(
@@ -67,7 +68,9 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
                 typedInput,
                 injectBuilder: injectPluginMcpBuilder,
               )
-            : typedInput;
+            : mcpConnectMode
+                ? mcpConnectModePromptForInput(typedInput)
+                : typedInput;
     final rawInput = composePromptWithAttachments(modeInput, attachments);
     if (injectBrainstorming ||
         injectPluginMcpBuilder ||
@@ -87,7 +90,9 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
                   typedInput,
                   injectedBuilder: injectPluginMcpBuilder,
                 )
-              : typedInput,
+              : mcpConnectMode
+                  ? mcpConnectModeDisplayText(typedInput)
+                  : typedInput,
       attachments: attachments,
     );
   }

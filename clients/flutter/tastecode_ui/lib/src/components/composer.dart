@@ -2271,9 +2271,14 @@ class _ComposerTextInput extends StatelessWidget {
   Widget build(BuildContext context) {
     final superpowerMode = uiMode == TasteCodeUIMode.superpower;
     final pluginMcpMode = uiMode == TasteCodeUIMode.pluginMcp;
-    final skillPrefixMode = superpowerMode || pluginMcpMode;
+    final mcpConnectMode = uiMode == TasteCodeUIMode.mcpConnect;
+    final skillPrefixMode = superpowerMode || pluginMcpMode || mcpConnectMode;
     final skillPrefixColor = _workflowModeColor(uiMode);
-    final skillPrefixLabel = superpowerMode ? 'superpower:' : 'skill:';
+    final skillPrefixLabel = superpowerMode
+        ? 'superpower:'
+        : mcpConnectMode
+            ? 'mcp connect:'
+            : 'skill:';
     final inputStyle = DefaultTextStyle.of(context).style.copyWith(
           color: tcText,
           fontSize: mobileLayout ? 15 : null,
@@ -2329,9 +2334,11 @@ class _ComposerTextInput extends StatelessWidget {
                       ? 'Describe what Superpower should help with'
                       : pluginMcpMode
                           ? 'Describe the plugin or MCP integration'
-                          : mobileLayout
-                              ? 'Ask TasteCode'
-                              : 'Ask for follow-up changes or drop files',
+                          : mcpConnectMode
+                              ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
+                              : mobileLayout
+                                  ? 'Ask TasteCode'
+                                  : 'Ask for follow-up changes or drop files',
                   hintStyle: const TextStyle(color: tcMuted),
                   border: InputBorder.none,
                   isDense: true,
@@ -2849,6 +2856,8 @@ Color _workflowModeColor(TasteCodeUIMode mode) {
       return const Color(0xfff0d35a);
     case TasteCodeUIMode.pluginMcp:
       return const Color(0xff7dd3fc);
+    case TasteCodeUIMode.mcpConnect:
+      return const Color(0xff34d399);
     case TasteCodeUIMode.gsd:
       return const Color(0xff83d982);
     case TasteCodeUIMode.defaultMode:
@@ -2864,6 +2873,8 @@ String _workflowModeDescription(TasteCodeUIMode mode) {
       return 'Guided Superpower workflow with milestones.';
     case TasteCodeUIMode.pluginMcp:
       return 'Load the Plugin MCP Builder skill.';
+    case TasteCodeUIMode.mcpConnect:
+      return 'Creates a confirmed MCP client proposal. Nothing is written until you confirm.';
     case TasteCodeUIMode.gsd:
       return 'Product builder workflow for shipping outcomes.';
     case TasteCodeUIMode.defaultMode:
