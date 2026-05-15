@@ -239,6 +239,69 @@ void main() {
       expect(store.cachedSummaryCount, 2);
       expect(store.hydratedDetailCount, 1);
     });
+
+    test(
+        'evicts inactive completed large details first while preserving summaries',
+        () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+      );
+      final active = ChatConversation(id: 'active', title: 'Active');
+      final oldLarge = ChatConversation(id: 'old-large', title: 'Old Large')
+        ..messages.add(ChatMessage.user('x' * 200000));
+      final recentSmall =
+          ChatConversation(id: 'recent-small', title: 'Recent Small')
+            ..messages.add(ChatMessage.user('small'));
+
+      store.activateHydrated(active);
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: oldLarge,
+        lastAccessedAt: DateTime(2026, 1, 1),
+      ));
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: recentSmall,
+        lastAccessedAt: DateTime(2026, 1, 2),
+      ));
+
+      expect(store.detailFor('active'), isNotNull);
+      expect(store.detailFor('old-large'), isNull);
+      expect(store.detailFor('recent-small'), isNotNull);
+      expect(store.summaryFor('old-large'), isNotNull);
+      expect(store.summaryFor('old-large')!.hydrated, isFalse);
+      expect(store.detailEvictionCount, 1);
+    });
+
+    test('does not evict running queued or waiting inactive chats', () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 0),
+      );
+      final active = ChatConversation(id: 'active', title: 'Active');
+      final running = ChatConversation(id: 'running', title: 'Running')
+        ..busy = true;
+      final queued = ChatConversation(id: 'queued', title: 'Queued')
+        ..queuedInputs = [
+          QueuedChatInput(
+            id: 1,
+            input: 'queued secret',
+            displayText: 'queued display',
+            attachments: const [],
+          ),
+        ];
+      final waiting = ChatConversation(id: 'waiting', title: 'Waiting')
+        ..status = 'waiting';
+
+      store.activateHydrated(active);
+      store.cacheHydratedDetail(ConversationDetail(chat: running));
+      store.cacheHydratedDetail(ConversationDetail(chat: queued));
+      store.cacheHydratedDetail(ConversationDetail(chat: waiting));
+
+      expect(store.detailFor('running'), isNotNull);
+      expect(store.detailFor('queued'), isNotNull);
+      expect(store.detailFor('waiting'), isNotNull);
+      expect(store.detailEvictionCount, 0);
+    });
   });
 
   group('ChatPerformanceProbe', () {

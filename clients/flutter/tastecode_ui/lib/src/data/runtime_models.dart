@@ -5148,10 +5148,13 @@ class ConversationStore {
   final summaries = <String, ConversationSummary>{};
   final _details = <String, ConversationDetail>{};
   String activeChatId = '';
+  int _detailEvictionCount = 0;
 
   int get cachedSummaryCount => summaries.length;
 
   int get hydratedDetailCount => _details.length;
+
+  int get detailEvictionCount => _detailEvictionCount;
 
   ConversationDetail? detailFor(String chatId) => _details[chatId];
 
@@ -5216,10 +5219,13 @@ class ConversationStore {
   }
 
   void compact(String chatId) {
-    if (chatId == activeChatId) {
+    if (chatId == activeChatId || _isProtectedDetail(chatId)) {
       return;
     }
-    _details.remove(chatId);
+    final removed = _details.remove(chatId) != null;
+    if (removed) {
+      _detailEvictionCount += 1;
+    }
     final summary = summaries[chatId];
     if (summary != null) {
       summaries[chatId] = summary.copyWith(hydrated: false, active: false);
@@ -5238,6 +5244,7 @@ class ConversationStore {
     _details.clear();
     summaries.clear();
     activeChatId = '';
+    _detailEvictionCount = 0;
   }
 
   void _markInactiveSummaries() {
@@ -5250,16 +5257,67 @@ class ConversationStore {
 
   void _compactInactiveDetailsIfNeeded() {
     final inactive = _details.values
-        .where((detail) => detail.chat.id != activeChatId)
+        .where((detail) =>
+            detail.chat.id != activeChatId &&
+            !_isProtectedDetail(detail.chat.id))
         .toList()
-      ..sort((a, b) => a.lastAccessedAt.compareTo(b.lastAccessedAt));
-    final excess = inactive.length - cachePolicy.maxHydratedInactive;
+      ..sort((a, b) => _compareEvictionPriority(a, b));
+    final inactiveCount = _details.values
+        .where((detail) => detail.chat.id != activeChatId)
+        .length;
+    final excess = inactiveCount - cachePolicy.maxHydratedInactive;
     if (excess <= 0) {
       return;
     }
     for (final detail in inactive.take(excess)) {
       compact(detail.chat.id);
     }
+  }
+
+  bool _isProtectedDetail(String chatId) {
+    final detail = _details[chatId];
+    final chat = detail?.chat;
+    final summary = summaries[chatId];
+    if (chat != null) {
+      if (chat.busy || chat.queuedInputs.isNotEmpty) {
+        return true;
+      }
+      if (_isWaitingStatus(chat.status)) {
+        return true;
+      }
+      if (chat.activeAssistant?.asks.isNotEmpty == true) {
+        return true;
+      }
+    }
+    return summary?.running == true ||
+        summary?.waiting == true ||
+        _isWaitingStatus(summary?.status ?? '');
+  }
+
+  int _compareEvictionPriority(ConversationDetail a, ConversationDetail b) {
+    final bySize =
+        _retainedTextChars(b.chat).compareTo(_retainedTextChars(a.chat));
+    if (bySize != 0) {
+      return bySize;
+    }
+    return a.lastAccessedAt.compareTo(b.lastAccessedAt);
+  }
+
+  int _retainedTextChars(ChatConversation chat) {
+    var total = 0;
+    for (final message in chat.messages) {
+      total += message.text.length + message.reasoningText.length;
+    }
+    return total;
+  }
+
+  bool _isWaitingStatus(String status) {
+    final normalized = status.trim().toLowerCase();
+    return normalized == 'waiting' ||
+        normalized == 'waiting for answer' ||
+        normalized == 'waiting for approval' ||
+        normalized == 'waiting for permission' ||
+        normalized.contains('waiting');
   }
 }
 
