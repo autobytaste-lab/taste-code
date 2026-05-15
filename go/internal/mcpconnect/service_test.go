@@ -1,6 +1,7 @@
 package mcpconnect
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -67,5 +68,68 @@ func TestClassifyLocalOnlyDocsDoesNotAutoAdd(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "local stdio setup") {
 		t.Fatalf("error = %q", err.Error())
+	}
+}
+
+func TestRegistryUpsertsMCPClientWithoutSecrets(t *testing.T) {
+	path := t.TempDir() + "/mcp-connect-clients.json"
+	registry := NewRegistry(path)
+	proposal, err := BuildProposal(ProposalInput{SourceURL: "https://github.com/example/private"})
+	if err != nil {
+		t.Fatalf("BuildProposal: %v", err)
+	}
+	entry := EntryFromProposal(proposal)
+	entry.LastError = "token ghp_secretvalue should not persist"
+	stored, err := registry.Upsert(entry)
+	if err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	if stored.Status != StatusNotConnected {
+		t.Fatalf("Status = %q", stored.Status)
+	}
+	entries, err := registry.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("len(entries) = %d", len(entries))
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if strings.Contains(string(raw), "ghp_secretvalue") {
+		t.Fatalf("registry persisted a secret: %s", string(raw))
+	}
+	if !strings.Contains(string(raw), "<redacted>") {
+		t.Fatalf("registry should preserve redacted diagnostic: %s", string(raw))
+	}
+}
+
+func TestRegistryUpsertUpdatesExistingEntry(t *testing.T) {
+	path := t.TempDir() + "/mcp-connect-clients.json"
+	registry := NewRegistry(path)
+	proposal, err := BuildProposal(ProposalInput{SourceURL: "https://github.com/example/repo"})
+	if err != nil {
+		t.Fatalf("BuildProposal: %v", err)
+	}
+	entry := EntryFromProposal(proposal)
+	if _, err := registry.Upsert(entry); err != nil {
+		t.Fatalf("first Upsert: %v", err)
+	}
+	entry.Status = StatusConnected
+	entry.DiscoveredToolCount = 7
+	if _, err := registry.Upsert(entry); err != nil {
+		t.Fatalf("second Upsert: %v", err)
+	}
+	entries, err := registry.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("len(entries) = %d", len(entries))
+	}
+	if entries[0].Status != StatusConnected || entries[0].DiscoveredToolCount != 7 {
+		t.Fatalf("updated entry = %+v", entries[0])
 	}
 }
