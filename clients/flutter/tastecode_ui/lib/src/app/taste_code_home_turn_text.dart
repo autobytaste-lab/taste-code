@@ -121,7 +121,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       _notifyActiveConversationChanged();
     }
     if (shouldScrollActive) {
-      _scrollToBottom(immediate: true);
+      _scrollToBottomForStreamingOutput();
     }
     if (_pendingAssistantText.isNotEmpty) {
       _scheduleAssistantTextFlush();
@@ -240,6 +240,26 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (chat.id == _activeChatId) {
       _scrollToBottom(immediate: immediate);
     }
+  }
+
+  void _scrollToBottomForStreamingOutput() {
+    var shouldScroll = true;
+    if (_scrollController.hasClients) {
+      final position = _scrollController.position;
+      shouldScroll = _chatPerformancePolicy.shouldFollowStreamingOutput(
+        pixels: position.pixels,
+        maxScrollExtent: position.maxScrollExtent,
+        viewportDimension: position.viewportDimension,
+      );
+    }
+    if (shouldScroll) {
+      _scrollToBottom(immediate: true);
+      return;
+    }
+    _chatPerformanceProbe.recordScrollToBottom(
+      immediate: false,
+      scheduledAlready: true,
+    );
   }
 
   void _scrollToBottom({bool immediate = false}) {

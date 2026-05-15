@@ -108,6 +108,25 @@ void main() {
   group('ChatPerformancePolicy', () {
     const policy = ChatPerformancePolicy();
 
+    test('shouldFollowStreamingOutput only follows near bottom', () {
+      expect(
+        policy.shouldFollowStreamingOutput(
+          pixels: 900,
+          maxScrollExtent: 1000,
+          viewportDimension: 600,
+        ),
+        isTrue,
+      );
+      expect(
+        policy.shouldFollowStreamingOutput(
+          pixels: 250,
+          maxScrollExtent: 1000,
+          viewportDimension: 600,
+        ),
+        isFalse,
+      );
+    });
+
     test('classifies short idle chats as normal', () {
       const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-1');
 
