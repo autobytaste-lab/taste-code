@@ -306,12 +306,17 @@ func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor
 		}
 	}
 	registryPath := filepath.Join(configHome, "mcp-connect-clients.json")
+	mcpConnectRegistry := mcpconnect.NewRegistry(registryPath)
 	integrations.MCPConnectService = mcpconnect.NewService(mcpconnect.ServiceConfig{
 		SettingsPath: filepath.Join(configHome, "settings.json"),
 		RegistryPath: registryPath,
+		Registry:     mcpConnectRegistry,
 		Tester:       mcpconnect.NewManagerTester(integrations.MCPManager),
 	})
 	pluginManager, pluginFailures := pluginManagerFromConfig(cfg.FeatureConfig.Plugins, configHome, cwd)
+	if pluginManager != nil {
+		pluginManager.SetMCPConnectRegistry(mcpConnectRegistry)
+	}
 	integrations.PluginManager = pluginManager
 	if pluginManager != nil {
 		cleanups = append(cleanups, func() {
