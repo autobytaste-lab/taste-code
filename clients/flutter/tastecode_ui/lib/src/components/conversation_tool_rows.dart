@@ -8,7 +8,8 @@ List<DetectedPreviewUrl> _toolConversationPreviewUrls(
   final urls = <DetectedPreviewUrl>[];
   var index = 0;
   for (final tool in tools) {
-    if (!_shouldSurfaceConversationUrlsForTool(tool)) {
+    if (_isSearchResultTool(tool) ||
+        !_shouldSurfaceConversationUrlsForTool(tool)) {
       index += 1;
       continue;
     }
@@ -25,6 +26,32 @@ List<DetectedPreviewUrl> _toolConversationPreviewUrls(
     index += 1;
   }
   return _mergeDetectedPreviewUrls(urls);
+}
+
+bool _isSearchResultTool(RuntimeTool tool) {
+  final name = tool.name.trim().toLowerCase().replaceAll('_', '-');
+  final input = tool.input.trim().toLowerCase().replaceAll('_', '-');
+
+  if (name == 'search' ||
+      name == 'web-search' ||
+      name == 'web.search' ||
+      name.endsWith('.search') ||
+      name.endsWith('-search') ||
+      name.contains('web-search') ||
+      name.contains('web.search') ||
+      name.contains('search-results')) {
+    return true;
+  }
+
+  if ((input.contains('"query"') || input.contains("'query'")) &&
+      (input.contains('"search"') ||
+          input.contains("'search'") ||
+          input.contains('web-search') ||
+          input.contains('web.search'))) {
+    return true;
+  }
+
+  return false;
 }
 
 bool _shouldSurfaceConversationUrlsForTool(RuntimeTool tool) {
@@ -83,10 +110,6 @@ class _ToolRowState extends State<_ToolRow> {
   @override
   Widget build(BuildContext context) {
     final tool = widget.tool;
-    final imageRefs = _toolImageAssetRefs(
-      [tool],
-      workspacePath: widget.workspacePath,
-    );
     final summary = buildToolLineSummary(tool);
     final previewUrls = _toolConversationPreviewUrls(
       [tool],
@@ -113,7 +136,6 @@ class _ToolRowState extends State<_ToolRow> {
     final success = toolLineSucceeded(tool);
     final hasDetails = tool.input.trim().isNotEmpty ||
         tool.output.trim().isNotEmpty ||
-        imageRefs.isNotEmpty ||
         previewUrls.isNotEmpty;
     return InkWell(
       onTap: !hasDetails
@@ -245,7 +267,7 @@ class _ToolRowState extends State<_ToolRow> {
                 onOpenBrowserTarget: widget.onOpenBrowserTarget,
               ),
             ],
-            if (_expanded || imageRefs.isNotEmpty) ...[
+            if (_expanded) ...[
               const SizedBox(height: 8),
               if (simplifyToolName(tool.name) == 'terminal')
                 _RunToolShellDetail(tool: tool)
