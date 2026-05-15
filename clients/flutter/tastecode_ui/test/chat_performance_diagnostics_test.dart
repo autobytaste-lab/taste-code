@@ -457,6 +457,30 @@ void main() {
       expect(logs.join('\\n'), isNot(contains('secret')));
     });
 
+    test('records policy decisions without content', () {
+      final logs = <String>[];
+      final probe = ChatPerformanceProbe(
+        enabled: true,
+        logSink: logs.add,
+        logEvery: 1,
+      );
+      const decision = ChatPerformanceDecision(
+        pressure: ChatPerformancePressure.streamingHighPressure,
+        deferLatestAssistantRichContent: true,
+        relaxStreamFlushCadence: true,
+        evictInactiveDetails: false,
+        streamFlushDelay: Duration(milliseconds: 96),
+      );
+
+      probe.recordPolicyDecision(decision);
+
+      expect(probe.counters.policyDecisions, 1);
+      expect(probe.counters.cheapStreamingRenderActivations, 1);
+      expect(logs.single, contains('policyDecision'));
+      expect(logs.single, contains('pressure=streamingHighPressure'));
+      expect(logs.single, isNot(contains('secret')));
+    });
+
     test('stream flush records active and inactive separately', () {
       final logs = <String>[];
       final probe = ChatPerformanceProbe(

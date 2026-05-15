@@ -1094,7 +1094,7 @@ git commit -m "test(ui): preserve rich chat rendering after streaming"
 - Potentially modify any file touched above only to fix analyzer/test failures.
 - Test: Flutter test suite subset plus analyzer.
 
-- [ ] **Step 1: Format Dart files**
+- [x] **Step 1: Format Dart files**
 
 Run:
 
@@ -1115,7 +1115,7 @@ dart format lib/src/data/chat_performance_diagnostics.dart \
 
 Expected: formatter completes without errors.
 
-- [ ] **Step 2: Run targeted tests**
+- [x] **Step 2: Run targeted tests**
 
 Run:
 
@@ -1129,7 +1129,7 @@ flutter test test/chat_performance_diagnostics_test.dart \
 
 Expected: PASS.
 
-- [ ] **Step 3: Run analyzer**
+- [x] **Step 3: Run analyzer**
 
 Run:
 
@@ -1140,7 +1140,7 @@ flutter analyze
 
 Expected: PASS or only pre-existing warnings unrelated to touched files. If analyzer reports touched-file errors, fix them before continuing.
 
-- [ ] **Step 4: Inspect final diff for privacy and scope**
+- [x] **Step 4: Inspect final diff for privacy and scope**
 
 Run:
 
@@ -1165,7 +1165,7 @@ Verify:
 - `deferRichContent` is cleared on terminal turn paths.
 - Active/running/queued/waiting chats are protected from detail eviction.
 
-- [ ] **Step 5: Commit final validation fixes**
+- [x] **Step 5: Commit final validation fixes**
 
 If Step 3 or Step 4 required fixes:
 

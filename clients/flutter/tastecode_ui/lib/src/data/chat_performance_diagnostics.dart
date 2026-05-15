@@ -248,6 +248,9 @@ class ChatPerformanceCounters {
     this.markdownPressureSamples = 0,
     this.historyHydrations = 0,
     this.throttledScrollToBottomRequests = 0,
+    this.policyDecisions = 0,
+    this.cheapStreamingRenderActivations = 0,
+    this.detailEvictions = 0,
   });
 
   final int homeBuilds;
@@ -267,6 +270,9 @@ class ChatPerformanceCounters {
   final int markdownPressureSamples;
   final int historyHydrations;
   final int throttledScrollToBottomRequests;
+  final int policyDecisions;
+  final int cheapStreamingRenderActivations;
+  final int detailEvictions;
 
   ChatPerformanceCounters copyWith({
     int? homeBuilds,
@@ -286,6 +292,9 @@ class ChatPerformanceCounters {
     int? markdownPressureSamples,
     int? historyHydrations,
     int? throttledScrollToBottomRequests,
+    int? policyDecisions,
+    int? cheapStreamingRenderActivations,
+    int? detailEvictions,
   }) {
     return ChatPerformanceCounters(
       homeBuilds: homeBuilds ?? this.homeBuilds,
@@ -313,6 +322,10 @@ class ChatPerformanceCounters {
       historyHydrations: historyHydrations ?? this.historyHydrations,
       throttledScrollToBottomRequests: throttledScrollToBottomRequests ??
           this.throttledScrollToBottomRequests,
+      policyDecisions: policyDecisions ?? this.policyDecisions,
+      cheapStreamingRenderActivations: cheapStreamingRenderActivations ??
+          this.cheapStreamingRenderActivations,
+      detailEvictions: detailEvictions ?? this.detailEvictions,
     );
   }
 
@@ -335,6 +348,9 @@ class ChatPerformanceCounters {
       'markdownPressureSamples': markdownPressureSamples,
       'historyHydrations': historyHydrations,
       'throttledScrollToBottomRequests': throttledScrollToBottomRequests,
+      'policyDecisions': policyDecisions,
+      'cheapStreamingRenderActivations': cheapStreamingRenderActivations,
+      'detailEvictions': detailEvictions,
     };
   }
 }
@@ -551,6 +567,65 @@ class ChatPerformanceProbe {
       'historyHydration chatId=$chatId messages=$messageCount '
       'retainedTextChars=$retainedTextChars durationMs=${duration.inMilliseconds}',
       counters.historyHydrations,
+    );
+  }
+
+  void recordPolicyDecision(
+    ChatPerformanceDecision decision, {
+    ChatPerformanceSnapshot? snapshot,
+    bool? cheapStreamingRenderActive,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    if (snapshot != null) {
+      lastSnapshot = snapshot;
+    }
+    final cheapActive =
+        cheapStreamingRenderActive ?? decision.deferLatestAssistantRichContent;
+    counters = counters.copyWith(
+      policyDecisions: counters.policyDecisions + 1,
+      cheapStreamingRenderActivations: cheapActive
+          ? counters.cheapStreamingRenderActivations + 1
+          : counters.cheapStreamingRenderActivations,
+    );
+    final snapshotLog =
+        snapshot == null ? '' : ' snapshot=${snapshot.toLogFields()}';
+    _logCounterIfDue(
+      'policyDecision pressure=${decision.pressure.name} '
+      'cheapStreamingRenderActive=$cheapActive '
+      'decision=${decision.toLogFields()}$snapshotLog',
+      counters.policyDecisions,
+    );
+  }
+
+  void recordDetailEvictions(int totalEvictions) {
+    if (!enabled) {
+      return;
+    }
+    final delta = totalEvictions - counters.detailEvictions;
+    counters = counters.copyWith(detailEvictions: totalEvictions);
+    if (delta != 0 || totalEvictions == 0) {
+      _logCounterIfDue(
+        'detailEvictions total=$totalEvictions delta=$delta',
+        totalEvictions,
+      );
+    }
+  }
+
+  void recordDetailEviction({
+    required int evictedCount,
+    required int retainedCount,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters = counters.copyWith(
+      detailEvictions: counters.detailEvictions + evictedCount,
+    );
+    _logCounterIfDue(
+      'detailEviction evicted=$evictedCount retained=$retainedCount',
+      counters.detailEvictions,
     );
   }
 
