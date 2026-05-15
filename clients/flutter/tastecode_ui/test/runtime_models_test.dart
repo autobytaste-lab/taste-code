@@ -6549,6 +6549,61 @@ diff --git a/README.md b/README.md
       expect(prompt, isNot(contains('/plugin run')));
       expect(prompt, isNot(contains('Plugin tool: github')));
     });
+
+    test(
+        'github issue plan assistant workflow prompt avoids raw plugin transcript markers',
+        () {
+      final plugin = PluginSummaryItem.fromJson({
+        'id': 'github',
+        'name': 'GitHub',
+        'version': '0.1.0',
+        'description': 'GitHub workflows',
+        'kind': 'builtin',
+        'enabled': true,
+        'state': 'ready',
+        'lastError': '',
+        'toolCount': 1,
+        'root': '/tmp/github',
+        'ui': {
+          'rightSidebarTabs': [
+            {
+              'id': 'github',
+              'title': 'GitHub',
+              'renderer': 'workflowPanel',
+              'tool': 'github',
+              'actions': [
+                {
+                  'id': 'issue-plan',
+                  'label': 'Issue Plan',
+                  'action': 'issue_plan',
+                  'execution': 'assistant_workflow',
+                  'primary': true,
+                },
+              ],
+            },
+          ],
+        },
+      });
+      final tab = plugin.ui.rightSidebarTabs.single;
+      final action = tab.actions.single;
+
+      final display =
+          pluginSidebarActionDisplayText(plugin: plugin, action: action);
+      final prompt = pluginSidebarAssistantWorkflowPrompt(
+        plugin: plugin,
+        tab: tab,
+        action: action,
+        input: 'owner/repo issue 456',
+      );
+
+      expect(display, 'GitHub: Issue Plan');
+      expect(prompt,
+          contains('Run the GitHub right-panel workflow "Issue Plan".'));
+      expect(prompt, contains('owner/repo issue 456'));
+      expect(prompt, isNot(contains('/plugin run github')));
+      expect(prompt, isNot(contains('Plugin tool: github')));
+      expect(prompt, isNot(contains('"action":"issue_plan"')));
+    });
   });
 }
 
