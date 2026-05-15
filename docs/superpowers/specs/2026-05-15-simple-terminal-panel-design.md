@@ -4,78 +4,94 @@ Date: 2026-05-15
 
 ## Goal
 
-Simplify the embedded terminal panel by removing the redundant per-pane terminal header and making the terminal body visually flatter. The top terminal bar remains the single place for terminal identity, tab selection, cwd, split, and clear controls.
+Simplify the embedded terminal panel by removing redundant terminal chrome and making the remaining top bar visually quiet. The terminal content should be the focus, while core terminal controls remain available.
 
 ## Scope
 
-In scope:
+This change applies to the Flutter terminal UI in:
 
-- Update the Flutter terminal panel UI in `clients/flutter/tastecode_ui/lib/src/components/terminal_panel.dart`.
-- Remove the internal per-pane title/status header from terminal panes.
-- Keep terminal splitting behavior intact.
-- Reduce card-like pane chrome so terminal panes feel like one simple workspace.
-- Add or update focused widget coverage for the terminal panel.
+- `clients/flutter/tastecode_ui/lib/src/components/terminal_panel.dart`
 
-Out of scope:
+This change does not alter browser preview UI, terminal session state, command execution, PTY lifecycle, or the xterm terminal theme.
 
-- Browser preview UI changes.
-- Terminal runtime/session behavior changes.
-- Terminal text rendering, copy/paste, focus, scrollback, or keyboard behavior changes.
-- A redesign of the top terminal bar.
+## Current Context
 
-## Current State
+The terminal panel currently has two layers of terminal identity chrome:
 
-The terminal panel renders three visible chrome layers:
+1. `_TerminalTopBar`, which shows the terminal area, terminal tabs, current working directory, and actions.
+2. `_TerminalPaneHeader`, which appears inside each terminal pane and repeats title/running-state information above the terminal content.
 
-1. An optional resize handle.
-2. A top terminal bar containing the `Terminal` label, terminal tabs, cwd, and terminal actions.
-3. A per-pane `_TerminalPaneHeader` inside each terminal pane showing terminal title/status.
+The repeated pane header is redundant, especially for single-terminal views. In split views, the active pane can already be indicated by pane border/background styling.
 
-The third layer repeats identity already available in the top bar and makes the terminal area feel heavier than needed.
-
-## Proposed Design
+## Design
 
 ### Structure
 
-Keep the existing terminal panel composition:
+Keep the terminal panel hierarchy mostly unchanged:
 
-- `_TerminalPanel` owns the outer container, resize handle, top bar, divider, and split view.
-- `_TerminalTopBar` remains the only terminal identity/control header.
-- `_TerminalSplitView` keeps the current pane layout rules:
-  - one terminal: one full pane;
-  - two terminals: side-by-side panes;
-  - more than two terminals: active pane plus secondary panes.
-- `_TerminalPane` no longer renders `_TerminalPaneHeader` above `TerminalView`.
+- `_TerminalPanel`
+  - optional `_TerminalResizeHandle`
+  - simplified `_TerminalTopBar`
+  - divider
+  - `_TerminalSplitView`
+    - one or more `_TerminalPane` widgets
+      - `TerminalView` directly
 
-This is a visual simplification only. Pane selection still works by tapping a pane, and terminal tabs in the top bar still select terminals.
+Remove `_TerminalPaneHeader` from `_TerminalPane` so terminal content begins directly inside each pane.
 
-### Visual Style
+### Top Bar Style
 
-Terminal panes should read as a flat terminal workspace:
+Keep `_TerminalTopBar` functional, but reduce visual weight:
 
-- Use a consistent dark terminal pane background.
-- Remove the heavy active/inactive pane border treatment.
-- Keep split dividers only where panes are actually split.
-- Avoid adding any new labels, badges, or replacement mini headers.
-- Preserve the existing terminal font, padding, theme, and text behavior unless a small padding adjustment is needed after header removal.
+- Remove the prominent standalone `Terminal` label when terminal tabs are present.
+- Keep terminal tabs as simple compact controls.
+- Use subtle selected-tab background and border styling.
+- Keep the running indicator as a small muted/accent dot.
+- Keep close buttons on tabs when the panel is not read-only.
+- Keep split and clear actions as icon-only controls with tooltips.
+- Keep `cwd` as muted, constrained text so it does not dominate the bar.
+- Keep the read-only label for read-only/mobile terminal sheets because it communicates important mode context.
 
-The active pane may retain only a subtle indication if needed for usability, but it should not create another visible chrome layer.
+### Split Terminal Behavior
 
-## Testing Plan
+Split terminal behavior remains unchanged. Active and inactive panes remain distinguishable through pane background and border styling. No pane-level header is needed.
 
-Add or update widget tests to cover the focused UI behavior:
+### Empty and Read-Only States
 
-- The terminal top bar still renders and remains the place for terminal tabs/actions.
-- A terminal pane no longer renders the per-pane header title/status row.
-- Multiple terminals still produce split panes/dividers.
-- Tapping panes and selecting tabs continue to call the existing selection callbacks.
+Empty terminal behavior remains unchanged. If there are no terminal tabs, the top bar may still show minimal context and available actions based on existing behavior.
 
-Existing tests for unrelated browser preview or chat behavior should not need changes.
+Read-only panels keep their read-only label and omit mutating controls as they do today.
 
-## Acceptance Criteria
+## Behavior Requirements
 
-- A single terminal no longer shows a second internal title/header row.
-- Split terminals keep their layout but appear flat and minimal.
-- Dividers appear only between split panes.
-- Top-bar terminal controls remain visible and functional.
-- No browser preview behavior or styling is changed.
+The following behavior must remain unchanged:
+
+- Create terminal
+- Select terminal
+- Close terminal
+- Split terminal
+- Clear scrollback
+- Resize terminal panel
+- Copy/paste behavior in `TerminalView`
+- Read-only terminal behavior
+
+## Testing
+
+Use existing Flutter widget tests as regression coverage. Add or adjust focused coverage if terminal panel tests already exist or can be added cheaply.
+
+Acceptance checks:
+
+- Single-terminal view does not render an inner pane header above `TerminalView`.
+- Split-terminal view does not render duplicated pane header strips.
+- Top bar still exposes terminal tab selection.
+- Non-read-only top bar still exposes split and clear actions via tooltips.
+- Terminal close controls remain available on tabs when allowed.
+- Existing terminal behavior tests continue passing.
+
+## Non-Goals
+
+- Redesigning browser preview chrome.
+- Changing terminal colors inside xterm content.
+- Changing terminal session models or runtime APIs.
+- Adding new terminal features.
+- Refactoring unrelated right-panel or shell layout code.
