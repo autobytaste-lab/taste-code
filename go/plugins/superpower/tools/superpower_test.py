@@ -92,6 +92,37 @@ class SuperpowerPluginManifestTest(unittest.TestCase):
         self.assertIn("guide", actions)
         self.assertIn("status", actions)
 
+    def test_manifest_exposes_plugin_mcp_builder_actions_and_inputs(self) -> None:
+        manifest = json.loads(TOOL.parents[1].joinpath("plugin.json").read_text())
+        schema = manifest["tools"][0]["inputSchema"]
+        action_enum = schema["properties"]["action"]["enum"]
+        for action in (
+            "plugin_mcp_analyze_repo",
+            "plugin_mcp_generate_bundle",
+            "plugin_mcp_acceptance",
+            "plugin_mcp_build",
+            "plugin_mcp_status",
+        ):
+            with self.subTest(action=action):
+                self.assertIn(action, action_enum)
+        for property_name in (
+            "repo_url",
+            "output_dir",
+            "run_id",
+            "analysis_path",
+            "plugin_path",
+            "live",
+            "bundle",
+        ):
+            with self.subTest(property_name=property_name):
+                self.assertIn(property_name, schema["properties"])
+
+    def test_superpower_tool_dispatches_plugin_mcp_status(self) -> None:
+        result = run_tool({"action": "plugin_mcp_status"})
+        self.assertTrue(result["ok"])
+        self.assertIn("builder", result)
+        self.assertIn("plugin_mcp_build", result["builder"]["actions"])
+
 
 class TasteCodePluginMcpBuilderSkillTest(unittest.TestCase):
     def test_builder_skill_requires_runtime_ui_and_github_acceptance(self) -> None:
@@ -108,6 +139,15 @@ class TasteCodePluginMcpBuilderSkillTest(unittest.TestCase):
             "GitHub Plugin Acceptance Example",
             "github@bundled",
             "not an unregistered `git` tool",
+            "Plugin MCP Builder Workflow",
+            "plugin_mcp_build",
+            "native_mcp",
+            "wrapper_candidate",
+            "Layered Acceptance Report",
+            "static acceptance",
+            "raw protocol acceptance",
+            "TasteCode runtime acceptance",
+            "ready`, `blocked`, `degraded`, `failed`, or `skipped`",
         ]
         for fragment in required_fragments:
             with self.subTest(fragment=fragment):

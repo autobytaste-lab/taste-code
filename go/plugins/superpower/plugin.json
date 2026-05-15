@@ -6,7 +6,10 @@
   "repository": "https://github.com/obra/superpowers",
   "upstreamCommit": "f2cbfbefebbfef77321e4c9abc9e949826bea9d7",
   "defaultEnabled": true,
-  "permissions": ["read", "write"],
+  "permissions": [
+    "read",
+    "write"
+  ],
   "ui": {
     "rightSidebarTabs": [
       {
@@ -65,9 +68,14 @@
               "transformer",
               "transform",
               "auto",
-              "status"
+              "status",
+              "plugin_mcp_analyze_repo",
+              "plugin_mcp_generate_bundle",
+              "plugin_mcp_acceptance",
+              "plugin_mcp_build",
+              "plugin_mcp_status"
             ],
-            "description": "Skill operation or guided workflow action. Use run to compose a skill prompt, transformer/transform/auto to start the full Superpower Transformer workflow, and status to inspect bundled skill availability."
+            "description": "Skill operation or guided workflow action. Use run to compose a skill prompt, transformer/transform/auto to start the full Superpower Transformer workflow, status to inspect bundled skill availability, and plugin_mcp_* actions to run the Plugin MCP Builder workflow."
           },
           "name": {
             "type": "string",
@@ -93,11 +101,134 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "repo_url": {
+            "type": "string",
+            "description": "Repository URL for Plugin MCP Builder actions. Supports GitHub HTTPS URLs in normal use and file:// fixture repositories in tests."
+          },
+          "output_dir": {
+            "type": "string",
+            "description": "Optional output directory for generated plugin bundles. Defaults under .tastecode/plugin-mcp-builder/generated in the workspace."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "Optional existing Plugin MCP Builder run id for status or follow-up actions."
+          },
+          "analysis_path": {
+            "type": "string",
+            "description": "Optional path to an existing analysis.json artifact for generation."
+          },
+          "plugin_path": {
+            "type": "string",
+            "description": "Optional path to a generated or existing plugin bundle for acceptance checks."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "When true, allow live raw protocol checks that start local commands when dependencies and secrets are available. Defaults to false."
+          },
+          "bundle": {
+            "type": "boolean",
+            "description": "When true for plugin_mcp_build, also generate a TasteCode setup/status plugin bundle for a native MCP provider. Defaults to false."
           }
         }
       },
       "command": "./tools/superpower.py",
       "requiredPermission": "workspace-write"
     }
-  ]
+  ],
+  "mcpServers": {
+    "superpower-skills-mcp": {
+      "transport": "stdio",
+      "command": "./tools/superpower_mcp_server.py",
+      "args": [],
+      "smokeTests": [
+        {
+          "name": "guide",
+          "tool": "superpower_guide",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "status",
+          "tool": "superpower_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "list",
+          "tool": "superpower_list",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "search",
+          "tool": "superpower_search",
+          "input": {
+            "query": "planning",
+            "max_results": 2
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "load",
+          "tool": "superpower_load",
+          "input": {
+            "name": "using-superpowers"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "run",
+          "tool": "superpower_run",
+          "input": {
+            "name": "using-superpowers",
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "bootstrap",
+          "tool": "superpower_bootstrap",
+          "input": {
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "transformer",
+          "tool": "superpower_transformer",
+          "input": {
+            "requirement": "smoke test requirement"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ]
+    }
+  }
 }
