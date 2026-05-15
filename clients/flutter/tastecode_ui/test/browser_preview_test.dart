@@ -169,6 +169,188 @@ LAN: http://10.0.0.8:3000/
       expect(opened, isEmpty);
     });
 
+    testWidgets('search tool result URL does not render browser preview action',
+        (tester) async {
+      final opened = <String>[];
+      final searchTool = RuntimeTool(
+        id: 'search-tool-1',
+        name: 'mcp.web_search',
+        input: '{"query":"TasteCode browser preview"}',
+        output: '''
+Search results:
+1. TasteCode docs - https://example.com/tastecode/docs
+2. Browser preview guide - https://docs.example.com/browser-preview
+''',
+        isError: false,
+        running: false,
+      );
+      final display = displayFor(searchTool);
+
+      await pumpSummary(
+        tester,
+        display: display,
+        assistantText: 'I found two relevant search results.',
+        onOpenBrowserTarget: opened.add,
+      );
+
+      expect(
+          find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
+      expect(opened, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('assistant URL still renders when search output has same URL',
+        (tester) async {
+      final opened = <String>[];
+      final searchTool = RuntimeTool(
+        id: 'search-tool-2',
+        name: 'web_search',
+        input: '{"query":"TasteCode docs"}',
+        output: 'Result: https://example.com/tastecode/docs',
+        isError: false,
+        running: false,
+      );
+      final display = displayFor(searchTool);
+
+      await pumpSummary(
+        tester,
+        display: display,
+        assistantText: 'Open https://example.com/tastecode/docs to review.',
+        onOpenBrowserTarget: opened.add,
+      );
+
+      final action = find.byKey(const ValueKey('tool-open-browser-preview'));
+      expect(action, findsOneWidget);
+      expect(find.textContaining('example.com/tastecode/docs'), findsOneWidget);
+
+      await tester.tap(action);
+      await tester.pump();
+
+      expect(opened, ['https://example.com/tastecode/docs']);
+    });
+
+    testWidgets('non-search MCP tool URL still renders browser preview action',
+        (tester) async {
+      final opened = <String>[];
+      final tool = RuntimeTool(
+        id: 'mcp-browser-tool',
+        name: 'mcp.browser_snapshot',
+        input: '{"url":"https://example.com/app"}',
+        output: 'Snapshot captured from https://example.com/app',
+        isError: false,
+        running: false,
+      );
+      final display = displayFor(tool);
+
+      await pumpSummary(
+        tester,
+        display: display,
+        assistantText: 'Captured the page snapshot.',
+        onOpenBrowserTarget: opened.add,
+      );
+
+      final action = find.byKey(const ValueKey('tool-open-browser-preview'));
+      expect(action, findsOneWidget);
+      expect(find.textContaining('example.com/app'), findsWidgets);
+
+      await tester.tap(action);
+      await tester.pump();
+
+      expect(opened, ['https://example.com/app']);
+    });
+
+    testWidgets(
+        'expanded tool rows do not display image assets from tool results',
+        (tester) async {
+      final tool = RuntimeTool(
+        id: 'image-tool-row',
+        name: 'local_image_tool',
+        input: '',
+        output: '{"path":"/tmp/generated-preview.png"}',
+        imagePaths: const ['/tmp/generated-preview.png'],
+        isError: false,
+        running: false,
+      );
+
+      await tester.pumpWidget(
+        ConversationElementWidgetsTestHarness(
+          elements: [ConversationElement.tool(tool)],
+        ),
+      );
+
+      expect(find.text('Image asset: generated-preview.png'), findsOneWidget);
+      expect(find.textContaining('generated-preview.png'), findsWidgets);
+
+      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Image asset: generated-preview.png'), findsNothing);
+      expect(find.textContaining('generated-preview.png'), findsWidgets);
+    });
+
+    testWidgets('turn summary still displays image assets from tool results',
+        (tester) async {
+      final tool = RuntimeTool(
+        id: 'image-turn-summary',
+        name: 'local_image_tool',
+        input: '',
+        output: '{"path":"/tmp/generated-preview.png"}',
+        imagePaths: const ['/tmp/generated-preview.png'],
+        isError: false,
+        running: false,
+      );
+      final display = displayFor(tool);
+
+      await pumpSummary(
+        tester,
+        display: display,
+        assistantText: 'Generated an image.',
+        onOpenBrowserTarget: (_) {},
+      );
+
+      expect(find.text('Image asset: generated-preview.png'), findsOneWidget);
+      expect(find.textContaining('generated-preview.png'), findsWidgets);
+    });
+
+    testWidgets('tool-output image paths only display in turn summary',
+        (tester) async {
+      final tool = RuntimeTool(
+        id: 'image-tool-output',
+        name: 'local_image_tool',
+        input: '',
+        output: '{"path":"/tmp/output-only-preview.png"}',
+        isError: false,
+        running: false,
+      );
+
+      await tester.pumpWidget(
+        ConversationElementWidgetsTestHarness(
+          elements: [ConversationElement.tool(tool)],
+        ),
+      );
+
+      expect(find.text('Image asset: output-only-preview.png'), findsOneWidget);
+      expect(find.textContaining('output-only-preview.png'), findsWidgets);
+
+      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Image asset: output-only-preview.png'), findsNothing);
+      expect(find.textContaining('output-only-preview.png'), findsWidgets);
+    });
+
     testWidgets('assistant-summary URL renders browser preview action',
         (tester) async {
       final opened = <String>[];
