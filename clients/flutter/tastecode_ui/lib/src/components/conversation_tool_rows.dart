@@ -1,85 +1,6 @@
 // Extracted from conversation.dart to keep conversation UI maintainable.
 part of '../tastecode_ui.dart';
 
-List<DetectedPreviewUrl> _toolConversationPreviewUrls(
-  Iterable<RuntimeTool> tools, {
-  required String sourcePrefix,
-}) {
-  final urls = <DetectedPreviewUrl>[];
-  var index = 0;
-  for (final tool in tools) {
-    if (_isSearchResultTool(tool) ||
-        !_shouldSurfaceConversationUrlsForTool(tool)) {
-      index += 1;
-      continue;
-    }
-    final text = [tool.input, tool.output]
-        .map((value) => value.trim())
-        .where((value) => value.isNotEmpty)
-        .join('\n');
-    urls.addAll(
-      detectConversationHttpUrls(
-        text,
-        sourceKey: '$sourcePrefix-${tool.key.isEmpty ? index : tool.key}',
-      ),
-    );
-    index += 1;
-  }
-  return _mergeDetectedPreviewUrls(urls);
-}
-
-bool _isSearchResultTool(RuntimeTool tool) {
-  final name = tool.name.trim().toLowerCase().replaceAll('_', '-');
-  final input = tool.input.trim().toLowerCase().replaceAll('_', '-');
-
-  if (name == 'search' ||
-      name == 'web-search' ||
-      name == 'web.search' ||
-      name.endsWith('.search') ||
-      name.endsWith('-search') ||
-      name.contains('web-search') ||
-      name.contains('web.search') ||
-      name.contains('search-results')) {
-    return true;
-  }
-
-  if ((input.contains('"query"') || input.contains("'query'")) &&
-      (input.contains('"search"') ||
-          input.contains("'search'") ||
-          input.contains('web-search') ||
-          input.contains('web.search'))) {
-    return true;
-  }
-
-  return false;
-}
-
-bool _shouldSurfaceConversationUrlsForTool(RuntimeTool tool) {
-  final name = tool.name.trim().toLowerCase();
-  if (name.contains('mcp')) {
-    return true;
-  }
-  final input = tool.input.trim().toLowerCase();
-  if (input.contains('"mcp"') ||
-      input.contains("'mcp'") ||
-      input.contains('mcp_') ||
-      input.contains('mcp-') ||
-      input.contains('mcp.')) {
-    return true;
-  }
-  return false;
-}
-
-List<DetectedPreviewUrl> _mergeDetectedPreviewUrls(
-  Iterable<DetectedPreviewUrl> urls,
-) {
-  final seen = <String>{};
-  return [
-    for (final url in urls)
-      if (seen.add(url.key)) url,
-  ];
-}
-
 class _ToolRow extends StatefulWidget {
   const _ToolRow({
     required this.tool,
@@ -111,10 +32,6 @@ class _ToolRowState extends State<_ToolRow> {
   Widget build(BuildContext context) {
     final tool = widget.tool;
     final summary = buildToolLineSummary(tool);
-    final previewUrls = _toolConversationPreviewUrls(
-      [tool],
-      sourcePrefix: 'tool-row',
-    );
     final statusText = toolLineStatusText(tool);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
     final changeArtifactLink = summary.filePath.trim().isEmpty ||
@@ -134,9 +51,8 @@ class _ToolRowState extends State<_ToolRow> {
             ? tcToolRunningText
             : tcToolDoneText;
     final success = toolLineSucceeded(tool);
-    final hasDetails = tool.input.trim().isNotEmpty ||
-        tool.output.trim().isNotEmpty ||
-        previewUrls.isNotEmpty;
+    final hasDetails =
+        tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
     return InkWell(
       onTap: !hasDetails
           ? null
@@ -260,13 +176,6 @@ class _ToolRowState extends State<_ToolRow> {
                 ],
               ],
             ),
-            if (previewUrls.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              _ToolBrowserPreviewActions(
-                urls: previewUrls,
-                onOpenBrowserTarget: widget.onOpenBrowserTarget,
-              ),
-            ],
             if (_expanded) ...[
               const SizedBox(height: 8),
               if (simplifyToolName(tool.name) == 'terminal')
@@ -332,66 +241,6 @@ class _ToolStopButton extends StatelessWidget {
             Icons.stop_rounded,
             size: 11,
             color: tcRed,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ToolBrowserPreviewActions extends StatelessWidget {
-  const _ToolBrowserPreviewActions({
-    required this.urls,
-    required this.onOpenBrowserTarget,
-  });
-
-  final List<DetectedPreviewUrl> urls;
-  final ValueChanged<String> onOpenBrowserTarget;
-
-  @override
-  Widget build(BuildContext context) {
-    if (urls.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    if (urls.length == 1) {
-      final url = urls.single;
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          key: const ValueKey('tool-open-browser-preview'),
-          onPressed: () => onOpenBrowserTarget(url.uri.toString()),
-          icon: const Icon(Icons.web_asset_outlined, size: 14),
-          label:
-              Text('${browserPreviewActionLabel(urls)} · ${url.displayLabel}'),
-        ),
-      );
-    }
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: PopupMenuButton<String>(
-        key: const ValueKey('tool-open-browser-preview-menu'),
-        tooltip: 'Open Browser preview',
-        color: tcSurface,
-        onSelected: onOpenBrowserTarget,
-        itemBuilder: (context) => [
-          for (final url in urls)
-            PopupMenuItem(
-              value: url.uri.toString(),
-              child: Text(url.displayLabel),
-            ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.web_asset_outlined, size: 14, color: tcBlue),
-              const SizedBox(width: 6),
-              Text(
-                browserPreviewActionLabel(urls),
-                style: const TextStyle(color: tcBlue, fontSize: 12),
-              ),
-            ],
           ),
         ),
       ),

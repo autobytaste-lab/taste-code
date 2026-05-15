@@ -35,7 +35,7 @@ type replWebUIOptions struct {
 	TailnetListen         func(context.Context) (net.Listener, error)
 	TailnetAdmin          tailnetpkg.AdminReader
 	Submit                func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
-	SubmitChat            func(context.Context, string, string, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+	SubmitChat            func(context.Context, string, string, string, webui.ChatModelRoute, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 	SuperpowerStatus      func() runtimepkg.SuperpowerPublicStatus
 	SetSuperpower         func(runtimepkg.SuperpowerState)
 	ProviderChoices       func() []webui.ProviderChoice

@@ -4,6 +4,8 @@ TasteCode is an AI-powered coding assistant implemented in Go. It supports an in
 
 This document describes the Go codebase architecture, package responsibilities, component connectivity, and the main runtime flows.
 
+For a focused Mermaid diagram of the runtime process boundaries and turn flow, see [docs/runtime-architecture-diagram.md](docs/runtime-architecture-diagram.md).
+
 ## Quick Start
 
 ```sh

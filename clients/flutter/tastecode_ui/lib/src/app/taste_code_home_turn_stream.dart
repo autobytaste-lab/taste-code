@@ -295,6 +295,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           promptForRuntime,
           chatId: chat.id,
           workspaceRoot: chat.workspacePath,
+          modelRoute: chat.modelRoute,
           resume: resume,
           afterSeq: lastSeq,
         )) {

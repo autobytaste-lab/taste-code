@@ -20,6 +20,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/webui"
 )
 
 type webChatRuntime struct {
@@ -32,6 +33,8 @@ type webChatRuntime struct {
 	repoHandle      persist.SessionHandle
 	repo            persist.Repository
 	runtime         *runtimepkg.ConversationRuntime
+	client          *api.Client
+	modelRoute      webui.ChatModelRoute
 	monitor         *logger.Logger
 	telemetry       runtimeTelemetryHandle
 	store           *session.SessionStore
@@ -167,10 +170,10 @@ func (m *webChatManager) SetSuperpowerForChat(chatID string, workspaceRoot strin
 	}
 }
 
-func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoot string, input string, route webui.ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 	input = strings.TrimSpace(input)
 	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
-	state := m.Get(chatID, workspaceRoot)
+	state := m.GetWithRoute(chatID, workspaceRoot, route)
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	state.emitMu.Lock()
@@ -181,7 +184,10 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 		state.currentEmit = nil
 		state.emitMu.Unlock()
 	}()
-	client := m.currentClient()
+	client := state.client
+	if client == nil {
+		client = m.currentClient()
+	}
 	if input == "" {
 		return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
 	}
@@ -317,6 +323,10 @@ func (m *webChatManager) RefreshPermissionPolicy() {
 }
 
 func (m *webChatManager) Get(chatID string, workspaceRoot string) *webChatRuntime {
+	return m.GetWithRoute(chatID, workspaceRoot, webui.ChatModelRoute{})
+}
+
+func (m *webChatManager) GetWithRoute(chatID string, workspaceRoot string, route webui.ChatModelRoute) *webChatRuntime {
 	chatID = normalizeWebChatID(chatID)
 	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
 	chatStore, err := session.FromCwd(workspaceRoot)
@@ -345,7 +355,7 @@ func (m *webChatManager) Get(chatID string, workspaceRoot string) *webChatRuntim
 			m.log().Error("webui.chat_session_mapping_resolve_failed", err, "chat_id", chatID, "session_reference", persistedReference, "cwd", workspaceRoot)
 		}
 	}
-	state := m.newRuntime(chatID, workspaceRoot, chatStore, chatRepo, loaded)
+	state := m.newRuntime(chatID, workspaceRoot, chatStore, chatRepo, loaded, route)
 	m.persistReference(chatID, workspaceRoot, state)
 	m.chats[key] = state
 	return state
@@ -361,8 +371,8 @@ func (m *webChatManager) getExisting(chatID string, workspaceRoot string) *webCh
 	return m.chats[key]
 }
 
-func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatStore *session.SessionStore, chatRepo persist.Repository, loaded *persist.LoadedSession) *webChatRuntime {
-	client := m.currentClient()
+func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatStore *session.SessionStore, chatRepo persist.Repository, loaded *persist.LoadedSession, route webui.ChatModelRoute) *webChatRuntime {
+	client, normalizedRoute := m.clientForRoute(route)
 	var chatSession *session.Session
 	var chatHandle session.SessionHandle
 	var chatRepoHandle persist.SessionHandle
@@ -396,6 +406,8 @@ func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatSto
 	state := &webChatRuntime{
 		chatID:     chatID,
 		session:    chatSession,
+		client:     client,
+		modelRoute: normalizedRoute,
 		handle:     chatHandle,
 		repoHandle: chatRepoHandle,
 		repo:       chatRepo,
@@ -432,7 +444,10 @@ func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatSto
 }
 
 func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot string, webPluginTools []runtimepkg.PluginTool, chatAskHandler runtimepkg.AskUserQuestionHandler, chatPermissionPrompter runtimepkg.PermissionPrompter) *commandspkg.CommandRegistry {
-	client := m.currentClient()
+	client := state.client
+	if client == nil {
+		client = m.currentClient()
+	}
 	return commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
 		PermissionMode:      runtimePermissionMode(m.currentMode()),
 		Config:              &m.Config.FeatureConfig,
@@ -485,8 +500,10 @@ func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot
 				return nil, "", err
 			}
 			loaded.Session.WithWorkspaceRoot(workspaceRoot)
-			if loaded.Session.Model == "" {
-				loaded.Session.Model = m.currentClient().Model()
+			if state.modelRoute.Model != "" {
+				loaded.Session.Model = state.modelRoute.Model
+			} else if loaded.Session.Model == "" {
+				loaded.Session.Model = client.Model()
 			}
 			nextMonitor := state.monitor
 			if nextMonitor == nil {
@@ -515,7 +532,7 @@ func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot
 			loadedRuntimeOptions = append(loadedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, nextMonitor))
 			loadedRuntimeOptions = append(loadedRuntimeOptions, state.telemetry.Options()...)
 			loadedRuntimeOptions = appendSessionRepositoryOption(loadedRuntimeOptions, state.repo, state.repoHandle)
-			state.runtime = runtimepkg.New(state.session, m.currentClient(), loadedRuntimeOptions...)
+			state.runtime = runtimepkg.New(state.session, client, loadedRuntimeOptions...)
 			state.runtime.RecordFeatureTelemetry("session", "loaded", map[string]interface{}{"chat_id": state.chatID, "message_count": state.session.MessageCount()})
 			return state.session, sessionURIForDisplay(state.repoHandle, state.handle.Path), nil
 		},
@@ -653,6 +670,117 @@ func (m *webChatManager) currentClient() *api.Client {
 		return nil
 	}
 	return m.Client()
+}
+
+func (m *webChatManager) clientForRoute(route webui.ChatModelRoute) (*api.Client, webui.ChatModelRoute) {
+	if m == nil {
+		return nil, normalizeChatModelRoute(route)
+	}
+	fallback := m.currentClient()
+	if fallback == nil || m.Config == nil {
+		return fallback, normalizeChatModelRoute(route)
+	}
+	route = normalizeChatModelRoute(route)
+	if chatModelRouteIsEmpty(route) {
+		return fallback, webui.ChatModelRoute{
+			ProviderID:    firstNonEmptyString(providerLabelFromFeature(m.Config.FeatureConfig), fallback.Provider().String()),
+			ProviderLabel: firstNonEmptyString(providerLabelFromFeature(m.Config.FeatureConfig), fallback.Provider().String()),
+			Model:         fallback.Model(),
+			BaseURL:       fallback.BaseURL(),
+		}
+	}
+
+	nextCfg := *m.Config
+	nextFeature := nextCfg.FeatureConfig
+	nextFeature.Providers = cloneProviderEndpointConfigMap(nextFeature.Providers)
+	providerID := normalizeProviderChoiceID(firstNonEmptyString(route.ProviderID, route.ProviderLabel))
+	if providerID != "" {
+		nextFeature.DefaultProvider = &providerID
+		endpoint, hasEndpoint := nextFeature.Providers[providerID]
+		if !hasEndpoint {
+			endpoint = defaultEndpointForProviderRoute(providerID, route)
+		}
+		if route.BaseURL != "" {
+			endpoint.BaseURL = route.BaseURL
+		}
+		if endpoint.OpenAIAPI != "" {
+			nextFeature.OpenAIAPI = endpoint.OpenAIAPI
+		}
+		if endpoint.Auth != "" {
+			nextFeature.Auth = endpoint.Auth
+		}
+		if endpoint.APIKeyEnv != "" {
+			nextFeature.APIKeyEnv = endpoint.APIKeyEnv
+		}
+		if endpoint.OAuthProvider != "" {
+			nextFeature.OAuthProvider = endpoint.OAuthProvider
+		}
+		if endpoint.OAuthTokenEnv != "" {
+			nextFeature.OAuthTokenEnv = endpoint.OAuthTokenEnv
+		}
+		if endpoint.OAuthTokenPath != "" {
+			nextFeature.OAuthTokenPath = endpoint.OAuthTokenPath
+		}
+		if endpoint.ConversationDisplay != "" {
+			nextFeature.ConversationDisplay = endpoint.ConversationDisplay
+		}
+		endpoint.Enabled = boolPtr(true)
+		nextFeature.Providers[providerID] = endpoint
+	}
+	if route.Model != "" {
+		nextFeature.Model = &route.Model
+	}
+	if route.BaseURL != "" {
+		nextFeature.BaseURL = &route.BaseURL
+	}
+	nextCfg.FeatureConfig = nextFeature
+	client, err := api.NewClient(&nextCfg)
+	if err != nil {
+		m.log().Error("webui.chat_route_client_failed", err, "provider_id", route.ProviderID, "model", route.Model, "base_url", route.BaseURL)
+		return fallback, route
+	}
+	if route.ProviderID == "" {
+		route.ProviderID = firstNonEmptyString(providerLabelFromFeature(nextFeature), client.Provider().String())
+	}
+	if route.ProviderLabel == "" {
+		route.ProviderLabel = firstNonEmptyString(providerLabelFromFeature(nextFeature), route.ProviderID)
+	}
+	if route.Model == "" {
+		route.Model = client.Model()
+	}
+	if route.BaseURL == "" {
+		route.BaseURL = client.BaseURL()
+	}
+	return client, route
+}
+
+func normalizeChatModelRoute(route webui.ChatModelRoute) webui.ChatModelRoute {
+	return webui.ChatModelRoute{
+		ProviderID:     strings.TrimSpace(route.ProviderID),
+		ProviderLabel:  strings.TrimSpace(route.ProviderLabel),
+		Model:          strings.TrimSpace(route.Model),
+		BaseURL:        strings.TrimSpace(route.BaseURL),
+		ModelProfileID: strings.TrimSpace(route.ModelProfileID),
+	}
+}
+
+func chatModelRouteIsEmpty(route webui.ChatModelRoute) bool {
+	return route.ProviderID == "" && route.ProviderLabel == "" && route.Model == "" && route.BaseURL == "" && route.ModelProfileID == ""
+}
+
+func defaultEndpointForProviderRoute(providerID string, route webui.ChatModelRoute) config.ProviderEndpointConfig {
+	switch normalizeProviderChoiceID(providerID) {
+	case "codex":
+		return config.ProviderEndpointConfig{Type: "codex", BaseURL: firstNonEmptyString(route.BaseURL, api.CodexBackendBaseURL()), OpenAIAPI: "responses", Auth: "oauth", OAuthProvider: "codex", ConversationDisplay: "codex", Enabled: boolPtr(true)}
+	case "local":
+		return config.ProviderEndpointConfig{Type: "openai-compatible", BaseURL: firstNonEmptyString(route.BaseURL, "http://localhost:1234/v1"), OpenAIAPI: "responses", Auth: "none", Local: true, ConversationDisplay: "lmstudio", Enabled: boolPtr(true)}
+	case "vmlx":
+		return config.ProviderEndpointConfig{Type: "vmlx", BaseURL: firstNonEmptyString(route.BaseURL, api.DefaultVMLXBaseURL), OpenAIAPI: "chat_completions", Auth: "none", Local: true, ConversationDisplay: "lmstudio", Enabled: boolPtr(true)}
+	case "openai":
+		return config.ProviderEndpointConfig{Type: "openai", BaseURL: firstNonEmptyString(route.BaseURL, "https://api.openai.com/v1"), OpenAIAPI: "responses", Auth: "api_key", ConversationDisplay: "codex", Enabled: boolPtr(true)}
+	default:
+		return config.ProviderEndpointConfig{Type: providerID, BaseURL: route.BaseURL, Enabled: boolPtr(true)}
+	}
 }
 
 func (m *webChatManager) currentMode() config.PermissionMode {

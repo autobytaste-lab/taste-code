@@ -70,7 +70,16 @@ var terminalWSUpgrader = websocket.Upgrader{
 }
 
 // ChatSubmit runs one turn against a chat-scoped runtime.
-type ChatSubmit func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+type ChatSubmit func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+
+// ChatModelRoute identifies the provider/model route locked to a web chat.
+type ChatModelRoute struct {
+	ProviderID     string `json:"providerId,omitempty"`
+	ProviderLabel  string `json:"providerLabel,omitempty"`
+	Model          string `json:"model,omitempty"`
+	BaseURL        string `json:"baseUrl,omitempty"`
+	ModelProfileID string `json:"modelProfileId,omitempty"`
+}
 
 // Config contains the runtime bridge and static session metadata exposed by the runtime API.
 type Config struct {
@@ -651,12 +660,13 @@ type pairingVerifyRequest struct {
 }
 
 type turnRequest struct {
-	Input                     string `json:"input"`
-	ChatID                    string `json:"chatId,omitempty"`
-	WorkspaceRoot             string `json:"workspaceRoot,omitempty"`
-	DangerouslyDisableSandbox bool   `json:"dangerouslyDisableSandbox,omitempty"`
-	Resume                    bool   `json:"resume,omitempty"`
-	AfterSeq                  int64  `json:"afterSeq,omitempty"`
+	Input                     string         `json:"input"`
+	ChatID                    string         `json:"chatId,omitempty"`
+	WorkspaceRoot             string         `json:"workspaceRoot,omitempty"`
+	ModelRoute                ChatModelRoute `json:"modelRoute,omitempty"`
+	DangerouslyDisableSandbox bool           `json:"dangerouslyDisableSandbox,omitempty"`
+	Resume                    bool           `json:"resume,omitempty"`
+	AfterSeq                  int64          `json:"afterSeq,omitempty"`
 }
 
 type turnStopRequest struct {
@@ -886,10 +896,12 @@ type pluginDTO struct {
 }
 
 type pluginMCPSummaryDTO struct {
-	DeclaredCount int `json:"declaredCount"`
-	ReadyCount    int `json:"readyCount"`
-	BlockedCount  int `json:"blockedCount"`
-	FailedCount   int `json:"failedCount"`
+	DeclaredCount int      `json:"declaredCount"`
+	ReadyCount    int      `json:"readyCount"`
+	BlockedCount  int      `json:"blockedCount"`
+	FailedCount   int      `json:"failedCount"`
+	ToolCount     int      `json:"toolCount,omitempty"`
+	ToolNames     []string `json:"toolNames,omitempty"`
 }
 
 type pluginMCPStatusResponse struct {
@@ -996,24 +1008,26 @@ type chatHistoryMutationResponse struct {
 }
 
 type chatHistoryDTO struct {
-	ChatID         string `json:"chatId,omitempty"`
-	Title          string `json:"title"`
-	Preview        string `json:"preview,omitempty"`
-	CreatedAt      string `json:"createdAt,omitempty"`
-	Updated        string `json:"updated,omitempty"`
-	TurnCount      int    `json:"turnCount,omitempty"`
-	UserCount      int    `json:"userCount,omitempty"`
-	AssistantCount int    `json:"assistantCount,omitempty"`
-	MessageCount   int    `json:"messageCount,omitempty"`
-	Active         bool   `json:"active,omitempty"`
-	Running        bool   `json:"running"`
-	Status         string `json:"status"`
+	ChatID         string         `json:"chatId,omitempty"`
+	Title          string         `json:"title"`
+	Preview        string         `json:"preview,omitempty"`
+	CreatedAt      string         `json:"createdAt,omitempty"`
+	Updated        string         `json:"updated,omitempty"`
+	TurnCount      int            `json:"turnCount,omitempty"`
+	UserCount      int            `json:"userCount,omitempty"`
+	AssistantCount int            `json:"assistantCount,omitempty"`
+	MessageCount   int            `json:"messageCount,omitempty"`
+	Active         bool           `json:"active,omitempty"`
+	Running        bool           `json:"running"`
+	Status         string         `json:"status"`
+	ModelRoute     ChatModelRoute `json:"modelRoute,omitempty"`
 }
 
 type chatConversationResponse struct {
 	ChatID        string           `json:"chatId"`
 	Title         string           `json:"title"`
 	Messages      []chatMessageDTO `json:"messages"`
+	ModelRoute    ChatModelRoute   `json:"modelRoute,omitempty"`
 	LoadedThrough string           `json:"loadedThrough,omitempty"`
 	Error         string           `json:"error,omitempty"`
 }
@@ -5430,7 +5444,7 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, tur
 	if req.DangerouslyDisableSandbox {
 		turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
 	}
-	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, emit)
+	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, req.ModelRoute, emit)
 	turnSummary := finishTurnGitSnapshot(context.Background(), turnGit)
 	if err != nil {
 		stopHeartbeat()
@@ -6297,6 +6311,7 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 	}
 	sort.Strings(names)
 	summary := pluginMCPSummaryDTO{DeclaredCount: len(names)}
+	toolNameSet := map[string]struct{}{}
 	for _, name := range names {
 		spec := plugin.McpServers[name]
 		server := pluginMCPServerDTO{
@@ -6307,6 +6322,10 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 			SmokeTests:   make([]pluginMCPSmokeDTO, 0, len(spec.SmokeTests)),
 		}
 		for _, smoke := range spec.SmokeTests {
+			toolName := strings.TrimSpace(smoke.Tool)
+			if toolName != "" {
+				toolNameSet[toolName] = struct{}{}
+			}
 			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: string(pluginmcppkg.StateReady)})
 		}
 		missing := s.pluginMCPMissingSecrets(plugin.Metadata.ID, name, spec)
@@ -6319,6 +6338,13 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 		}
 		servers = append(servers, server)
 	}
+	toolNames := make([]string, 0, len(toolNameSet))
+	for toolName := range toolNameSet {
+		toolNames = append(toolNames, toolName)
+	}
+	sort.Strings(toolNames)
+	summary.ToolNames = toolNames
+	summary.ToolCount = len(toolNames)
 	return pluginMCPStatusResponse{PluginID: plugin.Metadata.ID, Servers: servers, Summary: summary}
 }
 
@@ -6584,8 +6610,20 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 		ChatID:        summary.ID,
 		Title:         title,
 		Messages:      chatMessagesFromSession(loaded.Session),
+		ModelRoute:    chatModelRouteFromSession(loaded.Session),
 		LoadedThrough: loadedThrough,
 	}, true, nil
+}
+
+func chatModelRouteFromSession(sess *sessionpkg.Session) ChatModelRoute {
+	if sess == nil {
+		return ChatModelRoute{}
+	}
+	model := strings.TrimSpace(sess.Model)
+	if model == "" {
+		return ChatModelRoute{}
+	}
+	return ChatModelRoute{Model: model}
 }
 
 func canonicalChatHistoryID(chatID string) string {

@@ -211,7 +211,7 @@ Search results:
       expect(opened, isEmpty);
     });
 
-    testWidgets('assistant URL still renders when search output has same URL',
+    testWidgets('assistant URL does not render browser preview action',
         (tester) async {
       final opened = <String>[];
       final searchTool = RuntimeTool(
@@ -231,19 +231,17 @@ Search results:
         onOpenBrowserTarget: opened.add,
       );
 
-      final action = find.byKey(const ValueKey('tool-open-browser-preview'));
-      expect(action, findsOneWidget);
-      expect(find.textContaining('example.com/tastecode/docs'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
       expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
           findsNothing);
-
-      await tester.tap(action);
-      await tester.pump();
-
-      expect(opened, ['https://example.com/tastecode/docs']);
+      expect(opened, isEmpty);
     });
 
-    testWidgets('non-search MCP tool URL still renders browser preview action',
+    testWidgets(
+        'non-search MCP tool URL does not render browser preview action',
         (tester) async {
       final opened = <String>[];
       final tool = RuntimeTool(
@@ -263,14 +261,20 @@ Search results:
         onOpenBrowserTarget: opened.add,
       );
 
-      final action = find.byKey(const ValueKey('tool-open-browser-preview'));
-      expect(action, findsOneWidget);
-      expect(find.textContaining('example.com/app'), findsWidgets);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
+      expect(opened, isEmpty);
 
-      await tester.tap(action);
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+      await tester.pumpAndSettle();
 
-      expect(opened, ['https://example.com/app']);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
+      expect(opened, isEmpty);
     });
 
     testWidgets(
@@ -353,7 +357,7 @@ Search results:
       expect(find.textContaining('output-only-preview.png'), findsWidgets);
     });
 
-    testWidgets('assistant-summary URL renders browser preview action',
+    testWidgets('assistant-summary URL does not render browser preview action',
         (tester) async {
       final opened = <String>[];
       final display = displayFor(toolWithOutput('Server started.'));
@@ -365,14 +369,11 @@ Search results:
         onOpenBrowserTarget: opened.add,
       );
 
-      final action = find.byKey(const ValueKey('tool-open-browser-preview'));
-      expect(action, findsOneWidget);
-      expect(find.textContaining('localhost:5173'), findsOneWidget);
-
-      await tester.tap(action);
-      await tester.pump();
-
-      expect(opened, ['http://localhost:5173/']);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+          findsNothing);
+      expect(opened, isEmpty);
     });
   });
 
@@ -679,6 +680,46 @@ Search results:
       );
 
       expect(message, contains('Context extraction was partial.'));
+    });
+
+    test('formats short display text for inspected element id', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': '#hero-title',
+        'text': 'Welcome',
+        'tagName': 'h1',
+        'id': 'hero-title',
+        'classes': ['headline'],
+        'domSnippet': '<h1 id="hero-title" class="headline">Welcome</h1>',
+      });
+
+      final displayText = formatBrowserElementChatDisplayText(
+        userRequest: 'Make this headline shorter and blue.',
+        context: context,
+      );
+
+      expect(displayText,
+          'Inspect item #hero-title: Make this headline shorter and blue.');
+      expect(displayText, isNot(contains('Selected browser element context')));
+      expect(displayText, isNot(contains('<h1 id="hero-title"')));
+    });
+
+    test('falls back to element label when inspected element has no id', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': 'main > button.primary',
+        'text': 'Save changes',
+        'tagName': 'button',
+        'classes': ['primary', 'large'],
+      });
+
+      final displayText = formatBrowserElementChatDisplayText(
+        userRequest: 'Make this button compact.',
+        context: context,
+      );
+
+      expect(displayText,
+          'Inspect item button.primary.large: Make this button compact.');
     });
   });
 

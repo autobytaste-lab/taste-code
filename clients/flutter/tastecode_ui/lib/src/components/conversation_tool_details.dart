@@ -204,10 +204,6 @@ class _CompactToolDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final imageRefs = _toolImageAssetRefs(
-      [tool],
-      workspacePath: workspacePath,
-    );
     final rawDiff = extractToolRawDiff(tool, workspacePath: workspacePath);
     final diffFiles = parseReviewDiffFiles(rawDiff).take(3).toList();
     final hasDiffPreview = diffFiles.isNotEmpty;
@@ -222,8 +218,6 @@ class _CompactToolDetail extends StatelessWidget {
               isError: detail.isError,
             ))
         .where((detail) => detail.value.trim().isNotEmpty)
-        .where((detail) =>
-            imageRefs.isEmpty || detail.label.trim().toLowerCase() != 'result')
         .take(6)
         .toList();
     final patchLines = extractToolPatchPreviewLines(tool).take(8).toList();
@@ -234,14 +228,6 @@ class _CompactToolDetail extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (imageRefs.isNotEmpty) ...[
-            _ToolImageAssetsPreview(
-              imageRefs: imageRefs,
-              runtimeBaseUrl: runtimeBaseUrl,
-              onOpenArtifact: onOpenArtifact,
-            ),
-            const SizedBox(height: 8),
-          ],
           if (hasDiffPreview) ...[
             _ToolCodeChangesPreview(diffFiles: diffFiles),
             const SizedBox(height: 8),

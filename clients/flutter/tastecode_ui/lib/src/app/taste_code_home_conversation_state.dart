@@ -62,6 +62,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (reusable != null) {
       _removeDuplicateEmptyChats(reusable);
       reusable.context = freshChatRuntimeContext(_session);
+      reusable.modelRoute = _currentGlobalModelRoute();
       if (activate || _activeChatId.isEmpty) {
         _activeChatId = reusable.id;
         _conversationStore.activateHydrated(reusable);
@@ -71,12 +72,31 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     return _createFreshLocalChat(activate: activate);
   }
 
+  ChatModelRoute _currentGlobalModelRoute() {
+    final session = _session;
+    final choice = activeProviderChoice(_providerChoices, session);
+    return ChatModelRoute(
+      providerId: firstNonEmpty([
+        session?.provider ?? '',
+        choice?.provider ?? '',
+        choice?.id ?? '',
+      ]),
+      providerLabel: choice?.displayName ?? '',
+      model: firstNonEmpty([
+        session?.model ?? '',
+        choice?.model ?? '',
+      ]),
+      baseUrl: choice?.baseUrl ?? '',
+    );
+  }
+
   ChatConversation _createFreshLocalChat({required bool activate}) {
     final chat = createFreshLocalChat(
       chats: _chats,
       workspacePath: _workspacePath,
       nextId: () => newLocalChatId(_nextChatId++),
       context: freshChatRuntimeContext(_session),
+      modelRoute: _currentGlobalModelRoute(),
     );
     if (activate || _activeChatId.isEmpty) {
       _activeChatId = chat.id;
@@ -91,6 +111,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       workspacePath: '',
       nextId: () => newLocalChatId(_nextChatId++),
       context: freshChatRuntimeContext(_session),
+      modelRoute: _currentGlobalModelRoute(),
     );
     if (activate || _activeChatId.isEmpty) {
       _activeChatId = chat.id;

@@ -65,12 +65,119 @@ int displayContextUsed({required int used, required int max}) {
   return used < 0 ? 0 : used;
 }
 
+class ChatModelRoute {
+  const ChatModelRoute({
+    this.providerId = '',
+    this.providerLabel = '',
+    this.model = '',
+    this.baseUrl = '',
+    this.modelProfileId = '',
+  });
+
+  factory ChatModelRoute.fromJson(Map<String, dynamic> json) {
+    final nested = _jsonMap(json['modelRoute'] ?? json['route']);
+    final source = nested.isNotEmpty ? nested : json;
+    return ChatModelRoute(
+      providerId: _string(
+          source['providerId'] ?? source['provider'] ?? source['provider_id']),
+      providerLabel: _string(source['providerLabel'] ??
+          source['providerName'] ??
+          source['provider_label'] ??
+          source['provider_name']),
+      model: _string(source['model']),
+      baseUrl:
+          _string(source['baseUrl'] ?? source['baseURL'] ?? source['base_url']),
+      modelProfileId:
+          _string(source['modelProfileId'] ?? source['model_profile_id']),
+    );
+  }
+
+  static const empty = ChatModelRoute();
+
+  final String providerId;
+  final String providerLabel;
+  final String model;
+  final String baseUrl;
+  final String modelProfileId;
+
+  bool get isEmpty =>
+      providerId.trim().isEmpty &&
+      providerLabel.trim().isEmpty &&
+      model.trim().isEmpty &&
+      baseUrl.trim().isEmpty &&
+      modelProfileId.trim().isEmpty;
+
+  bool get isNotEmpty => !isEmpty;
+
+  String get displayLabel {
+    final provider = providerLabel.trim().isNotEmpty
+        ? providerLabel.trim()
+        : providerId.trim();
+    final modelName = model.trim();
+    if (provider.isEmpty) {
+      return modelName;
+    }
+    if (modelName.isEmpty) {
+      return provider;
+    }
+    return '$provider • $modelName';
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      if (providerId.trim().isNotEmpty) 'providerId': providerId.trim(),
+      if (providerLabel.trim().isNotEmpty)
+        'providerLabel': providerLabel.trim(),
+      if (model.trim().isNotEmpty) 'model': model.trim(),
+      if (baseUrl.trim().isNotEmpty) 'baseUrl': baseUrl.trim(),
+      if (modelProfileId.trim().isNotEmpty)
+        'modelProfileId': modelProfileId.trim(),
+    };
+  }
+
+  ChatModelRoute copyWith({
+    String? providerId,
+    String? providerLabel,
+    String? model,
+    String? baseUrl,
+    String? modelProfileId,
+  }) {
+    return ChatModelRoute(
+      providerId: providerId ?? this.providerId,
+      providerLabel: providerLabel ?? this.providerLabel,
+      model: model ?? this.model,
+      baseUrl: baseUrl ?? this.baseUrl,
+      modelProfileId: modelProfileId ?? this.modelProfileId,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ChatModelRoute &&
+        other.providerId == providerId &&
+        other.providerLabel == providerLabel &&
+        other.model == model &&
+        other.baseUrl == baseUrl &&
+        other.modelProfileId == modelProfileId;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        providerId,
+        providerLabel,
+        model,
+        baseUrl,
+        modelProfileId,
+      );
+}
+
 class ChatConversation {
   ChatConversation({
     required this.id,
     required this.title,
     this.workspacePath = '',
     this.context,
+    this.modelRoute = ChatModelRoute.empty,
     this.status = 'ready',
     List<ActiveSkillRef> activeSkills = const [],
     DateTime? createdAt,
@@ -89,6 +196,7 @@ class ChatConversation {
   Completer<void>? activeTurnDone;
   ChatMessage? activeAssistant;
   RuntimeContext? context;
+  ChatModelRoute modelRoute;
   bool busy = false;
   bool stopRequested = false;
   bool superpowerBootstrapped = false;
@@ -255,19 +363,16 @@ bool _projectHistoryItemIsBetter(
   ProjectChatHistoryItem candidate,
   ProjectChatHistoryItem existing,
 ) {
-  final byActivity = candidate.updatedAt.compareTo(existing.updatedAt);
-  if (byActivity != 0) {
-    return byActivity > 0;
-  }
   final byCreated = candidate.createdAt.compareTo(existing.createdAt);
   if (byCreated != 0) {
     return byCreated > 0;
   }
+  final byActivity = candidate.updatedAt.compareTo(existing.updatedAt);
+  if (byActivity != 0) {
+    return byActivity > 0;
+  }
   if (candidate.running != existing.running) {
     return candidate.running;
-  }
-  if (candidate.active != existing.active) {
-    return candidate.active;
   }
   if (candidate.messageCount != existing.messageCount) {
     return candidate.messageCount > existing.messageCount;
@@ -299,13 +404,13 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
-    final byActivity = b.updatedAt.compareTo(a.updatedAt);
-    if (byActivity != 0) {
-      return byActivity;
-    }
     final byCreated = b.createdAt.compareTo(a.createdAt);
     if (byCreated != 0) {
       return byCreated;
+    }
+    final byActivity = b.updatedAt.compareTo(a.updatedAt);
+    if (byActivity != 0) {
+      return byActivity;
     }
     final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
     if (byLocal != 0) {
@@ -2716,6 +2821,7 @@ class TasteCodeApi {
     String input, {
     String? chatId,
     String? workspaceRoot,
+    ChatModelRoute modelRoute = ChatModelRoute.empty,
     bool resume = false,
     int afterSeq = 0,
   }) async* {
@@ -2723,6 +2829,9 @@ class TasteCodeApi {
       'input': input,
       'dangerouslyDisableSandbox': true,
     };
+    if (modelRoute.isNotEmpty) {
+      body['modelRoute'] = modelRoute.toJson();
+    }
     if (resume) {
       body['resume'] = true;
     }
@@ -4961,6 +5070,7 @@ class ConversationSummary {
     this.running = false,
     this.waiting = false,
     this.status = '',
+    this.modelRoute = ChatModelRoute.empty,
     this.hydrated = false,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -5018,6 +5128,7 @@ class ConversationSummary {
           (hasRunningTool && !isTerminalConversationStatus(chat.status)),
       waiting: chat.status == 'waiting',
       status: chat.status,
+      modelRoute: chat.modelRoute,
       hydrated: active,
       createdAt: chat.createdAt,
     );
@@ -5036,6 +5147,7 @@ class ConversationSummary {
   final bool running;
   final bool waiting;
   final String status;
+  final ChatModelRoute modelRoute;
   final bool hydrated;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -5053,6 +5165,7 @@ class ConversationSummary {
     bool? running,
     bool? waiting,
     String? status,
+    ChatModelRoute? modelRoute,
     bool? hydrated,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -5071,6 +5184,7 @@ class ConversationSummary {
       running: running ?? this.running,
       waiting: waiting ?? this.waiting,
       status: status ?? this.status,
+      modelRoute: modelRoute ?? this.modelRoute,
       hydrated: hydrated ?? this.hydrated,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -5333,6 +5447,7 @@ class ProjectChatHistoryItem {
     required this.active,
     required this.running,
     required this.status,
+    this.modelRoute = ChatModelRoute.empty,
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : createdAt = createdAt ?? updatedAt ?? DateTime.now(),
@@ -5356,6 +5471,7 @@ class ProjectChatHistoryItem {
       active: _bool(json['active']),
       running: _bool(json['running']),
       status: _string(json['status']),
+      modelRoute: ChatModelRoute.fromJson(json),
       createdAt: _dateTime(
         json['createdAt'] ?? json['created'] ?? json['updated'],
         fallback: DateTime.fromMillisecondsSinceEpoch(0),
@@ -5389,6 +5505,7 @@ class ProjectChatHistoryItem {
       active: active,
       running: chat.hasLiveWork,
       status: chat.status,
+      modelRoute: chat.modelRoute,
       createdAt: chat.createdAt,
       updatedAt: chat.createdAt,
     );
@@ -5411,6 +5528,7 @@ class ProjectChatHistoryItem {
       active: summary.active,
       running: summary.running,
       status: summary.status,
+      modelRoute: summary.modelRoute,
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
     );
@@ -5426,6 +5544,7 @@ class ProjectChatHistoryItem {
   final bool active;
   final bool running;
   final String status;
+  final ChatModelRoute modelRoute;
   final DateTime createdAt;
   final DateTime updatedAt;
 }
@@ -5448,6 +5567,7 @@ class ProjectChatConversation {
     required this.title,
     required this.messages,
     this.activeSkills = const [],
+    this.modelRoute = ChatModelRoute.empty,
     this.loadedThrough = '',
   });
 
@@ -5477,6 +5597,7 @@ class ProjectChatConversation {
           .map((item) => ActiveSkillRef.fromJson(_jsonMap(item)))
           .where((skill) => skill.id.trim().isNotEmpty)
           .toList(),
+      modelRoute: ChatModelRoute.fromJson(json),
       loadedThrough: _string(json['loadedThrough']),
     );
   }
@@ -5485,6 +5606,7 @@ class ProjectChatConversation {
   final String title;
   final List<ProjectChatMessage> messages;
   final List<ActiveSkillRef> activeSkills;
+  final ChatModelRoute modelRoute;
   final String loadedThrough;
 
   ChatConversation toChatConversation({
@@ -5496,6 +5618,7 @@ class ProjectChatConversation {
       title: title.trim().isEmpty ? 'Chat history' : title.trim(),
       workspacePath: workspacePath,
       context: context,
+      modelRoute: modelRoute,
       activeSkills: activeSkills,
       createdAt: messages.isEmpty ? null : messages.first.createdAt,
     );
@@ -5818,6 +5941,8 @@ class PluginMcpSummary {
     required this.readyCount,
     required this.blockedCount,
     required this.failedCount,
+    required this.toolCount,
+    required this.toolNames,
   });
 
   factory PluginMcpSummary.fromJson(Map<String, dynamic> json) =>
@@ -5826,6 +5951,8 @@ class PluginMcpSummary {
         readyCount: _int(json['readyCount']),
         blockedCount: _int(json['blockedCount']),
         failedCount: _int(json['failedCount']),
+        toolCount: _int(json['toolCount']),
+        toolNames: _stringList(json['toolNames']),
       );
 
   static const empty = PluginMcpSummary(
@@ -5833,12 +5960,16 @@ class PluginMcpSummary {
     readyCount: 0,
     blockedCount: 0,
     failedCount: 0,
+    toolCount: 0,
+    toolNames: <String>[],
   );
 
   final int declaredCount;
   final int readyCount;
   final int blockedCount;
   final int failedCount;
+  final int toolCount;
+  final List<String> toolNames;
 
   bool get hasServers => declaredCount > 0;
   bool get needsSecrets => blockedCount > 0;

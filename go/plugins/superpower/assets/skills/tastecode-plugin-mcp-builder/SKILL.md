@@ -48,6 +48,39 @@ Before editing, classify the target explicitly:
 
 Do not treat a plugin manifest as complete until the runtime can load it, the assistant can call its tool by the documented name, and the UI surfaces declared by `ui.rightSidebarTabs` are visible when enabled.
 
+## Plugin MCP Builder Workflow
+
+When the user asks to build a Plugin MCP integration from a GitHub or repository URL, use the real builder workflow before claiming the integration is complete. Prefer the `superpower` tool actions:
+
+- `plugin_mcp_analyze_repo` to clone and classify the repository.
+- `plugin_mcp_generate_bundle` to explicitly generate a bounded TasteCode setup/status plugin bundle from a saved `analysis.json`.
+- `plugin_mcp_acceptance` to verify a generated or existing plugin bundle.
+- `plugin_mcp_build` to run clone, analysis, provider-report or bundle generation, acceptance, and reporting in one workflow.
+- `plugin_mcp_build` with `bundle=true` only when a native MCP provider also needs optional TasteCode setup/status plugin UX.
+- `plugin_mcp_status` to inspect recent runs and artifact locations.
+
+The analyzer classifies repositories as:
+
+- `native_mcp` when it finds clear MCP server evidence such as MCP SDK imports, FastMCP, JSON-RPC initialize handlers, `tools/list`, or documented MCP server commands.
+- `wrapper_candidate` when it does not find native MCP but does find a clear API or CLI that can be wrapped safely.
+- `unsupported` when there is not enough evidence to generate a Plugin MCP bundle.
+
+For `native_mcp`, treat the source repository as the MCP tool provider by default. The builder should emit an MCP provider report and guide without a plugin bundle unless `bundle=true` is explicitly requested.
+
+For `wrapper_candidate`, generate a TasteCode plugin bundle as a fallback artifact because there is no native MCP provider yet.
+
+Do not treat generated files as finished. A provider report or generated bundle is complete only after a Layered Acceptance Report explains every applicable layer.
+
+### Layered Acceptance Report
+
+Every builder run must report `ready`, `blocked`, `degraded`, `failed`, or `skipped` for each layer. Native MCP provider-report runs use the provider report as the artifact; TasteCode plugin bundles are optional setup/status wrappers or wrapper-candidate fallbacks:
+
+- static acceptance: manifest parses, relative commands exist, smoke tests are declared, setup/status actions return JSON, and secret values are not embedded.
+- raw protocol acceptance: safe live MCP initialize, `tools/list`, and smoke calls pass when dependencies and secrets are available.
+- TasteCode runtime acceptance: plugin discovery, `/api/plugins` MCP summary, runtime MCP discovery, and runtime smoke invocation pass when a live TasteCode app context is available.
+
+If a layer cannot run because of a missing token, Docker, npm, Python, startup command, or live app context, report `blocked`, `degraded`, or `skipped` with exact recovery steps. Never print token values, OAuth codes, full auth headers, or generated secrets.
+
 ## Plugin Contract
 
 For every plugin, define this contract before implementation and verify it before completion:

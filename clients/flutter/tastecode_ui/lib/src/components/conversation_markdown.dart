@@ -598,22 +598,25 @@ class _InlineMarkdownArtifactPreview extends StatefulWidget {
 
 class _InlineMarkdownArtifactPreviewState
     extends State<_InlineMarkdownArtifactPreview> {
-  late Future<String> _content;
-  var _expanded = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _content = _readContent();
-  }
+  Future<String>? _content;
+  var _expanded = false;
 
   @override
   void didUpdateWidget(covariant _InlineMarkdownArtifactPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.link.absolutePath != widget.link.absolutePath) {
-      _content = _readContent();
-      _expanded = true;
+      _content = null;
+      _expanded = false;
     }
+  }
+
+  void _toggleExpanded() {
+    setState(() {
+      _expanded = !_expanded;
+      if (_expanded) {
+        _content ??= _readContent();
+      }
+    });
   }
 
   Future<String> _readContent() => Future<String>.microtask(_readContentSync);
@@ -669,27 +672,24 @@ class _InlineMarkdownArtifactPreviewState
           _InlineMarkdownArtifactHeader(
             link: widget.link,
             expanded: _expanded,
-            onToggleExpanded: () {
-              setState(() => _expanded = !_expanded);
-            },
+            onToggleExpanded: _toggleExpanded,
             onShowArtifactInReview: widget.onShowArtifactInReview,
             onOpenArtifact: widget.onOpenArtifact,
           ),
-          AnimatedCrossFade(
-            firstChild: const SizedBox.shrink(),
-            secondChild: _InlineMarkdownArtifactBody(
-              content: _content,
-              sourceText: widget.sourceText,
-              link: widget.link,
-              workspacePath: widget.workspacePath,
-              onShowArtifactInReview: widget.onShowArtifactInReview,
-              onOpenArtifact: widget.onOpenArtifact,
-            ),
-            crossFadeState: _expanded
-                ? CrossFadeState.showSecond
-                : CrossFadeState.showFirst,
+          AnimatedSize(
             duration: const Duration(milliseconds: 160),
-            sizeCurve: Curves.easeOutCubic,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _expanded
+                ? _InlineMarkdownArtifactBody(
+                    content: _content!,
+                    sourceText: widget.sourceText,
+                    link: widget.link,
+                    workspacePath: widget.workspacePath,
+                    onShowArtifactInReview: widget.onShowArtifactInReview,
+                    onOpenArtifact: widget.onOpenArtifact,
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
       ),

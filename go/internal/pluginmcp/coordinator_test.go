@@ -2,6 +2,7 @@ package pluginmcp
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
@@ -114,6 +115,31 @@ func TestCoordinatorPassesNonSecretEnvValuesWithoutBlocking(t *testing.T) {
 	}
 	if len(runtime.added) != 1 || runtime.added[0].Env["API_URL"] != "http://localhost:3002" {
 		t.Fatalf("expected non-secret env value in runtime config, got %+v", runtime.added)
+	}
+}
+
+func TestCoordinatorResolvesRelativeMcpCommandFromPluginRoot(t *testing.T) {
+	runtime := &fakeMcpRuntime{}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	root := filepath.Join("tmp", "plugins", "renamed-skill-plugin")
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "not-the-root@bundled", Name: "not-the-root", Root: root},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"skills": {
+				Transport:  "stdio",
+				Command:    "./tools/server.py",
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	if status.Servers[0].State != StateReady {
+		t.Fatalf("expected ready server, got %+v", status.Servers[0])
+	}
+	want := filepath.Join(root, "tools", "server.py")
+	if len(runtime.added) != 1 || runtime.added[0].Command != want {
+		t.Fatalf("expected command resolved from plugin root %q, got %+v", want, runtime.added)
 	}
 }
 

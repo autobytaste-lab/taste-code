@@ -3958,12 +3958,14 @@ ChatConversation createFreshLocalChat({
   required String workspacePath,
   required String Function() nextId,
   RuntimeContext? context,
+  ChatModelRoute modelRoute = ChatModelRoute.empty,
 }) {
   final chat = ChatConversation(
     id: nextId(),
     title: 'New chat',
     workspacePath: normalizeWorkspacePath(workspacePath),
     context: context,
+    modelRoute: modelRoute,
   );
   chats.insert(0, chat);
   return chat;

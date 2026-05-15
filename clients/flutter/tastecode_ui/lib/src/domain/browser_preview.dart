@@ -646,6 +646,53 @@ String formatBrowserElementChatPrompt({
   return buffer.toString().trimRight();
 }
 
+String formatBrowserElementChatDisplayText({
+  required String userRequest,
+  required BrowserElementContext context,
+}) {
+  final item = _browserElementDisplayItem(context);
+  final request = _browserInspectDisplayCompact(userRequest);
+  final prefix = item.isEmpty ? 'Inspect item' : 'Inspect item $item';
+  if (request.isEmpty) {
+    return prefix;
+  }
+  return '$prefix: $request';
+}
+
+String _browserElementDisplayItem(BrowserElementContext context) {
+  final id = _browserInspectDisplayCompact(context.id);
+  if (id.isNotEmpty) {
+    return '#${_browserInspectDisplayPreview(id, 48)}';
+  }
+  final label = _browserInspectDisplayCompact(context.elementLabel);
+  if (label.isNotEmpty && label != 'element') {
+    return _browserInspectDisplayPreview(label, 48);
+  }
+  final selector = _browserInspectDisplayCompact(context.selector);
+  if (selector.isNotEmpty) {
+    return _browserInspectDisplayPreview(selector, 48);
+  }
+  final text = _browserInspectDisplayCompact(context.text);
+  if (text.isNotEmpty) {
+    return '"${_browserInspectDisplayPreview(text, 42)}"';
+  }
+  return '';
+}
+
+String _browserInspectDisplayCompact(String value) {
+  return value.trim().replaceAll(RegExp(r'\s+'), ' ');
+}
+
+String _browserInspectDisplayPreview(String value, int max) {
+  if (value.length <= max) {
+    return value;
+  }
+  if (max <= 3) {
+    return value.substring(0, max);
+  }
+  return '${value.substring(0, max - 3)}...';
+}
+
 double _browserDouble(Object? value, {double fallback = 0}) {
   if (value is num) {
     return value.toDouble();

@@ -81,7 +81,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       context: context,
       sourceTrace: sourceTrace,
     );
-    await _submitPrompt(message);
+    final displayText = formatBrowserElementChatDisplayText(
+      userRequest: trimmed,
+      context: context,
+    );
+    await _submitPrompt(message, displayText: displayText);
   }
 
   ChatConversation? _chatById(String id) {
