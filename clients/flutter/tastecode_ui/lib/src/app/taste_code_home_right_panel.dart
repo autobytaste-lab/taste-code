@@ -562,15 +562,24 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     PluginRightSidebarActionItem action,
     String input,
   ) {
-    final prompt = pluginSidebarActionPrompt(
+    final execution = pluginRightSidebarActionExecution(tab, action);
+    final display = pluginSidebarActionDisplayText(
       plugin: plugin,
-      tab: tab,
       action: action,
-      input: input,
     );
-    final display = action.label.trim().isEmpty
-        ? '${plugin.name} action'
-        : '${plugin.name}: ${action.label}';
+    final prompt = execution == pluginActionExecutionDirect
+        ? pluginSidebarDirectActionPrompt(
+            plugin: plugin,
+            tab: tab,
+            action: action,
+            input: input,
+          )
+        : pluginSidebarAssistantWorkflowPrompt(
+            plugin: plugin,
+            tab: tab,
+            action: action,
+            input: input,
+          );
     return _submitPrompt(prompt, displayText: display);
   }
 }
