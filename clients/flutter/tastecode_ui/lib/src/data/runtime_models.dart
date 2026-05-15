@@ -5900,6 +5900,7 @@ class PluginSummaryItem {
     required this.root,
     required this.ui,
     required this.mcp,
+    required this.mcpClient,
   });
 
   factory PluginSummaryItem.fromJson(Map<String, dynamic> json) {
@@ -5916,6 +5917,7 @@ class PluginSummaryItem {
       root: _string(json['root']),
       ui: PluginUIManifestItem.fromJson(_jsonMap(json['ui'])),
       mcp: PluginMcpSummary.fromJson(_jsonMap(json['mcp'])),
+      mcpClient: PluginMcpClientSummary.fromJson(_jsonMap(json['mcpClient'])),
     );
   }
 
@@ -5931,8 +5933,74 @@ class PluginSummaryItem {
   final String root;
   final PluginUIManifestItem ui;
   final PluginMcpSummary mcp;
+  final PluginMcpClientSummary mcpClient;
 
   bool get hasRightSidebarTabs => ui.rightSidebarTabs.isNotEmpty;
+}
+
+class PluginMcpClientSummary {
+  const PluginMcpClientSummary({
+    required this.clientKind,
+    required this.sourceUrl,
+    required this.intent,
+    required this.serverKey,
+    required this.transportSummary,
+    required this.authStatus,
+    required this.status,
+    required this.lastTestResult,
+    required this.discoveredToolCount,
+    required this.discoveredResourceCount,
+  });
+
+  factory PluginMcpClientSummary.fromJson(Map<String, dynamic> json) =>
+      PluginMcpClientSummary(
+        clientKind: _string(json['clientKind']),
+        sourceUrl: _string(json['sourceUrl']),
+        intent: _string(json['intent']),
+        serverKey: _string(json['serverKey']),
+        transportSummary: _string(json['transportSummary']),
+        authStatus: _string(json['authStatus']),
+        status: _string(json['status']),
+        lastTestResult: _string(json['lastTestResult']),
+        discoveredToolCount: _int(json['discoveredToolCount']),
+        discoveredResourceCount: _int(json['discoveredResourceCount']),
+      );
+
+  static const empty = PluginMcpClientSummary(
+    clientKind: '',
+    sourceUrl: '',
+    intent: '',
+    serverKey: '',
+    transportSummary: '',
+    authStatus: '',
+    status: '',
+    lastTestResult: '',
+    discoveredToolCount: 0,
+    discoveredResourceCount: 0,
+  );
+
+  final String clientKind;
+  final String sourceUrl;
+  final String intent;
+  final String serverKey;
+  final String transportSummary;
+  final String authStatus;
+  final String status;
+  final String lastTestResult;
+  final int discoveredToolCount;
+  final int discoveredResourceCount;
+
+  bool get isMcpConnectClient => clientKind == 'mcp-connect';
+
+  bool get canConnect {
+    final normalized = status.trim().toLowerCase();
+    return isMcpConnectClient &&
+        (normalized.isEmpty ||
+            normalized == 'not connected' ||
+            normalized == 'failed' ||
+            normalized == 'needs auth' ||
+            normalized == 'missing credentials');
+  }
 }
 
 class PluginMcpSummary {

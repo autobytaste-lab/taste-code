@@ -259,6 +259,11 @@ String mcpConnectPrompt([String context = '']) {
   return '/mcp connect "${gsdEscapeQuotedArgument(trimmed)}"';
 }
 
+String mcpConnectTestPrompt(String clientIdOrServerKey) {
+  final target = clientIdOrServerKey.trim();
+  return '/mcp connect-test ${gsdEscapeQuotedArgument(target)}';
+}
+
 String mcpConnectModePromptForInput(String input) {
   final trimmed = input.trim();
   if (isMcpSlashPrompt(trimmed)) {
