@@ -111,6 +111,38 @@ void main() {
       expect(calls, ['video:studio:render:make it compact']);
     });
 
+    testWidgets(
+        'passes assistant workflow execution metadata when action is tapped',
+        (tester) async {
+      final plugin = _pluginFixture(actions: const [
+        {
+          'id': 'issue-plan',
+          'label': 'Issue Plan',
+          'action': 'issue_plan',
+          'execution': 'assistant_workflow',
+          'primary': true,
+        },
+      ]);
+      final item = pluginRightSidebarTabs([plugin]).single;
+      final executions = <String>[];
+
+      await tester.pumpWidget(_panelHost(PluginWorkflowPanel(
+        item: item,
+        onRunAction: (plugin, tab, action, input) async {
+          executions.add(pluginRightSidebarActionExecution(tab, action));
+        },
+      )));
+
+      await tester.enterText(
+          find.byKey(ValueKey('plugin-sidebar-input-${item.key}')),
+          'autobytaste/taste-code issue 123');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Issue Plan'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(executions, [pluginActionExecutionAssistantWorkflow]);
+    });
+
     testWidgets('keeps advanced details collapsed until opened',
         (tester) async {
       final plugin = _pluginFixture();
