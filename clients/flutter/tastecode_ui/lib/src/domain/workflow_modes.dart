@@ -8,6 +8,7 @@ enum TasteCodeUIMode {
   gsd,
   superpower,
   pluginMcp,
+  mcpConnect,
 }
 
 enum GsdProductBuilderMode {
@@ -84,6 +85,8 @@ String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
       return 'Superpower';
     case TasteCodeUIMode.pluginMcp:
       return 'Plugin MCP';
+    case TasteCodeUIMode.mcpConnect:
+      return 'MCP Connect';
     case TasteCodeUIMode.gsd:
       return 'GSD';
     case TasteCodeUIMode.defaultMode:
@@ -103,6 +106,8 @@ IconData tasteCodeUIModeIcon(TasteCodeUIMode mode) {
       return Icons.bolt_outlined;
     case TasteCodeUIMode.pluginMcp:
       return Icons.extension_outlined;
+    case TasteCodeUIMode.mcpConnect:
+      return Icons.hub_outlined;
     case TasteCodeUIMode.gsd:
       return Icons.route_outlined;
     case TasteCodeUIMode.defaultMode:
@@ -121,6 +126,8 @@ TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
     case TasteCodeUIMode.superpower:
       return TasteCodeUIMode.pluginMcp;
     case TasteCodeUIMode.pluginMcp:
+      return TasteCodeUIMode.mcpConnect;
+    case TasteCodeUIMode.mcpConnect:
       return TasteCodeUIMode.design;
   }
 }
@@ -237,6 +244,35 @@ String pluginMcpModeDisplayText(
     return trimmed;
   }
   return 'plugin mcp: "$trimmed"';
+}
+
+bool isMcpSlashPrompt(String input) {
+  final trimmed = input.trim().toLowerCase();
+  return trimmed == '/mcp' || trimmed.startsWith('/mcp ');
+}
+
+String mcpConnectPrompt([String context = '']) {
+  final trimmed = context.trim();
+  if (trimmed.isEmpty) {
+    return '/mcp connect';
+  }
+  return '/mcp connect "${gsdEscapeQuotedArgument(trimmed)}"';
+}
+
+String mcpConnectModePromptForInput(String input) {
+  final trimmed = input.trim();
+  if (isMcpSlashPrompt(trimmed)) {
+    return trimmed;
+  }
+  return mcpConnectPrompt(trimmed);
+}
+
+String mcpConnectModeDisplayText(String input) {
+  final trimmed = input.trim();
+  if (trimmed.isEmpty || isMcpSlashPrompt(trimmed)) {
+    return trimmed;
+  }
+  return 'mcp connect: "${gsdEscapeQuotedArgument(trimmed)}"';
 }
 
 String superpowerWorkflowPrompt(String action) {

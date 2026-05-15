@@ -36,6 +36,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         TasteCodeUIMode.gsd => 'gsd mode',
         TasteCodeUIMode.superpower => 'superpower mode',
         TasteCodeUIMode.pluginMcp => 'plugin mcp skill mode',
+        TasteCodeUIMode.mcpConnect => 'mcp connect mode',
         TasteCodeUIMode.defaultMode => 'default mode',
       };
       if (mode == TasteCodeUIMode.gsd) {
