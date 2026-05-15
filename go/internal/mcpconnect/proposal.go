@@ -1,6 +1,7 @@
 package mcpconnect
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -90,8 +91,12 @@ func stableID(prefix, value string) string {
 }
 
 func redactedJSON(value any) string {
-	raw, _ := json.MarshalIndent(value, "", "  ")
-	out := string(raw)
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	_ = encoder.Encode(value)
+	out := strings.TrimRight(buf.String(), "\n")
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]+`),
 		regexp.MustCompile(`Bearer\s+[A-Za-z0-9._\-]+`),
