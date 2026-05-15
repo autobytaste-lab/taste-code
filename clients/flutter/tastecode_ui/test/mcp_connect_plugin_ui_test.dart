@@ -41,4 +41,20 @@ void main() {
     expect(plugin.mcpClient.serverKey, 'github');
     expect(plugin.mcpClient.canConnect, isTrue);
   });
+
+  test('MCP Connect status helper allows reconnect on auth and failure states',
+      () {
+    PluginMcpClientSummary client(String status) =>
+        PluginMcpClientSummary.fromJson({
+          'clientKind': 'mcp-connect',
+          'status': status,
+        });
+
+    expect(client('Not connected').canConnect, isTrue);
+    expect(client('Missing credentials').canConnect, isTrue);
+    expect(client('Needs auth').canConnect, isTrue);
+    expect(client('Failed').canConnect, isTrue);
+    expect(client('Connected').canConnect, isFalse);
+    expect(client('Connecting').canConnect, isFalse);
+  });
 }

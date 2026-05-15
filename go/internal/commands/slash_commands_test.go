@@ -3330,3 +3330,22 @@ func TestCommandRegistryMCPConfirmAndConnectTest(t *testing.T) {
 		t.Fatalf("connect-test output:\n%s", testOut)
 	}
 }
+
+func TestCommandRegistryMCPConnectUnsupportedDocsDoesNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	service := mcpconnect.NewService(mcpconnect.ServiceConfig{
+		SettingsPath: filepath.Join(dir, "settings.json"),
+		RegistryPath: filepath.Join(dir, "clients.json"),
+	})
+	reg := NewCommandRegistry(&CommandContext{MCPConnectService: service})
+	out, err := reg.Execute("/mcp connect https://docs.example.com/local-only")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out, "Unsupported") {
+		t.Fatalf("output should explain unsupported URL:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "clients.json")); !os.IsNotExist(err) {
+		t.Fatalf("registry should not be created for unsupported docs, stat err=%v", err)
+	}
+}

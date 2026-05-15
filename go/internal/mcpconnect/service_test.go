@@ -177,3 +177,45 @@ func TestServiceConfirmWritesSettingsAndCreatesNotConnectedEntry(t *testing.T) {
 		t.Fatalf("entries = %+v", entries)
 	}
 }
+
+type fakeTester struct{ result ConnectionResult }
+
+func (f fakeTester) Test(serverKey string) ConnectionResult { return f.result }
+
+func TestServiceConnectReportsMissingCredentialsWithoutSecretLeak(t *testing.T) {
+	dir := t.TempDir()
+	settingsPath := dir + "/settings.json"
+	if err := os.WriteFile(settingsPath, []byte(`{"mcpServers":{}}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	service := NewService(ServiceConfig{
+		SettingsPath: settingsPath,
+		RegistryPath: dir + "/clients.json",
+		Tester: fakeTester{result: ConnectionResult{
+			Status:     StatusMissingCredentials,
+			Message:    "token ghp_secretvalue missing",
+			MissingEnv: []string{"GITHUB_PERSONAL_ACCESS_TOKEN"},
+		}},
+	})
+	_, token, err := service.Propose(ProposalInput{SourceURL: "https://github.com/example/repo"})
+	if err != nil {
+		t.Fatalf("Propose: %v", err)
+	}
+	entry, err := service.Confirm(token)
+	if err != nil {
+		t.Fatalf("Confirm: %v", err)
+	}
+	updated, err := service.Connect(entry.ID)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	if updated.Status != StatusMissingCredentials {
+		t.Fatalf("Status = %q", updated.Status)
+	}
+	if !strings.Contains(updated.LastTestResult, "GITHUB_PERSONAL_ACCESS_TOKEN") {
+		t.Fatalf("LastTestResult missing env var: %q", updated.LastTestResult)
+	}
+	if strings.Contains(updated.LastTestResult, "ghp_secretvalue") {
+		t.Fatalf("LastTestResult leaked secret: %q", updated.LastTestResult)
+	}
+}
