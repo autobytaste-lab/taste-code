@@ -110,6 +110,32 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
     }
   }
 
+  Future<void> _runMcpConnectTest() async {
+    final action = PluginRightSidebarActionItem(
+      id: 'mcp-connect-test',
+      label: 'Connect',
+      description: 'Test this MCP client connection.',
+      tool: '',
+      action: 'connect',
+      promptTemplate: mcpConnectTestPrompt(widget.item.plugin.id),
+      execution: pluginActionExecutionDirect,
+      primary: true,
+    );
+    setState(() => _busyActionId = action.id);
+    try {
+      await widget.onRunAction(
+        widget.item.plugin,
+        widget.item.tab,
+        action,
+        '',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionId = '');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tab = widget.item.tab;
@@ -123,6 +149,15 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
       key: ValueKey('plugin-sidebar-body-${widget.item.key}'),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
       children: [
+        if (widget.item.plugin.mcpClient.isMcpConnectClient) ...[
+          _PluginMcpClientConnectPanel(
+            key: ValueKey('plugin-mcp-client-connect-${widget.item.key}'),
+            plugin: widget.item.plugin,
+            busy: _busyActionId == 'mcp-connect-test',
+            onConnect: _runMcpConnectTest,
+          ),
+          const SizedBox(height: 10),
+        ],
         _PluginCompactStatusCard(
           key: ValueKey('plugin-dashboard-status-${widget.item.key}'),
           item: widget.item,
@@ -234,6 +269,107 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _PluginMcpClientConnectPanel extends StatelessWidget {
+  const _PluginMcpClientConnectPanel({
+    super.key,
+    required this.plugin,
+    required this.busy,
+    required this.onConnect,
+  });
+
+  final PluginSummaryItem plugin;
+  final bool busy;
+  final Future<void> Function() onConnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final client = plugin.mcpClient;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tcSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tcLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.hub_outlined, size: 16, color: tcBlue),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  client.status.isEmpty ? 'Not connected' : client.status,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontWeight: tcAppFontWeight,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              if (client.canConnect)
+                TextButton.icon(
+                  onPressed: busy ? null : () => unawaited(onConnect()),
+                  icon: busy
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.play_arrow_outlined, size: 16),
+                  label: Text(busy ? 'Connecting…' : 'Connect'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _PluginMcpClientField(label: 'Source', value: client.sourceUrl),
+          _PluginMcpClientField(label: 'Intent', value: client.intent),
+          _PluginMcpClientField(label: 'Server key', value: client.serverKey),
+          _PluginMcpClientField(
+            label: 'Transport',
+            value: client.transportSummary,
+          ),
+          _PluginMcpClientField(label: 'Auth', value: client.authStatus),
+          _PluginMcpClientField(
+            label: 'Tools/resources',
+            value:
+                '${client.discoveredToolCount}/${client.discoveredResourceCount}',
+          ),
+          if (client.lastTestResult.trim().isNotEmpty)
+            _PluginMcpClientField(
+              label: 'Last test',
+              value: client.lastTestResult,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginMcpClientField extends StatelessWidget {
+  const _PluginMcpClientField({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    if (value.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        '$label: $value',
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.25),
+      ),
     );
   }
 }
@@ -607,6 +743,10 @@ List<PluginRightSidebarActionItem> _pluginPanelActions(
 }
 
 String _pluginStatusText(PluginSummaryItem plugin) {
+  if (plugin.mcpClient.isMcpConnectClient) {
+    final status = plugin.mcpClient.status.trim();
+    return status.isEmpty ? 'Not connected' : status;
+  }
   if (plugin.lastError.trim().isNotEmpty) {
     return 'Failed';
   }
@@ -618,6 +758,20 @@ String _pluginStatusText(PluginSummaryItem plugin) {
 }
 
 Color _pluginStatusColor(PluginSummaryItem plugin) {
+  if (plugin.mcpClient.isMcpConnectClient) {
+    switch (plugin.mcpClient.status.trim().toLowerCase()) {
+      case 'connected':
+        return tcGreen;
+      case 'connecting':
+      case 'needs auth':
+      case 'missing credentials':
+        return tcYellow;
+      case 'failed':
+        return tcRed;
+      default:
+        return tcMuted;
+    }
+  }
   if (plugin.lastError.trim().isNotEmpty) {
     return tcRed;
   }
@@ -632,6 +786,18 @@ Color _pluginStatusColor(PluginSummaryItem plugin) {
 }
 
 IconData _pluginStatusIcon(PluginSummaryItem plugin) {
+  if (plugin.mcpClient.isMcpConnectClient) {
+    switch (plugin.mcpClient.status.trim().toLowerCase()) {
+      case 'connected':
+        return Icons.check_circle_outline;
+      case 'connecting':
+        return Icons.hourglass_top;
+      case 'failed':
+        return Icons.error_outline;
+      default:
+        return Icons.hub_outlined;
+    }
+  }
   if (plugin.lastError.trim().isNotEmpty) {
     return Icons.error_outline;
   }

@@ -29,6 +29,13 @@ void main() {
     );
   });
 
+  test('MCP Connect test prompt targets client id', () {
+    expect(
+      mcpConnectTestPrompt('mcp-client-github-example-repo'),
+      '/mcp connect-test mcp-client-github-example-repo',
+    );
+  });
+
   test('MCP Connect mode preserves explicit mcp slash command', () {
     expect(
       mcpConnectModePromptForInput('/mcp list'),
