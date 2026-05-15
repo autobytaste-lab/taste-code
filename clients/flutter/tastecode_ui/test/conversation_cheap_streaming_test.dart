@@ -17,6 +17,8 @@ void main() {
     );
     await tester.pump();
 
+    expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+        findsOneWidget);
     expect(find.text(text), findsOneWidget);
     expect(find.text('Streaming Heading'), findsNothing);
     expect(find.text('first item'), findsNothing);
@@ -36,6 +38,8 @@ void main() {
     );
     await tester.pump();
 
+    expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+        findsNothing);
     expect(find.text(text), findsNothing);
     expect(find.text('Completed Heading'), findsOneWidget);
     expect(find.text('first item'), findsOneWidget);

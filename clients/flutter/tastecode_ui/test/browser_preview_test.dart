@@ -234,6 +234,8 @@ Search results:
       final action = find.byKey(const ValueKey('tool-open-browser-preview'));
       expect(action, findsOneWidget);
       expect(find.textContaining('example.com/tastecode/docs'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+          findsNothing);
 
       await tester.tap(action);
       await tester.pump();

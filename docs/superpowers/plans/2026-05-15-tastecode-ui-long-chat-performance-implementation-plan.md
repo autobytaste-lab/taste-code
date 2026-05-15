@@ -1044,7 +1044,7 @@ git commit -m "feat(ui): avoid forced chat autoscroll under pressure"
 - Modify: `clients/flutter/tastecode_ui/test/browser_preview_test.dart`
 - Test: same files
 
-- [ ] **Step 1: Add regression assertion for Mermaid not hidden after completion**
+- [x] **Step 1: Add regression assertion for Mermaid not hidden after completion**
 
 In `clients/flutter/tastecode_ui/test/conversation_mermaid_display_test.dart`, add a test that creates an assistant message with Mermaid text and `deferRichContent = false`, then asserts the existing Mermaid/rich widget path appears. Use existing test helpers in that file. Include this assertion:
 
@@ -1052,7 +1052,7 @@ In `clients/flutter/tastecode_ui/test/conversation_mermaid_display_test.dart`, a
 expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')), findsNothing);
 ```
 
-- [ ] **Step 2: Add regression assertion for browser artifacts after completion**
+- [x] **Step 2: Add regression assertion for browser artifacts after completion**
 
 In `clients/flutter/tastecode_ui/test/browser_preview_test.dart`, add or update an assistant artifact/browser-link test so the message has:
 
@@ -1066,7 +1066,7 @@ and assert:
 expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')), findsNothing);
 ```
 
-- [ ] **Step 3: Run rich content regression tests**
+- [x] **Step 3: Run rich content regression tests**
 
 Run:
 
@@ -1077,7 +1077,7 @@ flutter test test/conversation_mermaid_display_test.dart test/browser_preview_te
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit regression coverage**
+- [x] **Step 4: Commit regression coverage**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
