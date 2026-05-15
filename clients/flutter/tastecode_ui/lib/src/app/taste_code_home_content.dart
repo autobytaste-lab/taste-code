@@ -70,6 +70,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.onOpenArtifact,
     required this.turnChangeControlsForMessage,
     this.performanceProbe,
+    this.deferLatestAssistantRichContent = false,
   });
 
   final String? hydrationError;
@@ -87,6 +88,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final TurnChangeSummaryControls? Function(ChatMessage message)
       turnChangeControlsForMessage;
   final ChatPerformanceProbe? performanceProbe;
+  final bool deferLatestAssistantRichContent;
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +163,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                           isLatestAssistant:
                               message.role == MessageRole.assistant &&
                                   index == messages.length - 1,
+                          deferLatestAssistantRichContent:
+                              deferLatestAssistantRichContent,
                         ),
                       ],
                     ),

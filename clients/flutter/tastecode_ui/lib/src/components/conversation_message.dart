@@ -15,6 +15,7 @@ class _MessageView extends StatelessWidget {
     this.performanceProbe,
     this.turnChangeControls,
     this.isLatestAssistant = false,
+    this.deferLatestAssistantRichContent = false,
   });
 
   final ChatMessage message;
@@ -30,6 +31,7 @@ class _MessageView extends StatelessWidget {
       onOpenArtifact;
   final TurnChangeSummaryControls? turnChangeControls;
   final bool isLatestAssistant;
+  final bool deferLatestAssistantRichContent;
 
   @override
   Widget build(BuildContext context) {
@@ -172,6 +174,9 @@ class _MessageView extends StatelessWidget {
             suppressAssistantText: false,
             renderReasoningBlocks: message.usesLMStudioConversationDisplay,
             showAssistantTextInTurnSummary: false,
+            deferRichContent: isLatestAssistant &&
+                !message.turnDone &&
+                deferLatestAssistantRichContent,
           );
     return _MessageTimestampOnHover(
       message: message,

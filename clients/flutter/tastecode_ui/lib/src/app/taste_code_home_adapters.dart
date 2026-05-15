@@ -381,6 +381,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
   }
 
   Widget _buildConversation() {
+    final performanceDecision = _evaluateChatPerformance(_activeChat);
     return _TasteCodeConversationSurface(
       hydrationError: _chatHydrationErrors[_activeChatId],
       hydrating: _hydratingChatIds.contains(_activeChatId),
@@ -395,6 +396,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onOpenArtifact: _openArtifact,
       turnChangeControlsForMessage: _turnChangeControlsForMessage,
       performanceProbe: _chatPerformanceProbe,
+      deferLatestAssistantRichContent:
+          performanceDecision.deferLatestAssistantRichContent,
     );
   }
 
