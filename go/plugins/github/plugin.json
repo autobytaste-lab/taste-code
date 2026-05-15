@@ -21,27 +21,32 @@
             "id": "issue-plan",
             "label": "Issue Plan",
             "action": "issue_plan",
+            "execution": "assistant_workflow",
             "primary": true
           },
           {
             "id": "pr-review",
             "label": "PR Review",
-            "action": "pr_review"
+            "action": "pr_review",
+            "execution": "assistant_workflow"
           },
           {
             "id": "release-notes",
             "label": "Release Notes",
-            "action": "release_notes"
+            "action": "release_notes",
+            "execution": "assistant_workflow"
           },
           {
             "id": "mcp-setup",
             "label": "MCP Setup",
-            "action": "mcp_setup"
+            "action": "mcp_setup",
+            "execution": "direct"
           },
           {
             "id": "status",
             "label": "Status",
-            "action": "status"
+            "action": "status",
+            "execution": "direct"
           }
         ]
       }

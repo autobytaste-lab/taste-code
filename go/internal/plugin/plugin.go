@@ -158,6 +158,7 @@ type PluginRightSidebarActionSpec struct {
 	Description    string `json:"description,omitempty"`
 	Tool           string `json:"tool,omitempty"`
 	Action         string `json:"action,omitempty"`
+	Execution      string `json:"execution,omitempty"`
 	PromptTemplate string `json:"promptTemplate,omitempty"`
 	Primary        bool   `json:"primary,omitempty"`
 }
@@ -181,6 +182,7 @@ type PluginMcpSecretSpec struct {
 	Required bool   `json:"required"`
 	Scope    string `json:"scope"`
 	Prompt   string `json:"prompt,omitempty"`
+	Value    string `json:"value,omitempty"`
 }
 
 type PluginMcpSmokeExpectation struct {
