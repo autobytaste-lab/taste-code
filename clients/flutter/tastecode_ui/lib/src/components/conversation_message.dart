@@ -571,6 +571,15 @@ class _AssistantTurnStatusLine extends StatelessWidget {
       duration: const Duration(milliseconds: 180),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeOutCubic,
+      layoutBuilder: (currentChild, previousChildren) {
+        return Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
+          ],
+        );
+      },
       child: Row(
         key: ValueKey(active),
         mainAxisSize: MainAxisSize.min,

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -223,6 +224,15 @@ void main() {
 
     expect(detail.markdown, '# API Reviewer');
     expect(detail.toActiveRef().id, 'project:api-reviewer');
+  });
+
+  test('terminal panel source keeps chrome simple', () {
+    final source =
+        io.File('lib/src/components/terminal_panel.dart').readAsStringSync();
+
+    expect(source, isNot(contains('_TerminalPaneHeader(')));
+    expect(source, isNot(contains('class _TerminalPaneHeader')));
+    expect(source, isNot(contains("const Text(\n            'Terminal',")));
   });
 
   test('superpower mode injects brainstorming only for armed first input', () {
@@ -1314,8 +1324,7 @@ void main() {
     expect(find.text('Start brainstorming'), findsOneWidget);
   });
 
-  testWidgets(
-      'browser tab exposes editable address field and navigates typed URL',
+  testWidgets('conversation URL does not render Open Browser action',
       (tester) async {
     final client = _BrowserPreviewClient();
     final webViews = _TestWebViewPlatform();
@@ -1340,36 +1349,11 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(client.requestPaths, contains('/api/turn'));
-    expect(find.byKey(const ValueKey('tool-open-browser-preview')),
-        findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('tool-open-browser-preview')));
-    await pumpUiTick(tester);
-    await pumpUiTick(tester);
-
-    const initialUrl = 'http://127.0.0.1:5173/';
-    expect(webViews.loadedUrls, contains(initialUrl));
-    expect(find.text('127.0.0.1'), findsWidgets);
-    final addressField = find.byKey(const ValueKey('browser-address-field'));
-    expect(addressField, findsOneWidget);
-    expect(tester.widget<TextField>(addressField).controller?.text, initialUrl);
-
-    await tester.enterText(
-      addressField,
-      'localhost:8080/dashboard',
-    );
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await pumpUiTick(tester);
-
-    expect(webViews.loadedUrls.last, 'http://localhost:8080/dashboard');
-    expect(find.widgetWithText(TextField, 'http://localhost:8080/dashboard'),
-        findsOneWidget);
-
-    await tester.enterText(addressField, 'file:///tmp/index.html');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await pumpUiTick(tester);
-
-    expect(find.text('Enter an http:// or https:// URL.'), findsOneWidget);
-    expect(webViews.loadedUrls.last, 'http://localhost:8080/dashboard');
+    expect(
+        find.byKey(const ValueKey('tool-open-browser-preview')), findsNothing);
+    expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+        findsNothing);
+    expect(webViews.loadedUrls, isEmpty);
   });
 
   testWidgets('server control shows mobile diagnostics and push status',

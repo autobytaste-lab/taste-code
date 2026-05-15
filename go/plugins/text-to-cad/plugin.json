@@ -1,0 +1,229 @@
+{
+  "name": "text-to-cad",
+  "version": "0.1.0",
+  "description": "Text-to-CAD workflow guidance, current upstream skill setup, local CAD runtime helpers, and CAD Explorer review workflows for source-controlled CAD, robotics, and hardware design.",
+  "homepage": "https://www.cadskills.xyz",
+  "repository": "https://github.com/earthtojake/text-to-cad",
+  "defaultEnabled": true,
+  "permissions": [
+    "read",
+    "write"
+  ],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "text-to-cad",
+        "title": "CAD",
+        "icon": "image",
+        "description": "Prepare CAD generation, current upstream skill installation, local runtime setup, and CAD Explorer review workflows.",
+        "renderer": "workflowPanel",
+        "tool": "text_to_cad",
+        "inputLabel": "CAD task or model path",
+        "inputHint": "Example: create a flange with six bolt holes",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "generate",
+            "label": "Generate Plan",
+            "action": "generate",
+            "execution": "assistant_workflow",
+            "primary": true
+          },
+          {
+            "id": "explore",
+            "label": "Explorer Plan",
+            "action": "explore",
+            "execution": "assistant_workflow"
+          },
+          {
+            "id": "install-skills",
+            "label": "Skill Install Plan",
+            "action": "install_skills",
+            "execution": "assistant_workflow"
+          },
+          {
+            "id": "setup-local",
+            "label": "Setup Local",
+            "tool": "text_to_cad_setup",
+            "action": "setup_local",
+            "execution": "direct"
+          },
+          {
+            "id": "verify-local",
+            "label": "Verify Local",
+            "action": "verify_local",
+            "execution": "direct"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status",
+            "execution": "direct"
+          }
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "text_to_cad",
+      "description": "Prepare text-to-CAD generation, CAD Explorer review, and setup guidance for earthtojake/text-to-cad without requiring live services in default tests.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "guide",
+              "status",
+              "install_plan",
+              "install_skills",
+              "setup_local",
+              "verify_local",
+              "generate",
+              "explore",
+              "review",
+              "cad",
+              "urdf",
+              "sdf",
+              "srdf",
+              "step_parts",
+              "sendcutsend"
+            ],
+            "description": "Text-to-CAD workflow action. Use generate/explore for safe workflow prompts, install_skills for source-of-truth installer guidance, setup_local to write a helper, and verify_local/status for local readiness."
+          },
+          "objective": {
+            "type": "string",
+            "description": "CAD, robotics, hardware design, install, or review objective."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "args": {
+            "type": "string",
+            "description": "Alias for objective."
+          },
+          "file": {
+            "type": "string",
+            "description": "Optional CAD/robot model file path for CAD Explorer review."
+          },
+          "path": {
+            "type": "string",
+            "description": "Alias for file."
+          },
+          "agent": {
+            "type": "string",
+            "enum": [
+              "codex",
+              "claude",
+              "gemini",
+              "openclaw",
+              "cursor",
+              "vscode",
+              "goose",
+              "project"
+            ],
+            "description": "Agent skill-install target from the upstream installer."
+          },
+          "skill": {
+            "type": "string",
+            "enum": [
+              "cad",
+              "step-parts",
+              "cad-explorer",
+              "urdf",
+              "sdf",
+              "srdf",
+              "sendcutsend"
+            ],
+            "description": "Optional single upstream skill to install or use."
+          },
+          "format": {
+            "type": "string",
+            "description": "Optional target output format such as step, stl, 3mf, dxf, glb, urdf, sdf, or srdf."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          }
+        }
+      },
+      "command": "./tools/text_to_cad.py",
+      "requiredPermission": "read-only"
+    },
+    {
+      "name": "text_to_cad_setup",
+      "description": "Install or refresh the workspace-local text-to-cad helper without cloning repositories, installing dependencies, or printing secrets during setup.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "setup_local",
+              "verify_local",
+              "status"
+            ],
+            "description": "Use setup_local to write the helper and verify_local/status to inspect local readiness. The generated helper supports clone, install-skills, dry-run-skills, list-skills, setup-runtime, setup-explorer, explorer, status, verify, and env."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          },
+          "service_dir": {
+            "type": "string",
+            "description": "Optional text-to-cad checkout path for the generated helper. Defaults to $HOME/.tastecode/services/text-to-cad."
+          },
+          "repo_url": {
+            "type": "string",
+            "description": "Optional repository URL for the generated helper."
+          },
+          "agent": {
+            "type": "string",
+            "enum": [
+              "codex",
+              "claude",
+              "gemini",
+              "openclaw",
+              "cursor",
+              "vscode",
+              "goose",
+              "project"
+            ],
+            "description": "Agent skill-install target used by the helper."
+          },
+          "skill": {
+            "type": "string",
+            "enum": [
+              "cad",
+              "step-parts",
+              "cad-explorer",
+              "urdf",
+              "sdf",
+              "srdf",
+              "sendcutsend"
+            ],
+            "description": "Optional single upstream skill to install."
+          },
+          "install_flags": {
+            "type": "string",
+            "description": "Reserved for future direct setup integration; use TEXT_TO_CAD_INSTALL_FLAGS on the generated helper for --link or --force."
+          }
+        }
+      },
+      "command": "./tools/text_to_cad.py",
+      "requiredPermission": "workspace-write"
+    }
+  ]
+}

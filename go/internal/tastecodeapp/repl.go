@@ -347,7 +347,6 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						return webui.ProviderSwitchResult{}, err
 					}
 					commandRegistry.SetModelProvider(client.Model(), firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), client.Provider().String()))
-					webChatManager.RefreshProviderForChats(result)
 					return webui.ProviderSwitchResult{
 						ID:                  result.ID,
 						Label:               result.Label,

@@ -34,6 +34,85 @@ void main() {
     );
   }
 
+  group('chat model routes', () {
+    test('parses nested route metadata and round-trips non-empty fields', () {
+      final route = ChatModelRoute.fromJson({
+        'modelRoute': {
+          'providerId': 'anthropic',
+          'providerLabel': 'Claude',
+          'model': 'claude-3-5-sonnet',
+          'baseUrl': 'https://api.anthropic.com',
+          'modelProfileId': 'profile-sonnet',
+        },
+      });
+
+      expect(route.providerId, 'anthropic');
+      expect(route.providerLabel, 'Claude');
+      expect(route.model, 'claude-3-5-sonnet');
+      expect(route.displayLabel, 'Claude • claude-3-5-sonnet');
+      expect(route.toJson(), {
+        'providerId': 'anthropic',
+        'providerLabel': 'Claude',
+        'model': 'claude-3-5-sonnet',
+        'baseUrl': 'https://api.anthropic.com',
+        'modelProfileId': 'profile-sonnet',
+      });
+    });
+
+    test('missing route metadata parses as empty for old chat payloads', () {
+      final history = ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-old',
+        'title': 'Old chat',
+        'preview': 'hello',
+        'turnCount': 1,
+        'status': 'ready',
+      });
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-old',
+        'title': 'Old chat',
+        'messages': [
+          {'role': 'user', 'text': 'hello'}
+        ],
+      });
+
+      expect(history.modelRoute.isEmpty, isTrue);
+      expect(conversation.modelRoute.isEmpty, isTrue);
+      expect(conversation.toChatConversation().modelRoute.isEmpty, isTrue);
+    });
+
+    test('summaries and project models preserve route metadata', () {
+      const route = ChatModelRoute(
+        providerId: 'openai',
+        providerLabel: 'OpenAI',
+        model: 'gpt-4.1',
+      );
+      final chat = ChatConversation(
+        id: 'chat-route',
+        title: 'Route chat',
+        modelRoute: route,
+      );
+      chat.messages.add(ChatMessage.user('Use the locked route'));
+
+      final summary = ConversationSummary.fromChat(chat, active: true);
+      final history = ProjectChatHistoryItem.fromSummary(summary);
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-route',
+        'title': 'Route chat',
+        'provider': 'openai',
+        'providerLabel': 'OpenAI',
+        'model': 'gpt-4.1',
+        'messages': [
+          {'role': 'user', 'text': 'Use the locked route'}
+        ],
+      });
+
+      expect(summary.modelRoute, route);
+      expect(history.modelRoute, route);
+      expect(conversation.modelRoute, route);
+      expect(conversation.toChatConversation().modelRoute, route);
+    });
+  });
+
   group('runtime auth models', () {
     test('RuntimeAuthProvider parses Clerk metadata', () {
       final provider = RuntimeAuthProvider.fromJson({
@@ -512,7 +591,7 @@ void main() {
     expect(merged[1].title, 'newer duplicate');
   });
 
-  test('project chat history sorts latest activity datetime first', () {
+  test('project chat history sorts latest created datetime first', () {
     final olderCreatedRecentlyUpdated = historyItem(
       'chat-recent-activity',
       title: 'recent activity',
@@ -525,9 +604,9 @@ void main() {
       createdAt: DateTime.utc(2026, 5, 12, 12, 9),
       updatedAt: DateTime.utc(2026, 5, 12, 12, 9),
     );
-    final oldestActivity = historyItem(
-      'chat-oldest-activity',
-      title: 'oldest activity',
+    final middleCreated = historyItem(
+      'chat-middle-created',
+      title: 'middle created',
       createdAt: DateTime.utc(2026, 5, 11, 12),
       updatedAt: DateTime.utc(2026, 5, 11, 12),
     );
@@ -536,14 +615,14 @@ void main() {
       local: const [],
       saved: [
         newerCreatedOlderActivity,
-        oldestActivity,
+        middleCreated,
         olderCreatedRecentlyUpdated
       ],
     );
 
     expect(
       merged.map((item) => item.chatId),
-      ['chat-recent-activity', 'chat-newer-created', 'chat-oldest-activity'],
+      ['chat-newer-created', 'chat-middle-created', 'chat-recent-activity'],
     );
   });
 
@@ -1167,12 +1246,16 @@ void main() {
         'readyCount': 1,
         'blockedCount': 1,
         'failedCount': 0,
+        'toolCount': 2,
+        'toolNames': ['get_me', 'search_repositories'],
       },
     });
 
     expect(plugin.mcp.declaredCount, 2);
     expect(plugin.mcp.readyCount, 1);
     expect(plugin.mcp.needsSecrets, isTrue);
+    expect(plugin.mcp.toolCount, 2);
+    expect(plugin.mcp.toolNames, ['get_me', 'search_repositories']);
   });
 
   test('PluginMcpStatus parses server details without secret values', () {
@@ -1183,6 +1266,8 @@ void main() {
         'readyCount': 0,
         'blockedCount': 1,
         'failedCount': 0,
+        'toolCount': 1,
+        'toolNames': ['get_me'],
       },
       'servers': [
         {

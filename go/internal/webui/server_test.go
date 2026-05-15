@@ -1745,6 +1745,9 @@ func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	if body.Plugins[0].MCP.DeclaredCount != 1 || body.Plugins[0].MCP.BlockedCount != 1 || body.Plugins[0].MCP.ReadyCount != 0 {
 		t.Fatalf("unexpected mcp summary: %+v", body.Plugins[0].MCP)
 	}
+	if body.Plugins[0].MCP.ToolCount != 1 || len(body.Plugins[0].MCP.ToolNames) != 1 || body.Plugins[0].MCP.ToolNames[0] != "get_me" {
+		t.Fatalf("expected MCP-provided tool metadata in summary: %+v", body.Plugins[0].MCP)
+	}
 	if strings.Contains(rec.Body.String(), "literal-token") || strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") {
 		t.Fatalf("plugins response leaked secret-looking value: %s", rec.Body.String())
 	}
@@ -3230,6 +3233,38 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 }
 
+func TestTurnEndpointPassesModelRouteToChatSubmit(t *testing.T) {
+	var gotChatID string
+	var gotWorkspace string
+	var gotInput string
+	var gotRoute ChatModelRoute
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			gotChatID = chatID
+			gotWorkspace = workspaceRoot
+			gotInput = input
+			gotRoute = route
+			emit(tui.BubbleREPLStreamEvent{Text: "ok"})
+			return tui.BubbleREPLSubmitResult{Output: "ok"}, nil
+		},
+	})
+
+	body := `{"input":"hello","chatId":"chat-123","workspaceRoot":"/repo","modelRoute":{"providerId":"local","providerLabel":"LM Studio","model":"qwen3","baseUrl":"http://localhost:1234/v1","modelProfileId":"profile-local"}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if gotChatID != "chat-123" || gotWorkspace != "/repo" || gotInput != "hello" {
+		t.Fatalf("unexpected submit args: chat=%q workspace=%q input=%q", gotChatID, gotWorkspace, gotInput)
+	}
+	want := ChatModelRoute{ProviderID: "local", ProviderLabel: "LM Studio", Model: "qwen3", BaseURL: "http://localhost:1234/v1", ModelProfileID: "profile-local"}
+	if gotRoute != want {
+		t.Fatalf("route = %+v, want %+v", gotRoute, want)
+	}
+}
+
 func TestTurnEndpointStreamsCompactionBeforeContinuationDone(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -3976,7 +4011,7 @@ func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {
 	release := make(chan struct{})
 	done := make(chan error, 1)
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			entered <- ctx
 			select {
 			case <-release:
@@ -4047,7 +4082,7 @@ func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *test
 	done := make(chan error, 2)
 	var calls atomic.Int32
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if calls.Add(1) == 1 {
 				close(entered)
 			}
@@ -4156,7 +4191,7 @@ func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
 	entered := make(chan struct{})
 	cancelled := make(chan error, 1)
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			close(entered)
 			<-ctx.Done()
 			cancelled <- ctx.Err()
@@ -4272,7 +4307,7 @@ func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
 	var gotWorkspaceRoot string
 	var gotDangerouslyDisableSandbox bool
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotWorkspaceRoot = workspaceRoot
 			gotDangerouslyDisableSandbox = runtimepkg.DangerouslyDisableSandboxFromContext(ctx)
 			return tui.BubbleREPLSubmitResult{}, nil
@@ -4300,7 +4335,7 @@ func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if chatID == "chat-a" {
 				close(firstEntered)
 				select {

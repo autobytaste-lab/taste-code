@@ -176,6 +176,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
         });
       },
       onSelectPluginTab: _selectPluginSidebarTab,
+      onOpenBrowserTarget: (target) {
+        _showBrowserInRightPanel(target);
+      },
       onCloseBrowserTab: (id) {
         _closeRightPanelCapability('browser', tabId: id);
       },

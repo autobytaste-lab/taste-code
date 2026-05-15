@@ -416,6 +416,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
             _selectedBrowserTabId = tabId.trim();
           } else if (_browserTabs.isNotEmpty) {
             _selectedBrowserTabId = _browserTabs.last.id;
+          } else {
+            _selectedBrowserTabId = '';
           }
           _reviewMode = ReviewPanelMode.browser;
           break;
@@ -448,7 +450,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'tailscale' ||
         id == 'gsd' ||
         id == 'superpower' ||
-        (id == 'browser' && _browserTabs.isNotEmpty) ||
+        id == 'browser' ||
         (id == 'markdown' && _markdownArtifactTabs.isNotEmpty) ||
         (id == 'plugin' && _selectedPluginTabId.isNotEmpty);
     if (opened) {

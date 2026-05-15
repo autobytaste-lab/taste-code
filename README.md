@@ -256,6 +256,7 @@ flutter test
 |---|---|
 | [`go/README.md`](./go/README.md) | Go runtime architecture and operational notes |
 | [`go/docs/architecture.md`](./go/docs/architecture.md) | Go system architecture |
+| [`go/docs/runtime-architecture-diagram.md`](./go/docs/runtime-architecture-diagram.md) | Go runtime architecture diagrams |
 | [`go/docs/flutter-mac-mobile-runtime-architecture.md`](./go/docs/flutter-mac-mobile-runtime-architecture.md) | Flutter/runtime communication architecture |
 | [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md) | Flutter macOS client setup |
 | [`clients/flutter/tastecode_ios/README.md`](./clients/flutter/tastecode_ios/README.md) | Flutter iOS client setup |

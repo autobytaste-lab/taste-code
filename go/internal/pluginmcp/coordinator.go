@@ -3,6 +3,7 @@ package pluginmcp
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -100,7 +101,7 @@ func (c *Coordinator) EnablePlugin(ctx context.Context, plugin *pluginpkg.Regist
 	sort.Strings(names)
 	for _, declaredName := range names {
 		server := plugin.McpServers[declaredName]
-		status.Servers = append(status.Servers, c.startServer(ctx, plugin.Metadata.ID, declaredName, server))
+		status.Servers = append(status.Servers, c.startServer(ctx, plugin.Metadata.ID, plugin.Metadata.Root, declaredName, server))
 	}
 	c.store(status)
 	return status
@@ -147,7 +148,7 @@ func (c *Coordinator) store(status PluginStatus) {
 	c.state[status.PluginID] = status
 }
 
-func (c *Coordinator) startServer(ctx context.Context, pluginID, declaredName string, spec pluginpkg.PluginMcpServerSpec) ServerStatus {
+func (c *Coordinator) startServer(ctx context.Context, pluginID, pluginRoot, declaredName string, spec pluginpkg.PluginMcpServerSpec) ServerStatus {
 	runtimeName := pluginpkg.PluginMcpRuntimeServerName(pluginID, declaredName)
 	serverStatus := ServerStatus{DeclaredName: declaredName, RuntimeName: runtimeName, State: StateValidating}
 	missing, env, headers := c.resolveSecrets(pluginID, declaredName, spec)
@@ -157,6 +158,7 @@ func (c *Coordinator) startServer(ctx context.Context, pluginID, declaredName st
 		return serverStatus
 	}
 	cfg := mcppkg.ServerConfig{Name: runtimeName, Transport: spec.Transport, Command: spec.Command, Args: spec.Args, Env: env, URL: spec.URL, Headers: headers, HeadersHelper: spec.HeadersHelper}
+	cfg.Command = resolvePluginMcpCommand(pluginRoot, cfg.Command)
 	if cfg.Transport == "" {
 		cfg.Transport = "stdio"
 	}
@@ -268,6 +270,18 @@ func sanitize(value string) string {
 		return value[:500] + "…"
 	}
 	return value
+}
+
+func resolvePluginMcpCommand(pluginRoot, command string) string {
+	command = strings.TrimSpace(command)
+	if command == "" || filepath.IsAbs(command) || !strings.HasPrefix(command, "./") {
+		return command
+	}
+	pluginRoot = strings.TrimSpace(pluginRoot)
+	if pluginRoot == "" {
+		return command
+	}
+	return filepath.Join(pluginRoot, strings.TrimPrefix(command, "./"))
 }
 
 func MissingSecretStorageKey(pluginID, serverName, key string) string {

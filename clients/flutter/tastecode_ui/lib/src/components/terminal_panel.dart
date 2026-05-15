@@ -67,6 +67,29 @@ class _TerminalPanel extends StatelessWidget {
   }
 }
 
+@visibleForTesting
+Widget buildTerminalPanelForTesting({
+  required List<EmbeddedTerminalSession> terminals,
+  String? activeTerminalId,
+  required ValueChanged<String> onSelectTerminal,
+  VoidCallback? onCreateTerminal,
+  ValueChanged<String>? onCloseTerminal,
+  VoidCallback? onClear,
+  ValueChanged<double>? onResizeHeight,
+  bool readOnly = false,
+}) {
+  return _TerminalPanel(
+    terminals: terminals,
+    activeTerminalId: activeTerminalId,
+    onSelectTerminal: onSelectTerminal,
+    onCreateTerminal: onCreateTerminal ?? () {},
+    onCloseTerminal: onCloseTerminal ?? (_) {},
+    onClear: onClear ?? () {},
+    onResizeHeight: onResizeHeight ?? (_) {},
+    readOnly: readOnly,
+  );
+}
+
 class _TerminalResizeHandle extends StatelessWidget {
   const _TerminalResizeHandle({required this.onDragDelta});
 
@@ -225,104 +248,47 @@ class _TerminalPane extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color:
-              tcTerminalPaneBackground.withValues(alpha: active ? 0.95 : 0.82),
-          border: Border.all(
-            color: active ? const Color(0x5578e4c4) : tcLine,
-          ),
-        ),
+      child: ColoredBox(
+        color: tcTerminalPaneBackground,
         child: ClipRect(
-          child: Column(
-            children: [
-              _TerminalPaneHeader(terminal: terminal, active: active),
-              Expanded(
-                child: TerminalView(
-                  terminal.terminal,
-                  controller: terminal.controller,
-                  autofocus: active,
-                  backgroundOpacity: active ? 0.9 : 0.82,
-                  theme: tasteCodeTerminalTheme,
-                  textStyle: TerminalStyle(
-                    fontSize: compact ? 12 : 13,
-                    height: 1.22,
-                    fontFamily: 'Menlo',
-                    fontFamilyFallback: const [
-                      'Monaco',
-                      'SF Mono',
-                      'Courier New',
-                      'monospace',
-                    ],
-                  ),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 9 : 12,
-                    vertical: compact ? 7 : 10,
-                  ),
-                  deleteDetection: isMobileLayout(context),
-                  onSecondaryTapDown: (details, offset) async {
-                    final selection = terminal.controller.selection;
-                    if (selection != null) {
-                      final text = terminal.terminal.buffer.getText(selection);
-                      terminal.controller.clearSelection();
-                      await Clipboard.setData(ClipboardData(text: text));
-                      return;
-                    }
-                    final data = await Clipboard.getData('text/plain');
-                    final text = data?.text;
-                    if (text != null && text.isNotEmpty) {
-                      terminal.terminal.paste(text);
-                    }
-                  },
-                ),
-              ),
-            ],
+          child: TerminalView(
+            terminal.terminal,
+            controller: terminal.controller,
+            autofocus: active,
+            backgroundOpacity: 0.9,
+            theme: tasteCodeTerminalTheme,
+            textStyle: TerminalStyle(
+              fontSize: compact ? 12 : 13,
+              height: 1.22,
+              fontFamily: 'Menlo',
+              fontFamilyFallback: const [
+                'Monaco',
+                'SF Mono',
+                'Courier New',
+                'monospace',
+              ],
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 9 : 12,
+              vertical: compact ? 7 : 10,
+            ),
+            deleteDetection: isMobileLayout(context),
+            onSecondaryTapDown: (details, offset) async {
+              final selection = terminal.controller.selection;
+              if (selection != null) {
+                final text = terminal.terminal.buffer.getText(selection);
+                terminal.controller.clearSelection();
+                await Clipboard.setData(ClipboardData(text: text));
+                return;
+              }
+              final data = await Clipboard.getData('text/plain');
+              final text = data?.text;
+              if (text != null && text.isNotEmpty) {
+                terminal.terminal.paste(text);
+              }
+            },
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TerminalPaneHeader extends StatelessWidget {
-  const _TerminalPaneHeader({
-    required this.terminal,
-    required this.active,
-  });
-
-  final EmbeddedTerminalSession terminal;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = terminal.title.trim().isNotEmpty
-        ? terminal.title.trim()
-        : terminal.name;
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      color: const Color(0x361f2430),
-      child: Row(
-        children: [
-          Icon(
-            terminal.running ? Icons.circle : Icons.circle_outlined,
-            size: 9,
-            color: active ? tcTerminalAccent : tcMuted,
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: active ? tcTerminalText : tcMuted,
-                fontSize: 11,
-                fontWeight: tcAppFontWeight,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -351,52 +317,54 @@ class _TerminalTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasTerminals = terminals.isNotEmpty;
     return SizedBox(
-      height: 30,
+      height: 28,
       child: Row(
         children: [
-          const SizedBox(width: 10),
-          const Text(
-            'Terminal',
-            style: TextStyle(
-              color: tcTerminalText,
-              fontSize: 11,
-              fontWeight: tcAppFontWeight,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final item in terminals)
-                    _TerminalTab(
-                      terminal: item,
-                      selected: item.id == activeTerminalId,
-                      onTap: () => onSelectTerminal(item.id),
-                      onClose: readOnly ? null : () => onCloseTerminal(item.id),
-                    ),
-                ],
+          const SizedBox(width: 8),
+          if (!hasTerminals)
+            const Text(
+              'Terminal',
+              style: TextStyle(color: tcMuted, fontSize: 11),
+            )
+          else
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final item in terminals)
+                      _TerminalTab(
+                        terminal: item,
+                        selected: item.id == activeTerminalId,
+                        onTap: () => onSelectTerminal(item.id),
+                        onClose:
+                            readOnly ? null : () => onCloseTerminal(item.id),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          if (cwd.trim().isNotEmpty)
+          if (!hasTerminals) const Spacer(),
+          if (cwd.trim().isNotEmpty) ...[
+            const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
               child: Text(
                 cwd,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: tcMuted, fontSize: 11),
+                style: const TextStyle(color: tcMuted, fontSize: 10.5),
               ),
             ),
-          const SizedBox(width: 6),
+          ],
+          const SizedBox(width: 4),
           if (readOnly)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 'Read-only output',
-                style: TextStyle(color: tcMuted, fontSize: 11),
+                style: TextStyle(color: tcMuted, fontSize: 10.5),
               ),
             )
           else ...[
@@ -411,7 +379,7 @@ class _TerminalTopBar extends StatelessWidget {
               onPressed: onClear,
             ),
           ],
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
         ],
       ),
     );
@@ -433,34 +401,38 @@ class _TerminalTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final foreground = selected ? tcTerminalText : tcMuted;
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
       child: Container(
-        height: 24,
-        margin: const EdgeInsets.only(right: 5),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        height: 22,
+        margin: const EdgeInsets.only(right: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 7),
         decoration: BoxDecoration(
-          color: selected ? const Color(0x22ffffff) : const Color(0x0dffffff),
-          borderRadius: BorderRadius.circular(999),
+          color: selected ? const Color(0x18ffffff) : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: selected ? const Color(0x55ffffff) : Colors.transparent,
+            color: selected ? const Color(0x33ffffff) : Colors.transparent,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              terminal.running ? Icons.circle : Icons.circle_outlined,
-              size: 9,
-              color: selected ? tcTerminalAccent : tcMuted,
+              Icons.circle,
+              size: 7,
+              color: terminal.running
+                  ? (selected ? tcTerminalAccent : tcMuted)
+                  : tcMuted.withValues(alpha: 0.45),
             ),
             const SizedBox(width: 6),
             Text(
               terminal.name,
               style: TextStyle(
-                color: selected ? tcTerminalText : tcMuted,
+                color: foreground,
                 fontSize: 11,
-                fontWeight: selected ? tcAppFontWeight : tcAppFontWeight,
+                fontWeight: tcAppFontWeight,
               ),
             ),
             if (onClose != null) ...[
@@ -473,9 +445,7 @@ class _TerminalTab extends StatelessWidget {
                   child: Icon(
                     Icons.close,
                     size: 12,
-                    color: selected
-                        ? tcTerminalText.withValues(alpha: 0.72)
-                        : tcMuted.withValues(alpha: 0.72),
+                    color: foreground.withValues(alpha: 0.65),
                   ),
                 ),
               ),

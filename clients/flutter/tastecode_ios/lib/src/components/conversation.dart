@@ -1189,6 +1189,15 @@ class _AssistantTurnStatusLine extends StatelessWidget {
       duration: const Duration(milliseconds: 180),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeOutCubic,
+      layoutBuilder: (currentChild, previousChildren) {
+        return Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
+          ],
+        );
+      },
       child: Row(
         key: ValueKey(active),
         mainAxisSize: MainAxisSize.min,
@@ -3475,10 +3484,6 @@ class _ToolRowState extends State<_ToolRow> {
     final hasDetails = tool.input.trim().isNotEmpty ||
         tool.output.trim().isNotEmpty ||
         imageRefs.isNotEmpty;
-    final previewUrls = detectLocalPreviewUrls(
-      '${tool.input}\\n${terminalToolDisplayOutput(tool)}',
-      sourceKey: tool.key,
-    );
     return InkWell(
       onTap: !hasDetails
           ? null
@@ -3597,13 +3602,6 @@ class _ToolRowState extends State<_ToolRow> {
                 ],
               ],
             ),
-            if (previewUrls.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              _ToolBrowserPreviewActions(
-                urls: previewUrls,
-                onOpenBrowserTarget: widget.onOpenBrowserTarget,
-              ),
-            ],
             if (_expanded || imageRefs.isNotEmpty) ...[
               const SizedBox(height: 8),
               if (simplifyToolName(tool.name) == 'terminal')
@@ -3669,66 +3667,6 @@ class _ToolStopButton extends StatelessWidget {
             Icons.stop_rounded,
             size: 14,
             color: _red,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ToolBrowserPreviewActions extends StatelessWidget {
-  const _ToolBrowserPreviewActions({
-    required this.urls,
-    required this.onOpenBrowserTarget,
-  });
-
-  final List<DetectedPreviewUrl> urls;
-  final ValueChanged<String> onOpenBrowserTarget;
-
-  @override
-  Widget build(BuildContext context) {
-    if (urls.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    if (urls.length == 1) {
-      final url = urls.single;
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          key: const ValueKey('tool-open-browser-preview'),
-          onPressed: () => onOpenBrowserTarget(url.uri.toString()),
-          icon: const Icon(Icons.web_asset_outlined, size: 14),
-          label:
-              Text('${browserPreviewActionLabel(urls)} · ${url.displayLabel}'),
-        ),
-      );
-    }
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: PopupMenuButton<String>(
-        key: const ValueKey('tool-open-browser-preview-menu'),
-        tooltip: 'Open Browser preview',
-        color: _surface,
-        onSelected: onOpenBrowserTarget,
-        itemBuilder: (context) => [
-          for (final url in urls)
-            PopupMenuItem(
-              value: url.uri.toString(),
-              child: Text(url.displayLabel),
-            ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.web_asset_outlined, size: 14, color: _blue),
-              const SizedBox(width: 6),
-              Text(
-                browserPreviewActionLabel(urls),
-                style: const TextStyle(color: _blue, fontSize: 12),
-              ),
-            ],
           ),
         ),
       ),

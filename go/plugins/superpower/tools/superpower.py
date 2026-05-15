@@ -14,6 +14,8 @@ from pathlib import Path
 import re
 import sys
 
+import plugin_mcp_builder as pmb
+
 
 ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
 SKILLS = ROOT / "assets" / "skills"
@@ -253,6 +255,12 @@ def main() -> None:
         ok({"skill": run_prompt(str(data.get("name") or "using-superpowers"), str(data.get("args") or ""))})
     elif action == "search":
         ok({"matches": search_skills(str(data.get("query") or data.get("args") or ""), max_results)})
+    elif action in pmb.ACTIONS:
+        result = pmb.handle(action, data)
+        if result.get("ok") is False:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            ok(result)
     else:
         fail(f"unknown action: {action}")
 

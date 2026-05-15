@@ -80,6 +80,13 @@ void main() {
         find.byKey(const ValueKey('inline-markdown-artifact-dark-header'));
     expect(headerFinder, findsOneWidget);
     expect(tester.widget<Material>(headerFinder).color, const Color(0xff0f1520));
+    expect(find.text('Artifact preview'), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+
+    await tester.tap(headerFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
     expect(find.text('Artifact preview'), findsOneWidget);
   });
 

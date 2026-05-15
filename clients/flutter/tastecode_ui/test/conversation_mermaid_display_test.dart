@@ -1,14 +1,8 @@
-import 'dart:convert';
-
 import 'dart:io' as io;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:tastecode_ui/main.dart';
-// webview_flutter exposes this platform interface transitively for tests.
-// ignore: depend_on_referenced_packages
-import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
 void main() {
   const mermaidMessage = '''
@@ -24,8 +18,6 @@ The flow is ready.
 
   testWidgets('completed assistant markdown renders Mermaid diagrams',
       (tester) async {
-    final webViews = _installWebViewPlatform();
-
     await tester.pumpWidget(
       ConversationElementWidgetsTestHarness(
         elements: [ConversationElement.text(mermaidMessage)],
@@ -34,26 +26,20 @@ The flow is ready.
     );
 
     expect(find.text('Mermaid diagram'), findsOneWidget);
-    expect(find.text('Rendering diagram…'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('mermaid-flowchart-graph')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('mermaid-flowchart-node-A')), findsOneWidget);
+    expect(find.text('Start'), findsWidgets);
+    expect(find.text('Done'), findsWidgets);
     expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
         findsNothing);
-    expect(webViews.loadedHtml, hasLength(1));
-    expect(webViews.loadedHtml.single, contains('mermaid@11'));
-    expect(webViews.loadedHtml.single, contains('window.mermaid.render'));
-    expect(webViews.loadedHtml.single, contains('graph TD'));
     expect(find.textContaining('```mermaid'), findsNothing);
-
-    webViews.emitRendered();
-    await tester.pump();
-
-    expect(find.byType(SvgPicture), findsOneWidget);
     expect(find.text('Rendering diagram…'), findsNothing);
   });
 
   testWidgets('streaming assistant markdown renders complete Mermaid diagrams',
       (tester) async {
-    final webViews = _installWebViewPlatform();
-
     await tester.pumpWidget(
       ConversationElementWidgetsTestHarness(
         elements: [ConversationElement.text(mermaidMessage)],
@@ -63,15 +49,152 @@ The flow is ready.
     );
 
     expect(find.text('Mermaid diagram'), findsOneWidget);
-    expect(find.text('Rendering diagram…'), findsOneWidget);
-    expect(webViews.loadedHtml, hasLength(1));
-    expect(webViews.loadedHtml.single, contains('window.mermaid.render'));
-    expect(webViews.loadedHtml.single, contains('A[Start] --> B[Done]'));
+    expect(find.text('Start'), findsWidgets);
+    expect(find.text('Done'), findsWidgets);
+  });
+
+  testWidgets('Mermaid diagrams render native content without WebView',
+      (tester) async {
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(mermaidMessage)],
+        assistantText: mermaidMessage,
+      ),
+    );
+
+    expect(find.text('Start'), findsWidgets);
+    expect(find.text('Done'), findsWidgets);
+    expect(
+        find.byKey(const ValueKey('mermaid-flowchart-graph')), findsOneWidget);
+    expect(find.textContaining('```mermaid'), findsNothing);
+    expect(find.text('Rendering diagram…'), findsNothing);
+  });
+
+  testWidgets('Mermaid diagram controls zoom and fullscreen preview',
+      (tester) async {
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(mermaidMessage)],
+        assistantText: mermaidMessage,
+      ),
+    );
+
+    expect(
+        find.byKey(const ValueKey('mermaid-diagram-zoom-out')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('mermaid-diagram-zoom-in')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-diagram-fullscreen')),
+        findsOneWidget);
+
+    final zoomIn = tester.widget<GestureDetector>(
+      find.byKey(const ValueKey('mermaid-diagram-zoom-in')),
+    );
+    expect(zoomIn.onTap, isNotNull);
+    zoomIn.onTap?.call();
+    await tester.pumpAndSettle();
+
+    expect(
+        find.byKey(const ValueKey('mermaid-flowchart-graph')), findsOneWidget);
+
+    tester
+        .widget<GestureDetector>(
+          find.byKey(const ValueKey('mermaid-diagram-zoom-out')),
+        )
+        .onTap
+        ?.call();
+    await tester.pumpAndSettle();
+
+    expect(
+        find.byKey(const ValueKey('mermaid-flowchart-graph')), findsOneWidget);
+
+    tester
+        .widget<GestureDetector>(
+          find.byKey(const ValueKey('mermaid-diagram-fullscreen')),
+        )
+        .onTap
+        ?.call();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mermaid-diagram-fullscreen-dialog')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-fullscreen-zoom-out')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-fullscreen-zoom-in')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-fullscreen-fullscreen')),
+        findsOneWidget);
+    expect(find.text('Start'), findsWidgets);
+
+    tester
+        .widget<GestureDetector>(
+          find.byKey(const ValueKey('mermaid-fullscreen-fullscreen')),
+        )
+        .onTap
+        ?.call();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mermaid-diagram-fullscreen-dialog')),
+        findsNothing);
+  });
+
+  testWidgets('Mermaid diagrams provide horizontal and vertical scrolling',
+      (tester) async {
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(mermaidMessage)],
+        assistantText: mermaidMessage,
+      ),
+    );
+
+    final verticalScroll = tester.widget<SingleChildScrollView>(
+      find.byKey(const ValueKey('mermaid-diagram-vertical-scroll')),
+    );
+    final horizontalScroll = tester.widget<SingleChildScrollView>(
+      find.byKey(const ValueKey('mermaid-diagram-horizontal-scroll')),
+    );
+
+    expect(verticalScroll.scrollDirection, Axis.vertical);
+    expect(horizontalScroll.scrollDirection, Axis.horizontal);
+  });
+
+  testWidgets('updated Mermaid source renders the latest native diagram',
+      (tester) async {
+    const firstMarkdown = '''
+```mermaid
+graph TD
+A[Start] --> B[First]
+```
+''';
+    const secondMarkdown = '''
+```mermaid
+graph TD
+A[Start] --> C[Second]
+```
+''';
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(firstMarkdown)],
+        assistantText: firstMarkdown,
+      ),
+    );
+    expect(find.text('First'), findsWidgets);
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(secondMarkdown)],
+        assistantText: secondMarkdown,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Second'), findsWidgets);
+    expect(find.text('First'), findsNothing);
+    expect(find.text('Rendering diagram…'), findsNothing);
   });
 
   testWidgets('generated flowchart markdown is normalized before rendering',
       (tester) async {
-    final webViews = _installWebViewPlatform();
     const generatedMarkdown = '''
 ```mermaid
 flowchart TD
@@ -94,21 +217,13 @@ flowchart TD
     );
 
     expect(find.text('normalized'), findsOneWidget);
-    expect(webViews.loadedHtml, hasLength(1));
-    final html = webViews.loadedHtml.single;
-    expect(html, contains('Check -- Yes --> Done'));
-    expect(html, isNot(contains('alt Check -- Yes --> Done')));
-    expect(html, contains('subgraph configSteps[\\"configSteps\\"]'));
-    expect(
-      html,
-      contains('subgraph SubgraphError[\\"Error handling in flow\\"]'),
-    );
-    expect(html, contains("securityLevel: 'antiscript'"));
-    expect(html, contains('htmlLabels: true'));
+    expect(find.text('Check'), findsWidgets);
+    expect(find.text('Done'), findsWidgets);
+    expect(find.text('Yes'), findsWidgets);
+    expect(find.text('Send stream failed'), findsWidgets);
   });
 
   testWidgets('sequence diagram alt blocks are preserved', (tester) async {
-    final webViews = _installWebViewPlatform();
     const sequenceMarkdown = '''
 ```mermaid
 sequenceDiagram
@@ -131,12 +246,44 @@ sequenceDiagram
     );
 
     expect(find.text('normalized'), findsNothing);
-    expect(webViews.loadedHtml, hasLength(1));
-    expect(webViews.loadedHtml.single, contains('alt Slash command'));
-    expect(webViews.loadedHtml.single, contains('else Normal conversation'));
+    expect(
+        find.byKey(const ValueKey('mermaid-sequence-diagram')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-sequence-participant-U')),
+        findsOneWidget);
+    expect(find.text('User'), findsWidgets);
+    expect(find.text('Client'), findsWidgets);
+    expect(find.text('Output result'), findsWidgets);
   });
 
-  testWidgets('MCP video tool output surfaces a browser preview action',
+  testWidgets('sequence diagrams render participant blocks from messages',
+      (tester) async {
+    const sequenceMarkdown = '''
+```mermaid
+sequenceDiagram
+    User->>API: Request menu
+    API-->>User: Return recommendations
+```
+''';
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(sequenceMarkdown)],
+        assistantText: sequenceMarkdown,
+      ),
+    );
+
+    expect(
+        find.byKey(const ValueKey('mermaid-sequence-diagram')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-sequence-participant-User')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-sequence-participant-API')),
+        findsOneWidget);
+    expect(find.text('Request menu'), findsWidgets);
+    expect(find.text('Return recommendations'), findsWidgets);
+    expect(find.text('Rendering diagram…'), findsNothing);
+  });
+
+  testWidgets('MCP video tool output does not surface a browser preview action',
       (tester) async {
     const videoUrl = 'https://cdn.example.test/videos/generated-demo.mp4';
     final openedTargets = <String>[];
@@ -159,20 +306,25 @@ sequenceDiagram
       ),
     );
 
-    expect(find.byKey(const ValueKey('tool-open-browser-preview')),
-        findsOneWidget);
-    expect(find.textContaining('generated-demo.mp4'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('tool-open-browser-preview')), findsNothing);
+    expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+        findsNothing);
+    expect(openedTargets, isEmpty);
 
-    await tester.tap(find.byKey(const ValueKey('tool-open-browser-preview')));
-    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
 
-    expect(openedTargets, [videoUrl]);
+    expect(
+        find.byKey(const ValueKey('tool-open-browser-preview')), findsNothing);
+    expect(find.byKey(const ValueKey('tool-open-browser-preview-menu')),
+        findsNothing);
+    expect(openedTargets, isEmpty);
   });
 
   testWidgets(
       'linked markdown artifacts render inline in the main conversation',
       (tester) async {
-    final webViews = _installWebViewPlatform();
     final directory = io.Directory.systemTemp.createTempSync('tc-md-preview-');
     addTearDown(() {
       if (directory.existsSync()) {
@@ -202,13 +354,25 @@ User[User] --> UI[Main conversation]
     await tester.pump(const Duration(milliseconds: 250));
 
     expect(find.text('chat-conversation-flow.md'), findsWidgets);
+    expect(find.text('Chat conversation flow'), findsNothing);
+    expect(find.text('Inline document body.'), findsNothing);
+    expect(find.text('Mermaid diagram'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey('inline-markdown-artifact-dark-header')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
     expect(find.text('Chat conversation flow'), findsOneWidget);
     expect(find.text('Inline document body.'), findsOneWidget);
     expect(find.text('Mermaid diagram'), findsOneWidget);
-    expect(find.text('Fake Mermaid WebView'), findsOneWidget);
-    expect(webViews.loadedHtml, hasLength(1));
-    expect(webViews.loadedHtml.single,
-        contains('User[User] --> UI[Main conversation]'));
+    expect(
+        find.byKey(const ValueKey('mermaid-diagram-zoom-in')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mermaid-diagram-fullscreen')),
+        findsOneWidget);
+    expect(find.text('User'), findsWidgets);
+    expect(find.text('Main conversation'), findsWidgets);
   });
 
   testWidgets('linked markdown artifact body is hidden when response has it',
@@ -302,111 +466,4 @@ $duplicateBody
     expect(find.text('split-duplicate-response.md'), findsWidgets);
     expect(find.text(duplicateBody), findsOneWidget);
   });
-}
-
-_TestWebViewPlatform _installWebViewPlatform() {
-  final previous = WebViewPlatform.instance;
-  final webViews = _TestWebViewPlatform();
-  WebViewPlatform.instance = webViews;
-  if (previous != null) {
-    addTearDown(() {
-      WebViewPlatform.instance = previous;
-    });
-  }
-  return webViews;
-}
-
-class _TestWebViewPlatform extends WebViewPlatform {
-  final loadedHtml = <String>[];
-  JavaScriptChannelParams? channel;
-
-  void emitRendered() {
-    channel?.onMessageReceived(
-      JavaScriptMessage(
-        message: jsonEncode({
-          'status': 'rendered',
-          'height': 180,
-          'width': 240,
-          'svg':
-              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180"><rect width="240" height="180" fill="#111827"/></svg>',
-        }),
-      ),
-    );
-  }
-
-  @override
-  PlatformWebViewController createPlatformWebViewController(
-    PlatformWebViewControllerCreationParams params,
-  ) {
-    return _TestWebViewController(params, this);
-  }
-
-  @override
-  PlatformNavigationDelegate createPlatformNavigationDelegate(
-    PlatformNavigationDelegateCreationParams params,
-  ) {
-    return _TestNavigationDelegate(params);
-  }
-
-  @override
-  PlatformWebViewWidget createPlatformWebViewWidget(
-    PlatformWebViewWidgetCreationParams params,
-  ) {
-    return _TestWebViewWidget(params);
-  }
-}
-
-class _TestWebViewController extends PlatformWebViewController {
-  _TestWebViewController(super.params, this.platform) : super.implementation();
-
-  final _TestWebViewPlatform platform;
-
-  @override
-  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
-    platform.loadedHtml.add(html);
-  }
-
-  @override
-  Future<void> setPlatformNavigationDelegate(
-    PlatformNavigationDelegate handler,
-  ) async {}
-
-  @override
-  Future<void> setJavaScriptMode(JavaScriptMode javaScriptMode) async {}
-
-  @override
-  Future<void> setBackgroundColor(Color color) async {}
-
-  @override
-  Future<void> addJavaScriptChannel(
-    JavaScriptChannelParams javaScriptChannelParams,
-  ) async {
-    platform.channel = javaScriptChannelParams;
-  }
-}
-
-class _TestNavigationDelegate extends PlatformNavigationDelegate {
-  _TestNavigationDelegate(super.params) : super.implementation();
-
-  @override
-  Future<void> setOnNavigationRequest(
-    NavigationRequestCallback onNavigationRequest,
-  ) async {}
-
-  @override
-  Future<void> setOnWebResourceError(
-    WebResourceErrorCallback onWebResourceError,
-  ) async {}
-}
-
-class _TestWebViewWidget extends PlatformWebViewWidget {
-  _TestWebViewWidget(super.params) : super.implementation();
-
-  @override
-  Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: Color(0x11000000),
-      child: Center(child: Text('Fake Mermaid WebView')),
-    );
-  }
 }

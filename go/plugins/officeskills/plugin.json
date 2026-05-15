@@ -1,0 +1,170 @@
+{
+  "name": "officeskills",
+  "version": "0.1.0",
+  "description": "Independent TasteCode plugin for bundled Office skills vendored into the TasteCode codebase.",
+  "defaultEnabled": true,
+  "permissions": [
+    "read",
+    "write"
+  ],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "officeskills",
+        "title": "Office Skills",
+        "icon": "extension",
+        "description": "List, search, load, and run bundled Office skills independently of Superpower.",
+        "renderer": "workflowPanel",
+        "tool": "office_skill",
+        "inputLabel": "Skill or search query",
+        "inputHint": "Example: documents, spreadsheets, presentations, gmail, or docx",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "search",
+            "label": "Search",
+            "action": "search",
+            "primary": true
+          },
+          {
+            "id": "list",
+            "label": "List",
+            "action": "list"
+          },
+          {
+            "id": "guide",
+            "label": "Guide",
+            "action": "guide"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "office_skill",
+      "description": "Load and run independent Office skills vendored into this plugin. This plugin is separate from Superpower and uses only vendored plugin assets at runtime.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "guide",
+              "status",
+              "list",
+              "search",
+              "load",
+              "run"
+            ],
+            "description": "Skill operation. Use list/search to discover bundled Office skills, load to read a skill, and run to compose a prompt using a skill."
+          },
+          "name": {
+            "type": "string",
+            "description": "Skill name such as documents, presentations, spreadsheets, gmail, or gmail-inbox-triage."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over bundled Office skill names, descriptions, and contents."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional task or context to include when composing a prompt with action=run."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Alias for args/query depending on action."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./tools/office_skill.py",
+      "requiredPermission": "read-only"
+    }
+  ],
+  "mcpServers": {
+    "office-skills-mcp": {
+      "transport": "stdio",
+      "command": "./tools/office_skill_mcp_server.py",
+      "args": [],
+      "smokeTests": [
+        {
+          "name": "guide",
+          "tool": "office_skill_guide",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "status",
+          "tool": "office_skill_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "list",
+          "tool": "office_skill_list",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "search",
+          "tool": "office_skill_search",
+          "input": {
+            "query": "document",
+            "max_results": 2
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "load",
+          "tool": "office_skill_load",
+          "input": {
+            "name": "documents"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "run",
+          "tool": "office_skill_run",
+          "input": {
+            "name": "documents",
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ]
+    }
+  }
+}
