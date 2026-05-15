@@ -110,6 +110,114 @@ class ChatPerformanceSnapshot {
   String toString() => toLogFields().toString();
 }
 
+enum ChatPerformancePressure {
+  normal,
+  longConversation,
+  streamingHighPressure,
+  multiChatPressure,
+}
+
+@immutable
+class ChatPerformanceDecision {
+  const ChatPerformanceDecision({
+    required this.pressure,
+    required this.deferLatestAssistantRichContent,
+    required this.relaxStreamFlushCadence,
+    required this.evictInactiveDetails,
+    required this.streamFlushDelay,
+  });
+
+  final ChatPerformancePressure pressure;
+  final bool deferLatestAssistantRichContent;
+  final bool relaxStreamFlushCadence;
+  final bool evictInactiveDetails;
+  final Duration streamFlushDelay;
+
+  bool get highPressure => pressure != ChatPerformancePressure.normal;
+
+  Map<String, Object> toLogFields() => {
+        'pressure': pressure.name,
+        'deferLatestAssistantRichContent': deferLatestAssistantRichContent,
+        'relaxStreamFlushCadence': relaxStreamFlushCadence,
+        'evictInactiveDetails': evictInactiveDetails,
+        'streamFlushDelayMs': streamFlushDelay.inMilliseconds,
+      };
+}
+
+class ChatPerformancePolicy {
+  const ChatPerformancePolicy({
+    this.longConversationMessageThreshold = 60,
+    this.longConversationTextThreshold = 180000,
+    this.streamingAssistantTextThreshold = 48000,
+    this.streamingPendingTextThreshold = 2048,
+    this.markdownBlockThreshold = 32,
+    this.hydratedConversationThreshold = 4,
+    this.normalStreamFlushDelay = const Duration(milliseconds: 16),
+    this.relaxedStreamFlushDelay = const Duration(milliseconds: 96),
+  });
+
+  final int longConversationMessageThreshold;
+  final int longConversationTextThreshold;
+  final int streamingAssistantTextThreshold;
+  final int streamingPendingTextThreshold;
+  final int markdownBlockThreshold;
+  final int hydratedConversationThreshold;
+  final Duration normalStreamFlushDelay;
+  final Duration relaxedStreamFlushDelay;
+
+  ChatPerformanceDecision evaluate(ChatPerformanceSnapshot snapshot) {
+    final longConversation =
+        snapshot.messageCount >= longConversationMessageThreshold ||
+            snapshot.totalRetainedTextChars >= longConversationTextThreshold;
+    final multiChatPressure =
+        snapshot.hydratedConversationCount > hydratedConversationThreshold;
+    final richStreamingPressure = snapshot.busy &&
+        (longConversation ||
+            snapshot.activeAssistantTextChars >=
+                streamingAssistantTextThreshold ||
+            snapshot.pendingStreamTextChars >= streamingPendingTextThreshold ||
+            snapshot.markdownBlockCountEstimate >= markdownBlockThreshold);
+
+    if (richStreamingPressure) {
+      return ChatPerformanceDecision(
+        pressure: ChatPerformancePressure.streamingHighPressure,
+        deferLatestAssistantRichContent: true,
+        relaxStreamFlushCadence: true,
+        evictInactiveDetails: multiChatPressure,
+        streamFlushDelay: relaxedStreamFlushDelay,
+      );
+    }
+
+    if (multiChatPressure) {
+      return ChatPerformanceDecision(
+        pressure: ChatPerformancePressure.multiChatPressure,
+        deferLatestAssistantRichContent: false,
+        relaxStreamFlushCadence: false,
+        evictInactiveDetails: true,
+        streamFlushDelay: normalStreamFlushDelay,
+      );
+    }
+
+    if (longConversation) {
+      return ChatPerformanceDecision(
+        pressure: ChatPerformancePressure.longConversation,
+        deferLatestAssistantRichContent: false,
+        relaxStreamFlushCadence: false,
+        evictInactiveDetails: false,
+        streamFlushDelay: normalStreamFlushDelay,
+      );
+    }
+
+    return ChatPerformanceDecision(
+      pressure: ChatPerformancePressure.normal,
+      deferLatestAssistantRichContent: false,
+      relaxStreamFlushCadence: false,
+      evictInactiveDetails: false,
+      streamFlushDelay: normalStreamFlushDelay,
+    );
+  }
+}
+
 @immutable
 class ChatPerformanceCounters {
   const ChatPerformanceCounters({
