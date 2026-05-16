@@ -248,25 +248,28 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
 
   void _scrollToBottomForStreamingOutput() {
     final activeChat = _activeStreamingChatForPerformance;
-    final decision = activeChat == null
-        ? null
-        : _chatPerformanceGovernor.evaluate(
-            _chatPerformanceSnapshotFor(activeChat),
-            eventKind: ChatPerformanceEventKind.text,
-            chatActive: true,
-            userNearBottom: _isScrollNearBottom(),
-          );
-    switch (decision?.scrollAction ?? ChatPerformanceScrollAction.followNow) {
+    if (activeChat == null) {
+      return;
+    }
+    final nearBottom = _isScrollNearBottom();
+    final decision = _chatPerformanceGovernor.evaluate(
+      _chatPerformanceSnapshotFor(activeChat),
+      eventKind: ChatPerformanceEventKind.text,
+      chatActive: true,
+      userNearBottom: nearBottom,
+    );
+    switch (decision.scrollAction) {
       case ChatPerformanceScrollAction.followNow:
         _scrollToBottom(immediate: true);
         return;
       case ChatPerformanceScrollAction.coalesce:
-        _scrollToBottom();
+        _scrollToBottom(immediate: false);
         return;
       case ChatPerformanceScrollAction.none:
         _chatPerformanceProbe.recordScrollToBottom(
           immediate: false,
           scheduledAlready: true,
+          throttled: true,
         );
         return;
     }
