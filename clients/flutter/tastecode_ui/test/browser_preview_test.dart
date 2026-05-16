@@ -491,22 +491,72 @@ Search results:
         'rect': {'x': 10, 'y': 20, 'width': 120, 'height': 36},
         'viewport': {'width': 1440, 'height': 900, 'devicePixelRatio': 2},
         'computedStyles': {'color': 'rgb(255, 255, 255)', 'display': 'flex'},
+        'selectionPoint': {
+          'available': true,
+          'viewportX': 42,
+          'viewportY': 64,
+          'pageX': 42,
+          'pageY': 84,
+          'elementX': 32,
+          'elementY': 44,
+          'eventType': 'pointerdown',
+        },
+        'hitTargetPath': ['#save [text="Save changes"]', 'main'],
       });
 
       expect(context.url, 'http://localhost:5173/');
       expect(context.selector, 'main > button.primary');
       expect(context.classes, ['primary', 'large']);
+      expect(context.selectionPoint.available, isTrue);
+      expect(context.selectionPoint.viewportX, 42);
+      expect(context.selectionPoint.eventType, 'pointerdown');
+      expect(context.hitTargetPath, ['#save [text="Save changes"]', 'main']);
       expect(context.sourceFile, isEmpty);
       expect(context.hasMinimumSendContext, isTrue);
     });
 
-    test('requires selector or visible text for minimum send context', () {
+    test('uses selection point as minimum send context', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'tagName': 'flt-glass-pane',
+        'selectionPoint': {
+          'available': true,
+          'viewportX': 500,
+          'viewportY': 320
+        },
+      });
+
+      expect(context.hasMinimumSendContext, isTrue);
+    });
+
+    test('requires selector, visible text, or selected point context', () {
       final context = BrowserElementContext.fromJson({
         'url': 'http://localhost:5173/',
         'tagName': 'div',
       });
 
       expect(context.hasMinimumSendContext, isFalse);
+    });
+  });
+
+  group('browserElementInspectionScript', () {
+    test('selects Flutter web canvas surfaces through pointer events', () {
+      expect(browserElementInspectionScript,
+          contains("document.addEventListener('pointerdown'"));
+      expect(browserElementInspectionScript,
+          contains("document.addEventListener('touchstart'"));
+      expect(browserElementInspectionScript, contains('composedPath'));
+      expect(browserElementInspectionScript, contains('elementFromPoint'));
+      expect(browserElementInspectionScript, contains('shadowRoot'));
+      expect(browserElementInspectionScript, contains('selectionPoint'));
+      expect(browserElementInspectionScript, contains('hitTargetPath'));
+    });
+
+    test('keeps selector fallback for page-level Flutter targets', () {
+      expect(browserElementInspectionScript,
+          contains("if (element === document.body) return 'body';"));
+      expect(browserElementInspectionScript,
+          contains("if (element === document.documentElement) return 'html';"));
     });
   });
 
@@ -650,6 +700,20 @@ Search results:
         'rect': {'x': 24, 'y': 80, 'width': 640, 'height': 72},
         'viewport': {'width': 1280, 'height': 800, 'devicePixelRatio': 1},
         'computedStyles': {'font-size': '56px', 'color': 'rgb(255, 255, 255)'},
+        'selectionPoint': {
+          'available': true,
+          'viewportX': 344,
+          'viewportY': 116,
+          'pageX': 344,
+          'pageY': 116,
+          'elementX': 320,
+          'elementY': 36,
+          'eventType': 'pointerdown',
+        },
+        'hitTargetPath': [
+          '#hero-title [text="Welcome"]',
+          'main',
+        ],
       });
 
       final message = formatBrowserElementChatPrompt(
@@ -663,6 +727,13 @@ Search results:
       expect(message, contains('- Selector: #hero-title'));
       expect(message, contains('- Element: h1#hero-title.headline'));
       expect(message, contains('font-size: 56px'));
+      expect(message, contains('- Selection source: pointerdown'));
+      expect(
+          message,
+          contains(
+              '- Selected point: viewport 344,116 (26.9% across, 14.5% down viewport); inside element 320,36 (50% across, 50% down element)'));
+      expect(message,
+          contains('- Hit test path: #hero-title [text="Welcome"] -> main'));
       expect(message, contains('<h1 id="hero-title"'));
       expect(message, contains('Source trace context:'));
       expect(message, contains('Source tracing was not configured.'));
@@ -682,44 +753,144 @@ Search results:
       expect(message, contains('Context extraction was partial.'));
     });
 
-    test('formats short display text for inspected element id', () {
+    test('marks Flutter render surfaces as point-based selections', () {
       final context = BrowserElementContext.fromJson({
         'url': 'http://localhost:5173/',
-        'selector': '#hero-title',
-        'text': 'Welcome',
-        'tagName': 'h1',
-        'id': 'hero-title',
-        'classes': ['headline'],
-        'domSnippet': '<h1 id="hero-title" class="headline">Welcome</h1>',
+        'selector': 'flt-glass-pane',
+        'tagName': 'flt-glass-pane',
+        'rect': {'x': 0, 'y': 0, 'width': 1200, 'height': 800},
+        'viewport': {'width': 1200, 'height': 800, 'devicePixelRatio': 1},
+        'selectionPoint': {
+          'available': true,
+          'viewportX': 840,
+          'viewportY': 260,
+          'elementX': 840,
+          'elementY': 260,
+          'eventType': 'pointerdown',
+        },
       });
 
-      final displayText = formatBrowserElementChatDisplayText(
-        userRequest: 'Make this headline shorter and blue.',
+      final message = formatBrowserElementChatPrompt(
+        userRequest: 'Move this button.',
         context: context,
       );
 
-      expect(displayText,
-          'Inspect item #hero-title: Make this headline shorter and blue.');
-      expect(displayText, isNot(contains('Selected browser element context')));
-      expect(displayText, isNot(contains('<h1 id="hero-title"')));
+      expect(message, contains('rendered Flutter surface'));
+      expect(message, contains('70% across, 32.5% down viewport'));
     });
 
-    test('falls back to element label when inspected element has no id', () {
+    test('formats compact display text from accessible labels first', () {
       final context = BrowserElementContext.fromJson({
         'url': 'http://localhost:5173/',
-        'selector': 'main > button.primary',
+        'selector': '#save-button',
         'text': 'Save changes',
         'tagName': 'button',
-        'classes': ['primary', 'large'],
+        'id': 'save-button',
+        'classes': ['primary'],
+        'attributes': {
+          'aria-label': 'Save project',
+          'title': 'Save title fallback',
+        },
+        'domSnippet': '<button id="save-button" aria-label="Save project">Save changes</button>',
       });
 
       final displayText = formatBrowserElementChatDisplayText(
-        userRequest: 'Make this button compact.',
+        userRequest: 'Make this primary.',
         context: context,
       );
 
-      expect(displayText,
-          'Inspect item button.primary.large: Make this button compact.');
+      expect(displayText, 'Inspect Save project');
+      expect(displayText, isNot(contains('Make this primary.')));
+      expect(displayText, isNot(contains('Selected browser element context')));
+      expect(displayText, isNot(contains('<button')));
+    });
+
+    test('display text falls back through title text selector tag and generic label', () {
+      final titleContext = BrowserElementContext.fromJson({
+        'tagName': 'button',
+        'attributes': {'title': 'Open settings'},
+      });
+      expect(
+        formatBrowserElementChatDisplayText(
+          userRequest: 'Update this.',
+          context: titleContext,
+        ),
+        'Inspect Open settings',
+      );
+
+      final textContext = BrowserElementContext.fromJson({
+        'tagName': 'span',
+        'text': 'Account menu',
+      });
+      expect(
+        formatBrowserElementChatDisplayText(
+          userRequest: 'Update this.',
+          context: textContext,
+        ),
+        'Inspect Account menu',
+      );
+
+      final selectorContext = BrowserElementContext.fromJson({
+        'selector': 'main > button.primary',
+        'tagName': 'button',
+      });
+      expect(
+        formatBrowserElementChatDisplayText(
+          userRequest: 'Update this.',
+          context: selectorContext,
+        ),
+        'Inspect main > button.primary',
+      );
+
+      final tagContext = BrowserElementContext.fromJson({
+        'tagName': 'section',
+      });
+      expect(
+        formatBrowserElementChatDisplayText(
+          userRequest: 'Update this.',
+          context: tagContext,
+        ),
+        'Inspect section',
+      );
+
+      final genericContext = BrowserElementContext.fromJson({});
+      expect(
+        formatBrowserElementChatDisplayText(
+          userRequest: 'Update this.',
+          context: genericContext,
+        ),
+        'Inspect selected element',
+      );
+    });
+
+    test('partial pointer context remains sendable and includes precise point', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selectionPoint': {
+          'available': true,
+          'viewportX': 300,
+          'viewportY': 200,
+          'pageX': 300,
+          'pageY': 200,
+          'elementX': 20,
+          'elementY': 10,
+          'eventType': 'pointerdown',
+        },
+        'hitTargetPath': ['flt-glass-pane', 'body'],
+      });
+
+      expect(context.hasMinimumSendContext, isTrue);
+
+      final message = formatBrowserElementChatPrompt(
+        userRequest: 'Fix the clicked item.',
+        context: context,
+      );
+
+      expect(message, contains('Fix the clicked item.'));
+      expect(message, contains('- Selection source: pointerdown'));
+      expect(message, contains('- Selected point: viewport 300,200'));
+      expect(message, contains('- Hit test path: flt-glass-pane -> body'));
+      expect(message, contains('Context extraction was partial.'));
     });
   });
 
