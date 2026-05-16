@@ -3278,245 +3278,6 @@ String _settingsFieldTitle(String key) {
   return spaced[0].toUpperCase() + spaced.substring(1);
 }
 
-class _SidebarResizeHandle extends StatefulWidget {
-  const _SidebarResizeHandle({
-    required this.onDragDelta,
-    required this.onReset,
-    this.showInactiveLine = true,
-  });
-
-  final ValueChanged<double> onDragDelta;
-  final VoidCallback onReset;
-  final bool showInactiveLine;
-
-  @override
-  State<_SidebarResizeHandle> createState() => _SidebarResizeHandleState();
-}
-
-class _SidebarResizeHandleState extends State<_SidebarResizeHandle> {
-  bool _hovered = false;
-  bool _dragging = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final active = _hovered || _dragging;
-    return MouseRegion(
-      cursor: SystemMouseCursors.resizeColumn,
-      onEnter: (_) {
-        setState(() {
-          _hovered = true;
-        });
-      },
-      onExit: (_) {
-        setState(() {
-          _hovered = false;
-        });
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) {
-          setState(() {
-            _dragging = true;
-          });
-        },
-        onHorizontalDragUpdate: (details) {
-          widget.onDragDelta(details.delta.dx);
-        },
-        onHorizontalDragEnd: (_) {
-          setState(() {
-            _dragging = false;
-          });
-        },
-        onHorizontalDragCancel: () {
-          setState(() {
-            _dragging = false;
-          });
-        },
-        onDoubleTap: widget.onReset,
-        child: SizedBox(
-          width: 8,
-          child: Center(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 100),
-              width: active ? 3 : 1,
-              height: double.infinity,
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: active
-                    ? tcYellow
-                    : widget.showInactiveLine
-                        ? tcLine
-                        : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SidebarAction extends StatelessWidget {
-  const _SidebarAction({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: tcMuted),
-            const SizedBox(width: 10),
-            Text(
-              label,
-              style: const TextStyle(
-                color: tcText,
-                fontSize: 13,
-                fontWeight: tcAppFontWeight,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SidebarSearchField extends StatelessWidget {
-  const _SidebarSearchField({
-    required this.controller,
-    required this.focusNode,
-    required this.onChanged,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      focusNode: focusNode,
-      minLines: 1,
-      maxLines: 1,
-      style: const TextStyle(color: tcText, fontSize: 13),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: 'Search project chats',
-        hintStyle: const TextStyle(color: tcMuted, fontSize: 12),
-        prefixIcon: const Icon(Icons.search, color: tcMuted, size: 17),
-        prefixIconConstraints: const BoxConstraints(minWidth: 34),
-        filled: true,
-        fillColor: const Color(0xff11151f),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: tcLine),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: tcLine),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: tcYellow),
-        ),
-      ),
-      onChanged: onChanged,
-    );
-  }
-}
-
-class _SidebarSectionHeader extends StatelessWidget {
-  const _SidebarSectionHeader({
-    required this.title,
-    this.onRefresh,
-    this.onAdd,
-  });
-
-  final String title;
-  final Future<void> Function()? onRefresh;
-  final VoidCallback? onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 0, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                color: tcMuted,
-                fontSize: 12,
-                fontWeight: tcAppFontWeight,
-              ),
-            ),
-          ),
-          if (onRefresh != null) ...[
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              padding: EdgeInsets.zero,
-              tooltip: 'Refresh project',
-              onPressed: onRefresh,
-              icon: const Icon(Icons.filter_list, size: 16, color: tcMuted),
-            ),
-          ],
-          if (onAdd != null) ...[
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              padding: EdgeInsets.zero,
-              tooltip: 'Add',
-              onPressed: onAdd,
-              icon: const Icon(Icons.create_new_folder_outlined,
-                  size: 16, color: tcMuted),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _HoverReveal extends StatelessWidget {
-  const _HoverReveal({
-    required this.visible,
-    required this.child,
-  });
-
-  final bool visible;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      ignoring: !visible,
-      child: AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        child: child,
-      ),
-    );
-  }
-}
-
 class _ProjectRow extends StatefulWidget {
   const _ProjectRow({
     required this.project,
@@ -4038,6 +3799,7 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.onRefresh,
     required this.onSetEnabled,
     required this.onCreateMcpGuide,
+    required this.onBeginMcpOAuth,
     required this.onReturnToChat,
     required this.onRefreshSkills,
     required this.onSelectSkill,
@@ -4060,6 +3822,10 @@ class _PluginMarketplacePage extends StatefulWidget {
       onSetEnabled;
   final Future<PluginMcpGuideResult> Function(PluginMcpGuideRequest request)
       onCreateMcpGuide;
+  final Future<PluginMcpOAuthBeginResult> Function({
+    required String pluginId,
+    required String serverName,
+  }) onBeginMcpOAuth;
   final VoidCallback onReturnToChat;
   final Future<void> Function() onRefreshSkills;
   final Future<void> Function(SkillCatalogEntry skill) onSelectSkill;
@@ -4215,6 +3981,54 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         context,
         'Created ${result.serverName} MCP plugin bundle',
       );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _beginMcpOAuth(
+    PluginSummaryItem plugin,
+    PluginMcpServerStatus server,
+  ) async {
+    if (_busyId != null) {
+      return;
+    }
+    final busyKey = 'mcp-oauth:${plugin.id}:${server.declaredName}';
+    setState(() {
+      _busyId = busyKey;
+      _error = null;
+    });
+    try {
+      final result = await widget.onBeginMcpOAuth(
+        pluginId: plugin.id,
+        serverName: server.declaredName,
+      );
+      if (!mounted) {
+        return;
+      }
+      final plugins = await widget.onRefresh();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _plugins = plugins;
+        _clearMissingSelectedPlugin();
+      });
+      final message = result.opened
+          ? 'Opened OAuth authorization in your browser'
+          : 'OAuth authorization URL is ready';
+      showTasteCodeToast(context, message);
     } catch (error) {
       if (!mounted) {
         return;
@@ -4650,7 +4464,12 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _PluginDetailMain(plugin: plugin),
+              _PluginDetailMain(
+                plugin: plugin,
+                busyId: _busyId,
+                onConnectOAuth: (server) =>
+                    unawaited(_beginMcpOAuth(plugin, server)),
+              ),
               const SizedBox(height: 14),
               _PluginDetailMeta(plugin: plugin),
             ],
@@ -4659,7 +4478,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(flex: 3, child: _PluginDetailMain(plugin: plugin)),
+              Expanded(
+                flex: 3,
+                child: _PluginDetailMain(
+                  plugin: plugin,
+                  busyId: _busyId,
+                  onConnectOAuth: (server) =>
+                      unawaited(_beginMcpOAuth(plugin, server)),
+                ),
+              ),
               const SizedBox(width: 18),
               Expanded(flex: 2, child: _PluginDetailMeta(plugin: plugin)),
             ],
@@ -5119,18 +4946,35 @@ class _PluginDetailHeader extends StatelessWidget {
 }
 
 class _PluginDetailMain extends StatelessWidget {
-  const _PluginDetailMain({required this.plugin});
+  const _PluginDetailMain({
+    required this.plugin,
+    required this.busyId,
+    required this.onConnectOAuth,
+  });
 
   final PluginSummaryItem plugin;
+  final String? busyId;
+  final ValueChanged<PluginMcpServerStatus> onConnectOAuth;
 
   @override
   Widget build(BuildContext context) {
     final features = _pluginFeatureItems(plugin);
+    final includes = _pluginIncludeItems(plugin);
     final guide = _pluginGuideItems(plugin);
     final useCases = _pluginUseCaseItems(plugin);
+    final mcpServers = plugin.mcp.servers;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (includes.isNotEmpty) ...[
+          _PluginDetailSection(
+            title: 'Includes',
+            children: [
+              for (final item in includes) _PluginIncludeRow(item: item),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         _PluginDetailSection(
           title: 'Features',
           children: [
@@ -5139,6 +4983,23 @@ class _PluginDetailMain extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        if (mcpServers.isNotEmpty) ...[
+          _PluginDetailSection(
+            title: 'MCP Client Servers',
+            children: [
+              for (var i = 0; i < mcpServers.length; i += 1) ...[
+                _PluginMcpServerDetailCard(
+                  server: mcpServers[i],
+                  busy: busyId ==
+                      'mcp-oauth:${plugin.id}:${mcpServers[i].declaredName}',
+                  onConnectOAuth: () => onConnectOAuth(mcpServers[i]),
+                ),
+                if (i != mcpServers.length - 1) const SizedBox(height: 10),
+              ],
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         _PluginDetailSection(
           title: 'User Guide',
           children: [
@@ -5157,6 +5018,212 @@ class _PluginDetailMain extends StatelessWidget {
       ],
     );
   }
+}
+
+class _PluginMcpServerDetailCard extends StatelessWidget {
+  const _PluginMcpServerDetailCard({
+    required this.server,
+    required this.busy,
+    required this.onConnectOAuth,
+  });
+
+  final PluginMcpServerStatus server;
+  final bool busy;
+  final VoidCallback onConnectOAuth;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = server.declaredName.trim().isEmpty
+        ? server.runtimeName.trim()
+        : server.declaredName.trim();
+    final transport =
+        server.transport.trim().isEmpty ? 'stdio' : server.transport.trim();
+    final url = server.url.trim();
+    final oauthLabel = _pluginMcpOAuthLabel(server);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xff151923),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0x663b4352)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  name.isEmpty ? 'MCP server' : name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 12,
+                    height: 1.25,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+              if (server.usesOAuth) ...[
+                const SizedBox(width: 8),
+                _PluginMcpOAuthButton(
+                  label: _pluginMcpOAuthButtonLabel(server),
+                  busy: busy,
+                  enabled: server.canOAuthConnect && !busy,
+                  onPressed: onConnectOAuth,
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _PluginDetailPill(label: transport, color: tcMuted),
+              _PluginDetailPill(
+                label: _pluginMcpAuthLabel(server),
+                color: server.usesOAuth ? const Color(0xff9fc1ff) : tcMuted,
+              ),
+              if (oauthLabel.isNotEmpty)
+                _PluginDetailPill(label: oauthLabel, color: tcMuted),
+              _PluginDetailPill(
+                label: _pluginMcpServerStateLabel(server),
+                color: server.isReady ? const Color(0xff88c999) : tcMuted,
+              ),
+            ],
+          ),
+          if (url.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              url,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: tcMuted,
+                fontSize: 11,
+                height: 1.3,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginMcpOAuthButton extends StatelessWidget {
+  const _PluginMcpOAuthButton({
+    required this.label,
+    required this.busy,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool busy;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 30,
+      child: TextButton.icon(
+        onPressed: enabled ? onPressed : null,
+        icon: busy
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.login, size: 15),
+        label: Text(
+          busy ? 'Connecting' : label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        style: TextButton.styleFrom(
+          backgroundColor: const Color(0xff242424),
+          foregroundColor: tcText,
+          disabledForegroundColor: tcMuted,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: const BorderSide(color: Color(0x663b4352)),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 12,
+            height: 1,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _pluginMcpAuthLabel(PluginMcpServerStatus server) {
+  final authType = server.authType.trim().toLowerCase();
+  if (authType == 'oauth') {
+    return 'OAuth';
+  }
+  if (authType == 'headers') {
+    return 'Headers';
+  }
+  if (authType == 'env') {
+    return 'Env';
+  }
+  return server.authRequired ? 'Auth required' : 'No auth';
+}
+
+String _pluginMcpOAuthLabel(PluginMcpServerStatus server) {
+  if (!server.usesOAuth) {
+    return '';
+  }
+  final status = server.oauthStatus.trim().toLowerCase();
+  if (status == 'authenticated') {
+    return 'Authenticated';
+  }
+  if (status == 'auth_required') {
+    return 'Needs auth';
+  }
+  if (status == 'not_configured' || !server.canOAuthConnect) {
+    return 'Not configured';
+  }
+  if (status == 'error') {
+    return 'Auth error';
+  }
+  if (status.isEmpty) {
+    return 'Needs auth';
+  }
+  return status.replaceAll('_', ' ');
+}
+
+String _pluginMcpOAuthButtonLabel(PluginMcpServerStatus server) {
+  if (!server.canOAuthConnect) {
+    return 'Not configured';
+  }
+  return server.oauthStatus.trim().toLowerCase() == 'authenticated'
+      ? 'Reconnect'
+      : 'Connect';
+}
+
+String _pluginMcpServerStateLabel(PluginMcpServerStatus server) {
+  if (server.isReady) {
+    return 'Ready';
+  }
+  if (server.isBlocked) {
+    return 'Blocked';
+  }
+  final state = server.state.trim();
+  if (state.isEmpty) {
+    return 'Declared';
+  }
+  return state.replaceAll('_', ' ');
 }
 
 class _PluginDetailMeta extends StatelessWidget {
@@ -5255,6 +5322,75 @@ class _PluginDetailSection extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           ...children,
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginIncludeRow extends StatelessWidget {
+  const _PluginIncludeRow({required this.item});
+
+  final _PluginIncludeItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: const Color(0xff151923),
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0x663b4352)),
+            ),
+            child: Icon(item.icon, color: tcMuted, size: 17),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: item.title),
+                      TextSpan(
+                        text: '  ${item.kind}',
+                        style: const TextStyle(color: tcMuted),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 12,
+                    height: 1.25,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+                if (item.body.trim().isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    item.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: tcMuted,
+                      fontSize: 12,
+                      height: 1.35,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -6073,6 +6209,20 @@ class _PluginDetailItem {
   final String body;
 }
 
+class _PluginIncludeItem {
+  const _PluginIncludeItem({
+    required this.title,
+    required this.kind,
+    required this.body,
+    required this.icon,
+  });
+
+  final String title;
+  final String kind;
+  final String body;
+  final IconData icon;
+}
+
 bool _pluginListsDiffer(
   List<PluginSummaryItem> left,
   List<PluginSummaryItem> right,
@@ -6089,6 +6239,66 @@ bool _pluginListsDiffer(
     }
   }
   return false;
+}
+
+List<_PluginIncludeItem> _pluginIncludeItems(PluginSummaryItem plugin) {
+  final items = <_PluginIncludeItem>[];
+  for (final tool in plugin.mcp.tools) {
+    final title = tool.name.trim();
+    if (title.isEmpty) {
+      continue;
+    }
+    items.add(_PluginIncludeItem(
+      title: title,
+      kind: 'MCP Tool',
+      body: _pluginMcpToolBody(plugin, tool),
+      icon: Icons.hub_outlined,
+    ));
+  }
+  if (items.isEmpty && plugin.mcp.toolCount > 0) {
+    items.add(_PluginIncludeItem(
+      title:
+          '${plugin.mcp.toolCount} MCP tool${plugin.mcp.toolCount == 1 ? '' : 's'}',
+      kind: 'MCP',
+      body: 'Provided by this plugin\'s MCP server.',
+      icon: Icons.hub_outlined,
+    ));
+  }
+  final client = plugin.mcpClient;
+  if (items.isEmpty &&
+      client.isMcpConnectClient &&
+      client.discoveredToolCount > 0) {
+    items.add(_PluginIncludeItem(
+      title:
+          '${client.discoveredToolCount} MCP tool${client.discoveredToolCount == 1 ? '' : 's'}',
+      kind: 'MCP',
+      body: client.serverKey.trim().isEmpty
+          ? 'Discovered through this MCP client.'
+          : 'Discovered through ${client.serverKey.trim()}.',
+      icon: Icons.hub_outlined,
+    ));
+  }
+  return items.take(20).toList();
+}
+
+String _pluginMcpToolBody(PluginSummaryItem plugin, PluginMcpToolItem tool) {
+  final description = tool.description.trim();
+  if (description.isNotEmpty &&
+      _pluginToolLabelKey(description) != _pluginToolLabelKey(tool.name)) {
+    return description;
+  }
+  final server = tool.serverName.trim();
+  if (server.isNotEmpty) {
+    return 'Provided by the $server MCP server.';
+  }
+  if (plugin.mcp.declaredCount > 1) {
+    return 'Provided by one of this plugin\'s MCP servers.';
+  }
+  return 'Provided by this plugin\'s MCP server.';
+}
+
+String _pluginToolLabelKey(String value) {
+  return value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
 }
 
 List<_PluginDetailItem> _pluginFeatureItems(PluginSummaryItem plugin) {
