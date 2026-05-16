@@ -699,7 +699,10 @@ func originForPluginKind(kind pluginpkg.PluginKind) Origin {
 }
 
 func isTasteCodeOwnedBuiltinPluginProvider(plugin *pluginpkg.RegisteredPlugin) bool {
-	if plugin == nil || plugin.Metadata.Kind != pluginpkg.Builtin {
+	if plugin == nil {
+		return false
+	}
+	if plugin.Metadata.Kind != pluginpkg.Builtin && plugin.Metadata.Kind != pluginpkg.Bundled {
 		return false
 	}
 	id := strings.ToLower(strings.TrimSpace(plugin.Metadata.ID))
