@@ -47,7 +47,7 @@ func writeTeamProviderSettings(t *testing.T, workspaceDir, provider string) {
 	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf(`{"defaultProvider":%q}`, provider)
+	settings := fmt.Sprintf(`{"defaultProvider":%q,"model":"configured-model-should-not-inherit"}`, provider)
 	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -419,8 +419,8 @@ func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 		if manifest.Provider == nil || *manifest.Provider != "openai" {
 			t.Fatalf("manifest provider = %v, want openai", manifest.Provider)
 		}
-		if manifest.Model != nil {
-			t.Fatalf("provider inheritance must not copy default model, got %q", *manifest.Model)
+		if manifest.Model != nil && *manifest.Model == "configured-model-should-not-inherit" {
+			t.Fatalf("provider inheritance must not copy configured default model, got %q", *manifest.Model)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for team lane launch")

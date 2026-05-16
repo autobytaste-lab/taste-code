@@ -771,6 +771,9 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	agents := make([]map[string]interface{}, 0, len(launches))
 	logger.Default().Debug("team_create launching agents", "name", params.Name, "task_count", len(taskIDs), "launch_count", len(launches), "warning_count", len(warnings))
 	for _, launch := range launches {
+		var inheritanceWarnings []string
+		launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch)
+		warnings = append(warnings, inheritanceWarnings...)
 		description := strings.TrimSpace(launch.Description)
 		if description == "" {
 			description = launch.Prompt
@@ -1099,6 +1102,33 @@ func teamLaunchResponsibility(launch teamAgentLaunch) string {
 		Prompt:       launch.Prompt,
 		ToolUsing:    true,
 	}))
+}
+
+func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch) (teamAgentLaunch, []string) {
+	if strings.TrimSpace(launch.Provider) != "" {
+		return launch, nil
+	}
+	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
+	if workspaceDir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: get cwd: %v", launch.TaskID, err)}
+		}
+		workspaceDir = cwd
+	}
+	cfg, err := config.LoadFromDir(workspaceDir)
+	if err != nil {
+		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: load config: %v", launch.TaskID, err)}
+	}
+	if cfg == nil || cfg.FeatureConfig.DefaultProvider == nil {
+		return launch, nil
+	}
+	provider := strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
+	if provider == "" {
+		return launch, nil
+	}
+	launch.Provider = provider
+	return launch, nil
 }
 
 func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
