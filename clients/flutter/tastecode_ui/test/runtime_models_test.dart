@@ -34,6 +34,46 @@ void main() {
     );
   }
 
+
+  group('queued input visible text', () {
+    test('prefers compact display text while preserving full input', () {
+      const fullInspectPrompt = '''
+Update the selected browser preview element:
+
+User request:
+Make this primary.
+
+Selected browser element context:
+- Selector: #save-button
+- Text: Save changes
+''';
+      final queued = QueuedChatInput(
+        id: 42,
+        input: fullInspectPrompt,
+        displayText: 'Inspect Save project',
+        attachments: const [],
+      );
+
+      expect(queued.input, contains('Selected browser element context'));
+      expect(visibleQueuedInputText(queued), 'Inspect Save project');
+      expect(
+        visibleQueuedInputText(queued),
+        isNot(contains('Selected browser element context')),
+      );
+    });
+
+    test('falls back to full input when display text is empty', () {
+      final queued = QueuedChatInput(
+        id: 43,
+        input: 'Plain user request',
+        displayText: '   ',
+        attachments: const [],
+      );
+
+      expect(visibleQueuedInputText(queued), 'Plain user request');
+    });
+  });
+
   group('chat model routes', () {
     test('parses nested route metadata and round-trips non-empty fields', () {
       final route = ChatModelRoute.fromJson({
