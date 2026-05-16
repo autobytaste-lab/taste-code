@@ -125,6 +125,13 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     }
   }
 
+  void _flushPendingAssistantTextForTerminal(ChatConversation chat) {
+    if (!_pendingAssistantText.containsKey(chat.id)) {
+      return;
+    }
+    _flushPendingAssistantText(chat: chat);
+  }
+
   Future<void> _answerAsk(RuntimeAsk ask, String answer) async {
     final trimmed = answer.trim();
     if (trimmed.isEmpty || ask.answered) {

@@ -208,6 +208,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   @override
   void dispose() {
+    for (final chatId in _pendingAssistantText.keys.toList()) {
+      final chat = _chatByIdAnyScope(chatId);
+      if (chat != null) {
+        _flushPendingAssistantText(chat: chat);
+      }
+    }
     _inputController.dispose();
     _sidebarSearchController.dispose();
     _scrollController.dispose();
