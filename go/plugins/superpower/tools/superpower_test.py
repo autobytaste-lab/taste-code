@@ -159,5 +159,51 @@ class TasteCodePluginMcpBuilderSkillTest(unittest.TestCase):
                 self.assertIn(fragment, skill)
 
 
+class McpGoSkillTest(unittest.TestCase):
+    def test_mcp_go_skill_loads_with_trigger_focused_frontmatter(self) -> None:
+        result = run_tool({"action": "load", "name": "mcp-go"})
+        self.assertTrue(result["ok"])
+        skill = result["skill"]
+        self.assertEqual(skill["name"], "mcp-go")
+        self.assertEqual(skill["source_type"], "bundled")
+        self.assertFalse(skill["runtime_gated"])
+        self.assertIn("GitHub", skill["description"])
+        self.assertIn("mcp-go", skill["description"])
+        self.assertIn("local", skill["description"])
+        self.assertNotIn("clone and inspect", skill["description"].lower())
+        self.assertIn("# MCP-Go", skill["content"])
+
+    def test_mcp_go_skill_is_searchable_by_repo_wrapper_terms(self) -> None:
+        result = run_tool({
+            "action": "search",
+            "query": "github repo mcp-go wrapper",
+            "max_results": 10,
+        })
+        self.assertTrue(result["ok"])
+        names = [match["name"] for match in result["matches"]]
+        self.assertIn("mcp-go", names)
+
+    def test_mcp_go_skill_contains_required_repo_wrapper_guidance(self) -> None:
+        skill_path = TOOL.parents[1].joinpath("assets", "skills", "mcp-go", "SKILL.md")
+        skill = skill_path.read_text()
+        required_fragments = [
+            "GitHub repository URL",
+            "github.com/mark3labs/mcp-go",
+            "clone and inspect",
+            "read-only",
+            "no repo evidence, no MCP tool",
+            "MCP wrapper contract",
+            "mcp-go-server-builder",
+            "tastecode-plugin-mcp-builder",
+            "brainstorming",
+            "Do not expose generic arbitrary shell",
+            "Never write logs, banners, prompts, or progress text to stdout",
+            "stop and report the blocker",
+        ]
+        for fragment in required_fragments:
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, skill)
+
+
 if __name__ == "__main__":
     unittest.main()
