@@ -283,7 +283,15 @@ func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor
 	var integrations replRuntimeIntegrations
 	var cleanups []func()
 	configHome := findConfigDir()
-	integrations.MCPManager = mcpServerManagerFromConfig(cfg.FeatureConfig.Mcp, configHome)
+	registryPath := filepath.Join(configHome, "mcp-connect-clients.json")
+	mcpConnectRegistry := mcpconnect.NewRegistry(registryPath)
+	pluginManager, pluginFailures := pluginManagerFromConfig(cfg.FeatureConfig.Plugins, configHome, cwd)
+	if pluginManager != nil {
+		pluginManager.SetMCPConnectRegistry(mcpConnectRegistry)
+	}
+	integrations.PluginManager = pluginManager
+	mcpConfigs, unsupportedMCP := mcpServerConfigsFromRuntimeConfig(cfg.FeatureConfig.Mcp, pluginManager)
+	integrations.MCPManager = mcpServerManagerFromConfigs(mcpConfigs, unsupportedMCP, configHome)
 	if integrations.MCPManager != nil {
 		cleanups = append(cleanups, func() {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultMCPShutdownTimeout)
@@ -305,19 +313,12 @@ func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor
 			monitor.Info("lsp.configured", "session_id", sess.SessionID, "servers", strings.Join(lspServers, ","))
 		}
 	}
-	registryPath := filepath.Join(configHome, "mcp-connect-clients.json")
-	mcpConnectRegistry := mcpconnect.NewRegistry(registryPath)
 	integrations.MCPConnectService = mcpconnect.NewService(mcpconnect.ServiceConfig{
 		SettingsPath: filepath.Join(configHome, "settings.json"),
 		RegistryPath: registryPath,
 		Registry:     mcpConnectRegistry,
 		Tester:       mcpconnect.NewManagerTester(integrations.MCPManager),
 	})
-	pluginManager, pluginFailures := pluginManagerFromConfig(cfg.FeatureConfig.Plugins, configHome, cwd)
-	if pluginManager != nil {
-		pluginManager.SetMCPConnectRegistry(mcpConnectRegistry)
-	}
-	integrations.PluginManager = pluginManager
 	if pluginManager != nil {
 		cleanups = append(cleanups, func() {
 			if err := pluginManager.Cleanup(); err != nil && monitor != nil && sess != nil {

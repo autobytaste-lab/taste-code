@@ -1776,6 +1776,10 @@ func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 				"transport":"stdio",
 				"command":"node",
 				"env":{"GITHUB_TOKEN":{"secret":true,"required":true,"scope":"user","prompt":"GitHub token"}},
+				"toolsetsHeader":"X-MCP-Toolsets",
+				"lockdownHeader":"X-MCP-Lockdown",
+				"defaultToolsets":["context","repos"],
+				"toolsets":[{"name":"repos","description":"Repository tools","availability":"local_and_remote"}],
 				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
 			}
 		}
@@ -1812,6 +1816,12 @@ func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	server := body.Plugins[0].MCP.Servers[0]
 	if server.DeclaredName != "github" || server.Transport != "stdio" || server.AuthType != "env" || !server.AuthRequired {
 		t.Fatalf("unexpected MCP server metadata: %+v", server)
+	}
+	if server.ToolsetsHeader != "X-MCP-Toolsets" || server.LockdownHeader != "X-MCP-Lockdown" || len(server.Toolsets) != 1 || server.Toolsets[0].Name != "repos" {
+		t.Fatalf("expected MCP toolset metadata in server summary: %+v", server)
+	}
+	if len(server.DefaultToolsets) != 2 || server.DefaultToolsets[0] != "context" || server.DefaultToolsets[1] != "repos" {
+		t.Fatalf("unexpected MCP default toolsets: %+v", server.DefaultToolsets)
 	}
 	if strings.Contains(rec.Body.String(), "literal-token") || strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") {
 		t.Fatalf("plugins response leaked secret-looking value: %s", rec.Body.String())
@@ -1897,6 +1907,88 @@ func TestPluginMcpOAuthBeginOpensAuthorizationURL(t *testing.T) {
 	}
 	if opened == "" || !strings.Contains(opened, "/authorize") {
 		t.Fatalf("expected OpenURL to receive authorization URL, got %q", opened)
+	}
+}
+
+func TestPluginMcpOAuthBeginPrefersPluginRuntimeServer(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "github")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	var authServerURL string
+	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"authorization_endpoint": authServerURL + "/authorize",
+				"token_endpoint":         authServerURL + "/token",
+				"registration_endpoint":  authServerURL + "/register",
+				"scopes_supported":       []string{"offline_access", "mcp"},
+			})
+		case "/register":
+			writeJSON(w, http.StatusOK, map[string]interface{}{"client_id": "client-123"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer authServer.Close()
+	authServerURL = authServer.URL
+	metadataURL := authServer.URL + "/.well-known/oauth-authorization-server"
+	manifest := fmt.Sprintf(`{
+		"name":"github",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"http",
+				"url":"%s/mcp",
+				"oauth":{"auth_server_metadata_url":%q},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`, authServer.URL, metadataURL)
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	runtimeName := pluginpkg.PluginMcpRuntimeServerName("github@bundled", "github")
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{
+		{
+			Name:      "github",
+			Transport: "http",
+			URL:       "https://example.test/mcp",
+		},
+		{
+			Name:      runtimeName,
+			Transport: "http",
+			URL:       authServer.URL + "/mcp",
+			OAuth: &config.McpOAuthConfig{
+				AuthServerMetadataURL: &metadataURL,
+			},
+		},
+	}, 1000, 1000)
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: filepath.Join(dir, ".tastecode"),
+		MCPManager: manager,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/plugins/github%40bundled/mcp/github/oauth", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("oauth begin POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body pluginMCPOAuthBeginResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode oauth begin: %v", err)
+	}
+	if body.ConnectServer != runtimeName {
+		t.Fatalf("connect server = %q, want plugin runtime server %q; body=%+v", body.ConnectServer, runtimeName, body)
+	}
+	if body.Status != "authorization_required" || body.AuthorizationURL == "" {
+		t.Fatalf("unexpected oauth begin response: %+v", body)
 	}
 }
 

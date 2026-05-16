@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 )
 
@@ -259,6 +261,73 @@ func (pm *PluginManager) EnabledTools() []*PluginTool {
 		tools = append(tools, rp.Tools...)
 	}
 	return tools
+}
+
+// EnabledMCPServerConfigs returns model-facing MCP server declarations from
+// enabled registered plugins only. Disabled plugins remain visible in UI
+// summaries, but their MCP servers must not be started or exposed to the model.
+func (pm *PluginManager) EnabledMCPServerConfigs() []mcp.ServerConfig {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	var pluginIDs []string
+	byID := map[string]*RegisteredPlugin{}
+	for _, p := range pm.plugins {
+		rp, ok := p.(*RegisteredPlugin)
+		if !ok || !rp.Runnable() || len(rp.McpServers) == 0 {
+			continue
+		}
+		pluginIDs = append(pluginIDs, rp.Metadata.ID)
+		byID[rp.Metadata.ID] = rp
+	}
+	sort.Strings(pluginIDs)
+
+	var configs []mcp.ServerConfig
+	for _, pluginID := range pluginIDs {
+		rp := byID[pluginID]
+		names := make([]string, 0, len(rp.McpServers))
+		for name := range rp.McpServers {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			configs = append(configs, mcpServerConfigFromPluginSpec(PluginMcpRuntimeServerName(rp.Metadata.ID, name), rp.McpServers[name]))
+		}
+	}
+	return configs
+}
+
+func mcpServerConfigFromPluginSpec(name string, spec PluginMcpServerSpec) mcp.ServerConfig {
+	return mcp.ServerConfig{
+		Name:          name,
+		Transport:     strings.TrimSpace(spec.Transport),
+		Command:       strings.TrimSpace(spec.Command),
+		Args:          append([]string(nil), spec.Args...),
+		Env:           mcpStringValuesFromSecretSpecs(spec.Env),
+		StdioFraming:  "",
+		URL:           strings.TrimSpace(spec.URL),
+		Headers:       mcpStringValuesFromSecretSpecs(spec.Headers),
+		HeadersHelper: strings.TrimSpace(spec.HeadersHelper),
+		OAuth:         spec.OAuth,
+	}
+}
+
+func mcpStringValuesFromSecretSpecs(values map[string]PluginMcpSecretSpec) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(values))
+	for key, spec := range values {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		out[key] = spec.Value
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // AggregatedHooks returns hooks from enabled registered plugins.

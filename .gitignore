@@ -44,3 +44,13 @@ coverage/
 .DS_Store
 .superpowers/
 go/.superpowers/
+
+# Local environment variables and secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+!.env.sample
+!**/.env.sample

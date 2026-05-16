@@ -103,7 +103,10 @@ func replPermissionPolicy(mode config.PermissionMode, allowedTools []string, plu
 	return policy
 }
 func mcpServerManagerFromConfig(collection config.McpConfigCollection, configHome string) *mcppkg.McpServerManager {
-	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	return mcpServerManagerFromConfigs(mcpServerConfigsFromConfig(collection), nil, configHome)
+}
+
+func mcpServerManagerFromConfigs(configs []mcppkg.ServerConfig, unsupported []mcppkg.UnsupportedMcpServer, configHome string) *mcppkg.McpServerManager {
 	if len(configs) == 0 && len(unsupported) == 0 {
 		return nil
 	}
@@ -113,6 +116,14 @@ func mcpServerManagerFromConfig(collection config.McpConfigCollection, configHom
 	}
 	_ = manager.EnableStatusPersistence(filepath.Join(configHome, "mcp-status.json"))
 	return manager
+}
+
+func mcpServerConfigsFromRuntimeConfig(collection config.McpConfigCollection, manager *pluginpkg.PluginManager) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
+	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	if manager != nil {
+		configs = append(configs, manager.EnabledMCPServerConfigs()...)
+	}
+	return configs, unsupported
 }
 func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome string, cwd string) (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
 	if filepath.Base(configHome) != ".tastecode" {

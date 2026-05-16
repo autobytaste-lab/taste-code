@@ -199,16 +199,34 @@ type PluginMcpSmokeTestSpec struct {
 	Expect PluginMcpSmokeExpectation `json:"expect"`
 }
 
+type PluginMcpToolsetSpec struct {
+	Name         string `json:"name"`
+	Description  string `json:"description,omitempty"`
+	Availability string `json:"availability,omitempty"`
+	URL          string `json:"url,omitempty"`
+	ReadOnlyURL  string `json:"readOnlyUrl,omitempty"`
+	Default      bool   `json:"default,omitempty"`
+	Special      bool   `json:"special,omitempty"`
+}
+
 type PluginMcpServerSpec struct {
-	Transport     string                         `json:"transport,omitempty"`
-	Command       string                         `json:"command,omitempty"`
-	Args          []string                       `json:"args,omitempty"`
-	Env           map[string]PluginMcpSecretSpec `json:"env,omitempty"`
-	URL           string                         `json:"url,omitempty"`
-	Headers       map[string]PluginMcpSecretSpec `json:"headers,omitempty"`
-	HeadersHelper string                         `json:"headersHelper,omitempty"`
-	OAuth         *config.McpOAuthConfig         `json:"oauth,omitempty"`
-	SmokeTests    []PluginMcpSmokeTestSpec       `json:"smokeTests,omitempty"`
+	Transport       string                         `json:"transport,omitempty"`
+	Command         string                         `json:"command,omitempty"`
+	Args            []string                       `json:"args,omitempty"`
+	Env             map[string]PluginMcpSecretSpec `json:"env,omitempty"`
+	URL             string                         `json:"url,omitempty"`
+	Headers         map[string]PluginMcpSecretSpec `json:"headers,omitempty"`
+	HeadersHelper   string                         `json:"headersHelper,omitempty"`
+	OAuth           *config.McpOAuthConfig         `json:"oauth,omitempty"`
+	SmokeTests      []PluginMcpSmokeTestSpec       `json:"smokeTests,omitempty"`
+	Toolsets        []PluginMcpToolsetSpec         `json:"toolsets,omitempty"`
+	DefaultToolsets []string                       `json:"defaultToolsets,omitempty"`
+	ToolsetsSource  string                         `json:"toolsetsSource,omitempty"`
+	ToolsetsHeader  string                         `json:"toolsetsHeader,omitempty"`
+	ToolsHeader     string                         `json:"toolsHeader,omitempty"`
+	ReadOnlyHeader  string                         `json:"readOnlyHeader,omitempty"`
+	LockdownHeader  string                         `json:"lockdownHeader,omitempty"`
+	InsidersHeader  string                         `json:"insidersHeader,omitempty"`
 }
 
 func (m *PluginManifest) UnmarshalJSON(data []byte) error {

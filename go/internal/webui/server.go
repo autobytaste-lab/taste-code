@@ -953,7 +953,25 @@ type pluginMCPServerDTO struct {
 	ResourceCount   int                         `json:"resourceCount,omitempty"`
 	MissingSecrets  []pluginMCPMissingSecretDTO `json:"missingSecrets,omitempty"`
 	SmokeTests      []pluginMCPSmokeDTO         `json:"smokeTests,omitempty"`
+	Toolsets        []pluginMCPToolsetDTO       `json:"toolsets,omitempty"`
+	DefaultToolsets []string                    `json:"defaultToolsets,omitempty"`
+	ToolsetsSource  string                      `json:"toolsetsSource,omitempty"`
+	ToolsetsHeader  string                      `json:"toolsetsHeader,omitempty"`
+	ToolsHeader     string                      `json:"toolsHeader,omitempty"`
+	ReadOnlyHeader  string                      `json:"readOnlyHeader,omitempty"`
+	LockdownHeader  string                      `json:"lockdownHeader,omitempty"`
+	InsidersHeader  string                      `json:"insidersHeader,omitempty"`
 	Error           string                      `json:"error,omitempty"`
+}
+
+type pluginMCPToolsetDTO struct {
+	Name         string `json:"name"`
+	Description  string `json:"description,omitempty"`
+	Availability string `json:"availability,omitempty"`
+	URL          string `json:"url,omitempty"`
+	ReadOnlyURL  string `json:"readOnlyUrl,omitempty"`
+	Default      bool   `json:"default,omitempty"`
+	Special      bool   `json:"special,omitempty"`
 }
 
 type pluginMCPMissingSecretDTO struct {
@@ -6554,15 +6572,23 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 		spec := plugin.McpServers[name]
 		runtimeName := pluginpkg.PluginMcpRuntimeServerName(plugin.Metadata.ID, name)
 		server := pluginMCPServerDTO{
-			DeclaredName: name,
-			RuntimeName:  runtimeName,
-			Transport:    pluginMCPServerTransport(spec),
-			URL:          strings.TrimSpace(spec.URL),
-			AuthType:     pluginMCPServerAuthType(spec),
-			AuthRequired: pluginMCPServerAuthRequired(spec),
-			State:        string(pluginmcppkg.StateReady),
-			Phase:        "declared",
-			SmokeTests:   make([]pluginMCPSmokeDTO, 0, len(spec.SmokeTests)),
+			DeclaredName:    name,
+			RuntimeName:     runtimeName,
+			Transport:       pluginMCPServerTransport(spec),
+			URL:             strings.TrimSpace(spec.URL),
+			AuthType:        pluginMCPServerAuthType(spec),
+			AuthRequired:    pluginMCPServerAuthRequired(spec),
+			State:           string(pluginmcppkg.StateReady),
+			Phase:           "declared",
+			SmokeTests:      make([]pluginMCPSmokeDTO, 0, len(spec.SmokeTests)),
+			Toolsets:        pluginMCPToolsetsDTO(spec.Toolsets),
+			DefaultToolsets: append([]string(nil), spec.DefaultToolsets...),
+			ToolsetsSource:  strings.TrimSpace(spec.ToolsetsSource),
+			ToolsetsHeader:  strings.TrimSpace(spec.ToolsetsHeader),
+			ToolsHeader:     strings.TrimSpace(spec.ToolsHeader),
+			ReadOnlyHeader:  strings.TrimSpace(spec.ReadOnlyHeader),
+			LockdownHeader:  strings.TrimSpace(spec.LockdownHeader),
+			InsidersHeader:  strings.TrimSpace(spec.InsidersHeader),
 		}
 		if spec.OAuth != nil {
 			server.ConnectServer = s.resolvePluginMCPOAuthServer(name, runtimeName)
@@ -6609,6 +6635,32 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 	return pluginMCPStatusResponse{PluginID: plugin.Metadata.ID, Servers: servers, Summary: summary}
 }
 
+func pluginMCPToolsetsDTO(toolsets []pluginpkg.PluginMcpToolsetSpec) []pluginMCPToolsetDTO {
+	if len(toolsets) == 0 {
+		return nil
+	}
+	out := make([]pluginMCPToolsetDTO, 0, len(toolsets))
+	for _, toolset := range toolsets {
+		name := strings.TrimSpace(toolset.Name)
+		if name == "" {
+			continue
+		}
+		out = append(out, pluginMCPToolsetDTO{
+			Name:         name,
+			Description:  strings.TrimSpace(toolset.Description),
+			Availability: strings.TrimSpace(toolset.Availability),
+			URL:          strings.TrimSpace(toolset.URL),
+			ReadOnlyURL:  strings.TrimSpace(toolset.ReadOnlyURL),
+			Default:      toolset.Default,
+			Special:      toolset.Special,
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func pluginMCPServerTransport(spec pluginpkg.PluginMcpServerSpec) string {
 	transport := strings.TrimSpace(spec.Transport)
 	if transport == "" {
@@ -6651,10 +6703,10 @@ func (s *Server) resolvePluginMCPOAuthServer(declaredName string, runtimeName st
 	if s == nil || s.cfg.MCPManager == nil {
 		return ""
 	}
-	if resolved, ok := s.cfg.MCPManager.ResolveServerName(declaredName); ok {
+	if resolved, ok := s.cfg.MCPManager.ResolveServerName(runtimeName); ok {
 		return resolved
 	}
-	if resolved, ok := s.cfg.MCPManager.ResolveServerName(runtimeName); ok {
+	if resolved, ok := s.cfg.MCPManager.ResolveServerName(declaredName); ok {
 		return resolved
 	}
 	return ""

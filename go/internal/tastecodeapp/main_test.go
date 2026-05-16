@@ -24,6 +24,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
@@ -1629,6 +1630,75 @@ func TestMcpServerConfigsFromConfigSupportsManagedProxy(t *testing.T) {
 	}
 	if configs[0].Headers["X-TasteCode-MCP-Proxy-ID"] != "server-123" {
 		t.Fatalf("managed proxy id header not preserved: %+v", configs[0].Headers)
+	}
+}
+
+func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *testing.T) {
+	root := t.TempDir()
+	externalDir := filepath.Join(root, "external")
+	pluginRoot := filepath.Join(externalDir, "demo")
+	if err := os.MkdirAll(pluginRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+  "name": "demo",
+  "version": "1.0.0",
+  "defaultEnabled": true,
+  "mcpServers": {
+    "remote": {
+      "transport": "http",
+      "url": "https://plugin.example.test/mcp",
+      "smokeTests": [{"name":"list tools","tool":"__list_tools","expect":{"success":true}}]
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	mgrCfg := pluginpkg.NewManagerConfig(root)
+	mgrCfg.ExternalDirs = []string{externalDir}
+	mgrCfg.EnabledPlugins["demo@external"] = true
+	mgr := pluginpkg.NewPluginManagerWithConfig(mgrCfg)
+	_, failures := mgr.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin failures: %v", failures)
+	}
+
+	base := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+		"base": {Config: config.McpRemoteServerConfig{URL: "https://base.example.test/mcp"}},
+	}}
+	configs, unsupported := mcpServerConfigsFromRuntimeConfig(base, mgr)
+	if len(unsupported) != 0 {
+		t.Fatalf("unsupported = %+v, want none", unsupported)
+	}
+	if len(configs) != 2 {
+		t.Fatalf("configs len = %d, want 2: %+v", len(configs), configs)
+	}
+	byName := map[string]mcppkg.ServerConfig{}
+	for _, cfg := range configs {
+		byName[cfg.Name] = cfg
+	}
+	if byName["base"].URL != "https://base.example.test/mcp" {
+		t.Fatalf("base MCP config missing or changed: %+v", byName)
+	}
+	pluginConfig, ok := byName["demo_external__remote"]
+	if !ok {
+		t.Fatalf("enabled plugin MCP config missing: %+v", byName)
+	}
+	if pluginConfig.Transport != "http" || pluginConfig.URL != "https://plugin.example.test/mcp" {
+		t.Fatalf("unexpected plugin MCP config: %+v", pluginConfig)
+	}
+
+	if _, err := mgr.Disable("demo"); err != nil {
+		t.Fatalf("disable plugin: %v", err)
+	}
+	configs, unsupported = mcpServerConfigsFromRuntimeConfig(base, mgr)
+	if len(unsupported) != 0 {
+		t.Fatalf("unsupported after disable = %+v, want none", unsupported)
+	}
+	if len(configs) != 1 || configs[0].Name != "base" {
+		t.Fatalf("disabled plugin MCP config should be filtered, got %+v", configs)
 	}
 }
 
