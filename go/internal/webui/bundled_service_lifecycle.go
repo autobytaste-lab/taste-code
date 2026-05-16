@@ -18,15 +18,16 @@ const (
 )
 
 type bundledServiceStatus struct {
-	PluginID  string `json:"pluginId"`
-	Name      string `json:"name"`
-	Enabled   bool   `json:"enabled"`
-	State     string `json:"state"`
-	URL       string `json:"url,omitempty"`
-	Port      string `json:"port,omitempty"`
-	Message   string `json:"message,omitempty"`
-	StartedAt string `json:"startedAt,omitempty"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
+	PluginID    string `json:"pluginId"`
+	Name        string `json:"name"`
+	Enabled     bool   `json:"enabled"`
+	State       string `json:"state"`
+	URL         string `json:"url,omitempty"`
+	Port        string `json:"port,omitempty"`
+	ImageAPIURL string `json:"imageApiUrl,omitempty"`
+	Message     string `json:"message,omitempty"`
+	StartedAt   string `json:"startedAt,omitempty"`
+	UpdatedAt   string `json:"updatedAt,omitempty"`
 }
 
 type bundledServiceManager struct {
@@ -72,12 +73,14 @@ func (m *bundledServiceManager) ensurePixelle(ctx context.Context, cfg Config, p
 	if url == "" {
 		url = "http://127.0.0.1:" + port
 	}
+	imageAPIURL := strings.TrimSpace(firstNonEmptyBundledService(os.Getenv("PIXELLE_IMAGE_API_URL"), "http://localhost:4598/v1/images/generations"))
 	status.URL = url
 	status.Port = port
+	status.ImageAPIURL = imageAPIURL
 
-	if pixelleHTTPReady(ctx, url) {
+	if pixelleHTTPReady(ctx, url) || pixelleImageAPIReady(ctx, imageAPIURL) {
 		status.State = "running"
-		status.Message = "Pixelle service is reachable."
+		status.Message = "Pixelle service is reachable, including the image generation API when enabled."
 		status.StartedAt = now
 		status.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		m.setStatus(status)
@@ -159,6 +162,26 @@ func pixelleHTTPReady(ctx context.Context, baseURL string) bool {
 		}
 	}
 	return false
+}
+
+func pixelleImageAPIReady(ctx context.Context, imageAPIURL string) bool {
+	imageAPIURL = strings.TrimSpace(imageAPIURL)
+	if imageAPIURL == "" {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodOptions, imageAPIURL, nil)
+	if err != nil {
+		return false
+	}
+	client := &http.Client{Timeout: 750 * time.Millisecond}
+	resp, err := client.Do(req)
+	if err == nil && resp != nil {
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 500 {
+			return true
+		}
+	}
+	return localhostPortOpen("4598")
 }
 
 func pixelleServiceDir(cfg Config) string {

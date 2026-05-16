@@ -538,7 +538,11 @@ String _turnActivityCollapsedLabel({
   final parts = <String>[];
   if (tools.isNotEmpty) {
     final latest = tools.last.title.trim();
-    parts.add(latest.isEmpty ? 'tool activity' : latest);
+    parts.add('Tool call: ${latest.isEmpty ? 'tool activity' : latest}');
+    final result = _turnActivityStatusLabel(status);
+    if (result.isNotEmpty) {
+      parts.add('Tool result: $result');
+    }
   }
   if (tools.length > 1) {
     parts.add(_countLabel(tools.length, 'tool', 'tools'));
@@ -549,9 +553,11 @@ String _turnActivityCollapsedLabel({
   if (added > 0 || removed > 0) {
     parts.add('+$added -$removed');
   }
-  final statusLabel = _turnActivityStatusLabel(status);
-  if (statusLabel.isNotEmpty) {
-    parts.add(statusLabel);
+  if (tools.isEmpty) {
+    final statusLabel = _turnActivityStatusLabel(status);
+    if (statusLabel.isNotEmpty) {
+      parts.add(statusLabel);
+    }
   }
   if (parts.isEmpty) {
     return '';

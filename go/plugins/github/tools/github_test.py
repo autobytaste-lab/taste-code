@@ -63,6 +63,41 @@ class GitHubPluginToolTest(unittest.TestCase):
             [item["name"] for item in result["metadata"]["toolsets"]],
         )
 
+    def test_mcp_config_supports_insiders_path_mode(self) -> None:
+        result = run_tool({"action": "mcp_config", "insiders": True})
+        github = result["config"]["mcpServers"]["github"]
+        self.assertEqual(github["url"], "https://api.githubcopilot.com/mcp/insiders")
+        self.assertNotIn("headers", github)
+        self.assertTrue(result["options"]["insiders"])
+        self.assertEqual(result["metadata"]["insiders_header"], "X-MCP-Insiders")
+        self.assertEqual(result["metadata"]["insiders_url"], "https://api.githubcopilot.com/mcp/insiders")
+
+    def test_mcp_config_supports_toolset_readonly_insiders_path_mode(self) -> None:
+        result = run_tool({
+            "action": "mcp_config",
+            "toolset": "issues",
+            "read_only": True,
+            "insiders": True,
+        })
+        github = result["config"]["mcpServers"]["github"]
+        self.assertEqual(github["url"], "https://api.githubcopilot.com/mcp/x/issues/readonly/insiders")
+        self.assertNotIn("headers", github)
+
+    def test_mcp_config_supports_insiders_header_mode(self) -> None:
+        result = run_tool({
+            "action": "mcp_config",
+            "insiders_header": True,
+            "readonly_header": True,
+            "toolsets": "repos,issues",
+            "lockdown": True,
+        })
+        github = result["config"]["mcpServers"]["github"]
+        self.assertEqual(github["url"], "https://api.githubcopilot.com/mcp/")
+        self.assertEqual(github["headers"]["X-MCP-Insiders"], "true")
+        self.assertEqual(github["headers"]["X-MCP-Readonly"], "true")
+        self.assertEqual(github["headers"]["X-MCP-Toolsets"], "repos,issues")
+        self.assertEqual(github["headers"]["X-MCP-Lockdown"], "true")
+
     def test_issue_plan_builds_mcp_first_prompt(self) -> None:
         workflow = run_tool({
             "action": "issue_plan",
@@ -105,7 +140,13 @@ class GitHubPluginManifestTest(unittest.TestCase):
         self.assertEqual(server["oauth"], {"xaa": True})
         self.assertEqual(server["smokeTests"][0]["tool"], "get_me")
         self.assertEqual(server["toolsetsHeader"], "X-MCP-Toolsets")
+        self.assertEqual(server["insidersHeader"], "X-MCP-Insiders")
+        self.assertEqual(server["insidersUrl"], "https://api.githubcopilot.com/mcp/insiders")
+        self.assertIn("/x/{toolset}/readonly/insiders", server["pathPatterns"])
         self.assertEqual(server["defaultToolsets"], ["context", "repos", "issues", "pull_requests", "users"])
+        properties = tool["inputSchema"]["properties"]
+        for prop in ("insiders", "insiders_header", "read_only", "readonly_header", "toolset", "toolsets"):
+            self.assertIn(prop, properties)
         names = [item["name"] for item in server["toolsets"]]
         for toolset in ("all", "context", "repos", "issues", "pull_requests", "copilot_spaces", "github_support_docs_search"):
             self.assertIn(toolset, names)

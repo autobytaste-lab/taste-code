@@ -30,9 +30,11 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.onCreateMcpGuide,
     required this.onBeginMcpOAuth,
     required this.onFetchMcpProviders,
+    required this.onFetchMcpDoctor,
     required this.onFetchMcpProviderCatalog,
     required this.onPreviewMcpProviderDeepLink,
     required this.onInstallMcpProviderTemplate,
+    required this.onInstallMcpProviderCustom,
     required this.onSetMcpProviderEnabled,
     required this.onSetMcpProviderApprovalPolicy,
     required this.onSetMcpProviderSecret,
@@ -67,12 +69,16 @@ class _PluginMarketplacePage extends StatefulWidget {
     required String serverName,
   }) onBeginMcpOAuth;
   final Future<McpProvidersResponse> Function() onFetchMcpProviders;
+  final Future<McpDoctorResponse> Function() onFetchMcpDoctor;
   final Future<McpMarketplaceCatalog> Function() onFetchMcpProviderCatalog;
   final Future<McpProviderInstallDeepLinkResponse> Function(String link)
       onPreviewMcpProviderDeepLink;
   final Future<McpProviderInstallTemplateResponse> Function(
     McpProviderInstallTemplateRequest request,
   ) onInstallMcpProviderTemplate;
+  final Future<McpProviderInstallCustomResponse> Function(
+    McpProviderInstallCustomRequest request,
+  ) onInstallMcpProviderCustom;
   final Future<McpProvidersResponse> Function(String id, bool enabled)
       onSetMcpProviderEnabled;
   final Future<McpProvidersResponse> Function(String id, String approvalPolicy)
@@ -105,6 +111,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   final _searchController = TextEditingController();
   late List<PluginSummaryItem> _plugins;
   List<McpProviderItem> _mcpProviders = const [];
+  McpDoctorResponse? _mcpDoctor;
   List<McpMarketplaceTemplate> _mcpCatalogTemplates = const [];
   bool _mcpProvidersLoaded = false;
   bool _mcpCatalogLoaded = false;
@@ -178,6 +185,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   Future<void> _refreshMcpProvidersQuietly() async {
     try {
       final response = await widget.onFetchMcpProviders();
+      final doctor = await widget.onFetchMcpDoctor();
       if (!mounted ||
           _tab != _PluginMarketplaceTab.mcpProviders ||
           _busyId != null) {
@@ -185,6 +193,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       }
       setState(() {
         _mcpProviders = response.providers;
+        _mcpDoctor = doctor;
         _mcpProvidersLoaded = true;
         _clearMissingSelectedMcpProvider();
       });
@@ -299,11 +308,13 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     });
     try {
       final response = await widget.onFetchMcpProviders();
+      final doctor = await widget.onFetchMcpDoctor();
       if (!mounted) {
         return;
       }
       setState(() {
         _mcpProviders = response.providers;
+        _mcpDoctor = doctor;
         _mcpProvidersLoaded = true;
         _clearMissingSelectedMcpProvider();
       });
@@ -425,6 +436,53 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     }
   }
 
+  Future<void> _openMcpCustomRemoteDialog() async {
+    if (_busyId != null) {
+      return;
+    }
+    final request = await showDialog<McpProviderInstallCustomRequest>(
+      context: context,
+      builder: (context) => const _McpCustomRemoteDialog(),
+    );
+    if (request == null || !mounted || _busyId != null) {
+      return;
+    }
+    setState(() {
+      _busyId = '__mcp_custom_install__';
+      _error = null;
+    });
+    try {
+      final result = await widget.onInstallMcpProviderCustom(request);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = result.providers.providers;
+        _mcpProvidersLoaded = true;
+        _selectedMcpProviderId = result.providerId;
+        _tab = _PluginMarketplaceTab.mcpProviders;
+        _clearMissingSelectedMcpProvider();
+      });
+      showTasteCodeToast(
+        context,
+        result.displayName.trim().isEmpty
+            ? 'Added custom MCP provider'
+            : 'Added ${result.displayName}',
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.toString());
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
   Future<void> _toggle(PluginSummaryItem plugin) async {
     if (_busyId != null) {
       return;
@@ -471,11 +529,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         provider.id,
         !provider.active,
       );
+      final doctor = await _loadMcpDoctorQuietly();
       if (!mounted) {
         return;
       }
       setState(() {
         _mcpProviders = response.providers;
+        if (doctor != null) {
+          _mcpDoctor = doctor;
+        }
         _mcpProvidersLoaded = true;
         _clearMissingSelectedMcpProvider();
       });
@@ -505,11 +567,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     });
     try {
       final response = await widget.onRetryMcpProvider(provider.id);
+      final doctor = await _loadMcpDoctorQuietly();
       if (!mounted) {
         return;
       }
       setState(() {
         _mcpProviders = response.providers;
+        if (doctor != null) {
+          _mcpDoctor = doctor;
+        }
         _mcpProvidersLoaded = true;
         _clearMissingSelectedMcpProvider();
       });
@@ -547,11 +613,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         provider.id,
         approvalPolicy,
       );
+      final doctor = await _loadMcpDoctorQuietly();
       if (!mounted) {
         return;
       }
       setState(() {
         _mcpProviders = response.providers;
+        if (doctor != null) {
+          _mcpDoctor = doctor;
+        }
         _mcpProvidersLoaded = true;
         _clearMissingSelectedMcpProvider();
       });
@@ -592,11 +662,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         key: secret.key,
         value: value.trim(),
       );
+      final doctor = await _loadMcpDoctorQuietly();
       if (!mounted) {
         return;
       }
       setState(() {
         _mcpProviders = response.providers;
+        if (doctor != null) {
+          _mcpDoctor = doctor;
+        }
         _mcpProvidersLoaded = true;
         _clearMissingSelectedMcpProvider();
       });
@@ -705,14 +779,26 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     }
   }
 
+  Future<McpDoctorResponse?> _loadMcpDoctorQuietly() async {
+    try {
+      return await widget.onFetchMcpDoctor();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _refreshMcpProvidersAfterAction() async {
     try {
       final response = await widget.onFetchMcpProviders();
+      final doctor = await _loadMcpDoctorQuietly();
       if (!mounted) {
         return;
       }
       setState(() {
         _mcpProviders = response.providers;
+        if (doctor != null) {
+          _mcpDoctor = doctor;
+        }
         _mcpProvidersLoaded = true;
         _clearMissingSelectedMcpProvider();
       });
@@ -1350,6 +1436,17 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               ),
             ),
             _PluginTopButton(
+              icon: Icons.add_link,
+              label: _busyId == '__mcp_custom_install__'
+                  ? 'Adding'
+                  : 'Custom remote',
+              busy: _busyId == '__mcp_custom_install__',
+              onTap: _busyId == null
+                  ? () => unawaited(_openMcpCustomRemoteDialog())
+                  : null,
+            ),
+            const SizedBox(width: 8),
+            _PluginTopButton(
               icon: Icons.storefront_outlined,
               label: _busyId == '__mcp_catalog__'
                   ? 'Loading'
@@ -1365,6 +1462,10 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           ],
         ),
         SizedBox(height: compact ? 14 : 18),
+        if (_mcpDoctor != null) ...[
+          _McpProviderReadinessBanner(doctor: _mcpDoctor!),
+          const SizedBox(height: 14),
+        ],
         _buildMcpProviderSearch(compact: compact),
         if (_error != null) ...[
           const SizedBox(height: 14),
@@ -1392,6 +1493,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         else
           _McpProviderList(
             providers: providers,
+            doctor: _mcpDoctor,
             busyId: _busyId,
             compact: compact,
             onOpen: (provider) =>
@@ -1454,6 +1556,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         const SizedBox(height: 14),
         _McpProviderDetailHeader(
           provider: provider,
+          diagnostic: _mcpDoctor?.diagnosticFor(provider),
           busyId: _busyId,
           onToggle: () => unawaited(_toggleMcpProvider(provider)),
           onRetry: () => unawaited(_retryMcpProvider(provider)),
@@ -1468,6 +1571,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         const SizedBox(height: 16),
         _McpProviderDetailBody(
           provider: provider,
+          diagnostic: _mcpDoctor?.diagnosticFor(provider),
           compact: compact,
           busyId: _busyId,
           onSetSecret: (secret) =>

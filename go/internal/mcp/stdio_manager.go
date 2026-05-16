@@ -202,22 +202,23 @@ type UnsupportedMcpServer struct {
 
 // McpServerStatusSnapshot is a stable status view for CLI/runtime reporting.
 type McpServerStatusSnapshot struct {
-	ServerName    string `json:"server"`
-	Transport     string `json:"transport"`
-	State         string `json:"state"`
-	Phase         string `json:"phase,omitempty"`
-	Initialized   bool   `json:"initialized"`
-	ToolCount     int    `json:"tool_count"`
-	PromptCount   int    `json:"prompt_count,omitempty"`
-	ResourceCount int    `json:"resource_count"`
-	RestartCount  int    `json:"restart_count,omitempty"`
-	LastError     string `json:"last_error,omitempty"`
-	Reason        string `json:"reason,omitempty"`
-	AuthRequired  bool   `json:"auth_required,omitempty"`
-	Unsupported   bool   `json:"unsupported,omitempty"`
-	PreviousState string `json:"previous_state,omitempty"`
-	PreviousPhase string `json:"previous_phase,omitempty"`
-	PreviousError string `json:"previous_error,omitempty"`
+	ServerName    string            `json:"server"`
+	Transport     string            `json:"transport"`
+	State         string            `json:"state"`
+	Phase         string            `json:"phase,omitempty"`
+	Initialized   bool              `json:"initialized"`
+	ToolCount     int               `json:"tool_count"`
+	PromptCount   int               `json:"prompt_count,omitempty"`
+	ResourceCount int               `json:"resource_count"`
+	RestartCount  int               `json:"restart_count,omitempty"`
+	LastError     string            `json:"last_error,omitempty"`
+	Reason        string            `json:"reason,omitempty"`
+	AuthRequired  bool              `json:"auth_required,omitempty"`
+	Unsupported   bool              `json:"unsupported,omitempty"`
+	PreviousState string            `json:"previous_state,omitempty"`
+	PreviousPhase string            `json:"previous_phase,omitempty"`
+	PreviousError string            `json:"previous_error,omitempty"`
+	Auth          MCPAuthDiagnostic `json:"auth,omitempty"`
 }
 
 // McpServerManager manages multiple MCP server connections.
@@ -980,6 +981,7 @@ func (sm *McpServerManager) statusSnapshotsLocked() []McpServerStatusSnapshot {
 			ResourceCount: resourceCount,
 			RestartCount:  server.restartCount,
 			LastError:     server.lastError,
+			Auth:          MCPAuthDiagnosticForServer(name, server.config),
 		})
 		if persisted, ok := sm.persistedSnapshots[name]; ok && state == "configured" && !server.initialized && server.lastError == "" {
 			last := &snapshots[len(snapshots)-1]
@@ -1015,6 +1017,11 @@ func (sm *McpServerManager) statusSnapshotsLocked() []McpServerStatusSnapshot {
 			Reason:       server.Reason,
 			AuthRequired: server.AuthRequired,
 			Unsupported:  true,
+			Auth: MCPAuthDiagnosticForServer(server.ServerName, ServerConfig{
+				Name:      server.ServerName,
+				Transport: server.Transport,
+				OAuth:     server.OAuth,
+			}),
 		})
 	}
 	return snapshots
@@ -1953,22 +1960,23 @@ func mergedMcpOAuthHeaders(serverName string, headers map[string]string) map[str
 	for key, value := range headers {
 		merged[key] = expandMcpEnvRefs(value)
 	}
-	if hasAuthorizationHeader(merged) {
+	if hasMcpHeader(merged, "Authorization") {
 		return merged
 	}
 	for key, value := range OAuthHeadersForServer(serverName) {
-		merged[key] = value
-	}
-	return merged
-}
-
-func hasAuthorizationHeader(headers map[string]string) bool {
-	for key := range headers {
-		if strings.EqualFold(strings.TrimSpace(key), "Authorization") {
-			return true
+		if !hasMcpHeader(merged, "Authorization") {
+			merged[key] = value
 		}
 	}
-	return false
+	if hasMcpHeader(merged, "Authorization") {
+		return merged
+	}
+	for key, value := range mcpEnvAuthHeaders(serverName) {
+		if !hasMcpHeader(merged, "Authorization") {
+			merged[key] = value
+		}
+	}
+	return merged
 }
 
 func (sm *McpServerManager) sendServerRequest(ctx context.Context, serverName, method string, params json.RawMessage, timeoutMs uint64) (*JsonRpcResponse, error) {

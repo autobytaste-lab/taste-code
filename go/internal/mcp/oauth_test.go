@@ -239,6 +239,101 @@ func TestMcpOAuthHeadersUsedForWebSocketServers(t *testing.T) {
 	}
 }
 
+func TestMergedMcpOAuthHeadersFallsBackToGitHubEnvToken(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
+	t.Setenv("GITHUB_PERSONAL_ACCESS_TOKEN", "env-pat-token")
+
+	headers := mergedMcpOAuthHeaders("github", map[string]string{"X-Static": "yes"})
+	if got := headers["Authorization"]; got != "Bearer env-mcp-token" {
+		t.Fatalf("Authorization = %q, want GitHub MCP env token", got)
+	}
+	if got := headers["X-Static"]; got != "yes" {
+		t.Fatalf("X-Static = %q", got)
+	}
+}
+
+func TestMergedMcpOAuthHeadersPreservesExplicitAuthorization(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
+
+	headers := mergedMcpOAuthHeaders("github", map[string]string{"authorization": "Bearer explicit-token"})
+	if got := headers["authorization"]; got != "Bearer explicit-token" {
+		t.Fatalf("explicit authorization header = %q", got)
+	}
+	if _, ok := headers["Authorization"]; ok {
+		t.Fatalf("unexpected canonical Authorization header added: %+v", headers)
+	}
+}
+
+func TestMergedMcpOAuthHeadersUsesStoredOAuthBeforeGitHubEnvToken(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
+	if err := os.MkdirAll(filepath.Dir(mcpOAuthTokenPath("github")), 0o700); err != nil {
+		t.Fatalf("create token dir: %v", err)
+	}
+	if err := os.WriteFile(mcpOAuthTokenPath("github"), []byte(`{
+		"server":"github",
+		"server_url":"https://api.githubcopilot.com/mcp/",
+		"client_id":"client-123",
+		"access_token":"stored-oauth-token",
+		"updated_at":"2026-01-01T00:00:00Z"
+	}`), 0o600); err != nil {
+		t.Fatalf("write token: %v", err)
+	}
+
+	headers := mergedMcpOAuthHeaders("github", nil)
+	if got := headers["Authorization"]; got != "Bearer stored-oauth-token" {
+		t.Fatalf("Authorization = %q, want stored OAuth token", got)
+	}
+}
+
+func TestMergedMcpOAuthHeadersEmptyExplicitAuthorizationDoesNotBlockFallback(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
+
+	headers := mergedMcpOAuthHeaders("github", map[string]string{"authorization": "   "})
+	if got := headers["Authorization"]; got != "Bearer env-mcp-token" {
+		t.Fatalf("Authorization = %q, want fallback env token; headers=%+v", got, headers)
+	}
+	if got := strings.TrimSpace(headers["authorization"]); got != "" {
+		t.Fatalf("lowercase empty authorization header = %q", headers["authorization"])
+	}
+}
+
+func TestMergedMcpOAuthHeadersGenericMCPServerTokenFallback(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("MCP_FANCY_SERVER_TOKEN", "generic-token")
+
+	headers := mergedMcpOAuthHeaders("fancy-server", nil)
+	if got := headers["Authorization"]; got != "Bearer generic-token" {
+		t.Fatalf("Authorization = %q, want generic MCP token", got)
+	}
+}
+
+func TestMergedMcpOAuthHeadersGitHubTokenDoesNotLeakToOtherServers(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
+
+	headers := mergedMcpOAuthHeaders("not-github", nil)
+	if hasMcpHeader(headers, "Authorization") {
+		t.Fatalf("unexpected Authorization header for non-GitHub server: %+v", headers)
+	}
+}
+
+func TestMcpAuthEnvNamesNormalizesServerName(t *testing.T) {
+	names := mcpAuthEnvNames("Firecrawl Local")
+	want := []string{"MCP_FIRECRAWL_LOCAL_TOKEN", "FIRECRAWL_LOCAL_MCP_TOKEN"}
+	if len(names) != len(want) {
+		t.Fatalf("env names = %+v, want %+v", names, want)
+	}
+	for i := range want {
+		if names[i] != want[i] {
+			t.Fatalf("env names = %+v, want %+v", names, want)
+		}
+	}
+}
+
 func writeOAuthTestJSON(t *testing.T, w http.ResponseWriter, value interface{}) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")

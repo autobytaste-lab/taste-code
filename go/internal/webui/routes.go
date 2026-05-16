@@ -99,8 +99,10 @@ func (s *Server) registerPluginRoutes(mux *http.ServeMux) {
 
 func (s *Server) registerMCPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/callback", s.handleMcpOAuthCallback)
+	mux.HandleFunc("/api/mcp/doctor", s.handleMCPDoctor)
 	mux.HandleFunc("/api/mcp/providers/catalog", s.handleMCPProviderCatalog)
 	mux.HandleFunc("/api/mcp/providers/install-template", s.handleMCPProviderInstallTemplate)
+	mux.HandleFunc("/api/mcp/providers/install-custom", s.handleMCPProviderInstallCustom)
 	mux.HandleFunc("/api/mcp/providers/install-deeplink", s.handleMCPProviderInstallDeepLink)
 	mux.HandleFunc("/api/mcp/providers", s.handleMCPProviders)
 	mux.HandleFunc("/api/mcp/providers/", s.handleMCPProviderAction)

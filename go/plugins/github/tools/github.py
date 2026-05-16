@@ -21,6 +21,7 @@ SERVER_NAME = "github"
 TOKEN_ENV = "GITHUB_PERSONAL_ACCESS_TOKEN"
 TOKEN_ALIAS_ENV = "GITHUB_PAT_TOKEN"
 TOOLSETS_ENV = "GITHUB_TOOLSETS"
+INSIDERS_ENV = "GITHUB_INSIDERS"
 REMOTE_MCP_URL = "https://api.githubcopilot.com/mcp/"
 LOCAL_MCP_IMAGE = "ghcr.io/github/github-mcp-server"
 ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
@@ -90,17 +91,69 @@ def github_token_present() -> bool:
     return bool(os.environ.get(TOKEN_ENV) or os.environ.get(TOKEN_ALIAS_ENV))
 
 
-def remote_headers_helper() -> str:
-    return (
-        f'token="${{{TOKEN_ENV}:-${{{TOKEN_ALIAS_ENV}:-}}}}"; '
-        f'if [ -z "$token" ]; then echo "{TOKEN_ENV} or {TOKEN_ALIAS_ENV} is required" >&2; exit 1; fi; '
-        f'toolsets="${{{TOOLSETS_ENV}:-}}"; '
-        'if [ -n "$toolsets" ]; then '
-        'printf \'{"Authorization":"Bearer %s","X-MCP-Toolsets":"%s"}\' "$token" "$toolsets"; '
-        'else '
-        'printf \'{"Authorization":"Bearer %s"}\' "$token"; '
-        'fi'
-    )
+def boolish(data: dict, key: str) -> bool:
+    value = data.get(key)
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() not in {"", "false", "f", "no", "n", "0", "off"}
+
+
+def remote_toolset(data: dict) -> str:
+    value = str(data.get("toolset") or "").strip()
+    if not value:
+        return ""
+    if "," in value or "/" in value:
+        fail("toolset must be a single GitHub MCP toolset name; use X-MCP-Toolsets to combine multiple toolsets")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+        fail("toolset contains unsupported characters")
+    return value
+
+
+def remote_mcp_url(data: dict | None = None) -> str:
+    data = data or {}
+    toolset = remote_toolset(data)
+    read_only = boolish(data, "read_only") or boolish(data, "readonly")
+    insiders = boolish(data, "insiders")
+    parts: list[str] = []
+    if toolset:
+        parts.extend(["x", toolset])
+    if read_only:
+        parts.append("readonly")
+    if insiders:
+        parts.append("insiders")
+    if not parts:
+        return REMOTE_MCP_URL
+    return REMOTE_MCP_URL.rstrip("/") + "/" + "/".join(parts)
+
+
+def remote_headers(data: dict | None = None) -> dict:
+    data = data or {}
+    headers: dict[str, str] = {}
+    toolsets = str(data.get("toolsets") or "").strip()
+    tools = str(data.get("tools") or "").strip()
+    if toolsets:
+        headers["X-MCP-Toolsets"] = toolsets
+    if tools:
+        headers["X-MCP-Tools"] = tools
+    if boolish(data, "readonly_header"):
+        headers["X-MCP-Readonly"] = "true"
+    if boolish(data, "lockdown"):
+        headers["X-MCP-Lockdown"] = "true"
+    if boolish(data, "insiders_header"):
+        headers["X-MCP-Insiders"] = "true"
+    return headers
+
+
+def remote_options(data: dict | None = None) -> dict:
+    data = data or {}
+    return {
+        "toolset": remote_toolset(data),
+        "read_only": boolish(data, "read_only") or boolish(data, "readonly"),
+        "insiders": boolish(data, "insiders"),
+        "headers": remote_headers(data),
+    }
 
 
 def mcp_metadata() -> dict:
@@ -116,6 +169,8 @@ def mcp_metadata() -> dict:
             "read_only_header": "X-MCP-Readonly",
             "lockdown_header": "X-MCP-Lockdown",
             "insiders_header": "X-MCP-Insiders",
+            "insiders_url": REMOTE_MCP_URL.rstrip("/") + "/insiders",
+            "path_patterns": [],
         }
     server = (manifest.get("mcpServers") or {}).get(SERVER_NAME) or {}
     return {
@@ -127,19 +182,21 @@ def mcp_metadata() -> dict:
         "read_only_header": server.get("readOnlyHeader") or "X-MCP-Readonly",
         "lockdown_header": server.get("lockdownHeader") or "X-MCP-Lockdown",
         "insiders_header": server.get("insidersHeader") or "X-MCP-Insiders",
+        "insiders_url": server.get("insidersUrl") or REMOTE_MCP_URL.rstrip("/") + "/insiders",
+        "path_patterns": server.get("pathPatterns") or [],
     }
 
 
-def mcp_config() -> dict:
-    return {
-        "mcpServers": {
-            SERVER_NAME: {
-                "type": "http",
-                "url": REMOTE_MCP_URL,
-                "oauth": {"xaa": True},
-            }
-        }
+def mcp_config(data: dict | None = None) -> dict:
+    server = {
+        "type": "http",
+        "url": remote_mcp_url(data),
+        "oauth": {"xaa": True},
     }
+    headers = remote_headers(data)
+    if headers:
+        server["headers"] = headers
+    return {"mcpServers": {SERVER_NAME: server}}
 
 
 def local_mcp_config() -> dict:
@@ -156,6 +213,8 @@ def local_mcp_config() -> dict:
                     TOKEN_ENV,
                     "-e",
                     TOOLSETS_ENV,
+                    "-e",
+                    INSIDERS_ENV,
                     LOCAL_MCP_IMAGE,
                     "stdio",
                 ],
@@ -177,7 +236,8 @@ def status(data: dict) -> dict:
         "server": SERVER_NAME,
         "mcp_server_configured_by_default": True,
         "mcp_transport": "http",
-        "mcp_url": REMOTE_MCP_URL,
+        "mcp_url": remote_mcp_url(data),
+        "mcp_options": remote_options(data),
         "auth_model": "OAuth through the TasteCode MCP client; PAT remains available only through manual host configuration",
         "docker_available": bool(docker_path),
         "docker_path": docker_path or "",
@@ -185,7 +245,9 @@ def status(data: dict) -> dict:
         "token_env": TOKEN_ENV,
         "token_alias_env": TOKEN_ALIAS_ENV,
         "toolsets_env": TOOLSETS_ENV,
+        "insiders_env": INSIDERS_ENV,
         "toolsets": os.environ.get(TOOLSETS_ENV, ""),
+        "insiders": boolish(data, "insiders"),
         "available_toolsets": metadata["toolsets"],
         "default_toolsets": metadata["default_toolsets"],
         "toolsets_source": metadata["toolsets_source"],
@@ -218,6 +280,7 @@ def guide(data: dict) -> dict:
         "next_steps": [
             "Connect the GitHub MCP server from the Plugins manager before live operations.",
             "Call mcp with server=github and tool=__list_tools before live operations.",
+            "Pass insiders=true to mcp_config or mcp_setup to use the remote /insiders endpoint for early-access GitHub MCP features.",
             "Use the generated prompt for issue, PR, or release workflows.",
         ],
     }
@@ -285,9 +348,10 @@ def mcp_setup(data: dict) -> dict:
         "type": "github_mcp_setup",
         "server": SERVER_NAME,
         "transport": "http",
-        "url": REMOTE_MCP_URL,
+        "url": remote_mcp_url(data),
+        "options": remote_options(data),
         "auth": "OAuth from the TasteCode plugin manager",
-        "config": mcp_config(),
+        "config": mcp_config(data),
         "local_fallback_config": local_mcp_config(),
         "metadata": metadata,
         "status": current,
@@ -314,7 +378,7 @@ def main() -> None:
     elif action == "status":
         ok({"status": status(data)})
     elif action == "mcp_config":
-        ok({"config": mcp_config(), "metadata": mcp_metadata()})
+        ok({"config": mcp_config(data), "metadata": mcp_metadata(), "options": remote_options(data)})
     elif action == "mcp_setup":
         ok({"setup": mcp_setup(data)})
     elif action in {"issue_plan", "pr_review", "release_notes"}:
