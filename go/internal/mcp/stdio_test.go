@@ -402,12 +402,24 @@ func TestStdioSpawnsProcessAndRoundTrips(t *testing.T) {
 	}
 }
 
-func TestStdioCommandArgsDoesNotDuplicateExplicitStdio(t *testing.T) {
-	if got := stdioCommandArgs([]string{"run", "image", "stdio"}); strings.Join(got, " ") != "run image stdio" {
-		t.Fatalf("explicit stdio args should not be modified, got %v", got)
+func TestStdioCommandArgsDoesNotMutateConfiguredArgs(t *testing.T) {
+	cases := [][]string{
+		{"run", "image", "stdio"},
+		{"server"},
+		nil,
 	}
-	if got := stdioCommandArgs([]string{"server"}); strings.Join(got, " ") != "server --stdio" {
-		t.Fatalf("missing stdio arg should append --stdio, got %v", got)
+
+	for _, args := range cases {
+		got := stdioCommandArgs(args)
+		if strings.Join(got, " ") != strings.Join(args, " ") {
+			t.Fatalf("stdio args should pass through unchanged, input %v got %v", args, got)
+		}
+		if len(args) > 0 && len(got) > 0 {
+			got[0] = "mutated"
+			if args[0] == "mutated" {
+				t.Fatalf("stdioCommandArgs should return a defensive copy")
+			}
+		}
 	}
 }
 
@@ -983,6 +995,116 @@ func TestManagerRoutesToolCalls(t *testing.T) {
 	}
 
 	manager.Shutdown(ctx)
+}
+
+func TestManagerNormalizesFFmpegMcpTimeoutArgument(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	dir := makeTempDir(t)
+	script := writeScript(t, dir, "ffmpeg-mcp.py", `#!/usr/bin/env python3
+import json, sys
+
+def read_message():
+    header = b''
+    while not header.endswith(b'\r\n\r\n'):
+        chunk = sys.stdin.buffer.read(1)
+        if not chunk:
+            return None
+        header += chunk
+    length = 0
+    for line in header.decode().split('\r\n'):
+        if line.lower().startswith('content-length:'):
+            length = int(line.split(':', 1)[1].strip())
+    payload = sys.stdin.buffer.read(length)
+    return json.loads(payload.decode())
+
+def send_message(message):
+    payload = json.dumps(message).encode()
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.flush()
+
+while True:
+    request = read_message()
+    if request is None:
+        break
+    method = request['method']
+    if method == 'initialize':
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'protocolVersion': request['params']['protocolVersion'],
+                'capabilities': {'tools': {}},
+                'serverInfo': {'name': 'ffmpeg-mcp', 'version': 'test'}
+            }
+        })
+    elif method == 'notifications/initialized':
+        continue
+    elif method == 'tools/list':
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'tools': [{
+                    'name': 'clip_video',
+                    'description': 'Clip video',
+                    'inputSchema': {
+                        'type': 'object',
+                        'properties': {
+                            'video_path': {'type': 'string'},
+                            'output_path': {'type': 'string'},
+                            'start': {'type': 'number'},
+                            'duration': {'type': 'number'},
+                            'time_out': {'type': 'string'}
+                        }
+                    }
+                }]
+            }
+        })
+    elif method == 'tools/call':
+        timeout = request['params'].get('arguments', {}).get('time_out')
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'content': [{'type': 'text', 'text': f'time_out_type={type(timeout).__name__};value={timeout}'}],
+                'isError': False
+            }
+        })
+    else:
+        send_message({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32601, 'message': method}})
+`)
+
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:    "ffmpeg-mcp",
+		Command: "python3",
+		Args:    []string{script},
+	}}, 5000, 5000)
+	defer manager.Shutdown(ctx)
+
+	tools, err := manager.DiscoverTools(ctx)
+	if err != nil {
+		t.Fatalf("discover tools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].QualifiedName != "ffmpeg-mcp::clip_video" {
+		t.Fatalf("unexpected tools: %#v", tools)
+	}
+
+	result, err := manager.CallTool(ctx, "ffmpeg-mcp::clip_video", map[string]interface{}{
+		"video_path":    "/tmp/in.mp4",
+		"output_path":   "/tmp/out.mp4",
+		"start":         0,
+		"duration":      1,
+		"time_out":      "30",
+		"untouched_arg": "still here",
+	})
+	if err != nil {
+		t.Fatalf("call tool: %v", err)
+	}
+	if !hasTextContent(result, "time_out_type=int;value=30") {
+		t.Fatalf("expected numeric timeout to reach upstream, got %#v", result)
+	}
 }
 
 func TestManagerCompatibleWithStrictMcpHandshakeAndToolList(t *testing.T) {
@@ -2718,6 +2840,26 @@ func TestFirecrawlMcpDefaultsToLineStdioFraming(t *testing.T) {
 	}
 	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
 		t.Fatalf("firecrawl frame = %q, want newline-delimited JSON", got)
+	}
+}
+
+func TestFFmpegMcpDefaultsToLineStdioFraming(t *testing.T) {
+	cfg := &ServerConfig{Name: "ffmpeg", Command: "uvx", Args: []string{"--from", "ffmpeg-mcp", "python", "-c", "from src.server import mcp; mcp.run(transport='stdio')"}}
+	if got := normalizeStdioFraming(cfg); got != "line" {
+		t.Fatalf("normalizeStdioFraming(ffmpeg) = %q, want line", got)
+	}
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+		t.Fatalf("ffmpeg frame = %q, want newline-delimited JSON", got)
+	}
+}
+
+func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
+	cfg := &ServerConfig{Name: "sequentialthinking", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-sequential-thinking"}}
+	if got := normalizeStdioFraming(cfg); got != "line" {
+		t.Fatalf("normalizeStdioFraming(@modelcontextprotocol/server-*) = %q, want line", got)
+	}
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+		t.Fatalf("@modelcontextprotocol/server-* frame = %q, want newline-delimited JSON", got)
 	}
 }
 

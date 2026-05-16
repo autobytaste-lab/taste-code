@@ -2109,8 +2109,8 @@ func TestMCPProviderInstallTemplateReportsMissingParameter(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/install-template", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("install template POST = %d, want 400: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("install template POST = %d, want 422: %s", rec.Code, rec.Body.String())
 	}
 	var response mcpProviderInstallTemplateResponse
 	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
@@ -2118,6 +2118,64 @@ func TestMCPProviderInstallTemplateReportsMissingParameter(t *testing.T) {
 	}
 	if len(response.Missing) != 1 || response.Missing[0].Name != "root" {
 		t.Fatalf("expected missing root parameter: %+v", response)
+	}
+	if response.Error == nil {
+		t.Fatalf("expected structured error in missing response: %+v", response)
+	}
+	if response.Error.Code != "template_missing_parameters" || response.Error.Stage != "template_render" || response.Error.Suggestion == "" {
+		t.Fatalf("unexpected structured missing error: %+v", response.Error)
+	}
+}
+
+func TestMCPProviderInstallTemplateReportsStructuredValidationError(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	body := `{
+		"template": {
+			"key": "bad",
+			"url": "ftp://example.test/mcp"
+		}
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/install-template", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("install template POST = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var response APIErrorResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode validation response: %v", err)
+	}
+	if response.Error.Code != "template_invalid_url" || response.Error.Field != "url" || response.Error.Stage != "template_render" {
+		t.Fatalf("unexpected structured validation error: %+v", response.Error)
+	}
+	if response.Error.Suggestion == "" || response.Message != response.Error.Message {
+		t.Fatalf("expected message and suggestion in validation error: %+v", response)
+	}
+}
+
+func TestMCPProviderCatalogEndpointReportsStructuredFetchError(t *testing.T) {
+	dir := t.TempDir()
+	catalogServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "catalog down", http.StatusServiceUnavailable)
+	}))
+	defer catalogServer.Close()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers/catalog?url="+url.QueryEscape(catalogServer.URL), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("catalog GET = %d, want 502: %s", rec.Code, rec.Body.String())
+	}
+	var response APIErrorResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode catalog error response: %v", err)
+	}
+	if response.Error.Code != "catalog_unreachable" || response.Error.Stage != "catalog_fetch" || response.Error.Metadata["status"] != "503" {
+		t.Fatalf("unexpected structured catalog error: %+v", response.Error)
+	}
+	if !response.Error.Retryable || response.Message != response.Error.Message {
+		t.Fatalf("expected retryable catalog error with top-level message: %+v", response)
 	}
 }
 

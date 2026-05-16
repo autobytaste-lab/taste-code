@@ -1266,7 +1266,7 @@ Future<void> deleteTemporaryChatAttachmentsForChat(ChatConversation chat) {
 }
 
 bool isImageAttachmentPath(String path) {
-  final lower = path.toLowerCase();
+  final lower = _stripPathQueryFragment(path).toLowerCase();
   return lower.endsWith('.png') ||
       lower.endsWith('.jpg') ||
       lower.endsWith('.jpeg') ||
@@ -1277,6 +1277,34 @@ bool isImageAttachmentPath(String path) {
       lower.endsWith('.heif') ||
       lower.endsWith('.tif') ||
       lower.endsWith('.tiff');
+}
+
+bool isVideoAttachmentPath(String path) {
+  final lower = _stripPathQueryFragment(path).toLowerCase();
+  return lower.endsWith('.mp4') ||
+      lower.endsWith('.mov') ||
+      lower.endsWith('.m4v') ||
+      lower.endsWith('.webm') ||
+      lower.endsWith('.avi') ||
+      lower.endsWith('.mkv') ||
+      lower.endsWith('.ogv') ||
+      lower.endsWith('.3gp') ||
+      lower.endsWith('.3g2');
+}
+
+String _stripPathQueryFragment(String path) {
+  final value = path.trim();
+  final queryIndex = value.indexOf('?');
+  final fragmentIndex = value.indexOf('#');
+  final indexes = [
+    if (queryIndex >= 0) queryIndex,
+    if (fragmentIndex >= 0) fragmentIndex,
+  ];
+  if (indexes.isEmpty) {
+    return value;
+  }
+  indexes.sort();
+  return value.substring(0, indexes.first);
 }
 
 String firstNonEmpty(Iterable<String> values) {
@@ -3451,14 +3479,56 @@ class _TasteCodeAuthClient extends http.BaseClient {
   }
 }
 
+class TasteCodeApiErrorDetail {
+  const TasteCodeApiErrorDetail({
+    this.code = '',
+    this.message = '',
+    this.detail = '',
+    this.retryable = false,
+    this.field = '',
+    this.stage = '',
+    this.suggestion = '',
+  });
+
+  factory TasteCodeApiErrorDetail.fromJson(Map<String, dynamic> json) {
+    return TasteCodeApiErrorDetail(
+      code: _string(json['code']),
+      message: _string(json['message']),
+      detail: _string(json['detail']),
+      retryable: _bool(json['retryable']),
+      field: _string(json['field']),
+      stage: _string(json['stage']),
+      suggestion: _string(json['suggestion']),
+    );
+  }
+
+  final String code;
+  final String message;
+  final String detail;
+  final bool retryable;
+  final String field;
+  final String stage;
+  final String suggestion;
+}
+
 class TasteCodeApiException implements Exception {
-  TasteCodeApiException(this.statusCode, this.body);
+  TasteCodeApiException(this.statusCode, this.body)
+      : apiError = _parseApiError(body);
 
   final int statusCode;
   final String body;
+  final TasteCodeApiErrorDetail? apiError;
+
+  String get suggestion => apiError?.suggestion ?? '';
+  bool get retryable => apiError?.retryable ?? false;
 
   String get userMessage {
-    final lower = body.toLowerCase();
+    final structuredMessage = apiError?.message.trim() ?? '';
+    if (structuredMessage.isNotEmpty) {
+      return structuredMessage;
+    }
+    final legacy = _legacyErrorMessage(body).trim();
+    final lower = legacy.toLowerCase();
     if (lower.contains('pairing code expired')) {
       return 'Pairing code expired. Refresh Server Control on your Mac and enter the current code.';
     }
@@ -3472,13 +3542,56 @@ class TasteCodeApiException implements Exception {
         lower.contains('connection refused')) {
       return 'Runtime unreachable. Check that your Mac is awake, the runtime is running, and the public tunnel is active.';
     }
-    return body.trim().isEmpty
+    return legacy.isEmpty
         ? 'TasteCode request failed with status $statusCode.'
-        : body;
+        : legacy;
+  }
+
+  static TasteCodeApiErrorDetail? _parseApiError(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      final map = _jsonMap(decoded);
+      final error = map['error'];
+      if (error is Map) {
+        final detail = TasteCodeApiErrorDetail.fromJson(_jsonMap(error));
+        if (detail.code.trim().isNotEmpty ||
+            detail.message.trim().isNotEmpty ||
+            detail.detail.trim().isNotEmpty) {
+          return detail;
+        }
+      }
+      final message = _string(map['message']).trim();
+      if (message.isNotEmpty) {
+        return TasteCodeApiErrorDetail(message: message);
+      }
+    } catch (_) {
+      // Legacy non-JSON error body.
+    }
+    return null;
+  }
+
+  static String _legacyErrorMessage(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map) {
+        final map = _jsonMap(decoded);
+        final error = map['error'];
+        if (error is String && error.trim().isNotEmpty) {
+          return error.trim();
+        }
+        final message = _string(map['message']).trim();
+        if (message.isNotEmpty) {
+          return message;
+        }
+      }
+    } catch (_) {
+      // Not JSON; use raw body below.
+    }
+    return rawBody.trim();
   }
 
   @override
-  String toString() => 'HTTP $statusCode: $body';
+  String toString() => 'HTTP $statusCode: $userMessage';
 }
 
 class WorkspaceSettingsEnvelope {

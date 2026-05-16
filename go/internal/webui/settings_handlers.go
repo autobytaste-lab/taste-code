@@ -1,0 +1,488 @@
+package webui
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
+	jsonlsession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
+	sqlitesession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
+)
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.settingsResponse())
+	case http.MethodPost, http.MethodPut:
+		var req settingsRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		if req.WebUI == nil && req.PermissionMode == nil && req.RawJSON == nil && req.Settings == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "webUI settings, permissionMode, rawJson, or settings is required"})
+			return
+		}
+		if req.RawJSON != nil {
+			if err := s.saveRawSettings(*req.RawJSON, req.SettingsScope); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, s.settingsResponse())
+			return
+		}
+		if req.Settings != nil {
+			view, err := config.SaveWorkspaceSettingsPatch(s.cfg.CWD, config.WorkspaceSettingsPatch{Settings: *req.Settings})
+			if err != nil {
+				if validation, ok := err.(*config.WorkspaceSettingsValidationError); ok {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": validation.Error(), "fields": validation.Fields})
+					return
+				}
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, s.settingsResponseFromWorkspaceView(view))
+			return
+		}
+		if req.WebUI != nil {
+			next := normalizeWebUISettings(*req.WebUI)
+			if err := config.SetWebUIInSettings(s.cfg.CWD, next); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			s.cfg.Settings = next
+		}
+		if req.PermissionMode != nil {
+			next, err := config.ParsePermissionMode(strings.TrimSpace(*req.PermissionMode))
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if err := config.SetPermissionModeInSettings(s.cfg.CWD, next); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			if s.cfg.SetPermissionMode != nil {
+				if err := s.cfg.SetPermissionMode(next); err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+					return
+				}
+			}
+			s.cfg.PermissionMode = next.String()
+		}
+		writeJSON(w, http.StatusOK, s.settingsResponse())
+	default:
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost+", "+http.MethodPut)
+	}
+}
+
+func (s *Server) handleSessionPersistence(w http.ResponseWriter, r *http.Request) {
+	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
+	if !workspaceOK {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root is invalid"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.sessionPersistenceStatus(r.Context(), workspaceRoot))
+	case http.MethodPost:
+		var req sessionPersistenceActionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		resp, err := s.runSessionPersistenceAction(r.Context(), workspaceRoot, req)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	default:
+		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+	}
+}
+
+func (s *Server) handleSettingsValidate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req settingsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	raw := ""
+	if req.RawJSON != nil {
+		raw = *req.RawJSON
+	} else {
+		settings := map[string]interface{}{}
+		if req.WebUI != nil {
+			settings["webUI"] = req.WebUI
+		}
+		if req.PermissionMode != nil {
+			settings["permissionMode"] = *req.PermissionMode
+		}
+		data, err := json.Marshal(settings)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		raw = string(data)
+	}
+	errors := config.ValidateSettingsJSON(raw)
+	writeJSON(w, http.StatusOK, settingsValidationResponse{OK: len(errors) == 0, Errors: errors})
+}
+
+func (s *Server) handleSettingsReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req settingsRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	targetDir, err := s.settingsDirForScope(req.SettingsScope)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if _, _, err := config.WriteSettingsJSON(targetDir, config.DefaultSettingsJSON); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.cfg.Settings = config.DefaultWebUIConfig()
+	s.cfg.PermissionMode = config.PermissionDangerFullAccess.String()
+	if s.cfg.SetPermissionMode != nil {
+		if err := s.cfg.SetPermissionMode(config.PermissionDangerFullAccess); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.settingsResponse())
+}
+
+func (s *Server) settingsResponse() settingsResponse {
+	var view *config.WorkspaceSettingsView
+	if loaded, err := config.LoadWorkspaceSettingsView(s.cfg.CWD); err == nil {
+		view = loaded
+	}
+	return s.settingsResponseFromWorkspaceView(view)
+}
+
+func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSettingsView) settingsResponse {
+	resp := settingsResponse{
+		WebUI:          normalizeWebUISettings(s.cfg.Settings),
+		PermissionMode: s.currentPermissionMode(),
+		Secrets:        map[string]config.SecretState{},
+		SchemaVersion:  config.WorkspaceSettingsSchemaVersion,
+	}
+	if view != nil {
+		resp.Settings = view.Settings
+		resp.Secrets = view.Secrets
+		resp.RestartRequired = view.RestartRequired
+		resp.SchemaVersion = view.SchemaVersion
+		resp.ParseError = view.ParseError
+	}
+	if path, raw, err := config.ReadSettingsJSON(s.cfg.CWD); err == nil {
+		resp.ProjectSettingsPath = filepath.ToSlash(path)
+		redactedRaw := config.RedactWorkspaceSettingsJSON(raw)
+		resp.ProjectRawJSON = redactedRaw
+		resp.SettingsPath = resp.ProjectSettingsPath
+		resp.RawJSON = redactedRaw
+		resp.ValidationErrors = config.ValidateSettingsJSON(raw)
+	} else if view != nil {
+		resp.SettingsPath = filepath.ToSlash(view.SettingsPath)
+		resp.RawJSON = config.RedactWorkspaceSettingsJSON(view.RawJSON)
+	}
+	if path, raw, err := config.ReadSettingsJSON(s.userSettingsDir()); err == nil {
+		resp.UserSettingsPath = filepath.ToSlash(path)
+		resp.UserRawJSON = config.RedactWorkspaceSettingsJSON(raw)
+	}
+	return resp
+}
+
+func (s *Server) saveRawSettings(raw string, scope string) error {
+	var settings map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return fmt.Errorf("parse settings: %w", err)
+	}
+	targetDir, err := s.settingsDirForScope(scope)
+	if err != nil {
+		return err
+	}
+	nextSettings := s.cfg.Settings
+	if webRaw, ok := settings["webUI"]; ok {
+		var web config.WebUIConfig
+		data, _ := json.Marshal(webRaw)
+		if err := json.Unmarshal(data, &web); err != nil {
+			return fmt.Errorf("parse webUI settings: %w", err)
+		}
+		nextSettings = normalizeWebUISettings(web)
+	}
+	var nextMode *config.PermissionMode
+	if rawMode, ok := settings["permissionMode"]; ok {
+		modeText, ok := rawMode.(string)
+		if !ok {
+			return fmt.Errorf("permissionMode must be a string")
+		}
+		next, err := config.ParsePermissionMode(modeText)
+		if err != nil {
+			return err
+		}
+		nextMode = &next
+	}
+	if errors := config.ValidateSettingsMap(settings); len(errors) > 0 {
+		return fmt.Errorf("settings validation failed: %s", formatSettingsValidationErrors(errors))
+	}
+	if _, _, err := config.WriteSettingsJSON(targetDir, raw); err != nil {
+		return err
+	}
+	s.cfg.Settings = nextSettings
+	if nextMode != nil {
+		if s.cfg.SetPermissionMode != nil {
+			if err := s.cfg.SetPermissionMode(*nextMode); err != nil {
+				return err
+			}
+		}
+		s.cfg.PermissionMode = nextMode.String()
+	}
+	return nil
+}
+
+func formatSettingsValidationErrors(errors []config.SettingsValidationError) string {
+	parts := make([]string, 0, len(errors))
+	for _, err := range errors {
+		if strings.TrimSpace(err.Field) == "" {
+			parts = append(parts, err.Message)
+			continue
+		}
+		parts = append(parts, err.Field+": "+err.Message)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (s *Server) settingsDirForScope(scope string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(scope)) {
+	case "", "project", "workspace":
+		return strings.TrimSpace(s.cfg.CWD), nil
+	case "user", "global":
+		return s.userSettingsDir(), nil
+	default:
+		return "", fmt.Errorf("unknown settings scope: %s", scope)
+	}
+}
+
+func (s *Server) userSettingsDir() string {
+	return webUIConfigHome(s.cfg.ConfigHome)
+}
+
+func (s *Server) currentPermissionMode() string {
+	mode, err := config.ParsePermissionMode(s.cfg.PermissionMode)
+	if err != nil {
+		return config.PermissionDangerFullAccess.String()
+	}
+	return mode.String()
+}
+
+func (s *Server) sessionPersistenceConfig(workspaceRoot string) config.SessionPersistenceConfig {
+	cfg := config.DefaultSessionPersistenceConfig()
+	loader := config.NewConfigLoader(workspaceRoot, s.userSettingsDir())
+	if loaded, err := loader.Load(); err == nil {
+		cfg = loaded.FeatureConfig.SessionPersistence
+	}
+	if strings.TrimSpace(cfg.Backend) == "" {
+		cfg.Backend = config.DefaultSessionPersistenceBackend
+	}
+	if strings.TrimSpace(cfg.SQLitePath) == "" {
+		cfg.SQLitePath = config.DefaultSessionPersistenceSQLitePath
+	}
+	if strings.TrimSpace(cfg.PostgresDsnEnv) == "" {
+		cfg.PostgresDsnEnv = config.DefaultSessionPersistencePostgresDsnEnv
+	}
+	return cfg
+}
+
+func (s *Server) sessionPersistenceStatus(ctx context.Context, workspaceRoot string) sessionPersistenceStatusResponse {
+	return s.sessionPersistenceStatusForSQLitePath(ctx, workspaceRoot, "")
+}
+
+func (s *Server) sessionPersistenceStatusForSQLitePath(ctx context.Context, workspaceRoot string, sqlitePath string) sessionPersistenceStatusResponse {
+	cfg := s.sessionPersistenceConfig(workspaceRoot)
+	resolver := configured.NewResolver(cfg, workspaceRoot)
+	if strings.TrimSpace(sqlitePath) == "" {
+		sqlitePath = resolver.SQLitePath(workspaceRoot)
+	}
+	resp := sessionPersistenceStatusResponse{
+		Backend:            cfg.NormalizedBackend(),
+		WorkspaceRoot:      filepath.ToSlash(workspaceRoot),
+		SQLitePath:         filepath.ToSlash(sqlitePath),
+		PostgresDsnEnv:     strings.TrimSpace(cfg.PostgresDsnEnv),
+		PostgresConfigured: strings.TrimSpace(os.Getenv(strings.TrimSpace(cfg.PostgresDsnEnv))) != "",
+	}
+	resp.JSONLSessions, resp.JSONLError = countSessionRepository(ctx, func() (persist.Repository, func(), error) {
+		repo, err := jsonlsession.FromCwd(workspaceRoot)
+		return repo, nil, err
+	}, workspaceRoot)
+	if sqlitePath == ":memory:" {
+		resp.SQLiteError = "sqlite status is unavailable for :memory:"
+	} else if _, err := os.Stat(sqlitePath); err == nil {
+		resp.SQLiteSessions, resp.SQLiteError = countSessionRepository(ctx, func() (persist.Repository, func(), error) {
+			repo, err := sqlitesession.Open(sqlitePath, workspaceRoot)
+			if err != nil {
+				return nil, nil, err
+			}
+			return repo, func() { _ = repo.Close() }, nil
+		}, workspaceRoot)
+	} else if err != nil && !os.IsNotExist(err) {
+		resp.SQLiteError = err.Error()
+	}
+	switch resp.Backend {
+	case persist.BackendJSONL:
+		resp.ActiveSessions = resp.JSONLSessions
+		resp.ActiveError = resp.JSONLError
+	case persist.BackendSQLite:
+		resp.ActiveSessions = resp.SQLiteSessions
+		resp.ActiveError = resp.SQLiteError
+	case persist.BackendPostgres:
+		if !resp.PostgresConfigured {
+			resp.ActiveError = fmt.Sprintf("%s is not set", resp.PostgresDsnEnv)
+		}
+	default:
+		resp.ActiveError = fmt.Sprintf("unsupported session persistence backend %q", resp.Backend)
+	}
+	return resp
+}
+
+func countSessionRepository(ctx context.Context, open func() (persist.Repository, func(), error), workspaceRoot string) (int, string) {
+	repo, closeRepo, err := open()
+	if closeRepo != nil {
+		defer closeRepo()
+	}
+	if err != nil {
+		return 0, err.Error()
+	}
+	summaries, err := repo.List(ctx, persist.ListSessionsQuery{WorkspaceRoot: workspaceRoot})
+	if err != nil {
+		return 0, err.Error()
+	}
+	return len(summaries), ""
+}
+
+func (s *Server) runSessionPersistenceAction(ctx context.Context, workspaceRoot string, req sessionPersistenceActionRequest) (sessionPersistenceActionResponse, error) {
+	cfg := s.sessionPersistenceConfig(workspaceRoot)
+	sqlitePath := sessionPersistenceSQLitePath(workspaceRoot, cfg, req.SQLitePath)
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case "migrate", "migrate-jsonl-to-sqlite", "jsonl-to-sqlite":
+		jsonlRepo, err := jsonlsession.FromCwd(workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		sqliteRepo, err := sqlitesession.Open(sqlitePath, workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		defer sqliteRepo.Close()
+		result, err := sqliteRepo.ImportFrom(ctx, jsonlRepo, workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		return sessionPersistenceActionResponse{
+			Kind:          "session_migration",
+			Action:        "migrate-jsonl-to-sqlite",
+			WorkspaceRoot: filepath.ToSlash(workspaceRoot),
+			From:          persist.BackendJSONL,
+			To:            persist.BackendSQLite,
+			SQLitePath:    filepath.ToSlash(sqlitePath),
+			Imported:      result.Imported,
+			Skipped:       result.Skipped,
+			Sources:       result.Sources,
+			Status:        s.sessionPersistenceStatusForSQLitePath(ctx, workspaceRoot, sqlitePath),
+		}, nil
+	case "restore", "restore-jsonl", "restore-sqlite-to-jsonl", "sqlite-to-jsonl":
+		sqliteRepo, err := sqlitesession.Open(sqlitePath, workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		defer sqliteRepo.Close()
+		jsonlRepo, err := jsonlsession.FromCwd(workspaceRoot)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		result, err := persist.CopySnapshots(ctx, sqliteRepo, jsonlRepo, workspaceRoot, persist.BackendJSONL)
+		if err != nil {
+			return sessionPersistenceActionResponse{}, err
+		}
+		return sessionPersistenceActionResponse{
+			Kind:          "session_restore_jsonl",
+			Action:        "restore-sqlite-to-jsonl",
+			WorkspaceRoot: filepath.ToSlash(workspaceRoot),
+			From:          persist.BackendSQLite,
+			To:            persist.BackendJSONL,
+			SQLitePath:    filepath.ToSlash(sqlitePath),
+			Imported:      result.Imported,
+			Skipped:       result.Skipped,
+			Status:        s.sessionPersistenceStatusForSQLitePath(ctx, workspaceRoot, sqlitePath),
+		}, nil
+	default:
+		return sessionPersistenceActionResponse{}, fmt.Errorf("action must be migrate-jsonl-to-sqlite or restore-sqlite-to-jsonl")
+	}
+}
+
+func sessionPersistenceSQLitePath(workspaceRoot string, cfg config.SessionPersistenceConfig, override string) string {
+	override = strings.TrimSpace(override)
+	if override != "" {
+		return resolveWebUIPath(workspaceRoot, override)
+	}
+	return configured.NewResolver(cfg, workspaceRoot).SQLitePath(workspaceRoot)
+}
+
+func (s *Server) requestWorkspaceRoot(r *http.Request) string {
+	root := ""
+	if r != nil {
+		root = firstNonEmpty(
+			r.URL.Query().Get("workspaceRoot"),
+			r.URL.Query().Get("cwd"),
+		)
+	}
+	root = firstNonEmpty(root, strings.TrimSpace(s.cfg.CWD))
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	if info, err := os.Stat(root); err == nil && info.IsDir() {
+		return filepath.Clean(root)
+	}
+	return strings.TrimSpace(s.cfg.CWD)
+}
+
+func (s *Server) requestChatHistoryWorkspaceRoot(r *http.Request) (string, bool) {
+	root := ""
+	explicit := false
+	if r != nil {
+		root = firstNonEmpty(
+			r.URL.Query().Get("workspaceRoot"),
+			r.URL.Query().Get("cwd"),
+		)
+		explicit = strings.TrimSpace(root) != ""
+	}
+	root = firstNonEmpty(root, strings.TrimSpace(s.cfg.CWD))
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	if info, err := os.Stat(root); err == nil && info.IsDir() {
+		return filepath.Clean(root), true
+	}
+	if explicit {
+		return filepath.Clean(root), false
+	}
+	return strings.TrimSpace(s.cfg.CWD), false
+}
