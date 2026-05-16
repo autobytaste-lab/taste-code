@@ -5,7 +5,12 @@ TasteCode. It is inspired by OpenShorts concepts: clip generation, AI UGC
 shorts, captions, hook overlays, Remotion/FFmpeg rendering, QA, and publishing
 handoff.
 
-The plugin does not vendor OpenShorts application code. It creates structured
+The plugin does not vendor OpenShorts application code. It also does not vendor
+Pixelle-Video; Pixelle integration is a local lifecycle handoff layer that writes
+plans, setup helpers, readiness checks, and redacted run artifacts. Plain
+`/video pixelle` submits a local Pixelle job when a checkout and config are
+ready; otherwise it bootstraps checkout/config state and explains the next
+step. It creates structured
 planning sessions under `.planning/video/` and durable metadata under
 `.tastecode/video/`, then returns assistant instructions so TasteCode can build,
 adapt, or generate the requested video feature in the active repository.
@@ -21,6 +26,12 @@ Example slash commands:
 /video render-plan
 /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4 zoom_mode=auto fit_mode=auto
 /video demo input_path=media/desktop-recording.mov output_path=media/app-demo-9x16.mp4 objective="mobile app walkthrough"
+/video pixelle topic="Why reading changes your brain"
+/video pixelle_plan topic="Why reading changes your brain"
+/video pixelle topic="Why reading changes your brain" dry_run=true
+/video pixelle_setup service_dir="$HOME/.tastecode/services/pixelle-video"
+/video pixelle_check
+/video pixelle_run topic="Launch teaser"
 /video status
 /video workflow ai-shorts
 ```
@@ -40,6 +51,37 @@ Session artifacts include:
 - `RENDER_PLAN.md`
 - `QA.md`
 - `OPENSHORTS_REFERENCE.md`
+
+Pixelle-Video handoff artifacts are written under `.planning/video/pixelle/`:
+
+- `job.json` records the normalized topic, style/template, aspect ratio,
+  duration, backend mode, service directory, config path, checkout/config
+  lifecycle result, expected output directory, and whether the job is
+  dry-run/live-requested.
+- `status.json` records readiness checks, warnings, checkout/config/submit
+  results, and a redacted local command or remote request preview.
+- `README.md` explains the next manual commands for the session.
+- `pixelle.config.example.yaml` is an example only; keep real secrets in your
+  Pixelle config or environment and never paste secret values into prompts.
+- `.planning/video/pixelle/bin/pixelle-helper status` checks local readiness
+  without network access and redacts known model/API key environment variables.
+  The helper also exposes `ensure-checkout`, `ensure-config`, `submit`, `watch`,
+  and `dry-run-job` lifecycle commands.
+
+Troubleshooting Pixelle checks:
+
+- `service dir missing` means Pixelle-Video has not been cloned to the selected
+  `service_dir` yet. Plain `/video pixelle` attempts an auto-clone when it needs
+  a checkout; `pixelle_plan` and `pixelle_check` never clone or generate.
+- `config missing` means no Pixelle config file exists at `config_path`; plain
+  `/video pixelle` creates a no-secret template when a checkout exists, then asks
+  you to fill it locally before submission.
+- `backend_url not configured` is expected for local handoff mode. Add
+  `backend=remote backend_url=https://...` only for a service you control.
+- Local generation no longer requires `confirm_live=true`; `dry_run=true` forces
+  preview/planning only, and `pixelle_plan` remains the safest no-run action.
+- GPU, model weights, TTS, ComfyUI, and other Pixelle runtime dependencies are
+  external to TasteCode.
 
 Smart reframing writes an additional `REFRAME.md` report under
 `.planning/video/reframes/` and produces a vertical video output. OpenCV enables

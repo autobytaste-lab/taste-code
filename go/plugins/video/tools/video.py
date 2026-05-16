@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 
 ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
@@ -31,7 +32,22 @@ KINDS = {
 
 
 def read_input() -> dict:
-    raw = sys.stdin.read().strip()
+    if len(sys.argv) > 1 and sys.argv[1] in {"-h", "--help", "help"}:
+        ok({
+            "action": "help",
+            "usage": "video.py '{\"action\":\"pixelle\",\"topic\":\"...\"}'",
+            "actions": [
+                "list", "load", "search", "run", "new", "plan", "status",
+                "reframe", "demo", "pixelle", "pixelle_plan", "pixelle_setup",
+                "pixelle_check", "pixelle_run",
+            ],
+        })
+        sys.exit(0)
+    raw = ""
+    if len(sys.argv) > 1 and compact(sys.argv[1]).startswith("{"):
+        raw = sys.argv[1]
+    else:
+        raw = sys.stdin.read().strip()
     if not raw:
         return {}
     try:
@@ -577,6 +593,507 @@ def assistant_instructions(mode: str, state: dict) -> list[str]:
     elif mode == "youtube":
         base.insert(1, "Produce title, thumbnail, description, chapter, and publishing metadata variants.")
     return base
+
+
+
+
+def pixelle_topic(input_data: dict) -> str:
+    return first_text(input_data.get("topic"), input_data.get("objective"), input_data.get("prompt"), input_data.get("args"))
+
+
+def pixelle_bool(input_data: dict, key: str, default: bool = False) -> bool:
+    return parse_bool(input_data.get(key), default)
+
+
+def pixelle_backend(input_data: dict) -> dict:
+    backend_url = compact(input_data.get("backend_url") or input_data.get("api_url") or input_data.get("url"))
+    mode = compact(input_data.get("backend") or input_data.get("backend_mode") or "")
+    if not mode:
+        mode = "remote" if backend_url else "local"
+    if mode not in {"local", "remote", "dry_run"}:
+        fail("pixelle backend must be one of: local, remote, dry_run")
+    return {"mode": mode, "backend_url": backend_url}
+
+
+def pixelle_service_dir(input_data: dict) -> Path:
+    raw = compact(input_data.get("service_dir") or os.environ.get("PIXELLE_VIDEO_DIR") or "$HOME/.tastecode/services/pixelle-video")
+    return Path(os.path.expandvars(raw)).expanduser().resolve()
+
+
+def pixelle_config_path(input_data: dict, service_dir: Path) -> Path:
+    raw = compact(input_data.get("config_path") or input_data.get("config") or "")
+    if raw:
+        path = Path(os.path.expandvars(raw)).expanduser()
+        if not path.is_absolute():
+            path = service_dir / path
+        return path.resolve()
+    return (service_dir / "config.yaml").resolve()
+
+
+def pixelle_session_dir(paths: dict, input_data: dict, topic: str) -> tuple[str, Path]:
+    explicit = compact(input_data.get("session"))
+    if explicit:
+        session = safe_slug(explicit)
+    else:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        session = f"{safe_slug(topic or 'pixelle-video')}-{stamp}"
+    return session, (paths["video"] / "pixelle" / session).resolve()
+
+
+def redacted_env_names() -> list[str]:
+    return ["OPENAI_API_KEY", "DASHSCOPE_API_KEY", "DEEPSEEK_API_KEY", "PIXELLE_API_KEY", "COMFYUI_API_KEY", "RUNNINGHUB_API_KEY", "HF_TOKEN"]
+
+
+def pixelle_redact_text(text: str) -> str:
+    redacted = str(text or "")
+    for name in redacted_env_names():
+        value = os.environ.get(name)
+        if value:
+            redacted = redacted.replace(value, "<redacted>")
+    return redacted
+
+
+def run_pixelle_command(cmd: list[str], timeout: int = 20, cwd: Path | None = None) -> dict:
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+        )
+        return {
+            "ok": result.returncode == 0,
+            "returncode": result.returncode,
+            "stdout": pixelle_redact_text(result.stdout),
+            "stderr": pixelle_redact_text(result.stderr),
+            "timed_out": False,
+        }
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "ok": False,
+            "returncode": None,
+            "stdout": pixelle_redact_text(exc.stdout or ""),
+            "stderr": pixelle_redact_text(exc.stderr or "") + "\ncommand timed out",
+            "timed_out": True,
+        }
+
+
+def pixelle_checkout_state(service_dir: Path) -> str:
+    if not service_dir.exists():
+        return "missing"
+    if not service_dir.is_dir():
+        return "invalid"
+    markers = [
+        service_dir / ".git",
+        service_dir / "README.md",
+        service_dir / "pyproject.toml",
+        service_dir / "start_web.sh",
+    ]
+    if not any(path.exists() for path in markers):
+        return "invalid"
+    return "present"
+
+
+def ensure_pixelle_config(config_path: Path) -> dict:
+    if config_path.exists():
+        return {"created": False, "path": str(config_path), "status": "present"}
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(pixelle_config_example(), encoding="utf-8")
+    return {"created": True, "path": str(config_path), "status": "created"}
+
+
+def ensure_pixelle_checkout(input_data: dict, service_dir: Path) -> dict:
+    state = pixelle_checkout_state(service_dir)
+    repo_url = compact(input_data.get("repo_url") or os.environ.get("PIXELLE_VIDEO_REPO") or "https://github.com/AIDC-AI/Pixelle-Video.git")
+    if state == "present":
+        return {"status": "present", "attempted": False, "service_dir": str(service_dir), "repo_url": repo_url}
+    if state == "invalid":
+        return {"status": "invalid", "attempted": False, "service_dir": str(service_dir), "repo_url": repo_url, "error": "service_dir exists but does not look like Pixelle-Video"}
+    parent = service_dir.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    result = run_pixelle_command(["git", "clone", repo_url, str(service_dir)], timeout=int(input_data.get("clone_timeout") or 120))
+    status = "cloned" if result.get("ok") else "clone_failed"
+    return {"status": status, "attempted": True, "service_dir": str(service_dir), "repo_url": repo_url, "result": result}
+
+
+def pixelle_command_preview(input_data: dict, job_path: Path, service_dir: Path, config_path: Path, backend: dict) -> dict:
+    topic = pixelle_topic(input_data)
+    if backend["mode"] == "remote" and backend.get("backend_url"):
+        return {
+            "kind": "remote_request",
+            "method": "POST",
+            "url": backend["backend_url"].rstrip("/") + "/api/videos/generate",
+            "headers": {"Authorization": "Bearer ${PIXELLE_API_KEY:-<redacted>}"},
+            "body": {
+                "topic": topic,
+                "style": compact(input_data.get("style") or input_data.get("template")),
+                "aspect_ratio": compact(input_data.get("aspect_ratio") or "9:16"),
+                "duration": int_value(input_data, "duration", 30, 5, 600),
+            },
+        }
+    return {
+        "kind": "local_manual_steps",
+        "commands": [
+            f"cd {service_dir}",
+            f"cp config.example.yaml {config_path}  # edit locally; do not commit secrets",
+            "./start_web.sh  # or use Pixelle-Video's documented Docker/uv startup",
+            f"# Submit the job described in {job_path} through the Pixelle web/API UI",
+        ],
+    }
+
+
+def pixelle_config_example() -> str:
+    return """# Pixelle-Video example config fragment generated by TasteCode.
+# Do not place real secrets in this repository unless it is your private config path.
+llm:
+  provider: openai-compatible
+  api_key_env: OPENAI_API_KEY
+image_video:
+  comfyui_url: http://127.0.0.1:8188
+  comfyui_api_key_env: COMFYUI_API_KEY
+tts:
+  provider: edge-tts
+output:
+  directory: ./outputs
+"""
+
+
+def make_pixelle_readme(job: dict, helper_path: Path, command_preview: dict) -> str:
+    return f"""# Pixelle-Video TasteCode Session
+
+This folder contains a safe handoff for a Pixelle-Video short-video job. TasteCode does not vendor Pixelle-Video and does not run model/GPU generation unless you explicitly configure and confirm it.
+
+## Job
+
+- Topic: {job.get('topic') or '(setup/check only)'}
+- Backend: {job.get('backend_mode')}
+- Aspect ratio: {job.get('aspect_ratio')}
+- Duration: {job.get('duration')} seconds
+- Style/template: {job.get('style') or '(default)'}
+
+## Files
+
+- `job.json` — normalized job metadata.
+- `status.json` — current readiness/run status.
+- `pixelle.config.example.yaml` — no-secret config sketch.
+- Helper: `{helper_path}`
+
+## Next steps
+
+1. Run `{helper_path} status` to inspect local readiness without network access.
+2. If needed, clone/install Pixelle-Video manually or with explicit helper commands.
+3. Put real secrets only in your Pixelle config or environment; do not paste them into TasteCode prompts.
+4. Use the command/request preview in `status.json` to submit the job when ready.
+
+## Preview
+
+```json
+{json.dumps(command_preview, ensure_ascii=False, indent=2)}
+```
+"""
+
+
+def write_pixelle_helper(helper_path: Path, service_dir: Path) -> None:
+    helper_path.parent.mkdir(parents=True, exist_ok=True)
+    script = f"""#!/bin/sh
+set -eu
+SERVICE_DIR="${{PIXELLE_VIDEO_DIR:-{service_dir}}}"
+REPO_URL="${{PIXELLE_VIDEO_REPO:-https://github.com/AIDC-AI/Pixelle-Video.git}}"
+redact_env() {{
+  for name in OPENAI_API_KEY DASHSCOPE_API_KEY DEEPSEEK_API_KEY PIXELLE_API_KEY COMFYUI_API_KEY RUNNINGHUB_API_KEY HF_TOKEN; do
+    eval "value=\\${{$name:-}}"
+    if [ -n "$value" ]; then echo "$name=<set:redacted>"; else echo "$name=<unset>"; fi
+  done
+}}
+checkout_state() {{
+  if [ ! -e "$SERVICE_DIR" ]; then echo "missing"; return; fi
+  if [ ! -d "$SERVICE_DIR" ]; then echo "invalid"; return; fi
+  if [ -d "$SERVICE_DIR/.git" ] || [ -f "$SERVICE_DIR/README.md" ] || [ -f "$SERVICE_DIR/pyproject.toml" ] || [ -x "$SERVICE_DIR/start_web.sh" ]; then
+    echo "present"
+  else
+    echo "invalid"
+  fi
+}}
+case "${{1:-status}}" in
+  status)
+    echo "Pixelle-Video helper status"
+    echo "service_dir=$SERVICE_DIR"
+    command -v git >/dev/null 2>&1 && echo "git=available" || echo "git=missing"
+    command -v python3 >/dev/null 2>&1 && echo "python3=available" || echo "python3=missing"
+    command -v docker >/dev/null 2>&1 && echo "docker=available" || echo "docker=missing"
+    echo "checkout=$(checkout_state)"
+    [ -f "$SERVICE_DIR/config.yaml" ] && echo "config=present" || echo "config=missing"
+    redact_env
+    ;;
+  ensure-checkout)
+    state="$(checkout_state)"
+    echo "checkout=$state"
+    if [ "$state" = "missing" ]; then
+      mkdir -p "$(dirname "$SERVICE_DIR")"
+      git clone "$REPO_URL" "$SERVICE_DIR"
+    elif [ "$state" = "invalid" ]; then
+      echo "service_dir exists but does not look like Pixelle-Video: $SERVICE_DIR" >&2
+      exit 1
+    fi
+    ;;
+  ensure-config)
+    config="${{2:-$SERVICE_DIR/config.yaml}}"
+    if [ -f "$config" ]; then
+      echo "config=present"
+    else
+      mkdir -p "$(dirname "$config")"
+      cat >"$config" <<'YAML'
+# Pixelle-Video example config fragment generated by TasteCode.
+# Fill secrets locally via environment variables; do not commit real keys.
+llm:
+  provider: openai-compatible
+  api_key_env: OPENAI_API_KEY
+image_video:
+  comfyui_url: http://127.0.0.1:8188
+  comfyui_api_key_env: COMFYUI_API_KEY
+tts:
+  provider: edge-tts
+output:
+  directory: ./outputs
+YAML
+      echo "config=created"
+    fi
+    ;;
+  submit)
+    job="${{2:-}}"
+    if [ -z "$job" ]; then echo "submit requires job.json" >&2; exit 2; fi
+    if [ ! -f "$job" ]; then echo "job not found: $job" >&2; exit 2; fi
+    if [ -x "$SERVICE_DIR/tastecode-submit.sh" ]; then
+      cd "$SERVICE_DIR" && "$SERVICE_DIR/tastecode-submit.sh" "$job"
+    elif [ -x "$SERVICE_DIR/start_web.sh" ]; then
+      echo "checkout ready; submit $job through Pixelle-Video web/API. start_web.sh is available."
+    else
+      echo "no TasteCode submit adapter found; submit $job through Pixelle-Video after starting its documented service" >&2
+      exit 3
+    fi
+    ;;
+  watch)
+    echo "watch_id=${{2:-}}"
+    echo "Watch Pixelle progress in its service UI or generated output directory."
+    ;;
+  dry-run-job)
+    echo "job_path=${{2:-}}"
+    echo "Submit this job through Pixelle-Video after configuring models, TTS, and ComfyUI."
+    ;;
+  clone)
+    "$0" ensure-checkout
+    ;;
+  install)
+    echo "Install is intentionally manual. Review Pixelle-Video README, then run uv/pip/docker commands inside $SERVICE_DIR."
+    echo "No dependencies were installed by this helper."
+    ;;
+  start-web)
+    echo "Would start Pixelle web service from $SERVICE_DIR. Set PIXELLE_HELPER_CONFIRM=1 to run start_web.sh if present."
+    if [ "${{PIXELLE_HELPER_CONFIRM:-}}" = "1" ] && [ -x "$SERVICE_DIR/start_web.sh" ]; then
+      cd "$SERVICE_DIR" && ./start_web.sh
+    fi
+    ;;
+  check-config)
+    [ -f "${{2:-$SERVICE_DIR/config.yaml}}" ] && echo "config=present" || echo "config=missing"
+    ;;
+  *)
+    echo "usage: $0 [status|ensure-checkout|ensure-config [config]|submit <job.json>|watch [id]|dry-run-job <job.json>|clone|install|start-web|check-config]" >&2
+    exit 2
+    ;;
+esac
+"""
+    helper_path.write_text(script, encoding="utf-8")
+    helper_path.chmod(0o755)
+
+
+def pixelle_readiness(input_data: dict, service_dir: Path, config_path: Path, backend: dict) -> tuple[list[dict], list[str]]:
+    checks: list[dict] = []
+    warnings: list[str] = []
+    def add(name: str, ok_value: bool, detail: str, required: bool = False):
+        checks.append({"name": name, "ok": bool(ok_value), "detail": detail, "required": required})
+        if required and not ok_value:
+            warnings.append(detail)
+    add("python3", bool(shutil.which("python3")), "python3 is available" if shutil.which("python3") else "python3 is missing", True)
+    add("git", bool(shutil.which("git")), "git is available" if shutil.which("git") else "git is missing", False)
+    add("service_dir", service_dir.exists(), f"service dir exists: {service_dir}" if service_dir.exists() else f"service dir missing: {service_dir}", False)
+    add("config_path", config_path.exists(), f"config exists: {config_path}" if config_path.exists() else f"config missing: {config_path}", False)
+    if backend["mode"] == "remote":
+        add("backend_url", bool(backend.get("backend_url")), "backend_url configured" if backend.get("backend_url") else "backend_url not configured", pixelle_bool(input_data, "strict", False))
+        if backend.get("backend_url") and pixelle_bool(input_data, "probe", False):
+            try:
+                req = Request(backend["backend_url"], method="GET", headers={"User-Agent": "TasteCode Pixelle check"})
+                with urlopen(req, timeout=3) as resp:
+                    add("backend_probe", 200 <= int(resp.status) < 500, f"backend responded with HTTP {resp.status}", False)
+            except Exception as exc:
+                add("backend_probe", False, f"backend probe failed: {exc}", pixelle_bool(input_data, "strict", False))
+    return checks, warnings
+
+
+
+def submit_pixelle_job(helper_path: Path, job_path: Path, session_dir: Path, service_dir: Path, input_data: dict) -> dict:
+    log_path = session_dir / "submit.log"
+    timeout = int(input_data.get("submit_timeout") or 20)
+    result = run_pixelle_command([str(helper_path), "submit", str(job_path)], timeout=timeout)
+    log_path.write_text(
+        "# Pixelle submit log\n\n"
+        f"service_dir={service_dir}\n"
+        f"job_path={job_path}\n"
+        f"returncode={result.get('returncode')}\n"
+        f"timed_out={result.get('timed_out')}\n\n"
+        "## stdout\n"
+        f"{result.get('stdout') or ''}\n\n"
+        "## stderr\n"
+        f"{result.get('stderr') or ''}\n",
+        encoding="utf-8",
+    )
+    output_dir = service_dir / "outputs"
+    return {
+        "status": "submitted" if result.get("ok") else "submit_failed",
+        "ok": bool(result.get("ok")),
+        "returncode": result.get("returncode"),
+        "timed_out": result.get("timed_out"),
+        "log_path": str(log_path),
+        "expected_output_dir": str(output_dir),
+        "stdout": compact(result.get("stdout"))[:800],
+        "stderr": compact(result.get("stderr"))[:800],
+    }
+
+def create_pixelle_session(input_data: dict, action: str) -> None:
+    topic = pixelle_topic(input_data)
+    if action in {"pixelle", "pixelle_plan", "pixelle_run"} and not topic:
+        fail("pixelle topic is required for plan/run actions; provide topic, objective, prompt, or args")
+    paths = video_paths(input_data)
+    service_dir = pixelle_service_dir(input_data)
+    config_path = pixelle_config_path(input_data, service_dir)
+    backend = pixelle_backend(input_data)
+    session, session_dir = pixelle_session_dir(paths, input_data, topic or action)
+    helper_path = (paths["video"] / "pixelle" / "bin" / "pixelle-helper").resolve()
+    duration = int_value(input_data, "duration", 30, 5, 600)
+    plan_only = action == "pixelle_plan"
+    dry_default = action in {"pixelle_plan", "pixelle_setup", "pixelle_check"}
+    dry_run = pixelle_bool(input_data, "dry_run", dry_default)
+    live_requested = action in {"pixelle", "pixelle_run"} and not dry_run and not plan_only
+    session_dir.mkdir(parents=True, exist_ok=True)
+    write_pixelle_helper(helper_path, service_dir)
+    job_path = session_dir / "job.json"
+    status_path = session_dir / "status.json"
+    report_path = session_dir / "README.md"
+    command_preview = pixelle_command_preview(input_data, job_path, service_dir, config_path, backend)
+    checks, warnings = pixelle_readiness(input_data, service_dir, config_path, backend)
+
+    checkout_result = {"status": pixelle_checkout_state(service_dir), "attempted": False, "service_dir": str(service_dir)}
+    config_result = {"status": "present" if config_path.exists() else "missing", "created": False, "path": str(config_path)}
+    submit_result = None
+    status_value = "planned"
+
+    if action == "pixelle_check":
+        status_value = "checked"
+    elif action == "pixelle_setup":
+        config_result = ensure_pixelle_config(config_path) if pixelle_bool(input_data, "create_config", False) else config_result
+        status_value = "helper_ready"
+    elif dry_run or plan_only:
+        status_value = "planned"
+    elif live_requested:
+        if backend["mode"] == "remote":
+            status_value = "ready_for_remote_submission" if backend.get("backend_url") else "setup_required"
+        else:
+            checkout_result = ensure_pixelle_checkout(input_data, service_dir)
+            if checkout_result.get("status") in {"missing", "invalid", "clone_failed"}:
+                status_value = "setup_required"
+            else:
+                config_result = ensure_pixelle_config(config_path)
+                if config_result.get("created"):
+                    status_value = "config_required"
+                else:
+                    status_value = "pending_submit"
+
+    now = utc_now()
+    job = {
+        "session": session,
+        "created_at": now,
+        "updated_at": now,
+        "requested_action": action,
+        "topic": topic,
+        "style": compact(input_data.get("style") or input_data.get("template")),
+        "template": compact(input_data.get("template") or input_data.get("style")),
+        "aspect_ratio": compact(input_data.get("aspect_ratio") or "9:16"),
+        "duration": duration,
+        "backend_mode": backend["mode"],
+        "backend_url": backend.get("backend_url", ""),
+        "service_dir": str(service_dir),
+        "config_path": str(config_path),
+        "expected_output_dir": str(service_dir / "outputs"),
+        "checkout": checkout_result,
+        "config": config_result,
+        "dry_run": dry_run,
+        "live_requested": live_requested,
+        "secret_env_names": redacted_env_names(),
+    }
+    job_path.write_text(json.dumps(job, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    if status_value == "pending_submit":
+        submit_result = submit_pixelle_job(helper_path, job_path, session_dir, service_dir, input_data)
+        status_value = submit_result["status"]
+        job["submit"] = submit_result
+        job["updated_at"] = utc_now()
+        job_path.write_text(json.dumps(job, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    status_doc = {
+        "session": session,
+        "status": status_value,
+        "updated_at": utc_now(),
+        "checks": checks,
+        "warnings": warnings,
+        "checkout": checkout_result,
+        "config": config_result,
+        "submit": submit_result,
+        "command_preview": command_preview,
+        "note": "TasteCode will submit to local Pixelle only when checkout and config are present; dry_run=true and pixelle_plan remain planning-only.",
+    }
+    status_path.write_text(json.dumps(status_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (session_dir / "pixelle.config.example.yaml").write_text(pixelle_config_example(), encoding="utf-8")
+    report_path.write_text(make_pixelle_readme(job, helper_path, command_preview), encoding="utf-8")
+    paths["tastecode"].mkdir(parents=True, exist_ok=True)
+    paths["state"].write_text(json.dumps({**job, "status": status_value, "mode": "pixelle", "video_dir": str(session_dir)}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if pixelle_bool(input_data, "strict", False) and any(not item.get("ok") and item.get("required") for item in checks):
+        fail("pixelle strict readiness check failed; inspect generated status.json")
+    next_steps = [
+        f"{helper_path} status",
+        f"Review {job_path}",
+    ]
+    if status_value == "setup_required":
+        next_steps.append(f"{helper_path} ensure-checkout")
+    elif status_value == "config_required":
+        next_steps.append(f"Edit generated config at {config_path}, then rerun /video pixelle topic=\"{topic}\"")
+    elif status_value == "submitted":
+        next_steps.append(f"Watch Pixelle outputs under {service_dir / 'outputs'}")
+    elif status_value == "submit_failed":
+        next_steps.append(f"Inspect {submit_result.get('log_path') if submit_result else status_path}")
+    else:
+        next_steps.append("Configure Pixelle-Video secrets via env/config outside TasteCode prompts")
+    ok({
+        "action": action,
+        "status": status_value,
+        "mode": "pixelle",
+        "session": session,
+        "session_dir": str(session_dir),
+        "job_path": str(job_path),
+        "status_path": str(status_path),
+        "report_path": str(report_path),
+        "helper_path": str(helper_path),
+        "dry_run": dry_run,
+        "live_requested": live_requested,
+        "checkout": checkout_result,
+        "config": config_result,
+        "submit": submit_result,
+        "checks": checks,
+        "warnings": warnings,
+        "command_preview": command_preview,
+        "next_steps": next_steps,
+    })
 
 
 def create_session(input_data: dict, action: str) -> None:
@@ -2084,6 +2601,10 @@ def main() -> None:
         "mobile-demo": "demo",
         "mobile_demo": "demo",
         "story": "storyboard",
+        "pixelle-plan": "pixelle_plan",
+        "pixelle-setup": "pixelle_setup",
+        "pixelle-check": "pixelle_check",
+        "pixelle-run": "pixelle_run",
     }
     action = aliases.get(action, action)
     if action == "list":
@@ -2100,6 +2621,8 @@ def main() -> None:
         reframe_video(input_data)
     elif action == "demo":
         process_demo_video(input_data)
+    elif action in {"pixelle", "pixelle_plan", "pixelle_setup", "pixelle_check", "pixelle_run"}:
+        create_pixelle_session(input_data, action)
     elif action in {"new", "plan", "short", "shorts", "generate", "ugc", "ai_short", "ai_shorts", "clip", "clip_generator", "youtube", "youtube_studio", "storyboard", "render_plan", "scaffold"}:
         create_session(input_data, action)
     else:

@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "description": "Short-form video planning and production workflow plugin inspired by OpenShorts: clip generation, AI shorts, captions, hooks, render plans, QA, and publishing handoff.",
   "defaultEnabled": true,
-  "permissions": ["read", "write"],
+  "permissions": [
+    "read",
+    "write"
+  ],
   "ui": {
     "rightSidebarTabs": [
       {
@@ -32,6 +35,37 @@
             "id": "storyboard",
             "label": "Storyboard",
             "action": "storyboard"
+          },
+          {
+            "id": "pixelle",
+            "label": "Pixelle Generate",
+            "action": "pixelle",
+            "description": "Generate with local Pixelle when configured; otherwise bootstrap checkout/config and show next steps.",
+            "primary": false
+          },
+          {
+            "id": "pixelle_plan",
+            "label": "Pixelle Plan",
+            "action": "pixelle_plan",
+            "description": "Scaffold a Pixelle-Video job without cloning, configuring, or generating."
+          },
+          {
+            "id": "pixelle_setup",
+            "label": "Pixelle Setup",
+            "action": "pixelle_setup",
+            "description": "Write the local helper and optionally create a no-secret Pixelle config template."
+          },
+          {
+            "id": "pixelle_check",
+            "label": "Pixelle Check",
+            "action": "pixelle_check",
+            "description": "Check local/remote Pixelle readiness only; no clone, config creation, or generation."
+          },
+          {
+            "id": "pixelle_run",
+            "label": "Pixelle Run",
+            "action": "pixelle_run",
+            "description": "Explicit generation alias: submit with local Pixelle when checkout and config are ready."
           }
         ]
       }
@@ -71,14 +105,24 @@
               "demo",
               "app_demo",
               "desktop_demo",
+              "pixelle",
+              "pixelle_plan",
+              "pixelle_setup",
+              "pixelle_check",
+              "pixelle_run",
               "status",
               "scaffold"
             ],
-            "description": "Asset operation or video workflow action."
+            "description": "Asset operation or video workflow action, including Pixelle generate-if-ready, plan-only, setup, check, and run actions."
           },
           "type": {
             "type": "string",
-            "enum": ["command", "workflow", "agent", "reference"],
+            "enum": [
+              "command",
+              "workflow",
+              "agent",
+              "reference"
+            ],
             "description": "Asset type for load/search."
           },
           "name": {
@@ -107,7 +151,16 @@
           },
           "mode": {
             "type": "string",
-            "enum": ["short", "ugc", "clip", "youtube", "render", "reframe", "demo", "implementation"],
+            "enum": [
+              "short",
+              "ugc",
+              "clip",
+              "youtube",
+              "render",
+              "reframe",
+              "demo",
+              "implementation"
+            ],
             "description": "Video workflow mode. Defaults from the action."
           },
           "url": {
@@ -162,12 +215,26 @@
           },
           "strategy": {
             "type": "string",
-            "enum": ["smart", "auto", "background", "fallback", "blur", "letterbox"],
+            "enum": [
+              "smart",
+              "auto",
+              "background",
+              "fallback",
+              "blur",
+              "letterbox"
+            ],
             "description": "Reframe strategy. smart uses OpenCV action-aware tracking; background uses FFmpeg blur/fill fallback."
           },
           "focus_mode": {
             "type": "string",
-            "enum": ["auto", "subject", "action", "cursor", "motion", "window"],
+            "enum": [
+              "auto",
+              "subject",
+              "action",
+              "cursor",
+              "motion",
+              "window"
+            ],
             "description": "Smart reframe focus target. auto follows faces/people first, then mouse/cursor, keyboard typing changes, active windows, and screen action/motion for macOS/desktop recordings."
           },
           "sample_interval": {
@@ -190,12 +257,22 @@
           },
           "zoom_mode": {
             "type": "string",
-            "enum": ["auto", "fit", "off"],
+            "enum": [
+              "auto",
+              "fit",
+              "off"
+            ],
             "description": "Smart zoom behavior. auto/fit adjusts crop scale to keep the subject or active window visible; off keeps a fixed crop."
           },
           "fit_mode": {
             "type": "string",
-            "enum": ["auto", "contain", "fit", "crop", "off"],
+            "enum": [
+              "auto",
+              "contain",
+              "fit",
+              "crop",
+              "off"
+            ],
             "description": "How to handle a subject/window too large for the vertical crop. auto/contain can place the focus region over a blurred background so it fits the frame."
           },
           "window_fit": {
@@ -316,6 +393,72 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "local",
+              "remote",
+              "dry_run"
+            ],
+            "description": "Pixelle backend mode. local prepares a local checkout handoff; remote prepares a redacted API request preview; dry_run never executes."
+          },
+          "backend_mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "remote",
+              "dry_run"
+            ],
+            "description": "Alias for backend."
+          },
+          "backend_url": {
+            "type": "string",
+            "description": "Optional Pixelle remote web/API base URL. Probed only when probe=true."
+          },
+          "api_url": {
+            "type": "string",
+            "description": "Alias for backend_url."
+          },
+          "service_dir": {
+            "type": "string",
+            "description": "Local Pixelle-Video checkout path. Defaults to $HOME/.tastecode/services/pixelle-video."
+          },
+          "config_path": {
+            "type": "string",
+            "description": "Pixelle config path. Secret values should live in the config/env, not in TasteCode prompts."
+          },
+          "config": {
+            "type": "string",
+            "description": "Alias for config_path."
+          },
+          "style": {
+            "type": "string",
+            "description": "Optional Pixelle visual style guidance."
+          },
+          "template": {
+            "type": "string",
+            "description": "Optional Pixelle template/workflow name."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "When true, write plans and previews but do not attempt live Pixelle generation."
+          },
+          "run": {
+            "type": "boolean",
+            "description": "For action=pixelle, request the guarded run path instead of plan-only behavior."
+          },
+          "confirm_live": {
+            "type": "boolean",
+            "description": "Explicit opt-in required for non-dry-run Pixelle live handoff."
+          },
+          "probe": {
+            "type": "boolean",
+            "description": "For pixelle_check, optionally probe backend_url with a short HTTP request."
+          },
+          "strict": {
+            "type": "boolean",
+            "description": "For pixelle_check/setup, fail when required readiness checks fail."
           }
         }
       },
