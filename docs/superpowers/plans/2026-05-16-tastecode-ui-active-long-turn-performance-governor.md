@@ -1046,7 +1046,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "fix: skip unchanged inactive
 - Modify: `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_content.dart`
 - Test: `clients/flutter/tastecode_ui/test/conversation_cheap_streaming_test.dart`
 
-- [ ] **Step 1: Add a widget regression test for completed rich display**
+- [x] **Step 1: Add a widget regression test for completed rich display**
 
 Append this test to `clients/flutter/tastecode_ui/test/conversation_cheap_streaming_test.dart`:
 
@@ -1071,7 +1071,7 @@ testWidgets('completed rich display survives row containment', (tester) async {
 });
 ```
 
-- [ ] **Step 2: Run the regression test**
+- [x] **Step 2: Run the regression test**
 
 Run:
 
@@ -1082,7 +1082,7 @@ flutter test test/conversation_cheap_streaming_test.dart --plain-name "completed
 
 Expected: PASS before code changes.
 
-- [ ] **Step 3: Wrap stable rows in `RepaintBoundary`**
+- [x] **Step 3: Wrap stable rows in `RepaintBoundary`**
 
 In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_content.dart`, inside the `ListView.builder` item builder, compute:
 
@@ -1146,7 +1146,7 @@ Then wrap the existing `_ConversationEntrance(...)` return value so stable rows 
 
 Keep all existing callback bodies identical; only introduce `stableRow`, `row`, and `RepaintBoundary`.
 
-- [ ] **Step 4: Run conversation rendering regressions**
+- [x] **Step 4: Run conversation rendering regressions**
 
 Run:
 
@@ -1157,7 +1157,7 @@ flutter test test/conversation_cheap_streaming_test.dart test/conversation_merma
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit row containment**
+- [x] **Step 5: Commit row containment**
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/app/taste_code_home_content.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/conversation_cheap_streaming_test.dart

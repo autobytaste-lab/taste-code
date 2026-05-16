@@ -128,7 +128,10 @@ class _TasteCodeConversationSurface extends StatelessWidget {
             itemCount: messages.length,
             itemBuilder: (context, index) {
               final message = messages[index];
-              return _ConversationEntrance(
+              final stableRow = message.turnDone ||
+                  index < messages.length - 1 ||
+                  message.role == MessageRole.user;
+              final row = _ConversationEntrance(
                 key: ValueKey(
                   '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
                 ),
@@ -171,6 +174,10 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                   ),
                 ),
               );
+              if (!stableRow) {
+                return row;
+              }
+              return RepaintBoundary(child: row);
             },
           );
         },
