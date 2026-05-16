@@ -195,6 +195,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       userNearBottom: _isScrollNearBottom(),
     );
     final decision = governorDecision.policy;
+    _conversationStore.enforceCachePressure(
+      activeChatId: chat.id,
+      highPressure: governorDecision.evictInactiveDetails,
+    );
     _chatPerformanceProbe.recordPolicyDecision(
       decision,
       snapshot: snapshot,

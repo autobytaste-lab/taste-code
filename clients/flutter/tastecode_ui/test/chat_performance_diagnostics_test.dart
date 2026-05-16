@@ -551,6 +551,42 @@ void main() {
       expect(store.detailFor('waiting'), isNotNull);
       expect(store.detailEvictionCount, 0);
     });
+
+    test('enforceCachePressure evicts inactive details only under pressure',
+        () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+      );
+      final active = ChatConversation(id: 'active', title: 'Active');
+      final old = ChatConversation(id: 'old', title: 'Old')
+        ..messages.add(ChatMessage.user('old text'));
+
+      store.activateHydrated(active);
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: old,
+        lastAccessedAt: DateTime(2026, 1, 1),
+      ));
+
+      // Simulate a later active-chat switch that leaves the previous active
+      // detail cached; this creates inactive pressure without adding a new
+      // detail through the auto-compacting cache path.
+      store.activeChatId = 'recent';
+      final before = store.detailEvictionCount;
+      store.enforceCachePressure(activeChatId: 'recent', highPressure: false);
+
+      expect(store.detailEvictionCount, before);
+      expect(store.detailFor('active'), isNotNull);
+      expect(store.detailFor('old'), isNotNull);
+
+      store.enforceCachePressure(activeChatId: 'recent', highPressure: true);
+
+      expect(store.detailEvictionCount, greaterThan(before));
+      expect(store.detailFor('old'), isNull);
+      expect(store.detailFor('active'), isNotNull);
+      expect(store.summaryFor('old'), isNotNull);
+      expect(store.summaryFor('old')!.hydrated, isFalse);
+    });
   });
 
   group('ChatPerformanceProbe', () {
