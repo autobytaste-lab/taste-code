@@ -228,6 +228,145 @@ class ChatPerformancePolicy {
   }
 }
 
+enum ChatPerformanceEventKind {
+  text,
+  reasoning,
+  tool,
+  ask,
+  done,
+  error,
+  stopped,
+  compaction,
+  heartbeat,
+  other,
+}
+
+enum ChatPerformanceScrollAction {
+  none,
+  followNow,
+  coalesce,
+}
+
+@immutable
+class ChatPerformanceGovernorDecision {
+  const ChatPerformanceGovernorDecision({
+    required this.policy,
+    required this.streamFlushDelay,
+    required this.flushPendingTextNow,
+    required this.notifyActiveConversation,
+    required this.notifySummaries,
+    required this.scrollAction,
+    required this.evictInactiveDetails,
+  });
+
+  final ChatPerformanceDecision policy;
+  final Duration streamFlushDelay;
+  final bool flushPendingTextNow;
+  final bool notifyActiveConversation;
+  final bool notifySummaries;
+  final ChatPerformanceScrollAction scrollAction;
+  final bool evictInactiveDetails;
+
+  Map<String, Object> toLogFields() => {
+        ...policy.toLogFields(),
+        'streamFlushDelayMs': streamFlushDelay.inMilliseconds,
+        'flushPendingTextNow': flushPendingTextNow,
+        'notifyActiveConversation': notifyActiveConversation,
+        'notifySummaries': notifySummaries,
+        'scrollAction': scrollAction.name,
+        'evictInactiveDetails': evictInactiveDetails,
+      };
+}
+
+class ChatPerformanceGovernor {
+  const ChatPerformanceGovernor({
+    this.policy = const ChatPerformancePolicy(),
+    this.maxStreamFlushDelay = const Duration(milliseconds: 160),
+  });
+
+  final ChatPerformancePolicy policy;
+  final Duration maxStreamFlushDelay;
+
+  ChatPerformanceGovernorDecision evaluate(
+    ChatPerformanceSnapshot snapshot, {
+    required ChatPerformanceEventKind eventKind,
+    required bool chatActive,
+    required bool userNearBottom,
+  }) {
+    final safeSnapshot = _snapshotIsValid(snapshot)
+        ? snapshot
+        : ChatPerformanceSnapshot.empty(activeChatId: snapshot.activeChatId);
+    final policyDecision = policy.evaluate(safeSnapshot);
+    final terminal = _eventFlushesImmediately(eventKind);
+    final notifyActive = chatActive;
+    final notifySummaries = !chatActive ||
+        terminal ||
+        eventKind == ChatPerformanceEventKind.tool ||
+        eventKind == ChatPerformanceEventKind.ask ||
+        eventKind == ChatPerformanceEventKind.compaction;
+    final delay =
+        terminal ? Duration.zero : _boundedDelay(policyDecision.streamFlushDelay);
+    final scrollAction = !chatActive || !userNearBottom
+        ? ChatPerformanceScrollAction.none
+        : terminal
+            ? ChatPerformanceScrollAction.followNow
+            : policyDecision.relaxStreamFlushCadence
+                ? ChatPerformanceScrollAction.coalesce
+                : ChatPerformanceScrollAction.followNow;
+
+    return ChatPerformanceGovernorDecision(
+      policy: policyDecision,
+      streamFlushDelay: delay,
+      flushPendingTextNow: terminal,
+      notifyActiveConversation: notifyActive,
+      notifySummaries: notifySummaries,
+      scrollAction: scrollAction,
+      evictInactiveDetails: policyDecision.evictInactiveDetails,
+    );
+  }
+
+  Duration _boundedDelay(Duration delay) {
+    if (delay > maxStreamFlushDelay) {
+      return maxStreamFlushDelay;
+    }
+    if (delay.isNegative) {
+      return policy.normalStreamFlushDelay;
+    }
+    return delay;
+  }
+
+  bool _eventFlushesImmediately(ChatPerformanceEventKind eventKind) {
+    switch (eventKind) {
+      case ChatPerformanceEventKind.ask:
+      case ChatPerformanceEventKind.done:
+      case ChatPerformanceEventKind.error:
+      case ChatPerformanceEventKind.stopped:
+        return true;
+      case ChatPerformanceEventKind.text:
+      case ChatPerformanceEventKind.reasoning:
+      case ChatPerformanceEventKind.tool:
+      case ChatPerformanceEventKind.compaction:
+      case ChatPerformanceEventKind.heartbeat:
+      case ChatPerformanceEventKind.other:
+        return false;
+    }
+  }
+
+  bool _snapshotIsValid(ChatPerformanceSnapshot snapshot) {
+    return snapshot.messageCount >= 0 &&
+        snapshot.userMessageCount >= 0 &&
+        snapshot.assistantMessageCount >= 0 &&
+        snapshot.totalRetainedTextChars >= 0 &&
+        snapshot.activeAssistantTextChars >= 0 &&
+        snapshot.queuedInputCount >= 0 &&
+        snapshot.pendingStreamTextChars >= 0 &&
+        snapshot.hydratedConversationCount >= 0 &&
+        snapshot.cachedSummaryCount >= 0 &&
+        snapshot.visibleMessageCountEstimate >= 0 &&
+        snapshot.markdownBlockCountEstimate >= 0;
+  }
+}
+
 @immutable
 class ChatPerformanceCounters {
   const ChatPerformanceCounters({
