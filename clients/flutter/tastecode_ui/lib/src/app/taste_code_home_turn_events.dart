@@ -125,6 +125,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   }
 
   void _applyInactiveEventToSummary(ChatConversation chat, RuntimeEvent event) {
+    final previousSummary = _conversationStore.summaryFor(chat.id);
     var summary = _summaryForChat(chat).copyWith(
       active: false,
       hydrated: _conversationStore.detailFor(chat.id) != null,
@@ -314,7 +315,11 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
 
     _conversationStore.upsertSummary(summary);
-    _notifyConversationSummariesChanged();
+    final changed = previousSummary == null ||
+        conversationSummaryVisibleFieldsChanged(previousSummary, summary);
+    if (changed) {
+      _notifyConversationSummariesChanged();
+    }
     if ((event.type == 'done' || event.type == 'error') &&
         _eventShouldRefreshDiff(event)) {
       _scheduleAutoDiffRefresh();

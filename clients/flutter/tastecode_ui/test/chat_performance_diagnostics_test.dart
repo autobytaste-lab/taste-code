@@ -472,6 +472,24 @@ void main() {
   });
 
   group('ConversationStore diagnostics', () {
+    test('conversationSummaryVisibleFieldsChanged detects visible changes', () {
+      final chat = ChatConversation(id: 'chat-summary', title: 'Summary')
+        ..status = 'running';
+      final summary = ConversationSummary.fromChat(chat, active: false);
+
+      expect(
+        conversationSummaryVisibleFieldsChanged(summary, summary.copyWith()),
+        isFalse,
+      );
+      expect(
+        conversationSummaryVisibleFieldsChanged(
+          summary,
+          summary.copyWith(status: 'using tools'),
+        ),
+        isTrue,
+      );
+    });
+
     test('reports cached summary and hydrated detail counts', () {
       final store = ConversationStore();
       final active = ChatConversation(id: 'active', title: 'Active');

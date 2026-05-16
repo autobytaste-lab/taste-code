@@ -944,7 +944,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "fix: evict inactive chat det
 - Modify: `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_events.dart`
 - Test: `clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart`
 
-- [ ] **Step 1: Add a pure summary equality helper test**
+- [x] **Step 1: Add a pure summary equality helper test**
 
 Add this test to `chat_performance_diagnostics_test.dart` near the store tests:
 
@@ -966,7 +966,7 @@ test('conversationSummaryVisibleFieldsChanged detects visible changes', () {
 });
 ```
 
-- [ ] **Step 2: Run the summary test**
+- [x] **Step 2: Run the summary test**
 
 Run:
 
@@ -977,7 +977,7 @@ flutter test test/chat_performance_diagnostics_test.dart --plain-name "summary"
 
 Expected: PASS if equality exists, or FAIL with missing `conversationSummaryVisibleFieldsChanged` if the helper is needed.
 
-- [ ] **Step 3: Add the visible-fields helper**
+- [x] **Step 3: Add the visible-fields helper**
 
 Add this top-level helper in `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart` immediately after `class ConversationSummary`:
 
@@ -999,7 +999,7 @@ bool conversationSummaryVisibleFieldsChanged(
 
 These fields exist on `ConversationSummary`; keep the helper focused on these visible sidebar fields.
 
-- [ ] **Step 4: Guard inactive summary notifications**
+- [x] **Step 4: Guard inactive summary notifications**
 
 In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_events.dart`, update `_applyInactiveEventToSummary` so it captures the previous summary before mutation and notifies only if visible fields changed:
 
@@ -1020,7 +1020,7 @@ Immediately before the final summary upsert/notify in `_applyInactiveEventToSumm
 
 Use `conversationSummaryVisibleFieldsChanged(previousSummary, summary)`; `ConversationSummary` does not currently implement visible-field value equality.
 
-- [ ] **Step 5: Run diagnostics and update classification tests**
+- [x] **Step 5: Run diagnostics and update classification tests**
 
 Run:
 
@@ -1031,7 +1031,7 @@ flutter test test/chat_performance_diagnostics_test.dart test/chat_update_classi
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit inactive summary notification guard**
+- [x] **Step 6: Commit inactive summary notification guard**
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_events.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart

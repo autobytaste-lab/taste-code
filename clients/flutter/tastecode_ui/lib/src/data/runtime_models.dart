@@ -5590,6 +5590,20 @@ class ConversationSummary {
   }
 }
 
+bool conversationSummaryVisibleFieldsChanged(
+  ConversationSummary before,
+  ConversationSummary after,
+) {
+  return before.title != after.title ||
+      before.preview != after.preview ||
+      before.status != after.status ||
+      before.running != after.running ||
+      before.waiting != after.waiting ||
+      before.active != after.active ||
+      before.hydrated != after.hydrated ||
+      before.toolCount != after.toolCount;
+}
+
 class ConversationDetailCachePolicy {
   const ConversationDetailCachePolicy({required this.maxHydratedInactive});
 
