@@ -837,7 +837,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "fix: coalesce active chat st
 - Modify: `clients/flutter/tastecode_ui/lib/src/app/taste_code_home.dart`
 - Test: `clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart`
 
-- [ ] **Step 1: Add a store pressure-enforcement test**
+- [x] **Step 1: Add a store pressure-enforcement test**
 
 Inside `group('ConversationStore diagnostics', ...)` in `clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart`, add:
 
@@ -876,7 +876,7 @@ test('enforceCachePressure evicts inactive details only under pressure', () {
 });
 ```
 
-- [ ] **Step 2: Run the store test and verify it fails**
+- [x] **Step 2: Run the store test and verify it fails**
 
 Run:
 
@@ -887,7 +887,7 @@ flutter test test/chat_performance_diagnostics_test.dart --plain-name "enforceCa
 
 Expected: FAIL with missing `enforceCachePressure`.
 
-- [ ] **Step 3: Add `ConversationStore.enforceCachePressure`**
+- [x] **Step 3: Add `ConversationStore.enforceCachePressure`**
 
 In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, inside `class ConversationStore`, add:
 
@@ -905,7 +905,7 @@ In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, inside `clas
 
 Use the existing private `_compactInactiveDetailsIfNeeded()` method; do not duplicate eviction logic.
 
-- [ ] **Step 4: Wire detail eviction into `_evaluateChatPerformance`**
+- [x] **Step 4: Wire detail eviction into `_evaluateChatPerformance`**
 
 In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home.dart`, inside `_evaluateChatPerformance`, after computing `decision`, add:
 
@@ -918,7 +918,7 @@ In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home.dart`, inside `_eva
 
 Keep the existing `_chatPerformanceProbe.recordDetailEvictions(...)` call after this enforcement so diagnostics reflect the latest count.
 
-- [ ] **Step 5: Run diagnostics tests**
+- [x] **Step 5: Run diagnostics tests**
 
 Run:
 
@@ -929,7 +929,7 @@ flutter test test/chat_performance_diagnostics_test.dart
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit cache-pressure enforcement**
+- [x] **Step 6: Commit cache-pressure enforcement**
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/app/taste_code_home.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart

@@ -5701,6 +5701,17 @@ class ConversationStore {
     _compactInactiveDetailsIfNeeded();
   }
 
+  void enforceCachePressure({
+    required String activeChatId,
+    required bool highPressure,
+  }) {
+    if (!highPressure) {
+      return;
+    }
+    this.activeChatId = activeChatId;
+    _compactInactiveDetailsIfNeeded();
+  }
+
   void applyBackgroundText(
     String chatId,
     String text, {
