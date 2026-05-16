@@ -241,6 +241,172 @@ void main() {
     });
   });
 
+
+  group('ChatPerformanceGovernor', () {
+    const governor = ChatPerformanceGovernor(
+      policy: ChatPerformancePolicy(
+        normalStreamFlushDelay: Duration(milliseconds: 16),
+        relaxedStreamFlushDelay: Duration(milliseconds: 96),
+      ),
+      maxStreamFlushDelay: Duration(milliseconds: 160),
+    );
+
+    test('uses normal cadence for short active turns', () {
+      const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-short');
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.policy.pressure, ChatPerformancePressure.normal);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 16));
+      expect(decision.flushPendingTextNow, isFalse);
+      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.notifySummaries, isFalse);
+      expect(decision.scrollAction, ChatPerformanceScrollAction.followNow);
+      expect(decision.toLogFields().toString(), isNot(contains('secret')));
+    });
+
+    test('bounds high pressure streaming cadence', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-long',
+        messageCount: 90,
+        userMessageCount: 45,
+        assistantMessageCount: 45,
+        totalRetainedTextChars: 260000,
+        activeAssistantTextChars: 70000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 12000,
+        hydratedConversationCount: 2,
+        cachedSummaryCount: 6,
+        visibleMessageCountEstimate: 28,
+        markdownBlockCountEstimate: 40,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.policy.pressure,
+          ChatPerformancePressure.streamingHighPressure);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 96));
+      expect(decision.streamFlushDelay <= const Duration(milliseconds: 160),
+          isTrue);
+      expect(decision.flushPendingTextNow, isFalse);
+      expect(decision.notifyActiveConversation, isTrue);
+    });
+
+    test('terminal events flush pending text immediately', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-terminal',
+        messageCount: 80,
+        userMessageCount: 40,
+        assistantMessageCount: 40,
+        totalRetainedTextChars: 220000,
+        activeAssistantTextChars: 50000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 8192,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 2,
+        visibleMessageCountEstimate: 30,
+        markdownBlockCountEstimate: 34,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.done,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.flushPendingTextNow, isTrue);
+      expect(decision.streamFlushDelay, Duration.zero);
+      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.notifySummaries, isTrue);
+    });
+
+    test('inactive text updates summaries but not active conversation', () {
+      const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-inactive');
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: false,
+        userNearBottom: true,
+      );
+
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifySummaries, isTrue);
+      expect(decision.scrollAction, ChatPerformanceScrollAction.none);
+    });
+
+    test('does not follow output when user is away from bottom', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-scroll',
+        messageCount: 80,
+        userMessageCount: 40,
+        assistantMessageCount: 40,
+        totalRetainedTextChars: 220000,
+        activeAssistantTextChars: 50000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 4096,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 24,
+        markdownBlockCountEstimate: 20,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: false,
+      );
+
+      expect(decision.scrollAction, ChatPerformanceScrollAction.none);
+      expect(decision.notifyActiveConversation, isTrue);
+    });
+
+    test('invalid snapshots fail open to normal visible updates', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-invalid',
+        messageCount: -1,
+        userMessageCount: 0,
+        assistantMessageCount: 0,
+        totalRetainedTextChars: -1,
+        activeAssistantTextChars: -1,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: -1,
+        hydratedConversationCount: -1,
+        cachedSummaryCount: -1,
+        visibleMessageCountEstimate: -1,
+        markdownBlockCountEstimate: -1,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.policy.pressure, ChatPerformancePressure.normal);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 16));
+      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.notifySummaries, isFalse);
+    });
+  });
+
   group('ConversationStore diagnostics', () {
     test('reports cached summary and hydrated detail counts', () {
       final store = ConversationStore();

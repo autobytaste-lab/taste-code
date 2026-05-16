@@ -1024,13 +1024,23 @@ String _lmStudioAssistantTextCompareKey(String text) {
   return text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 }
 
+enum ChatAttachmentType { file, image, plugin }
+
 class ChatAttachment {
   ChatAttachment({
     required this.path,
     required this.name,
     required this.isImage,
     this.temporary = false,
-  });
+    ChatAttachmentType? type,
+    this.pluginId = '',
+    this.version = '',
+    this.pluginKind = '',
+    this.description = '',
+    this.icon = '',
+    this.enabled = true,
+  }) : type = type ??
+            (isImage ? ChatAttachmentType.image : ChatAttachmentType.file);
 
   factory ChatAttachment.fromPath(String path) {
     final cleanPath = path.trim();
@@ -1041,12 +1051,101 @@ class ChatAttachment {
     );
   }
 
+  factory ChatAttachment.plugin(PluginSummaryItem plugin) {
+    final id = plugin.id.trim();
+    final name = plugin.name.trim();
+    return ChatAttachment(
+      path: '',
+      name: firstNonEmpty([name, id, 'Plugin']),
+      isImage: false,
+      type: ChatAttachmentType.plugin,
+      pluginId: id,
+      version: plugin.version.trim(),
+      pluginKind: plugin.kind.trim(),
+      description: plugin.description.trim(),
+      enabled: plugin.enabled,
+    );
+  }
+
+  factory ChatAttachment.fromJson(Map<String, dynamic> json) {
+    final rawType = _string(json['type'] ?? json['kind']).trim().toLowerCase();
+    if (rawType == 'plugin' ||
+        json.containsKey('id') ||
+        json.containsKey('pluginId')) {
+      final pluginId = _string(json['pluginId'] ?? json['id']).trim();
+      final name = _string(json['name']).trim();
+      return ChatAttachment(
+        path: '',
+        name: firstNonEmpty([name, pluginId, 'Plugin']),
+        isImage: false,
+        type: ChatAttachmentType.plugin,
+        pluginId: pluginId,
+        version: _string(json['version']).trim(),
+        pluginKind: _string(json['pluginKind'] ?? json['kind']).trim(),
+        description: _string(json['description']).trim(),
+        icon: _string(json['icon']).trim(),
+        enabled: json.containsKey('enabled') ? _bool(json['enabled']) : true,
+      );
+    }
+    final path = _string(json['path']).trim();
+    final image = rawType == 'image' ||
+        _bool(json['isImage']) ||
+        isImageAttachmentPath(path);
+    return ChatAttachment(
+      path: path,
+      name: _string(json['name'], fallback: _basename(path)).trim(),
+      isImage: image,
+      temporary: _bool(json['temporary']),
+      type: image ? ChatAttachmentType.image : ChatAttachmentType.file,
+    );
+  }
+
   final String path;
   final String name;
   final bool isImage;
   final bool temporary;
+  final ChatAttachmentType type;
+  final String pluginId;
+  final String version;
+  final String pluginKind;
+  final String description;
+  final String icon;
+  final bool enabled;
 
-  String get kind => isImage ? 'image' : 'file';
+  String get kind => isPlugin ? 'plugin' : (isImage ? 'image' : 'file');
+
+  bool get isPlugin => type == ChatAttachmentType.plugin;
+
+  String get displayName => isPlugin
+      ? firstNonEmpty([name.trim(), pluginId.trim(), 'Plugin'])
+      : firstNonEmpty(
+          [name.trim(), _basename(path), path.trim(), 'Attachment']);
+
+  String get stableKey => isPlugin
+      ? 'plugin:${firstNonEmpty([pluginId.trim(), name.trim()])}'
+      : '${kind}:${path.trim().isEmpty ? name.trim() : path.trim()}';
+
+  Map<String, dynamic> toJson() {
+    if (isPlugin) {
+      return {
+        'type': 'plugin',
+        if (pluginId.trim().isNotEmpty) 'id': pluginId.trim(),
+        'name': displayName,
+        if (version.trim().isNotEmpty) 'version': version.trim(),
+        if (pluginKind.trim().isNotEmpty) 'kind': pluginKind.trim(),
+        if (description.trim().isNotEmpty) 'description': description.trim(),
+        if (icon.trim().isNotEmpty) 'icon': icon.trim(),
+        'enabled': enabled,
+      };
+    }
+    return {
+      'type': kind,
+      'path': path,
+      'name': displayName,
+      'isImage': isImage,
+      if (temporary) 'temporary': true,
+    };
+  }
 }
 
 class QueuedChatInput {
@@ -1067,9 +1166,13 @@ class QueuedChatInput {
       return previewText(displayText, max: 140);
     }
     if (attachments.isNotEmpty) {
-      final imageCount = attachments.where((item) => item.isImage).length;
-      final fileCount = attachments.length - imageCount;
+      final pluginCount = attachments.where((item) => item.isPlugin).length;
+      final imageCount =
+          attachments.where((item) => !item.isPlugin && item.isImage).length;
+      final fileCount =
+          attachments.where((item) => !item.isPlugin && !item.isImage).length;
       final parts = <String>[
+        if (pluginCount > 0) _countLabel(pluginCount, 'plugin', 'plugins'),
         if (imageCount > 0) _countLabel(imageCount, 'image', 'images'),
         if (fileCount > 0) _countLabel(fileCount, 'file', 'files'),
       ];
@@ -5933,23 +6036,35 @@ class ProjectChatMessage {
     required this.role,
     required this.text,
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+    List<ChatAttachment> attachments = const [],
+  })  : createdAt = createdAt ?? DateTime.now(),
+        attachments = List<ChatAttachment>.unmodifiable(attachments);
 
   factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
     return ProjectChatMessage(
       role: _string(json['role'], fallback: 'assistant'),
       text: _string(json['text']),
       createdAt: _dateTime(json['createdAt'] ?? json['created_at']),
+      attachments: _list(json['attachments'])
+          .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
+          .where((attachment) =>
+              attachment.isPlugin || attachment.path.trim().isNotEmpty)
+          .toList(),
     );
   }
 
   final String role;
   final String text;
   final DateTime createdAt;
+  final List<ChatAttachment> attachments;
 
   ChatMessage toChatMessage() {
     if (role.trim().toLowerCase() == 'user') {
-      return ChatMessage.user(text, startedAt: createdAt);
+      return ChatMessage.user(
+        text,
+        startedAt: createdAt,
+        attachments: attachments,
+      );
     }
     return ChatMessage.assistant(text, startedAt: createdAt);
   }
@@ -7416,10 +7531,14 @@ class PluginMcpSmokeStatus {
 }
 
 class PluginUIManifestItem {
-  const PluginUIManifestItem({required this.rightSidebarTabs});
+  const PluginUIManifestItem({
+    required this.icon,
+    required this.rightSidebarTabs,
+  });
 
   factory PluginUIManifestItem.fromJson(Map<String, dynamic> json) {
     return PluginUIManifestItem(
+      icon: _string(json['icon'], fallback: 'extension'),
       rightSidebarTabs: _list(json['rightSidebarTabs'])
           .map((item) => PluginRightSidebarTabItem.fromJson(_jsonMap(item)))
           .where((tab) => tab.id.isNotEmpty && tab.title.isNotEmpty)
@@ -7427,8 +7546,12 @@ class PluginUIManifestItem {
     );
   }
 
-  static const empty = PluginUIManifestItem(rightSidebarTabs: []);
+  static const empty = PluginUIManifestItem(
+    icon: 'extension',
+    rightSidebarTabs: [],
+  );
 
+  final String icon;
   final List<PluginRightSidebarTabItem> rightSidebarTabs;
 }
 
