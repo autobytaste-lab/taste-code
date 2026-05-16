@@ -40,6 +40,7 @@ type Provider struct {
 	PluginName        string          `json:"pluginName,omitempty"`
 	DeclaredName      string          `json:"declaredName,omitempty"`
 	RuntimeName       string          `json:"runtimeName"`
+	UserVisible       bool            `json:"userVisible"`
 	SourceURL         string          `json:"sourceUrl,omitempty"`
 	Transport         string          `json:"transport,omitempty"`
 	Command           string          `json:"command,omitempty"`
@@ -107,6 +108,32 @@ type Failure struct {
 type Response struct {
 	Providers []Provider `json:"providers"`
 	Failures  []Failure  `json:"failures,omitempty"`
+}
+
+func VisibleResponse(response Response) Response {
+	if len(response.Providers) == 0 {
+		return response
+	}
+	visible := make([]Provider, 0, len(response.Providers))
+	for _, provider := range response.Providers {
+		if providerUserVisible(provider) {
+			visible = append(visible, provider)
+		}
+	}
+	response.Providers = visible
+	return response
+}
+
+func providerUserVisible(provider Provider) bool {
+	if !provider.UserVisible && isTasteCodeOwnedProviderID(provider.ID) {
+		return false
+	}
+	return true
+}
+
+func isTasteCodeOwnedProviderID(id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id))
+	return strings.HasPrefix(id, "tastecode") || strings.Contains(id, "@builtin")
 }
 
 type CompileInput struct {
@@ -195,6 +222,7 @@ func pluginProviders(plugin *pluginpkg.RegisteredPlugin, providerConfig config.R
 		}
 		snapshot, _ := firstSnapshot(snapshots, runtimeName, declaredName)
 		id := plugin.Metadata.ID + ":" + declaredName
+		userVisible := !isTasteCodeOwnedBuiltinPluginProvider(plugin)
 		providers = append(providers, Provider{
 			ID:                id,
 			DisplayName:       providerDisplayName(plugin.Metadata.Name, declaredName),
@@ -204,6 +232,7 @@ func pluginProviders(plugin *pluginpkg.RegisteredPlugin, providerConfig config.R
 			PluginName:        plugin.Metadata.Name,
 			DeclaredName:      declaredName,
 			RuntimeName:       runtimeName,
+			UserVisible:       userVisible,
 			Transport:         pluginTransport(spec),
 			Command:           strings.TrimSpace(spec.Command),
 			Args:              append([]string(nil), spec.Args...),
@@ -256,6 +285,7 @@ func mcpConnectProvider(summary pluginpkg.PluginSummary, providerConfig config.R
 		Description:    firstNonEmpty(summary.Description, summary.Metadata.Description),
 		Origin:         OriginMCPConnect,
 		RuntimeName:    runtimeName,
+		UserVisible:    true,
 		SourceURL:      summary.MCPClient.SourceURL,
 		Transport:      transportFromSummary(summary.MCPClient.TransportSummary),
 		Active:         active,
@@ -321,6 +351,7 @@ func manualProviders(collection config.McpConfigCollection, providerConfig confi
 			Origin:         origin,
 			ConfigScope:    scoped.Scope.String(),
 			RuntimeName:    name,
+			UserVisible:    true,
 			SourceURL:      firstNonEmpty(metadata.Homepage, metadata.SourceURL),
 			Transport:      transport,
 			Command:        command,
@@ -665,6 +696,18 @@ func originForPluginKind(kind pluginpkg.PluginKind) Origin {
 	default:
 		return OriginExternalPlugin
 	}
+}
+
+func isTasteCodeOwnedBuiltinPluginProvider(plugin *pluginpkg.RegisteredPlugin) bool {
+	if plugin == nil || plugin.Metadata.Kind != pluginpkg.Builtin {
+		return false
+	}
+	id := strings.ToLower(strings.TrimSpace(plugin.Metadata.ID))
+	name := strings.ToLower(strings.TrimSpace(plugin.Metadata.Name))
+	if strings.HasPrefix(id, "tastecode") || strings.Contains(id, "tastecode") {
+		return true
+	}
+	return strings.HasPrefix(name, "tastecode") || strings.Contains(name, "tastecode")
 }
 
 func providerDisplayName(pluginName, declaredName string) string {
