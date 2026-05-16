@@ -337,6 +337,8 @@ class BrowserElementContext {
     required this.rect,
     required this.viewport,
     required this.computedStyles,
+    this.selectionPoint = BrowserSelectionPoint.empty,
+    this.hitTargetPath = const [],
     this.sourceFile = '',
     this.sourceLine = 0,
     this.sourceColumn = 0,
@@ -364,6 +366,9 @@ class BrowserElementContext {
       rect: BrowserElementRect.fromJson(_jsonMap(json['rect'])),
       viewport: BrowserViewportContext.fromJson(_jsonMap(json['viewport'])),
       computedStyles: _stringMap(json['computedStyles']),
+      selectionPoint:
+          BrowserSelectionPoint.fromJson(_jsonMap(json['selectionPoint'])),
+      hitTargetPath: _stringList(json['hitTargetPath']),
       sourceFile: _string(json['sourceFile']),
       sourceLine: _int(json['sourceLine']),
       sourceColumn: _int(json['sourceColumn']),
@@ -383,6 +388,8 @@ class BrowserElementContext {
   final BrowserElementRect rect;
   final BrowserViewportContext viewport;
   final Map<String, String> computedStyles;
+  final BrowserSelectionPoint selectionPoint;
+  final List<String> hitTargetPath;
   final String sourceFile;
   final int sourceLine;
   final int sourceColumn;
@@ -390,7 +397,10 @@ class BrowserElementContext {
   final String sourceMapConfidence;
 
   bool get hasMinimumSendContext =>
-      selector.trim().isNotEmpty || text.trim().isNotEmpty;
+      selector.trim().isNotEmpty ||
+      text.trim().isNotEmpty ||
+      selectionPoint.available ||
+      hitTargetPath.isNotEmpty;
 
   bool get isPartial =>
       selector.trim().isEmpty ||
@@ -413,6 +423,73 @@ class BrowserElementContext {
       }
     }
     return buffer.toString();
+  }
+}
+
+class BrowserSelectionPoint {
+  const BrowserSelectionPoint({
+    required this.available,
+    required this.viewportX,
+    required this.viewportY,
+    required this.pageX,
+    required this.pageY,
+    required this.elementX,
+    required this.elementY,
+    required this.eventType,
+  });
+
+  static const empty = BrowserSelectionPoint(
+    available: false,
+    viewportX: 0,
+    viewportY: 0,
+    pageX: 0,
+    pageY: 0,
+    elementX: 0,
+    elementY: 0,
+    eventType: '',
+  );
+
+  factory BrowserSelectionPoint.fromJson(Map<String, dynamic> json) {
+    if (json.isEmpty) {
+      return BrowserSelectionPoint.empty;
+    }
+    return BrowserSelectionPoint(
+      available: _bool(json['available'], fallback: true),
+      viewportX: _double(json['viewportX']),
+      viewportY: _double(json['viewportY']),
+      pageX: _double(json['pageX']),
+      pageY: _double(json['pageY']),
+      elementX: _double(json['elementX']),
+      elementY: _double(json['elementY']),
+      eventType: _string(json['eventType']),
+    );
+  }
+
+  final bool available;
+  final double viewportX;
+  final double viewportY;
+  final double pageX;
+  final double pageY;
+  final double elementX;
+  final double elementY;
+  final String eventType;
+
+  String viewportSummary(BrowserViewportContext viewport) {
+    final xPercent = _percentOf(viewportX, viewport.width);
+    final yPercent = _percentOf(viewportY, viewport.height);
+    final percent = xPercent.isEmpty || yPercent.isEmpty
+        ? ''
+        : ' ($xPercent across, $yPercent down viewport)';
+    return '${_formatDouble(viewportX)},${_formatDouble(viewportY)}$percent';
+  }
+
+  String elementSummary(BrowserElementRect rect) {
+    final xPercent = _percentOf(elementX, rect.width);
+    final yPercent = _percentOf(elementY, rect.height);
+    final percent = xPercent.isEmpty || yPercent.isEmpty
+        ? ''
+        : ' ($xPercent across, $yPercent down element)';
+    return '${_formatDouble(elementX)},${_formatDouble(elementY)}$percent';
   }
 }
 
@@ -612,6 +689,27 @@ String formatBrowserElementChatPrompt({
       '- Bounds: ${context.rect.summary} in viewport ${context.viewport.summary}',
     )
     ..writeln('- Key styles: ${styles.isEmpty ? 'unavailable' : styles}');
+  if (context.selectionPoint.available) {
+    final point = context.selectionPoint;
+    final eventType = point.eventType.trim().isEmpty
+        ? 'browser pointer event'
+        : point.eventType.trim();
+    buffer
+      ..writeln('- Selection source: $eventType')
+      ..writeln(
+        '- Selected point: viewport ${point.viewportSummary(context.viewport)}; inside element ${point.elementSummary(context.rect)}',
+      );
+    if (_browserElementIsRenderedSurface(context)) {
+      buffer.writeln(
+        '- Selection note: DOM target is a rendered Flutter surface; use the selected point and hit-test path as the precise user target.',
+      );
+    }
+  }
+  if (context.hitTargetPath.isNotEmpty) {
+    buffer.writeln(
+      '- Hit test path: ${context.hitTargetPath.take(8).join(' -> ')}',
+    );
+  }
   if (context.isPartial) {
     buffer.writeln(
       '- Note: Context extraction was partial. Use the available selector/text and inspect the codebase before editing.',
@@ -646,51 +744,74 @@ String formatBrowserElementChatPrompt({
   return buffer.toString().trimRight();
 }
 
+bool _browserElementIsRenderedSurface(BrowserElementContext context) {
+  final tag = context.tagName.toLowerCase();
+  final selector = context.selector.toLowerCase();
+  return tag == 'canvas' ||
+      tag.startsWith('flt-') ||
+      selector.contains('flt-glass-pane') ||
+      selector.contains('flt-scene-host');
+}
+
 String formatBrowserElementChatDisplayText({
   required String userRequest,
   required BrowserElementContext context,
 }) {
-  final item = _browserElementDisplayItem(context);
-  final request = _browserInspectDisplayCompact(userRequest);
-  final prefix = item.isEmpty ? 'Inspect item' : 'Inspect item $item';
-  if (request.isEmpty) {
-    return prefix;
-  }
-  return '$prefix: $request';
+  final label = _browserElementDisplayName(context);
+  return 'Inspect $label';
 }
 
-String _browserElementDisplayItem(BrowserElementContext context) {
-  final id = _browserInspectDisplayCompact(context.id);
-  if (id.isNotEmpty) {
-    return '#${_browserInspectDisplayPreview(id, 48)}';
+String _browserElementDisplayName(BrowserElementContext context) {
+  final semantic = _firstNonEmpty([
+    context.attributes['aria-label'],
+    context.attributes['title'],
+    context.attributes['alt'],
+    context.attributes['data-testid'],
+    context.attributes['data-test-id'],
+    context.attributes['name'],
+  ]);
+  if (semantic.isNotEmpty) {
+    return _compactBrowserDisplayName(semantic);
   }
-  final label = _browserInspectDisplayCompact(context.elementLabel);
-  if (label.isNotEmpty && label != 'element') {
-    return _browserInspectDisplayPreview(label, 48);
+
+  final role = context.attributes['role']?.trim() ?? '';
+  final text = _compactBrowserDisplayName(context.text);
+  if (role.isNotEmpty && text.isNotEmpty) {
+    return _compactBrowserDisplayName('$text $role');
   }
-  final selector = _browserInspectDisplayCompact(context.selector);
-  if (selector.isNotEmpty) {
-    return _browserInspectDisplayPreview(selector, 48);
-  }
-  final text = _browserInspectDisplayCompact(context.text);
   if (text.isNotEmpty) {
-    return '"${_browserInspectDisplayPreview(text, 42)}"';
+    return text;
+  }
+
+  final selector = _compactBrowserDisplayName(context.selector);
+  if (selector.isNotEmpty) {
+    return selector;
+  }
+
+  final tag = _compactBrowserDisplayName(context.tagName);
+  if (tag.isNotEmpty && tag != 'element') {
+    return tag;
+  }
+
+  return 'selected element';
+}
+
+String _firstNonEmpty(Iterable<String?> values) {
+  for (final value in values) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
   }
   return '';
 }
 
-String _browserInspectDisplayCompact(String value) {
-  return value.trim().replaceAll(RegExp(r'\s+'), ' ');
-}
-
-String _browserInspectDisplayPreview(String value, int max) {
-  if (value.length <= max) {
-    return value;
+String _compactBrowserDisplayName(String value, {int max = 80}) {
+  final compact = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact.length <= max) {
+    return compact;
   }
-  if (max <= 3) {
-    return value.substring(0, max);
-  }
-  return '${value.substring(0, max - 3)}...';
+  return '${compact.substring(0, max).trim()}…';
 }
 
 double _browserDouble(Object? value, {double fallback = 0}) {
@@ -698,6 +819,14 @@ double _browserDouble(Object? value, {double fallback = 0}) {
     return value.toDouble();
   }
   return double.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+String _percentOf(double value, double total) {
+  if (total <= 0 || value.isNaN || value.isInfinite) {
+    return '';
+  }
+  final percent = (value / total) * 100;
+  return '${_formatDouble(percent)}%';
 }
 
 String _formatDouble(double value) {
@@ -774,6 +903,20 @@ int _int(Object? value, {int fallback = 0}) {
   return int.tryParse(value?.toString() ?? '') ?? fallback;
 }
 
+bool _bool(Object? value, {bool fallback = false}) {
+  if (value is bool) {
+    return value;
+  }
+  final normalized = value?.toString().trim().toLowerCase();
+  if (normalized == 'true' || normalized == '1' || normalized == 'yes') {
+    return true;
+  }
+  if (normalized == 'false' || normalized == '0' || normalized == 'no') {
+    return false;
+  }
+  return fallback;
+}
+
 double _double(Object? value) {
   if (value is double) {
     return value;
@@ -819,6 +962,8 @@ const browserElementInspectionScript = r'''
   }
   function selectorFor(element) {
     if (!element || !element.tagName) return '';
+    if (element === document.body) return 'body';
+    if (element === document.documentElement) return 'html';
     if (element.id) return '#' + cssEscapeValue(element.id);
     const parts = [];
     let current = element;
@@ -854,7 +999,61 @@ const browserElementInspectionScript = r'''
     const html = element.outerHTML || '';
     return html.length > 1600 ? html.slice(0, 1600) + '…' : html;
   }
-  function payloadFor(element) {
+  function compactText(value, max) {
+    return String(value || '').trim().replace(/\s+/g, ' ').slice(0, max);
+  }
+  function describeElement(element) {
+    if (!element || !element.tagName) return '';
+    const label = selectorFor(element) || element.tagName.toLowerCase();
+    const details = [];
+    const role = element.getAttribute && element.getAttribute('role');
+    const aria = element.getAttribute && (
+      element.getAttribute('aria-label') ||
+      element.getAttribute('title') ||
+      element.getAttribute('alt') ||
+      element.getAttribute('data-testid') ||
+      element.getAttribute('data-test-id')
+    );
+    const text = compactText(element.innerText || element.textContent || '', 80);
+    if (role) details.push('role=' + compactText(role, 40));
+    if (aria) details.push('label="' + compactText(aria, 80) + '"');
+    if (text && text !== aria) details.push('text="' + text + '"');
+    return details.length ? label + ' [' + details.join(', ') + ']' : label;
+  }
+  function selectionPointFor(element, event) {
+    const point = pointerPoint(event);
+    if (!point) return {available: false};
+    const rect = element.getBoundingClientRect();
+    return {
+      available: true,
+      viewportX: point.x,
+      viewportY: point.y,
+      pageX: point.pageX,
+      pageY: point.pageY,
+      elementX: point.x - rect.left,
+      elementY: point.y - rect.top,
+      eventType: event && event.type ? String(event.type) : ''
+    };
+  }
+  function hitTargetPathFor(event, selected) {
+    const result = [];
+    const seen = new Set();
+    function push(node) {
+      const element = normalizeElement(node);
+      if (!element || seen.has(element)) return;
+      seen.add(element);
+      const label = describeElement(element);
+      if (label) result.push(label);
+    }
+    push(selected);
+    push(elementFromPointDeep(pointerPoint(event)));
+    if (event && typeof event.composedPath === 'function') {
+      for (const node of event.composedPath()) push(node);
+    }
+    push(event && event.target);
+    return result.slice(0, 12);
+  }
+  function payloadFor(element, event) {
     const rect = element.getBoundingClientRect();
     return {
       url: window.location.href,
@@ -868,28 +1067,84 @@ const browserElementInspectionScript = r'''
       rect: {x: rect.x, y: rect.y, width: rect.width, height: rect.height},
       viewport: {width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio || 1},
       computedStyles: styleSubset(element),
+      selectionPoint: selectionPointFor(element, event),
+      hitTargetPath: hitTargetPathFor(event, element),
       sourceFile: '', sourceLine: 0, sourceColumn: 0, componentName: '', sourceMapConfidence: ''
     };
   }
+  function pointerPoint(event) {
+    if (!event) return null;
+    const touch = event.changedTouches && event.changedTouches.length ? event.changedTouches[0] : null;
+    if (touch) return {x: touch.clientX, y: touch.clientY, pageX: touch.pageX, pageY: touch.pageY};
+    if (typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+      return {x: event.clientX, y: event.clientY, pageX: event.pageX || event.clientX + window.scrollX, pageY: event.pageY || event.clientY + window.scrollY};
+    }
+    return null;
+  }
+  function elementFromPointDeep(point) {
+    if (!point) return null;
+    let root = document;
+    let element = null;
+    const seen = new Set();
+    while (root && typeof root.elementFromPoint === 'function') {
+      const next = root.elementFromPoint(point.x, point.y);
+      if (!next || next === element || seen.has(next)) break;
+      element = next;
+      seen.add(element);
+      root = element.shadowRoot || null;
+    }
+    return element;
+  }
+  function elementFromComposedPath(event) {
+    if (typeof event.composedPath !== 'function') return null;
+    const path = event.composedPath();
+    for (const node of path) {
+      if (node && node.nodeType === Node.ELEMENT_NODE &&
+          node !== document.documentElement && node !== document.body) {
+        return node;
+      }
+    }
+    for (const node of path) {
+      if (node && node.nodeType === Node.ELEMENT_NODE) return node;
+    }
+    return null;
+  }
+  function normalizeElement(node) {
+    if (!node) return null;
+    if (node.nodeType === Node.TEXT_NODE) node = node.parentElement;
+    if (!node || node.nodeType !== Node.ELEMENT_NODE) return null;
+    return node;
+  }
+  function targetForEvent(event) {
+    const pathElement = elementFromComposedPath(event);
+    const pointElement = elementFromPointDeep(pointerPoint(event));
+    return normalizeElement(pathElement || pointElement || event.target);
+  }
   function onMove(event) {
     if (!enabled) return;
-    const target = event.target;
-    if (!target || target === hovered || target === document.documentElement || target === document.body) return;
+    const target = targetForEvent(event);
+    if (!target || target === hovered) return;
     clearHover(); hovered = target; if (hovered !== selected) setOutline(hovered, hoverOutline);
   }
-  function onClick(event) {
+  function onSelect(event) {
     if (!enabled) return;
-    const target = event.target;
-    if (!target || target === document.documentElement || target === document.body) return;
-    event.preventDefault(); event.stopPropagation(); clearHover(); clearSelected(); selected = target;
+    if (typeof event.button === 'number' && event.button !== 0) return;
+    const target = targetForEvent(event);
+    if (!target) return;
+    if (event.cancelable) event.preventDefault();
+    event.stopPropagation(); clearHover(); clearSelected(); selected = target;
     setOutline(selected, selectedOutline);
-    BrowserElementSelected.postMessage(JSON.stringify(payloadFor(selected)));
+    BrowserElementSelected.postMessage(JSON.stringify(payloadFor(selected, event)));
   }
   window.__tasteCodeInspectorSetEnabled = function(next) {
     enabled = !!next;
     if (!enabled) { clearHover(); clearSelected(); }
   };
   document.addEventListener('mousemove', onMove, true);
-  document.addEventListener('click', onClick, true);
+  document.addEventListener('pointermove', onMove, true);
+  document.addEventListener('pointerdown', onSelect, true);
+  document.addEventListener('mousedown', onSelect, true);
+  document.addEventListener('touchstart', onSelect, true);
+  document.addEventListener('click', onSelect, true);
 })();
 ''';
