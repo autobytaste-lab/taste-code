@@ -1171,7 +1171,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "perf: contain stable convers
 **Files:**
 - Modify: `docs/superpowers/plans/2026-05-16-tastecode-ui-active-long-turn-performance-governor.md` if test command outcomes or manual notes need recording.
 
-- [ ] **Step 1: Run targeted Flutter test suite**
+- [x] **Step 1: Run targeted Flutter test suite**
 
 Run:
 
@@ -1189,7 +1189,9 @@ flutter test \
 
 Expected: PASS.
 
-- [ ] **Step 2: Run analyzer**
+Result: PASS on 2026-05-16.
+
+- [x] **Step 2: Run analyzer**
 
 Run:
 
@@ -1199,6 +1201,8 @@ flutter analyze
 ```
 
 Expected: PASS or only documented pre-existing unrelated warnings. Fix all new errors introduced by this plan.
+
+Result: PASS (`No issues found!`).
 
 - [ ] **Step 3: Manual macOS acceptance**
 
