@@ -3,6 +3,7 @@ part of '../tastecode_ui.dart';
 class _McpProviderList extends StatelessWidget {
   const _McpProviderList({
     required this.providers,
+    required this.doctor,
     required this.busyId,
     required this.compact,
     required this.onOpen,
@@ -11,6 +12,7 @@ class _McpProviderList extends StatelessWidget {
   });
 
   final List<McpProviderItem> providers;
+  final McpDoctorResponse? doctor;
   final String? busyId;
   final bool compact;
   final ValueChanged<McpProviderItem> onOpen;
@@ -19,19 +21,50 @@ class _McpProviderList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (final provider in providers) ...[
-          _McpProviderCard(
-            provider: provider,
-            busyId: busyId,
-            compact: compact,
-            onOpen: () => onOpen(provider),
-            onToggle: () => onToggle(provider),
-            onRetry: () => onRetry(provider),
-          ),
-          const SizedBox(height: 10),
+    if (compact) {
+      return Column(
+        children: [
+          for (final provider in providers)
+            _McpProviderCard(
+              provider: provider,
+              diagnostic: doctor?.diagnosticFor(provider),
+              busyId: busyId,
+              compact: true,
+              onOpen: () => onOpen(provider),
+              onToggle: () => onToggle(provider),
+              onRetry: () => onRetry(provider),
+            ),
         ],
+      );
+    }
+    final left = <McpProviderItem>[];
+    final right = <McpProviderItem>[];
+    for (var i = 0; i < providers.length; i += 1) {
+      (i.isEven ? left : right).add(providers[i]);
+    }
+    Widget columnFor(List<McpProviderItem> items) {
+      return Column(
+        children: [
+          for (final provider in items)
+            _McpProviderCard(
+              provider: provider,
+              diagnostic: doctor?.diagnosticFor(provider),
+              busyId: busyId,
+              compact: false,
+              onOpen: () => onOpen(provider),
+              onToggle: () => onToggle(provider),
+              onRetry: () => onRetry(provider),
+            ),
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: columnFor(left)),
+        const SizedBox(width: 24),
+        Expanded(child: columnFor(right)),
       ],
     );
   }
@@ -40,6 +73,7 @@ class _McpProviderList extends StatelessWidget {
 class _McpProviderCard extends StatelessWidget {
   const _McpProviderCard({
     required this.provider,
+    required this.diagnostic,
     required this.busyId,
     required this.compact,
     required this.onOpen,
@@ -48,6 +82,7 @@ class _McpProviderCard extends StatelessWidget {
   });
 
   final McpProviderItem provider;
+  final McpReadinessDiagnostic? diagnostic;
   final String? busyId;
   final bool compact;
   final VoidCallback onOpen;
@@ -59,125 +94,112 @@ class _McpProviderCard extends StatelessWidget {
     final busy = busyId == 'mcp-provider:${provider.id}' ||
         busyId == 'mcp-provider-retry:${provider.id}';
     final canToggle = !busy;
-    final toolText = _mcpProviderToolSummary(provider);
-    final promptText = provider.promptCount == 1
-        ? '1 prompt'
-        : '${provider.promptCount} prompts';
-    final resourceText = provider.resourceCount == 1
-        ? '1 resource'
-        : '${provider.resourceCount} resources';
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onOpen,
-        child: Container(
-          padding: EdgeInsets.all(compact ? 12 : 14),
-          decoration: BoxDecoration(
-            color: tcSurface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: tcLine),
-          ),
-          child: compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _McpProviderCardHeader(provider: provider),
-                    const SizedBox(height: 10),
-                    _McpProviderCardMeta(
-                      provider: provider,
-                      toolText: toolText,
-                      promptText: promptText,
-                      resourceText: resourceText,
-                    ),
-                    const SizedBox(height: 10),
-                    _McpProviderActions(
-                      provider: provider,
-                      busy: busy,
-                      canToggle: canToggle,
-                      onToggle: onToggle,
-                      onRetry: onRetry,
-                    ),
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: _McpProviderCardHeader(provider: provider)),
-                    const SizedBox(width: 16),
-                    _McpProviderCardMeta(
-                      provider: provider,
-                      toolText: toolText,
-                      promptText: promptText,
-                      resourceText: resourceText,
-                    ),
-                    const SizedBox(width: 14),
-                    _McpProviderActions(
-                      provider: provider,
-                      busy: busy,
-                      canToggle: canToggle,
-                      onToggle: onToggle,
-                      onRetry: onRetry,
-                    ),
-                  ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _McpProviderStatusIcon(provider: provider, size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _McpProviderCardTitle(provider: provider),
+                      const SizedBox(height: 4),
+                      _McpProviderCardSubtitle(provider: provider),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
+                _McpProviderActions(
+                  provider: provider,
+                  busy: busy,
+                  canToggle: canToggle,
+                  onToggle: onToggle,
+                  onRetry: onRetry,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _McpProviderCardHeader extends StatelessWidget {
-  const _McpProviderCardHeader({required this.provider});
+class _McpProviderCardTitle extends StatelessWidget {
+  const _McpProviderCardTitle({required this.provider});
 
   final McpProviderItem provider;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _McpProviderStatusIcon(provider: provider),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                provider.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: tcText,
-                  fontSize: 14,
-                  fontWeight: tcAppFontWeight,
-                  letterSpacing: 0,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                provider.runtimeName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: tcMuted, fontSize: 12),
-              ),
-              if (provider.description.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  provider.description.trim(),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xffb6b6b6),
-                    fontSize: 12,
-                    height: 1.25,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
+    final runtimeName = provider.runtimeName.trim();
+    final showRuntimeName = runtimeName.isNotEmpty &&
+        runtimeName.toLowerCase() != provider.displayName.trim().toLowerCase();
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: provider.displayName),
+          if (showRuntimeName) ...[
+            const TextSpan(
+              text: '  ·  ',
+              style: TextStyle(color: tcMuted),
+            ),
+            TextSpan(
+              text: runtimeName,
+              style: const TextStyle(color: Color(0xffababab)),
+            ),
+          ],
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: tcText,
+        fontSize: 13,
+        fontWeight: tcAppFontWeight,
+        height: 1.1,
+        letterSpacing: 0,
+      ),
+    );
+  }
+}
+
+class _McpProviderCardSubtitle extends StatelessWidget {
+  const _McpProviderCardSubtitle({required this.provider});
+
+  final McpProviderItem provider;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = provider.lastError.trim();
+    final description = provider.description.trim();
+    final subtitle = error.isNotEmpty
+        ? error
+        : description.isNotEmpty
+            ? description
+            : 'No description provided';
+    final color = error.isNotEmpty ? tcRed : const Color(0xffababab);
+    return Text(
+      subtitle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: color,
+        fontSize: 12,
+        fontWeight: tcAppFontWeight,
+        height: 1.16,
+      ),
     );
   }
 }
@@ -233,31 +255,55 @@ class _McpProviderActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (busy) {
+      return const SizedBox(
+        width: 32,
+        height: 32,
+        child: Center(
+          child: SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (busy) ...[
-          const SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(width: 10),
-        ],
         Tooltip(
-          message: 'Retry',
-          child: IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.refresh, color: tcMuted, size: 18),
-            onPressed: busy ? null : onRetry,
+          message: 'Retry provider',
+          child: InkResponse(
+            radius: 20,
+            onTap: onRetry,
+            child: const SizedBox(
+              width: 30,
+              height: 30,
+              child: Icon(Icons.refresh, color: Color(0xff777777), size: 17),
+            ),
           ),
         ),
         Tooltip(
-          message: provider.active ? 'Disable' : 'Enable',
-          child: Switch(
-            value: provider.active,
-            onChanged: canToggle ? (_) => onToggle() : null,
-            activeThumbColor: tcBlue,
+          message: provider.active ? 'Disable provider' : 'Enable provider',
+          child: InkResponse(
+            radius: 22,
+            onTap: canToggle ? onToggle : null,
+            child: provider.active
+                ? const SizedBox(
+                    width: 32,
+                    height: 32,
+                    child:
+                        Icon(Icons.check, color: Color(0xff777777), size: 18),
+                  )
+                : Container(
+                    width: 32,
+                    height: 32,
+                    decoration: const BoxDecoration(
+                      color: Color(0xff242424),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.add, color: tcText, size: 20),
+                  ),
           ),
         ),
       ],
@@ -268,6 +314,7 @@ class _McpProviderActions extends StatelessWidget {
 class _McpProviderDetailHeader extends StatelessWidget {
   const _McpProviderDetailHeader({
     required this.provider,
+    required this.diagnostic,
     required this.busyId,
     required this.onToggle,
     required this.onRetry,
@@ -275,6 +322,7 @@ class _McpProviderDetailHeader extends StatelessWidget {
   });
 
   final McpProviderItem provider;
+  final McpReadinessDiagnostic? diagnostic;
   final String? busyId;
   final VoidCallback onToggle;
   final VoidCallback onRetry;
@@ -286,11 +334,10 @@ class _McpProviderDetailHeader extends StatelessWidget {
         busyId == 'mcp-provider-retry:${provider.id}' ||
         busyId == 'mcp-provider-oauth:${provider.id}';
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: const Color(0x33242424),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,6 +377,10 @@ class _McpProviderDetailHeader extends StatelessWidget {
                       ? '1 resource'
                       : '${provider.resourceCount} resources',
                 ),
+                if (diagnostic?.hasNextAction ?? false) ...[
+                  const SizedBox(height: 10),
+                  _McpProviderInlineAction(diagnostic: diagnostic!),
+                ],
               ],
             ),
           ),
@@ -373,6 +424,7 @@ class _McpProviderDetailHeader extends StatelessWidget {
 class _McpProviderDetailBody extends StatelessWidget {
   const _McpProviderDetailBody({
     required this.provider,
+    required this.diagnostic,
     required this.compact,
     required this.busyId,
     required this.onSetSecret,
@@ -380,6 +432,7 @@ class _McpProviderDetailBody extends StatelessWidget {
   });
 
   final McpProviderItem provider;
+  final McpReadinessDiagnostic? diagnostic;
   final bool compact;
   final String? busyId;
   final ValueChanged<McpProviderMissingSecret> onSetSecret;
@@ -392,6 +445,10 @@ class _McpProviderDetailBody extends StatelessWidget {
       busyId: busyId,
       onSetApprovalPolicy: onSetApprovalPolicy,
     );
+    final authPanel = _McpProviderAuthPanel(
+      provider: provider,
+      diagnostic: diagnostic,
+    );
     final tools = _McpProviderTools(provider: provider);
     final prompts = _McpProviderPrompts(provider: provider);
     final resources = _McpProviderResources(provider: provider);
@@ -400,6 +457,8 @@ class _McpProviderDetailBody extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           details,
+          const SizedBox(height: 12),
+          authPanel,
           if (provider.missingSecrets.isNotEmpty) ...[
             const SizedBox(height: 12),
             _McpProviderSecrets(
@@ -426,6 +485,8 @@ class _McpProviderDetailBody extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               details,
+              const SizedBox(height: 12),
+              authPanel,
               if (provider.missingSecrets.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 _McpProviderSecrets(
@@ -833,6 +894,184 @@ class _McpProviderResourceRow extends StatelessWidget {
   }
 }
 
+class _McpProviderReadinessBanner extends StatelessWidget {
+  const _McpProviderReadinessBanner({required this.doctor});
+
+  final McpDoctorResponse doctor;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = doctor.ready
+        ? tcGreen
+        : doctor.blockedCount > 0
+            ? tcYellow
+            : tcRed;
+    final title = doctor.serverCount == 0
+        ? 'No MCP servers configured yet'
+        : doctor.ready
+            ? 'MCP is ready'
+            : '${doctor.readyCount}/${doctor.serverCount} MCP servers ready';
+    final subtitle = doctor.serverCount == 0
+        ? 'Install a provider from Marketplace or create an MCP plugin bundle to get started.'
+        : '${doctor.blockedCount} blocked · ${doctor.degradedCount} degraded · ${doctor.readyCount} ready';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            doctor.ready ? Icons.verified_outlined : Icons.health_and_safety,
+            color: color,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: tcMuted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _McpProviderInlineAction extends StatelessWidget {
+  const _McpProviderInlineAction({required this.diagnostic});
+
+  final McpReadinessDiagnostic diagnostic;
+
+  @override
+  Widget build(BuildContext context) {
+    final action = diagnostic.nextAction;
+    final text = action.label.trim().isNotEmpty
+        ? action.label.trim()
+        : action.message.trim().isNotEmpty
+            ? action.message.trim()
+            : 'Action required';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: tcYellow.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.tips_and_updates_outlined,
+              color: tcYellow, size: 14),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: tcText,
+                fontSize: 11,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _McpProviderAuthPanel extends StatelessWidget {
+  const _McpProviderAuthPanel({
+    required this.provider,
+    required this.diagnostic,
+  });
+
+  final McpProviderItem provider;
+  final McpReadinessDiagnostic? diagnostic;
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = diagnostic?.auth ?? McpAuthDiagnostic.empty;
+    final rows = <MapEntry<String, String>>[
+      MapEntry('Type',
+          provider.authType.trim().isEmpty ? 'none' : provider.authType.trim()),
+      MapEntry(
+          'Required', (provider.authRequired || auth.required) ? 'yes' : 'no'),
+      if (auth.source.trim().isNotEmpty)
+        MapEntry('Source', _mcpAuthSourceLabel(auth.source)),
+      if (auth.header.trim().isNotEmpty) MapEntry('Header', auth.header.trim()),
+      if (auth.message.trim().isNotEmpty)
+        MapEntry('Message', auth.message.trim()),
+      if (diagnostic?.reason.trim().isNotEmpty ?? false)
+        MapEntry('Readiness', diagnostic!.reason.trim()),
+      if (diagnostic?.lastError.trim().isNotEmpty ?? false)
+        MapEntry('Last error', diagnostic!.lastError.trim()),
+    ];
+    return _McpProviderPanel(
+      title: 'Auth & readiness',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                auth.configured
+                    ? Icons.lock_open_outlined
+                    : (provider.authRequired || auth.required)
+                        ? Icons.lock_outline
+                        : Icons.no_encryption_outlined,
+                color: auth.configured
+                    ? tcGreen
+                    : (provider.authRequired || auth.required)
+                        ? tcYellow
+                        : tcMuted,
+                size: 16,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  auth.configured
+                      ? 'Credentials configured without exposing values.'
+                      : (provider.authRequired || auth.required)
+                          ? 'Credentials required before this provider is ready.'
+                          : 'No credentials required.',
+                  style: const TextStyle(color: tcText, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final row in rows)
+            _McpProviderField(label: row.key, value: row.value),
+          if (diagnostic?.hasNextAction ?? false)
+            _McpProviderField(
+              label: 'Next action',
+              value: _mcpNextActionText(diagnostic!.nextAction),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _McpProviderPanel extends StatelessWidget {
   const _McpProviderPanel({
     required this.title,
@@ -845,11 +1084,10 @@ class _McpProviderPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: tcSurface.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1100,12 +1338,11 @@ class _McpProviderPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final foreground = color ?? tcMuted;
     return Container(
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
-        color: foreground.withValues(alpha: 0.12),
+        color: foreground.withValues(alpha: color == null ? 0.04 : 0.08),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: foreground.withValues(alpha: 0.22)),
       ),
       child: Center(
         child: Text(
@@ -1193,6 +1430,38 @@ bool _mcpProviderSupportsToolPreview(McpProviderItem provider) {
       url.startsWith('https://') ||
       url.startsWith('ws://') ||
       url.startsWith('wss://');
+}
+
+String _mcpAuthSourceLabel(String source) {
+  final trimmed = source.trim();
+  if (trimmed.startsWith('env:')) {
+    return 'Environment variable ${trimmed.substring(4)}';
+  }
+  switch (trimmed) {
+    case 'configured_header':
+      return 'Configured header';
+    case 'stored_oauth':
+      return 'Stored OAuth token';
+    case 'stored_oauth_expired':
+      return 'Expired OAuth token';
+    case 'missing':
+      return 'Missing credentials';
+    case 'none':
+      return 'None';
+    default:
+      return trimmed.isEmpty ? 'Unknown' : trimmed;
+  }
+}
+
+String _mcpNextActionText(McpNextAction action) {
+  final parts = <String>[
+    if (action.label.trim().isNotEmpty) action.label.trim(),
+    if (action.message.trim().isNotEmpty) action.message.trim(),
+    if (action.envVar.trim().isNotEmpty) 'Set ${action.envVar.trim()}',
+    if (action.command.trim().isNotEmpty) action.command.trim(),
+    if (action.url.trim().isNotEmpty) action.url.trim(),
+  ];
+  return parts.isEmpty ? 'Review provider setup.' : parts.join(' · ');
 }
 
 String _mcpProviderStatusLabel(McpProviderItem provider) {

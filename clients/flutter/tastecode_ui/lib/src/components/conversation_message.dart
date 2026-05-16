@@ -206,6 +206,7 @@ class _MessageView extends StatelessWidget {
             suppressAssistantText: false,
             renderReasoningBlocks: message.usesLMStudioConversationDisplay,
             showAssistantTextInTurnSummary: false,
+            allowExpandedToolDetails: true,
             deferRichContent: isLatestAssistant &&
                 !message.turnDone &&
                 deferLatestAssistantRichContent,

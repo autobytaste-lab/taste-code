@@ -164,6 +164,7 @@ func (sm *McpServerManager) mcpOAuthStatus(serverName string, cfg ServerConfig) 
 		"transport":     nonEmpty(cfg.Transport, "http"),
 		"status":        "configured",
 		"auth_required": cfg.OAuth != nil,
+		"auth":          MCPAuthDiagnosticForServer(serverName, cfg),
 	}
 	if cfg.OAuth == nil {
 		out["message"] = "remote MCP server has no OAuth config"
@@ -462,6 +463,116 @@ func OAuthHeadersForServer(serverName string) map[string]string {
 		return nil
 	}
 	return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(token.AccessToken)}
+}
+
+type MCPAuthDiagnostic struct {
+	Configured bool   `json:"configured"`
+	Source     string `json:"source,omitempty"`
+	Header     string `json:"header,omitempty"`
+	Redacted   bool   `json:"redacted,omitempty"`
+	Required   bool   `json:"required,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+func MCPAuthDiagnosticForServer(serverName string, cfg ServerConfig) MCPAuthDiagnostic {
+	if hasMcpHeader(cfg.Headers, "Authorization") {
+		return MCPAuthDiagnostic{Configured: true, Source: "configured_header", Header: "Authorization", Redacted: true, Required: cfg.OAuth != nil}
+	}
+	if token, err := loadMcpOAuthToken(serverName); err == nil && token != nil && strings.TrimSpace(token.AccessToken) != "" {
+		if token.ExpiresAt == 0 || time.Now().Unix() < token.ExpiresAt {
+			return MCPAuthDiagnostic{Configured: true, Source: "stored_oauth", Header: "Authorization", Redacted: true, Required: cfg.OAuth != nil}
+		}
+		return MCPAuthDiagnostic{Configured: false, Source: "stored_oauth_expired", Header: "Authorization", Redacted: true, Required: true, Message: "stored OAuth token is expired"}
+	}
+	if envName := mcpAuthEnvNameWithToken(serverName); envName != "" {
+		return MCPAuthDiagnostic{Configured: true, Source: "env:" + envName, Header: "Authorization", Redacted: true, Required: cfg.OAuth != nil}
+	}
+	if cfg.OAuth != nil {
+		return MCPAuthDiagnostic{Configured: false, Source: "missing", Header: "Authorization", Required: true, Message: "OAuth required; run MCP OAuth setup or provide a token env var"}
+	}
+	return MCPAuthDiagnostic{Configured: false, Source: "none", Required: false}
+}
+
+func mcpAuthEnvNameWithToken(serverName string) string {
+	for _, envName := range mcpAuthEnvNames(serverName) {
+		if strings.TrimSpace(os.Getenv(envName)) != "" {
+			return envName
+		}
+	}
+	return ""
+}
+
+func mcpEnvAuthHeaders(serverName string) map[string]string {
+	if envName := mcpAuthEnvNameWithToken(serverName); envName != "" {
+		return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(os.Getenv(envName))}
+	}
+	return nil
+}
+
+func mcpAuthEnvNames(serverName string) []string {
+	serverName = strings.TrimSpace(serverName)
+	envNames := []string{}
+	if strings.EqualFold(serverName, "github") {
+		envNames = append(envNames, "GITHUB_MCP_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_PAT_TOKEN", "GITHUB_TOKEN")
+	}
+	if normalized := normalizeMcpEnvServerName(serverName); normalized != "" {
+		envNames = append(envNames,
+			"MCP_"+normalized+"_TOKEN",
+			normalized+"_MCP_TOKEN",
+		)
+	}
+	return dedupeMcpEnvNames(envNames)
+}
+
+func normalizeMcpEnvServerName(serverName string) string {
+	serverName = strings.TrimSpace(serverName)
+	if serverName == "" {
+		return ""
+	}
+	var builder strings.Builder
+	lastUnderscore := false
+	for _, r := range serverName {
+		switch {
+		case r >= 'a' && r <= 'z':
+			builder.WriteRune(r - 'a' + 'A')
+			lastUnderscore = false
+		case r >= 'A' && r <= 'Z':
+			builder.WriteRune(r)
+			lastUnderscore = false
+		case r >= '0' && r <= '9':
+			builder.WriteRune(r)
+			lastUnderscore = false
+		default:
+			if !lastUnderscore && builder.Len() > 0 {
+				builder.WriteByte('_')
+				lastUnderscore = true
+			}
+		}
+	}
+	return strings.Trim(builder.String(), "_")
+}
+
+func dedupeMcpEnvNames(envNames []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(envNames))
+	for _, envName := range envNames {
+		envName = strings.TrimSpace(envName)
+		if envName == "" || seen[envName] {
+			continue
+		}
+		seen[envName] = true
+		out = append(out, envName)
+	}
+	return out
+}
+
+func hasMcpHeader(headers map[string]string, name string) bool {
+	for key, value := range headers {
+		if strings.EqualFold(strings.TrimSpace(key), name) && strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func buildMcpOAuthAuthorizeURL(endpoint, clientID, redirectURI, state, verifier string, scopes []string) (string, error) {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
@@ -388,11 +389,72 @@ type mcpProviderInstallDeepLinkRequest struct {
 	Link string `json:"link"`
 }
 
+type mcpProviderInstallCustomRequest struct {
+	ServerKey      string            `json:"serverKey"`
+	DisplayName    string            `json:"displayName,omitempty"`
+	Description    string            `json:"description,omitempty"`
+	URL            string            `json:"url"`
+	Transport      string            `json:"transport,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	HeadersHelper  string            `json:"headersHelper,omitempty"`
+	BearerToken    string            `json:"bearerToken,omitempty"`
+	Enabled        *bool             `json:"enabled,omitempty"`
+	ApprovalPolicy string            `json:"approvalPolicy,omitempty"`
+}
+
+type mcpProviderInstallCustomResponse struct {
+	ProviderID       string                  `json:"providerId"`
+	ServerKey        string                  `json:"serverKey"`
+	DisplayName      string                  `json:"displayName"`
+	Providers        mcpproviderpkg.Response `json:"providers"`
+	Installed        bool                    `json:"installed"`
+	ActivationStatus string                  `json:"activationStatus,omitempty"`
+	Warning          *APIError               `json:"warning,omitempty"`
+}
+
 type mcpProviderInstallDeepLinkResponse struct {
 	Template      mcpproviderpkg.MarketplaceTemplate    `json:"template"`
 	ConfigPreview string                                `json:"configPreview,omitempty"`
 	Parameters    []mcpproviderpkg.MarketplaceParameter `json:"parameters,omitempty"`
 	Missing       []mcpproviderpkg.MarketplaceParameter `json:"missing,omitempty"`
+}
+
+type mcpDoctorResponse struct {
+	Ready         bool                     `json:"ready"`
+	ServerCount   int                      `json:"serverCount"`
+	ReadyCount    int                      `json:"readyCount"`
+	BlockedCount  int                      `json:"blockedCount"`
+	DegradedCount int                      `json:"degradedCount"`
+	Servers       []mcpReadinessDiagnostic `json:"servers"`
+}
+
+type mcpReadinessDiagnostic struct {
+	ServerName    string                   `json:"server"`
+	Ready         bool                     `json:"ready"`
+	State         string                   `json:"state"`
+	Phase         string                   `json:"phase,omitempty"`
+	Transport     string                   `json:"transport,omitempty"`
+	Auth          mcppkg.MCPAuthDiagnostic `json:"auth"`
+	ToolCount     int                      `json:"toolCount"`
+	PromptCount   int                      `json:"promptCount,omitempty"`
+	ResourceCount int                      `json:"resourceCount"`
+	RestartCount  int                      `json:"restartCount,omitempty"`
+	LastError     string                   `json:"lastError,omitempty"`
+	Reason        string                   `json:"reason,omitempty"`
+	Unsupported   bool                     `json:"unsupported,omitempty"`
+	PreviousState string                   `json:"previousState,omitempty"`
+	PreviousPhase string                   `json:"previousPhase,omitempty"`
+	PreviousError string                   `json:"previousError,omitempty"`
+	NextAction    *mcpNextAction           `json:"nextAction,omitempty"`
+}
+
+type mcpNextAction struct {
+	Kind    string `json:"kind"`
+	Label   string `json:"label"`
+	Command string `json:"command,omitempty"`
+	EnvVar  string `json:"envVar,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type pluginMCPServerDTO struct {
@@ -402,6 +464,8 @@ type pluginMCPServerDTO struct {
 	Transport       string                      `json:"transport,omitempty"`
 	URL             string                      `json:"url,omitempty"`
 	AuthType        string                      `json:"authType,omitempty"`
+	AuthSource      string                      `json:"authSource,omitempty"`
+	Auth            *mcppkg.MCPAuthDiagnostic   `json:"auth,omitempty"`
 	AuthRequired    bool                        `json:"authRequired,omitempty"`
 	OAuthStatus     string                      `json:"oauthStatus,omitempty"`
 	CanOAuthConnect bool                        `json:"canOAuthConnect,omitempty"`

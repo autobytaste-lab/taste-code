@@ -174,6 +174,175 @@ func (s *Server) handleMCPProviderInstallTemplate(w http.ResponseWriter, r *http
 	})
 }
 
+func (s *Server) handleMCPProviderInstallCustom(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req mcpProviderInstallCustomRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, APIError{Code: "invalid_json", Message: "Request body is not valid JSON.", Detail: err.Error()})
+		return
+	}
+	serverKey, serverConfig, runtimeConfig, metadata, err := buildCustomRemoteMCPProvider(req)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, apiErrorFrom(err, "custom_provider_invalid", "Custom remote MCP provider is invalid."))
+		return
+	}
+	providerID := mcpproviderpkg.ManualProviderID(serverKey)
+	if s.mcpProviderMarketplaceConflict(providerID, serverKey) {
+		writeAPIError(w, http.StatusConflict, APIError{
+			Code:       "provider_conflict",
+			Message:    fmt.Sprintf("An MCP provider named %q already exists.", metadata.DisplayName),
+			Stage:      "settings_write",
+			Suggestion: "Choose a unique server key or remove the existing provider first.",
+			Metadata: map[string]string{
+				"providerId": providerID,
+				"serverKey":  serverKey,
+			},
+		})
+		return
+	}
+	if _, err := config.UpsertGlobalMCPServer(webUISettingsPath(s.cfg.CWD), serverKey, serverConfig); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, APIError{Code: "settings_write_failed", Message: "Could not save MCP server settings.", Detail: err.Error(), Stage: "settings_write"})
+		return
+	}
+	if err := config.SetMCPInstalledProviderInSettings(s.cfg.CWD, providerID, metadata); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, APIError{Code: "provider_metadata_write_failed", Message: "Could not save installed provider metadata.", Detail: err.Error(), Stage: "provider_metadata_write"})
+		return
+	}
+	enabled := true
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	if err := config.SetMCPProviderStateInSettings(s.cfg.CWD, providerID, enabled); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, APIError{Code: "provider_state_write_failed", Message: "Could not save provider enabled state.", Detail: err.Error(), Stage: "provider_state_write"})
+		return
+	}
+	if strings.TrimSpace(req.ApprovalPolicy) != "" {
+		policy := config.NormalizeMCPProviderApprovalPolicy(req.ApprovalPolicy)
+		if err := config.SetMCPProviderApprovalPolicyInSettings(s.cfg.CWD, providerID, policy); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, APIError{Code: "provider_approval_write_failed", Message: "Could not save provider approval policy.", Detail: err.Error(), Stage: "provider_approval_write"})
+			return
+		}
+		s.cfg.RuntimeConfig.FeatureConfig.MCPProviders.SetApprovalPolicy(providerID, policy)
+	}
+	s.cfg.RuntimeConfig.FeatureConfig.MCPProviders.SetInstalledProvider(providerID, metadata)
+	s.cfg.RuntimeConfig.FeatureConfig.MCPProviders.SetProviderState(providerID, enabled)
+	if s.cfg.RuntimeConfig.FeatureConfig.Mcp.Servers == nil {
+		s.cfg.RuntimeConfig.FeatureConfig.Mcp.Servers = map[string]config.ScopedMcpServerConfig{}
+	}
+	s.cfg.RuntimeConfig.FeatureConfig.Mcp.Servers[serverKey] = config.ScopedMcpServerConfig{Scope: config.ConfigSourceUser, Config: runtimeConfig}
+	activationStatus := "disabled"
+	var warning *APIError
+	if enabled {
+		activationStatus = "enabled"
+		provider, ok := s.findMCPProvider(providerID)
+		if !ok {
+			activationStatus = "failed"
+			apiErr := APIError{Code: "custom_provider_activation_failed", Message: "Installed custom MCP provider, but activation failed.", Detail: "installed provider could not be resolved", Stage: "runtime_activation", Suggestion: "Refresh providers and retry enabling this provider."}
+			warning = &apiErr
+		} else if err := s.applyMCPProviderRuntimeState(provider, true); err != nil {
+			activationStatus = marketplaceActivationStatus(err)
+			apiErr := APIError{Code: "custom_provider_activation_failed", Message: "Installed custom MCP provider, but activation failed.", Detail: err.Error(), Stage: "runtime_activation", Suggestion: "Review the URL and authentication headers, then retry the provider."}
+			warning = &apiErr
+		}
+	}
+	writeJSON(w, http.StatusCreated, mcpProviderInstallCustomResponse{
+		ProviderID:       providerID,
+		ServerKey:        serverKey,
+		DisplayName:      metadata.DisplayName,
+		Providers:        s.mcpProvidersResponse(),
+		Installed:        true,
+		ActivationStatus: activationStatus,
+		Warning:          warning,
+	})
+}
+
+func buildCustomRemoteMCPProvider(req mcpProviderInstallCustomRequest) (string, map[string]any, config.McpServerConfig, config.RuntimeMCPInstalledProvider, error) {
+	serverKey := sanitizeCustomMCPServerKey(req.ServerKey)
+	if serverKey == "" {
+		serverKey = sanitizeCustomMCPServerKey(req.DisplayName)
+	}
+	if serverKey == "" {
+		return "", nil, nil, config.RuntimeMCPInstalledProvider{}, fmt.Errorf("server key is required")
+	}
+	remoteURL := strings.TrimSpace(req.URL)
+	parsedURL, err := url.Parse(remoteURL)
+	if err != nil || parsedURL == nil || parsedURL.Scheme == "" || parsedURL.Host == "" {
+		return "", nil, nil, config.RuntimeMCPInstalledProvider{}, fmt.Errorf("a valid remote MCP URL is required")
+	}
+	if parsedURL.Scheme != "https" && parsedURL.Scheme != "http" {
+		return "", nil, nil, config.RuntimeMCPInstalledProvider{}, fmt.Errorf("remote MCP URL must use http or https")
+	}
+	transport := strings.ToLower(strings.TrimSpace(req.Transport))
+	if transport == "" {
+		transport = "http"
+	}
+	if transport != "http" && transport != "sse" {
+		return "", nil, nil, config.RuntimeMCPInstalledProvider{}, fmt.Errorf("transport must be http or sse")
+	}
+	headers := cleanStringMap(req.Headers)
+	if token := strings.TrimSpace(req.BearerToken); token != "" {
+		headers["Authorization"] = "Bearer " + token
+	}
+	helpers := strings.TrimSpace(req.HeadersHelper)
+	serverConfig := map[string]any{"type": transport, "url": remoteURL}
+	runtime := &config.McpRemoteServerConfig{Transport: transport, URL: remoteURL}
+	if len(headers) > 0 {
+		serverConfig["headers"] = headers
+		runtime.Headers = headers
+	}
+	if helpers != "" {
+		serverConfig["headers_helper"] = helpers
+		runtime.HeadersHelper = &helpers
+	}
+	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		displayName = serverKey
+	}
+	metadata := config.RuntimeMCPInstalledProvider{
+		Origin:      string(mcpproviderpkg.OriginManual),
+		DisplayName: displayName,
+		Description: strings.TrimSpace(req.Description),
+		Homepage:    remoteURL,
+		SourceURL:   remoteURL,
+		ServerKey:   serverKey,
+	}
+	return serverKey, serverConfig, runtime, metadata, nil
+}
+
+func sanitizeCustomMCPServerKey(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		if ok {
+			b.WriteRune(r)
+			lastDash = false
+			continue
+		}
+		if !lastDash {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func cleanStringMap(input map[string]string) map[string]string {
+	out := map[string]string{}
+	for key, value := range input {
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key != "" && value != "" {
+			out[key] = value
+		}
+	}
+	return out
+}
+
 func (s *Server) handleMCPProviderInstallDeepLink(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -454,6 +623,7 @@ func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.cfg.PluginConfig.SetPluginState(pluginID, true)
+	s.applyBundledServicePluginState(r.Context(), pluginID, true)
 	writeJSON(w, http.StatusCreated, pluginMCPGuideResponse{
 		PluginID:     pluginID,
 		ManifestPath: filepath.ToSlash(result.ManifestPath),
@@ -517,6 +687,7 @@ func (s *Server) handlePluginEnabledAction(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.cfg.PluginConfig.SetPluginState(id, req.Enabled)
+	s.applyBundledServicePluginState(r.Context(), id, req.Enabled)
 	writeJSON(w, http.StatusOK, s.pluginsResponse())
 }
 
@@ -761,6 +932,9 @@ func (s *Server) pluginsResponse() pluginsResponse {
 			if rp, ok := registered.(*pluginpkg.RegisteredPlugin); ok {
 				dto.MCP = s.pluginMCPSummary(rp)
 			}
+		}
+		if status, ok := s.bundledServiceStatus(dto.ID); ok {
+			dto.Service = &status
 		}
 		items = append(items, dto)
 	}
@@ -1098,12 +1272,16 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 	for _, name := range names {
 		spec := plugin.McpServers[name]
 		runtimeName := pluginpkg.PluginMcpRuntimeServerName(plugin.Metadata.ID, name)
+		runtimeConfig := pluginpkg.MCPServerConfigFromPluginSpec(runtimeName, spec)
+		auth := mcppkg.MCPAuthDiagnosticForServer(runtimeName, runtimeConfig)
 		server := pluginMCPServerDTO{
 			DeclaredName:    name,
 			RuntimeName:     runtimeName,
 			Transport:       pluginMCPServerTransport(spec),
 			URL:             strings.TrimSpace(spec.URL),
 			AuthType:        pluginMCPServerAuthType(spec),
+			AuthSource:      auth.Source,
+			Auth:            &auth,
 			AuthRequired:    pluginMCPServerAuthRequired(spec),
 			State:           string(pluginmcppkg.StateReady),
 			Phase:           "declared",
@@ -1465,4 +1643,40 @@ func findWebUIBundledPluginsRoot(cwd string, configHome string) string {
 		}
 	}
 	return ""
+}
+
+func (s *Server) startEnabledBundledServices(ctx context.Context) {
+	manager, _ := s.pluginManager()
+	for _, summary := range manager.Summaries() {
+		pluginID := strings.TrimSpace(summary.ID)
+		if pluginID == "" {
+			pluginID = strings.TrimSpace(summary.Metadata.ID)
+		}
+		if pluginID == "" || !summary.Enabled {
+			continue
+		}
+		s.applyBundledServicePluginState(ctx, pluginID, true)
+	}
+}
+
+func (s *Server) applyBundledServicePluginState(ctx context.Context, pluginID string, enabled bool) {
+	if s == nil || s.bundledServices == nil || !isPixellePluginID(pluginID) {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	status := s.bundledServices.ApplyPluginState(checkCtx, s.cfg, pluginID, enabled)
+	if status.State != "" {
+		logger.Default().Info("webui.bundled_service_state", "plugin", pluginID, "state", status.State, "enabled", enabled)
+	}
+}
+
+func (s *Server) bundledServiceStatus(pluginID string) (bundledServiceStatus, bool) {
+	if s == nil || s.bundledServices == nil {
+		return bundledServiceStatus{}, false
+	}
+	return s.bundledServices.Status(pluginID)
 }

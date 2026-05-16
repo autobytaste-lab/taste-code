@@ -153,9 +153,9 @@ class _TurnSummaryVideoFileRow extends StatelessWidget {
               width: 28,
               height: 24,
               decoration: BoxDecoration(
-                color: tcBlue.withOpacity(0.14),
+                color: tcBlue.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: tcBlue.withOpacity(0.35)),
+                border: Border.all(color: tcBlue.withValues(alpha: 0.35)),
               ),
               child: const Icon(
                 Icons.play_arrow_rounded,
@@ -229,6 +229,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
     this.assistantPreviewText = '',
     this.workspacePath = '',
     this.runtimeBaseUrl = '',
+    this.allowExpandedDetails = true,
     this.onOpenBrowserTarget,
     this.onOpenArtifact,
   });
@@ -236,6 +237,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
   final TurnActivitySummaryDisplay display;
   final String assistantText;
   final String assistantPreviewText;
+  final bool allowExpandedDetails;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String>? onOpenBrowserTarget;
@@ -248,6 +250,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
       display: display,
       assistantText: assistantText,
       assistantPreviewText: assistantPreviewText,
+      allowExpandedDetails: allowExpandedDetails,
       workspacePath: workspacePath,
       runtimeBaseUrl: runtimeBaseUrl,
       onShowArtifactInReview: (_) {},
@@ -265,6 +268,7 @@ class _TurnActivitySummary extends StatefulWidget {
     this.turnChangeControls,
     this.assistantText = '',
     this.assistantPreviewText = '',
+    this.allowExpandedDetails = true,
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
@@ -278,6 +282,7 @@ class _TurnActivitySummary extends StatefulWidget {
   final TurnChangeSummaryControls? turnChangeControls;
   final String assistantText;
   final String assistantPreviewText;
+  final bool allowExpandedDetails;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
@@ -318,8 +323,8 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
             : success
                 ? tcToolDoneText
                 : tcMuted;
-    final hasExpandedDetails =
-        display.tools.isNotEmpty || display.changedFiles.isNotEmpty;
+    final hasExpandedDetails = widget.allowExpandedDetails &&
+        (display.tools.isNotEmpty || display.changedFiles.isNotEmpty);
     final changedFiles = display.changedFiles.take(8).toList();
     final extraFiles = display.changedFiles.length - changedFiles.length;
     final imageRefs = _toolImageAssetRefs(
@@ -425,11 +430,9 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
             if (assistantPreview.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
-                previewText(assistantPreview, max: 220),
+                assistantPreview,
                 key: const ValueKey('turn-activity-assistant-summary'),
-                maxLines: 2,
                 softWrap: true,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: tcText,
                   fontSize: responsiveToolCallFontSize(context),

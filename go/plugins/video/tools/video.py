@@ -607,12 +607,20 @@ def pixelle_bool(input_data: dict, key: str, default: bool = False) -> bool:
 
 def pixelle_backend(input_data: dict) -> dict:
     backend_url = compact(input_data.get("backend_url") or input_data.get("api_url") or input_data.get("url"))
+    image_api_url = compact(
+        input_data.get("image_api_url")
+        or input_data.get("image_url")
+        or os.environ.get("PIXELLE_IMAGE_API_URL")
+        or "http://localhost:4598/v1/images/generations"
+    )
+    if not backend_url:
+        backend_url = compact(os.environ.get("PIXELLE_BACKEND_URL") or os.environ.get("PIXELLE_VIDEO_URL"))
     mode = compact(input_data.get("backend") or input_data.get("backend_mode") or "")
     if not mode:
         mode = "remote" if backend_url else "local"
     if mode not in {"local", "remote", "dry_run"}:
         fail("pixelle backend must be one of: local, remote, dry_run")
-    return {"mode": mode, "backend_url": backend_url}
+    return {"mode": mode, "backend_url": backend_url, "image_api_url": image_api_url}
 
 
 def pixelle_service_dir(input_data: dict) -> Path:
@@ -740,6 +748,17 @@ def ensure_pixelle_checkout(input_data: dict, service_dir: Path) -> dict:
 
 def pixelle_command_preview(input_data: dict, job_path: Path, service_dir: Path, config_path: Path, backend: dict) -> dict:
     topic = pixelle_topic(input_data)
+    image_request = {
+        "kind": "image_generation_request",
+        "method": "POST",
+        "url": backend.get("image_api_url") or "http://localhost:4598/v1/images/generations",
+        "headers": {"Content-Type": "application/json", "Authorization": "Bearer ${PIXELLE_API_KEY:-<redacted>}"},
+        "body": {
+            "prompt": topic,
+            "size": compact(input_data.get("image_size") or input_data.get("size") or "1024x1024"),
+            "n": int_value(input_data, "image_count", 1, 1, 8),
+        },
+    }
     if backend["mode"] == "remote" and backend.get("backend_url"):
         return {
             "kind": "remote_request",
@@ -752,14 +771,17 @@ def pixelle_command_preview(input_data: dict, job_path: Path, service_dir: Path,
                 "aspect_ratio": compact(input_data.get("aspect_ratio") or "9:16"),
                 "duration": int_value(input_data, "duration", 30, 5, 600),
             },
+            "image_generation": image_request,
         }
     return {
         "kind": "local_manual_steps",
+        "image_generation": image_request,
         "commands": [
             f"cd {service_dir}",
             f"cp config.example.yaml {config_path}  # edit locally; do not commit secrets",
             "./start_web.sh  # or use Pixelle-Video's documented Docker/uv startup",
-            f"# Submit the job described in {job_path} through the Pixelle web/API UI",
+            f"# Generate still images through {image_request['url']}",
+            f"# Submit the video job described in {job_path} through the Pixelle web/API UI",
         ],
     }
 
@@ -1042,6 +1064,7 @@ def create_pixelle_session(input_data: dict, action: str) -> None:
         "duration": duration,
         "backend_mode": backend["mode"],
         "backend_url": backend.get("backend_url", ""),
+        "image_api_url": backend.get("image_api_url", ""),
         "service_dir": str(service_dir),
         "config_path": str(config_path),
         "expected_output_dir": str(session_dir),

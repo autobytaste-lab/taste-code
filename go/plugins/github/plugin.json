@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "description": "GitHub workflow guidance for issues, pull requests, release notes, and the hosted GitHub MCP server setup.",
   "defaultEnabled": true,
-  "permissions": ["read"],
+  "permissions": [
+    "read"
+  ],
   "mcpServers": {
     "github": {
       "transport": "http",
@@ -17,7 +19,13 @@
       "readOnlyHeader": "X-MCP-Readonly",
       "lockdownHeader": "X-MCP-Lockdown",
       "insidersHeader": "X-MCP-Insiders",
-      "defaultToolsets": ["context", "repos", "issues", "pull_requests", "users"],
+      "defaultToolsets": [
+        "context",
+        "repos",
+        "issues",
+        "pull_requests",
+        "users"
+      ],
       "toolsets": [
         {
           "name": "all",
@@ -192,6 +200,21 @@
             "nonEmpty": true
           }
         }
+      ],
+      "insidersUrl": "https://api.githubcopilot.com/mcp/insiders",
+      "pathPatterns": [
+        "/",
+        "/readonly",
+        "/insiders",
+        "/readonly/insiders",
+        "/x/all",
+        "/x/all/readonly",
+        "/x/all/insiders",
+        "/x/all/readonly/insiders",
+        "/x/{toolset}",
+        "/x/{toolset}/readonly",
+        "/x/{toolset}/insiders",
+        "/x/{toolset}/readonly/insiders"
       ]
     }
   },
@@ -315,6 +338,42 @@
           "cwd": {
             "type": "string",
             "description": "Alias for workspace."
+          },
+          "toolset": {
+            "type": "string",
+            "description": "Optional single GitHub remote MCP toolset to select via /x/{toolset}. Use toolsets for multiple toolsets through X-MCP-Toolsets."
+          },
+          "toolsets": {
+            "type": "string",
+            "description": "Optional comma-separated GitHub MCP toolsets sent as the X-MCP-Toolsets header."
+          },
+          "tools": {
+            "type": "string",
+            "description": "Optional comma-separated GitHub MCP tools sent as the X-MCP-Tools header."
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "Use GitHub remote MCP read-only mode via /readonly for path configs or X-MCP-Readonly for header configs."
+          },
+          "readonly": {
+            "type": "boolean",
+            "description": "Alias for read_only."
+          },
+          "lockdown": {
+            "type": "boolean",
+            "description": "Set X-MCP-Lockdown=true to hide public issue details from users without push access."
+          },
+          "insiders": {
+            "type": "boolean",
+            "description": "Enable GitHub remote MCP insiders mode via the /insiders URL path for early access to new features and experimental tools."
+          },
+          "insiders_header": {
+            "type": "boolean",
+            "description": "Enable GitHub remote MCP insiders mode by setting X-MCP-Insiders=true instead of using the /insiders URL path."
+          },
+          "readonly_header": {
+            "type": "boolean",
+            "description": "Enable read-only mode by setting X-MCP-Readonly=true instead of using the /readonly URL path."
           }
         }
       },

@@ -23,6 +23,7 @@ List<Widget> _buildConversationElementWidgets(
   bool suppressTextBeforeActions = false,
   bool renderReasoningBlocks = false,
   bool showAssistantTextInTurnSummary = false,
+  bool allowExpandedToolDetails = true,
   bool deferRichContent = false,
 }) {
   final widgets = <Widget>[];
@@ -84,6 +85,7 @@ List<Widget> _buildConversationElementWidgets(
         assistantText: assistantText,
         assistantPreviewText:
             showAssistantPreview ? assistantTurnSummaryText : '',
+        allowExpandedDetails: allowExpandedToolDetails,
         workspacePath: workspacePath,
         runtimeBaseUrl: runtimeBaseUrl,
         onShowArtifactInReview: onShowArtifactInReview,
@@ -515,6 +517,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
     this.suppressTextBeforeActions = false,
     this.renderReasoningBlocks = false,
     this.showAssistantTextInTurnSummary = false,
+    this.allowExpandedToolDetails = true,
     this.deferRichContent = false,
     this.workspacePath = '',
     this.onOpenBrowserTarget,
@@ -529,6 +532,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
   final bool suppressTextBeforeActions;
   final bool renderReasoningBlocks;
   final bool showAssistantTextInTurnSummary;
+  final bool allowExpandedToolDetails;
   final bool deferRichContent;
   final String workspacePath;
   final ValueChanged<String>? onOpenBrowserTarget;
@@ -559,6 +563,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
               suppressTextBeforeActions: suppressTextBeforeActions,
               renderReasoningBlocks: renderReasoningBlocks,
               showAssistantTextInTurnSummary: showAssistantTextInTurnSummary,
+              allowExpandedToolDetails: allowExpandedToolDetails,
               deferRichContent: deferRichContent,
             ),
           ),
