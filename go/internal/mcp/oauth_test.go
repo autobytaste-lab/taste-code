@@ -72,6 +72,9 @@ func TestMcpOAuthBeginAndExchangePersistsToken(t *testing.T) {
 	if parsed.Query().Get("client_id") != "dynamic-client" || parsed.Query().Get("code_challenge_method") != "S256" {
 		t.Fatalf("unexpected authorization URL: %s", authURL)
 	}
+	if _, err := manager.Auth(context.Background(), McpOAuthRequest{Server: "cloudflare", Action: "exchange", Code: "code-123", State: "wrong-state"}); err == nil || !strings.Contains(err.Error(), "state mismatch") {
+		t.Fatalf("exchange with wrong state error = %v, want state mismatch", err)
+	}
 
 	exchanged, err := manager.Auth(context.Background(), McpOAuthRequest{Server: "cloudflare", Action: "exchange", Code: "code-123"})
 	if err != nil {
@@ -90,6 +93,113 @@ func TestMcpOAuthBeginAndExchangePersistsToken(t *testing.T) {
 	}
 	if _, err := os.Stat(mcpOAuthTokenPath("cloudflare")); err != nil {
 		t.Fatalf("token file missing: %v", err)
+	}
+}
+
+func TestMcpOAuthExchangeCanResolvePendingLoginByState(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	var serverURL string
+	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			writeOAuthTestJSON(t, w, map[string]interface{}{
+				"authorization_endpoint": serverURL + "/authorize",
+				"token_endpoint":         serverURL + "/token",
+				"scopes_supported":       []string{"mcp"},
+			})
+		case "/token":
+			if err := r.ParseForm(); err != nil {
+				t.Fatalf("ParseForm: %v", err)
+			}
+			if got := r.Form.Get("client_secret"); got != "secret-123" {
+				t.Fatalf("client_secret = %q", got)
+			}
+			writeOAuthTestJSON(t, w, map[string]interface{}{
+				"access_token": "access-by-state",
+				"expires_in":   3600,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer authServer.Close()
+	serverURL = authServer.URL
+
+	clientID := "client-123"
+	clientSecret := "secret-123"
+	metadataURL := authServer.URL + "/.well-known/oauth-authorization-server"
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "remote",
+		Transport: "http",
+		URL:       authServer.URL + "/mcp",
+		OAuth: &config.McpOAuthConfig{
+			ClientID:              &clientID,
+			ClientSecret:          &clientSecret,
+			AuthServerMetadataURL: &metadataURL,
+		},
+	}}, 1000, 1000)
+
+	begin, err := manager.Auth(context.Background(), McpOAuthRequest{Server: "remote", Action: "begin"})
+	if err != nil {
+		t.Fatalf("begin OAuth: %v", err)
+	}
+	state, _ := begin["state"].(string)
+	if strings.TrimSpace(state) == "" {
+		t.Fatalf("begin OAuth did not return state: %+v", begin)
+	}
+	exchanged, err := manager.Auth(context.Background(), McpOAuthRequest{Action: "exchange", Code: "code-123", State: state})
+	if err != nil {
+		t.Fatalf("exchange OAuth by state: %v", err)
+	}
+	if exchanged["server"] != "remote" || exchanged["status"] != "authenticated" {
+		t.Fatalf("unexpected exchange result: %+v", exchanged)
+	}
+	if headers := OAuthHeadersForServer("remote"); headers["Authorization"] != "Bearer access-by-state" {
+		t.Fatalf("OAuth headers = %+v", headers)
+	}
+}
+
+func TestMcpOAuthBeginDiscoversXAAGitHubMetadata(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("GITHUB_MCP_OAUTH_CLIENT_ID", "tastecode-client")
+	resourceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-protected-resource/mcp":
+			writeOAuthTestJSON(t, w, map[string]interface{}{
+				"resource":              "https://api.githubcopilot.com/mcp",
+				"authorization_servers": []string{"https://github.com/login/oauth"},
+				"scopes_supported":      []string{"repo", "read:org"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer resourceServer.Close()
+	xaa := true
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "github",
+		Transport: "http",
+		URL:       resourceServer.URL + "/mcp",
+		OAuth:     &config.McpOAuthConfig{XAA: &xaa},
+	}}, 1000, 1000)
+
+	begin, err := manager.Auth(context.Background(), McpOAuthRequest{Server: "github", Action: "begin"})
+	if err != nil {
+		t.Fatalf("begin OAuth: %v", err)
+	}
+	authURL, _ := begin["authorization_url"].(string)
+	parsed, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatalf("parse authorization_url: %v", err)
+	}
+	if parsed.Host != "github.com" || parsed.Path != "/login/oauth/authorize" {
+		t.Fatalf("unexpected GitHub authorization URL: %s", authURL)
+	}
+	if parsed.Query().Get("client_id") != "tastecode-client" {
+		t.Fatalf("client_id = %q", parsed.Query().Get("client_id"))
+	}
+	if parsed.Query().Get("scope") != "repo" {
+		t.Fatalf("scope = %q", parsed.Query().Get("scope"))
 	}
 }
 

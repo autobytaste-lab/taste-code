@@ -567,13 +567,24 @@ Runtime MCP tools:
 
 Default MCP integrations:
 
-- `github`: stdio preset for GitHub. It runs `ghcr.io/github/github-mcp-server`
-  through Docker in `stdio` mode. Set `GITHUB_PERSONAL_ACCESS_TOKEN` before
-  starting TasteCode. Optional tool filtering can be supplied with
-  `GITHUB_TOOLSETS`, which is passed through to the container.
+- `github`: remote HTTP preset for GitHub's hosted MCP server at
+  `https://api.githubcopilot.com/mcp/`. Set `GITHUB_PERSONAL_ACCESS_TOKEN` or
+  `GITHUB_PAT_TOKEN` before starting TasteCode; the default `headers_helper`
+  sends it as a bearer token. Optional tool filtering can be supplied with
+  `GITHUB_TOOLSETS`, which is sent as the `X-MCP-Toolsets` header.
 - `railway-mcp-server`: stdio preset for Railway deployment automation. It runs
   `npx -y @railway/mcp-server`. Install/authenticate the Railway CLI with
   `railway login` before using the external MCP server.
+- `higgsfield`: remote HTTP preset for Higgsfield's hosted MCP server at
+  `https://mcp.higgsfield.ai/mcp`. It uses OAuth through the MCP client, so run
+  `mcp_auth` for `server=higgsfield` before media generation. Higgsfield's
+  public connector page also shows the base connector URL
+  `https://mcp.higgsfield.ai` for clients that ask for a connector URL.
+- `firecrawl-mcp`: remote HTTP preset for Firecrawl's hosted MCP server at
+  `https://mcp.firecrawl.dev/v2/mcp`. Set `FIRECRAWL_API_KEY` before starting
+  TasteCode; the default `headers_helper` sends it as a bearer token. The
+  Firecrawl plugin still exposes a local `npx -y firecrawl-mcp` fallback for
+  explicit local/self-hosted setups.
 - `cloudflare-docs`: remote HTTP preset for Cloudflare documentation at
   `https://docs.mcp.cloudflare.com/mcp`. This endpoint does not require a token.
 - `cloudflare-bindings`: remote HTTP preset for Cloudflare Workers bindings at
@@ -600,7 +611,9 @@ Example:
 
 ```sh
 export GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
+# or: export GITHUB_PAT_TOKEN=ghp_...
 export GITHUB_TOOLSETS=repos,issues,pull_requests
+export FIRECRAWL_API_KEY=fc-...
 export CLOUDFLARE_API_TOKEN=...
 railway login
 go run ./cmd/tastecode

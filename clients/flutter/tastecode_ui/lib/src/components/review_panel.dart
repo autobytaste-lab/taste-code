@@ -66,6 +66,9 @@ class _ReviewPanel extends StatelessWidget {
     required this.onCloseMarkdown,
     required this.onRefresh,
     required this.onCollapseRightPanel,
+    required this.rightPanelExpanded,
+    required this.rightPanelExpandable,
+    required this.onToggleRightPanelExpanded,
     required this.onReadMarkdownArtifact,
     this.performanceProbe,
   });
@@ -143,6 +146,9 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<String> onCloseMarkdown;
   final Future<void> Function() onRefresh;
   final VoidCallback onCollapseRightPanel;
+  final bool rightPanelExpanded;
+  final bool rightPanelExpandable;
+  final VoidCallback onToggleRightPanelExpanded;
   final Future<String> Function(_MarkdownArtifactTab tab)
       onReadMarkdownArtifact;
   final ChatPerformanceProbe? performanceProbe;
@@ -378,217 +384,234 @@ class _ReviewPanel extends StatelessWidget {
       selectedMode: effectiveMode.name,
     );
     return Container(
+      key: const ValueKey('right-panel'),
       color: tcSidebarBackground,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 10, 8),
-            child: Column(
-              children: [
-                _RightSidebarTabStrip<ReviewPanelMode>(
-                  tabs: rightSidebarTabs,
-                  onRestore: onRestoreMode,
-                  onRefresh: onRefresh,
-                  onCollapse: onCollapseRightPanel,
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(
+          fontSize: tcRightPanelBaseFontSize,
+          height: 1.25,
+        ),
+        child: IconTheme.merge(
+          data: const IconThemeData(size: tcRightPanelIconSize),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 7, 8, 6),
+                child: Column(
+                  children: [
+                    _RightSidebarTabStrip<ReviewPanelMode>(
+                      tabs: rightSidebarTabs,
+                      expanded: rightPanelExpanded && rightPanelExpandable,
+                      onRestore: onRestoreMode,
+                      onRefresh: onRefresh,
+                      onToggleExpanded: rightPanelExpandable
+                          ? onToggleRightPanelExpanded
+                          : null,
+                      onCollapse: onCollapseRightPanel,
+                    ),
+                    const SizedBox(height: 4),
+                    if (activeTab != null)
+                      _RightSidebarUseCaseHeader<ReviewPanelMode>(
+                        tab: activeTab,
+                      ),
+                    const SizedBox(height: 6),
+                    if (effectiveMode == ReviewPanelMode.todos)
+                      _TodoProgressHeader(progress: todoProgress)
+                    else if (effectiveMode == ReviewPanelMode.review)
+                      Row(
+                        children: [
+                          _ReviewDiffScopeSelector(
+                            value: reviewDiffScope,
+                            onChanged: onReviewDiffScopeChanged,
+                          ),
+                          if (reviewDiffScope == ReviewDiffScope.latestTurn &&
+                              latestTurnChangeControls != null) ...[
+                            const SizedBox(width: 6),
+                            _TurnChangeSummaryButton(
+                              controls: latestTurnChangeControls!,
+                            ),
+                          ],
+                          const Spacer(),
+                          const Icon(
+                            Icons.more_horiz,
+                            size: 15,
+                            color: tcMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${headerTotals.files} files',
+                            style: const TextStyle(
+                              color: tcMuted,
+                              fontSize: tcRightPanelSmallFontSize,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '+${headerTotals.added}',
+                            style: const TextStyle(
+                              color: tcGreen,
+                              fontSize: tcRightPanelSmallFontSize,
+                              fontWeight: tcAppFontWeight,
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '-${headerTotals.removed}',
+                            style: const TextStyle(
+                              color: tcRed,
+                              fontSize: tcRightPanelSmallFontSize,
+                              fontWeight: tcAppFontWeight,
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.gsd)
+                      const Row(
+                        children: [
+                          Icon(Icons.route_outlined, size: 14, color: tcYellow),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'GSD Product Builder',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: tcText,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'plan • build • ship',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: tcMuted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.settings)
+                      const Row(
+                        children: [
+                          Icon(Icons.settings_outlined,
+                              size: 14, color: tcBlue),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Settings',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: tcText,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'user • project',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: tcMuted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.tailscale)
+                      const SizedBox.shrink()
+                    else if (effectiveMode == ReviewPanelMode.superpower)
+                      Row(
+                        children: [
+                          const Icon(Icons.bolt, size: 14, color: tcBlue),
+                          const SizedBox(width: 6),
+                          const Expanded(
+                            child: Text(
+                              'Superpower workflow',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: tcText,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              superpowerState.active
+                                  ? superpowerState.status
+                                  : 'inactive',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: const TextStyle(
+                                color: tcMuted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.plugin &&
+                        selectedPluginTab != null)
+                      PluginSidebarHeader(item: selectedPluginTab)
+                    else if (effectiveMode == ReviewPanelMode.browser)
+                      selectedBrowserTab == null
+                          ? const _BrowserLauncherHeader()
+                          : _BrowserPanelHeader(
+                              tab: selectedBrowserTab,
+                              onOpenExternal: () => onOpenBrowserTabExternally(
+                                  selectedBrowserTab),
+                            )
+                    else if (selectedMarkdownTab != null)
+                      _MarkdownArtifactHeader(tab: selectedMarkdownTab)
+                    else
+                      const SizedBox.shrink(),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                if (activeTab != null)
-                  _RightSidebarUseCaseHeader<ReviewPanelMode>(tab: activeTab),
-                const SizedBox(height: 8),
-                if (effectiveMode == ReviewPanelMode.todos)
-                  _TodoProgressHeader(progress: todoProgress)
-                else if (effectiveMode == ReviewPanelMode.review)
-                  Row(
-                    children: [
-                      _ReviewDiffScopeSelector(
-                        value: reviewDiffScope,
-                        onChanged: onReviewDiffScopeChanged,
-                      ),
-                      if (reviewDiffScope == ReviewDiffScope.latestTurn &&
-                          latestTurnChangeControls != null) ...[
-                        const SizedBox(width: 8),
-                        _TurnChangeSummaryButton(
-                          controls: latestTurnChangeControls!,
-                        ),
-                      ],
-                      const Spacer(),
-                      const Icon(Icons.more_horiz, size: 18, color: tcMuted),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${headerTotals.files} files',
-                        style: const TextStyle(color: tcMuted, fontSize: 12),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '+${headerTotals.added}',
-                        style: const TextStyle(
-                            color: tcGreen, fontWeight: tcAppFontWeight),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '-${headerTotals.removed}',
-                        style: const TextStyle(
-                            color: tcRed, fontWeight: tcAppFontWeight),
-                      ),
-                    ],
-                  )
-                else if (effectiveMode == ReviewPanelMode.gsd)
-                  const Row(
-                    children: [
-                      Icon(Icons.route_outlined, size: 16, color: tcYellow),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'GSD Product Builder',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tcText,
-                            fontWeight: tcAppFontWeight,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'plan • build • ship',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: TextStyle(color: tcMuted, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  )
-                else if (effectiveMode == ReviewPanelMode.settings)
-                  const Row(
-                    children: [
-                      Icon(Icons.settings_outlined, size: 16, color: tcBlue),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Settings',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tcText,
-                            fontWeight: tcAppFontWeight,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          'user • project',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: TextStyle(color: tcMuted, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  )
-                else if (effectiveMode == ReviewPanelMode.tailscale)
-                  const SizedBox.shrink()
-                else if (effectiveMode == ReviewPanelMode.superpower)
-                  Row(
-                    children: [
-                      const Icon(Icons.bolt, size: 16, color: tcBlue),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text(
-                          'Superpower workflow',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tcText,
-                            fontWeight: tcAppFontWeight,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          superpowerState.active
-                              ? superpowerState.status
-                              : 'inactive',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: const TextStyle(color: tcMuted, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  )
-                else if (effectiveMode == ReviewPanelMode.plugin &&
-                    selectedPluginTab != null)
-                  PluginSidebarHeader(item: selectedPluginTab)
-                else if (effectiveMode == ReviewPanelMode.browser)
-                  selectedBrowserTab == null
-                      ? const _BrowserLauncherHeader()
-                      : _BrowserPanelHeader(
-                          tab: selectedBrowserTab,
-                          onOpenExternal: () =>
-                              onOpenBrowserTabExternally(selectedBrowserTab),
-                        )
-                else if (selectedMarkdownTab != null)
-                  _MarkdownArtifactHeader(tab: selectedMarkdownTab)
-                else
-                  const SizedBox.shrink(),
-              ],
-            ),
-          ),
-          const Divider(height: 1, color: tcLine),
-          Expanded(
-            child: !hasOpenTabs
-                ? const _EmptyRightPanelTabsView()
-                : effectiveMode == ReviewPanelMode.todos
-                    ? _TodoSidebarView(todos: todos, progress: todoProgress)
-                    : effectiveMode == ReviewPanelMode.review
-                        ? _ReviewDiffView(
-                            scope: reviewDiffScope,
-                            summary: reviewSummary,
-                            diff: diff,
-                            selectedArtifactPath: selectedArtifactPath,
-                            onRefresh: onRefresh,
-                          )
-                        : effectiveMode == ReviewPanelMode.gsd
-                            ? SingleChildScrollView(
-                                key: const ValueKey('gsd-sidebar-body'),
-                                padding: const EdgeInsets.all(16),
-                                child: _GSDProductBuilderLanding(
-                                  projectName: projectName,
-                                  workspacePath: workspacePath,
-                                  projectRoot: projectRoot,
-                                  onInsertPrompt: onInsertGsdPrompt,
-                                  onRunPrompt: onRunGsdPrompt,
-                                  compact: true,
-                                ),
+              ),
+              const Divider(height: 1, color: tcLine),
+              Expanded(
+                child: !hasOpenTabs
+                    ? const _EmptyRightPanelTabsView()
+                    : effectiveMode == ReviewPanelMode.todos
+                        ? _TodoSidebarView(todos: todos, progress: todoProgress)
+                        : effectiveMode == ReviewPanelMode.review
+                            ? _ReviewDiffView(
+                                scope: reviewDiffScope,
+                                summary: reviewSummary,
+                                diff: diff,
+                                selectedArtifactPath: selectedArtifactPath,
+                                onRefresh: onRefresh,
                               )
-                            : effectiveMode == ReviewPanelMode.settings
-                                ? _SettingsDialog(
-                                    settings: settings,
-                                    permissionMode: permissionMode,
-                                    onReload: onReloadSettings,
-                                    onFetchTailnetStatus: onFetchTailnetStatus,
-                                    onFetchTailnetDevices:
-                                        onFetchTailnetDevices,
-                                    onFetchTailnetUsers: onFetchTailnetUsers,
-                                    onFetchTailnetPolicyPreview:
-                                        onFetchTailnetPolicyPreview,
-                                    onFetchSessionPersistence:
-                                        onFetchSessionPersistence,
-                                    onRunSessionPersistenceAction:
-                                        onRunSessionPersistenceAction,
-                                    onSaveRawSettings: onSaveRawSettings,
-                                    onSaveWorkspaceSettings:
-                                        onSaveWorkspaceSettings,
-                                    embedded: true,
+                            : effectiveMode == ReviewPanelMode.gsd
+                                ? SingleChildScrollView(
+                                    key: const ValueKey('gsd-sidebar-body'),
+                                    padding: const EdgeInsets.all(12),
+                                    child: _GSDProductBuilderLanding(
+                                      projectName: projectName,
+                                      workspacePath: workspacePath,
+                                      projectRoot: projectRoot,
+                                      onInsertPrompt: onInsertGsdPrompt,
+                                      onRunPrompt: onRunGsdPrompt,
+                                      compact: true,
+                                    ),
                                   )
-                                : effectiveMode == ReviewPanelMode.tailscale
+                                : effectiveMode == ReviewPanelMode.settings
                                     ? _SettingsDialog(
                                         settings: settings,
                                         permissionMode: permissionMode,
@@ -609,65 +632,95 @@ class _ReviewPanel extends StatelessWidget {
                                         onSaveWorkspaceSettings:
                                             onSaveWorkspaceSettings,
                                         embedded: true,
-                                        initialSection:
-                                            _SettingsDialogSection.tailscale,
                                       )
-                                    : effectiveMode ==
-                                            ReviewPanelMode.superpower
-                                        ? SuperpowerPanel(
-                                            state: superpowerState,
-                                            connected: superpowerConnected,
-                                            busy: superpowerBusy,
-                                            onStart: onStartSuperpower,
-                                            onStartTransformer:
-                                                onStartTransformerSuperpower,
-                                            onRequestMilestone:
-                                                onRequestSuperpowerMilestone,
-                                            onApprove: onApproveSuperpower,
-                                            onRefresh: onRefreshSuperpower,
+                                    : effectiveMode == ReviewPanelMode.tailscale
+                                        ? _SettingsDialog(
+                                            settings: settings,
+                                            permissionMode: permissionMode,
+                                            onReload: onReloadSettings,
+                                            onFetchTailnetStatus:
+                                                onFetchTailnetStatus,
+                                            onFetchTailnetDevices:
+                                                onFetchTailnetDevices,
+                                            onFetchTailnetUsers:
+                                                onFetchTailnetUsers,
+                                            onFetchTailnetPolicyPreview:
+                                                onFetchTailnetPolicyPreview,
+                                            onFetchSessionPersistence:
+                                                onFetchSessionPersistence,
+                                            onRunSessionPersistenceAction:
+                                                onRunSessionPersistenceAction,
+                                            onSaveRawSettings:
+                                                onSaveRawSettings,
+                                            onSaveWorkspaceSettings:
+                                                onSaveWorkspaceSettings,
+                                            embedded: true,
+                                            initialSection:
+                                                _SettingsDialogSection
+                                                    .tailscale,
                                           )
                                         : effectiveMode ==
-                                                ReviewPanelMode.plugin
-                                            ? selectedPluginTab == null
-                                                ? const _EmptyRightPanelTabsView()
-                                                : PluginWorkflowPanel(
-                                                    item: selectedPluginTab,
-                                                    onRunAction:
-                                                        onRunPluginAction,
-                                                  )
+                                                ReviewPanelMode.superpower
+                                            ? SuperpowerPanel(
+                                                state: superpowerState,
+                                                connected: superpowerConnected,
+                                                busy: superpowerBusy,
+                                                onStart: onStartSuperpower,
+                                                onStartTransformer:
+                                                    onStartTransformerSuperpower,
+                                                onRequestMilestone:
+                                                    onRequestSuperpowerMilestone,
+                                                onApprove: onApproveSuperpower,
+                                                onRefresh: onRefreshSuperpower,
+                                              )
                                             : effectiveMode ==
-                                                    ReviewPanelMode.browser
-                                                ? selectedBrowserTab == null
-                                                    ? _BrowserLauncherView(
-                                                        onOpen:
-                                                            onOpenBrowserTarget,
+                                                    ReviewPanelMode.plugin
+                                                ? selectedPluginTab == null
+                                                    ? const _EmptyRightPanelTabsView()
+                                                    : PluginWorkflowPanel(
+                                                        item: selectedPluginTab,
+                                                        onRunAction:
+                                                            onRunPluginAction,
                                                       )
-                                                    : _BrowserPanelView(
-                                                        tab: selectedBrowserTab,
-                                                        onOpenExternalUri: (uri) =>
-                                                            onOpenBrowserTabExternally(
-                                                          _BrowserPanelTab(
-                                                            id: uri.toString(),
-                                                            uri: uri,
-                                                            title:
-                                                                uri.host.isEmpty
+                                                : effectiveMode ==
+                                                        ReviewPanelMode.browser
+                                                    ? selectedBrowserTab == null
+                                                        ? _BrowserLauncherView(
+                                                            onOpen:
+                                                                onOpenBrowserTarget,
+                                                          )
+                                                        : _BrowserPanelView(
+                                                            tab:
+                                                                selectedBrowserTab,
+                                                            onOpenExternalUri:
+                                                                (uri) =>
+                                                                    onOpenBrowserTabExternally(
+                                                              _BrowserPanelTab(
+                                                                id: uri
+                                                                    .toString(),
+                                                                uri: uri,
+                                                                title: uri.host
+                                                                        .isEmpty
                                                                     ? 'Browser'
                                                                     : uri.host,
+                                                              ),
+                                                            ),
+                                                            onSubmitElementPrompt:
+                                                                onSubmitBrowserElementPrompt,
+                                                          )
+                                                    : selectedMarkdownTab ==
+                                                            null
+                                                        ? const _EmptyRightPanelTabsView()
+                                                        : _MarkdownArtifactView(
+                                                            tab:
+                                                                selectedMarkdownTab,
+                                                            onRead:
+                                                                onReadMarkdownArtifact,
                                                           ),
-                                                        ),
-                                                        onSubmitElementPrompt:
-                                                            onSubmitBrowserElementPrompt,
-                                                      )
-                                                : selectedMarkdownTab == null
-                                                    ? const _EmptyRightPanelTabsView()
-                                                    : _MarkdownArtifactView(
-                                                        tab:
-                                                            selectedMarkdownTab,
-                                                        onRead:
-                                                            onReadMarkdownArtifact,
-                                                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1025,7 +1078,7 @@ class _ReviewDiffScopeSelector extends StatelessWidget {
                     scope.label,
                     style: TextStyle(
                       color: scope == value ? tcText : tcMuted,
-                      fontSize: 13,
+                      fontSize: tcRightPanelBaseFontSize,
                     ),
                   ),
                 ),
@@ -1041,11 +1094,11 @@ class _ReviewDiffScopeSelector extends StatelessWidget {
             style: const TextStyle(
               color: tcText,
               fontWeight: tcAppFontWeight,
-              fontSize: 14,
+              fontSize: tcRightPanelBaseFontSize,
             ),
           ),
           const SizedBox(width: 2),
-          const Icon(Icons.expand_more, size: 16, color: tcMuted),
+          const Icon(Icons.expand_more, size: 14, color: tcMuted),
         ],
       ),
     );
@@ -1067,7 +1120,7 @@ class _TodoProgressHeader extends StatelessWidget {
           style: TextStyle(
             color: tcText,
             fontWeight: tcAppFontWeight,
-            fontSize: 14,
+            fontSize: tcRightPanelBaseFontSize,
           ),
         ),
         const Spacer(),
@@ -1075,14 +1128,17 @@ class _TodoProgressHeader extends StatelessWidget {
           '${progress.completed}/${progress.total}',
           style: const TextStyle(
             color: tcGreen,
-            fontSize: 12,
+            fontSize: tcRightPanelSmallFontSize,
             fontWeight: tcAppFontWeight,
           ),
         ),
         const _TerminalSplitDivider(axis: Axis.vertical),
         Text(
           '$percent%',
-          style: const TextStyle(color: tcMuted, fontSize: 12),
+          style: const TextStyle(
+            color: tcMuted,
+            fontSize: tcRightPanelSmallFontSize,
+          ),
         ),
       ],
     );
@@ -1113,10 +1169,10 @@ class _TodoSidebarView extends StatelessWidget {
       );
     }
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       children: [
         _TodoProgressCard(progress: progress),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         for (final todo in todos) _TodoSidebarTile(todo: todo),
       ],
     );
@@ -1141,17 +1197,17 @@ class _TodoProgressCard extends StatelessWidget {
             children: [
               Icon(
                 complete ? Icons.check_circle : Icons.task_alt,
-                size: 16,
+                size: 14,
                 color: complete ? tcGreen : tcMuted,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               const Expanded(
                 child: Text(
                   'Current plan',
                   style: TextStyle(
                     color: tcText,
                     fontWeight: tcAppFontWeight,
-                    fontSize: 12,
+                    fontSize: tcRightPanelSmallFontSize,
                   ),
                 ),
               ),
@@ -1159,26 +1215,26 @@ class _TodoProgressCard extends StatelessWidget {
                 '${(progress.percent * 100).round()}%',
                 style: TextStyle(
                   color: progressColor,
-                  fontSize: 12,
+                  fontSize: tcRightPanelSmallFontSize,
                   fontWeight: tcAppFontWeight,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
-              minHeight: 8,
+              minHeight: 6,
               value: progress.percent,
               backgroundColor: const Color(0x303b4352),
               valueColor: AlwaysStoppedAnimation(progressColor),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               _SummaryPill(
                 label: 'done',
@@ -1214,12 +1270,12 @@ class _TodoSidebarTile extends StatelessWidget {
     final contentColor = todo.status == TodoStatus.completed ? tcMuted : tcText;
     final activeForm = todo.activeForm.trim();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+      padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(todoStatusIcon(todo.status), size: 16, color: statusColor),
-          const SizedBox(width: 8),
+          Icon(todoStatusIcon(todo.status), size: 14, color: statusColor),
+          const SizedBox(width: 6),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1228,8 +1284,8 @@ class _TodoSidebarTile extends StatelessWidget {
                   todo.content,
                   style: TextStyle(
                     color: contentColor,
-                    fontSize: 12,
-                    height: 1.35,
+                    fontSize: 11.5,
+                    height: 1.28,
                     fontWeight: todo.status == TodoStatus.inProgress
                         ? tcAppFontWeight
                         : tcAppFontWeight,
@@ -1246,8 +1302,8 @@ class _TodoSidebarTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: tcMuted,
-                      fontSize: 11,
-                      height: 1.25,
+                      fontSize: 10.5,
+                      height: 1.2,
                       fontWeight: tcAppFontWeight,
                     ),
                   ),
@@ -1315,8 +1371,8 @@ class _BrowserLauncherHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Row(
       children: [
-        Icon(Icons.web_asset_outlined, size: 16, color: tcBlue),
-        SizedBox(width: 8),
+        Icon(Icons.web_asset_outlined, size: 14, color: tcBlue),
+        SizedBox(width: 6),
         Expanded(
           child: Text(
             'Browser',
@@ -1325,18 +1381,21 @@ class _BrowserLauncherHeader extends StatelessWidget {
             style: TextStyle(
               color: tcText,
               fontWeight: tcAppFontWeight,
-              fontSize: 14,
+              fontSize: tcRightPanelBaseFontSize,
             ),
           ),
         ),
-        SizedBox(width: 8),
+        SizedBox(width: 6),
         Flexible(
           child: Text(
             'open a URL',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(
+              color: tcMuted,
+              fontSize: tcRightPanelSmallFontSize,
+            ),
           ),
         ),
       ],
@@ -1390,28 +1449,28 @@ class _BrowserLauncherViewState extends State<_BrowserLauncherView> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.web_asset_outlined, size: 36, color: tcBlue),
-          const SizedBox(height: 14),
+          const Icon(Icons.web_asset_outlined, size: 30, color: tcBlue),
+          const SizedBox(height: 10),
           const Text(
             'Open Browser',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: tcText,
-              fontSize: 18,
+              fontSize: 16,
               fontWeight: tcAppFontWeight,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           const Text(
             'Preview a local app or web page in this right-panel tab.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: tcMuted, fontSize: 13),
+            style: TextStyle(color: tcMuted, fontSize: 12),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           TextField(
             key: const ValueKey('browser-launcher-address-field'),
             controller: _controller,
@@ -1419,7 +1478,10 @@ class _BrowserLauncherViewState extends State<_BrowserLauncherView> {
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.go,
             maxLines: 1,
-            style: const TextStyle(color: tcText, fontSize: 13),
+            style: const TextStyle(
+              color: tcText,
+              fontSize: tcRightPanelBaseFontSize,
+            ),
             onChanged: (_) {
               if (_errorText.isNotEmpty) {
                 setState(() => _errorText = '');
@@ -1430,7 +1492,7 @@ class _BrowserLauncherViewState extends State<_BrowserLauncherView> {
               labelText: 'URL',
               hintText: 'localhost:3000 or https://example.com',
               errorText: _errorText.isEmpty ? null : _errorText,
-              prefixIcon: const Icon(Icons.link, size: 18, color: tcMuted),
+              prefixIcon: const Icon(Icons.link, size: 16, color: tcMuted),
               filled: true,
               fillColor: tcSurface,
               border: OutlineInputBorder(
@@ -1464,8 +1526,8 @@ class _BrowserPanelHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.web_asset_outlined, size: 16, color: tcBlue),
-        const SizedBox(width: 8),
+        const Icon(Icons.web_asset_outlined, size: 14, color: tcBlue),
+        const SizedBox(width: 6),
         Expanded(
           child: Text(
             tab.uri.toString(),
@@ -1474,14 +1536,24 @@ class _BrowserPanelHeader extends StatelessWidget {
             style: const TextStyle(
               color: tcText,
               fontWeight: tcAppFontWeight,
-              fontSize: 13,
+              fontSize: tcRightPanelBaseFontSize,
             ),
           ),
         ),
         IconButton(
           tooltip: 'Open in external browser',
           onPressed: onOpenExternal,
-          icon: const Icon(Icons.open_in_browser, size: 18, color: tcMuted),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(
+            width: tcRightPanelControlSize,
+            height: tcRightPanelControlSize,
+          ),
+          icon: const Icon(
+            Icons.open_in_browser,
+            size: tcRightPanelIconSize,
+            color: tcMuted,
+          ),
         ),
       ],
     );
@@ -1523,15 +1595,15 @@ class _BrowserPreviewToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final addressHasError = addressErrorText.trim().isNotEmpty;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: const BoxDecoration(
         color: tcSurface,
         border: Border(bottom: BorderSide(color: tcLine)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.web_asset_outlined, size: 15, color: tcBlue),
-          const SizedBox(width: 8),
+          const Icon(Icons.web_asset_outlined, size: 13, color: tcBlue),
+          const SizedBox(width: 6),
           Expanded(
             child: TextField(
               key: const ValueKey('browser-address-field'),
@@ -1542,21 +1614,24 @@ class _BrowserPreviewToolbar extends StatelessWidget {
               textInputAction: TextInputAction.done,
               keyboardType: TextInputType.url,
               maxLines: 1,
-              style: const TextStyle(color: tcText, fontSize: 12),
+              style: const TextStyle(
+                color: tcText,
+                fontSize: tcRightPanelSmallFontSize,
+              ),
               decoration: InputDecoration(
                 isDense: true,
                 prefixIcon: addressLoading
                     ? const Padding(
                         padding: EdgeInsets.all(10),
                         child: SizedBox(
-                          width: 12,
-                          height: 12,
+                          width: 10,
+                          height: 10,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       )
-                    : const Icon(Icons.link, size: 14, color: tcMuted),
+                    : const Icon(Icons.link, size: 13, color: tcMuted),
                 prefixIconConstraints:
-                    const BoxConstraints(minWidth: 30, minHeight: 30),
+                    const BoxConstraints(minWidth: 26, minHeight: 26),
                 hintText: 'Enter URL',
                 hintStyle: const TextStyle(color: tcMuted),
                 errorText: addressHasError ? addressErrorText : null,
@@ -1564,7 +1639,7 @@ class _BrowserPreviewToolbar extends StatelessWidget {
                 filled: true,
                 fillColor: tcSidebarBackground,
                 contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: const BorderSide(color: tcLine),
@@ -1581,7 +1656,7 @@ class _BrowserPreviewToolbar extends StatelessWidget {
             ),
           ),
           if (statusText.trim().isNotEmpty) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Flexible(
               child: Text(
                 statusText,
@@ -1591,13 +1666,13 @@ class _BrowserPreviewToolbar extends StatelessWidget {
                   color: statusText.toLowerCase().contains('failed')
                       ? tcRed
                       : tcMuted,
-                  fontSize: 12,
+                  fontSize: tcRightPanelSmallFontSize,
                 ),
               ),
             ),
           ],
           if (selectedSourceTrace != null) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Tooltip(
               message: selectedSourceTrace!.statusMessage.isEmpty
                   ? selectedSourceTrace!.method.label
@@ -1611,30 +1686,53 @@ class _BrowserPreviewToolbar extends StatelessWidget {
                           BrowserSourceTraceConfidence.unavailable
                       ? 'DOM only'
                       : selectedSourceTrace!.confidence.name,
-                  style: const TextStyle(color: tcMuted, fontSize: 11),
+                  style: const TextStyle(
+                    color: tcMuted,
+                    fontSize: tcRightPanelTinyFontSize,
+                  ),
                 ),
               ),
             ),
           ],
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           TextButton.icon(
             key: const ValueKey('browser-inspect-toggle'),
             onPressed: onToggleInspect,
             icon: Icon(
               inspecting ? Icons.ads_click : Icons.ads_click_outlined,
-              size: 14,
+              size: 13,
             ),
             label: const Text('Inspect'),
           ),
           IconButton(
             tooltip: 'Reload preview',
             onPressed: busy ? null : onReload,
-            icon: const Icon(Icons.refresh, size: 18, color: tcMuted),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(
+              width: tcRightPanelControlSize,
+              height: tcRightPanelControlSize,
+            ),
+            icon: const Icon(
+              Icons.refresh,
+              size: tcRightPanelIconSize,
+              color: tcMuted,
+            ),
           ),
           IconButton(
             tooltip: 'Open in external browser',
             onPressed: onOpenExternal,
-            icon: const Icon(Icons.open_in_browser, size: 18, color: tcMuted),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(
+              width: tcRightPanelControlSize,
+              height: tcRightPanelControlSize,
+            ),
+            icon: const Icon(
+              Icons.open_in_browser,
+              size: tcRightPanelIconSize,
+              color: tcMuted,
+            ),
           ),
         ],
       ),
@@ -4434,9 +4532,13 @@ class _DiffFullFileNotice extends StatelessWidget {
 }
 
 class _DiffCodeBlock extends StatelessWidget {
-  const _DiffCodeBlock({required this.lines});
+  const _DiffCodeBlock({
+    required this.lines,
+    this.transparentBackground = false,
+  });
 
   final List<ReviewDiffLine> lines;
+  final bool transparentBackground;
 
   @override
   Widget build(BuildContext context) {
@@ -4451,7 +4553,9 @@ class _DiffCodeBlock extends StatelessWidget {
           width: double.infinity,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: const Color(0xff141414),
+              color: transparentBackground
+                  ? Colors.transparent
+                  : const Color(0xff141414),
               borderRadius: BorderRadius.circular(7),
             ),
             child: ClipRRect(
@@ -4467,6 +4571,7 @@ class _DiffCodeBlock extends StatelessWidget {
                         _DiffCodeLineView(
                           line: line,
                           gutterWidth: gutterWidth,
+                          transparentBackground: transparentBackground,
                         ),
                     ],
                   ),
@@ -4484,10 +4589,12 @@ class _DiffCodeLineView extends StatelessWidget {
   const _DiffCodeLineView({
     required this.line,
     required this.gutterWidth,
+    required this.transparentBackground,
   });
 
   final ReviewDiffLine line;
   final double gutterWidth;
+  final bool transparentBackground;
 
   @override
   Widget build(BuildContext context) {
@@ -4496,7 +4603,9 @@ class _DiffCodeLineView extends StatelessWidget {
         margin: const EdgeInsets.symmetric(vertical: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: const Color(0xff1d2025),
+          color: transparentBackground
+              ? Colors.transparent
+              : const Color(0xff1d2025),
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(
@@ -4522,16 +4631,20 @@ class _DiffCodeLineView extends StatelessWidget {
         : removed
             ? const Color(0xffff4f61)
             : tcMuted;
-    final rowColor = added
-        ? const Color(0x3018a058)
-        : removed
-            ? const Color(0x30ef4444)
-            : Colors.transparent;
-    final gutterColor = added
-        ? const Color(0x3318a058)
-        : removed
-            ? const Color(0x33ef4444)
-            : const Color(0xff141414);
+    final rowColor = transparentBackground
+        ? Colors.transparent
+        : added
+            ? const Color(0x3018a058)
+            : removed
+                ? const Color(0x30ef4444)
+                : Colors.transparent;
+    final gutterColor = transparentBackground
+        ? Colors.transparent
+        : added
+            ? const Color(0x3318a058)
+            : removed
+                ? const Color(0x33ef4444)
+                : const Color(0xff141414);
     final stripeColor = added
         ? const Color(0xff35df8c)
         : removed

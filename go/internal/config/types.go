@@ -115,7 +115,9 @@ const DefaultSettingsJSON = `{
     "github": {
       "type": "http",
       "url": "https://api.githubcopilot.com/mcp/",
-      "headers_helper": "token=\"${GITHUB_PERSONAL_ACCESS_TOKEN:-${GITHUB_PAT_TOKEN:-}}\"; if [ -z \"$token\" ]; then echo \"GITHUB_PERSONAL_ACCESS_TOKEN or GITHUB_PAT_TOKEN is required\" >&2; exit 1; fi; toolsets=\"${GITHUB_TOOLSETS:-}\"; if [ -n \"$toolsets\" ]; then printf '{\"Authorization\":\"Bearer %s\",\"X-MCP-Toolsets\":\"%s\"}' \"$token\" \"$toolsets\"; else printf '{\"Authorization\":\"Bearer %s\"}' \"$token\"; fi"
+      "oauth": {
+        "xaa": true
+      }
     },
     "higgsfield": {
       "type": "http",
@@ -329,6 +331,7 @@ type McpStdioServerConfig struct {
 // McpOAuthConfig holds OAuth overrides for an MCP server.
 type McpOAuthConfig struct {
 	ClientID              *string `json:"client_id,omitempty"`
+	ClientSecret          *string `json:"client_secret,omitempty"`
 	CallbackPort          *uint16 `json:"callback_port,omitempty"`
 	AuthServerMetadataURL *string `json:"auth_server_metadata_url,omitempty"`
 	XAA                   *bool   `json:"xaa,omitempty"`
@@ -1817,6 +1820,9 @@ func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
 	if clientID, ok := firstMcpStringValue(obj, "client_id", "clientId"); ok {
 		cfg.ClientID = &clientID
 	}
+	if clientSecret, ok := firstMcpStringValue(obj, "client_secret", "clientSecret"); ok {
+		cfg.ClientSecret = &clientSecret
+	}
 	if port, ok := firstMcpUint16Value(obj, "callback_port", "callbackPort"); ok {
 		cfg.CallbackPort = &port
 	}
@@ -1826,7 +1832,7 @@ func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
 	if xaa, ok := firstMcpBoolValue(obj, "xaa", "XAA"); ok {
 		cfg.XAA = &xaa
 	}
-	if cfg.ClientID == nil && cfg.CallbackPort == nil && cfg.AuthServerMetadataURL == nil && cfg.XAA == nil {
+	if cfg.ClientID == nil && cfg.ClientSecret == nil && cfg.CallbackPort == nil && cfg.AuthServerMetadataURL == nil && cfg.XAA == nil {
 		return nil
 	}
 	return cfg

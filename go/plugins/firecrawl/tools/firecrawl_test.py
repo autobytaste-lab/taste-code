@@ -43,6 +43,8 @@ class FirecrawlPluginToolTest(unittest.TestCase):
         self.assertTrue(result["status"]["token_present"])
         self.assertTrue(result["status"]["mcp_server_configured_by_default"])
         self.assertEqual(result["status"]["token_env"], "FIRECRAWL_API_KEY")
+        self.assertEqual(result["status"]["mcp_transport"], "http")
+        self.assertEqual(result["status"]["mcp_url"], "https://mcp.firecrawl.dev/v2/mcp")
 
     def test_status_defaults_to_cloud_api_when_url_unset(self) -> None:
         result = run_tool({"action": "status"}, {"FIRECRAWL_API_KEY": "fc_secret"})
@@ -65,19 +67,34 @@ class FirecrawlPluginToolTest(unittest.TestCase):
         self.assertFalse(status["ready_for_live_mcp"])
         self.assertTrue(any("not reachable" in item for item in status["recovery"]))
 
-    def test_mcp_config_matches_firecrawl_package_shape(self) -> None:
+    def test_mcp_config_uses_hosted_firecrawl_mcp_endpoint(self) -> None:
         config = run_tool({"action": "mcp_config"})["config"]
         server = config["mcpServers"]["firecrawl-mcp"]
-        self.assertEqual(server["type"], "stdio")
-        self.assertEqual(server["command"], "npx")
-        self.assertEqual(server["args"], ["-y", "firecrawl-mcp"])
-        self.assertEqual(server["env"]["FIRECRAWL_API_KEY"], "$FIRECRAWL_API_KEY")
+        self.assertEqual(server["type"], "http")
+        self.assertEqual(server["url"], "https://mcp.firecrawl.dev/v2/mcp")
+        self.assertIn("FIRECRAWL_API_KEY", server["headers_helper"])
+        self.assertIn("Authorization", server["headers_helper"])
+        self.assertNotIn("command", server)
 
     def test_local_mcp_config_includes_api_url(self) -> None:
         config = run_tool({"action": "mcp_config", "local": True})["config"]
-        env = config["mcpServers"]["firecrawl-mcp"]["env"]
+        server = config["mcpServers"]["firecrawl-mcp"]
+        env = server["env"]
+        self.assertEqual(server["type"], "stdio")
+        self.assertEqual(server["command"], "npx")
+        self.assertEqual(server["args"], ["-y", "firecrawl-mcp"])
         self.assertIn("FIRECRAWL_API_URL", env)
         self.assertIn("localhost", env["FIRECRAWL_API_URL"])
+
+    def test_mcp_setup_returns_hosted_config_with_local_fallback(self) -> None:
+        setup = run_tool({"action": "mcp_setup"}, {"FIRECRAWL_API_KEY": "fc_secret"})["setup"]
+        self.assertEqual(setup["transport"], "http")
+        self.assertEqual(setup["url"], "https://mcp.firecrawl.dev/v2/mcp")
+        hosted = setup["config"]["mcpServers"]["firecrawl-mcp"]
+        local = setup["local_fallback_config"]["mcpServers"]["firecrawl-mcp"]
+        self.assertEqual(hosted["type"], "http")
+        self.assertEqual(local["type"], "stdio")
+        self.assertIn("FIRECRAWL_API_KEY", hosted["headers_helper"])
 
     def test_self_host_setup_writes_helper_and_settings_without_secret(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -152,14 +169,15 @@ class FirecrawlPluginManifestTest(unittest.TestCase):
         self.assertEqual(tools["firecrawl_setup"]["requiredPermission"], "workspace-write")
         self.assertEqual(manifest["permissions"], ["read", "write"])
 
-    def test_manifest_declares_plugin_owned_local_mcp_server(self) -> None:
+    def test_manifest_declares_plugin_owned_hosted_mcp_server(self) -> None:
         manifest = json.loads(MANIFEST.read_text())
         server = manifest["mcpServers"]["firecrawl-mcp"]
-        self.assertEqual(server["transport"], "stdio")
-        self.assertEqual(server["command"], "npx")
-        self.assertEqual(server["args"], ["-y", "firecrawl-mcp"])
-        self.assertEqual(server["env"]["FIRECRAWL_API_KEY"]["secret"], True)
-        self.assertEqual(server["env"]["FIRECRAWL_API_URL"]["value"], "${FIRECRAWL_API_URL:-}")
+        self.assertEqual(server["transport"], "http")
+        self.assertEqual(server["url"], "https://mcp.firecrawl.dev/v2/mcp")
+        self.assertIn("FIRECRAWL_API_KEY", server["headersHelper"])
+        self.assertIn("Authorization", server["headersHelper"])
+        self.assertNotIn("command", server)
+        self.assertNotIn("env", server)
         self.assertEqual(server["smokeTests"][0]["tool"], "firecrawl_map")
 
     def test_manifest_declares_compact_right_panel_tab(self) -> None:

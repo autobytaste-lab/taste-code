@@ -22,6 +22,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -1802,8 +1803,202 @@ func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	if body.Plugins[0].MCP.ToolCount != 1 || len(body.Plugins[0].MCP.ToolNames) != 1 || body.Plugins[0].MCP.ToolNames[0] != "get_me" {
 		t.Fatalf("expected MCP-provided tool metadata in summary: %+v", body.Plugins[0].MCP)
 	}
+	if len(body.Plugins[0].MCP.Tools) != 1 || body.Plugins[0].MCP.Tools[0].Name != "get_me" || body.Plugins[0].MCP.Tools[0].ServerName != "github" {
+		t.Fatalf("expected MCP-provided tool list in summary: %+v", body.Plugins[0].MCP)
+	}
+	if len(body.Plugins[0].MCP.Servers) != 1 {
+		t.Fatalf("expected MCP server metadata in summary: %+v", body.Plugins[0].MCP)
+	}
+	server := body.Plugins[0].MCP.Servers[0]
+	if server.DeclaredName != "github" || server.Transport != "stdio" || server.AuthType != "env" || !server.AuthRequired {
+		t.Fatalf("unexpected MCP server metadata: %+v", server)
+	}
 	if strings.Contains(rec.Body.String(), "literal-token") || strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") {
 		t.Fatalf("plugins response leaked secret-looking value: %s", rec.Body.String())
+	}
+}
+
+func TestPluginMcpOAuthBeginOpensAuthorizationURL(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "github")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	var authServerURL string
+	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"authorization_endpoint": authServerURL + "/authorize",
+				"token_endpoint":         authServerURL + "/token",
+				"registration_endpoint":  authServerURL + "/register",
+				"scopes_supported":       []string{"offline_access", "mcp"},
+			})
+		case "/register":
+			writeJSON(w, http.StatusOK, map[string]interface{}{"client_id": "client-123"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer authServer.Close()
+	authServerURL = authServer.URL
+	metadataURL := authServer.URL + "/.well-known/oauth-authorization-server"
+	manifest := fmt.Sprintf(`{
+		"name":"github",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"http",
+				"url":"https://api.githubcopilot.com/mcp/",
+				"oauth":{"auth_server_metadata_url":%q},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`, metadataURL)
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:      "github",
+		Transport: "http",
+		URL:       "https://api.githubcopilot.com/mcp/",
+		OAuth: &config.McpOAuthConfig{
+			AuthServerMetadataURL: &metadataURL,
+		},
+	}}, 1000, 1000)
+	opened := ""
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: filepath.Join(dir, ".tastecode"),
+		MCPManager: manager,
+		OpenURL: func(url string) error {
+			opened = url
+			return nil
+		},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/plugins/github%40bundled/mcp/github/oauth", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("oauth begin POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body pluginMCPOAuthBeginResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode oauth begin: %v", err)
+	}
+	if body.PluginID != "github@bundled" || body.Server != "github" || body.ConnectServer != "github" {
+		t.Fatalf("unexpected oauth begin identity: %+v", body)
+	}
+	if body.Status != "authorization_required" || body.AuthorizationURL == "" || !body.Opened {
+		t.Fatalf("unexpected oauth begin response: %+v", body)
+	}
+	if opened == "" || !strings.Contains(opened, "/authorize") {
+		t.Fatalf("expected OpenURL to receive authorization URL, got %q", opened)
+	}
+}
+
+func TestMcpOAuthCallbackExchangesCodeAndPersistsToken(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "github")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	var authServerURL string
+	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"authorization_endpoint": authServerURL + "/authorize",
+				"token_endpoint":         authServerURL + "/token",
+				"registration_endpoint":  authServerURL + "/register",
+				"scopes_supported":       []string{"offline_access", "mcp"},
+			})
+		case "/register":
+			writeJSON(w, http.StatusOK, map[string]interface{}{"client_id": "client-123"})
+		case "/token":
+			if err := r.ParseForm(); err != nil {
+				t.Fatalf("ParseForm: %v", err)
+			}
+			if got := r.Form.Get("code"); got != "code-abc" {
+				t.Fatalf("code = %q", got)
+			}
+			if got := r.Form.Get("code_verifier"); strings.TrimSpace(got) == "" {
+				t.Fatal("token request did not include code_verifier")
+			}
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"access_token":  "webui-access",
+				"refresh_token": "webui-refresh",
+				"expires_in":    3600,
+				"scope":         "mcp offline_access",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer authServer.Close()
+	authServerURL = authServer.URL
+	metadataURL := authServer.URL + "/.well-known/oauth-authorization-server"
+	manifest := fmt.Sprintf(`{
+		"name":"github",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"http",
+				"url":"%s/mcp",
+				"oauth":{"auth_server_metadata_url":%q},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`, authServer.URL, metadataURL)
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:      "github",
+		Transport: "http",
+		URL:       authServer.URL + "/mcp",
+		OAuth: &config.McpOAuthConfig{
+			AuthServerMetadataURL: &metadataURL,
+		},
+	}}, 1000, 1000)
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: filepath.Join(dir, ".tastecode"),
+		MCPManager: manager,
+	})
+	beginReq := httptest.NewRequest(http.MethodPost, "/api/plugins/github%40bundled/mcp/github/oauth", nil)
+	beginRec := httptest.NewRecorder()
+	handler.ServeHTTP(beginRec, beginReq)
+	if beginRec.Code != http.StatusOK {
+		t.Fatalf("oauth begin POST = %d: %s", beginRec.Code, beginRec.Body.String())
+	}
+	var begin pluginMCPOAuthBeginResponse
+	if err := json.NewDecoder(beginRec.Body).Decode(&begin); err != nil {
+		t.Fatalf("decode oauth begin: %v", err)
+	}
+	state, _ := begin.Auth["state"].(string)
+	if strings.TrimSpace(state) == "" {
+		t.Fatalf("begin response missing state: %+v", begin)
+	}
+
+	callbackReq := httptest.NewRequest(http.MethodGet, "/callback?code=code-abc&state="+url.QueryEscape(state), nil)
+	callbackRec := httptest.NewRecorder()
+	handler.ServeHTTP(callbackRec, callbackReq)
+	if callbackRec.Code != http.StatusOK {
+		t.Fatalf("callback status = %d body=%s", callbackRec.Code, callbackRec.Body.String())
+	}
+	if !strings.Contains(callbackRec.Body.String(), "OAuth complete") {
+		t.Fatalf("callback body missing success message: %s", callbackRec.Body.String())
+	}
+	headers := mcppkg.OAuthHeadersForServer("github")
+	if headers["Authorization"] != "Bearer webui-access" {
+		t.Fatalf("OAuth headers = %+v", headers)
 	}
 }
 

@@ -126,21 +126,25 @@ bool hasOpenRightSidebarTabs<T>(List<RightSidebarTabDescriptor<T>> tabs) {
 class _RightSidebarTabStrip<T> extends StatelessWidget {
   const _RightSidebarTabStrip({
     required this.tabs,
+    required this.expanded,
     required this.onRestore,
     required this.onRefresh,
+    this.onToggleExpanded,
     this.onCollapse,
   });
 
   final List<RightSidebarTabDescriptor<T>> tabs;
+  final bool expanded;
   final ValueChanged<T> onRestore;
   final Future<void> Function() onRefresh;
+  final VoidCallback? onToggleExpanded;
   final VoidCallback? onCollapse;
 
   @override
   Widget build(BuildContext context) {
     final visibleTabs = tabs.where((tab) => tab.visible).toList();
     return SizedBox(
-      height: 34,
+      height: 30,
       child: Row(
         children: [
           Expanded(
@@ -149,7 +153,7 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
               child: Row(
                 children: [
                   for (var i = 0; i < visibleTabs.length; i += 1) ...[
-                    if (i > 0) const SizedBox(width: 4),
+                    if (i > 0) const SizedBox(width: 3),
                     _RightSidebarTabButton(
                       tab: visibleTabs[i],
                     ),
@@ -158,7 +162,7 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
           _RightSidebarTabManagerButton<T>(
             tabs: tabs,
             onRestore: onRestore,
@@ -173,6 +177,15 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
             onPressed: onRefresh,
             icon: Icons.refresh,
           ),
+          if (onToggleExpanded != null)
+            _RightPanelIconButton(
+              tooltip:
+                  expanded ? 'Exit full right panel' : 'Expand right panel',
+              onPressed: onToggleExpanded,
+              icon: expanded
+                  ? Icons.close_fullscreen_rounded
+                  : Icons.open_in_full_rounded,
+            ),
           if (onCollapse != null)
             _RightPanelIconButton(
               tooltip: 'Collapse right panel',
@@ -203,8 +216,11 @@ class _RightPanelIconButton extends StatelessWidget {
       onPressed: onPressed,
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-      icon: Icon(icon, size: 17, color: tcMuted),
+      constraints: const BoxConstraints.tightFor(
+        width: tcRightPanelControlSize,
+        height: tcRightPanelControlSize,
+      ),
+      icon: Icon(icon, size: tcRightPanelIconSize, color: tcMuted),
     );
   }
 }
@@ -225,27 +241,27 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
       waitDuration: const Duration(milliseconds: 450),
       child: Material(
         color: tab.selected ? const Color(0xff242426) : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         child: InkWell(
           key: ValueKey('right-panel-tab-${tab.id}'),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           onTap: tab.onTap,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minWidth: showLabel ? 0 : 30,
-              minHeight: 30,
+              minWidth: showLabel ? 0 : 26,
+              minHeight: 26,
             ),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: showLabel ? 8 : 6,
-                vertical: 6,
+                horizontal: showLabel ? 7 : 5,
+                vertical: 5,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(tab.icon, size: 15, color: foreground),
+                  Icon(tab.icon, size: 13, color: foreground),
                   if (showLabel) ...[
-                    const SizedBox(width: 5),
+                    const SizedBox(width: 4),
                     Flexible(
                       child: Text(
                         tab.label,
@@ -254,19 +270,19 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
                         style: TextStyle(
                           color: foreground,
                           fontWeight: tcAppFontWeight,
-                          fontSize: 12,
+                          fontSize: tcRightPanelSmallFontSize,
                         ),
                       ),
                     ),
                     if (tab.closable && tab.onClose != null) ...[
-                      const SizedBox(width: 3),
+                      const SizedBox(width: 2),
                       InkResponse(
                         key: ValueKey('review-tab-close-${tab.label}'),
-                        radius: 10,
+                        radius: 9,
                         onTap: tab.onClose,
                         child: Icon(
                           Icons.close,
-                          size: 12,
+                          size: 11,
                           color:
                               tab.selected ? tcMuted : const Color(0xff6f7787),
                         ),
@@ -369,17 +385,21 @@ class _RightSidebarUseCaseHeader<T> extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return SizedBox(
-      height: 26,
+      height: 22,
       child: Row(
         children: [
-          Icon(tab.icon, size: 13, color: tcBlue),
-          const SizedBox(width: 6),
+          Icon(tab.icon, size: 12, color: tcBlue),
+          const SizedBox(width: 5),
           Expanded(
             child: Text(
               useCase,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: tcMuted, fontSize: 11, height: 1.2),
+              style: const TextStyle(
+                color: tcMuted,
+                fontSize: 10.5,
+                height: 1.15,
+              ),
             ),
           ),
           if ((tab.guide ?? '').trim().isNotEmpty)

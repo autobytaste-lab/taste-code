@@ -1,16 +1,36 @@
 {
   "name": "github",
   "version": "0.1.0",
-  "description": "GitHub workflow guidance for issues, pull requests, release notes, and the bundled GitHub MCP server setup.",
+  "description": "GitHub workflow guidance for issues, pull requests, release notes, and the hosted GitHub MCP server setup.",
   "defaultEnabled": true,
   "permissions": ["read"],
+  "mcpServers": {
+    "github": {
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "oauth": {
+        "xaa": true
+      },
+      "smokeTests": [
+        {
+          "name": "get-me",
+          "tool": "get_me",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ]
+    }
+  },
   "ui": {
     "rightSidebarTabs": [
       {
         "id": "github",
         "title": "GitHub",
         "icon": "web",
-        "description": "Prepare GitHub issue, pull-request, release, and MCP setup workflows for the active workspace.",
+        "description": "Prepare GitHub issue, pull-request, release, and hosted MCP setup workflows for the active workspace.",
         "renderer": "workflowPanel",
         "tool": "github",
         "inputLabel": "Repository or task",
@@ -55,7 +75,7 @@
   "tools": [
     {
       "name": "github",
-      "description": "Prepare GitHub workflows and setup guidance for the existing github MCP server without requiring live credentials in default tests.",
+      "description": "Prepare GitHub workflows and setup guidance for the hosted github MCP server without requiring live credentials in default tests.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

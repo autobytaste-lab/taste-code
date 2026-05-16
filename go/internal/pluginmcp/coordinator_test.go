@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 )
@@ -20,6 +21,7 @@ type fakeMcpRuntime struct {
 	added   []mcppkg.ServerConfig
 	removed []string
 	called  []string
+	report  *mcppkg.McpToolDiscoveryReport
 }
 
 func (r *fakeMcpRuntime) AddManagedServerConfig(cfg mcppkg.ServerConfig) error {
@@ -33,6 +35,9 @@ func (r *fakeMcpRuntime) RemoveManagedServer(ctx context.Context, name string) b
 }
 
 func (r *fakeMcpRuntime) DiscoverToolsBestEffort(ctx context.Context) *mcppkg.McpToolDiscoveryReport {
+	if r.report != nil {
+		return r.report
+	}
 	return &mcppkg.McpToolDiscoveryReport{Tools: []mcppkg.ManagedMcpTool{{ServerName: "demo_external__github", QualifiedName: "mcp__demo_external__github__ping", RawName: "ping"}}}
 }
 
@@ -115,6 +120,67 @@ func TestCoordinatorPassesNonSecretEnvValuesWithoutBlocking(t *testing.T) {
 	}
 	if len(runtime.added) != 1 || runtime.added[0].Env["API_URL"] != "http://localhost:3002" {
 		t.Fatalf("expected non-secret env value in runtime config, got %+v", runtime.added)
+	}
+}
+
+func TestCoordinatorPassesOAuthConfigToRuntime(t *testing.T) {
+	runtime := &fakeMcpRuntime{}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	metadataURL := "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server"
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "demo@external", Name: "demo"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"higgsfield": {
+				Transport: "http",
+				URL:       "https://mcp.higgsfield.ai/mcp",
+				OAuth:     &config.McpOAuthConfig{AuthServerMetadataURL: &metadataURL},
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{
+					Name:   "ping",
+					Tool:   "ping",
+					Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true},
+				}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	if status.Servers[0].State != StateReady {
+		t.Fatalf("expected ready server, got %+v", status.Servers[0])
+	}
+	if len(runtime.added) != 1 || runtime.added[0].OAuth == nil || runtime.added[0].OAuth.AuthServerMetadataURL == nil {
+		t.Fatalf("expected OAuth runtime config, got %+v", runtime.added)
+	}
+	if *runtime.added[0].OAuth.AuthServerMetadataURL != metadataURL {
+		t.Fatalf("metadata URL = %q, want %q", *runtime.added[0].OAuth.AuthServerMetadataURL, metadataURL)
+	}
+}
+
+func TestCoordinatorSmokeTestCanListToolsWithoutCallingCreditTool(t *testing.T) {
+	runtime := &fakeMcpRuntime{
+		report: &mcppkg.McpToolDiscoveryReport{Tools: []mcppkg.ManagedMcpTool{{
+			ServerName:    "demo_external__higgsfield",
+			QualifiedName: "mcp__demo_external__higgsfield__generate_image",
+			RawName:       "generate_image",
+		}}},
+	}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "demo@external", Name: "demo"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"higgsfield": {
+				Transport:  "http",
+				URL:        "https://mcp.higgsfield.ai/mcp",
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "list-tools", Tool: "__list_tools", Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true, NonEmpty: true}}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	if status.Servers[0].State != StateReady {
+		t.Fatalf("expected ready server, got %+v", status.Servers[0])
+	}
+	if len(runtime.called) != 0 {
+		t.Fatalf("list-tools smoke test should not call a concrete tool, got %+v", runtime.called)
 	}
 }
 

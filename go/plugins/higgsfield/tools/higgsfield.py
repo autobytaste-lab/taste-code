@@ -21,6 +21,7 @@ from typing import Any
 SERVER_NAME = "higgsfield"
 MCP_URL = "https://mcp.higgsfield.ai/mcp"
 CONNECTOR_URL = "https://mcp.higgsfield.ai"
+OAUTH_METADATA_URL = f"{CONNECTOR_URL}/.well-known/oauth-authorization-server"
 SKILLS_REPO = "https://github.com/higgsfield-ai/skills.git"
 ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
 
@@ -79,7 +80,7 @@ def mcp_config() -> dict[str, Any]:
                 "type": "http",
                 "url": MCP_URL,
                 "oauth": {
-                    "auth_server_metadata_url": f"{CONNECTOR_URL}/.well-known/oauth-authorization-server",
+                    "auth_server_metadata_url": OAUTH_METADATA_URL,
                 },
             }
         }
@@ -96,12 +97,14 @@ def status(data: dict[str, Any]) -> dict[str, Any]:
         "workspace": workspace_path(data),
         "server": SERVER_NAME,
         "mcp_server_configured_by_default": True,
+        "plugin_declared_mcp_server": True,
+        "mcp_client_primary": True,
         "mcp_transport": "http",
         "mcp_url": MCP_URL,
         "connector_url": CONNECTOR_URL,
         "auth_model": "Higgsfield account OAuth/sign-in through an MCP-compatible client; no API key is required by the public setup page.",
         "auth_required": True,
-        "oauth_metadata_url": f"{CONNECTOR_URL}/.well-known/oauth-authorization-server",
+        "oauth_metadata_url": OAUTH_METADATA_URL,
         "cli_available": bool(cli_path),
         "cli_path": cli_path or "",
         "node_available": bool(node_path),
@@ -155,10 +158,11 @@ def mcp_setup(data: dict[str, Any]) -> dict[str, Any]:
         "transport": "http",
         "url": MCP_URL,
         "connector_url": CONNECTOR_URL,
+        "plugin_declared_mcp_server": True,
         "auth": "Higgsfield account sign-in/OAuth in the MCP client; the public setup page says no API key is required.",
         "auth_required": True,
         "connect_before_use": True,
-        "oauth_metadata_url": f"{CONNECTOR_URL}/.well-known/oauth-authorization-server",
+        "oauth_metadata_url": OAUTH_METADATA_URL,
         "config": mcp_config(),
         "status": current,
         "tool_discovery": {"server": SERVER_NAME, "tool": "__list_tools"},

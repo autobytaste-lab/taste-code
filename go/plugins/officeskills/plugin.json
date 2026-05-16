@@ -1,7 +1,7 @@
 {
   "name": "officeskills",
   "version": "0.1.0",
-  "description": "Independent TasteCode plugin for bundled Office skills vendored into the TasteCode codebase.",
+  "description": "Independent TasteCode plugin that exposes bundled Office skills through a plugin-owned MCP stdio server.",
   "defaultEnabled": true,
   "permissions": [
     "read",
@@ -13,7 +13,7 @@
         "id": "officeskills",
         "title": "Office Skills",
         "icon": "extension",
-        "description": "List, search, load, and run bundled Office skills independently of Superpower.",
+        "description": "Connect the bundled Office skills MCP server, then list, search, load, and run skills independently of Superpower.",
         "renderer": "workflowPanel",
         "tool": "office_skill",
         "inputLabel": "Skill or search query",
@@ -37,6 +37,11 @@
             "action": "guide"
           },
           {
+            "id": "mcp-setup",
+            "label": "MCP Setup",
+            "action": "mcp_setup"
+          },
+          {
             "id": "status",
             "label": "Status",
             "action": "status"
@@ -48,7 +53,7 @@
   "tools": [
     {
       "name": "office_skill",
-      "description": "Load and run independent Office skills vendored into this plugin. This plugin is separate from Superpower and uses only vendored plugin assets at runtime.",
+      "description": "Prepare and inspect the plugin-owned Office Skills MCP server, with compatibility helpers for loading vendored Office skills directly.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -58,12 +63,14 @@
             "enum": [
               "guide",
               "status",
+              "mcp_config",
+              "mcp_setup",
               "list",
               "search",
               "load",
               "run"
             ],
-            "description": "Skill operation. Use list/search to discover bundled Office skills, load to read a skill, and run to compose a prompt using a skill."
+            "description": "Skill operation. Use mcp_setup for the plugin-owned MCP client path, list/search to discover bundled Office skills, load to read a skill, and run to compose a prompt using a skill."
           },
           "name": {
             "type": "string",

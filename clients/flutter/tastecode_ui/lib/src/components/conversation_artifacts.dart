@@ -30,7 +30,7 @@ class _ArtifactLinkWrap extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0x0df0d35a),
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0x22f0d35a)),
       ),

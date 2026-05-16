@@ -10,11 +10,11 @@ class PluginSidebarHeader extends StatelessWidget {
     final status = _pluginStatusText(item.plugin);
     final statusColor = _pluginStatusColor(item.plugin);
     return SizedBox(
-      height: 36,
+      height: 30,
       child: Row(
         children: [
-          Icon(pluginSidebarIcon(item.tab.icon), size: 16, color: tcBlue),
-          const SizedBox(width: 8),
+          Icon(pluginSidebarIcon(item.tab.icon), size: 14, color: tcBlue),
+          const SizedBox(width: 6),
           Expanded(
             flex: 3,
             child: Text(
@@ -24,11 +24,11 @@ class PluginSidebarHeader extends StatelessWidget {
               style: const TextStyle(
                 color: tcText,
                 fontWeight: tcAppFontWeight,
-                fontSize: 14,
+                fontSize: tcRightPanelBaseFontSize,
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Flexible(
             flex: 2,
             child: Tooltip(
@@ -38,7 +38,10 @@ class PluginSidebarHeader extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.end,
-                style: TextStyle(color: statusColor, fontSize: 12),
+                style: TextStyle(
+                  color: statusColor,
+                  fontSize: tcRightPanelSmallFontSize,
+                ),
               ),
             ),
           ),

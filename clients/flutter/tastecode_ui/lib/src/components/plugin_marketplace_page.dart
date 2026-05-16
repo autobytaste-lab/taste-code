@@ -245,6 +245,13 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       if (!mounted) {
         return;
       }
+      var opened = result.opened;
+      if (!opened && result.authorizationUrl.trim().isNotEmpty) {
+        opened = await _openExternalOAuthUrl(result.authorizationUrl);
+        if (!mounted) {
+          return;
+        }
+      }
       final plugins = await widget.onRefresh();
       if (!mounted) {
         return;
@@ -253,10 +260,18 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         _plugins = plugins;
         _clearMissingSelectedPlugin();
       });
-      final message = result.opened
+      final message = opened
           ? 'Opened OAuth authorization in your browser'
           : 'OAuth authorization URL is ready';
       showTasteCodeToast(context, message);
+      if (opened) {
+        unawaited(
+          _pollMcpOAuthCompletion(
+            pluginId: plugin.id,
+            serverName: server.declaredName,
+          ),
+        );
+      }
     } catch (error) {
       if (!mounted) {
         return;
@@ -271,6 +286,78 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         });
       }
     }
+  }
+
+  Future<bool> _openExternalOAuthUrl(String url) async {
+    final target = url.trim();
+    if (target.isEmpty) {
+      return false;
+    }
+    try {
+      final io.ProcessResult result;
+      if (io.Platform.isMacOS) {
+        result = await io.Process.run('/usr/bin/open', [target]);
+      } else if (io.Platform.isWindows) {
+        result = await io.Process.run(
+          'rundll32',
+          ['url.dll,FileProtocolHandler', target],
+        );
+      } else {
+        result = await io.Process.run('xdg-open', [target]);
+      }
+      return result.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _pollMcpOAuthCompletion({
+    required String pluginId,
+    required String serverName,
+  }) async {
+    for (var attempt = 0; attempt < 30; attempt += 1) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted) {
+        return;
+      }
+      try {
+        final plugins = await widget.onRefresh();
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _plugins = plugins;
+          _clearMissingSelectedPlugin();
+        });
+        if (_pluginOAuthStatus(plugins, pluginId, serverName) ==
+            'authenticated') {
+          showTasteCodeToast(context, 'OAuth complete');
+          return;
+        }
+      } catch (_) {
+        // Keep polling briefly; the user may still be completing browser auth.
+      }
+    }
+  }
+
+  String _pluginOAuthStatus(
+    List<PluginSummaryItem> plugins,
+    String pluginId,
+    String serverName,
+  ) {
+    for (final plugin in plugins) {
+      if (plugin.id != pluginId) {
+        continue;
+      }
+      for (final server in plugin.mcp.servers) {
+        if (server.declaredName == serverName ||
+            server.runtimeName == serverName ||
+            server.connectServer == serverName) {
+          return server.oauthStatus.trim().toLowerCase();
+        }
+      }
+    }
+    return '';
   }
 
   List<PluginSummaryItem> _filteredPlugins() {

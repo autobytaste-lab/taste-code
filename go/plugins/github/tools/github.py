@@ -19,7 +19,10 @@ import sys
 
 SERVER_NAME = "github"
 TOKEN_ENV = "GITHUB_PERSONAL_ACCESS_TOKEN"
+TOKEN_ALIAS_ENV = "GITHUB_PAT_TOKEN"
 TOOLSETS_ENV = "GITHUB_TOOLSETS"
+REMOTE_MCP_URL = "https://api.githubcopilot.com/mcp/"
+LOCAL_MCP_IMAGE = "ghcr.io/github/github-mcp-server"
 ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
 
 
@@ -83,7 +86,36 @@ def objective(data: dict) -> str:
     return re.sub(r"\s+", " ", str(data.get("objective") or data.get("args") or "")).strip()
 
 
+def github_token_present() -> bool:
+    return bool(os.environ.get(TOKEN_ENV) or os.environ.get(TOKEN_ALIAS_ENV))
+
+
+def remote_headers_helper() -> str:
+    return (
+        f'token="${{{TOKEN_ENV}:-${{{TOKEN_ALIAS_ENV}:-}}}}"; '
+        f'if [ -z "$token" ]; then echo "{TOKEN_ENV} or {TOKEN_ALIAS_ENV} is required" >&2; exit 1; fi; '
+        f'toolsets="${{{TOOLSETS_ENV}:-}}"; '
+        'if [ -n "$toolsets" ]; then '
+        'printf \'{"Authorization":"Bearer %s","X-MCP-Toolsets":"%s"}\' "$token" "$toolsets"; '
+        'else '
+        'printf \'{"Authorization":"Bearer %s"}\' "$token"; '
+        'fi'
+    )
+
+
 def mcp_config() -> dict:
+    return {
+        "mcpServers": {
+            SERVER_NAME: {
+                "type": "http",
+                "url": REMOTE_MCP_URL,
+                "oauth": {"xaa": True},
+            }
+        }
+    }
+
+
+def local_mcp_config() -> dict:
     return {
         "mcpServers": {
             SERVER_NAME: {
@@ -97,7 +129,7 @@ def mcp_config() -> dict:
                     TOKEN_ENV,
                     "-e",
                     TOOLSETS_ENV,
-                    "ghcr.io/github/github-mcp-server",
+                    LOCAL_MCP_IMAGE,
                     "stdio",
                 ],
             }
@@ -106,25 +138,33 @@ def mcp_config() -> dict:
 
 
 def status(data: dict) -> dict:
-    token_present = bool(os.environ.get(TOKEN_ENV))
-    token_hint = f"set {TOKEN_ENV} with a GitHub token that has the narrow scopes needed for the workflow"
+    token_present = github_token_present()
+    token_hint = (
+        f"set {TOKEN_ENV} or {TOKEN_ALIAS_ENV} with a GitHub token that has the narrow scopes needed for the workflow"
+    )
     docker_path = shutil.which("docker")
     return {
         "type": "github_plugin_status",
         "workspace": workspace_path(data),
         "server": SERVER_NAME,
         "mcp_server_configured_by_default": True,
+        "mcp_transport": "http",
+        "mcp_url": REMOTE_MCP_URL,
+        "auth_model": "OAuth through the TasteCode MCP client; PAT remains available only through manual host configuration",
         "docker_available": bool(docker_path),
         "docker_path": docker_path or "",
         "token_present": token_present,
         "token_env": TOKEN_ENV,
+        "token_alias_env": TOKEN_ALIAS_ENV,
         "toolsets_env": TOOLSETS_ENV,
         "toolsets": os.environ.get(TOOLSETS_ENV, ""),
-        "ready_for_live_mcp": bool(docker_path) and token_present,
-        "recovery": [] if bool(docker_path) and token_present else [
-            *([] if docker_path else ["install or start Docker so the default github MCP stdio server can run"]),
-            *([] if token_present else [token_hint]),
-            "restart TasteCode after changing environment variables or MCP settings",
+        "ready_for_live_mcp": True,
+        "local_docker_fallback_available": bool(docker_path),
+        "recovery": [
+            "open Plugins, select GitHub, then Connect the GitHub MCP client server",
+            "configure GITHUB_MCP_OAUTH_CLIENT_ID when TasteCode is not bundled with a GitHub OAuth app client id",
+            "restart TasteCode after changing MCP OAuth settings",
+            *([] if token_present else [token_hint + " for the local Docker fallback"]),
         ],
     }
 
@@ -133,15 +173,15 @@ def guide(data: dict) -> dict:
     return {
         "type": "github_plugin_guide",
         "server": SERVER_NAME,
-        "summary": "Use the GitHub plugin for workflow prompts and the github MCP server for live GitHub tools/resources.",
+        "summary": "Use the GitHub plugin for workflow prompts and GitHub's hosted MCP server for live GitHub tools/resources.",
         "actions": ["mcp_setup", "issue_plan", "pr_review", "release_notes", "status"],
         "safe_defaults": [
             "default tests do not call GitHub",
-            "tokens are detected only as present/absent and are never printed",
+            "local fallback tokens are detected only as present/absent and are never printed",
             "live actions should be executed through MCP after tool discovery",
         ],
         "next_steps": [
-            "Run status or mcp_setup to confirm local requirements.",
+            "Connect the GitHub MCP server from the Plugins manager before live operations.",
             "Call mcp with server=github and tool=__list_tools before live operations.",
             "Use the generated prompt for issue, PR, or release workflows.",
         ],
@@ -208,18 +248,21 @@ def mcp_setup(data: dict) -> dict:
     return {
         "type": "github_mcp_setup",
         "server": SERVER_NAME,
-        "transport": "stdio",
-        "auth": f"environment token via {TOKEN_ENV}",
+        "transport": "http",
+        "url": REMOTE_MCP_URL,
+        "auth": "OAuth from the TasteCode plugin manager",
         "config": mcp_config(),
+        "local_fallback_config": local_mcp_config(),
         "status": current,
         "tool_discovery": {"server": SERVER_NAME, "tool": "__list_tools"},
         "resource_discovery": {"list": "list_mcp_resources", "read": "read_mcp_resource"},
         "failure_modes": [
-            "Docker missing or not running",
-            f"{TOKEN_ENV} missing or lacks required repository scopes",
-            "github MCP container pull failure",
+            "GitHub OAuth client id is missing for this MCP host",
+            "remote GitHub MCP server returns 401 for an expired or revoked OAuth token",
             "network unavailable or GitHub API unreachable",
+            "host MCP client does not support Streamable HTTP",
             "unsupported or disabled MCP transport in settings",
+            "Docker missing or container pull failure when using the local fallback config",
         ],
     }
 

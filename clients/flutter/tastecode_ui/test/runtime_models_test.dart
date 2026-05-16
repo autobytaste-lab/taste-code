@@ -1288,6 +1288,19 @@ Selected browser element context:
         'failedCount': 0,
         'toolCount': 2,
         'toolNames': ['get_me', 'search_repositories'],
+        'servers': [
+          {
+            'declaredName': 'github',
+            'runtimeName': 'github',
+            'transport': 'http',
+            'url': 'https://api.githubcopilot.com/mcp/',
+            'authType': 'oauth',
+            'authRequired': true,
+            'oauthStatus': 'auth_required',
+            'canOAuthConnect': true,
+            'state': 'ready',
+          }
+        ],
       },
     });
 
@@ -1296,6 +1309,9 @@ Selected browser element context:
     expect(plugin.mcp.needsSecrets, isTrue);
     expect(plugin.mcp.toolCount, 2);
     expect(plugin.mcp.toolNames, ['get_me', 'search_repositories']);
+    expect(plugin.mcp.servers.single.usesOAuth, isTrue);
+    expect(plugin.mcp.servers.single.canOAuthConnect, isTrue);
+    expect(plugin.mcp.servers.single.url, 'https://api.githubcopilot.com/mcp/');
   });
 
   test('PluginMcpStatus parses server details without secret values', () {
@@ -1313,6 +1329,13 @@ Selected browser element context:
         {
           'declaredName': 'github',
           'runtimeName': 'plugin_github_external_github',
+          'connectServer': 'github',
+          'transport': 'http',
+          'url': 'https://api.githubcopilot.com/mcp/',
+          'authType': 'oauth',
+          'authRequired': true,
+          'oauthStatus': 'auth_required',
+          'canOAuthConnect': true,
           'state': 'blocked_missing_secret',
           'missingSecrets': [
             {'key': 'GITHUB_TOKEN', 'prompt': 'GitHub token', 'scope': 'user'}
@@ -1329,6 +1352,32 @@ Selected browser element context:
     expect(status.servers.single.isBlocked, isTrue);
     expect(status.servers.single.missingSecrets.single.key, 'GITHUB_TOKEN');
     expect(status.servers.single.smokeTests.single.tool, 'get_me');
+    expect(status.servers.single.connectServer, 'github');
+    expect(status.servers.single.transport, 'http');
+    expect(status.servers.single.authType, 'oauth');
+    expect(status.servers.single.usesOAuth, isTrue);
+    expect(status.servers.single.canOAuthConnect, isTrue);
+  });
+
+  test('PluginMcpOAuthBeginResult parses authorization URL payload', () {
+    final result = PluginMcpOAuthBeginResult.fromJson({
+      'pluginId': 'github@bundled',
+      'serverName': 'github',
+      'connectServer': 'github',
+      'status': 'authorization_required',
+      'authorizationUrl': 'https://github.com/login/oauth/authorize',
+      'redirectUri': 'http://localhost:8765/callback',
+      'message': 'Open authorization_url',
+      'opened': true,
+      'auth': {'server': 'github', 'status': 'authorization_required'},
+    });
+
+    expect(result.pluginId, 'github@bundled');
+    expect(result.serverName, 'github');
+    expect(result.connectServer, 'github');
+    expect(result.opened, isTrue);
+    expect(result.authorizationUrl, contains('github.com/login/oauth'));
+    expect(result.auth['server'], 'github');
   });
 
   test('PluginMcpGuideResult parses created plugin response without secrets',
@@ -1379,6 +1428,34 @@ Selected browser element context:
     expect(json.toString(), isNot(contains('secret-token')));
     expect((json['smokeTests'] as List).single,
         containsPair('tool', 'search_repositories'));
+  });
+
+  test('TasteCodeApi beginPluginMcpOAuth posts plugin server route', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'pluginId': 'github@bundled',
+        'serverName': 'github',
+        'connectServer': 'github',
+        'status': 'authorization_required',
+        'authorizationUrl': 'https://github.com/login/oauth/authorize',
+        'redirectUri': 'http://localhost:8765/callback',
+        'message': 'Open authorization_url',
+        'opened': true,
+        'auth': {'server': 'github', 'status': 'authorization_required'},
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+    final result = await api.beginPluginMcpOAuth(
+      pluginId: 'github@bundled',
+      serverName: 'github',
+    );
+
+    expect(client.method, 'POST');
+    expect(client.path, '/api/plugins/github%40bundled/mcp/github/oauth');
+    expect(result.status, 'authorization_required');
+    expect(result.opened, isTrue);
   });
 
   test('pluginSidebarActionPrompt builds generic plugin run slash command', () {

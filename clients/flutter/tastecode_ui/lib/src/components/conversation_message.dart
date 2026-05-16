@@ -129,7 +129,7 @@ class _MessageView extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10),
                         decoration: BoxDecoration(
-                          color: tcSoftGrey,
+                          color: Colors.transparent,
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Column(
@@ -404,7 +404,7 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
     return Container(
       width: 190,
       decoration: BoxDecoration(
-        color: const Color(0x16000000),
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: const Color(0x303b4352)),
       ),
@@ -487,7 +487,7 @@ class _UserMessageFileAttachmentChip extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 260),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: const Color(0x16000000),
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: const Color(0x303b4352)),
         ),
@@ -527,7 +527,7 @@ class _UserMessageAttachmentFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: tcTerminalBackground,
+      color: Colors.transparent,
       padding: const EdgeInsets.all(10),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

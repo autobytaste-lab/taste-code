@@ -964,8 +964,8 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if remote.Transport != "http" || remote.URL != "https://api.githubcopilot.com/mcp/" {
 		t.Fatalf("github MCP = transport %q URL %q, want hosted http endpoint", remote.Transport, remote.URL)
 	}
-	if remote.HeadersHelper == nil || !strings.Contains(*remote.HeadersHelper, "GITHUB_PERSONAL_ACCESS_TOKEN") || !strings.Contains(*remote.HeadersHelper, "GITHUB_PAT_TOKEN") {
-		t.Fatalf("github headers helper = %#v, want GitHub PAT env helper", remote.HeadersHelper)
+	if remote.OAuth == nil || remote.OAuth.XAA == nil || !*remote.OAuth.XAA {
+		t.Fatalf("github OAuth = %#v, want XAA OAuth", remote.OAuth)
 	}
 	higgsfieldServer := cfg.FeatureConfig.Mcp.Get("higgsfield")
 	if higgsfieldServer == nil {
