@@ -1433,11 +1433,12 @@ func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 		t.Fatalf("servers len = %d, want %d: %+v", len(byName), len(wantServers), servers)
 	}
 	github := byName["github"]
-	if github.command != "docker" {
+	if github.transport != "http" || github.url != "https://api.githubcopilot.com/mcp/" {
 		t.Fatalf("unexpected github MCP server config: %+v", github)
 	}
-	if len(github.args) == 0 || github.args[len(github.args)-1] != "stdio" {
-		t.Fatalf("github MCP args should end with stdio: %+v", github.args)
+	githubFull := fullByName["github"]
+	if githubFull.OAuth == nil || githubFull.OAuth.XAA == nil || !*githubFull.OAuth.XAA {
+		t.Fatalf("github MCP server should use XAA OAuth: %+v", githubFull.OAuth)
 	}
 	railway := byName["railway-mcp-server"]
 	if railway.command != "npx" {
@@ -1447,7 +1448,7 @@ func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 		t.Fatalf("railway MCP args = %+v, want [-y @railway/mcp-server]", railway.args)
 	}
 	firecrawl := byName["firecrawl-mcp"]
-	if firecrawl.command != "npx" || len(firecrawl.args) != 2 || firecrawl.args[0] != "-y" || firecrawl.args[1] != "firecrawl-mcp" {
+	if firecrawl.transport != "http" || firecrawl.url != "https://mcp.firecrawl.dev/v2/mcp" || !strings.Contains(firecrawl.headersHelper, "FIRECRAWL_API_KEY") {
 		t.Fatalf("unexpected Firecrawl MCP server config: %+v", firecrawl)
 	}
 	cloudflareDocs := byName["cloudflare-docs"]
@@ -1484,11 +1485,14 @@ func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
 	if len(servers) != 1 {
 		t.Fatalf("servers len = %d, want 1: %+v", len(servers), servers)
 	}
-	if servers[0].Name != "github" || servers[0].Command != "docker" {
+	if servers[0].Name != "github" {
 		t.Fatalf("unexpected fallback github MCP server config: %+v", servers[0])
 	}
-	if len(servers[0].Args) == 0 || servers[0].Args[len(servers[0].Args)-1] != "stdio" {
-		t.Fatalf("fallback github MCP args should end with stdio: %+v", servers[0].Args)
+	if servers[0].Transport != "http" || servers[0].URL != "https://api.githubcopilot.com/mcp/" {
+		t.Fatalf("unexpected fallback github MCP server config: %+v", servers[0])
+	}
+	if servers[0].OAuth == nil || servers[0].OAuth.XAA == nil || !*servers[0].OAuth.XAA {
+		t.Fatalf("fallback github MCP server should use XAA OAuth: %+v", servers[0].OAuth)
 	}
 }
 

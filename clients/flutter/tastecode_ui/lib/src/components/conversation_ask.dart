@@ -67,9 +67,9 @@ class _AskPromptViewState extends State<_AskPromptView> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: BoxDecoration(
-          color: answered ? const Color(0x08191923) : const Color(0x0d7dd3fc),
-          border: const Border(left: BorderSide(color: tcBlue, width: 2)),
+        decoration: const BoxDecoration(
+          color: Colors.transparent,
+          border: Border(left: BorderSide(color: tcBlue, width: 2)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,7 +129,7 @@ class _AskPromptViewState extends State<_AskPromptView> {
                         },
                       ),
                     if (ask.multiple && _selected.isNotEmpty)
-                      FilledButton.icon(
+                      OutlinedButton.icon(
                         onPressed: _submitting
                             ? null
                             : () => _submit(_selected.join(', ')),
@@ -140,7 +140,7 @@ class _AskPromptViewState extends State<_AskPromptView> {
                                 child:
                                     CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Icon(Icons.check),
+                            : const Icon(Icons.check, size: 16),
                         label: const Text('Submit selected'),
                       ),
                   ],
@@ -164,14 +164,21 @@ class _AskPromptViewState extends State<_AskPromptView> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton.filled(
+                  IconButton(
                     tooltip: 'Submit answer',
+                    iconSize: 16,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     onPressed:
                         _submitting ? null : () => _submit(_controller.text),
                     icon: _submitting
                         ? const SizedBox(
-                            width: 16,
-                            height: 16,
+                            width: 14,
+                            height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.send),
@@ -347,7 +354,7 @@ class _QuickAskAnswerRow extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
               decoration: BoxDecoration(
-                color: const Color(0x10191923),
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: const Color(0x303b4352)),
               ),
@@ -396,11 +403,7 @@ class _AskOptionButton extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 360),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
-            color: selected
-                ? const Color(0x2427d17f)
-                : highlighted
-                    ? const Color(0x187dd3fc)
-                    : const Color(0x14191923),
+            color: Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected
@@ -418,9 +421,7 @@ class _AskOptionButton extends StatelessWidget {
                 height: 20,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: selected
-                      ? const Color(0x3327d17f)
-                      : const Color(0x18111117),
+                  color: Colors.transparent,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(

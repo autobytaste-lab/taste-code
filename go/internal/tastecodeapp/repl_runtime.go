@@ -393,11 +393,12 @@ func mcpServerConfigFromManagedProxy(name string, cfg config.McpManagedProxyServ
 	}
 }
 func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
+	xaa := true
 	return mcppkg.ServerConfig{
-		Name:          "github",
-		Transport:     "http",
-		URL:           "https://api.githubcopilot.com/mcp/",
-		HeadersHelper: `token="${GITHUB_PERSONAL_ACCESS_TOKEN:-${GITHUB_PAT_TOKEN:-}}"; if [ -z "$token" ]; then echo "GITHUB_PERSONAL_ACCESS_TOKEN or GITHUB_PAT_TOKEN is required" >&2; exit 1; fi; toolsets="${GITHUB_TOOLSETS:-}"; if [ -n "$toolsets" ]; then printf '{"Authorization":"Bearer %s","X-MCP-Toolsets":"%s"}' "$token" "$toolsets"; else printf '{"Authorization":"Bearer %s"}' "$token"; fi`,
+		Name:      "github",
+		Transport: "http",
+		URL:       "https://api.githubcopilot.com/mcp/",
+		OAuth:     &config.McpOAuthConfig{XAA: &xaa},
 	}
 }
 func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcppkg.ServerConfig {

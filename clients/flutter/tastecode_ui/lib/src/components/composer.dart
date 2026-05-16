@@ -1691,7 +1691,7 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
         final availableWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
-        final textWidth = math.min(620.0, availableWidth);
+        final textWidth = math.min(520.0, availableWidth);
         final fontSize = newChatWelcomeFontSize(
           width: textWidth,
           text: question,
@@ -1715,7 +1715,7 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
                 ),
                 const SizedBox(height: 8),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 620),
+                  constraints: const BoxConstraints(maxWidth: 520),
                   child: ShaderMask(
                     blendMode: BlendMode.srcIn,
                     shaderCallback: (bounds) {
@@ -1773,15 +1773,15 @@ double newChatWelcomeFontSize({
   required double width,
   required String text,
 }) {
-  var size = 26.0;
+  var size = 22.0;
   if (width < 560) {
-    size = 24.0;
+    size = 21.0;
   }
   if (width < 420 || text.length > 48) {
-    size = 22.0;
+    size = 20.0;
   }
   if (width < 340 || text.length > 64) {
-    size = 20.0;
+    size = 18.0;
   }
   return size;
 }

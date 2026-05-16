@@ -16,7 +16,7 @@ class _RunToolShellDetail extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: tcTerminalBackground,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(10),
       ),
       clipBehavior: Clip.antiAlias,
@@ -26,7 +26,7 @@ class _RunToolShellDetail extends StatelessWidget {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            color: tcTerminalPaneBackground.withValues(alpha: 0.7),
+            color: Colors.transparent,
             child: Row(
               children: [
                 const _ShellWindowDot(color: Color(0xffff6b8a)),
@@ -277,7 +277,7 @@ class _ToolCodeChangesPreview extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: const Color(0x10191923),
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(9),
         border: Border.all(color: const Color(0x303b4352)),
       ),
@@ -388,7 +388,7 @@ class _ToolDiffFilePreview extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        _DiffCodeBlock(lines: lines),
+        _DiffCodeBlock(lines: lines, transparentBackground: true),
         if (file.lines.length > lines.length) ...[
           const SizedBox(height: 5),
           Text(

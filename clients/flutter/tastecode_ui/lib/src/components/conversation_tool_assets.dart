@@ -178,7 +178,7 @@ class _ToolImageAssetCard extends StatelessWidget {
       width: compact ? 176 : double.infinity,
       constraints: compact ? null : const BoxConstraints(maxWidth: 420),
       decoration: BoxDecoration(
-        color: const Color(0x14000000),
+        color: Colors.transparent,
         border: Border.all(color: tcLine.withValues(alpha: 0.7)),
         borderRadius: BorderRadius.circular(compact ? 8 : 12),
       ),
@@ -257,7 +257,7 @@ class _ToolImageAssetFallback extends StatelessWidget {
       width: double.infinity,
       height: height,
       alignment: Alignment.center,
-      color: tcTerminalBackground,
+      color: Colors.transparent,
       padding: const EdgeInsets.all(12),
       child: Text(
         'Image asset: $label',
@@ -329,21 +329,10 @@ class _PatchPreviewLine extends StatelessWidget {
         : removed
             ? tcRed
             : tcMuted;
-    final background = added
-        ? const Color(0x1c83d982)
-        : removed
-            ? const Color(0x22ff6b8a)
-            : Colors.transparent;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 2),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: added || removed
-          ? BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(5),
-            )
-          : null,
       child: Text(
         line,
         maxLines: 1,

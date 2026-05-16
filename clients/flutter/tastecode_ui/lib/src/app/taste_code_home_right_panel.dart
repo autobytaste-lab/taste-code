@@ -14,6 +14,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _plugins = const [];
     _todosTabOpen = true;
     _reviewTabOpen = true;
+    _rightPanelExpanded = false;
     _settingsTabOpen = false;
     _tailscaleTabOpen = false;
     _gsdTabOpen = false;

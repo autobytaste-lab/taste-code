@@ -653,16 +653,9 @@ class _InlineMarkdownArtifactPreviewState
       key: const ValueKey('inline-markdown-artifact-dark-container'),
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xff0b0f17),
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0x663b4352)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -751,7 +744,7 @@ class _InlineMarkdownArtifactHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: const ValueKey('inline-markdown-artifact-dark-header'),
-      color: const Color(0xff0f1520),
+      color: Colors.transparent,
       child: InkWell(
         onTap: onToggleExpanded,
         onSecondaryTapDown: (details) => showArtifactLinkMenu(
@@ -1450,14 +1443,14 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     code: code,
     codeblockPadding: const EdgeInsets.all(10),
     codeblockDecoration: BoxDecoration(
-      color: const Color(0xff11151d),
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(7),
       border: Border.all(color: const Color(0x553b4352)),
     ),
     blockquote: body.copyWith(color: tcMuted),
     blockquotePadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
     blockquoteDecoration: BoxDecoration(
-      color: const Color(0x12ffffff),
+      color: Colors.transparent,
       border: const Border(left: BorderSide(color: tcYellow, width: 2)),
       borderRadius: BorderRadius.circular(6),
     ),
@@ -1471,8 +1464,8 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     tableHeadCellsPadding:
         const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-    tableCellsDecoration: const BoxDecoration(color: Color(0x0cffffff)),
-    tableHeadCellsDecoration: const BoxDecoration(color: Color(0x18f0d35a)),
+    tableCellsDecoration: const BoxDecoration(color: Colors.transparent),
+    tableHeadCellsDecoration: const BoxDecoration(color: Colors.transparent),
     horizontalRuleDecoration: const BoxDecoration(
       border: Border(top: BorderSide(color: tcLine)),
     ),

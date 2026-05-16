@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
@@ -119,6 +121,7 @@ type Config struct {
 	TodoStorePath           func(chatID string, workspaceRoot string) (string, error)
 	LogSessionForChat       func(chatID string, workspaceRoot string) (string, error)
 	RuntimeStore            *runtimepkg.RuntimeSQLiteStore
+	MCPManager              *mcppkg.McpServerManager
 	ProviderChoices         func() []ProviderChoice
 	ProviderModels          func(context.Context) ([]string, error)
 	SwitchProvider          func(ProviderSwitchRequest) (ProviderSwitchResult, error)
@@ -344,6 +347,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/auth/tailscale/login", server.handleTailscaleLogin)
 	mux.HandleFunc("/api/auth/clerk/exchange", server.handleClerkExchange)
 	mux.HandleFunc("/api/auth/dev/login", server.handleDevLogin)
+	mux.HandleFunc("/callback", server.handleMcpOAuthCallback)
 	mux.HandleFunc("/api/gateway/status", server.handleGatewayStatus)
 	mux.HandleFunc("/api/gateway/projects/", server.handleGatewayProjectAction)
 	mux.HandleFunc("/api/session", server.handleSession)
@@ -911,12 +915,20 @@ type pluginMCPClientDTO struct {
 }
 
 type pluginMCPSummaryDTO struct {
-	DeclaredCount int      `json:"declaredCount"`
-	ReadyCount    int      `json:"readyCount"`
-	BlockedCount  int      `json:"blockedCount"`
-	FailedCount   int      `json:"failedCount"`
-	ToolCount     int      `json:"toolCount,omitempty"`
-	ToolNames     []string `json:"toolNames,omitempty"`
+	DeclaredCount int                  `json:"declaredCount"`
+	ReadyCount    int                  `json:"readyCount"`
+	BlockedCount  int                  `json:"blockedCount"`
+	FailedCount   int                  `json:"failedCount"`
+	ToolCount     int                  `json:"toolCount,omitempty"`
+	ToolNames     []string             `json:"toolNames,omitempty"`
+	Tools         []pluginMCPToolDTO   `json:"tools,omitempty"`
+	Servers       []pluginMCPServerDTO `json:"servers,omitempty"`
+}
+
+type pluginMCPToolDTO struct {
+	Name        string `json:"name"`
+	ServerName  string `json:"serverName,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 type pluginMCPStatusResponse struct {
@@ -926,15 +938,22 @@ type pluginMCPStatusResponse struct {
 }
 
 type pluginMCPServerDTO struct {
-	DeclaredName   string                      `json:"declaredName"`
-	RuntimeName    string                      `json:"runtimeName"`
-	State          string                      `json:"state"`
-	Phase          string                      `json:"phase,omitempty"`
-	ToolCount      int                         `json:"toolCount,omitempty"`
-	ResourceCount  int                         `json:"resourceCount,omitempty"`
-	MissingSecrets []pluginMCPMissingSecretDTO `json:"missingSecrets,omitempty"`
-	SmokeTests     []pluginMCPSmokeDTO         `json:"smokeTests,omitempty"`
-	Error          string                      `json:"error,omitempty"`
+	DeclaredName    string                      `json:"declaredName"`
+	RuntimeName     string                      `json:"runtimeName"`
+	ConnectServer   string                      `json:"connectServer,omitempty"`
+	Transport       string                      `json:"transport,omitempty"`
+	URL             string                      `json:"url,omitempty"`
+	AuthType        string                      `json:"authType,omitempty"`
+	AuthRequired    bool                        `json:"authRequired,omitempty"`
+	OAuthStatus     string                      `json:"oauthStatus,omitempty"`
+	CanOAuthConnect bool                        `json:"canOAuthConnect,omitempty"`
+	State           string                      `json:"state"`
+	Phase           string                      `json:"phase,omitempty"`
+	ToolCount       int                         `json:"toolCount,omitempty"`
+	ResourceCount   int                         `json:"resourceCount,omitempty"`
+	MissingSecrets  []pluginMCPMissingSecretDTO `json:"missingSecrets,omitempty"`
+	SmokeTests      []pluginMCPSmokeDTO         `json:"smokeTests,omitempty"`
+	Error           string                      `json:"error,omitempty"`
 }
 
 type pluginMCPMissingSecretDTO struct {
@@ -953,6 +972,18 @@ type pluginMCPSmokeDTO struct {
 type pluginMCPSecretRequest struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+}
+
+type pluginMCPOAuthBeginResponse struct {
+	PluginID         string                 `json:"pluginId"`
+	Server           string                 `json:"serverName"`
+	ConnectServer    string                 `json:"connectServer"`
+	Status           string                 `json:"status,omitempty"`
+	AuthorizationURL string                 `json:"authorizationUrl,omitempty"`
+	RedirectURI      string                 `json:"redirectUri,omitempty"`
+	Message          string                 `json:"message,omitempty"`
+	Opened           bool                   `json:"opened"`
+	Auth             map[string]interface{} `json:"auth,omitempty"`
 }
 
 type pluginMCPGuideRequest struct {
@@ -4511,6 +4542,13 @@ func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
 		s.handlePluginMCPStatus(w, r, id)
 	case len(parts) == 3 && parts[1] == "mcp" && parts[2] == "retry":
 		s.handlePluginMCPRetry(w, r, id)
+	case len(parts) == 4 && parts[1] == "mcp" && parts[3] == "oauth":
+		serverName, err := urlPathUnescape(parts[2])
+		if err != nil || strings.TrimSpace(serverName) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mcp server name is required"})
+			return
+		}
+		s.handlePluginMCPOAuthBegin(w, r, id, serverName)
 	case len(parts) == 4 && parts[1] == "mcp" && parts[3] == "secret":
 		serverName, err := urlPathUnescape(parts[2])
 		if err != nil || strings.TrimSpace(serverName) == "" {
@@ -4598,6 +4636,154 @@ func (s *Server) handlePluginMCPSecret(w http.ResponseWriter, r *http.Request, i
 	s.pluginMCPSecrets[pluginmcppkg.MissingSecretStorageKey(id, serverName, key)] = req.Value
 	s.pluginMCPMu.Unlock()
 	writeJSON(w, http.StatusOK, s.pluginMCPStatusResponse(registered))
+}
+
+func (s *Server) handlePluginMCPOAuthBegin(w http.ResponseWriter, r *http.Request, id string, serverName string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	registered, ok := s.findRegisteredPlugin(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
+		return
+	}
+	spec, ok := registered.McpServers[serverName]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "mcp server not found"})
+		return
+	}
+	if spec.OAuth == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mcp server does not declare OAuth"})
+		return
+	}
+	manager := s.cfg.MCPManager
+	if manager == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "MCP manager is not configured"})
+		return
+	}
+	runtimeName := pluginpkg.PluginMcpRuntimeServerName(registered.Metadata.ID, serverName)
+	connectServer := s.resolvePluginMCPOAuthServer(serverName, runtimeName)
+	if connectServer == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "OAuth MCP server is not configured in the active runtime"})
+		return
+	}
+	result, err := manager.Auth(r.Context(), mcppkg.McpOAuthRequest{Server: connectServer, Action: "begin"})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	authURL := _stringFromAny(result["authorization_url"])
+	opened := false
+	if authURL != "" && s.cfg.OpenURL != nil {
+		if err := s.cfg.OpenURL(authURL); err == nil {
+			opened = true
+		}
+	}
+	writeJSON(w, http.StatusOK, pluginMCPOAuthBeginResponse{
+		PluginID:         registered.Metadata.ID,
+		Server:           serverName,
+		ConnectServer:    connectServer,
+		Status:           _stringFromAny(result["status"]),
+		AuthorizationURL: authURL,
+		RedirectURI:      _stringFromAny(result["redirect_uri"]),
+		Message:          _stringFromAny(result["message"]),
+		Opened:           opened,
+		Auth:             result,
+	})
+}
+
+func (s *Server) handleMcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	manager := s.cfg.MCPManager
+	if manager == nil {
+		writeMcpOAuthCallbackHTML(w, http.StatusServiceUnavailable, "OAuth unavailable", "MCP manager is not configured.")
+		return
+	}
+	query := r.URL.Query()
+	if oauthError := strings.TrimSpace(query.Get("error")); oauthError != "" {
+		description := strings.TrimSpace(query.Get("error_description"))
+		if description == "" {
+			description = oauthError
+		}
+		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "OAuth authorization failed", description)
+		return
+	}
+	code := strings.TrimSpace(query.Get("code"))
+	state := strings.TrimSpace(query.Get("state"))
+	if code == "" {
+		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "OAuth authorization failed", "The authorization callback did not include a code.")
+		return
+	}
+	if state == "" {
+		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "OAuth authorization failed", "The authorization callback did not include state.")
+		return
+	}
+	result, err := manager.Auth(r.Context(), mcppkg.McpOAuthRequest{
+		Action: "exchange",
+		Code:   code,
+		State:  state,
+	})
+	if err != nil {
+		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "OAuth authorization failed", err.Error())
+		return
+	}
+	status := _stringFromAny(result["status"])
+	if status != "authenticated" {
+		message := _stringFromAny(result["message"])
+		if message == "" {
+			message = fmt.Sprintf("OAuth completed with status %q.", status)
+		}
+		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "OAuth authorization incomplete", message)
+		return
+	}
+	serverName := _stringFromAny(result["server"])
+	if serverName != "" {
+		go s.reconnectMcpServerAfterOAuth(serverName)
+	}
+	writeMcpOAuthCallbackHTML(w, http.StatusOK, "OAuth complete", "You can return to TasteCode. The MCP server will reconnect automatically.")
+}
+
+func (s *Server) reconnectMcpServerAfterOAuth(serverName string) {
+	if s == nil || s.cfg.MCPManager == nil || strings.TrimSpace(serverName) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := s.cfg.MCPManager.RestartServer(ctx, serverName); err != nil {
+		logger.Default().Error("webui.mcp_oauth_reconnect_failed", err, "server", serverName)
+	}
+}
+
+func writeMcpOAuthCallbackHTML(w http.ResponseWriter, status int, title string, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	title = html.EscapeString(strings.TrimSpace(title))
+	message = html.EscapeString(strings.TrimSpace(message))
+	if title == "" {
+		title = "OAuth"
+	}
+	if message == "" {
+		message = "You can return to TasteCode."
+	}
+	fmt.Fprintf(w, `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%s</title>
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#101114;color:#f1f1f1;margin:0;min-height:100vh;display:grid;place-items:center}
+main{max-width:520px;padding:32px;text-align:center}
+h1{font-size:24px;margin:0 0 12px}
+p{color:#b9bec8;line-height:1.5;margin:0}
+</style>
+</head>
+<body><main><h1>%s</h1><p>%s</p></main></body>
+</html>`, title, title, message)
 }
 
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
@@ -6346,19 +6532,53 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 	sort.Strings(names)
 	summary := pluginMCPSummaryDTO{DeclaredCount: len(names)}
 	toolNameSet := map[string]struct{}{}
+	toolSet := map[string]struct{}{}
+	addTool := func(serverName, toolName, description string) {
+		toolName = strings.TrimSpace(toolName)
+		if toolName == "" || toolName == "__list_tools" || toolName == "list_tools" {
+			return
+		}
+		toolNameSet[toolName] = struct{}{}
+		toolKey := serverName + "\x00" + toolName
+		if _, ok := toolSet[toolKey]; ok {
+			return
+		}
+		toolSet[toolKey] = struct{}{}
+		summary.Tools = append(summary.Tools, pluginMCPToolDTO{
+			Name:        toolName,
+			ServerName:  serverName,
+			Description: strings.TrimSpace(description),
+		})
+	}
 	for _, name := range names {
 		spec := plugin.McpServers[name]
+		runtimeName := pluginpkg.PluginMcpRuntimeServerName(plugin.Metadata.ID, name)
 		server := pluginMCPServerDTO{
 			DeclaredName: name,
-			RuntimeName:  pluginpkg.PluginMcpRuntimeServerName(plugin.Metadata.ID, name),
+			RuntimeName:  runtimeName,
+			Transport:    pluginMCPServerTransport(spec),
+			URL:          strings.TrimSpace(spec.URL),
+			AuthType:     pluginMCPServerAuthType(spec),
+			AuthRequired: pluginMCPServerAuthRequired(spec),
 			State:        string(pluginmcppkg.StateReady),
 			Phase:        "declared",
 			SmokeTests:   make([]pluginMCPSmokeDTO, 0, len(spec.SmokeTests)),
 		}
+		if spec.OAuth != nil {
+			server.ConnectServer = s.resolvePluginMCPOAuthServer(name, runtimeName)
+			server.CanOAuthConnect = server.ConnectServer != ""
+			server.OAuthStatus = s.pluginMCPOAuthStatus(server.ConnectServer)
+		}
+		cachedTools := s.cachedPluginMCPTools(name, runtimeName)
+		if len(cachedTools) > 0 {
+			server.ToolCount = len(cachedTools)
+			for _, tool := range cachedTools {
+				addTool(name, tool.RawName, tool.Tool.Description)
+			}
+		}
 		for _, smoke := range spec.SmokeTests {
-			toolName := strings.TrimSpace(smoke.Tool)
-			if toolName != "" {
-				toolNameSet[toolName] = struct{}{}
+			if len(cachedTools) == 0 {
+				addTool(name, smoke.Tool, smoke.Name)
 			}
 			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: string(pluginmcppkg.StateReady)})
 		}
@@ -6379,7 +6599,90 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 	sort.Strings(toolNames)
 	summary.ToolNames = toolNames
 	summary.ToolCount = len(toolNames)
+	sort.Slice(summary.Tools, func(i, j int) bool {
+		if summary.Tools[i].ServerName != summary.Tools[j].ServerName {
+			return summary.Tools[i].ServerName < summary.Tools[j].ServerName
+		}
+		return summary.Tools[i].Name < summary.Tools[j].Name
+	})
+	summary.Servers = servers
 	return pluginMCPStatusResponse{PluginID: plugin.Metadata.ID, Servers: servers, Summary: summary}
+}
+
+func pluginMCPServerTransport(spec pluginpkg.PluginMcpServerSpec) string {
+	transport := strings.TrimSpace(spec.Transport)
+	if transport == "" {
+		return "stdio"
+	}
+	return transport
+}
+
+func pluginMCPServerAuthType(spec pluginpkg.PluginMcpServerSpec) string {
+	if spec.OAuth != nil {
+		return "oauth"
+	}
+	if strings.TrimSpace(spec.HeadersHelper) != "" || len(spec.Headers) > 0 {
+		return "headers"
+	}
+	if len(spec.Env) > 0 {
+		return "env"
+	}
+	return "none"
+}
+
+func pluginMCPServerAuthRequired(spec pluginpkg.PluginMcpServerSpec) bool {
+	if spec.OAuth != nil || strings.TrimSpace(spec.HeadersHelper) != "" {
+		return true
+	}
+	for _, secret := range spec.Env {
+		if secret.Required {
+			return true
+		}
+	}
+	for _, secret := range spec.Headers {
+		if secret.Required {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) resolvePluginMCPOAuthServer(declaredName string, runtimeName string) string {
+	if s == nil || s.cfg.MCPManager == nil {
+		return ""
+	}
+	if resolved, ok := s.cfg.MCPManager.ResolveServerName(declaredName); ok {
+		return resolved
+	}
+	if resolved, ok := s.cfg.MCPManager.ResolveServerName(runtimeName); ok {
+		return resolved
+	}
+	return ""
+}
+
+func (s *Server) cachedPluginMCPTools(declaredName string, runtimeName string) []mcppkg.ManagedMcpTool {
+	if s == nil || s.cfg.MCPManager == nil {
+		return nil
+	}
+	if tools := s.cfg.MCPManager.CachedToolsForServer(runtimeName); len(tools) > 0 {
+		return tools
+	}
+	return s.cfg.MCPManager.CachedToolsForServer(declaredName)
+}
+
+func (s *Server) pluginMCPOAuthStatus(connectServer string) string {
+	if strings.TrimSpace(connectServer) == "" || s == nil || s.cfg.MCPManager == nil {
+		return "not_configured"
+	}
+	result, err := s.cfg.MCPManager.Auth(context.Background(), mcppkg.McpOAuthRequest{Server: connectServer, Action: "status"})
+	if err != nil {
+		return "error"
+	}
+	status := _stringFromAny(result["status"])
+	if status == "" {
+		return "unknown"
+	}
+	return status
 }
 
 func (s *Server) pluginMCPMissingSecrets(pluginID, serverName string, spec pluginpkg.PluginMcpServerSpec) []pluginMCPMissingSecretDTO {

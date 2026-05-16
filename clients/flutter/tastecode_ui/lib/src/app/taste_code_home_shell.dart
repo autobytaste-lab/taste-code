@@ -19,6 +19,7 @@ class _TasteCodeHomeShellState {
     required this.titleBarInset,
     required this.leftSidebarVisible,
     required this.rightPanelVisible,
+    required this.rightPanelExpanded,
     required this.terminalVisible,
     required this.developerLogsVisible,
     required this.developerLogsLoading,
@@ -50,6 +51,7 @@ class _TasteCodeHomeShellState {
   final double titleBarInset;
   final bool leftSidebarVisible;
   final bool rightPanelVisible;
+  final bool rightPanelExpanded;
   final bool terminalVisible;
   final bool developerLogsVisible;
   final bool developerLogsLoading;
@@ -225,13 +227,15 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showLeft = !state.mobileLayout &&
-        constraints.maxWidth >= tcTabletBreakpoint &&
-        state.leftSidebarVisible;
     final showRight = !state.showPluginsPage &&
         !state.mobileLayout &&
         constraints.maxWidth >= tcDesktopReviewBreakpoint &&
         state.rightPanelVisible;
+    final rightPanelExpanded = showRight && state.rightPanelExpanded;
+    final showLeft = !rightPanelExpanded &&
+        !state.mobileLayout &&
+        constraints.maxWidth >= tcTabletBreakpoint &&
+        state.leftSidebarVisible;
     final maxSidebarWidth = _sidebarMaxWidth(
       constraints.maxWidth,
       showRight: showRight,
@@ -290,27 +294,28 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                         },
                         onReset: actions.onLeftSidebarReset,
                       ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Expanded(child: mainSurface),
-                          if (!state.showNewChatLanding &&
-                              !state.showPluginsPage)
-                            composerBuilder(
-                              padding: state.mobileLayout
-                                  ? EdgeInsets.fromLTRB(
-                                      14,
-                                      8,
-                                      14,
-                                      contentBottomPadding + 10,
-                                    )
-                                  : const EdgeInsets.fromLTRB(28, 8, 28, 20),
-                              mobileLayout: state.mobileLayout,
-                            ),
-                        ],
+                    if (!rightPanelExpanded)
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Expanded(child: mainSurface),
+                            if (!state.showNewChatLanding &&
+                                !state.showPluginsPage)
+                              composerBuilder(
+                                padding: state.mobileLayout
+                                    ? EdgeInsets.fromLTRB(
+                                        14,
+                                        8,
+                                        14,
+                                        contentBottomPadding + 10,
+                                      )
+                                    : const EdgeInsets.fromLTRB(28, 8, 28, 20),
+                                mobileLayout: state.mobileLayout,
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    if (showRight)
+                    if (showRight && !rightPanelExpanded)
                       _SidebarResizeHandle(
                         showInactiveLine: false,
                         onDragDelta: (delta) {
@@ -326,10 +331,12 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                         onReset: actions.onRightPanelReset,
                       ),
                     if (showRight)
-                      SizedBox(
-                        width: rightPanelWidth,
-                        child: reviewPanel,
-                      ),
+                      rightPanelExpanded
+                          ? Expanded(child: reviewPanel)
+                          : SizedBox(
+                              width: rightPanelWidth,
+                              child: reviewPanel,
+                            ),
                   ],
                 ),
               ),

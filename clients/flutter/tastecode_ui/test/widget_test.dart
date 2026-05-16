@@ -370,6 +370,31 @@ void main() {
     expect(find.text('runtime offline'), findsNothing);
   });
 
+  testWidgets('right panel expands to the full desktop workspace',
+      (tester) async {
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1'),
+    );
+
+    final panelFinder = find.byKey(const ValueKey('right-panel'));
+    expect(panelFinder, findsOneWidget);
+    expect(find.byTooltip('Expand right panel'), findsOneWidget);
+    expect(tester.getSize(panelFinder).width, lessThan(700));
+
+    await tester.tap(find.byTooltip('Expand right panel'));
+    await pumpUiTick(tester);
+
+    expect(find.byTooltip('Exit full right panel'), findsOneWidget);
+    expect(tester.getSize(panelFinder).width, greaterThan(1200));
+
+    await tester.tap(find.byTooltip('Exit full right panel'));
+    await pumpUiTick(tester);
+
+    expect(find.byTooltip('Expand right panel'), findsOneWidget);
+    expect(tester.getSize(panelFinder).width, lessThan(700));
+  });
+
   testWidgets(
       'superpower mode opens right sidebar tab and keeps default new-chat composer',
       (tester) async {
@@ -911,6 +936,41 @@ void main() {
     expect(find.text('Privacy'), findsOneWidget);
     expect(find.text('Author'), findsOneWidget);
     expect(find.text('Draft narration'), findsWidgets);
+  });
+
+  testWidgets('GitHub plugin detail exposes MCP OAuth connect action',
+      (tester) async {
+    final client = _PluginMarketClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+    );
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('GitHub').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('MCP Client Servers'), findsOneWidget);
+    expect(find.text('github'), findsWidgets);
+    expect(find.text('OAuth'), findsOneWidget);
+    expect(find.text('https://api.githubcopilot.com/mcp/'), findsOneWidget);
+    expect(find.text('Connect'), findsOneWidget);
+
+    await tester.tap(find.text('Connect'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(
+      client.requestPaths,
+      contains('/api/plugins/github%40bundled/mcp/github/oauth'),
+    );
   });
 
   testWidgets('plugins page skills tab renders integrated skill manager',
@@ -1923,6 +1983,41 @@ class _PluginMarketClient extends http.BaseClient {
       return _jsonResponse({
         'plugins': [
           {
+            'id': 'github@bundled',
+            'name': 'GitHub',
+            'version': '1.0.0',
+            'description': 'GitHub workflows and hosted MCP tools.',
+            'kind': 'bundled',
+            'enabled': true,
+            'state': 'enabled',
+            'lastError': '',
+            'toolCount': 1,
+            'root': '/Users/dev/autobytaste/taste-code/go/plugins/github',
+            'ui': {'rightSidebarTabs': <Object>[]},
+            'mcp': {
+              'declaredCount': 1,
+              'readyCount': 1,
+              'blockedCount': 0,
+              'failedCount': 0,
+              'toolCount': 1,
+              'toolNames': ['get_me'],
+              'servers': [
+                {
+                  'declaredName': 'github',
+                  'runtimeName': 'github',
+                  'connectServer': 'github',
+                  'transport': 'http',
+                  'url': 'https://api.githubcopilot.com/mcp/',
+                  'authType': 'oauth',
+                  'authRequired': true,
+                  'oauthStatus': 'auth_required',
+                  'canOAuthConnect': true,
+                  'state': 'ready',
+                },
+              ],
+            },
+          },
+          {
             'id': 'voice@bundled',
             'name': 'Voice',
             'version': '1.0.0',
@@ -1961,6 +2056,19 @@ class _PluginMarketClient extends http.BaseClient {
             },
           },
         ],
+      });
+    }
+    if (request.url.path == '/api/plugins/github%40bundled/mcp/github/oauth') {
+      return _jsonResponse({
+        'pluginId': 'github@bundled',
+        'serverName': 'github',
+        'connectServer': 'github',
+        'status': 'authorization_required',
+        'authorizationUrl': 'https://github.com/login/oauth/authorize',
+        'redirectUri': 'http://localhost:8765/callback',
+        'message': 'Open authorization_url',
+        'opened': true,
+        'auth': {'server': 'github', 'status': 'authorization_required'},
       });
     }
     if (request.url.path == '/api/skills') {

@@ -2326,6 +2326,23 @@ class TasteCodeApi {
     return PluginMcpStatus.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<PluginMcpOAuthBeginResult> beginPluginMcpOAuth({
+    required String pluginId,
+    required String serverName,
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/plugins/${Uri.encodeComponent(pluginId)}/mcp/${Uri.encodeComponent(serverName)}/oauth',
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return PluginMcpOAuthBeginResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
   Future<RuntimeDiff> fetchDiff({String? cwd}) async {
     final response =
         await _client.get(_uri(_withWorkspaceQuery('/api/diff', cwd)));
@@ -6011,17 +6028,40 @@ class PluginMcpSummary {
     required this.failedCount,
     required this.toolCount,
     required this.toolNames,
+    required this.tools,
+    required this.servers,
   });
 
-  factory PluginMcpSummary.fromJson(Map<String, dynamic> json) =>
-      PluginMcpSummary(
-        declaredCount: _int(json['declaredCount']),
-        readyCount: _int(json['readyCount']),
-        blockedCount: _int(json['blockedCount']),
-        failedCount: _int(json['failedCount']),
-        toolCount: _int(json['toolCount']),
-        toolNames: _stringList(json['toolNames']),
-      );
+  factory PluginMcpSummary.fromJson(Map<String, dynamic> json) {
+    final parsedTools = _list(json['tools'])
+        .map((item) => PluginMcpToolItem.fromJson(_jsonMap(item)))
+        .where((tool) => tool.name.isNotEmpty)
+        .toList();
+    final toolNames = _stringList(json['toolNames']);
+    final tools = parsedTools.isNotEmpty
+        ? parsedTools
+        : toolNames
+            .map((name) => PluginMcpToolItem(
+                  name: name,
+                  serverName: '',
+                  description: '',
+                ))
+            .toList();
+    return PluginMcpSummary(
+      declaredCount: _int(json['declaredCount']),
+      readyCount: _int(json['readyCount']),
+      blockedCount: _int(json['blockedCount']),
+      failedCount: _int(json['failedCount']),
+      toolCount: _int(json['toolCount']),
+      toolNames: toolNames.isNotEmpty
+          ? toolNames
+          : tools.map((tool) => tool.name).toList(),
+      tools: tools,
+      servers: _list(json['servers'])
+          .map((item) => PluginMcpServerStatus.fromJson(_jsonMap(item)))
+          .toList(),
+    );
+  }
 
   static const empty = PluginMcpSummary(
     declaredCount: 0,
@@ -6030,6 +6070,8 @@ class PluginMcpSummary {
     failedCount: 0,
     toolCount: 0,
     toolNames: <String>[],
+    tools: <PluginMcpToolItem>[],
+    servers: <PluginMcpServerStatus>[],
   );
 
   final int declaredCount;
@@ -6038,9 +6080,30 @@ class PluginMcpSummary {
   final int failedCount;
   final int toolCount;
   final List<String> toolNames;
+  final List<PluginMcpToolItem> tools;
+  final List<PluginMcpServerStatus> servers;
 
   bool get hasServers => declaredCount > 0;
   bool get needsSecrets => blockedCount > 0;
+}
+
+class PluginMcpToolItem {
+  const PluginMcpToolItem({
+    required this.name,
+    required this.serverName,
+    required this.description,
+  });
+
+  factory PluginMcpToolItem.fromJson(Map<String, dynamic> json) =>
+      PluginMcpToolItem(
+        name: _string(json['name']),
+        serverName: _string(json['serverName']),
+        description: _string(json['description']),
+      );
+
+  final String name;
+  final String serverName;
+  final String description;
 }
 
 class PluginMcpSmokeTestSpec {
@@ -6138,6 +6201,13 @@ class PluginMcpServerStatus {
   PluginMcpServerStatus({
     required this.declaredName,
     required this.runtimeName,
+    required this.connectServer,
+    required this.transport,
+    required this.url,
+    required this.authType,
+    required this.authRequired,
+    required this.oauthStatus,
+    required this.canOAuthConnect,
     required this.state,
     required this.phase,
     required this.toolCount,
@@ -6151,6 +6221,13 @@ class PluginMcpServerStatus {
       PluginMcpServerStatus(
         declaredName: _string(json['declaredName']),
         runtimeName: _string(json['runtimeName']),
+        connectServer: _string(json['connectServer']),
+        transport: _string(json['transport']),
+        url: _string(json['url']),
+        authType: _string(json['authType']),
+        authRequired: _bool(json['authRequired']),
+        oauthStatus: _string(json['oauthStatus']),
+        canOAuthConnect: _bool(json['canOAuthConnect']),
         state: _string(json['state']),
         phase: _string(json['phase']),
         toolCount: _int(json['toolCount']),
@@ -6166,6 +6243,13 @@ class PluginMcpServerStatus {
 
   final String declaredName;
   final String runtimeName;
+  final String connectServer;
+  final String transport;
+  final String url;
+  final String authType;
+  final bool authRequired;
+  final String oauthStatus;
+  final bool canOAuthConnect;
   final String state;
   final String phase;
   final int toolCount;
@@ -6176,6 +6260,45 @@ class PluginMcpServerStatus {
 
   bool get isReady => state == 'ready';
   bool get isBlocked => state == 'blocked_missing_secret';
+  bool get usesOAuth => authType.trim().toLowerCase() == 'oauth';
+}
+
+class PluginMcpOAuthBeginResult {
+  PluginMcpOAuthBeginResult({
+    required this.pluginId,
+    required this.serverName,
+    required this.connectServer,
+    required this.status,
+    required this.authorizationUrl,
+    required this.redirectUri,
+    required this.message,
+    required this.opened,
+    required this.auth,
+  });
+
+  factory PluginMcpOAuthBeginResult.fromJson(Map<String, dynamic> json) =>
+      PluginMcpOAuthBeginResult(
+        pluginId: _string(json['pluginId']),
+        serverName:
+            _string(json['serverName'], fallback: _string(json['server'])),
+        connectServer: _string(json['connectServer']),
+        status: _string(json['status']),
+        authorizationUrl: _string(json['authorizationUrl']),
+        redirectUri: _string(json['redirectUri']),
+        message: _string(json['message']),
+        opened: _bool(json['opened']),
+        auth: Map<String, dynamic>.from(_jsonMap(json['auth'])),
+      );
+
+  final String pluginId;
+  final String serverName;
+  final String connectServer;
+  final String status;
+  final String authorizationUrl;
+  final String redirectUri;
+  final String message;
+  final bool opened;
+  final Map<String, dynamic> auth;
 }
 
 class PluginMcpMissingSecret {

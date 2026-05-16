@@ -931,6 +931,26 @@ func (sm *McpServerManager) ServerNames() []string {
 	return names
 }
 
+// CachedToolsForServer returns the last discovered tools for a managed server
+// without triggering network or process IO.
+func (sm *McpServerManager) CachedToolsForServer(name string) []ManagedMcpTool {
+	resolved, ok := sm.ResolveServerName(name)
+	if !ok {
+		return nil
+	}
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	server, ok := sm.servers[resolved]
+	if !ok || len(server.toolsCache) == 0 {
+		return nil
+	}
+	tools := append([]ManagedMcpTool(nil), server.toolsCache...)
+	sort.Slice(tools, func(i, j int) bool {
+		return tools[i].RawName < tools[j].RawName
+	})
+	return tools
+}
+
 // ResolveServerName maps user/model-facing MCP server aliases to configured
 // server names. This keeps calls like server="git" working when the default
 // GitHub MCP server is configured as "github".

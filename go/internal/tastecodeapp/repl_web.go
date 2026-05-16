@@ -14,6 +14,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
@@ -29,6 +30,7 @@ type replWebUIOptions struct {
 	SessionResolver       *configured.Resolver
 	WebChatManager        *webChatManager
 	RuntimeStore          *runtimepkg.RuntimeSQLiteStore
+	MCPManager            *mcppkg.McpServerManager
 	GatewayRepository     *gateway.SQLiteRepository
 	GatewayAuth           *gateway.AuthService
 	TailnetNode           *tailnetpkg.RuntimeNode
@@ -117,6 +119,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		TodoStorePath:     options.WebChatManager.TodoStorePath,
 		LogSessionForChat: options.WebChatManager.LogSessionForChat,
 		RuntimeStore:      options.RuntimeStore,
+		MCPManager:        options.MCPManager,
 		RuntimePprofToken: runtimePprofTokenFromFeature(cfg.FeatureConfig),
 		RuntimeConfig:     *cfg,
 		GatewayRepository: options.GatewayRepository,

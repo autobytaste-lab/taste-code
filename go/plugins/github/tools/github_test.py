@@ -40,14 +40,16 @@ class GitHubPluginToolTest(unittest.TestCase):
         self.assertNotIn("ghp_secret", encoded)
         self.assertTrue(result["status"]["token_present"])
         self.assertEqual(result["status"]["token_env"], "GITHUB_PERSONAL_ACCESS_TOKEN")
+        self.assertEqual(result["status"]["token_alias_env"], "GITHUB_PAT_TOKEN")
+        self.assertEqual(result["status"]["mcp_transport"], "http")
 
-    def test_mcp_config_matches_default_server_shape(self) -> None:
+    def test_mcp_config_matches_hosted_server_shape(self) -> None:
         config = run_tool({"action": "mcp_config"})["config"]
         github = config["mcpServers"]["github"]
-        self.assertEqual(github["type"], "stdio")
-        self.assertEqual(github["command"], "docker")
-        self.assertIn("ghcr.io/github/github-mcp-server", github["args"])
-        self.assertIn("GITHUB_PERSONAL_ACCESS_TOKEN", github["args"])
+        self.assertEqual(github["type"], "http")
+        self.assertEqual(github["url"], "https://api.githubcopilot.com/mcp/")
+        self.assertEqual(github["oauth"], {"xaa": True})
+        self.assertNotIn("headers_helper", github)
 
     def test_issue_plan_builds_mcp_first_prompt(self) -> None:
         workflow = run_tool({
@@ -85,6 +87,11 @@ class GitHubPluginManifestTest(unittest.TestCase):
             self.assertIn(action, actions)
         self.assertEqual(tool["requiredPermission"], "read-only")
         self.assertEqual(manifest["permissions"], ["read"])
+        server = manifest["mcpServers"]["github"]
+        self.assertEqual(server["transport"], "http")
+        self.assertEqual(server["url"], "https://api.githubcopilot.com/mcp/")
+        self.assertEqual(server["oauth"], {"xaa": True})
+        self.assertEqual(server["smokeTests"][0]["tool"], "get_me")
 
     def test_manifest_declares_compact_right_panel_tab(self) -> None:
         manifest = json.loads(MANIFEST.read_text())

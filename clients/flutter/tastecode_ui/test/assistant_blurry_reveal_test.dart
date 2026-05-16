@@ -63,7 +63,7 @@ Selected browser element context:
     expect(find.text('item one'), findsOneWidget);
   });
 
-  testWidgets('inline markdown artifact preview uses dark container',
+  testWidgets('inline markdown artifact preview uses transparent container',
       (tester) async {
     final workspace = io.Directory(
       '${io.Directory.current.path}/.dart_tool/test_markdown_preview',
@@ -99,12 +99,12 @@ Selected browser element context:
     expect(containerFinder, findsOneWidget);
     final container = tester.widget<Container>(containerFinder);
     final containerDecoration = container.decoration as BoxDecoration;
-    expect(containerDecoration.color, const Color(0xff0b0f17));
+    expect(containerDecoration.color, Colors.transparent);
 
     final headerFinder =
         find.byKey(const ValueKey('inline-markdown-artifact-dark-header'));
     expect(headerFinder, findsOneWidget);
-    expect(tester.widget<Material>(headerFinder).color, const Color(0xff0f1520));
+    expect(tester.widget<Material>(headerFinder).color, Colors.transparent);
     expect(find.text('Artifact preview'), findsNothing);
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
 

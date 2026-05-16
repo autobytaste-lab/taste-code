@@ -228,11 +228,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: running
-              ? const Color(0x129ca3af)
-              : failed
-                  ? const Color(0x0fff6b8a)
-                  : Colors.transparent,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(

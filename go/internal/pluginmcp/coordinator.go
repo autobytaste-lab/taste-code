@@ -157,7 +157,7 @@ func (c *Coordinator) startServer(ctx context.Context, pluginID, pluginRoot, dec
 		serverStatus.MissingSecrets = missing
 		return serverStatus
 	}
-	cfg := mcppkg.ServerConfig{Name: runtimeName, Transport: spec.Transport, Command: spec.Command, Args: spec.Args, Env: env, URL: spec.URL, Headers: headers, HeadersHelper: spec.HeadersHelper}
+	cfg := mcppkg.ServerConfig{Name: runtimeName, Transport: spec.Transport, Command: spec.Command, Args: spec.Args, Env: env, URL: spec.URL, Headers: headers, HeadersHelper: spec.HeadersHelper, OAuth: spec.OAuth}
 	cfg.Command = resolvePluginMcpCommand(pluginRoot, cfg.Command)
 	if cfg.Transport == "" {
 		cfg.Transport = "stdio"
@@ -233,9 +233,19 @@ func (c *Coordinator) resolveSecret(pluginID, declaredName, key string) (string,
 func (c *Coordinator) runSmokeTests(ctx context.Context, runtimeName string, tests []pluginpkg.PluginMcpSmokeTestSpec) []SmokeStatus {
 	statuses := make([]SmokeStatus, 0, len(tests))
 	for _, test := range tests {
-		qualified := runtimepkg.McpToolName(runtimeName, test.Tool)
-		result, err := c.runtime.CallTool(ctx, qualified, test.Input)
 		item := SmokeStatus{Name: test.Name, Tool: test.Tool, State: StateReady}
+		tool := strings.TrimSpace(test.Tool)
+		if tool == "__list_tools" || tool == "list_tools" {
+			report := c.runtime.DiscoverToolsBestEffort(ctx)
+			if test.Expect.NonEmpty && countTools(report, runtimeName) == 0 {
+				item.State = StateFailed
+				item.Error = "smoke test discovered no tools"
+			}
+			statuses = append(statuses, item)
+			continue
+		}
+		qualified := runtimepkg.McpToolName(runtimeName, tool)
+		result, err := c.runtime.CallTool(ctx, qualified, test.Input)
 		if err != nil {
 			item.State = StateFailed
 			item.Error = sanitize(err.Error())

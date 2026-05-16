@@ -34,6 +34,7 @@ class HiggsfieldPluginToolTest(unittest.TestCase):
         self.assertEqual(setup["type"], "higgsfield_mcp_setup")
         self.assertEqual(setup["server"], "higgsfield")
         self.assertEqual(setup["transport"], "http")
+        self.assertTrue(setup["plugin_declared_mcp_server"])
         self.assertEqual(setup["config"]["mcpServers"]["higgsfield"]["url"], "https://mcp.higgsfield.ai/mcp")
         self.assertEqual(
             setup["config"]["mcpServers"]["higgsfield"]["oauth"]["auth_server_metadata_url"],
@@ -51,6 +52,8 @@ class HiggsfieldPluginToolTest(unittest.TestCase):
         status = result["status"]
         self.assertEqual(status["type"], "higgsfield_plugin_status")
         self.assertEqual(status["workspace"], "/tmp/work")
+        self.assertTrue(status["plugin_declared_mcp_server"])
+        self.assertTrue(status["mcp_client_primary"])
         self.assertEqual(status["mcp_transport"], "http")
         self.assertTrue(status["auth_required"])
         self.assertTrue(status["requires_connect_before_generation"])
@@ -107,6 +110,14 @@ class HiggsfieldPluginManifestTest(unittest.TestCase):
         manifest = json.loads(MANIFEST.read_text())
         self.assertTrue(manifest["defaultEnabled"])
         self.assertEqual(manifest["permissions"], ["read"])
+        server = manifest["mcpServers"]["higgsfield"]
+        self.assertEqual(server["transport"], "http")
+        self.assertEqual(server["url"], "https://mcp.higgsfield.ai/mcp")
+        self.assertEqual(
+            server["oauth"]["auth_server_metadata_url"],
+            "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server",
+        )
+        self.assertEqual(server["smokeTests"][0]["tool"], "__list_tools")
         tabs = manifest["ui"]["rightSidebarTabs"]
         self.assertEqual(tabs[0]["id"], "higgsfield")
         self.assertEqual(tabs[0]["tool"], "higgsfield")

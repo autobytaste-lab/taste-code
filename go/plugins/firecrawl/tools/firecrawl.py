@@ -28,7 +28,9 @@ SERVER_NAME = "firecrawl-mcp"
 TOKEN_ENV = "FIRECRAWL_API_KEY"
 API_URL_ENV = "FIRECRAWL_API_URL"
 DEFAULT_CLOUD_API_URL = "https://api.firecrawl.dev"
+REMOTE_MCP_URL = "https://mcp.firecrawl.dev/v2/mcp"
 LOCAL_API_URL = "http://localhost:3002"
+LOCAL_MCP_PACKAGE = "firecrawl-mcp"
 REPOSITORY_URL = "https://github.com/firecrawl/firecrawl"
 REPOSITORY_CLONE_URL = "https://github.com/firecrawl/firecrawl.git"
 DEFAULT_SERVICE_DIR = "$HOME/.tastecode/services/firecrawl"
@@ -292,16 +294,33 @@ def local_api_url(data: dict[str, Any] | None = None) -> str:
     return compact(data.get("api_url") or os.environ.get(API_URL_ENV) or LOCAL_API_URL)
 
 
+def remote_headers_helper() -> str:
+    return (
+        f'key="${{{TOKEN_ENV}:-}}"; '
+        f'if [ -z "$key" ]; then echo "{TOKEN_ENV} is required" >&2; exit 1; fi; '
+        'printf \'{"Authorization":"Bearer %s"}\' "$key"'
+    )
+
+
 def mcp_config(local: bool = False) -> dict[str, Any]:
+    if not local:
+        return {
+            "mcpServers": {
+                SERVER_NAME: {
+                    "type": "http",
+                    "url": REMOTE_MCP_URL,
+                    "headers_helper": remote_headers_helper(),
+                }
+            }
+        }
     env: dict[str, str] = {TOKEN_ENV: f"${TOKEN_ENV}"}
-    if local:
-        env[API_URL_ENV] = f"${{{API_URL_ENV}:-{LOCAL_API_URL}}}"
+    env[API_URL_ENV] = f"${{{API_URL_ENV}:-{LOCAL_API_URL}}}"
     return {
         "mcpServers": {
             SERVER_NAME: {
                 "type": "stdio",
                 "command": "npx",
-                "args": ["-y", "firecrawl-mcp"],
+                "args": ["-y", LOCAL_MCP_PACKAGE],
                 "env": env,
             }
         }
@@ -473,12 +492,14 @@ def status(data: dict[str, Any]) -> dict[str, Any]:
     using_local = bool(api_url and ("localhost" in api_url or "127.0.0.1" in api_url))
     local_reachable = http_reachable(api_url) if using_local else None
     paths = local_paths(data)
-    ready = bool(npx_path) and token_present and not (using_local and local_reachable is False)
+    ready_for_hosted_mcp = token_present
+    ready_for_local_stdio_mcp = bool(npx_path) and (token_present or using_local) and not (using_local and local_reachable is False)
+    ready = ready_for_local_stdio_mcp if using_local else ready_for_hosted_mcp
     recovery = []
-    if not npx_path:
-        recovery.append("install Node.js/npx so TasteCode can launch `npx -y firecrawl-mcp`")
-    if not token_present:
-        recovery.append(f"set {TOKEN_ENV} to a Firecrawl API key, or to the key expected by your local Firecrawl service")
+    if using_local and not npx_path:
+        recovery.append(f"install Node.js/npx so TasteCode can launch `npx -y {LOCAL_MCP_PACKAGE}` for a local Firecrawl API")
+    if not token_present and not using_local:
+        recovery.append(f"set {TOKEN_ENV} to a Firecrawl API key for the hosted MCP server")
     if using_local and local_reachable is False:
         recovery.append(f"{API_URL_ENV} points at {api_url}, but that local API is not reachable; start Firecrawl locally or unset {API_URL_ENV} to use Firecrawl cloud")
     if not ready:
@@ -488,8 +509,13 @@ def status(data: dict[str, Any]) -> dict[str, Any]:
         "workspace": workspace_path(data),
         "server": SERVER_NAME,
         "mcp_server_configured_by_default": True,
-        "mcp_transport": "stdio",
-        "mcp_package": "firecrawl-mcp",
+        "mcp_client_primary": True,
+        "mcp_transport": "http",
+        "mcp_url": REMOTE_MCP_URL,
+        "mcp_auth_model": f"Authorization bearer header generated from {TOKEN_ENV}",
+        "mcp_package": LOCAL_MCP_PACKAGE,
+        "local_stdio_transport": "stdio",
+        "local_stdio_package": LOCAL_MCP_PACKAGE,
         "repository": REPOSITORY_URL,
         "token_present": token_present,
         "token_env": TOKEN_ENV,
@@ -510,6 +536,8 @@ def status(data: dict[str, Any]) -> dict[str, Any]:
         "docker_path": docker_path or "",
         "git_available": bool(git_path),
         "git_path": git_path or "",
+        "ready_for_hosted_mcp": ready_for_hosted_mcp,
+        "ready_for_local_stdio_mcp": ready_for_local_stdio_mcp,
         "ready_for_live_mcp": ready,
         "ready_for_self_host_planning": bool(docker_path and git_path),
         "recovery": recovery,
@@ -521,26 +549,29 @@ def mcp_setup(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": "firecrawl_mcp_setup",
         "server": SERVER_NAME,
-        "transport": "stdio",
-        "package": "firecrawl-mcp",
-        "auth": f"environment API key via {TOKEN_ENV}; optional {API_URL_ENV} points the MCP package at a local/self-hosted API",
+        "transport": "http",
+        "url": REMOTE_MCP_URL,
+        "package": LOCAL_MCP_PACKAGE,
+        "plugin_declared_mcp_server": True,
+        "auth": f"Authorization bearer header from {TOKEN_ENV}",
         "config": mcp_config(local=False),
-        "local_config": mcp_config(local=True),
+        "local_fallback_config": mcp_config(local=True),
         "status": current,
         "tool_discovery": {"server": SERVER_NAME, "tool": "__list_tools"},
         "resource_discovery": {"list": "list_mcp_resources", "read": "read_mcp_resource", "expected": "not required for core Firecrawl workflows"},
         "client_setup": [
-            "Add the `mcpServers.firecrawl-mcp` stdio config to TasteCode settings; do not commit real API keys.",
+            "Use the hosted Streamable HTTP MCP config for normal Firecrawl cloud usage; do not commit real API keys.",
             f"Set {TOKEN_ENV} in the environment that launches TasteCode.",
-            f"For a local Firecrawl service, also set {API_URL_ENV}={LOCAL_API_URL} or adjust it to the service URL.",
+            f"For a local Firecrawl service, use local_fallback_config and set {API_URL_ENV}={LOCAL_API_URL} or adjust it to the service URL.",
             "Restart TasteCode, then discover tools with mcp server `firecrawl-mcp` tool `__list_tools` before live operations.",
         ],
         "failure_modes": [
-            "Node.js/npx missing or package install blocked",
-            f"{TOKEN_ENV} missing, invalid, or not accepted by the selected Firecrawl API",
-            f"{API_URL_ENV} points to an unreachable or incompatible local service",
+            f"{TOKEN_ENV} missing, invalid, or rejected by the hosted Firecrawl MCP server",
+            "MCP client does not support Streamable HTTP",
             "network unavailable, target website blocks scraping, robots.txt/policy prevents access, or rate limits are exceeded",
             "long crawl/search jobs require polling and can consume credits or local compute",
+            "Node.js/npx missing or package install blocked when using local_fallback_config",
+            f"{API_URL_ENV} points to an unreachable or incompatible local service",
         ],
     }
 
@@ -579,7 +610,7 @@ def guide(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": "firecrawl_plugin_guide",
         "server": SERVER_NAME,
-        "summary": "Use the Firecrawl plugin for setup, self-host planning, and workflow prompts; use the firecrawl MCP server for live search/scrape/crawl/map actions.",
+        "summary": "Use the Firecrawl plugin for setup, self-host planning, and workflow prompts; use the hosted Firecrawl MCP server for live search/scrape/crawl/map actions.",
         "actions": ["mcp_setup", "self_host_plan", "self_host_setup", "self_host_verify", "search", "scrape", "crawl", "map", "agent", "status"],
         "safe_defaults": [
             "default tests do not call Firecrawl, scrape websites, or spend credits",
@@ -588,7 +619,7 @@ def guide(data: dict[str, Any]) -> dict[str, Any]:
             "live web actions should run through MCP after tool discovery and user-visible scope confirmation",
         ],
         "next_steps": [
-            "Run status or mcp_setup to confirm local requirements.",
+            "Run status or mcp_setup to confirm hosted MCP auth requirements.",
             "For local hosting, run self_host_setup, then self_host_verify after the helper starts the service.",
             "Call mcp with server=firecrawl-mcp and tool=__list_tools before live operations.",
         ],

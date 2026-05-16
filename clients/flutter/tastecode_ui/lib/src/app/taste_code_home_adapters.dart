@@ -72,6 +72,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onRefresh: _loadPlugins,
       onSetEnabled: _setPluginEnabled,
       onCreateMcpGuide: _createPluginMcpGuide,
+      onBeginMcpOAuth: _api.beginPluginMcpOAuth,
       onRefreshSkills: _loadSkills,
       onSelectSkill: _selectSkill,
       onCreateSkill: _createSkill,
@@ -203,6 +204,15 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onCollapseRightPanel: () {
         _setHomeState(() {
           _rightPanelVisible = false;
+          _rightPanelExpanded = false;
+        });
+      },
+      rightPanelExpanded: _rightPanelExpanded,
+      rightPanelExpandable: !isMobileLayout(context),
+      onToggleRightPanelExpanded: () {
+        _setHomeState(() {
+          _rightPanelVisible = true;
+          _rightPanelExpanded = !_rightPanelExpanded;
         });
       },
       performanceProbe: _chatPerformanceProbe,

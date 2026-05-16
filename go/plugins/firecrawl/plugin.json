@@ -1,27 +1,16 @@
 {
   "name": "firecrawl",
   "version": "0.1.0",
-  "description": "Firecrawl web search, scrape, crawl, map, and local MCP setup guidance for TasteCode.",
+  "description": "Firecrawl web search, scrape, crawl, map, and hosted MCP client setup guidance for TasteCode.",
   "homepage": "https://firecrawl.dev",
   "repository": "https://github.com/firecrawl/firecrawl",
   "defaultEnabled": true,
   "permissions": ["read", "write"],
   "mcpServers": {
     "firecrawl-mcp": {
-      "transport": "stdio",
-      "command": "npx",
-      "args": ["-y", "firecrawl-mcp"],
-      "env": {
-        "FIRECRAWL_API_KEY": {
-          "secret": true,
-          "required": false,
-          "scope": "user",
-          "prompt": "Firecrawl API key, optional for self-hosted instances that do not require auth"
-        },
-        "FIRECRAWL_API_URL": {
-          "value": "${FIRECRAWL_API_URL:-}"
-        }
-      },
+      "transport": "http",
+      "url": "https://mcp.firecrawl.dev/v2/mcp",
+      "headersHelper": "key=\"${FIRECRAWL_API_KEY:-}\"; if [ -z \"$key\" ]; then echo \"FIRECRAWL_API_KEY is required\" >&2; exit 1; fi; printf '{\"Authorization\":\"Bearer %s\"}' \"$key\"",
       "smokeTests": [
         {
           "name": "map-example",
@@ -44,7 +33,7 @@
         "id": "firecrawl",
         "title": "Firecrawl",
         "icon": "web",
-        "description": "Prepare Firecrawl search, scrape, crawl, map, and MCP setup workflows for web data tasks.",
+        "description": "Prepare Firecrawl search, scrape, crawl, map, and hosted MCP setup workflows for web data tasks.",
         "renderer": "workflowPanel",
         "tool": "firecrawl",
         "inputLabel": "URL or research task",
@@ -100,7 +89,7 @@
   "tools": [
     {
       "name": "firecrawl",
-      "description": "Prepare Firecrawl web-data workflows and setup guidance for the firecrawl MCP server without requiring live credentials in default tests.",
+      "description": "Prepare Firecrawl web-data workflows and setup guidance for the hosted firecrawl MCP server without requiring live credentials in default tests.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -123,7 +112,7 @@
               "agent",
               "extract"
             ],
-            "description": "Firecrawl workflow action. Use mcp_setup for local MCP configuration, self_host_plan for local service planning, and workflow actions for safe prompts before live web-data operations."
+            "description": "Firecrawl workflow action. Use mcp_setup for hosted MCP configuration, self_host_plan for local service planning, and workflow actions for safe prompts before live web-data operations."
           },
           "url": {
             "type": "string",
@@ -162,7 +151,7 @@
           },
           "local": {
             "type": "boolean",
-            "description": "When true for mcp_config, include FIRECRAWL_API_URL for a local/self-hosted Firecrawl service."
+            "description": "When true for mcp_config, return the local/self-hosted npx fallback config with FIRECRAWL_API_URL."
           },
           "workspace": {
             "type": "string",

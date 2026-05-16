@@ -57,4 +57,44 @@ void main() {
     expect(client('Connected').canConnect, isFalse);
     expect(client('Connecting').canConnect, isFalse);
   });
+
+  test('Plugin MCP summary parses named server tools', () {
+    final summary = PluginMcpSummary.fromJson({
+      'declaredCount': 1,
+      'readyCount': 1,
+      'toolCount': 2,
+      'toolNames': ['get_me', 'search_repositories'],
+      'tools': [
+        {
+          'name': 'search_repositories',
+          'serverName': 'github',
+          'description': 'Search GitHub repositories',
+        },
+        {
+          'name': 'get_me',
+          'serverName': 'github',
+          'description': 'Get the authenticated GitHub user',
+        },
+      ],
+    });
+
+    expect(summary.tools.map((tool) => tool.name), [
+      'search_repositories',
+      'get_me',
+    ]);
+    expect(summary.tools.first.serverName, 'github');
+    expect(summary.tools.first.description, 'Search GitHub repositories');
+  });
+
+  test('Plugin MCP summary falls back to toolNames for older payloads', () {
+    final summary = PluginMcpSummary.fromJson({
+      'declaredCount': 1,
+      'readyCount': 1,
+      'toolCount': 1,
+      'toolNames': ['get_me'],
+    });
+
+    expect(summary.tools, hasLength(1));
+    expect(summary.tools.single.name, 'get_me');
+  });
 }

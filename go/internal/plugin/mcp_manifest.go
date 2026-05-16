@@ -20,7 +20,7 @@ func ValidatePluginMcpServers(pluginID string, servers map[string]PluginMcpServe
 			if strings.TrimSpace(server.Command) == "" {
 				return fmt.Errorf("plugin %s mcp server %s: stdio command is required", pluginID, name)
 			}
-		case "sse", "websocket":
+		case "http", "streamable_http", "sse", "websocket", "ws", "wss":
 			if strings.TrimSpace(server.URL) == "" {
 				return fmt.Errorf("plugin %s mcp server %s: url is required for %s", pluginID, name, transport)
 			}

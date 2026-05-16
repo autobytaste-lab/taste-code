@@ -65,6 +65,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   int _nextEmbeddedTerminalId = 1;
   bool _leftSidebarVisible = true;
   bool _rightPanelVisible = true;
+  bool _rightPanelExpanded = false;
   bool _terminalVisible = false;
   bool _developerLogsVisible = false;
   bool _developerLogsLoading = false;
@@ -230,6 +231,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             !kIsWeb && !mobileLayout && io.Platform.isMacOS ? 72.0 : 0.0,
         leftSidebarVisible: _leftSidebarVisible,
         rightPanelVisible: _rightPanelVisible,
+        rightPanelExpanded: _rightPanelExpanded,
         terminalVisible: _terminalVisible,
         developerLogsVisible: _developerLogsVisible,
         developerLogsLoading: _developerLogsLoading,
@@ -260,7 +262,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             return;
           }
           setState(() {
-            _rightPanelVisible = !_rightPanelVisible;
+            if (_rightPanelVisible) {
+              _rightPanelVisible = false;
+              _rightPanelExpanded = false;
+            } else {
+              _rightPanelVisible = true;
+            }
           });
         },
         onNewChat: _startNewLocalChat,

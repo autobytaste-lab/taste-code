@@ -6,6 +6,26 @@
   "repository": "https://github.com/higgsfield-ai/skills",
   "defaultEnabled": true,
   "permissions": ["read"],
+  "mcpServers": {
+    "higgsfield": {
+      "transport": "http",
+      "url": "https://mcp.higgsfield.ai/mcp",
+      "oauth": {
+        "auth_server_metadata_url": "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server"
+      },
+      "smokeTests": [
+        {
+          "name": "list-tools",
+          "tool": "__list_tools",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ]
+    }
+  },
   "ui": {
     "rightSidebarTabs": [
       {
@@ -23,32 +43,38 @@
             "id": "generate",
             "label": "Generate Brief",
             "action": "generate",
+            "execution": "assistant_workflow",
             "primary": true
           },
           {
             "id": "product-photoshoot",
             "label": "Photoshoot",
-            "action": "product_photoshoot"
+            "action": "product_photoshoot",
+            "execution": "assistant_workflow"
           },
           {
             "id": "soul-id",
             "label": "Soul ID",
-            "action": "soul_id"
+            "action": "soul_id",
+            "execution": "assistant_workflow"
           },
           {
             "id": "marketplace-cards",
             "label": "Marketplace Cards",
-            "action": "marketplace_cards"
+            "action": "marketplace_cards",
+            "execution": "assistant_workflow"
           },
           {
             "id": "mcp-setup",
             "label": "MCP Setup",
-            "action": "mcp_setup"
+            "action": "mcp_setup",
+            "execution": "direct"
           },
           {
             "id": "status",
             "label": "Status",
-            "action": "status"
+            "action": "status",
+            "execution": "direct"
           }
         ]
       }
