@@ -728,7 +728,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "fix: flush active chat text 
 - Modify: `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_text.dart`
 - Test: `clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart`
 
-- [ ] **Step 1: Add scroll action unit tests**
+- [x] **Step 1: Add scroll action unit tests**
 
 Inside the `ChatPerformanceGovernor` group in `clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart`, add:
 
@@ -762,7 +762,7 @@ test('high pressure near bottom coalesces scroll instead of forcing every tick',
 });
 ```
 
-- [ ] **Step 2: Run the scroll action test**
+- [x] **Step 2: Run the scroll action test**
 
 Run:
 
@@ -773,7 +773,7 @@ flutter test test/chat_performance_diagnostics_test.dart --plain-name "high pres
 
 Expected: PASS after Task 1.
 
-- [ ] **Step 3: Update `_scrollToBottomForStreamingOutput` to use the governor**
+- [x] **Step 3: Update `_scrollToBottomForStreamingOutput` to use the governor**
 
 In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_text.dart`, replace `_scrollToBottomForStreamingOutput()` with:
 
@@ -810,7 +810,7 @@ In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_text.dart`, re
 
 Task 2 already added `_activeStreamingChatForPerformance`; reuse that getter here.
 
-- [ ] **Step 4: Run streaming and diagnostics tests**
+- [x] **Step 4: Run streaming and diagnostics tests**
 
 Run:
 
@@ -821,7 +821,7 @@ flutter test test/chat_performance_diagnostics_test.dart test/conversation_cheap
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit governed scrolling**
+- [x] **Step 5: Commit governed scrolling**
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_text.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart

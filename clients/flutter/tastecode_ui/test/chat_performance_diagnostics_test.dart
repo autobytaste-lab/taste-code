@@ -241,7 +241,6 @@ void main() {
     });
   });
 
-
   group('ChatPerformanceGovernor', () {
     const governor = ChatPerformanceGovernor(
       policy: ChatPerformancePolicy(
@@ -252,7 +251,8 @@ void main() {
     );
 
     test('uses normal cadence for short active turns', () {
-      const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-short');
+      const snapshot =
+          ChatPerformanceSnapshot.empty(activeChatId: 'chat-short');
 
       final decision = governor.evaluate(
         snapshot,
@@ -334,7 +334,8 @@ void main() {
     });
 
     test('inactive text updates summaries but not active conversation', () {
-      const snapshot = ChatPerformanceSnapshot.empty(activeChatId: 'chat-inactive');
+      const snapshot =
+          ChatPerformanceSnapshot.empty(activeChatId: 'chat-inactive');
 
       final decision = governor.evaluate(
         snapshot,
@@ -374,6 +375,36 @@ void main() {
 
       expect(decision.scrollAction, ChatPerformanceScrollAction.none);
       expect(decision.notifyActiveConversation, isTrue);
+    });
+
+    test(
+        'high pressure near bottom coalesces scroll instead of forcing every tick',
+        () {
+      const governor = ChatPerformanceGovernor();
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-scroll-coalesce',
+        messageCount: 90,
+        userMessageCount: 45,
+        assistantMessageCount: 45,
+        totalRetainedTextChars: 250000,
+        activeAssistantTextChars: 64000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 6000,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 30,
+        markdownBlockCountEstimate: 36,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.scrollAction, ChatPerformanceScrollAction.coalesce);
     });
 
     test('invalid snapshots fail open to normal visible updates', () {
