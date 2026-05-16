@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -38,6 +39,25 @@ func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg 
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func writeTeamProviderSettings(t *testing.T, workspaceDir, provider string) {
+	t.Helper()
+	settingsDir := filepath.Join(workspaceDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := fmt.Sprintf(`{"defaultProvider":%q}`, provider)
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func resetTeamCreateTestRegistries(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
 }
 
 func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
@@ -364,6 +384,46 @@ func TestTeamListReturnsAggregatedTeamSnapshots(t *testing.T) {
 	}
 	if statuses[completed.TeamID] != "completed" || statuses[running.TeamID] != "running" {
 		t.Fatalf("unexpected team statuses: %+v output=%s", statuses, raw)
+	}
+}
+
+func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
+	resetTeamCreateTestRegistries(t)
+	workspaceDir := t.TempDir()
+	writeTeamProviderSettings(t, workspaceDir, "openai")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{
+		"name":"default provider team",
+		"tasks":[{
+			"name":"blank-lane",
+			"prompt":"inspect provider inheritance",
+			"workspace_dir":%q,
+			"isolate_workspace":false
+		}]
+	}`, workspaceDir))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	if !strings.Contains(raw, `"provider":"openai"`) {
+		t.Fatalf("team_create output should include inherited provider openai: %s", raw)
+	}
+	select {
+	case manifest := <-seen:
+		if manifest.Provider == nil || *manifest.Provider != "openai" {
+			t.Fatalf("manifest provider = %v, want openai", manifest.Provider)
+		}
+		if manifest.Model != nil {
+			t.Fatalf("provider inheritance must not copy default model, got %q", *manifest.Model)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for team lane launch")
 	}
 }
 
