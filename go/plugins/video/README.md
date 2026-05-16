@@ -52,7 +52,7 @@ Session artifacts include:
 - `QA.md`
 - `OPENSHORTS_REFERENCE.md`
 
-Pixelle-Video handoff artifacts are written under `.planning/video/pixelle/`:
+Pixelle-Video handoff artifacts are written under `~/.tastecode/tmp/video/pixelle/` by default so generated video files and run artifacts do not land in the repository planning tree. Override with `pixelle_output_dir`, `output_dir`, or `TASTECODE_VIDEO_TMP` when needed:
 
 - `job.json` records the normalized topic, style/template, aspect ratio,
   duration, backend mode, service directory, config path, checkout/config
@@ -63,7 +63,7 @@ Pixelle-Video handoff artifacts are written under `.planning/video/pixelle/`:
 - `README.md` explains the next manual commands for the session.
 - `pixelle.config.example.yaml` is an example only; keep real secrets in your
   Pixelle config or environment and never paste secret values into prompts.
-- `.planning/video/pixelle/bin/pixelle-helper status` checks local readiness
+- `~/.tastecode/tmp/video/pixelle/bin/pixelle-helper status` checks local readiness
   without network access and redacts known model/API key environment variables.
   The helper also exposes `ensure-checkout`, `ensure-config`, `submit`, `watch`,
   and `dry-run-job` lifecycle commands.

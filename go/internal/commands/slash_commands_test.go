@@ -1162,7 +1162,8 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	if !strings.Contains(list, "Video assets") || !strings.Contains(list, "Workflows") {
 		t.Fatalf("unexpected bundled video list output:\n%s", list)
 	}
-	pixelle, err := reg.Execute(`/video pixelle topic="hello"`)
+	pixelleOutputDir := filepath.Join(workspace, "tmp")
+	pixelle, err := reg.Execute(`/video pixelle topic="hello" pixelle_output_dir="` + pixelleOutputDir + `"`)
 	if err != nil {
 		t.Fatalf("execute /video pixelle: %v", err)
 	}
@@ -1171,7 +1172,7 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 			t.Fatalf("unexpected bundled pixelle output missing %q:\n%s", want, pixelle)
 		}
 	}
-	pixelleMatches, err := filepath.Glob(filepath.Join(workspace, ".planning", "video", "pixelle", "hello-*", "job.json"))
+	pixelleMatches, err := filepath.Glob(filepath.Join(pixelleOutputDir, "video", "pixelle", "hello-*", "job.json"))
 	if err != nil || len(pixelleMatches) != 1 {
 		t.Fatalf("expected one pixelle job.json, matches=%v err=%v", pixelleMatches, err)
 	}
