@@ -44,4 +44,24 @@ void main() {
     expect(find.text('Completed Heading'), findsOneWidget);
     expect(find.text('first item'), findsOneWidget);
   });
+
+  testWidgets('completed rich display survives row containment',
+      (tester) async {
+    const text = '## Stable Heading\n\n- stable item';
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(text)],
+        assistantText: text,
+        selectableText: true,
+        deferRichContent: false,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Stable Heading'), findsOneWidget);
+    expect(find.text('stable item'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
+        findsNothing);
+  });
 }
