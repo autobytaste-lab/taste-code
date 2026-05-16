@@ -1114,13 +1114,17 @@ func TestCommandRegistryVideoShortcutExecutesVideoPluginTool(t *testing.T) {
 
 func TestCommandRegistryVideoShortcutFriendlyAliases(t *testing.T) {
 	tests := map[string][]string{
-		`/video new "launch clip"`:                {`"action": "plan"`, `"objective": "launch clip"`},
-		`/video clip https://youtu.be/demo wow`:   {`"action": "clip"`, `"url": "https://youtu.be/demo"`, `"args": "wow"`},
-		`/video youtube "release demo"`:           {`"action": "youtube"`, `"topic": "release demo"`},
-		`/video render-plan`:                      {`"action": "render_plan"`},
-		`/video reframe input.mp4 output.mp4`:     {`"action": "reframe"`, `"input_path": "input.mp4"`, `"output_path": "output.mp4"`},
-		`/video demo desktop.mov app walkthrough`: {`"action": "demo"`, `"input_path": "desktop.mov"`, `"objective": "app walkthrough"`},
-		`/video workflow ai-shorts`:               {`"action": "run"`, `"name": "ai-shorts"`},
+		`/video new "launch clip"`:                  {`"action": "plan"`, `"objective": "launch clip"`},
+		`/video clip https://youtu.be/demo wow`:     {`"action": "clip"`, `"url": "https://youtu.be/demo"`, `"args": "wow"`},
+		`/video youtube "release demo"`:             {`"action": "youtube"`, `"topic": "release demo"`},
+		`/video render-plan`:                        {`"action": "render_plan"`},
+		`/video reframe input.mp4 output.mp4`:       {`"action": "reframe"`, `"input_path": "input.mp4"`, `"output_path": "output.mp4"`},
+		`/video demo desktop.mov app walkthrough`:   {`"action": "demo"`, `"input_path": "desktop.mov"`, `"objective": "app walkthrough"`},
+		`/video workflow ai-shorts`:                 {`"action": "run"`, `"name": "ai-shorts"`},
+		`/video pixelle topic="hello"`:              {`"action": "pixelle"`, `"topic": "hello"`},
+		`/video pixelle_plan topic="hello"`:         {`"action": "pixelle_plan"`, `"topic": "hello"`},
+		`/video pixelle_run topic="hello"`:          {`"action": "pixelle_run"`, `"topic": "hello"`},
+		`/video pixelle topic="hello" dry_run=true`: {`"action": "pixelle"`, `"topic": "hello"`, `"dry_run": true`},
 	}
 	for input, wants := range tests {
 		t.Run(input, func(t *testing.T) {
@@ -1157,6 +1161,34 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(list, "Video assets") || !strings.Contains(list, "Workflows") {
 		t.Fatalf("unexpected bundled video list output:\n%s", list)
+	}
+	pixelle, err := reg.Execute(`/video pixelle topic="hello"`)
+	if err != nil {
+		t.Fatalf("execute /video pixelle: %v", err)
+	}
+	for _, want := range []string{"Video Pixelle", "Action          pixelle", "Status", "Session dir", "Job", "Next"} {
+		if !strings.Contains(pixelle, want) {
+			t.Fatalf("unexpected bundled pixelle output missing %q:\n%s", want, pixelle)
+		}
+	}
+	pixelleMatches, err := filepath.Glob(filepath.Join(workspace, ".planning", "video", "pixelle", "hello-*", "job.json"))
+	if err != nil || len(pixelleMatches) != 1 {
+		t.Fatalf("expected one pixelle job.json, matches=%v err=%v", pixelleMatches, err)
+	}
+	if strings.Contains(pixelle, "Dry run         true") || strings.Contains(pixelle, "Live requested  false") {
+		t.Fatalf("plain /video pixelle should not default to a dry-run plan:\n%s", pixelle)
+	}
+	if strings.Contains(pixelle, "Plugin tool: video") || strings.Contains(pixelle, `"ok": true`) {
+		t.Fatalf("pixelle slash output should be formatted, not raw plugin JSON:\n%s", pixelle)
+	}
+	pixellePlan, err := reg.Execute(`/video pixelle_plan topic="hello"`)
+	if err != nil {
+		t.Fatalf("execute /video pixelle_plan: %v", err)
+	}
+	for _, want := range []string{"Video Pixelle", "Action          pixelle_plan", "Status          planned", "Dry run         true"} {
+		if !strings.Contains(pixellePlan, want) {
+			t.Fatalf("unexpected pixelle_plan output missing %q:\n%s", want, pixellePlan)
+		}
 	}
 	plan, err := reg.Execute(`/video ugc product_url=https://example.com objective="30 second product launch ad"`)
 	if err != nil {

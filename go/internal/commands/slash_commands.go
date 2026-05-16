@@ -2638,7 +2638,7 @@ func (r *CommandRegistry) handleVideo(args string, ctx *CommandContext) (string,
 	args = strings.TrimSpace(args)
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /video <action> [args]\nExamples:\n  /video new \"Launch short for our AI notes app\"\n  /video ugc product_url=https://example.com objective=\"30 second founder ad\"\n  /video clip https://youtube.com/watch?v=... \"extract 3 best moments\"\n  /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4\n  /video demo input_path=media/desktop.mov output_path=media/demo-9x16.mp4 objective=\"mobile app walkthrough\"\n  /video youtube \"title and thumbnail package for release demo\"\n  /video storyboard\n  /video render-plan\n  /video status\n  /video workflow ai-shorts\n\nEquivalent to: /plugin run video <action> [args]", nil
+		return "Usage: /video <action> [args]\nExamples:\n  /video new \"Launch short for our AI notes app\"\n  /video ugc product_url=https://example.com objective=\"30 second founder ad\"\n  /video clip https://youtube.com/watch?v=... \"extract 3 best moments\"\n  /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4\n  /video demo input_path=media/desktop.mov output_path=media/demo-9x16.mp4 objective=\"mobile app walkthrough\"\n  /video pixelle topic=\"hello\"        # generate if local Pixelle is ready; bootstrap if not\n  /video pixelle_plan topic=\"hello\"   # planning only, no clone/run\n  /video pixelle_check\n  /video pixelle_setup\n  /video pixelle_run topic=\"hello\"\n  /video youtube \"title and thumbnail package for release demo\"\n  /video storyboard\n  /video render-plan\n  /video status\n  /video workflow ai-shorts\n\nEquivalent to: /plugin run video <action> [args]", nil
 	}
 	payload, err := videoPayloadFromText(args)
 	if err != nil {
@@ -2712,6 +2712,11 @@ func videoPayloadFromText(input string) (string, error) {
 				delete(payload, "args")
 			}
 		}
+		return marshalPluginPayload(payload)
+	case "pixelle", "pixelle-plan", "pixelle_plan", "pixelle-setup", "pixelle_setup", "pixelle-check", "pixelle_check", "pixelle-run", "pixelle_run":
+		normalized := strings.ReplaceAll(action, "-", "_")
+		payload := map[string]interface{}{"action": normalized}
+		applyGSDArgs(payload, fields[1:], "topic")
 		return marshalPluginPayload(payload)
 	case "status":
 		payload := map[string]interface{}{"action": "status"}
@@ -3123,6 +3128,24 @@ func renderVideoPluginOutput(output string) string {
 		writeGSDLine(&sb, "Audio", strings.TrimSpace(strings.Join(nonEmptyStrings(gsdString(result["audio_method"]), fmt.Sprintf("muxed=%v", result["audio_muxed"])), "  ")))
 		writeGSDLine(&sb, "Report", gsdString(result["report"]))
 		writeGSDStringList(&sb, "Warnings", gsdStringSlice(result["warnings"]))
+	case "pixelle", "pixelle_plan", "pixelle_setup", "pixelle_check", "pixelle_run":
+		sb.WriteString("Video Pixelle\n")
+		writeGSDLine(&sb, "Action", action)
+		writeGSDLine(&sb, "Status", gsdString(result["status"]))
+		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
+		writeGSDLine(&sb, "Session", gsdString(result["session"]))
+		writeGSDLine(&sb, "Session dir", gsdString(result["session_dir"]))
+		writeGSDLine(&sb, "Job", gsdString(result["job_path"]))
+		writeGSDLine(&sb, "Status file", gsdString(result["status_path"]))
+		writeGSDLine(&sb, "Report", gsdString(result["report_path"]))
+		writeGSDLine(&sb, "Helper", gsdString(result["helper_path"]))
+		writeGSDLine(&sb, "Dry run", fmt.Sprint(result["dry_run"]))
+		writeGSDLine(&sb, "Live requested", fmt.Sprint(result["live_requested"]))
+		preview := gsdMap(result["command_preview"])
+		writeGSDLine(&sb, "Preview", firstNonEmpty(gsdString(preview["kind"]), gsdString(preview["method"])))
+		writeGSDStringList(&sb, "Warnings", gsdStringSlice(result["warnings"]))
+		writeGSDPixelleChecks(&sb, gsdMapSlice(result["checks"]))
+		writeGSDStringList(&sb, "Next", gsdStringSlice(result["next_steps"]))
 	case "run":
 		sb.WriteString("Video workflow\n")
 		writeGSDLine(&sb, "Name", gsdString(result["name"]))
@@ -3560,6 +3583,29 @@ func writeGSDArtifacts(sb *strings.Builder, artifacts map[string]interface{}) {
 			status = "present"
 		}
 		sb.WriteString(fmt.Sprintf("    - %-16s %s\n", key, status))
+	}
+}
+
+func writeGSDPixelleChecks(sb *strings.Builder, checks []map[string]interface{}) {
+	if len(checks) == 0 {
+		return
+	}
+	sb.WriteString("  Checks\n")
+	for _, check := range checks {
+		name := gsdString(check["name"])
+		if name == "" {
+			continue
+		}
+		status := "warn"
+		if ok, _ := check["ok"].(bool); ok {
+			status = "ok"
+		}
+		detail := gsdString(check["detail"])
+		if detail != "" {
+			sb.WriteString(fmt.Sprintf("    - %-12s %-5s %s\n", name, status, detail))
+			continue
+		}
+		sb.WriteString(fmt.Sprintf("    - %-12s %s\n", name, status))
 	}
 }
 
