@@ -300,13 +300,5 @@ func respWithCallback(id int, ch chan Message) Message {
 }
 
 func stdioCommandArgs(args []string) []string {
-	next := append([]string(nil), args...)
-	if len(next) == 0 {
-		return append(next, "--stdio")
-	}
-	last := next[len(next)-1]
-	if last == "stdio" || last == "--stdio" {
-		return next
-	}
-	return append(next, "--stdio")
+	return append([]string(nil), args...)
 }

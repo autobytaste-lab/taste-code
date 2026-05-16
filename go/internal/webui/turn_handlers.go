@@ -1,0 +1,629 @@
+package webui
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+)
+
+func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if s.cfg.Submit == nil && s.cfg.SubmitChat == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "submit handler is not configured"})
+		return
+	}
+
+	var req turnRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	if strings.TrimSpace(req.Input) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "input is required"})
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	start := time.Now()
+	encoder := json.NewEncoder(w)
+	writer := &streamWriter{encoder: encoder, flusher: flusher}
+	workspaceRoot := firstNonEmpty(strings.TrimSpace(req.WorkspaceRoot), s.requestWorkspaceRoot(r))
+	if s.cfg.SubmitChat != nil {
+		s.handleChatTurnStream(r, req, writer, workspaceRoot, start)
+		return
+	}
+
+	writer.Write(streamEvent{Type: "start"})
+	stopHeartbeat := startTurnStreamHeartbeat(r.Context(), writer, start)
+	defer stopHeartbeat()
+	turnGit := captureTurnGitSnapshot(r.Context(), workspaceRoot)
+
+	emit := func(event tui.BubbleREPLStreamEvent) {
+		for _, outbound := range s.convertStreamEvent(event) {
+			writer.Write(outbound)
+		}
+	}
+	var result tui.BubbleREPLSubmitResult
+	var err error
+	if !s.turnMu.TryLock() {
+		writer.Write(streamEvent{Type: "queued"})
+		s.turnMu.Lock()
+	}
+	defer s.turnMu.Unlock()
+	turnCtx := r.Context()
+	if req.DangerouslyDisableSandbox {
+		turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
+	}
+	result, err = s.cfg.Submit(turnCtx, req.Input, emit)
+	turnSummary := finishTurnGitSnapshot(r.Context(), turnGit)
+	if err != nil {
+		stopHeartbeat()
+		writer.Flush()
+		if summary := s.drainUIErrorSummary(); summary != nil {
+			writer.Write(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+		}
+		writer.Write(streamEvent{
+			Type:       "error",
+			Error:      err.Error(),
+			Result:     submitResultFromTUI(result, turnSummary),
+			DurationMS: time.Since(start).Milliseconds(),
+		})
+		return
+	}
+	stopHeartbeat()
+	writer.Flush()
+	if summary := s.drainUIErrorSummary(); summary != nil {
+		writer.Write(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+	}
+	writer.Write(streamEvent{
+		Type:       "done",
+		Result:     submitResultFromTUI(result, turnSummary),
+		DurationMS: time.Since(start).Milliseconds(),
+	})
+}
+
+func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *streamWriter, workspaceRoot string, start time.Time) {
+	chatID := strings.TrimSpace(req.ChatID)
+	if chatID == "" {
+		chatID = "default"
+	}
+	hub, started := s.chatTurnHub(chatID, req, workspaceRoot, start)
+	if hub == nil {
+		writer.Write(streamEvent{
+			Type:  "error",
+			Error: "chat turn is not available to resume; retry without resume to start a new turn",
+		})
+		return
+	}
+	if req.Resume && !started {
+		writer.Write(streamEvent{Type: "heartbeat", DurationMS: time.Since(start).Milliseconds()})
+	}
+	events, unsubscribe := hub.Subscribe(req.AfterSeq)
+	defer unsubscribe()
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				writer.Flush()
+				return
+			}
+			writer.Write(event)
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot string, start time.Time) (*turnEventHub, bool) {
+	key := turnContextKey(chatID)
+	s.turnCancelMu.Lock()
+	if current, ok := s.activeTurns[key]; ok && current.Hub != nil {
+		if !current.Hub.Closed() || req.Resume {
+			hub := current.Hub
+			s.turnCancelMu.Unlock()
+			return hub, false
+		}
+	}
+	if req.Resume {
+		s.turnCancelMu.Unlock()
+		return nil, false
+	}
+
+	s.nextTurnID++
+	turnID := s.nextTurnID
+	hub := newTurnEventHub()
+	turnCtx, cancel := context.WithCancel(context.Background())
+	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, Hub: hub}
+	s.turnCancelMu.Unlock()
+
+	go s.runChatTurn(turnCtx, cancel, turnID, chatID, workspaceRoot, req, hub, start)
+	return hub, true
+}
+
+func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, turnID uint64, chatID string, workspaceRoot string, req turnRequest, hub *turnEventHub, start time.Time) {
+	defer cancel()
+	defer hub.Close()
+	defer s.finishChatTurn(chatID, turnID)
+
+	hub.Publish(streamEvent{Type: "start"})
+	stopHeartbeat := startTurnHubHeartbeat(ctx, hub, start)
+	defer stopHeartbeat()
+	turnGit := captureTurnGitSnapshot(context.Background(), workspaceRoot)
+	emit := func(event tui.BubbleREPLStreamEvent) {
+		for _, outbound := range s.convertStreamEvent(event) {
+			hub.Publish(outbound)
+		}
+	}
+	turnCtx := ctx
+	if req.DangerouslyDisableSandbox {
+		turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
+	}
+	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, req.ModelRoute, emit)
+	turnSummary := finishTurnGitSnapshot(context.Background(), turnGit)
+	if err != nil {
+		stopHeartbeat()
+		if summary := s.drainUIErrorSummary(); summary != nil {
+			hub.Publish(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+		}
+		hub.Publish(streamEvent{
+			Type:       "error",
+			Error:      err.Error(),
+			Result:     submitResultFromTUI(result, turnSummary),
+			DurationMS: time.Since(start).Milliseconds(),
+		})
+		return
+	}
+	stopHeartbeat()
+	if summary := s.drainUIErrorSummary(); summary != nil {
+		hub.Publish(streamEvent{Type: "ui_error_summary", UIErrors: summary})
+	}
+	hub.Publish(streamEvent{
+		Type:       "done",
+		Result:     submitResultFromTUI(result, turnSummary),
+		DurationMS: time.Since(start).Milliseconds(),
+	})
+}
+
+func (s *Server) handleWorkforce(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	workforce := s.currentWorkforce(r)
+	if workforce == nil {
+		writeJSON(w, http.StatusOK, workforceDTO{})
+		return
+	}
+	writeJSON(w, http.StatusOK, workforceFromTUI(*workforce))
+}
+
+func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent {
+	return s.currentWorkforceForWorkspace(s.requestWorkspaceRoot(r))
+}
+
+func (s *Server) currentWorkforceForWorkspace(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
+	if s.cfg.WorkforceStatus != nil {
+		if workforce := s.cfg.WorkforceStatus(); workforce != nil {
+			if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
+				return workforce
+			}
+		}
+	}
+	return s.workforceFromTeamListRoot(workspaceRoot)
+}
+
+func (s *Server) workforceFromTeamList(r *http.Request) *tui.BubbleREPLWorkforceEvent {
+	return s.workforceFromTeamListRoot(s.requestWorkspaceRoot(r))
+}
+
+func (s *Server) workforceFromTeamListRoot(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
+	if strings.TrimSpace(workspaceRoot) == "" {
+		return nil
+	}
+	event, err := webUITeamListWorkforce(context.Background(), workspaceRoot)
+	if err != nil {
+		logger.Default().Debug("webui workforce team_list fallback failed",
+			"workspace_root", workspaceRoot,
+			"error", err.Error(),
+		)
+		return nil
+	}
+	return event
+}
+
+func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if _, ok := w.(http.Flusher); !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
+		return
+	}
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	if strings.TrimSpace(workspaceRoot) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspaceRoot is required"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	updates, unsubscribe := s.workforceHub.Subscribe(workspaceRoot)
+	defer unsubscribe()
+	writeSSEEvent(w, "ready", streamEvent{Type: "ready"})
+	for {
+		select {
+		case event, ok := <-updates:
+			if !ok {
+				return
+			}
+			writeSSEEvent(w, event.Type, event)
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func (h *workforcePubSub) Subscribe(workspaceRoot string) (<-chan streamEvent, func()) {
+	if h == nil {
+		ch := make(chan streamEvent)
+		close(ch)
+		return ch, func() {}
+	}
+	key := filepath.Clean(strings.TrimSpace(workspaceRoot))
+	ch := make(chan streamEvent, 16)
+	h.mu.Lock()
+	topic := h.topics[key]
+	if topic == nil {
+		topic = &workforceTopic{
+			workspaceRoot: key,
+			subscribers:   make(map[chan streamEvent]struct{}),
+		}
+		h.topics[key] = topic
+	}
+	topic.subscribers[ch] = struct{}{}
+	if topic.cancel == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		topic.cancel = cancel
+		go h.runTopic(ctx, key)
+	}
+	h.mu.Unlock()
+	unsubscribe := func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		topic := h.topics[key]
+		if topic == nil {
+			return
+		}
+		delete(topic.subscribers, ch)
+		if len(topic.subscribers) == 0 {
+			if topic.cancel != nil {
+				topic.cancel()
+			}
+			delete(h.topics, key)
+		}
+	}
+	return ch, unsubscribe
+}
+
+func (h *workforcePubSub) runTopic(ctx context.Context, key string) {
+	h.publishCurrent(key)
+	interval := workforcePubSubInterval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			h.publishCurrent(key)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (h *workforcePubSub) publishCurrent(key string) {
+	h.mu.Lock()
+	topic := h.topics[key]
+	h.mu.Unlock()
+	if topic == nil || h.provider == nil {
+		return
+	}
+	workforce := h.provider(topic.workspaceRoot)
+	if workforce == nil || (len(workforce.Teams) == 0 && len(workforce.Agents) == 0) {
+		return
+	}
+	dto := workforceFromTUI(*workforce)
+	payload, err := json.Marshal(dto)
+	if err != nil {
+		return
+	}
+	fingerprint := string(payload)
+	h.mu.Lock()
+	topic = h.topics[key]
+	if topic == nil || topic.lastKey == fingerprint {
+		h.mu.Unlock()
+		return
+	}
+	topic.lastKey = fingerprint
+	subscribers := make([]chan streamEvent, 0, len(topic.subscribers))
+	for ch := range topic.subscribers {
+		subscribers = append(subscribers, ch)
+	}
+	h.mu.Unlock()
+	event := streamEvent{Type: "workforce", Workforce: dto}
+	for _, ch := range subscribers {
+		select {
+		case ch <- event:
+		default:
+		}
+	}
+}
+
+func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req turnStopRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	chatID := strings.TrimSpace(req.ChatID)
+	if chatID == "" {
+		chatID = "default"
+	}
+	if s.cancelTurn(chatID) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "stopping"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "not_running"})
+}
+
+func (s *Server) beginTurnContext(parent context.Context, chatID string) (context.Context, func()) {
+	key := turnContextKey(chatID)
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+
+	s.turnCancelMu.Lock()
+	s.nextTurnID++
+	turnID := s.nextTurnID
+	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel}
+	s.turnCancelMu.Unlock()
+
+	finish := func() {
+		cancel()
+		s.turnCancelMu.Lock()
+		if current, ok := s.activeTurns[key]; ok && current.ID == turnID {
+			delete(s.activeTurns, key)
+		}
+		s.turnCancelMu.Unlock()
+	}
+	return ctx, finish
+}
+
+func (s *Server) finishChatTurn(chatID string, turnID uint64) {
+	key := turnContextKey(chatID)
+	s.turnCancelMu.Lock()
+	if current, ok := s.activeTurns[key]; ok && current.ID == turnID {
+		current.Cancel = nil
+		s.activeTurns[key] = current
+	}
+	s.turnCancelMu.Unlock()
+
+	retention := turnStreamReplayRetention
+	if retention <= 0 {
+		return
+	}
+	time.AfterFunc(retention, func() {
+		s.turnCancelMu.Lock()
+		if current, ok := s.activeTurns[key]; ok && current.ID == turnID && current.Cancel == nil {
+			delete(s.activeTurns, key)
+		}
+		s.turnCancelMu.Unlock()
+	})
+}
+
+func (s *Server) cancelTurn(chatID string) bool {
+	key := turnContextKey(chatID)
+	s.turnCancelMu.Lock()
+	turn, ok := s.activeTurns[key]
+	if ok && turn.Cancel != nil {
+		delete(s.activeTurns, key)
+	}
+	s.turnCancelMu.Unlock()
+	if !ok || turn.Cancel == nil {
+		return false
+	}
+	turn.Cancel()
+	return true
+}
+
+func turnContextKey(chatID string) string {
+	key := strings.TrimSpace(chatID)
+	if key == "" {
+		return "default"
+	}
+	return key
+}
+
+func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time) func() {
+	interval := turnStreamHeartbeatInterval
+	if interval <= 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				writer.Write(streamEvent{
+					Type:       "heartbeat",
+					DurationMS: time.Since(started).Milliseconds(),
+				})
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() {
+		once.Do(func() {
+			close(done)
+		})
+	}
+}
+
+func startTurnHubHeartbeat(ctx context.Context, hub *turnEventHub, started time.Time) func() {
+	interval := turnStreamHeartbeatInterval
+	if interval <= 0 || hub == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				hub.Publish(streamEvent{
+					Type:       "heartbeat",
+					DurationMS: time.Since(started).Milliseconds(),
+				})
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return func() {
+		once.Do(func() {
+			close(done)
+		})
+	}
+}
+
+func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/ask/")
+	if strings.TrimSpace(id) == "" || strings.Contains(id, "/") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ask id is required"})
+		return
+	}
+	var req askRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+
+	s.askMu.Lock()
+	pending, ok := s.asks[id]
+	if ok {
+		delete(s.asks, id)
+	}
+	s.askMu.Unlock()
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ask prompt is no longer pending"})
+		return
+	}
+
+	select {
+	case pending.Reply <- req.Answer:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "answered"})
+	case <-time.After(5 * time.Second):
+		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "timed out sending answer"})
+	}
+}
+
+func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEvent {
+	events := make([]streamEvent, 0, 8)
+	if event.Text != "" {
+		events = append(events, streamEvent{Type: "text", Text: event.Text})
+	}
+	if event.Reasoning != "" {
+		events = append(events, streamEvent{Type: "reasoning", Reasoning: event.Reasoning})
+	}
+	if event.FinishReason != "" {
+		events = append(events, streamEvent{Type: "finish", FinishReason: event.FinishReason})
+	}
+	if event.Tool != nil {
+		events = append(events, streamEvent{Type: "tool", Tool: toolFromTUI(*event.Tool)})
+	}
+	if event.Ask != nil {
+		askID := s.registerAsk(event.Ask.Reply)
+		events = append(events, streamEvent{Type: "ask", Ask: &askDTO{
+			ID:       askID,
+			Question: event.Ask.Question,
+			Options:  append([]string(nil), event.Ask.Options...),
+			Multiple: event.Ask.Multiple,
+		}})
+	}
+	if event.ContextWindow != nil {
+		context := contextFromTUI(*event.ContextWindow)
+		events = append(events, streamEvent{Type: "context", Context: &context})
+	}
+	if event.TokenSpeed != nil {
+		events = append(events, streamEvent{Type: "token_speed", TokenSpeed: tokenSpeedFromTUI(*event.TokenSpeed)})
+	}
+	if event.Compaction != nil {
+		events = append(events, streamEvent{Type: "compaction", Compaction: compactionFromTUI(*event.Compaction)})
+	}
+	if event.Workforce != nil {
+		events = append(events, streamEvent{Type: "workforce", Workforce: workforceFromTUI(*event.Workforce)})
+	}
+	if event.Provider != nil {
+		events = append(events, streamEvent{Type: "provider", Provider: providerFromTUI(event.Provider)})
+	}
+	if event.Superpower != nil {
+		s.publishSuperpowerStatusToSubscribers(*event.Superpower)
+		events = append(events, streamEvent{Type: "superpower_state_changed", Superpower: event.Superpower})
+	}
+	return events
+}
+
+func (s *Server) registerAsk(reply chan<- string) string {
+	s.askMu.Lock()
+	defer s.askMu.Unlock()
+	s.nextAskID++
+	id := fmt.Sprintf("ask-%d", s.nextAskID)
+	s.asks[id] = pendingAsk{Reply: reply}
+	return id
+}

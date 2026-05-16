@@ -605,9 +605,10 @@ func (sm *McpServerManager) CallTool(ctx context.Context, qualifiedName string, 
 	errCh := make(chan error, 1)
 
 	go func() {
+		callArgs := normalizeMcpToolCallArguments(route.ServerName, route.RawName, args)
 		params, err := json.Marshal(McpToolCallParams{
 			Name:      route.RawName,
-			Arguments: args,
+			Arguments: callArgs,
 		})
 		if err != nil {
 			errCh <- &McpServerManagerError{
@@ -2887,12 +2888,13 @@ func normalizeStdioFraming(config *ServerConfig) string {
 	if framing != "" {
 		return framing
 	}
-	if strings.EqualFold(strings.TrimSpace(config.Name), "firecrawl-mcp") {
+	if strings.EqualFold(strings.TrimSpace(config.Name), "firecrawl-mcp") || strings.EqualFold(strings.TrimSpace(config.Name), "ffmpeg") {
 		return "line"
 	}
 	if strings.EqualFold(strings.TrimSpace(config.Command), "npx") {
 		for _, arg := range config.Args {
-			if strings.EqualFold(strings.TrimSpace(arg), "firecrawl-mcp") {
+			arg = strings.TrimSpace(arg)
+			if strings.EqualFold(arg, "firecrawl-mcp") || strings.HasPrefix(arg, "@modelcontextprotocol/server-") {
 				return "line"
 			}
 		}
@@ -2907,6 +2909,68 @@ func isLineStdioFraming(framing string) bool {
 	default:
 		return false
 	}
+}
+
+func normalizeMcpToolCallArguments(serverName, toolName string, args map[string]interface{}) map[string]interface{} {
+	if args == nil {
+		return nil
+	}
+	if !isFFmpegMcpTool(serverName, toolName) {
+		return args
+	}
+	value, ok := args["time_out"]
+	if !ok {
+		return args
+	}
+	normalized, ok := normalizeFFmpegMcpTimeout(value)
+	if !ok {
+		return args
+	}
+	out := make(map[string]interface{}, len(args))
+	for key, arg := range args {
+		out[key] = arg
+	}
+	out["time_out"] = normalized
+	return out
+}
+
+func isFFmpegMcpTool(serverName, toolName string) bool {
+	server := strings.ToLower(strings.TrimSpace(serverName))
+	tool := strings.ToLower(strings.TrimSpace(toolName))
+	if !strings.Contains(server, "ffmpeg") {
+		return false
+	}
+	switch tool {
+	case "clip_video", "concat_videos", "crop_video", "extract_audio", "get_video_info", "speed_video", "merge_audio_video":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeFFmpegMcpTimeout(value interface{}) (interface{}, bool) {
+	switch v := value.(type) {
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return nil, false
+		}
+		var number json.Number = json.Number(trimmed)
+		if i, err := number.Int64(); err == nil {
+			return i, true
+		}
+		if f, err := number.Float64(); err == nil {
+			return f, true
+		}
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i, true
+		}
+		if f, err := v.Float64(); err == nil {
+			return f, true
+		}
+	}
+	return nil, false
 }
 
 // encodeFrame encodes a payload as a Content-Length framed message.

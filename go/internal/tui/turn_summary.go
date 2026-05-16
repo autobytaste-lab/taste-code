@@ -197,7 +197,7 @@ func isTurnSummaryArtifactPath(path string) bool {
 	if i := strings.IndexAny(lower, "?#"); i >= 0 {
 		lower = lower[:i]
 	}
-	if isDocumentationPath(lower) || isMarkdownPath(lower) || isImagePath(lower) {
+	if isDocumentationPath(lower) || isMarkdownPath(lower) || isImagePath(lower) || isVideoPath(lower) {
 		return true
 	}
 	return isDocumentPath(lower)
@@ -219,6 +219,12 @@ func isImagePath(path string) bool {
 	return hasAnySuffix(path, []string{
 		".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico",
 		".tif", ".tiff", ".avif",
+	})
+}
+
+func isVideoPath(path string) bool {
+	return hasAnySuffix(path, []string{
+		".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".ogv", ".3gp", ".3g2",
 	})
 }
 

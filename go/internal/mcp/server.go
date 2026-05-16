@@ -103,7 +103,7 @@ type McpListToolsResult struct {
 // McpToolCallParams are the parameters for a tools/call request.
 type McpToolCallParams struct {
 	Name      string                 `json:"name"`
-	Arguments map[string]interface{} `json:"arguments,omitempty"`
+	Arguments map[string]interface{} `json:"arguments"`
 }
 
 // McpToolCallContent is a content block in a tool call result.

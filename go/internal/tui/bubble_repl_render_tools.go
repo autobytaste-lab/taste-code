@@ -1,0 +1,1682 @@
+package tui
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
+
+func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
+	return renderCodeReviewDiffBlockWithFrame(entry, width, 0)
+}
+
+func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
+	var lines []string
+	statusRenderedFirst := entry.Streaming && entry.Finish == ""
+	if statusRenderedFirst {
+		lines = append(lines, renderAssistantStreamingStatusLine(entry, frame))
+		lines = append(lines, "")
+		lines = append(lines, renderAssistantTextLine("  Code changes"))
+	} else {
+		lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" Code changes"))
+	}
+	for _, raw := range strings.Split(entry.Content, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(raw), "```") {
+			continue
+		}
+		if raw == "" {
+			lines = append(lines, "")
+			continue
+		}
+		lines = append(lines, renderCodeReviewDiffLine(raw, max(1, width-2)))
+	}
+	lines = append(lines, "")
+	if entry.Streaming {
+		if entry.Finish != "" {
+			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
+		}
+	} else if entry.Finish != "" {
+		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
+	} else {
+		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
+	}
+	lines = append(lines, renderChangedFilesSummary(entry.ChangedFiles, entry.ChangedStats, width)...)
+	lines = append(lines, "")
+	return lines
+}
+
+func renderTurnPreviewImages(paths []string, width int) []string {
+	paths = uniqueStrings(paths)
+	if len(paths) == 0 {
+		return nil
+	}
+	path := strings.TrimSpace(paths[0])
+	if path == "" {
+		return nil
+	}
+	var lines []string
+	lineWidth := max(20, width-2)
+	lines = append(lines, changedFileSummaryHeaderStyle.Width(lineWidth).Render("  browser preview:"))
+	if preview := renderSmallImagePreview(path, 32, 10); len(preview) > 0 {
+		for _, line := range preview {
+			lines = append(lines, responseStyle.Render("  ")+line)
+		}
+	}
+	lines = append(lines, changedFileSummaryLineStyle.Render("  image asset: "+shortenMiddle(path, max(8, lineWidth-15))))
+	return lines
+}
+
+func renderChangedFilesSummary(files []string, stats []changedFileSummary, width int) []string {
+	stats = normalizeChangedFileSummaries(stats, files)
+	if len(stats) == 0 {
+		return nil
+	}
+	label := "files changed"
+	if len(stats) == 1 {
+		label = "file changed"
+	}
+	lineWidth := max(20, width-2)
+	lines := []string{changedFileSummaryHeaderStyle.Width(lineWidth).Render(fmt.Sprintf("  %s:", label))}
+	for _, stat := range stats {
+		lines = append(lines, renderChangedFileSummaryLine(stat, lineWidth))
+	}
+	return lines
+}
+
+func renderChangedFileSummaryLine(stat changedFileSummary, width int) string {
+	width = max(20, width)
+	addText := fmt.Sprintf("  +%d", stat.Added)
+	removeText := fmt.Sprintf(" -%d", stat.Removed)
+	pathWidth := max(8, width-2-utf8Runes(addText)-utf8Runes(removeText))
+	pathText := "  " + shortenMiddle(stat.Path, pathWidth)
+	visibleWidth := utf8Runes(pathText) + utf8Runes(addText) + utf8Runes(removeText)
+	padding := strings.Repeat(" ", max(0, width-visibleWidth))
+	return changedFileSummaryLineStyle.Render(pathText) +
+		changedFileSummaryAddStyle.Render(addText) +
+		changedFileSummaryRemoveStyle.Render(removeText) +
+		changedFileSummaryLineStyle.Render(padding)
+}
+
+func renderCodeReviewDiffLine(line string, width int) string {
+	line = fitLine(line, width)
+	display := "  " + line
+	lineWidth := max(1, width+2)
+	switch {
+	case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "@@") || isDiffMetaPrefix(line):
+		return diffMetaStyle.Render(display)
+	case strings.HasPrefix(line, "+"):
+		return diffAddStyle.Width(lineWidth).Render(display)
+	case strings.HasPrefix(line, "-"):
+		return diffRemoveStyle.Width(lineWidth).Render(display)
+	default:
+		return diffContextStyle.Render(display)
+	}
+}
+
+func looksLikeCodeReviewDiff(content string) bool {
+	if strings.TrimSpace(content) == "" {
+		return false
+	}
+	hasAdd := false
+	hasRemove := false
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(line, "diff --git ") || strings.HasPrefix(line, "@@") {
+			return true
+		}
+		if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
+			continue
+		}
+		if strings.HasPrefix(line, "+") {
+			hasAdd = true
+			continue
+		}
+		if strings.HasPrefix(line, "-") {
+			hasRemove = true
+		}
+	}
+	return hasAdd && hasRemove
+}
+
+func renderErrorBlock(entry bubbleEntry, width int) []string {
+	var lines []string
+	contentWidth := max(1, width-2)
+	for i, line := range wrapText(entry.Content, contentWidth) {
+		if strings.TrimSpace(line) == "" && i == 0 {
+			line = "(error)"
+		}
+		if i == 0 {
+			lines = append(lines, errorStyle.Render("● "+line))
+			continue
+		}
+		lines = append(lines, errorStyle.Render("  "+line))
+	}
+	lines = append(lines, "")
+	lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)))
+	lines = append(lines, "")
+	return lines
+}
+
+func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
+	return renderToolBlockWithFrame(entry, width, showOutput, 0)
+}
+
+func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput bool, frame int) []string {
+	if len(entries) == 0 {
+		return nil
+	}
+	innerWidth := max(20, width-2)
+	lines := []string{renderToolLoopAggregateRow(entries, innerWidth, frame)}
+	if !showOutput {
+		lines = append(lines, renderCollapsedTodoToolRows(entries, innerWidth, frame)...)
+		lines = append(lines, "")
+		return lines
+	}
+	groups := groupToolEntries(entries)
+	for idx, group := range groups {
+		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, showOutput, frame, idx+1, len(groups)))
+		for _, line := range block {
+			lines = append(lines, "  "+line)
+		}
+	}
+	lines = append(lines, "")
+	return lines
+}
+
+func renderCollapsedTodoToolRows(entries []bubbleEntry, width int, frame int) []string {
+	var lines []string
+	todoIndex := 0
+	todoTotal := 0
+	for _, entry := range entries {
+		if isTodoToolName(entry.ToolName) {
+			todoTotal++
+		}
+	}
+	for _, entry := range entries {
+		if !isTodoToolName(entry.ToolName) {
+			continue
+		}
+		todoIndex++
+		block := trimTrailingBlankLines(renderToolBlockRowWithFrame(entry, max(20, width-2), false, frame, todoIndex, todoTotal))
+		for _, line := range block {
+			lines = append(lines, "  "+line)
+		}
+	}
+	return lines
+}
+
+type toolEntryGroup struct {
+	Entries   []bubbleEntry
+	Exploring bool
+}
+
+type toolLoopAggregateSummary struct {
+	Total       int
+	Running     int
+	Failed      int
+	Completed   int
+	Status      string
+	Phase       string
+	Detail      string
+	DetailEntry *bubbleEntry
+}
+
+func buildToolLoopAggregateSummary(entries []bubbleEntry) toolLoopAggregateSummary {
+	summary := toolLoopAggregateSummary{Total: len(entries), Status: "done", Phase: "Tools"}
+	if len(entries) == 0 {
+		return summary
+	}
+	var latestRunning *bubbleEntry
+	var latestFailed *bubbleEntry
+	var latestAny *bubbleEntry
+	for i := range entries {
+		entry := entries[i]
+		latestAny = &entries[i]
+		if entry.Running {
+			summary.Running++
+			latestRunning = &entries[i]
+			continue
+		}
+		if entry.IsError {
+			summary.Failed++
+			latestFailed = &entries[i]
+			continue
+		}
+		summary.Completed++
+	}
+	if summary.Running > 0 {
+		summary.Status = "running"
+		summary.DetailEntry = latestRunning
+	} else if summary.Failed > 0 {
+		summary.Status = "error"
+		summary.DetailEntry = latestFailed
+	} else {
+		summary.Status = "done"
+		summary.DetailEntry = latestAny
+	}
+	if summary.DetailEntry != nil {
+		summary.Phase = aggregateToolPhase(*summary.DetailEntry, summary.Status)
+	}
+	if detail := aggregateToolDetail(entries, summary); detail != "" {
+		summary.Detail = detail
+	}
+	return summary
+}
+
+func aggregateToolPhase(entry bubbleEntry, status string) string {
+	return "Tools"
+}
+
+func aggregateToolDetail(entries []bubbleEntry, summary toolLoopAggregateSummary) string {
+	if summary.DetailEntry != nil {
+		if detail := aggregateToolEntryLabel(*summary.DetailEntry); detail != "" {
+			if summary.Status == "running" && isBashToolName(summary.DetailEntry.ToolName) {
+				return detail
+			}
+			if summary.Status == "error" {
+				return detail
+			}
+		}
+	}
+	labels := make([]string, 0, min(3, len(entries)))
+	for _, entry := range entries {
+		label := aggregateToolEntryLabel(entry)
+		if label == "" {
+			continue
+		}
+		labels = append(labels, label)
+		if len(labels) == 3 {
+			break
+		}
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	detail := strings.Join(labels, ", ")
+	if extra := len(entries) - len(labels); extra > 0 {
+		detail += fmt.Sprintf(", +%d", extra)
+	}
+	return detail
+}
+
+func aggregateToolEntryLabel(entry bubbleEntry) string {
+	name := displayToolName(entry.ToolName)
+	if entry.Running && isBashToolName(entry.ToolName) {
+		if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
+			return "Executing " + detail
+		}
+		return "Executing"
+	}
+	if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
+		return strings.TrimSpace(name + " " + detail)
+	}
+	return name
+}
+
+func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) string {
+	summary := buildToolLoopAggregateSummary(entries)
+	glyph := "◆"
+	glyphStyle := toolDoneHeaderStyle
+	nameStyle := toolDoneHeaderStyle
+	metaStyle := toolDoneMetaStyle
+	detailStyle := toolDoneDetailStyle
+	label := defaultString(summary.Phase, "Tools")
+	status := " " + summary.Status
+	if summary.Status == "running" {
+		glyphStyle = toolHeaderStyle
+		nameStyle = toolHeaderStyle
+		metaStyle = mutedStyle
+		detailStyle = toolHeaderDetailStyle
+		label = animatedToolName(label, frame, true)
+	} else if summary.Status == "error" {
+		glyphStyle = toolErrorHeaderStyle
+		nameStyle = toolErrorHeaderStyle
+		metaStyle = toolErrorHeaderStyle
+		detailStyle = toolErrorHeaderStyle
+	}
+	parts := []string{toolCountLabel(summary.Total)}
+	if summary.Running > 0 {
+		parts = append(parts, fmt.Sprintf("%d running", summary.Running))
+	}
+	if summary.Failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", summary.Failed))
+	}
+	line := ""
+	if summary.Status == "running" {
+		line = glyph + " " + defaultString(summary.Phase, "Tools") + status
+		if len(parts) > 0 {
+			line += "  ·  " + strings.Join(parts, "  ·  ")
+		}
+		if summary.Detail != "" {
+			line += "  ·  " + summary.Detail
+		}
+		return fitLine(runningToolCallRevealText(line, frame), max(1, width))
+	}
+	line = glyphStyle.Render(glyph) + " " + nameStyle.Render(label) + metaStyle.Render(status)
+	if len(parts) > 0 {
+		line += metaStyle.Render("  ·  " + strings.Join(parts, "  ·  "))
+	}
+	if summary.Detail != "" {
+		line += detailStyle.Render("  ·  " + summary.Detail)
+	}
+	return fitLine(line, max(1, width))
+}
+
+func toolCountLabel(count int) string {
+	if count == 1 {
+		return "1 tool"
+	}
+	return fmt.Sprintf("%d tools", count)
+}
+
+func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
+	groups := make([]toolEntryGroup, 0, len(entries))
+	exploring := make([]bubbleEntry, 0)
+	flushExploring := func() {
+		if len(exploring) == 0 {
+			return
+		}
+		group := make([]bubbleEntry, len(exploring))
+		copy(group, exploring)
+		groups = append(groups, toolEntryGroup{Entries: group, Exploring: true})
+		exploring = exploring[:0]
+	}
+	for _, entry := range entries {
+		if isExplorationToolName(entry.ToolName) {
+			exploring = append(exploring, entry)
+			continue
+		}
+		flushExploring()
+		groups = append(groups, toolEntryGroup{Entries: []bubbleEntry{entry}})
+	}
+	flushExploring()
+	return groups
+}
+
+func renderToolGroupWithFrame(group toolEntryGroup, width int, showOutput bool, frame int, index int, total int) []string {
+	if len(group.Entries) == 0 {
+		return nil
+	}
+	if group.Exploring {
+		return renderExploringToolGroupWithFrame(group.Entries, width, showOutput, frame, index, total)
+	}
+	return renderToolBlockRowWithFrame(group.Entries[0], width, showOutput, frame, index, total)
+}
+
+func renderToolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup, frame int) string {
+	label := toolSectionHeader(entries, groups)
+	if label == "" {
+		return ""
+	}
+	header := toolSectionHeaderStyle.Render(label)
+	stats := make([]string, 0, 3)
+	if phase := toolSectionRunningPhase(entries); phase != "" {
+		stats = append(stats, animatedPhaseLabel(phase, frame))
+	}
+	stats = append(stats, toolSectionStatusParts(entries, frame)...)
+	if len(stats) == 0 {
+		return header
+	}
+	return header + mutedStyle.Render("  ·  ") + strings.Join(stats, mutedStyle.Render("  ·  "))
+}
+
+func toolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup) string {
+	if len(groups) <= 1 {
+		return ""
+	}
+	if len(groups) != len(entries) {
+		label := "Steps"
+		if len(groups) == 1 {
+			label = "Step"
+		}
+		return fmt.Sprintf("%s  %d", label, len(groups))
+	}
+	label := "Tools"
+	if len(entries) == 1 {
+		label = "Tool"
+	}
+	return fmt.Sprintf("%s  %d", label, len(entries))
+}
+
+func toolSectionStatusParts(entries []bubbleEntry, frame int) []string {
+	running := 0
+	failed := 0
+	for _, entry := range entries {
+		if entry.Running {
+			running++
+		}
+		if entry.IsError {
+			failed++
+		}
+	}
+	parts := make([]string, 0, 2)
+	if running > 0 {
+		parts = append(parts, toolRunningStatusStyle(frame).Render(fmt.Sprintf("%d running", running)))
+	}
+	if failed > 0 {
+		parts = append(parts, toolErrorHeaderStyle.Render(fmt.Sprintf("%d failed", failed)))
+	}
+	return parts
+}
+
+func toolSectionRunningPhase(entries []bubbleEntry) string {
+	phase := ""
+	for _, entry := range entries {
+		if entry.Role != "tool" || !entry.Running {
+			continue
+		}
+		next := toolPhaseLabel(entry.ToolName)
+		if phase == "" {
+			phase = next
+			continue
+		}
+		if phase != next {
+			return "Working"
+		}
+	}
+	return phase
+}
+
+func trimTrailingBlankLines(lines []string) []string {
+	end := len(lines)
+	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
+		end--
+	}
+	return lines[:end]
+}
+
+func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, frame int) []string {
+	return renderToolBlockRowWithFrame(entry, width, showOutput, frame, 0, 0)
+}
+
+func renderExploringToolGroupWithFrame(entries []bubbleEntry, width int, showOutput bool, frame int, index int, total int) []string {
+	running := 0
+	failed := 0
+	for _, entry := range entries {
+		if entry.Running {
+			running++
+		}
+		if entry.IsError {
+			failed++
+		}
+	}
+	glyph := "◆"
+	glyphStyle := toolDoneHeaderStyle
+	nameText := toolDoneHeaderStyle.Render("Exploring")
+	statusStyle := toolDoneMetaStyle
+	detailStyle := toolDoneDetailStyle
+	status := ""
+	if failed > 0 {
+		glyphStyle = toolErrorHeaderStyle
+		nameText = toolErrorHeaderStyle.Render("Exploring")
+		statusStyle = toolErrorHeaderStyle
+		detailStyle = toolErrorHeaderStyle
+		status = " error"
+	} else if running > 0 {
+		glyphStyle = toolHeaderStyle
+		nameText = animatedToolName("Exploring", frame, true)
+		statusStyle = toolHeaderStyle
+		detailStyle = toolHeaderDetailStyle
+		status = " running"
+	}
+	header := ""
+	if running > 0 && failed == 0 {
+		header = glyph + " Exploring" + status
+		if meta := exploringGroupMeta(entries, index, total); meta != "" {
+			header += "  ·  " + meta
+		}
+		if detail := exploringGroupDetail(entries); detail != "" {
+			header += " " + detail
+		}
+		header = runningToolCallRevealText(header, frame)
+	} else {
+		header = glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
+		if meta := exploringGroupMeta(entries, index, total); meta != "" {
+			header += mutedStyle.Render("  ·  " + meta)
+		}
+		if detail := exploringGroupDetail(entries); detail != "" {
+			header += detailStyle.Render(" " + detail)
+		}
+	}
+	lines := []string{header}
+	if showOutput {
+		innerWidth := max(20, width-2)
+		for idx, entry := range entries {
+			block := trimTrailingBlankLines(renderToolBlockRowWithFrame(entry, innerWidth, showOutput, frame, idx+1, len(entries)))
+			for _, line := range block {
+				lines = append(lines, "  "+line)
+			}
+		}
+	}
+	lines = append(lines, "")
+	return lines
+}
+
+func exploringGroupMeta(entries []bubbleEntry, index int, total int) string {
+	parts := make([]string, 0, 2)
+	if index > 0 && total > 1 {
+		parts = append(parts, fmt.Sprintf("%d/%d", index, total))
+	}
+	parts = append(parts, fmt.Sprintf("%d tools", len(entries)))
+	return strings.Join(parts, "  ·  ")
+}
+
+func exploringGroupDetail(entries []bubbleEntry) string {
+	labels := make([]string, 0, min(3, len(entries)))
+	for _, entry := range entries {
+		label := explorationToolDetail(entry)
+		if label != "" {
+			labels = append(labels, label)
+		}
+		if len(labels) == 3 {
+			break
+		}
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	detail := strings.Join(labels, ", ")
+	if extra := len(entries) - len(labels); extra > 0 {
+		detail += fmt.Sprintf(", +%d", extra)
+	}
+	return detail
+}
+
+func explorationToolDetail(entry bubbleEntry) string {
+	name := displayToolName(entry.ToolName)
+	if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
+		return strings.TrimSpace(name + " " + detail)
+	}
+	return name
+}
+
+func isExplorationToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "read_file", "read", "read_mcp_resource", "list_mcp_resources",
+		"grep_search", "glob_search", "web_search", "tool_search", "grep", "glob", "search":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, frame int, index int, total int) []string {
+	rawName := defaultString(entry.ToolName, "tool")
+	name := displayToolName(rawName)
+	askWaiting := entry.Running && isAskUserQuestionTool(rawName)
+	glyph := "◆"
+	nameText := toolDoneHeaderStyle.Render(name)
+	statusStyle := toolDoneMetaStyle
+	glyphStyle := toolDoneHeaderStyle
+	detailStyle := toolDoneDetailStyle
+	metaStyle := toolDoneMetaStyle
+	status := ""
+	if entry.IsError {
+		nameText = toolErrorHeaderStyle.Render(name)
+		statusStyle = toolErrorHeaderStyle
+		glyphStyle = toolErrorHeaderStyle
+		detailStyle = toolErrorHeaderStyle
+		metaStyle = toolErrorHeaderStyle
+		status = " error"
+	} else if entry.Running {
+		nameText = animatedToolName(name, frame, true)
+		statusStyle = toolHeaderStyle
+		glyphStyle = toolHeaderStyle
+		detailStyle = toolHeaderDetailStyle
+		metaStyle = mutedStyle
+		status = " running"
+		if isBashToolName(rawName) {
+			nameText = animatedToolName("Executing", frame, true)
+		}
+		if askWaiting {
+			nameText = askUserQuestionHeaderStyle(frame).Render(name)
+			glyphStyle = askUserQuestionHeaderStyle(frame)
+			detailStyle = askUserQuestionHeaderStyle(frame)
+			status += "  " + askUserQuestionWaitLabel(frame)
+		}
+	}
+	header := ""
+	if entry.Running && !entry.IsError && !askWaiting {
+		label := name
+		if isBashToolName(rawName) {
+			label = "Executing"
+		}
+		header = glyph + " " + label + status
+		if detail := toolHeaderDetail(rawName, entry); detail != "" {
+			header += " " + detail
+		}
+		if meta := toolHeaderMeta(entry, index, total); meta != "" {
+			header += "  ·  " + meta
+		}
+		if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
+			header += "  ·  ctrl+o details"
+		}
+		header = runningToolCallRevealText(header, frame)
+	} else {
+		header = glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
+		if detail := toolHeaderDetail(rawName, entry); detail != "" && !askWaiting {
+			header += detailStyle.Render(" " + detail)
+		}
+		if meta := toolHeaderMeta(entry, index, total); meta != "" {
+			header += metaStyle.Render("  ·  " + meta)
+		}
+		if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
+			header += mutedStyle.Render("  ·  ctrl+o details")
+		}
+	}
+	header = fitLine(header, max(1, width))
+	lines := []string{header}
+	if entry.Running && isBashToolName(rawName) {
+		lines = append(lines, "")
+		return lines
+	}
+	contentWidth := max(1, width-2)
+	for _, line := range preparedToolOutputDisplayLines(entry, showOutput, frame, contentWidth) {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		rendered := "  " + line
+		if entry.IsError {
+			lines = append(lines, errorStyle.Render(rendered))
+		} else if askWaiting {
+			lines = append(lines, askUserQuestionLineStyle(frame).Render(rendered))
+		} else if isFileChangeTool(name) {
+			lines = append(lines, renderToolDiffLine(rendered, !showOutput, width))
+		} else if isBashToolName(rawName) {
+			lines = append(lines, renderBashToolLine(rendered, width))
+		} else if isTodoToolName(rawName) {
+			lines = append(lines, renderTodoToolLine(rendered))
+		} else if isMarkdownToolOutputEntry(entry) {
+			lines = append(lines, responseStyle.Render("  ")+renderMarkdownToolDisplayLine(line))
+		} else if !entry.Running {
+			lines = append(lines, toolDoneBodyStyle.Render(rendered))
+		} else {
+			lines = append(lines, toolStyle.Render(rendered))
+		}
+	}
+	lines = append(lines, "")
+	return lines
+}
+
+func isBashToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "bash", "run_shell_command", "shell", "powershell":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderBashToolLine(line string, width int) string {
+	line = fitLine(line, max(1, width))
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "$ "):
+		return bashPromptLineStyle.Render(line)
+	case strings.HasPrefix(trimmed, "exit "), strings.Contains(trimmed, " · "), strings.HasPrefix(trimmed, "background pid "), strings.HasPrefix(trimmed, "output saved "):
+		return bashMetaLineStyle.Render(line)
+	case strings.HasPrefix(trimmed, "no output"), strings.HasPrefix(trimmed, "running"):
+		return bashMutedLineStyle.Render(line)
+	default:
+		return bashOutputLineStyle.Render(line)
+	}
+}
+
+func isTodoToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "todowrite", "todo_write", "todos", "todo":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderTodoToolLine(line string) string {
+	return todoToolLineStyle(line).Render(line)
+}
+
+func todoToolLineStyle(line string) lipgloss.Style {
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "todos updated"):
+		return todoSummaryLineStyle
+	case strings.HasPrefix(trimmed, "✓ "):
+		return todoDoneLineStyle
+	case strings.HasPrefix(trimmed, "◆ "):
+		return todoActiveLineStyle
+	case strings.HasPrefix(trimmed, "○ "):
+		return todoPendingLineStyle
+	case strings.HasPrefix(trimmed, "previous saved state:"):
+		return todoMetaLineStyle
+	case strings.HasPrefix(trimmed, "tip:"):
+		return todoTipLineStyle
+	default:
+		return toolStyle
+	}
+}
+
+func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
+	var parts []string
+	if index > 0 && total > 1 {
+		parts = append(parts, fmt.Sprintf("%d/%d", index, total))
+	}
+	if entry.IsError {
+		parts = append(parts, "failed")
+	}
+	if !entry.Running && isBashToolName(entry.ToolName) {
+		if parsed, ok := parseJSONMap(entry.Content); ok {
+			if status := bashStatusMeta(parsed); status != "" {
+				parts = append(parts, status)
+			}
+		}
+	}
+	if entry.Duration > 0 && !entry.Running {
+		parts = append(parts, formatCookedDuration(entry.Duration))
+	}
+	return strings.Join(parts, "  ·  ")
+}
+
+func animatedToolName(name string, frame int, running bool) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "tool"
+	}
+	if running {
+		return runningToolCallRevealText(name, frame)
+	}
+	return gradientText(name, 1, []lipgloss.Color{"#E3C75F"})
+}
+
+func runningToolCallRevealText(text string, frame int) string {
+	return revealText(text, frame, runningRevealPalette())
+}
+
+func revealText(text string, frame int, palette []lipgloss.Color) string {
+	if len(palette) == 0 || text == "" {
+		return text
+	}
+	runes := []rune(text)
+	stripeWidth := len(palette)
+	cycle := max(1, len(runes)+stripeWidth)
+	center := positiveMod(frame, cycle) - stripeWidth/2
+	var b strings.Builder
+	for i, r := range runes {
+		idx := i - center
+		if idx < 0 || idx >= stripeWidth {
+			idx = 0
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(palette[idx]).Render(string(r)))
+	}
+	return b.String()
+}
+
+func runningRevealPalette() []lipgloss.Color {
+	// Terminal adaptation of the referenced CSS reveal:
+	// light gray text, bright white center, light gray text, swept left-to-right by frame.
+	return []lipgloss.Color{
+		"#999999",
+		"#B3B3B3",
+		"#D9D9D9",
+		"#FFFFFF",
+		"#D9D9D9",
+		"#B3B3B3",
+		"#999999",
+	}
+}
+
+func gradientText(text string, offset int, palette []lipgloss.Color) string {
+	if len(palette) == 0 {
+		return text
+	}
+	var b strings.Builder
+	for i, r := range []rune(text) {
+		color := palette[positiveMod(i+offset, len(palette))]
+		b.WriteString(lipgloss.NewStyle().Foreground(color).Render(string(r)))
+	}
+	return b.String()
+}
+
+func toolHeaderDetail(rawName string, entry bubbleEntry) string {
+	token := strings.ToLower(strings.TrimSpace(rawName))
+	input, _ := parseJSONMap(entry.ToolInput)
+	output, _ := parseJSONMap(entry.Content)
+	switch token {
+	case "read_file", "read":
+		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
+	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit":
+		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
+	case "grep_search", "grep":
+		return firstToolHeaderString(input, output, "pattern", "query")
+	case "glob_search", "glob":
+		return firstToolHeaderString(input, output, "pattern", "path")
+	case "web_fetch", "fetch_url", "fetch":
+		return firstToolHeaderString(input, output, "url")
+	case "web_search", "tool_search", "search":
+		return firstToolHeaderString(input, output, "query", "pattern")
+	case "bash", "run_shell_command", "shell", "powershell":
+		if command := bashCommandForDisplay(output, entry.ToolInput); command != "" {
+			return "$ " + command
+		}
+	case "todo_write", "todowrite", "todo":
+		if count := toolHeaderTodoCount(input, output); count > 0 {
+			return fmt.Sprintf("%d tasks", count)
+		}
+	case "ask_user_question", "askuserquestion":
+		return firstToolHeaderString(input, output, "question")
+	case "team_create", "team_get", "team_status", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist":
+		return firstToolHeaderString(input, output, "teamName", "team_name", "name", "teamID", "team_id")
+	case "video":
+		return videoToolHeaderDetail(input, output, entry.Running)
+	case "agent", "task_create":
+		return firstToolHeaderString(input, output, "name", "task", "objective", "description")
+	}
+	return ""
+}
+
+func toolRunningStatusStyle(frame int) lipgloss.Style {
+	palette := runningRevealPalette()
+	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame+3, len(palette))])
+}
+
+func firstToolHeaderString(input, output map[string]interface{}, keys ...string) string {
+	for _, source := range []map[string]interface{}{input, output} {
+		if source == nil {
+			continue
+		}
+		if value := firstStringField(source, keys...); strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func compactToolHeaderPath(value string) string {
+	value = strings.Trim(strings.TrimSpace(value), `"'`)
+	if value == "" {
+		return ""
+	}
+	if idx := strings.LastIndexAny(value, `/\`); idx >= 0 && idx+1 < len(value) {
+		value = value[idx+1:]
+	}
+	return value
+}
+
+func toolHeaderTodoCount(input, output map[string]interface{}) int {
+	for _, source := range []map[string]interface{}{input, output} {
+		if source == nil {
+			continue
+		}
+		if todos := arrayField(source, "todos", "newTodos", "new_todos"); len(todos) > 0 {
+			return len(todos)
+		}
+	}
+	return 0
+}
+
+func isBrowserPreviewToolName(name string) bool {
+	token := strings.ToLower(strings.TrimSpace(name))
+	return token == "browser_screenshot"
+}
+
+func (m *bubbleREPLModel) recordPreviewImagesFromToolEntry(entry bubbleEntry) {
+	if entry.Running || entry.IsError || !isBrowserPreviewToolName(entry.ToolName) {
+		return
+	}
+	for _, path := range entry.ImagePaths {
+		path = strings.TrimSpace(path)
+		if path == "" || containsString(m.turnPreviewImages, path) {
+			continue
+		}
+		m.turnPreviewImages = append(m.turnPreviewImages, path)
+	}
+	m.applyTurnChangedFilesToSummary()
+}
+
+func changedFilesFromToolEntry(entry bubbleEntry) []string {
+	return changedFilePathsFromSummaries(changedFileSummariesFromToolEntry(entry))
+}
+
+func changedFileSummariesFromToolEntry(entry bubbleEntry) []changedFileSummary {
+	token := strings.ToLower(strings.TrimSpace(entry.ToolName))
+	input, _ := parseJSONMap(entry.ToolInput)
+	output, _ := parseJSONMap(entry.Content)
+	var stats []changedFileSummary
+	stats = appendChangedFileSummaryFields(stats, output, "changedFiles", "changed_files", "filesChanged", "files_changed", "fileChanges", "file_changes")
+	stats = appendChangedFileSummaryFields(stats, input, "changedFiles", "changed_files", "filesChanged", "files_changed", "fileChanges", "file_changes")
+	if isFileMutationToolName(token) {
+		stats = appendChangedFileSummaryFields(stats, output, "files", "file", "modifiedFiles", "modified_files", "createdFiles", "created_files", "updatedFiles", "updated_files", "writtenFiles", "written_files")
+		stats = appendChangedFileSummaryFields(stats, input, "files", "file", "modifiedFiles", "modified_files", "createdFiles", "created_files", "updatedFiles", "updated_files", "writtenFiles", "written_files")
+		if path := firstToolHeaderString(input, output, "path", "filePath", "file_path", "filename", "filepath"); path != "" {
+			added, removed := changedLineTotals(output)
+			if added == 0 && removed == 0 {
+				added, removed = changedLineTotals(input)
+			}
+			if !changedFileSummaryHasLineStats(stats, path) {
+				stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: path, Added: added, Removed: removed})
+			}
+		}
+	}
+	return normalizeChangedFileSummaries(stats, nil)
+}
+
+func appendChangedFileSummaryFields(stats []changedFileSummary, source map[string]interface{}, names ...string) []changedFileSummary {
+	if source == nil {
+		return stats
+	}
+	for _, name := range names {
+		raw, ok := source[name]
+		if !ok {
+			continue
+		}
+		stats = appendChangedFileSummaryValue(stats, raw)
+	}
+	if gitDiff, ok := source["gitDiff"].(map[string]interface{}); ok {
+		stats = appendChangedFileSummaryFields(stats, gitDiff, "changedFiles", "changed_files", "filesChanged", "files_changed", "files")
+	}
+	return stats
+}
+
+func appendChangedFileSummaryValue(stats []changedFileSummary, raw interface{}) []changedFileSummary {
+	switch typed := raw.(type) {
+	case []interface{}:
+		for _, item := range typed {
+			stats = appendChangedFileSummaryValue(stats, item)
+		}
+	case []string:
+		for _, item := range typed {
+			stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: item})
+		}
+	case string:
+		stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: typed})
+	case map[string]interface{}:
+		if path := changedFilePathFromMap(typed); path != "" {
+			added, removed := changedLineTotals(typed)
+			stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: path, Added: added, Removed: removed})
+		}
+		stats = appendChangedFileSummaryFields(stats, typed, "changedFiles", "changed_files", "filesChanged", "files_changed", "fileChanges", "file_changes")
+	}
+	return stats
+}
+
+func changedFilePathFromMap(source map[string]interface{}) string {
+	if source == nil {
+		return ""
+	}
+	if path := firstStringField(source, "path", "filePath", "file_path", "filename", "filepath", "name"); path != "" {
+		return path
+	}
+	if nested, ok := source["file"].(map[string]interface{}); ok {
+		return firstStringField(nested, "path", "filePath", "file_path", "filename", "filepath", "name")
+	}
+	return ""
+}
+
+func changedFileSummaryHasLineStats(stats []changedFileSummary, path string) bool {
+	path = normalizeChangedFilePath(path)
+	if path == "" {
+		return false
+	}
+	for _, stat := range stats {
+		if normalizeChangedFilePath(stat.Path) == path && (stat.Added > 0 || stat.Removed > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func isFileMutationToolName(name string) bool {
+	token := strings.ToLower(strings.TrimSpace(name))
+	switch token {
+	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit", "apply_patch", "patch", "str_replace_editor", "str_replace_based_edit_tool":
+		return true
+	default:
+		return strings.Contains(token, "write") ||
+			strings.Contains(token, "edit") ||
+			strings.Contains(token, "patch")
+	}
+}
+
+func appendUniqueStrings(items []string, values ...string) []string {
+	for _, value := range normalizeChangedFileList(values) {
+		if !containsString(items, value) {
+			items = append(items, value)
+		}
+	}
+	return items
+}
+
+func mergeChangedFileSummaries(items []changedFileSummary, values ...changedFileSummary) []changedFileSummary {
+	merged := make(map[string]changedFileSummary, len(items)+len(values))
+	for _, item := range append(append([]changedFileSummary(nil), items...), values...) {
+		path := normalizeChangedFilePath(item.Path)
+		if path == "" {
+			continue
+		}
+		current := merged[path]
+		current.Path = path
+		current.Added += max(0, item.Added)
+		current.Removed += max(0, item.Removed)
+		merged[path] = current
+	}
+	out := make([]changedFileSummary, 0, len(merged))
+	for _, item := range merged {
+		out = append(out, item)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Path < out[j].Path
+	})
+	return out
+}
+
+func normalizeChangedFileSummaries(stats []changedFileSummary, fallbackFiles []string) []changedFileSummary {
+	var merged []changedFileSummary
+	merged = mergeChangedFileSummaries(merged, stats...)
+	for _, file := range normalizeChangedFileList(fallbackFiles) {
+		merged = mergeChangedFileSummaries(merged, changedFileSummary{Path: file})
+	}
+	return merged
+}
+
+func changedFilePathsFromSummaries(stats []changedFileSummary) []string {
+	paths := make([]string, 0, len(stats))
+	for _, stat := range normalizeChangedFileSummaries(stats, nil) {
+		paths = append(paths, stat.Path)
+	}
+	return paths
+}
+
+func changedLineTotals(source map[string]interface{}) (int, int) {
+	if source == nil {
+		return 0, 0
+	}
+	added := intField(source, "addedLines", "added_lines", "additions", "insertions")
+	removed := intField(source, "removedLines", "removed_lines", "deletions", "deletes")
+	if added == 0 && removed == 0 {
+		added, removed = structuredPatchLineTotals(source)
+	}
+	if added == 0 && removed == 0 {
+		if content := stringField(source, "content"); content != "" {
+			added = countContentLines(content)
+		}
+	}
+	return added, removed
+}
+
+func structuredPatchLineTotals(source map[string]interface{}) (int, int) {
+	patch := arrayField(source, "structuredPatch", "structured_patch")
+	if len(patch) == 0 {
+		return 0, 0
+	}
+	added := 0
+	removed := 0
+	for _, rawHunk := range patch {
+		hunk, _ := rawHunk.(map[string]interface{})
+		if hunk == nil {
+			continue
+		}
+		for _, line := range stringArrayField(hunk, "lines") {
+			switch {
+			case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
+				continue
+			case strings.HasPrefix(line, "+"):
+				added++
+			case strings.HasPrefix(line, "-"):
+				removed++
+			}
+		}
+	}
+	return added, removed
+}
+
+func countContentLines(content string) int {
+	content = strings.TrimRight(content, "\n")
+	if content == "" {
+		return 0
+	}
+	return len(strings.Split(content, "\n"))
+}
+
+func normalizeChangedFileList(files []string) []string {
+	out := make([]string, 0, len(files))
+	for _, file := range files {
+		file = normalizeChangedFilePath(file)
+		if file == "" || containsString(out, file) {
+			continue
+		}
+		out = append(out, file)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func normalizeChangedFilePath(file string) string {
+	file = strings.Trim(strings.TrimSpace(file), `"'`)
+	if file == "" || file == "." || file == "/" {
+		return ""
+	}
+	file = strings.ReplaceAll(file, "\\", "/")
+	return file
+}
+
+func toolParallelLabel(entry bubbleEntry) string {
+	if entry.ParallelIndex > 0 && entry.ParallelTotal > 1 {
+		return fmt.Sprintf("parallel %d/%d", entry.ParallelIndex, entry.ParallelTotal)
+	}
+	return "parallel"
+}
+
+func animatedPhaseLabel(phase string, frame int) string {
+	phase = strings.TrimSpace(phase)
+	if phase == "" {
+		phase = "Thinking"
+	}
+	return revealText(phase, frame, runningRevealPalette())
+}
+
+func toolPhaseLabel(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "read_file", "read", "read_mcp_resource", "list_mcp_resources":
+		return "Exploring"
+	case "grep_search", "glob_search", "web_search", "tool_search", "grep", "glob":
+		return "Exploring"
+	case "write_file", "edit_file", "notebook_edit", "todo_write", "write", "edit":
+		return "Writing"
+	case "agent", "task_create", "team_create", "autonomous", "automation", "mcp", "lsp", "skill":
+		return "Exploring"
+	case "video":
+		return "Composing video"
+	case "web_fetch":
+		return "Fetching"
+	case "bash", "powershell", "repl":
+		return "Running"
+	case "ask_user_question":
+		return "Waiting"
+	default:
+		return "Working"
+	}
+}
+
+func isAskUserQuestionTool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "ask_user_question", "askuserquestion":
+		return true
+	default:
+		return false
+	}
+}
+
+func isFileChangeTool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "write_file", "write", "edit_file", "edit":
+		return true
+	default:
+		return false
+	}
+}
+
+func renderToolDiffLine(line string, compact bool, width int) string {
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "+++") || strings.HasPrefix(trimmed, "---") || strings.HasPrefix(trimmed, "@@"):
+		if compact {
+			return compactDiffMetaStyle.Width(max(1, width)).Render(line)
+		}
+		return diffMetaStyle.Render(line)
+	case strings.HasPrefix(trimmed, "+"):
+		if compact {
+			return renderCompactDiffChangedLine(line, '+', max(1, width))
+		}
+		return diffAddStyle.Render(line)
+	case strings.HasPrefix(trimmed, "-"):
+		if compact {
+			return renderCompactDiffChangedLine(line, '-', max(1, width))
+		}
+		return diffRemoveStyle.Render(line)
+	default:
+		if compact {
+			return compactDiffContextStyle.Render(line)
+		}
+		return toolStyle.Render(line)
+	}
+}
+
+func renderCompactDiffChangedLine(line string, kind byte, width int) string {
+	gutterFg := lipgloss.Color("#18B35E")
+	bg := diffAddBgColor
+	if kind == '-' {
+		gutterFg = lipgloss.Color("#E04C4C")
+		bg = diffRemoveBgColor
+	}
+	prefix, code, ok := splitNumberedDiffCode(line)
+	if !ok {
+		return compactDiffRowStyle(gutterFg, bg, true).Width(max(1, width)).Render(line)
+	}
+	padding := strings.Repeat(" ", max(0, width-lipgloss.Width(line)))
+	var out strings.Builder
+	out.WriteString(compactDiffRowStyle(gutterFg, bg, true).Render(prefix))
+	out.WriteString(renderCompactCodeSyntaxWithBackground(code, bg))
+	if padding != "" {
+		out.WriteString(compactDiffRowStyle(lipgloss.Color("#F3F4F8"), bg, false).Render(padding))
+	}
+	return out.String()
+}
+
+func splitNumberedDiffCode(line string) (string, string, bool) {
+	pipe := strings.Index(line, "|")
+	if pipe < 0 {
+		return "", "", false
+	}
+	codeStart := pipe + 1
+	if codeStart < len(line) && line[codeStart] == ' ' {
+		codeStart++
+	}
+	return line[:codeStart], line[codeStart:], true
+}
+
+func compactDiffRowStyle(fg lipgloss.Color, bg lipgloss.Color, bold bool) lipgloss.Style {
+	style := lipgloss.NewStyle().Foreground(fg).Background(bg)
+	if bold {
+		style = style.Bold(true)
+	}
+	return style
+}
+
+func renderCompactCodeSyntax(code string) string {
+	return renderCompactCodeSyntaxWithBackground(code, "")
+}
+
+func renderCompactCodeSyntaxWithBackground(code string, bg lipgloss.Color) string {
+	var out strings.Builder
+	runes := []rune(code)
+	for i := 0; i < len(runes); {
+		ch := runes[i]
+		if isCodeWhitespace(ch) {
+			start := i
+			for i < len(runes) && isCodeWhitespace(runes[i]) {
+				i++
+			}
+			out.WriteString(compactSyntaxStyleWithBackground("#F3F4F8", bg, false, false).Render(string(runes[start:i])))
+			continue
+		}
+		if ch == '/' && i+1 < len(runes) && runes[i+1] == '/' {
+			out.WriteString(compactSyntaxStyleWithBackground("#9EA1A8", bg, false, true).Render(string(runes[i:])))
+			break
+		}
+		if ch == '#' {
+			out.WriteString(compactSyntaxStyleWithBackground("#9EA1A8", bg, false, true).Render(string(runes[i:])))
+			break
+		}
+		if ch == '"' || ch == '\'' || ch == '`' {
+			start := i
+			quote := ch
+			i++
+			escaped := false
+			for i < len(runes) {
+				current := runes[i]
+				i++
+				if escaped {
+					escaped = false
+					continue
+				}
+				if current == '\\' && quote != '`' {
+					escaped = true
+					continue
+				}
+				if current == quote {
+					break
+				}
+			}
+			out.WriteString(compactSyntaxStyleWithBackground("#65D98A", bg, false, false).Render(string(runes[start:i])))
+			continue
+		}
+		if isCodeDigit(ch) {
+			start := i
+			for i < len(runes) && (isCodeDigit(runes[i]) || runes[i] == '.' || runes[i] == '_' || isCodeAlpha(runes[i])) {
+				i++
+			}
+			out.WriteString(compactSyntaxStyleWithBackground("#7DD3FC", bg, false, false).Render(string(runes[start:i])))
+			continue
+		}
+		if isCodeIdentStart(ch) {
+			start := i
+			for i < len(runes) && isCodeIdentPart(runes[i]) {
+				i++
+			}
+			token := string(runes[start:i])
+			fg := "#E2A45C"
+			bold := false
+			if isCompactCodeKeyword(token) {
+				fg = "#FF6B6B"
+			} else if nextNonSpaceRune(runes, i) == '(' {
+				fg = "#B778FF"
+				bold = true
+			}
+			out.WriteString(compactSyntaxStyleWithBackground(fg, bg, bold, false).Render(token))
+			continue
+		}
+		fg := "#C9CDD6"
+		if strings.ContainsRune("=:+-*/%!<>|&.", ch) {
+			fg = "#F59E0B"
+		}
+		out.WriteString(compactSyntaxStyleWithBackground(fg, bg, false, false).Render(string(ch)))
+		i++
+	}
+	return out.String()
+}
+
+func compactSyntaxStyle(fg string, bold bool, italic bool) lipgloss.Style {
+	return compactSyntaxStyleWithBackground(fg, "", bold, italic)
+}
+
+func compactSyntaxStyleWithBackground(fg string, bg lipgloss.Color, bold bool, italic bool) lipgloss.Style {
+	style := lipgloss.NewStyle().Foreground(lipgloss.Color(fg))
+	if bg != "" {
+		style = style.Background(bg)
+	}
+	if bold {
+		style = style.Bold(true)
+	}
+	if italic {
+		style = style.Italic(true)
+	}
+	return style
+}
+
+func isCompactCodeKeyword(token string) bool {
+	switch token {
+	case "break", "case", "catch", "class", "const", "continue", "default", "defer", "do", "else", "enum", "export", "extends", "fallthrough", "finally", "for", "func", "function", "go", "if", "import", "interface", "let", "map", "package", "range", "return", "select", "struct", "switch", "type", "var", "while":
+		return true
+	default:
+		return false
+	}
+}
+
+func nextNonSpaceRune(runes []rune, start int) rune {
+	for i := start; i < len(runes); i++ {
+		if !isCodeWhitespace(runes[i]) {
+			return runes[i]
+		}
+	}
+	return 0
+}
+
+func isCodeWhitespace(ch rune) bool {
+	return ch == ' ' || ch == '\t'
+}
+
+func isCodeDigit(ch rune) bool {
+	return ch >= '0' && ch <= '9'
+}
+
+func isCodeAlpha(ch rune) bool {
+	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+}
+
+func isCodeIdentStart(ch rune) bool {
+	return isCodeAlpha(ch) || ch == '_'
+}
+
+func isCodeIdentPart(ch rune) bool {
+	return isCodeIdentStart(ch) || isCodeDigit(ch)
+}
+
+func askUserQuestionWaitLabel(frame int) string {
+	return "answer needed"
+}
+
+func askUserQuestionPromptCue(frame int) string {
+	return "answer needed - type a choice below"
+}
+
+func askUserQuestionHeaderStyle(frame int) lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
+}
+
+func askUserQuestionLineStyle(frame int) lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
+}
+
+func askUserQuestionGradientColor(frame int) lipgloss.Color {
+	palette := []lipgloss.Color{
+		"#FDE68A",
+		"#F3D96B",
+		"#E3C75F",
+		"#F8EFA6",
+	}
+	return palette[positiveMod(frame, len(palette))]
+}
+
+const toolOutputPreviewLineLimit = 8
+
+func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
+	if entry.Role != "tool" || entry.Running || entry.IsError {
+		return false
+	}
+	if len(entry.ImagePaths) > 0 && !isBrowserPreviewToolName(entry.ToolName) {
+		return false
+	}
+	if strings.TrimSpace(entry.Content) == "" {
+		return false
+	}
+	if isFileChangeTool(displayToolName(entry.ToolName)) || isBashToolName(entry.ToolName) || isTodoToolName(entry.ToolName) || isAskUserQuestionTool(entry.ToolName) {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	case "video":
+		return false
+	}
+	return true
+}
+
+func preparedToolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int, width int) []string {
+	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
+		return nil
+	}
+	raw := toolOutputDisplayLines(entry, showOutput, frame)
+	if len(raw) == 0 {
+		return nil
+	}
+	if width <= 0 {
+		width = 80
+	}
+	wrapped := make([]string, 0, len(raw))
+	for _, line := range raw {
+		if strings.TrimSpace(line) == "" {
+			wrapped = append(wrapped, "")
+			continue
+		}
+		wrapped = append(wrapped, wrapText(line, width)...)
+	}
+	if showOutput || len(wrapped) <= toolOutputPreviewLineLimit || entry.Running || entry.IsError || isFileChangeTool(displayToolName(entry.ToolName)) {
+		return wrapped
+	}
+	hidden := len(wrapped) - toolOutputPreviewLineLimit
+	result := append([]string{}, wrapped[:toolOutputPreviewLineLimit]...)
+	result = append(result, fmt.Sprintf("... %d lines hidden (ctrl+o for details)", hidden))
+	return result
+}
+
+func isMarkdownToolOutputEntry(entry bubbleEntry) bool {
+	content := strings.TrimSpace(entry.Content)
+	if content == "" {
+		return false
+	}
+	if parsed, ok := parseJSONMap(content); ok {
+		return strings.TrimSpace(markdownToolText(parsed)) != ""
+	}
+	return false
+}
+
+func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
+	if len(entry.ImagePaths) > 0 && !isBrowserPreviewToolName(entry.ToolName) {
+		lines := make([]string, 0, len(entry.ImagePaths)*10+1)
+		if strings.TrimSpace(entry.Content) != "" {
+			lines = append(lines, "screenshot captured")
+		}
+		for _, path := range entry.ImagePaths {
+			path = strings.TrimSpace(path)
+			if path == "" {
+				continue
+			}
+			preview := renderSmallImagePreview(path, 32, 10)
+			if len(preview) > 0 {
+				lines = append(lines, preview...)
+			}
+			lines = append(lines, "image asset: "+path)
+		}
+		if len(lines) > 0 {
+			return lines
+		}
+	}
+	content := strings.TrimSpace(entry.Content)
+	if !showOutput {
+		return hiddenToolDisplayLines(entry, content, frame)
+	}
+	if content == "" {
+		if entry.Running && entry.ToolInput != "" {
+			if isBashToolName(entry.ToolName) {
+				return formatBashRunningToolLines(entry.ToolInput)
+			}
+			return []string{"running with " + summarizeToolInput(entry.ToolInput)}
+		}
+		if entry.Running {
+			return []string{"running"}
+		}
+		return nil
+	}
+	if isBashToolName(entry.ToolName) && entry.Running {
+		return formatBashRunningToolLines(entry.ToolInput)
+	}
+	if entry.IsError {
+		if parsed, ok := parseJSONMap(content); ok {
+			if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
+				return lines
+			}
+			if lines := formatGenericToolOutput(parsed); len(lines) > 0 {
+				return lines
+			}
+		}
+		return strings.Split(content, "\n")
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+		return strings.Split(content, "\n")
+	}
+
+	switch strings.ToLower(entry.ToolName) {
+	case "team_create", "team_get", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist", "autonomous", "automation", "agent":
+		if lines := formatWorkforceToolOutput(entry.ToolName, content); len(lines) > 0 {
+			return lines
+		}
+	case "todowrite", "todo_write", "todos":
+		if lines := formatTodoToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+	case "ask_user_question", "askuserquestion":
+		if lines := formatAskUserQuestionResult(parsed, entry.ToolInput); len(lines) > 0 {
+			return lines
+		}
+	case "bash", "run_shell_command", "shell", "powershell":
+		if lines := formatBashToolOutput(parsed, entry.ToolInput, true); len(lines) > 0 {
+			return lines
+		}
+	case "video":
+		if lines := formatVideoToolOutput(parsed, true); len(lines) > 0 {
+			return lines
+		}
+	case "write_file", "write":
+		input, _ := parseJSONMap(entry.ToolInput)
+		if lines := formatWriteToolOutputWithInput(parsed, input, showOutput); len(lines) > 0 {
+			return lines
+		}
+	case "edit_file", "edit":
+		input, _ := parseJSONMap(entry.ToolInput)
+		if lines := formatEditToolOutputWithInput(parsed, input, showOutput); len(lines) > 0 {
+			return lines
+		}
+	case "read_file", "read":
+		if lines := formatReadToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+	case "glob_search", "glob":
+		if lines := formatCountToolOutput(parsed, "numFiles", "files"); len(lines) > 0 {
+			return lines
+		}
+	case "grep_search", "grep":
+		matches := intField(parsed, "numMatches", "num_matches")
+		files := intField(parsed, "numFiles", "num_files")
+		if matches > 0 || files > 0 {
+			return []string{fmt.Sprintf("%d matches in %d files", matches, files)}
+		}
+	}
+
+	if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
+		return lines
+	}
+	if lines := formatGenericToolOutput(parsed); len(lines) > 0 {
+		return lines
+	}
+	return nil
+}
+
+func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []string {
+	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	case "bash", "run_shell_command", "shell", "powershell":
+		if entry.Running {
+			return formatBashRunningToolLines(entry.ToolInput)
+		}
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatBashToolOutput(parsed, entry.ToolInput, false)
+		}
+		return nil
+	case "write_file", "write":
+		if parsed, ok := parseJSONMap(content); ok {
+			input, _ := parseJSONMap(entry.ToolInput)
+			return formatWriteToolOutputWithInput(parsed, input, false)
+		}
+		return nil
+	case "edit_file", "edit":
+		if parsed, ok := parseJSONMap(content); ok {
+			input, _ := parseJSONMap(entry.ToolInput)
+			return formatEditToolOutputWithInput(parsed, input, false)
+		}
+		return nil
+	case "todowrite", "todo_write", "todos", "todo":
+		if entry.Running {
+			if parsed, ok := parseJSONMap(entry.ToolInput); ok {
+				return formatTodoToolOutput(parsed)
+			}
+			return nil
+		}
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatTodoToolOutput(parsed)
+		}
+		return nil
+	case "video":
+		if entry.Running {
+			return formatVideoToolRunning(entry.ToolInput, frame)
+		}
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatVideoToolOutput(parsed, false)
+		}
+		return nil
+	}
+	if isAskUserQuestionTool(entry.ToolName) && entry.Running {
+		lines := []string{askUserQuestionPromptCue(frame)}
+		lines = append(lines, formatAskUserQuestionPrompt(entry.ToolInput)...)
+		return lines
+	}
+	if parsed, ok := parseJSONMap(content); ok {
+		if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
+			return lines
+		}
+		return formatGenericToolOutput(parsed)
+	}
+	if content != "" {
+		return strings.Split(content, "\n")
+	}
+	return nil
+}

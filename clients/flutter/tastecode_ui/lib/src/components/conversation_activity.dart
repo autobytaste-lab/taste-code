@@ -71,14 +71,20 @@ class _TurnSummaryFileRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final link = ArtifactFileLink.fromPath(file.path, workspacePath);
+    final isVideo = _artifactLinkIsVideo(link);
+    if (isVideo) {
+      return _TurnSummaryVideoFileRow(
+        file: file,
+        link: link,
+        onOpenArtifact: onOpenArtifact,
+      );
+    }
     return Row(
       children: [
         Expanded(
           child: _InlineArtifactFileLink(
-            link: ArtifactFileLink.fromPath(
-              file.path,
-              workspacePath,
-            ),
+            link: link,
             onShowArtifactInReview: onShowArtifactInReview,
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
@@ -108,6 +114,112 @@ class _TurnSummaryFileRow extends StatelessWidget {
   }
 }
 
+bool _artifactLinkIsVideo(ArtifactFileLink link) {
+  return isVideoAttachmentPath(link.absolutePath) ||
+      isVideoAttachmentPath(link.reviewPath) ||
+      isVideoAttachmentPath(link.displayPath);
+}
+
+class _TurnSummaryVideoFileRow extends StatelessWidget {
+  const _TurnSummaryVideoFileRow({
+    required this.file,
+    required this.link,
+    required this.onOpenArtifact,
+  });
+
+  final DiffFileSummary file;
+  final ArtifactFileLink link;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: const ValueKey('turn-summary-video-file-row'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () =>
+          onOpenArtifact(link.reviewPath, ArtifactOpenAction.externalBrowser),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+        child: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 24,
+              decoration: BoxDecoration(
+                color: tcBlue.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: tcBlue.withOpacity(0.35)),
+              ),
+              child: const Icon(
+                Icons.play_arrow_rounded,
+                size: 18,
+                color: tcBlue,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    link.displayPath,
+                    key: const ValueKey('turn-summary-video-file-path'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: tcText,
+                      fontSize: 12,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    'Tap to play video',
+                    key: const ValueKey('turn-summary-video-play-label'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tcMuted,
+                      fontSize: responsiveToolCallFontSize(context) - 1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (file.added > 0 || file.removed > 0) ...[
+              Text(
+                '+${file.added}',
+                style: const TextStyle(
+                  color: tcGreen,
+                  fontSize: 12,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '-${file.removed}',
+                style: const TextStyle(
+                  color: tcRed,
+                  fontSize: 12,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 @visibleForTesting
 class TurnActivitySummaryTestHarness extends StatelessWidget {
   const TurnActivitySummaryTestHarness({
@@ -118,6 +230,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
     this.workspacePath = '',
     this.runtimeBaseUrl = '',
     this.onOpenBrowserTarget,
+    this.onOpenArtifact,
   });
 
   final TurnActivitySummaryDisplay display;
@@ -126,6 +239,8 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String>? onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)?
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +252,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
       runtimeBaseUrl: runtimeBaseUrl,
       onShowArtifactInReview: (_) {},
       onOpenBrowserTarget: onOpenBrowserTarget ?? (_) {},
-      onOpenArtifact: (_, __) async {},
+      onOpenArtifact: onOpenArtifact ?? (_, __) async {},
     );
   }
 }

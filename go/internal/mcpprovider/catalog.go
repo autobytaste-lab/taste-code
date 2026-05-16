@@ -14,6 +14,38 @@ import (
 	"time"
 )
 
+type CatalogError struct {
+	Code       string
+	Message    string
+	Detail     string
+	Field      string
+	Stage      string
+	Retryable  bool
+	Suggestion string
+	Metadata   map[string]string
+}
+
+func (e CatalogError) Error() string {
+	if strings.TrimSpace(e.Message) != "" {
+		return e.Message
+	}
+	if strings.TrimSpace(e.Detail) != "" {
+		return e.Detail
+	}
+	if strings.TrimSpace(e.Code) != "" {
+		return e.Code
+	}
+	return "marketplace catalog error"
+}
+
+func newCatalogError(code, message, stage string, err error) CatalogError {
+	out := CatalogError{Code: code, Message: message, Stage: stage}
+	if err != nil {
+		out.Detail = err.Error()
+	}
+	return out
+}
+
 const DefaultMarketplaceCatalogURL = "https://mcpsvr.com/servers.json"
 
 type MarketplaceCatalogOptions struct {
@@ -50,7 +82,10 @@ func FetchMarketplaceCatalog(ctx context.Context, options MarketplaceCatalogOpti
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
-		return MarketplaceCatalog{}, err
+		apiErr := newCatalogError("catalog_invalid_url", "Marketplace catalog URL is invalid.", "catalog_fetch", err)
+		apiErr.Field = "url"
+		apiErr.Suggestion = "Check the catalog URL or reset to the default marketplace catalog."
+		return MarketplaceCatalog{}, apiErr
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -60,15 +95,21 @@ func FetchMarketplaceCatalog(ctx context.Context, options MarketplaceCatalogOpti
 				return catalog, nil
 			}
 		}
-		return MarketplaceCatalog{}, fmt.Errorf("fetch marketplace catalog: %w", err)
+		apiErr := newCatalogError("catalog_unreachable", "Could not reach marketplace catalog.", "catalog_fetch", err)
+		apiErr.Retryable = true
+		apiErr.Suggestion = "Check your network connection and retry, or use a cached/default catalog if available."
+		return MarketplaceCatalog{}, apiErr
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return MarketplaceCatalog{}, fmt.Errorf("fetch marketplace catalog: HTTP %d", resp.StatusCode)
+		apiErr := newCatalogError("catalog_unreachable", "Marketplace catalog returned an error.", "catalog_fetch", fmt.Errorf("HTTP %d", resp.StatusCode))
+		apiErr.Retryable = resp.StatusCode >= 500
+		apiErr.Metadata = map[string]string{"status": fmt.Sprintf("%d", resp.StatusCode)}
+		return MarketplaceCatalog{}, apiErr
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return MarketplaceCatalog{}, fmt.Errorf("read marketplace catalog: %w", err)
+		return MarketplaceCatalog{}, newCatalogError("catalog_unreachable", "Could not read marketplace catalog response.", "catalog_fetch", err)
 	}
 	catalog, err := ParseMarketplaceCatalog(data)
 	if err != nil {
@@ -85,12 +126,12 @@ func FetchMarketplaceCatalog(ctx context.Context, options MarketplaceCatalogOpti
 func ParseMarketplaceCatalog(data []byte) (MarketplaceCatalog, error) {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
-		return MarketplaceCatalog{}, fmt.Errorf("marketplace catalog is empty")
+		return MarketplaceCatalog{}, newCatalogError("catalog_invalid_shape", "Marketplace catalog is empty.", "catalog_parse", nil)
 	}
 	var templates []MarketplaceTemplate
 	if len(data) > 0 && data[0] == '[' {
 		if err := json.Unmarshal(data, &templates); err != nil {
-			return MarketplaceCatalog{}, fmt.Errorf("parse marketplace catalog: %w", err)
+			return MarketplaceCatalog{}, newCatalogError("catalog_invalid_json", "Marketplace catalog JSON is invalid.", "catalog_parse", err)
 		}
 	} else {
 		var wrapped struct {
@@ -98,7 +139,7 @@ func ParseMarketplaceCatalog(data []byte) (MarketplaceCatalog, error) {
 			Templates []MarketplaceTemplate `json:"templates"`
 		}
 		if err := json.Unmarshal(data, &wrapped); err != nil {
-			return MarketplaceCatalog{}, fmt.Errorf("parse marketplace catalog: %w", err)
+			return MarketplaceCatalog{}, newCatalogError("catalog_invalid_json", "Marketplace catalog JSON is invalid.", "catalog_parse", err)
 		}
 		if len(wrapped.Servers) > 0 {
 			templates = wrapped.Servers

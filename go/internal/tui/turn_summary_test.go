@@ -56,6 +56,8 @@ func TestTurnSummaryArtifactPathFilter(t *testing.T) {
 		"assets/logo.PNG?cache=1",
 		"https://example.com/report",
 		"notes.txt",
+		"outputs/render.MP4?download=1",
+		".tastecode/videos/clip.webm#preview",
 	}
 	for _, path := range visible {
 		if !isTurnSummaryArtifactPath(path) {

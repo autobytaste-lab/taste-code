@@ -189,7 +189,7 @@ func TestInitializeResult_Struct(t *testing.T) {
 	result := InitializeResult{
 		ProtocolVersion: "2024-11-05",
 		Capabilities:    map[string]interface{}{"tools": true},
-		ServerInfo: ServerInfo{Name: "test-server", Version: "1.0"},
+		ServerInfo:      ServerInfo{Name: "test-server", Version: "1.0"},
 	}
 
 	if result.ProtocolVersion != "2024-11-05" || result.ServerInfo.Name != "test-server" {
@@ -263,6 +263,28 @@ func TestMessage_JSONRoundTrip(t *testing.T) {
 	}
 	if decoded.JSONRPC != "2.0" || *decoded.ID != 1 || decoded.Method != "tools/call" {
 		t.Errorf("round-trip failed: %+v", decoded)
+	}
+}
+
+func TestMcpToolCallParamsMarshalPreservesEmptyArguments(t *testing.T) {
+	data, err := json.Marshal(McpToolCallParams{
+		Name:      "echo",
+		Arguments: map[string]interface{}{},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var decoded map[string]interface{}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	args, ok := decoded["arguments"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected arguments object in %s", string(data))
+	}
+	if len(args) != 0 {
+		t.Fatalf("expected empty arguments object, got %#v", args)
 	}
 }
 

@@ -121,6 +121,9 @@ LAN: http://10.0.0.8:3000/
       required TurnActivitySummaryDisplay display,
       required String assistantText,
       required ValueChanged<String> onOpenBrowserTarget,
+      Future<void> Function(String path, ArtifactOpenAction action)?
+          onOpenArtifact,
+      String workspacePath = '',
     }) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -130,7 +133,9 @@ LAN: http://10.0.0.8:3000/
               child: TurnActivitySummaryTestHarness(
                 display: display,
                 assistantText: assistantText,
+                workspacePath: workspacePath,
                 onOpenBrowserTarget: onOpenBrowserTarget,
+                onOpenArtifact: onOpenArtifact,
               ),
             ),
           ),
@@ -355,6 +360,54 @@ Search results:
 
       expect(find.text('Image asset: output-only-preview.png'), findsNothing);
       expect(find.textContaining('output-only-preview.png'), findsWidgets);
+    });
+
+    testWidgets('turn summary renders video files as playable rows',
+        (tester) async {
+      final opened = <String>[];
+      final actions = <ArtifactOpenAction>[];
+      final display = buildTurnActivitySummaryDisplay(
+        tools: const [],
+        summary: const TurnToolSummary(
+          changedFiles: [
+            DiffFileSummary(
+              path: '/workspace/.tastecode/videos/generated-preview.MP4',
+              added: 0,
+              removed: 0,
+            ),
+          ],
+        ),
+        workspacePath: '/workspace',
+      );
+
+      await pumpSummary(
+        tester,
+        display: display,
+        workspacePath: '/workspace',
+        assistantText: 'Generated a video.',
+        onOpenBrowserTarget: (_) {},
+        onOpenArtifact: (path, action) async {
+          opened.add(path);
+          actions.add(action);
+        },
+      );
+
+      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('turn-summary-video-file-row')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('turn-summary-video-file-path')),
+          findsOneWidget);
+      expect(find.text('Tap to play video'), findsOneWidget);
+      expect(find.textContaining('generated-preview.MP4'), findsOneWidget);
+
+      await tester
+          .tap(find.byKey(const ValueKey('turn-summary-video-file-row')));
+      await tester.pumpAndSettle();
+
+      expect(opened, ['.tastecode/videos/generated-preview.MP4']);
+      expect(actions, [ArtifactOpenAction.externalBrowser]);
     });
 
     testWidgets('assistant-summary URL does not render browser preview action',
@@ -791,7 +844,8 @@ Search results:
           'aria-label': 'Save project',
           'title': 'Save title fallback',
         },
-        'domSnippet': '<button id="save-button" aria-label="Save project">Save changes</button>',
+        'domSnippet':
+            '<button id="save-button" aria-label="Save project">Save changes</button>',
       });
 
       final displayText = formatBrowserElementChatDisplayText(
@@ -805,7 +859,9 @@ Search results:
       expect(displayText, isNot(contains('<button')));
     });
 
-    test('display text falls back through title text selector tag and generic label', () {
+    test(
+        'display text falls back through title text selector tag and generic label',
+        () {
       final titleContext = BrowserElementContext.fromJson({
         'tagName': 'button',
         'attributes': {'title': 'Open settings'},
@@ -863,7 +919,9 @@ Search results:
       );
     });
 
-    test('inspect submission pair keeps full input separate from compact display text', () {
+    test(
+        'inspect submission pair keeps full input separate from compact display text',
+        () {
       final context = BrowserElementContext.fromJson({
         'url': 'http://localhost:5173/',
         'selector': '#save-button',
@@ -890,7 +948,8 @@ Search results:
         context: context,
       );
 
-      expect(fullInput, contains('Update the selected browser preview element:'));
+      expect(
+          fullInput, contains('Update the selected browser preview element:'));
       expect(fullInput, contains('Selected browser element context:'));
       expect(fullInput, contains('Make this primary.'));
       expect(displayText, 'Inspect Save project');
@@ -898,7 +957,8 @@ Search results:
       expect(displayText, isNot(contains('Selected browser element context:')));
     });
 
-    test('partial pointer context remains sendable and includes precise point', () {
+    test('partial pointer context remains sendable and includes precise point',
+        () {
       final context = BrowserElementContext.fromJson({
         'url': 'http://localhost:5173/',
         'selectionPoint': {

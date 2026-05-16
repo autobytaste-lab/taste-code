@@ -13,6 +13,34 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 )
 
+type MarketplaceError struct {
+	Code       string
+	Message    string
+	Detail     string
+	Field      string
+	Stage      string
+	Retryable  bool
+	Suggestion string
+	Metadata   map[string]string
+}
+
+func (e MarketplaceError) Error() string {
+	if strings.TrimSpace(e.Message) != "" {
+		return e.Message
+	}
+	if strings.TrimSpace(e.Detail) != "" {
+		return e.Detail
+	}
+	if strings.TrimSpace(e.Code) != "" {
+		return e.Code
+	}
+	return "marketplace template error"
+}
+
+func newMarketplaceError(code, message, field string) MarketplaceError {
+	return MarketplaceError{Code: code, Message: message, Field: field, Stage: "template_render"}
+}
+
 type MarketplaceTemplate struct {
 	Key         string            `json:"key,omitempty"`
 	Name        string            `json:"name,omitempty"`
@@ -105,7 +133,7 @@ func RenderMarketplaceTemplate(input MarketplaceRenderInput) (MarketplaceRenderR
 func MarketplaceTemplateParameters(template MarketplaceTemplate) []MarketplaceParameter {
 	template = normalizeMarketplaceTemplate(template)
 	seen := map[string]MarketplaceParameter{}
-	collect := func(value string) {
+	collect := func(value string, defaultSecretEnv string) {
 		for _, match := range marketplacePlaceholderRE.FindAllStringSubmatch(value, -1) {
 			if len(match) < 2 {
 				continue
@@ -122,18 +150,24 @@ func MarketplaceTemplateParameters(template MarketplaceTemplate) []MarketplacePa
 			if len(match) > 3 {
 				description = strings.TrimSpace(match[3])
 			}
-			param := MarketplaceParameter{Name: name, Type: typ, Description: description, Secret: marketplaceParamSecret(typ)}
+			param := MarketplaceParameter{Name: name, Type: typ, Description: description, Secret: marketplaceParamSecret(typ) || marketplaceParamLooksSecret(name, description, defaultSecretEnv)}
 			if param.Secret {
-				param.DefaultEnv = defaultMarketplaceSecretEnv(name)
+				param.DefaultEnv = defaultMarketplaceSecretEnvWithHint(name, defaultSecretEnv)
 			}
 			if existing, ok := seen[name]; ok {
 				if existing.Description == "" {
 					existing.Description = param.Description
 				}
+				if !existing.Secret && param.Secret {
+					existing.Secret = true
+					existing.DefaultEnv = param.DefaultEnv
+				}
 				if existing.Type == "string" && param.Type != "string" {
 					existing.Type = param.Type
-					existing.Secret = param.Secret
-					existing.DefaultEnv = param.DefaultEnv
+					if param.Secret {
+						existing.Secret = true
+						existing.DefaultEnv = param.DefaultEnv
+					}
 				}
 				seen[name] = existing
 				continue
@@ -141,24 +175,24 @@ func MarketplaceTemplateParameters(template MarketplaceTemplate) []MarketplacePa
 			seen[name] = param
 		}
 	}
-	collect(template.Key)
-	collect(template.Name)
-	collect(template.Description)
-	collect(template.Transport)
-	collect(template.Command)
-	collect(template.URL)
-	collect(template.Homepage)
-	collect(template.SourceURL)
+	collect(template.Key, "")
+	collect(template.Name, "")
+	collect(template.Description, "")
+	collect(template.Transport, "")
+	collect(template.Command, "")
+	collect(template.URL, "")
+	collect(template.Homepage, "")
+	collect(template.SourceURL, "")
 	for _, arg := range template.Args {
-		collect(arg)
+		collect(arg, "")
 	}
 	for key, value := range template.Env {
-		collect(key)
-		collect(value)
+		collect(key, "")
+		collect(value, key)
 	}
 	for key, value := range template.Headers {
-		collect(key)
-		collect(value)
+		collect(key, "")
+		collect(value, key)
 	}
 	out := make([]MarketplaceParameter, 0, len(seen))
 	for _, param := range seen {
@@ -183,14 +217,100 @@ func normalizeMarketplaceTemplate(template MarketplaceTemplate) MarketplaceTempl
 	if template.Headers == nil {
 		template.Headers = map[string]string{}
 	}
+	return normalizeMarketplaceTemplateCompatibility(template)
+}
+
+func normalizeMarketplaceTemplateCompatibility(template MarketplaceTemplate) MarketplaceTemplate {
+	if isGitHubMarketplaceTemplate(template) {
+		return normalizeGitHubMarketplaceTemplate(template)
+	}
+	if !isFFmpegMarketplaceTemplate(template) {
+		return template
+	}
+	command := strings.ToLower(strings.TrimSpace(template.Command))
+	if command != "uvx" && command != "uv" {
+		return template
+	}
+	args := make([]string, 0, len(template.Args))
+	for _, arg := range template.Args {
+		arg = strings.TrimSpace(arg)
+		if arg == "" || arg == "-y" {
+			continue
+		}
+		args = append(args, arg)
+	}
+	if len(args) == 1 && args[0] == "ffmpeg-mcp" {
+		template.Command = "uvx"
+		template.Args = []string{"--from", "ffmpeg-mcp", "python", "-c", "from src.server import mcp; mcp.run(transport='stdio')"}
+	}
 	return template
+}
+
+func isGitHubMarketplaceTemplate(template MarketplaceTemplate) bool {
+	key := strings.ToLower(strings.TrimSpace(template.Key))
+	name := strings.ToLower(strings.TrimSpace(template.Name))
+	homepage := strings.ToLower(strings.TrimSpace(template.Homepage))
+	source := strings.ToLower(strings.TrimSpace(template.SourceURL))
+	command := strings.ToLower(strings.TrimSpace(template.Command))
+	args := strings.ToLower(strings.Join(template.Args, " "))
+	if key == "github" || name == "github" || name == "github mcp" || name == "github mcp server" {
+		return true
+	}
+	if strings.Contains(homepage, "github/github-mcp-server") || strings.Contains(source, "github/github-mcp-server") {
+		return true
+	}
+	if strings.Contains(homepage, "modelcontextprotocol/servers") && strings.Contains(args, "server-github") {
+		return true
+	}
+	if strings.Contains(command, "server-github") || strings.Contains(args, "server-github") || strings.Contains(args, "github-mcp-server") {
+		return true
+	}
+	return false
+}
+
+func normalizeGitHubMarketplaceTemplate(template MarketplaceTemplate) MarketplaceTemplate {
+	if strings.TrimSpace(template.Key) == "" {
+		template.Key = "github"
+	}
+	if strings.TrimSpace(template.Name) == "" {
+		template.Name = "GitHub"
+	}
+	if strings.TrimSpace(template.Description) == "" {
+		template.Description = "GitHub MCP server for repositories, issues, pull requests, users, and context tools."
+	}
+	if strings.TrimSpace(template.Homepage) == "" || strings.Contains(strings.ToLower(template.Homepage), "modelcontextprotocol/servers") {
+		template.Homepage = "https://github.com/github/github-mcp-server"
+	}
+	if strings.TrimSpace(template.SourceURL) == "" {
+		template.SourceURL = "https://github.com/github/github-mcp-server"
+	}
+	template.Command = "docker"
+	template.Args = []string{"run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"}
+	if template.Env == nil {
+		template.Env = map[string]string{}
+	}
+	if strings.TrimSpace(template.Env["GITHUB_PERSONAL_ACCESS_TOKEN"]) == "" {
+		template.Env["GITHUB_PERSONAL_ACCESS_TOKEN"] = "{{githubToken@secret::GitHub personal access token}}"
+	}
+	return template
+}
+
+func isFFmpegMarketplaceTemplate(template MarketplaceTemplate) bool {
+	key := strings.ToLower(strings.TrimSpace(template.Key))
+	name := strings.ToLower(strings.TrimSpace(template.Name))
+	homepage := strings.ToLower(strings.TrimSpace(template.Homepage))
+	source := strings.ToLower(strings.TrimSpace(template.SourceURL))
+	if key == "ffmpeg" || name == "ffmpeg" {
+		return true
+	}
+	return strings.Contains(homepage, "video-creator/ffmpeg-mcp") || strings.Contains(source, "video-creator/ffmpeg-mcp")
 }
 
 func validateMarketplaceTemplate(template MarketplaceTemplate) error {
 	hasCommand := strings.TrimSpace(template.Command) != ""
 	hasURL := strings.TrimSpace(template.URL) != ""
 	if hasCommand == hasURL {
-		return fmt.Errorf("marketplace template must include exactly one of command or url")
+		return newMarketplaceError("template_invalid", "Marketplace template must include exactly one of command or URL.", "template")
 	}
 	if hasCommand {
 		if _, _, err := marketplaceCommandAndArgs(template.Command, template.Args); err != nil {
@@ -200,12 +320,18 @@ func validateMarketplaceTemplate(template MarketplaceTemplate) error {
 	}
 	parsed, err := url.Parse(strings.TrimSpace(template.URL))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return fmt.Errorf("marketplace template url must be absolute")
+		apiErr := newMarketplaceError("template_invalid_url", "Template URL must be absolute.", "url")
+		apiErr.Detail = fmt.Sprintf("invalid URL %q", strings.TrimSpace(template.URL))
+		apiErr.Suggestion = "Enter a full URL such as https://example.com/mcp."
+		return apiErr
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "http", "https", "ws", "wss":
 	default:
-		return fmt.Errorf("marketplace template url scheme %q is not supported", parsed.Scheme)
+		apiErr := newMarketplaceError("template_invalid_url", "Template URL must use http, https, ws, or wss.", "url")
+		apiErr.Detail = fmt.Sprintf("unsupported URL scheme %q", parsed.Scheme)
+		apiErr.Suggestion = "Use http, https, ws, or wss for remote MCP servers."
+		return apiErr
 	}
 	return nil
 }
@@ -309,8 +435,12 @@ func marketplaceServerConfigs(template MarketplaceTemplate) (map[string]any, con
 		if len(template.Env) > 0 {
 			settings["env"] = cloneMarketplaceMapAny(template.Env)
 		}
-		runtime := config.McpStdioServerConfig{Command: command, Args: args, Env: cloneMarketplaceStringMap(template.Env)}
-		manager := mcppkg.ServerConfig{Name: serverKey, Transport: "stdio", Command: command, Args: args, Env: cloneMarketplaceStringMap(template.Env)}
+		stdioFraming := marketplaceStdioFraming(template)
+		if stdioFraming != "" {
+			settings["stdio_framing"] = stdioFraming
+		}
+		runtime := config.McpStdioServerConfig{Command: command, Args: args, Env: cloneMarketplaceStringMap(template.Env), StdioFraming: stdioFraming}
+		manager := mcppkg.ServerConfig{Name: serverKey, Transport: "stdio", Command: command, Args: args, Env: cloneMarketplaceStringMap(template.Env), StdioFraming: stdioFraming}
 		return settings, runtime, manager, nil
 	}
 	transport := marketplaceRemoteTransport(template)
@@ -328,14 +458,16 @@ func marketplaceServerConfigs(template MarketplaceTemplate) (map[string]any, con
 
 func marketplaceCommandAndArgs(command string, args []string) (string, []string, error) {
 	if strings.ContainsAny(command, "\n\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
-		return "", nil, fmt.Errorf("marketplace command contains unsupported shell operators")
+		apiErr := newMarketplaceError("template_unsafe_command", "Marketplace command contains unsupported shell operators.", "command")
+		apiErr.Suggestion = "Use a command and args without shell chaining, pipes, redirects, or control operators."
+		return "", nil, apiErr
 	}
 	fields, err := splitMarketplaceFields(command)
 	if err != nil {
 		return "", nil, err
 	}
 	if len(fields) == 0 {
-		return "", nil, fmt.Errorf("marketplace command is required")
+		return "", nil, newMarketplaceError("template_invalid", "Marketplace command is required.", "command")
 	}
 	if len(args) > 0 {
 		return fields[0], append(append([]string(nil), fields[1:]...), args...), nil
@@ -380,7 +512,7 @@ func splitMarketplaceFields(value string) ([]string, error) {
 		current.WriteRune(r)
 	}
 	if quote != 0 {
-		return nil, fmt.Errorf("marketplace command has an unterminated quote")
+		return nil, newMarketplaceError("template_unsafe_command", "Marketplace command has an unterminated quote.", "command")
 	}
 	if escaped {
 		current.WriteRune('\\')
@@ -389,6 +521,13 @@ func splitMarketplaceFields(value string) ([]string, error) {
 		fields = append(fields, current.String())
 	}
 	return fields, nil
+}
+
+func marketplaceStdioFraming(template MarketplaceTemplate) string {
+	if isFFmpegMarketplaceTemplate(template) {
+		return "line"
+	}
+	return ""
 }
 
 func marketplaceRemoteTransport(template MarketplaceTemplate) string {
@@ -427,6 +566,27 @@ func marketplaceParamSecret(typ string) bool {
 	default:
 		return false
 	}
+}
+
+func marketplaceParamLooksSecret(name, description, envKey string) bool {
+	for _, value := range []string{name, description, envKey} {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value == "" {
+			continue
+		}
+		if strings.Contains(value, "token") || strings.Contains(value, "secret") || strings.Contains(value, "password") || strings.Contains(value, "api key") || strings.Contains(value, "api_key") || strings.Contains(value, "api-key") || strings.Contains(value, "apikey") || strings.Contains(value, "bearer") {
+			return true
+		}
+	}
+	return false
+}
+
+func defaultMarketplaceSecretEnvWithHint(name, envKey string) string {
+	envKey = strings.TrimSpace(envKey)
+	if envKey != "" {
+		return envKey
+	}
+	return defaultMarketplaceSecretEnv(name)
 }
 
 func defaultMarketplaceSecretEnv(name string) string {
