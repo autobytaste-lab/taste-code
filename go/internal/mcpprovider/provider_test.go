@@ -38,3 +38,30 @@ func TestProviderUserVisibleHonorsExplicitHidden(t *testing.T) {
 		t.Fatalf("explicitly hidden provider should not be visible: %+v", provider)
 	}
 }
+
+func TestProviderVisibilityLeavesNonTasteCodeProviderClassesVisible(t *testing.T) {
+	providers := []Provider{
+		{ID: "github@bundled:github", Origin: OriginBundledPlugin, UserVisible: true},
+		{ID: "mcp-client-docs", Origin: OriginMCPConnect, UserVisible: true},
+		{ID: "mcp:docs", Origin: OriginManual, UserVisible: true},
+		{ID: "mcp:github", Origin: OriginMarketplace, UserVisible: true},
+		{ID: "custom-plugin@external:server", Origin: OriginExternalPlugin, UserVisible: true},
+	}
+	response := VisibleResponse(Response{Providers: providers})
+	if len(response.Providers) != len(providers) {
+		t.Fatalf("non-hidden provider classes should remain visible: %+v", response.Providers)
+	}
+	for i, provider := range response.Providers {
+		if provider.ID != providers[i].ID {
+			t.Fatalf("provider order changed at %d: got %q want %q", i, provider.ID, providers[i].ID)
+		}
+	}
+}
+
+func TestProviderVisibilityDoesNotHideThirdPartyBuiltinWithoutTasteCodeIdentity(t *testing.T) {
+	provider := Provider{ID: "acme@builtin:server", DisplayName: "Acme", Origin: OriginBuiltinPlugin, UserVisible: true}
+	response := VisibleResponse(Response{Providers: []Provider{provider}})
+	if len(response.Providers) != 1 || response.Providers[0].ID != "acme@builtin:server" {
+		t.Fatalf("third-party built-in provider with explicit visibility should remain visible: %+v", response.Providers)
+	}
+}
