@@ -1116,14 +1116,30 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch) (teamAgentLaunch, 
 		}
 		workspaceDir = cwd
 	}
-	cfg, err := config.LoadFromDir(workspaceDir)
+	settingsPath := filepath.Join(workspaceDir, ".tastecode", "settings.json")
+	settingsData, err := os.ReadFile(settingsPath)
 	if err != nil {
-		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: load config: %v", launch.TaskID, err)}
+		if os.IsNotExist(err) {
+			return launch, nil
+		}
+		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: read workspace settings: %v", launch.TaskID, err)}
 	}
-	if cfg == nil || cfg.FeatureConfig.DefaultProvider == nil {
+	var settings struct {
+		DefaultProvider   *string `json:"defaultProvider"`
+		AgentModelRouting struct {
+			Enabled bool `json:"enabled"`
+		} `json:"agentModelRouting"`
+	}
+	if err := json.Unmarshal(settingsData, &settings); err != nil {
+		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: parse workspace settings: %v", launch.TaskID, err)}
+	}
+	if settings.AgentModelRouting.Enabled {
 		return launch, nil
 	}
-	provider := strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
+	if settings.DefaultProvider == nil {
+		return launch, nil
+	}
+	provider := strings.TrimSpace(*settings.DefaultProvider)
 	if provider == "" {
 		return launch, nil
 	}

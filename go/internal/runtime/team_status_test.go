@@ -416,11 +416,100 @@ func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 	}
 	select {
 	case manifest := <-seen:
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
 		if manifest.Provider == nil || *manifest.Provider != "openai" {
 			t.Fatalf("manifest provider = %v, want openai", manifest.Provider)
 		}
 		if manifest.Model != nil && *manifest.Model == "configured-model-should-not-inherit" {
 			t.Fatalf("provider inheritance must not copy configured default model, got %q", *manifest.Model)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for team lane launch")
+	}
+}
+
+func TestTeamCreateExplicitLaneProviderWinsOverWorkspaceDefault(t *testing.T) {
+	resetTeamCreateTestRegistries(t)
+	workspaceDir := t.TempDir()
+	writeTeamProviderSettings(t, workspaceDir, "openai")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{
+		"name":"explicit provider team",
+		"tasks":[{
+			"name":"explicit-lane",
+			"prompt":"inspect explicit provider precedence",
+			"workspace_dir":%q,
+			"provider":"anthropic",
+			"isolate_workspace":false
+		}]
+	}`, workspaceDir))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	if !strings.Contains(raw, `"provider":"anthropic"`) {
+		t.Fatalf("team_create output should preserve explicit provider anthropic: %s", raw)
+	}
+	select {
+	case manifest := <-seen:
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+		if manifest.Provider == nil || *manifest.Provider != "anthropic" {
+			t.Fatalf("manifest provider = %v, want anthropic", manifest.Provider)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for team lane launch")
+	}
+}
+
+func TestTeamCreateWithoutWorkspaceDefaultProviderKeepsBlankProvider(t *testing.T) {
+	resetTeamCreateTestRegistries(t)
+	workspaceDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workspaceDir, ".tastecode"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspaceDir, ".tastecode", "settings.json"), []byte(`{"model":"configured-default-model"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{
+		"name":"blank provider team",
+		"tasks":[{
+			"name":"blank-lane",
+			"prompt":"inspect no default provider behavior",
+			"workspace_dir":%q,
+			"isolate_workspace":false
+		}]
+	}`, workspaceDir))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	if strings.Contains(raw, `Using explicit provider/model override`) {
+		t.Fatalf("team_create should not treat a blank lane as an inherited explicit provider when no defaultProvider exists: %s", raw)
+	}
+	select {
+	case manifest := <-seen:
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+		if manifest.SelectedBy == nil || *manifest.SelectedBy != "default" {
+			t.Fatalf("manifest selected_by = %v, want default routing without inherited explicit provider", manifest.SelectedBy)
+		}
+		if manifest.SelectionReason != nil && strings.Contains(*manifest.SelectionReason, "explicit provider/model override") {
+			t.Fatalf("manifest should not use explicit provider override when no defaultProvider exists: %q", *manifest.SelectionReason)
+		}
+		if manifest.Model == nil || *manifest.Model != "configured-default-model" {
+			t.Fatalf("manifest model = %v, want configured default model from normal routing", manifest.Model)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for team lane launch")

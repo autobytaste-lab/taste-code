@@ -214,9 +214,9 @@ func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 	if stringPtrValue(agent.Model) != "gpt-5.5" ||
 		stringPtrValue(agent.Provider) != "openai" ||
 		stringPtrValue(agent.BaseURL) != "https://chatgpt.com/backend-api/codex" ||
-		stringPtrValue(agent.ModelEntryID) != "default" ||
-		stringPtrValue(agent.SelectedBy) != "default" {
-		t.Fatalf("agent should use configured default model, got %+v output=%s", agent, teamJSON)
+		stringPtrValue(agent.ModelEntryID) != "explicit" ||
+		stringPtrValue(agent.SelectedBy) != "explicit" {
+		t.Fatalf("agent should use configured default model via inherited provider override, got %+v output=%s", agent, teamJSON)
 	}
 	select {
 	case manifest := <-seen:
