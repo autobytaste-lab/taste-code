@@ -19,6 +19,7 @@ type ClientEntry struct {
 	Intent                  ProposalIntent `json:"intent"`
 	ServerKey               string         `json:"serverKey"`
 	TransportSummary        string         `json:"transportSummary"`
+	ServerConfig            map[string]any `json:"serverConfig,omitempty"`
 	AuthStatus              string         `json:"authStatus"`
 	Status                  ClientStatus   `json:"status"`
 	LastError               string         `json:"lastError,omitempty"`
@@ -45,6 +46,7 @@ func EntryFromProposal(proposal Proposal) ClientEntry {
 		Intent:           proposal.Intent,
 		ServerKey:        proposal.ServerKey,
 		TransportSummary: proposal.TransportSummary,
+		ServerConfig:     proposal.serverConfigMap(),
 		AuthStatus:       proposal.Auth.Summary,
 		Status:           StatusNotConnected,
 	}

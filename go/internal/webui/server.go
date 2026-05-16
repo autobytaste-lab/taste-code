@@ -29,6 +29,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
+	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -330,7 +331,7 @@ func NewHandler(cfg Config) http.Handler {
 		activeTurns:      make(map[string]activeTurn),
 		terminals:        make(map[string]*terminalSession),
 		pairedTokens:     make(map[string]time.Time),
-		pluginMCPSecrets: map[string]string{},
+		pluginMCPSecrets: loadPluginMCPSecrets(cfg.ConfigHome),
 		runtimeStore:     cfg.RuntimeStore,
 		pushRelay:        noopPushRelay{},
 		pushStatus:       pushStatus{Enabled: true},
@@ -386,6 +387,11 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/plugins", server.handlePlugins)
 	mux.HandleFunc("/api/plugins/mcp-guide", server.handlePluginMCPGuide)
 	mux.HandleFunc("/api/plugins/", server.handlePluginAction)
+	mux.HandleFunc("/api/mcp/providers/catalog", server.handleMCPProviderCatalog)
+	mux.HandleFunc("/api/mcp/providers/install-template", server.handleMCPProviderInstallTemplate)
+	mux.HandleFunc("/api/mcp/providers/install-deeplink", server.handleMCPProviderInstallDeepLink)
+	mux.HandleFunc("/api/mcp/providers", server.handleMCPProviders)
+	mux.HandleFunc("/api/mcp/providers/", server.handleMCPProviderAction)
 	mux.HandleFunc("/api/chat-history", server.handleChatHistory)
 	mux.HandleFunc("/api/chat-history/", server.handleChatHistoryItem)
 	mux.HandleFunc("/api/sessions", server.handleSessions)
@@ -418,7 +424,7 @@ func newServer(cfg Config) *Server {
 		activeTurns:      make(map[string]activeTurn),
 		terminals:        make(map[string]*terminalSession),
 		pairedTokens:     make(map[string]time.Time),
-		pluginMCPSecrets: map[string]string{},
+		pluginMCPSecrets: loadPluginMCPSecrets(cfg.ConfigHome),
 		runtimeStore:     cfg.RuntimeStore,
 		pushRelay:        noopPushRelay{},
 		pushStatus:       pushStatus{Enabled: true},
@@ -935,6 +941,43 @@ type pluginMCPStatusResponse struct {
 	PluginID string               `json:"pluginId"`
 	Servers  []pluginMCPServerDTO `json:"servers"`
 	Summary  pluginMCPSummaryDTO  `json:"summary"`
+}
+
+type mcpProviderDetailResponse struct {
+	Provider mcpproviderpkg.Provider `json:"provider"`
+}
+
+type mcpProviderApprovalRequest struct {
+	ApprovalPolicy string `json:"approvalPolicy"`
+}
+
+type mcpProviderInstallTemplateRequest struct {
+	Template    mcpproviderpkg.MarketplaceTemplate `json:"template"`
+	Values      map[string]string                  `json:"values,omitempty"`
+	SecretEnv   map[string]string                  `json:"secretEnv,omitempty"`
+	Enabled     *bool                              `json:"enabled,omitempty"`
+	PreviewOnly bool                               `json:"previewOnly,omitempty"`
+}
+
+type mcpProviderInstallTemplateResponse struct {
+	ProviderID    string                                `json:"providerId,omitempty"`
+	ServerKey     string                                `json:"serverKey,omitempty"`
+	DisplayName   string                                `json:"displayName,omitempty"`
+	ConfigPreview string                                `json:"configPreview,omitempty"`
+	Parameters    []mcpproviderpkg.MarketplaceParameter `json:"parameters,omitempty"`
+	Missing       []mcpproviderpkg.MarketplaceParameter `json:"missing,omitempty"`
+	Providers     mcpproviderpkg.Response               `json:"providers,omitempty"`
+}
+
+type mcpProviderInstallDeepLinkRequest struct {
+	Link string `json:"link"`
+}
+
+type mcpProviderInstallDeepLinkResponse struct {
+	Template      mcpproviderpkg.MarketplaceTemplate    `json:"template"`
+	ConfigPreview string                                `json:"configPreview,omitempty"`
+	Parameters    []mcpproviderpkg.MarketplaceParameter `json:"parameters,omitempty"`
+	Missing       []mcpproviderpkg.MarketplaceParameter `json:"missing,omitempty"`
 }
 
 type pluginMCPServerDTO struct {
@@ -4491,6 +4534,328 @@ func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.pluginsResponse())
 }
 
+func (s *Server) handleMCPProviders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.mcpProvidersResponse())
+}
+
+func (s *Server) handleMCPProviderCatalog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	catalog, err := mcpproviderpkg.FetchMarketplaceCatalog(ctx, mcpproviderpkg.MarketplaceCatalogOptions{
+		URL:       r.URL.Query().Get("url"),
+		CachePath: filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "mcp-marketplace-catalog.json"),
+		TTL:       time.Hour,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, catalog)
+}
+
+func (s *Server) handleMCPProviderInstallTemplate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req mcpProviderInstallTemplateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	result, err := mcpproviderpkg.RenderMarketplaceTemplate(mcpproviderpkg.MarketplaceRenderInput{
+		Template:  req.Template,
+		Values:    req.Values,
+		SecretEnv: req.SecretEnv,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if len(result.Missing) > 0 || req.PreviewOnly {
+		status := http.StatusOK
+		if len(result.Missing) > 0 && !req.PreviewOnly {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, mcpProviderInstallTemplateResponse{
+			Parameters: result.Parameters,
+			Missing:    result.Missing,
+		})
+		return
+	}
+	enabled := false
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	if _, err := config.UpsertGlobalMCPServer(webUISettingsPath(s.cfg.CWD), result.ServerKey, result.SettingsConfig); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	metadata := config.RuntimeMCPInstalledProvider{
+		Origin:      string(mcpproviderpkg.OriginMarketplace),
+		DisplayName: result.DisplayName,
+		Description: result.Description,
+		SourceURL:   result.SourceURL,
+		Homepage:    result.Homepage,
+		ServerKey:   result.ServerKey,
+	}
+	if err := config.SetMCPInstalledProviderInSettings(s.cfg.CWD, result.ProviderID, metadata); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := config.SetMCPProviderStateInSettings(s.cfg.CWD, result.ProviderID, enabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.cfg.RuntimeConfig.FeatureConfig.MCPProviders.SetInstalledProvider(result.ProviderID, metadata)
+	s.cfg.RuntimeConfig.FeatureConfig.MCPProviders.SetProviderState(result.ProviderID, enabled)
+	if s.cfg.RuntimeConfig.FeatureConfig.Mcp.Servers == nil {
+		s.cfg.RuntimeConfig.FeatureConfig.Mcp.Servers = map[string]config.ScopedMcpServerConfig{}
+	}
+	s.cfg.RuntimeConfig.FeatureConfig.Mcp.Servers[result.ServerKey] = config.ScopedMcpServerConfig{
+		Scope:  config.ConfigSourceUser,
+		Config: result.RuntimeConfig,
+	}
+	if enabled {
+		provider, ok := s.findMCPProvider(result.ProviderID)
+		if !ok {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "installed provider could not be resolved"})
+			return
+		}
+		if err := s.applyMCPProviderRuntimeState(provider, true); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusCreated, mcpProviderInstallTemplateResponse{
+		ProviderID:    result.ProviderID,
+		ServerKey:     result.ServerKey,
+		DisplayName:   result.DisplayName,
+		ConfigPreview: result.ConfigPreview,
+		Parameters:    result.Parameters,
+		Providers:     s.mcpProvidersResponse(),
+	})
+}
+
+func (s *Server) handleMCPProviderInstallDeepLink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req mcpProviderInstallDeepLinkRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	template, err := decodeMCPProviderInstallDeepLink(req.Link)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	result, err := mcpproviderpkg.RenderMarketplaceTemplate(mcpproviderpkg.MarketplaceRenderInput{Template: template})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, mcpProviderInstallDeepLinkResponse{
+		Template:      template,
+		ConfigPreview: result.ConfigPreview,
+		Parameters:    result.Parameters,
+		Missing:       result.Missing,
+	})
+}
+
+func (s *Server) handleMCPProviderAction(w http.ResponseWriter, r *http.Request) {
+	trimmed := strings.TrimPrefix(r.URL.Path, "/api/mcp/providers/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(parts) < 1 || len(parts) > 2 || parts[0] == "" {
+		http.NotFound(w, r)
+		return
+	}
+	id, err := urlPathUnescape(parts[0])
+	if err != nil || strings.TrimSpace(id) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provider id is required"})
+		return
+	}
+	if len(parts) == 1 {
+		s.handleMCPProviderDetail(w, r, id)
+		return
+	}
+	switch parts[1] {
+	case "enabled":
+		s.handleMCPProviderEnabledAction(w, r, id)
+	case "approval":
+		s.handleMCPProviderApprovalAction(w, r, id)
+	case "secret":
+		s.handleMCPProviderSecretAction(w, r, id)
+	case "retry":
+		s.handleMCPProviderRetryAction(w, r, id)
+	case "oauth":
+		s.handleMCPProviderOAuthBeginAction(w, r, id)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) handleMCPProviderDetail(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	provider, ok := s.findMCPProvider(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "provider not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, mcpProviderDetailResponse{Provider: provider})
+}
+
+func (s *Server) handleMCPProviderEnabledAction(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req pluginEnabledRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	provider, ok := s.findMCPProvider(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "provider not found"})
+		return
+	}
+	if strings.TrimSpace(provider.PluginID) == "" || strings.TrimSpace(provider.DeclaredName) == "" {
+		if err := config.SetMCPProviderStateInSettings(s.cfg.CWD, provider.ID, req.Enabled); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		s.cfg.RuntimeConfig.FeatureConfig.MCPProviders.SetProviderState(provider.ID, req.Enabled)
+	} else {
+		if err := config.SetPluginStateInSettings(s.cfg.CWD, provider.PluginID, req.Enabled); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		s.cfg.PluginConfig.SetPluginState(provider.PluginID, req.Enabled)
+	}
+	if err := s.applyMCPProviderRuntimeState(provider, req.Enabled); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.mcpProvidersResponse())
+}
+
+func (s *Server) handleMCPProviderApprovalAction(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req mcpProviderApprovalRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	provider, ok := s.findMCPProvider(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "provider not found"})
+		return
+	}
+	policy := config.NormalizeMCPProviderApprovalPolicy(req.ApprovalPolicy)
+	if err := config.SetMCPProviderApprovalPolicyInSettings(s.cfg.CWD, provider.ID, policy); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.cfg.RuntimeConfig.FeatureConfig.MCPProviders.SetApprovalPolicy(provider.ID, policy)
+	provider.ApprovalPolicy = policy
+	if s.cfg.MCPManager != nil && strings.TrimSpace(provider.RuntimeName) != "" {
+		s.cfg.MCPManager.SetManagedServerApproval(provider.RuntimeName, provider.ID, provider.DisplayName, policy)
+	}
+	writeJSON(w, http.StatusOK, s.mcpProvidersResponse())
+}
+
+func (s *Server) handleMCPProviderSecretAction(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	provider, ok := s.findMCPProvider(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "provider not found"})
+		return
+	}
+	registered, spec, ok := s.pluginBackedMCPProvider(provider)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only plugin-backed MCP providers support secrets"})
+		return
+	}
+	var req pluginMCPSecretRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	key := strings.TrimSpace(req.Key)
+	if key == "" || strings.TrimSpace(req.Value) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "secret key and value are required"})
+		return
+	}
+	if !pluginMCPSecretKeyDeclared(spec, key) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "secret key is not declared by this provider"})
+		return
+	}
+	if err := s.setPluginMCPSecret(registered.Metadata.ID, provider.DeclaredName, key, req.Value); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if provider.Active {
+		updated, _ := s.findMCPProvider(id)
+		if err := s.applyMCPProviderRuntimeState(updated, true); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.mcpProvidersResponse())
+}
+
+func (s *Server) handleMCPProviderRetryAction(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	provider, ok := s.findMCPProvider(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "provider not found"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := s.mcpProviderLifecycleManager().Retry(ctx, provider); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.mcpProvidersResponse())
+}
+
+func (s *Server) handleMCPProviderOAuthBeginAction(w http.ResponseWriter, r *http.Request, id string) {
+	provider, ok := s.findMCPProvider(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "provider not found"})
+		return
+	}
+	if _, _, ok := s.pluginBackedMCPProvider(provider); !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "only plugin-backed MCP providers support OAuth through this endpoint"})
+		return
+	}
+	s.handlePluginMCPOAuthBegin(w, r, provider.PluginID, provider.DeclaredName)
+}
+
 func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -4633,7 +4998,8 @@ func (s *Server) handlePluginMCPSecret(w http.ResponseWriter, r *http.Request, i
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
 		return
 	}
-	if _, ok := registered.McpServers[serverName]; !ok {
+	spec, ok := registered.McpServers[serverName]
+	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "mcp server not found"})
 		return
 	}
@@ -4647,12 +5013,14 @@ func (s *Server) handlePluginMCPSecret(w http.ResponseWriter, r *http.Request, i
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "secret key and value are required"})
 		return
 	}
-	s.pluginMCPMu.Lock()
-	if s.pluginMCPSecrets == nil {
-		s.pluginMCPSecrets = map[string]string{}
+	if !pluginMCPSecretKeyDeclared(spec, key) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "secret key is not declared by this provider"})
+		return
 	}
-	s.pluginMCPSecrets[pluginmcppkg.MissingSecretStorageKey(id, serverName, key)] = req.Value
-	s.pluginMCPMu.Unlock()
+	if err := s.setPluginMCPSecret(id, serverName, key, req.Value); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, s.pluginMCPStatusResponse(registered))
 }
 
@@ -6504,6 +6872,252 @@ func (s *Server) pluginsResponse() pluginsResponse {
 	return pluginsResponse{Plugins: items, Failures: failureDTOs}
 }
 
+func (s *Server) mcpProvidersResponse() mcpproviderpkg.Response {
+	manager, failures := s.pluginManager()
+	return mcpproviderpkg.Compile(mcpproviderpkg.CompileInput{
+		PluginManager:  manager,
+		PluginFailures: failures,
+		RuntimeConfig:  s.cfg.RuntimeConfig,
+		MCPManager:     s.cfg.MCPManager,
+		SecretPresent:  s.hasPluginMCPSecret,
+	})
+}
+
+func (s *Server) findMCPProvider(id string) (mcpproviderpkg.Provider, bool) {
+	response := s.mcpProvidersResponse()
+	for _, provider := range response.Providers {
+		if provider.ID == id || provider.RuntimeName == id {
+			return provider, true
+		}
+	}
+	return mcpproviderpkg.Provider{}, false
+}
+
+func (s *Server) pluginBackedMCPProvider(provider mcpproviderpkg.Provider) (*pluginpkg.RegisteredPlugin, pluginpkg.PluginMcpServerSpec, bool) {
+	if strings.TrimSpace(provider.PluginID) == "" || strings.TrimSpace(provider.DeclaredName) == "" {
+		return nil, pluginpkg.PluginMcpServerSpec{}, false
+	}
+	registered, ok := s.findRegisteredPlugin(provider.PluginID)
+	if !ok {
+		return nil, pluginpkg.PluginMcpServerSpec{}, false
+	}
+	spec, ok := registered.McpServers[provider.DeclaredName]
+	if !ok {
+		return nil, pluginpkg.PluginMcpServerSpec{}, false
+	}
+	return registered, spec, true
+}
+
+func pluginMCPSecretKeyDeclared(spec pluginpkg.PluginMcpServerSpec, key string) bool {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return false
+	}
+	if secret, ok := spec.Env[key]; ok && secret.Secret {
+		return true
+	}
+	if secret, ok := spec.Headers[key]; ok && secret.Secret {
+		return true
+	}
+	return false
+}
+
+func (s *Server) mcpProviderLifecycleManager() mcpproviderpkg.LifecycleManager {
+	return mcpproviderpkg.LifecycleManager{
+		MCPManager:          s.cfg.MCPManager,
+		ResolveServerConfig: s.mcpServerConfigForProvider,
+	}
+}
+
+func (s *Server) applyMCPProviderRuntimeState(provider mcpproviderpkg.Provider, enabled bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := s.mcpProviderLifecycleManager().ApplyState(ctx, provider, enabled)
+	return err
+}
+
+func (s *Server) mcpServerConfigForProvider(provider mcpproviderpkg.Provider) (mcppkg.ServerConfig, bool) {
+	runtimeName := strings.TrimSpace(provider.RuntimeName)
+	if runtimeName == "" {
+		return mcppkg.ServerConfig{}, false
+	}
+	if _, spec, ok := s.pluginBackedMCPProvider(provider); ok {
+		cfg := pluginpkg.MCPServerConfigFromPluginSpec(runtimeName, spec)
+		s.applyPluginMCPSecretsToServerConfig(provider.PluginID, provider.DeclaredName, spec, &cfg)
+		applyMCPProviderMetadataToServerConfig(&cfg, provider)
+		return cfg, true
+	}
+	scoped := s.cfg.RuntimeConfig.FeatureConfig.Mcp.Get(runtimeName)
+	if scoped != nil {
+		cfg, ok := mcpServerConfigFromRuntimeConfig(runtimeName, scoped.Config)
+		if ok {
+			applyMCPProviderMetadataToServerConfig(&cfg, provider)
+			return cfg, true
+		}
+	}
+	if provider.Origin == mcpproviderpkg.OriginMCPConnect {
+		entry, ok := s.mcpConnectRegistryEntry(provider)
+		if !ok {
+			return mcppkg.ServerConfig{}, false
+		}
+		cfg, ok := mcpconnect.ServerConfigFromEntry(entry)
+		if !ok {
+			return mcppkg.ServerConfig{}, false
+		}
+		if strings.TrimSpace(cfg.Name) == "" {
+			cfg.Name = runtimeName
+		}
+		applyMCPProviderMetadataToServerConfig(&cfg, provider)
+		return cfg, true
+	}
+	return mcppkg.ServerConfig{}, false
+}
+
+func applyMCPProviderMetadataToServerConfig(cfg *mcppkg.ServerConfig, provider mcpproviderpkg.Provider) {
+	if cfg == nil {
+		return
+	}
+	cfg.ProviderID = strings.TrimSpace(provider.ID)
+	cfg.DisplayName = strings.TrimSpace(provider.DisplayName)
+	cfg.ApprovalPolicy = config.NormalizeMCPProviderApprovalPolicy(provider.ApprovalPolicy)
+}
+
+func (s *Server) mcpConnectRegistryEntry(provider mcpproviderpkg.Provider) (mcpconnect.ClientEntry, bool) {
+	registry := mcpconnect.NewRegistry(filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "mcp-connect-clients.json"))
+	entry, ok, err := registry.Get(firstNonEmpty(provider.ID, provider.RuntimeName))
+	if err != nil || !ok {
+		return mcpconnect.ClientEntry{}, false
+	}
+	return entry, true
+}
+
+func mcpServerConfigFromRuntimeConfig(name string, cfg config.McpServerConfig) (mcppkg.ServerConfig, bool) {
+	switch c := cfg.(type) {
+	case config.McpStdioServerConfig:
+		return mcppkg.ServerConfig{Name: name, Transport: "stdio", Command: c.Command, Args: append([]string(nil), c.Args...), Env: webCloneStringMap(c.Env), StdioFraming: c.StdioFraming}, true
+	case *config.McpStdioServerConfig:
+		if c == nil {
+			return mcppkg.ServerConfig{}, false
+		}
+		return mcpServerConfigFromRuntimeConfig(name, *c)
+	case config.McpRemoteServerConfig:
+		return mcppkg.ServerConfig{Name: name, Transport: webMCPRemoteTransport(c.Transport), URL: c.URL, Headers: webCloneStringMap(c.Headers), HeadersHelper: webStringPtrValue(c.HeadersHelper), OAuth: c.OAuth}, true
+	case *config.McpRemoteServerConfig:
+		if c == nil {
+			return mcppkg.ServerConfig{}, false
+		}
+		return mcpServerConfigFromRuntimeConfig(name, *c)
+	case config.McpWebSocketServerConfig:
+		return mcppkg.ServerConfig{Name: name, Transport: "websocket", URL: c.URL, Headers: webCloneStringMap(c.Headers), HeadersHelper: webStringPtrValue(c.HeadersHelper)}, true
+	case *config.McpWebSocketServerConfig:
+		if c == nil {
+			return mcppkg.ServerConfig{}, false
+		}
+		return mcpServerConfigFromRuntimeConfig(name, *c)
+	case config.McpManagedProxyServerConfig:
+		headers := map[string]string{}
+		if strings.TrimSpace(c.ID) != "" {
+			headers["X-TasteCode-MCP-Proxy-ID"] = strings.TrimSpace(c.ID)
+		}
+		return mcppkg.ServerConfig{Name: name, Transport: "managed_proxy", URL: c.URL, Headers: headers}, true
+	case *config.McpManagedProxyServerConfig:
+		if c == nil {
+			return mcppkg.ServerConfig{}, false
+		}
+		return mcpServerConfigFromRuntimeConfig(name, *c)
+	default:
+		return mcppkg.ServerConfig{}, false
+	}
+}
+
+func webMCPRemoteTransport(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "sse":
+		return "sse"
+	case "streamable_http":
+		return "streamable_http"
+	default:
+		return "http"
+	}
+}
+
+func webCloneStringMap(values map[string]string) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	copied := make(map[string]string, len(values))
+	for key, value := range values {
+		copied[key] = value
+	}
+	return copied
+}
+
+func webStringPtrValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
+}
+
+func (s *Server) applyPluginMCPSecretsToServerConfig(pluginID, serverName string, spec pluginpkg.PluginMcpServerSpec, cfg *mcppkg.ServerConfig) {
+	if cfg == nil {
+		return
+	}
+	for key, secret := range spec.Env {
+		if !secret.Secret {
+			continue
+		}
+		if value, ok := s.pluginMCPSecret(pluginID, serverName, key); ok {
+			if cfg.Env == nil {
+				cfg.Env = map[string]string{}
+			}
+			cfg.Env[key] = value
+		}
+	}
+	for key, secret := range spec.Headers {
+		if !secret.Secret {
+			continue
+		}
+		if value, ok := s.pluginMCPSecret(pluginID, serverName, key); ok {
+			if cfg.Headers == nil {
+				cfg.Headers = map[string]string{}
+			}
+			cfg.Headers[key] = value
+		}
+	}
+}
+
+func (s *Server) pluginMCPSecret(pluginID, serverName, key string) (string, bool) {
+	s.pluginMCPMu.RLock()
+	defer s.pluginMCPMu.RUnlock()
+	value, ok := s.pluginMCPSecrets[pluginmcppkg.MissingSecretStorageKey(pluginID, serverName, key)]
+	return value, ok
+}
+
+func (s *Server) setPluginMCPSecret(pluginID, serverName, key, value string) error {
+	storageKey := pluginmcppkg.MissingSecretStorageKey(pluginID, serverName, key)
+	s.pluginMCPMu.Lock()
+	defer s.pluginMCPMu.Unlock()
+	if s.pluginMCPSecrets == nil {
+		s.pluginMCPSecrets = map[string]string{}
+	}
+	next := make(map[string]string, len(s.pluginMCPSecrets)+1)
+	for existingKey, existingValue := range s.pluginMCPSecrets {
+		next[existingKey] = existingValue
+	}
+	next[storageKey] = value
+	if err := pluginmcppkg.WriteFileSecretStore(pluginMCPSecretStorePath(s.cfg.ConfigHome), next); err != nil {
+		return err
+	}
+	s.pluginMCPSecrets = next
+	return nil
+}
+
+func (s *Server) hasPluginMCPSecret(pluginID, serverName, key string) bool {
+	_, ok := s.pluginMCPSecret(pluginID, serverName, key)
+	return ok
+}
+
 func (s *Server) findRegisteredPlugin(id string) (*pluginpkg.RegisteredPlugin, bool) {
 	manager, _ := s.pluginManager()
 	for _, item := range manager.List() {
@@ -6817,6 +7431,66 @@ func webUIConfigHome(configHome string) string {
 		configHome = filepath.Join(configHome, ".tastecode")
 	}
 	return filepath.Clean(configHome)
+}
+
+func pluginMCPSecretStorePath(configHome string) string {
+	return pluginmcppkg.SecretStorePath(webUIConfigHome(configHome))
+}
+
+func loadPluginMCPSecrets(configHome string) map[string]string {
+	values, err := pluginmcppkg.LoadFileSecretStore(pluginMCPSecretStorePath(configHome))
+	if err != nil || values == nil {
+		return map[string]string{}
+	}
+	return values
+}
+
+func webUISettingsPath(configDir string) string {
+	configDir = strings.TrimSpace(configDir)
+	if configDir == "" {
+		configDir = ".tastecode"
+	}
+	if filepath.Base(configDir) != ".tastecode" {
+		configDir = filepath.Join(configDir, ".tastecode")
+	}
+	return filepath.Join(configDir, "settings.json")
+}
+
+func decodeMCPProviderInstallDeepLink(raw string) (mcpproviderpkg.MarketplaceTemplate, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return mcpproviderpkg.MarketplaceTemplate{}, fmt.Errorf("install link is required")
+	}
+	payload := raw
+	if parsed, err := url.Parse(raw); err == nil && parsed.Scheme != "" {
+		if parsed.Scheme != "tastecode" || parsed.Host != "install-mcp" {
+			return mcpproviderpkg.MarketplaceTemplate{}, fmt.Errorf("unsupported MCP install link")
+		}
+		payload = strings.TrimPrefix(parsed.Fragment, "#")
+		if payload == "" && parsed.Opaque != "" {
+			payload = strings.TrimPrefix(parsed.Opaque, "install-mcp#")
+		}
+	}
+	payload = strings.TrimSpace(payload)
+	if payload == "" {
+		return mcpproviderpkg.MarketplaceTemplate{}, fmt.Errorf("install link payload is required")
+	}
+	var decoded []byte
+	var decodeErr error
+	for _, encoding := range []*base64.Encoding{base64.RawURLEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.StdEncoding} {
+		decoded, decodeErr = encoding.DecodeString(payload)
+		if decodeErr == nil {
+			break
+		}
+	}
+	if decodeErr != nil {
+		return mcpproviderpkg.MarketplaceTemplate{}, fmt.Errorf("decode install link payload: %w", decodeErr)
+	}
+	var template mcpproviderpkg.MarketplaceTemplate
+	if err := json.Unmarshal(decoded, &template); err != nil {
+		return mcpproviderpkg.MarketplaceTemplate{}, fmt.Errorf("parse install template: %w", err)
+	}
+	return template, nil
 }
 
 func copyPluginEnabledMap(values map[string]bool) map[string]bool {

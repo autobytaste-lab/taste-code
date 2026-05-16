@@ -293,6 +293,59 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     return result;
   }
 
+  Future<McpProvidersResponse> _loadMcpProviders() {
+    return _api.fetchMcpProviders();
+  }
+
+  Future<McpProviderInstallTemplateResponse> _installMcpProviderTemplate(
+    McpProviderInstallTemplateRequest request,
+  ) async {
+    final response = await _api.installMcpProviderTemplate(request);
+    await _loadPlugins();
+    return response;
+  }
+
+  Future<McpProvidersResponse> _setMcpProviderEnabled(
+    String id,
+    bool enabled,
+  ) async {
+    final response = await _api.setMcpProviderEnabled(id, enabled);
+    await _loadPlugins();
+    return response;
+  }
+
+  Future<McpProvidersResponse> _setMcpProviderApprovalPolicy(
+    String id,
+    String approvalPolicy,
+  ) async {
+    final response = await _api.setMcpProviderApprovalPolicy(
+      id,
+      approvalPolicy,
+    );
+    await _loadPlugins();
+    return response;
+  }
+
+  Future<McpProvidersResponse> _setMcpProviderSecret({
+    required String id,
+    required String key,
+    required String value,
+  }) async {
+    final response = await _api.setMcpProviderSecret(
+      id: id,
+      key: key,
+      value: value,
+    );
+    await _loadPlugins();
+    return response;
+  }
+
+  Future<McpProvidersResponse> _retryMcpProvider(String id) async {
+    final response = await _api.retryMcpProvider(id);
+    await _loadPlugins();
+    return response;
+  }
+
   void _applyPluginSummaries(List<PluginSummaryItem> plugins) {
     _plugins = plugins;
     final validKeys = <String>{};

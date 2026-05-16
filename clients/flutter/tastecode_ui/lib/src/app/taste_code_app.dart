@@ -1,10 +1,16 @@
 part of '../tastecode_ui.dart';
 
 class TasteCodeApp extends StatelessWidget {
-  const TasteCodeApp({super.key, required this.api, this.authController});
+  const TasteCodeApp({
+    super.key,
+    required this.api,
+    this.authController,
+    this.deepLinkBridge,
+  });
 
   final TasteCodeApi api;
   final TasteCodeAuthController? authController;
+  final TasteCodeDeepLinkBridge? deepLinkBridge;
 
   @override
   Widget build(BuildContext context) {
@@ -13,12 +19,13 @@ class TasteCodeApp extends StatelessWidget {
       title: 'TasteCode',
       theme: tasteCodeTheme(),
       home: authController == null
-          ? TasteCodeHome(api: api)
+          ? TasteCodeHome(api: api, deepLinkBridge: deepLinkBridge)
           : AuthGate(
               controller: authController!,
               child: _AuthenticatedTasteCodeHome(
                 baseApi: api,
                 controller: authController!,
+                deepLinkBridge: deepLinkBridge,
               ),
             ),
     );
@@ -29,10 +36,12 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
   const _AuthenticatedTasteCodeHome({
     required this.baseApi,
     required this.controller,
+    required this.deepLinkBridge,
   });
 
   final TasteCodeApi baseApi;
   final TasteCodeAuthController controller;
+  final TasteCodeDeepLinkBridge? deepLinkBridge;
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +50,7 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
       api: runtimeToken.isEmpty
           ? baseApi
           : baseApi.withRuntimeAuthToken(runtimeToken),
+      deepLinkBridge: deepLinkBridge,
     );
     return Stack(
       children: [

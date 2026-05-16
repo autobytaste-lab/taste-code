@@ -435,6 +435,88 @@ type RuntimePluginConfig struct {
 	MaxOutputTokens     *uint32         `json:"max_output_tokens,omitempty"`
 }
 
+// RuntimeMCPProviderConfig holds provider-level MCP state for providers that
+// are not already governed by plugin enablement.
+type RuntimeMCPProviderConfig struct {
+	EnabledProviders   map[string]bool                        `json:"enabled,omitempty"`
+	InstalledProviders map[string]RuntimeMCPInstalledProvider `json:"installed,omitempty"`
+	ApprovalPolicies   map[string]string                      `json:"approvalPolicies,omitempty"`
+}
+
+const (
+	MCPProviderApprovalNever  = "never"
+	MCPProviderApprovalOnce   = "once"
+	MCPProviderApprovalAlways = "always"
+)
+
+type RuntimeMCPInstalledProvider struct {
+	Origin      string `json:"origin,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	Description string `json:"description,omitempty"`
+	SourceURL   string `json:"sourceUrl,omitempty"`
+	Homepage    string `json:"homepage,omitempty"`
+	ServerKey   string `json:"serverKey,omitempty"`
+}
+
+func NormalizeMCPProviderApprovalPolicy(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case MCPProviderApprovalAlways:
+		return MCPProviderApprovalAlways
+	case MCPProviderApprovalOnce:
+		return MCPProviderApprovalOnce
+	default:
+		return MCPProviderApprovalNever
+	}
+}
+
+// StateFor returns the enabled state for a provider, falling back to defaultEnabled.
+func (p *RuntimeMCPProviderConfig) StateFor(id string, defaultEnabled bool) bool {
+	if p == nil {
+		return defaultEnabled
+	}
+	if v, ok := p.EnabledProviders[id]; ok {
+		return v
+	}
+	return defaultEnabled
+}
+
+// SetProviderState updates the enabled state for an MCP provider.
+func (p *RuntimeMCPProviderConfig) SetProviderState(id string, enabled bool) {
+	if p.EnabledProviders == nil {
+		p.EnabledProviders = make(map[string]bool)
+	}
+	p.EnabledProviders[id] = enabled
+}
+
+func (p *RuntimeMCPProviderConfig) ApprovalPolicyFor(id string) string {
+	if p == nil {
+		return MCPProviderApprovalNever
+	}
+	return NormalizeMCPProviderApprovalPolicy(p.ApprovalPolicies[strings.TrimSpace(id)])
+}
+
+func (p *RuntimeMCPProviderConfig) SetApprovalPolicy(id string, policy string) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return
+	}
+	if p.ApprovalPolicies == nil {
+		p.ApprovalPolicies = make(map[string]string)
+	}
+	p.ApprovalPolicies[id] = NormalizeMCPProviderApprovalPolicy(policy)
+}
+
+func (p *RuntimeMCPProviderConfig) SetInstalledProvider(id string, metadata RuntimeMCPInstalledProvider) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return
+	}
+	if p.InstalledProviders == nil {
+		p.InstalledProviders = make(map[string]RuntimeMCPInstalledProvider)
+	}
+	p.InstalledProviders[id] = metadata
+}
+
 // StateFor returns the enabled state for a plugin, falling back to defaultEnabled.
 func (p *RuntimePluginConfig) StateFor(id string, defaultEnabled bool) bool {
 	if v, ok := p.EnabledPlugins[id]; ok {
@@ -496,6 +578,100 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 		return fmt.Errorf("write settings: %w", err)
 	}
 	return nil
+}
+
+// SetMCPProviderStateInSettings persists provider enablement to settings.json
+// under mcpProviders.enabled while preserving unrelated settings keys.
+func SetMCPProviderStateInSettings(configDir, id string, enabled bool) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("MCP provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	providers, _ := settings["mcpProviders"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["mcpProviders"] = providers
+	}
+	enabledMap, _ := providers["enabled"].(map[string]interface{})
+	if enabledMap == nil {
+		enabledMap = make(map[string]interface{})
+		providers["enabled"] = enabledMap
+	}
+	enabledMap[id] = enabled
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// SetMCPProviderApprovalPolicyInSettings persists provider-level MCP tool
+// approval policy under mcpProviders.approvalPolicies.
+func SetMCPProviderApprovalPolicyInSettings(configDir, id string, policy string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("MCP provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	providers, _ := settings["mcpProviders"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["mcpProviders"] = providers
+	}
+	policies, _ := providers["approvalPolicies"].(map[string]interface{})
+	if policies == nil {
+		policies = make(map[string]interface{})
+		providers["approvalPolicies"] = policies
+	}
+	policies[id] = NormalizeMCPProviderApprovalPolicy(policy)
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// SetMCPInstalledProviderInSettings persists provider metadata for user-installed
+// MCP providers while preserving unrelated settings keys.
+func SetMCPInstalledProviderInSettings(configDir, id string, metadata RuntimeMCPInstalledProvider) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("MCP provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	providers, _ := settings["mcpProviders"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["mcpProviders"] = providers
+	}
+	installed, _ := providers["installed"].(map[string]interface{})
+	if installed == nil {
+		installed = make(map[string]interface{})
+		providers["installed"] = installed
+	}
+	item := map[string]interface{}{}
+	if strings.TrimSpace(metadata.Origin) != "" {
+		item["origin"] = strings.TrimSpace(metadata.Origin)
+	}
+	if strings.TrimSpace(metadata.DisplayName) != "" {
+		item["displayName"] = strings.TrimSpace(metadata.DisplayName)
+	}
+	if strings.TrimSpace(metadata.Description) != "" {
+		item["description"] = strings.TrimSpace(metadata.Description)
+	}
+	if strings.TrimSpace(metadata.SourceURL) != "" {
+		item["sourceUrl"] = strings.TrimSpace(metadata.SourceURL)
+	}
+	if strings.TrimSpace(metadata.Homepage) != "" {
+		item["homepage"] = strings.TrimSpace(metadata.Homepage)
+	}
+	if strings.TrimSpace(metadata.ServerKey) != "" {
+		item["serverKey"] = strings.TrimSpace(metadata.ServerKey)
+	}
+	installed[id] = item
+	return writeSettingsMap(settingsPath, settings)
 }
 
 // ProviderSelectionSettings is the persisted subset of a live provider switch.
@@ -1145,6 +1321,7 @@ type ClerkAuthConfig struct {
 type RuntimeFeatureConfig struct {
 	Hooks               RuntimeHookConfig
 	Plugins             RuntimePluginConfig
+	MCPProviders        RuntimeMCPProviderConfig
 	Mcp                 McpConfigCollection
 	Lsp                 LspConfigCollection
 	OAuth               *OAuthConfig
@@ -1682,6 +1859,13 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 				}
 			}
 			featureConfig.Plugins.EnabledPlugins = enabled
+		}
+	}
+
+	// Parse MCP provider state
+	if providersRaw, ok := merged["mcpProviders"]; ok {
+		if providers, ok := providersRaw.(map[string]interface{}); ok {
+			featureConfig.MCPProviders = parseMCPProviderConfig(providers)
 		}
 	}
 
@@ -2458,6 +2642,50 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 			if v > 0 {
 				n := uint32(v)
 				cfg.MaxOutputTokens = &n
+			}
+		}
+	}
+	return cfg
+}
+
+func parseMCPProviderConfig(providers map[string]interface{}) RuntimeMCPProviderConfig {
+	var cfg RuntimeMCPProviderConfig
+	if enabledRaw, ok := providers["enabled"]; ok {
+		if ep, ok := enabledRaw.(map[string]interface{}); ok {
+			cfg.EnabledProviders = make(map[string]bool)
+			for k, v := range ep {
+				if b, ok := v.(bool); ok {
+					cfg.EnabledProviders[k] = b
+				}
+			}
+		}
+	}
+	if installedRaw, ok := providers["installed"]; ok {
+		if installed, ok := installedRaw.(map[string]interface{}); ok {
+			cfg.InstalledProviders = make(map[string]RuntimeMCPInstalledProvider)
+			for id, raw := range installed {
+				item, ok := raw.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				cfg.InstalledProviders[id] = RuntimeMCPInstalledProvider{
+					Origin:      firstStringValue(item, "origin"),
+					DisplayName: firstStringValue(item, "displayName", "display_name"),
+					Description: firstStringValue(item, "description"),
+					SourceURL:   firstStringValue(item, "sourceUrl", "source_url"),
+					Homepage:    firstStringValue(item, "homepage"),
+					ServerKey:   firstStringValue(item, "serverKey", "server_key"),
+				}
+			}
+		}
+	}
+	if approvalRaw, ok := providers["approvalPolicies"]; ok {
+		if policies, ok := approvalRaw.(map[string]interface{}); ok {
+			cfg.ApprovalPolicies = make(map[string]string)
+			for id, raw := range policies {
+				if value, ok := raw.(string); ok {
+					cfg.ApprovalPolicies[id] = NormalizeMCPProviderApprovalPolicy(value)
+				}
 			}
 		}
 	}

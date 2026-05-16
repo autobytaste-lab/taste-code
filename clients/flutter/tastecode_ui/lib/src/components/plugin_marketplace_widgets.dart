@@ -188,6 +188,459 @@ class _PluginGuideTextField extends StatelessWidget {
   }
 }
 
+class _McpMarketplaceCatalogDialog extends StatefulWidget {
+  const _McpMarketplaceCatalogDialog({required this.templates});
+
+  final List<McpMarketplaceTemplate> templates;
+
+  @override
+  State<_McpMarketplaceCatalogDialog> createState() =>
+      _McpMarketplaceCatalogDialogState();
+}
+
+class _McpMarketplaceCatalogDialogState
+    extends State<_McpMarketplaceCatalogDialog> {
+  final _searchController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<McpMarketplaceTemplate> _filteredTemplates() {
+    final query = _searchController.text.trim().toLowerCase();
+    final templates = widget.templates.where((template) {
+      if (query.isEmpty) {
+        return true;
+      }
+      final haystack = [
+        template.key,
+        template.name,
+        template.description,
+        template.command,
+        template.url,
+        template.homepage,
+      ].join(' ').toLowerCase();
+      return haystack.contains(query);
+    }).toList();
+    templates.sort((a, b) => _mcpTemplateDisplayName(a)
+        .toLowerCase()
+        .compareTo(_mcpTemplateDisplayName(b).toLowerCase()));
+    return templates;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final templates = _filteredTemplates();
+    return AlertDialog(
+      backgroundColor: tcSurface,
+      title: const Text('MCP Marketplace', style: TextStyle(color: tcText)),
+      content: SizedBox(
+        width: 620,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PluginGuideTextField(
+              controller: _searchController,
+              label: 'Search templates',
+              hint: 'github, files, docs',
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 430),
+              child: templates.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'No marketplace templates found.',
+                          style: TextStyle(color: tcMuted, fontSize: 13),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: templates.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final template = templates[index];
+                        return _McpMarketplaceTemplateTile(
+                          template: template,
+                          onInstall: () => Navigator.of(context).pop(template),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+class _McpMarketplaceTemplateTile extends StatelessWidget {
+  const _McpMarketplaceTemplateTile({
+    required this.template,
+    required this.onInstall,
+  });
+
+  final McpMarketplaceTemplate template;
+  final VoidCallback onInstall;
+
+  @override
+  Widget build(BuildContext context) {
+    final transport = template.command.trim().isNotEmpty
+        ? 'stdio'
+        : template.transport.trim().isNotEmpty
+            ? template.transport.trim()
+            : 'http';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tcSidebarBackground,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: tcLine),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.extension_outlined, color: tcMuted, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _mcpTemplateDisplayName(template),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+                if (template.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    template.description.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: tcMuted,
+                      fontSize: 12,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _McpProviderPill(label: transport),
+                    if (template.key.trim().isNotEmpty)
+                      _McpProviderPill(label: template.key.trim()),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          _McpProviderHeaderButton(
+            icon: Icons.add,
+            label: 'Install',
+            onTap: onInstall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _McpMarketplaceInstallDialog extends StatefulWidget {
+  const _McpMarketplaceInstallDialog({required this.template});
+
+  final McpMarketplaceTemplate template;
+
+  @override
+  State<_McpMarketplaceInstallDialog> createState() =>
+      _McpMarketplaceInstallDialogState();
+}
+
+class _McpMarketplaceInstallDialogState
+    extends State<_McpMarketplaceInstallDialog> {
+  late final List<McpMarketplaceParameter> _parameters;
+  final Map<String, TextEditingController> _valueControllers = {};
+  final Map<String, TextEditingController> _secretEnvControllers = {};
+  bool _enabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _parameters = _mcpMarketplaceTemplateParameters(widget.template);
+    for (final parameter in _parameters) {
+      if (parameter.secret) {
+        _secretEnvControllers[parameter.name] = TextEditingController(
+          text: parameter.defaultEnv.trim().isEmpty
+              ? _defaultMcpSecretEnv(parameter.name)
+              : parameter.defaultEnv.trim(),
+        );
+      } else {
+        _valueControllers[parameter.name] = TextEditingController()
+          ..addListener(() => setState(() {}));
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _valueControllers.values) {
+      controller.dispose();
+    }
+    for (final controller in _secretEnvControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  bool get _canInstall {
+    for (final parameter in _parameters) {
+      if (parameter.secret) {
+        continue;
+      }
+      if ((_valueControllers[parameter.name]?.text.trim() ?? '').isEmpty) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _submit() {
+    if (!_canInstall) {
+      return;
+    }
+    final values = <String, String>{};
+    final secretEnv = <String, String>{};
+    for (final entry in _valueControllers.entries) {
+      values[entry.key] = entry.value.text.trim();
+    }
+    for (final entry in _secretEnvControllers.entries) {
+      secretEnv[entry.key] = entry.value.text.trim();
+    }
+    Navigator.of(context).pop(
+      McpProviderInstallTemplateRequest(
+        template: widget.template,
+        values: values,
+        secretEnv: secretEnv,
+        enabled: _enabled,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _mcpTemplateDisplayName(widget.template);
+    return AlertDialog(
+      backgroundColor: tcSurface,
+      title: Text('Install $name', style: const TextStyle(color: tcText)),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.template.description.trim().isNotEmpty)
+                Text(
+                  widget.template.description.trim(),
+                  style: const TextStyle(
+                    color: tcMuted,
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
+              if (_parameters.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                for (final parameter in _parameters) ...[
+                  _PluginGuideTextField(
+                    controller: parameter.secret
+                        ? _secretEnvControllers[parameter.name]!
+                        : _valueControllers[parameter.name]!,
+                    label: parameter.secret
+                        ? '${parameter.name} environment variable'
+                        : parameter.name,
+                    hint: parameter.secret
+                        ? _defaultMcpSecretEnv(parameter.name)
+                        : parameter.description.trim().isEmpty
+                            ? 'Value'
+                            : parameter.description.trim(),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
+              CheckboxListTile(
+                value: _enabled,
+                onChanged: (value) => setState(() => _enabled = value ?? false),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text(
+                  'Enable after install',
+                  style: TextStyle(color: tcText, fontSize: 13),
+                ),
+                subtitle: const Text(
+                  'Leave off when credentials or local dependencies still need setup.',
+                  style: TextStyle(color: tcMuted, fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _canInstall ? _submit : null,
+          child: const Text('Install provider'),
+        ),
+      ],
+    );
+  }
+}
+
+final RegExp _mcpMarketplacePlaceholderPattern = RegExp(
+  r'\{\{\s*([A-Za-z0-9_.-]+)(?:@([A-Za-z0-9_.-]+))?(?:::(.*?))?\s*\}\}',
+);
+
+String _mcpTemplateDisplayName(McpMarketplaceTemplate template) {
+  if (template.name.trim().isNotEmpty) {
+    return template.name.trim();
+  }
+  if (template.key.trim().isNotEmpty) {
+    return template.key.trim();
+  }
+  if (template.url.trim().isNotEmpty) {
+    return template.url.trim();
+  }
+  if (template.command.trim().isNotEmpty) {
+    return template.command.trim();
+  }
+  return 'MCP provider';
+}
+
+List<McpMarketplaceParameter> _mcpMarketplaceTemplateParameters(
+  McpMarketplaceTemplate template,
+) {
+  final parameters = <String, McpMarketplaceParameter>{};
+  void collect(String value) {
+    for (final match in _mcpMarketplacePlaceholderPattern.allMatches(value)) {
+      final name = match.group(1)?.trim() ?? '';
+      if (name.isEmpty) {
+        continue;
+      }
+      final type = (match.group(2)?.trim().isEmpty ?? true)
+          ? 'string'
+          : match.group(2)!.trim().toLowerCase();
+      final description = match.group(3)?.trim() ?? '';
+      final secret = _mcpMarketplaceParameterSecret(type);
+      final parameter = McpMarketplaceParameter(
+        name: name,
+        type: type,
+        description: description,
+        secret: secret,
+        defaultEnv: secret ? _defaultMcpSecretEnv(name) : '',
+      );
+      final existing = parameters[name];
+      if (existing == null) {
+        parameters[name] = parameter;
+      } else if (!existing.secret && parameter.secret) {
+        parameters[name] = parameter;
+      } else if (existing.description.trim().isEmpty &&
+          description.isNotEmpty) {
+        parameters[name] = McpMarketplaceParameter(
+          name: existing.name,
+          type: existing.type,
+          description: description,
+          secret: existing.secret,
+          defaultEnv: existing.defaultEnv,
+        );
+      }
+    }
+  }
+
+  collect(template.key);
+  collect(template.name);
+  collect(template.description);
+  collect(template.transport);
+  collect(template.command);
+  collect(template.url);
+  collect(template.homepage);
+  collect(template.sourceUrl);
+  for (final arg in template.args) {
+    collect(arg);
+  }
+  for (final entry in template.env.entries) {
+    collect(entry.key);
+    collect(entry.value);
+  }
+  for (final entry in template.headers.entries) {
+    collect(entry.key);
+    collect(entry.value);
+  }
+  final values = parameters.values.toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+  return values;
+}
+
+bool _mcpMarketplaceParameterSecret(String type) {
+  switch (type.trim().toLowerCase()) {
+    case 'secret':
+    case 'token':
+    case 'password':
+    case 'api_key':
+    case 'apikey':
+    case 'bearer':
+      return true;
+    default:
+      return false;
+  }
+}
+
+String _defaultMcpSecretEnv(String name) {
+  final buffer = StringBuffer();
+  var lastUnderscore = false;
+  for (final codeUnit in name.trim().toUpperCase().codeUnits) {
+    final valid = (codeUnit >= 65 && codeUnit <= 90) ||
+        (codeUnit >= 48 && codeUnit <= 57);
+    if (valid) {
+      buffer.writeCharCode(codeUnit);
+      lastUnderscore = false;
+    } else if (!lastUnderscore) {
+      buffer.write('_');
+      lastUnderscore = true;
+    }
+  }
+  final value = buffer.toString().replaceAll(RegExp(r'^_+|_+$'), '');
+  return value.isEmpty ? 'MCP_SECRET' : value;
+}
+
 class _PluginTabButton extends StatelessWidget {
   const _PluginTabButton({
     required this.label,
@@ -454,11 +907,13 @@ class _PluginDetailMain extends StatelessWidget {
     required this.plugin,
     required this.busyId,
     required this.onConnectOAuth,
+    required this.onOpenMcpProvider,
   });
 
   final PluginSummaryItem plugin;
   final String? busyId;
   final ValueChanged<PluginMcpServerStatus> onConnectOAuth;
+  final ValueChanged<PluginMcpServerStatus> onOpenMcpProvider;
 
   @override
   Widget build(BuildContext context) {
@@ -497,6 +952,7 @@ class _PluginDetailMain extends StatelessWidget {
                   busy: busyId ==
                       'mcp-oauth:${plugin.id}:${mcpServers[i].declaredName}',
                   onConnectOAuth: () => onConnectOAuth(mcpServers[i]),
+                  onOpenProvider: () => onOpenMcpProvider(mcpServers[i]),
                 ),
                 if (i != mcpServers.length - 1) const SizedBox(height: 10),
               ],
@@ -529,11 +985,13 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
     required this.server,
     required this.busy,
     required this.onConnectOAuth,
+    required this.onOpenProvider,
   });
 
   final PluginMcpServerStatus server;
   final bool busy;
   final VoidCallback onConnectOAuth;
+  final VoidCallback onOpenProvider;
 
   @override
   Widget build(BuildContext context) {
@@ -569,6 +1027,13 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
                     fontWeight: tcAppFontWeight,
                   ),
                 ),
+              ),
+              const SizedBox(width: 8),
+              _PluginMcpOAuthButton(
+                label: 'Provider',
+                busy: false,
+                enabled: true,
+                onPressed: onOpenProvider,
               ),
               if (server.usesOAuth) ...[
                 const SizedBox(width: 8),

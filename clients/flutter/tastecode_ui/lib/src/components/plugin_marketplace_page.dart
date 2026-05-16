@@ -2,6 +2,7 @@ part of '../tastecode_ui.dart';
 
 enum _PluginMarketplaceTab {
   plugins,
+  mcpProviders,
   skills,
 }
 
@@ -28,6 +29,17 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.onSetEnabled,
     required this.onCreateMcpGuide,
     required this.onBeginMcpOAuth,
+    required this.onFetchMcpProviders,
+    required this.onFetchMcpProviderCatalog,
+    required this.onPreviewMcpProviderDeepLink,
+    required this.onInstallMcpProviderTemplate,
+    required this.onSetMcpProviderEnabled,
+    required this.onSetMcpProviderApprovalPolicy,
+    required this.onSetMcpProviderSecret,
+    required this.onRetryMcpProvider,
+    required this.onBeginMcpProviderOAuth,
+    required this.mcpInstallDeepLink,
+    required this.onConsumeMcpInstallDeepLink,
     required this.onReturnToChat,
     required this.onRefreshSkills,
     required this.onSelectSkill,
@@ -54,6 +66,27 @@ class _PluginMarketplacePage extends StatefulWidget {
     required String pluginId,
     required String serverName,
   }) onBeginMcpOAuth;
+  final Future<McpProvidersResponse> Function() onFetchMcpProviders;
+  final Future<McpMarketplaceCatalog> Function() onFetchMcpProviderCatalog;
+  final Future<McpProviderInstallDeepLinkResponse> Function(String link)
+      onPreviewMcpProviderDeepLink;
+  final Future<McpProviderInstallTemplateResponse> Function(
+    McpProviderInstallTemplateRequest request,
+  ) onInstallMcpProviderTemplate;
+  final Future<McpProvidersResponse> Function(String id, bool enabled)
+      onSetMcpProviderEnabled;
+  final Future<McpProvidersResponse> Function(String id, String approvalPolicy)
+      onSetMcpProviderApprovalPolicy;
+  final Future<McpProvidersResponse> Function({
+    required String id,
+    required String key,
+    required String value,
+  }) onSetMcpProviderSecret;
+  final Future<McpProvidersResponse> Function(String id) onRetryMcpProvider;
+  final Future<PluginMcpOAuthBeginResult> Function(String id)
+      onBeginMcpProviderOAuth;
+  final String mcpInstallDeepLink;
+  final VoidCallback onConsumeMcpInstallDeepLink;
   final VoidCallback onReturnToChat;
   final Future<void> Function() onRefreshSkills;
   final Future<void> Function(SkillCatalogEntry skill) onSelectSkill;
@@ -71,19 +104,28 @@ class _PluginMarketplacePage extends StatefulWidget {
 class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   final _searchController = TextEditingController();
   late List<PluginSummaryItem> _plugins;
+  List<McpProviderItem> _mcpProviders = const [];
+  List<McpMarketplaceTemplate> _mcpCatalogTemplates = const [];
+  bool _mcpProvidersLoaded = false;
+  bool _mcpCatalogLoaded = false;
   _PluginMarketplaceTab _tab = _PluginMarketplaceTab.plugins;
   _PluginAvailabilityFilter _availability = _PluginAvailabilityFilter.all;
   _PluginBuilderFilter _builder = _PluginBuilderFilter.tasteCode;
   String _selectedPluginId = '';
+  String _selectedMcpProviderId = '';
   String? _busyId;
   String? _error;
   Timer? _mcpOAuthPollTimer;
+  Timer? _mcpProviderStatusTimer;
+  String _queuedMcpInstallDeepLink = '';
+  String _activeMcpInstallDeepLink = '';
 
   @override
   void initState() {
     super.initState();
     _plugins = widget.plugins;
     _searchController.addListener(_handleSearchChanged);
+    _startMcpProviderStatusPolling();
     if (_plugins.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -91,6 +133,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         }
       });
     }
+    _scheduleMcpInstallDeepLink(widget.mcpInstallDeepLink);
   }
 
   @override
@@ -100,11 +143,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       _plugins = widget.plugins;
       _clearMissingSelectedPlugin();
     }
+    if (widget.mcpInstallDeepLink != oldWidget.mcpInstallDeepLink) {
+      _scheduleMcpInstallDeepLink(widget.mcpInstallDeepLink);
+    }
   }
 
   @override
   void dispose() {
     _mcpOAuthPollTimer?.cancel();
+    _mcpProviderStatusTimer?.cancel();
     _searchController
       ..removeListener(_handleSearchChanged)
       ..dispose();
@@ -113,6 +160,100 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
 
   void _handleSearchChanged() {
     setState(() {});
+  }
+
+  void _startMcpProviderStatusPolling() {
+    _mcpProviderStatusTimer?.cancel();
+    _mcpProviderStatusTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted ||
+          _tab != _PluginMarketplaceTab.mcpProviders ||
+          !_mcpProvidersLoaded ||
+          _busyId != null) {
+        return;
+      }
+      unawaited(_refreshMcpProvidersQuietly());
+    });
+  }
+
+  Future<void> _refreshMcpProvidersQuietly() async {
+    try {
+      final response = await widget.onFetchMcpProviders();
+      if (!mounted ||
+          _tab != _PluginMarketplaceTab.mcpProviders ||
+          _busyId != null) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = response.providers;
+        _mcpProvidersLoaded = true;
+        _clearMissingSelectedMcpProvider();
+      });
+    } catch (_) {
+      // Explicit refresh and actions surface errors; live polling stays quiet.
+    }
+  }
+
+  void _scheduleMcpInstallDeepLink(String link) {
+    final normalized = link.trim();
+    if (normalized.isEmpty ||
+        normalized == _queuedMcpInstallDeepLink ||
+        normalized == _activeMcpInstallDeepLink) {
+      return;
+    }
+    _queuedMcpInstallDeepLink = normalized;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_processQueuedMcpInstallDeepLink());
+      }
+    });
+  }
+
+  Future<void> _processQueuedMcpInstallDeepLink() async {
+    final link = _queuedMcpInstallDeepLink.trim();
+    if (link.isEmpty) {
+      return;
+    }
+    if (_busyId != null) {
+      Timer(const Duration(milliseconds: 180), () {
+        if (mounted) {
+          unawaited(_processQueuedMcpInstallDeepLink());
+        }
+      });
+      return;
+    }
+    _queuedMcpInstallDeepLink = '';
+    _activeMcpInstallDeepLink = link;
+    widget.onConsumeMcpInstallDeepLink();
+    setState(() {
+      _busyId = '__mcp_deeplink__';
+      _error = null;
+      _tab = _PluginMarketplaceTab.mcpProviders;
+      _selectedPluginId = '';
+      _selectedMcpProviderId = '';
+    });
+    McpMarketplaceTemplate template;
+    try {
+      final preview = await widget.onPreviewMcpProviderDeepLink(link);
+      template = preview.template;
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busyId = null;
+        _error = error.toString();
+      });
+      return;
+    } finally {
+      _activeMcpInstallDeepLink = '';
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _busyId = null;
+    });
+    await _openMcpMarketplaceInstallDialog(template);
   }
 
   Future<void> _refresh() async {
@@ -139,6 +280,142 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       setState(() {
         _error = error.toString();
       });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshMcpProviders() async {
+    if (_busyId != null) {
+      return;
+    }
+    setState(() {
+      _busyId = '__mcp_providers__';
+      _error = null;
+    });
+    try {
+      final response = await widget.onFetchMcpProviders();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = response.providers;
+        _mcpProvidersLoaded = true;
+        _clearMissingSelectedMcpProvider();
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<List<McpMarketplaceTemplate>> _loadMcpMarketplaceCatalog() async {
+    if (_mcpCatalogLoaded) {
+      return _mcpCatalogTemplates;
+    }
+    setState(() {
+      _busyId = '__mcp_catalog__';
+      _error = null;
+    });
+    try {
+      final catalog = await widget.onFetchMcpProviderCatalog();
+      if (!mounted) {
+        return const [];
+      }
+      setState(() {
+        _mcpCatalogTemplates = catalog.templates;
+        _mcpCatalogLoaded = true;
+      });
+      return catalog.templates;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _openMcpMarketplaceDialog() async {
+    if (_busyId != null) {
+      return;
+    }
+    List<McpMarketplaceTemplate> templates;
+    try {
+      templates = await _loadMcpMarketplaceCatalog();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.toString());
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final template = await showDialog<McpMarketplaceTemplate>(
+      context: context,
+      builder: (context) => _McpMarketplaceCatalogDialog(
+        templates: templates,
+      ),
+    );
+    if (template == null || !mounted) {
+      return;
+    }
+    await _openMcpMarketplaceInstallDialog(template);
+  }
+
+  Future<void> _openMcpMarketplaceInstallDialog(
+    McpMarketplaceTemplate template,
+  ) async {
+    final request = await showDialog<McpProviderInstallTemplateRequest>(
+      context: context,
+      builder: (context) => _McpMarketplaceInstallDialog(template: template),
+    );
+    if (request == null || !mounted || _busyId != null) {
+      return;
+    }
+    setState(() {
+      _busyId = '__mcp_install__';
+      _error = null;
+    });
+    try {
+      final result = await widget.onInstallMcpProviderTemplate(request);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = result.providers.providers;
+        _mcpProvidersLoaded = true;
+        _selectedMcpProviderId = result.providerId;
+        _tab = _PluginMarketplaceTab.mcpProviders;
+        _clearMissingSelectedMcpProvider();
+      });
+      showTasteCodeToast(
+        context,
+        result.displayName.trim().isEmpty
+            ? 'Installed MCP provider'
+            : 'Installed ${result.displayName}',
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.toString());
     } finally {
       if (mounted) {
         setState(() {
@@ -178,6 +455,269 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           _busyId = null;
         });
       }
+    }
+  }
+
+  Future<void> _toggleMcpProvider(McpProviderItem provider) async {
+    if (_busyId != null) {
+      return;
+    }
+    setState(() {
+      _busyId = 'mcp-provider:${provider.id}';
+      _error = null;
+    });
+    try {
+      final response = await widget.onSetMcpProviderEnabled(
+        provider.id,
+        !provider.active,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = response.providers;
+        _mcpProvidersLoaded = true;
+        _clearMissingSelectedMcpProvider();
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _retryMcpProvider(McpProviderItem provider) async {
+    if (_busyId != null) {
+      return;
+    }
+    setState(() {
+      _busyId = 'mcp-provider-retry:${provider.id}';
+      _error = null;
+    });
+    try {
+      final response = await widget.onRetryMcpProvider(provider.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = response.providers;
+        _mcpProvidersLoaded = true;
+        _clearMissingSelectedMcpProvider();
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _setMcpProviderApprovalPolicy(
+    McpProviderItem provider,
+    String approvalPolicy,
+  ) async {
+    if (_busyId != null ||
+        provider.approvalPolicy.trim().toLowerCase() ==
+            approvalPolicy.trim().toLowerCase()) {
+      return;
+    }
+    setState(() {
+      _busyId = 'mcp-provider-approval:${provider.id}';
+      _error = null;
+    });
+    try {
+      final response = await widget.onSetMcpProviderApprovalPolicy(
+        provider.id,
+        approvalPolicy,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = response.providers;
+        _mcpProvidersLoaded = true;
+        _clearMissingSelectedMcpProvider();
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _setMcpProviderSecret(
+    McpProviderItem provider,
+    McpProviderMissingSecret secret,
+  ) async {
+    if (_busyId != null) {
+      return;
+    }
+    final value = await _showMcpProviderSecretDialog(provider, secret);
+    if (value == null || value.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() {
+      _busyId = 'mcp-provider-secret:${provider.id}:${secret.key}';
+      _error = null;
+    });
+    try {
+      final response = await widget.onSetMcpProviderSecret(
+        id: provider.id,
+        key: secret.key,
+        value: value.trim(),
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = response.providers;
+        _mcpProvidersLoaded = true;
+        _clearMissingSelectedMcpProvider();
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<String?> _showMcpProviderSecretDialog(
+    McpProviderItem provider,
+    McpProviderMissingSecret secret,
+  ) {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xff1f1f1f),
+        title: Text(
+          secret.prompt.trim().isNotEmpty ? secret.prompt.trim() : secret.key,
+          style: const TextStyle(color: tcText),
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          style: const TextStyle(color: tcText),
+          decoration: InputDecoration(
+            labelText: secret.key,
+            labelStyle: const TextStyle(color: tcMuted),
+            enabledBorder: const OutlineInputBorder(
+              borderSide: BorderSide(color: tcLine),
+            ),
+            focusedBorder: const OutlineInputBorder(
+              borderSide: BorderSide(color: tcBlue),
+            ),
+          ),
+          onSubmitted: (value) => Navigator.of(context).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: Text('Set ${provider.displayName}'),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
+  }
+
+  Future<void> _beginMcpProviderOAuth(McpProviderItem provider) async {
+    if (_busyId != null) {
+      return;
+    }
+    final busyKey = 'mcp-provider-oauth:${provider.id}';
+    setState(() {
+      _busyId = busyKey;
+      _error = null;
+    });
+    try {
+      final result = await widget.onBeginMcpProviderOAuth(provider.id);
+      if (!mounted) {
+        return;
+      }
+      var opened = result.opened;
+      if (!opened && result.authorizationUrl.trim().isNotEmpty) {
+        opened = await _openExternalOAuthUrl(result.authorizationUrl);
+        if (!mounted) {
+          return;
+        }
+      }
+      await _refreshMcpProvidersAfterAction();
+      if (!mounted) {
+        return;
+      }
+      showTasteCodeToast(
+        context,
+        opened ? 'Opened OAuth authorization in your browser' : 'OAuth ready',
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshMcpProvidersAfterAction() async {
+    try {
+      final response = await widget.onFetchMcpProviders();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _mcpProviders = response.providers;
+        _mcpProvidersLoaded = true;
+        _clearMissingSelectedMcpProvider();
+      });
+    } catch (_) {
+      // Preserve the action result; explicit refresh can surface follow-up errors.
     }
   }
 
@@ -290,6 +830,26 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     }
   }
 
+  void _openMcpProviderForPluginServer(
+    PluginSummaryItem plugin,
+    PluginMcpServerStatus server,
+  ) {
+    final declaredName = server.declaredName.trim();
+    if (declaredName.isEmpty) {
+      return;
+    }
+    setState(() {
+      _tab = _PluginMarketplaceTab.mcpProviders;
+      _selectedPluginId = '';
+      _selectedMcpProviderId = '${plugin.id}:$declaredName';
+    });
+    if (!_mcpProvidersLoaded ||
+        !_mcpProviders
+            .any((provider) => provider.id == _selectedMcpProviderId)) {
+      unawaited(_refreshMcpProviders());
+    }
+  }
+
   Future<bool> _openExternalOAuthUrl(String url) async {
     final target = url.trim();
     if (target.isEmpty) {
@@ -371,6 +931,59 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       }
     }
     return '';
+  }
+
+  List<McpProviderItem> _filteredMcpProviders() {
+    final query = _searchController.text.trim().toLowerCase();
+    final items = _mcpProviders.where((provider) {
+      if (query.isEmpty) {
+        return true;
+      }
+      final haystack = [
+        provider.id,
+        provider.displayName,
+        provider.description,
+        provider.origin,
+        provider.runtimeName,
+        provider.transport,
+        provider.status,
+        provider.availableToolNames.join(' '),
+      ].join(' ').toLowerCase();
+      return haystack.contains(query);
+    }).toList();
+    items.sort((a, b) {
+      if (a.active != b.active) {
+        return a.active ? -1 : 1;
+      }
+      return a.displayName.toLowerCase().compareTo(
+            b.displayName.toLowerCase(),
+          );
+    });
+    return items;
+  }
+
+  McpProviderItem? _selectedMcpProvider() {
+    final id = _selectedMcpProviderId.trim();
+    if (id.isEmpty) {
+      return null;
+    }
+    for (final provider in _mcpProviders) {
+      if (provider.id == id) {
+        return provider;
+      }
+    }
+    return null;
+  }
+
+  void _clearMissingSelectedMcpProvider() {
+    if (_selectedMcpProviderId.trim().isEmpty) {
+      return;
+    }
+    if (_mcpProviders
+        .any((provider) => provider.id == _selectedMcpProviderId)) {
+      return;
+    }
+    _selectedMcpProviderId = '';
   }
 
   List<PluginSummaryItem> _filteredPlugins() {
@@ -475,6 +1088,33 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                     ),
                   );
                 }
+                if (_tab == _PluginMarketplaceTab.mcpProviders) {
+                  final selectedProvider = _selectedMcpProvider();
+                  final content = selectedProvider == null
+                      ? _buildMcpProvidersContent(
+                          compact: compact,
+                          providers: _filteredMcpProviders(),
+                        )
+                      : _buildMcpProviderDetailContent(
+                          compact: compact,
+                          provider: selectedProvider,
+                        );
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      compact ? 14 : 8,
+                      horizontalPadding,
+                      24,
+                    ),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 920),
+                        child: content,
+                      ),
+                    ),
+                  );
+                }
                 final content = selectedPlugin != null
                     ? _buildPluginDetailContent(
                         plugin: selectedPlugin,
@@ -510,7 +1150,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   }
 
   Widget _buildTopBar(BuildContext context) {
-    final refreshing = _busyId == '__refresh__';
+    final refreshing =
+        _busyId == '__refresh__' || _busyId == '__mcp_providers__';
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -524,6 +1165,20 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             label: 'Plugins',
             selected: _tab == _PluginMarketplaceTab.plugins,
             onTap: () => setState(() => _tab = _PluginMarketplaceTab.plugins),
+          ),
+          const SizedBox(width: 4),
+          _PluginTabButton(
+            label: 'MCP Providers',
+            selected: _tab == _PluginMarketplaceTab.mcpProviders,
+            onTap: () {
+              setState(() {
+                _tab = _PluginMarketplaceTab.mcpProviders;
+                _selectedPluginId = '';
+              });
+              if (!_mcpProvidersLoaded) {
+                unawaited(_refreshMcpProviders());
+              }
+            },
           ),
           const SizedBox(width: 4),
           _PluginTabButton(
@@ -541,10 +1196,16 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           ),
           const Spacer(),
           _PluginTopButton(
-            icon: refreshing ? null : Icons.settings_outlined,
+            icon: refreshing ? null : Icons.refresh,
             label: 'Manage',
             busy: refreshing,
-            onTap: refreshing ? null : () => unawaited(_refresh()),
+            onTap: refreshing
+                ? null
+                : () => unawaited(
+                      _tab == _PluginMarketplaceTab.mcpProviders
+                          ? _refreshMcpProviders()
+                          : _refresh(),
+                    ),
           ),
           const SizedBox(width: 8),
           PopupMenuButton<String>(
@@ -664,6 +1325,157 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       onCopySkill: widget.onCopySkill,
       onRunSkill: widget.onRunSkill,
       onAddSkillToChat: widget.onAddSkillToChat,
+    );
+  }
+
+  Widget _buildMcpProvidersContent({
+    required bool compact,
+    required List<McpProviderItem> providers,
+  }) {
+    final loading = _busyId == '__mcp_providers__' && !_mcpProvidersLoaded;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'MCP Providers',
+                style: TextStyle(
+                  color: tcText,
+                  fontSize: compact ? 16 : 18,
+                  fontWeight: tcAppFontWeight,
+                  letterSpacing: 0,
+                ),
+              ),
+            ),
+            _PluginTopButton(
+              icon: Icons.storefront_outlined,
+              label: _busyId == '__mcp_catalog__'
+                  ? 'Loading'
+                  : _busyId == '__mcp_install__'
+                      ? 'Installing'
+                      : 'Marketplace',
+              busy:
+                  _busyId == '__mcp_catalog__' || _busyId == '__mcp_install__',
+              onTap: _busyId == null
+                  ? () => unawaited(_openMcpMarketplaceDialog())
+                  : null,
+            ),
+          ],
+        ),
+        SizedBox(height: compact ? 14 : 18),
+        _buildMcpProviderSearch(compact: compact),
+        if (_error != null) ...[
+          const SizedBox(height: 14),
+          _PluginErrorBanner(message: _error!),
+        ],
+        const SizedBox(height: 16),
+        if (loading)
+          const Center(
+            child: SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        else if (!_mcpProvidersLoaded)
+          Center(
+            child: _PluginTopButton(
+              icon: Icons.refresh,
+              label: 'Load providers',
+              onTap: () => unawaited(_refreshMcpProviders()),
+            ),
+          )
+        else if (providers.isEmpty)
+          const _PluginEmptyState(label: 'No MCP providers found.')
+        else
+          _McpProviderList(
+            providers: providers,
+            busyId: _busyId,
+            compact: compact,
+            onOpen: (provider) =>
+                setState(() => _selectedMcpProviderId = provider.id),
+            onToggle: (provider) => unawaited(_toggleMcpProvider(provider)),
+            onRetry: (provider) => unawaited(_retryMcpProvider(provider)),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildMcpProviderSearch({required bool compact}) {
+    return SizedBox(
+      height: 34,
+      child: TextField(
+        controller: _searchController,
+        style: const TextStyle(color: tcText, fontSize: 13),
+        cursorColor: tcText,
+        decoration: InputDecoration(
+          hintText: 'Search MCP providers',
+          hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
+          prefixIcon: const Icon(
+            Icons.search,
+            color: Color(0xff9a9a9a),
+            size: 17,
+          ),
+          filled: true,
+          fillColor: tcSurface,
+          contentPadding: const EdgeInsets.symmetric(vertical: 0),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: tcLine),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: tcLine),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: tcMuted),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMcpProviderDetailContent({
+    required bool compact,
+    required McpProviderItem provider,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _McpProviderBackButton(
+            onTap: () => setState(() => _selectedMcpProviderId = ''),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _McpProviderDetailHeader(
+          provider: provider,
+          busyId: _busyId,
+          onToggle: () => unawaited(_toggleMcpProvider(provider)),
+          onRetry: () => unawaited(_retryMcpProvider(provider)),
+          onOAuth: provider.usesOAuth
+              ? () => unawaited(_beginMcpProviderOAuth(provider))
+              : null,
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 14),
+          _PluginErrorBanner(message: _error!),
+        ],
+        const SizedBox(height: 16),
+        _McpProviderDetailBody(
+          provider: provider,
+          compact: compact,
+          busyId: _busyId,
+          onSetSecret: (secret) =>
+              unawaited(_setMcpProviderSecret(provider, secret)),
+          onSetApprovalPolicy: (policy) =>
+              unawaited(_setMcpProviderApprovalPolicy(provider, policy)),
+        ),
+      ],
     );
   }
 
@@ -797,6 +1609,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                 busyId: _busyId,
                 onConnectOAuth: (server) =>
                     unawaited(_beginMcpOAuth(plugin, server)),
+                onOpenMcpProvider: (server) =>
+                    _openMcpProviderForPluginServer(plugin, server),
               ),
               const SizedBox(height: 14),
               _PluginDetailMeta(plugin: plugin),
@@ -813,6 +1627,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                   busyId: _busyId,
                   onConnectOAuth: (server) =>
                       unawaited(_beginMcpOAuth(plugin, server)),
+                  onOpenMcpProvider: (server) =>
+                      _openMcpProviderForPluginServer(plugin, server),
                 ),
               ),
               const SizedBox(width: 18),

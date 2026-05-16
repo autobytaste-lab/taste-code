@@ -13,6 +13,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -86,9 +87,9 @@ func replRuntimeOptions(
 	}
 	switch {
 	case askHandler != nil:
-		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionAndMCP(cwd, askHandler, mcpManager)))
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPAndApproval(cwd, askHandler, mcpManager, permissionPrompter)))
 	case mcpManager != nil:
-		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCP(cwd, mcpManager)))
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCPApproval(cwd, mcpManager, permissionPrompter)))
 	}
 	return options
 }
@@ -118,12 +119,32 @@ func mcpServerManagerFromConfigs(configs []mcppkg.ServerConfig, unsupported []mc
 	return manager
 }
 
-func mcpServerConfigsFromRuntimeConfig(collection config.McpConfigCollection, manager *pluginpkg.PluginManager) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
+func mcpServerConfigsFromRuntimeConfig(collection config.McpConfigCollection, manager *pluginpkg.PluginManager, providerConfig config.RuntimeMCPProviderConfig) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
 	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
+	applyMCPProviderConfigToServerConfigs(configs, providerConfig)
 	if manager != nil {
-		configs = append(configs, manager.EnabledMCPServerConfigs()...)
+		pluginConfigs := manager.EnabledMCPServerConfigs()
+		for i := range pluginConfigs {
+			pluginConfigs[i].ApprovalPolicy = providerConfig.ApprovalPolicyFor(pluginConfigs[i].ProviderID)
+		}
+		configs = append(configs, pluginConfigs...)
 	}
 	return configs, unsupported
+}
+
+func applyMCPProviderConfigToServerConfigs(configs []mcppkg.ServerConfig, providerConfig config.RuntimeMCPProviderConfig) {
+	for i := range configs {
+		id := mcpproviderpkg.ManualProviderID(configs[i].Name)
+		configs[i].ProviderID = id
+		displayName := strings.TrimSpace(configs[i].Name)
+		if metadata, ok := providerConfig.InstalledProviders[id]; ok {
+			if strings.TrimSpace(metadata.DisplayName) != "" {
+				displayName = strings.TrimSpace(metadata.DisplayName)
+			}
+		}
+		configs[i].DisplayName = displayName
+		configs[i].ApprovalPolicy = providerConfig.ApprovalPolicyFor(id)
+	}
 }
 func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome string, cwd string) (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
 	if filepath.Base(configHome) != ".tastecode" {

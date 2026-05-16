@@ -162,6 +162,34 @@ func (s *Service) Connect(id string) (ClientEntry, error) {
 	return s.registry.MarkTested(entry.ID, result.Status, message, result.ToolCount, result.ResourceCount)
 }
 
+func ServerConfigFromEntry(entry ClientEntry) (mcppkg.ServerConfig, bool) {
+	serverKey := strings.TrimSpace(entry.ServerKey)
+	if serverKey == "" {
+		return mcppkg.ServerConfig{}, false
+	}
+	if len(entry.ServerConfig) > 0 {
+		cfg := mcppkg.ServerConfig{Name: serverKey}
+		cfg.Transport = firstEntryString(entry.ServerConfig, "type", "transport")
+		cfg.Command = firstEntryString(entry.ServerConfig, "command")
+		cfg.Args = entryStringSlice(entry.ServerConfig["args"])
+		cfg.URL = firstEntryString(entry.ServerConfig, "url")
+		cfg.Headers = entryStringMap(entry.ServerConfig["headers"])
+		cfg.HeadersHelper = firstEntryString(entry.ServerConfig, "headers_helper", "headersHelper")
+		if strings.TrimSpace(cfg.Transport) == "" {
+			if strings.TrimSpace(cfg.URL) != "" {
+				cfg.Transport = "http"
+			} else {
+				cfg.Transport = "stdio"
+			}
+		}
+		return cfg, true
+	}
+	if cfg, ok := serverConfigFromTransportSummary(serverKey, entry.TransportSummary); ok {
+		return cfg, true
+	}
+	return mcppkg.ServerConfig{}, false
+}
+
 func (p Proposal) serverConfigMap() map[string]any {
 	out := map[string]any{"type": p.Transport.Type}
 	if p.Transport.URL != "" {
@@ -180,6 +208,94 @@ func (p Proposal) serverConfigMap() map[string]any {
 		out["headers"] = p.Transport.Headers
 	}
 	return out
+}
+
+func serverConfigFromTransportSummary(serverKey, summary string) (mcppkg.ServerConfig, bool) {
+	fields := strings.Fields(strings.TrimSpace(summary))
+	if len(fields) == 0 {
+		return mcppkg.ServerConfig{}, false
+	}
+	transport := strings.ToLower(strings.TrimSpace(fields[0]))
+	if transport == "" {
+		return mcppkg.ServerConfig{}, false
+	}
+	cfg := mcppkg.ServerConfig{Name: serverKey, Transport: transport}
+	switch transport {
+	case "http", "sse", "streamable_http", "websocket", "ws":
+		if len(fields) < 2 || strings.TrimSpace(fields[1]) == "" {
+			return mcppkg.ServerConfig{}, false
+		}
+		cfg.URL = strings.TrimSpace(fields[1])
+		if transport == "ws" {
+			cfg.Transport = "websocket"
+		}
+	case "stdio":
+		if len(fields) < 2 || strings.TrimSpace(fields[1]) == "" {
+			return mcppkg.ServerConfig{}, false
+		}
+		cfg.Command = strings.TrimSpace(fields[1])
+		if len(fields) > 2 {
+			cfg.Args = append([]string(nil), fields[2:]...)
+		}
+	default:
+		return mcppkg.ServerConfig{}, false
+	}
+	return cfg, true
+}
+
+func firstEntryString(values map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := values[key]; ok {
+			if text, ok := value.(string); ok {
+				return strings.TrimSpace(text)
+			}
+		}
+	}
+	return ""
+}
+
+func entryStringSlice(value any) []string {
+	switch v := value.(type) {
+	case []string:
+		return append([]string(nil), v...)
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			text, ok := item.(string)
+			if !ok {
+				continue
+			}
+			out = append(out, text)
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func entryStringMap(value any) map[string]string {
+	switch v := value.(type) {
+	case map[string]string:
+		out := make(map[string]string, len(v))
+		for key, item := range v {
+			if strings.TrimSpace(key) != "" {
+				out[key] = item
+			}
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]string, len(v))
+		for key, item := range v {
+			text, ok := item.(string)
+			if !ok || strings.TrimSpace(key) == "" {
+				continue
+			}
+			out[key] = text
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 func randomToken() string {

@@ -54,12 +54,32 @@ type McpListResourcesResult struct {
 	NextCursor *string       `json:"nextCursor,omitempty"`
 }
 
+// McpListPromptsResult holds the response to a prompts/list request.
+type McpListPromptsResult struct {
+	Prompts    []McpPrompt `json:"prompts"`
+	NextCursor *string     `json:"nextCursor,omitempty"`
+}
+
 // McpResource represents an MCP resource definition.
 type McpResource struct {
 	URI         string `json:"uri"`
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
 	MIMEType    string `json:"mimeType,omitempty"`
+}
+
+// McpPrompt represents an MCP prompt definition.
+type McpPrompt struct {
+	Name        string              `json:"name"`
+	Description string              `json:"description,omitempty"`
+	Arguments   []McpPromptArgument `json:"arguments,omitempty"`
+}
+
+// McpPromptArgument represents an input argument for an MCP prompt.
+type McpPromptArgument struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required,omitempty"`
 }
 
 // McpResourceContents holds the contents of a read resource response.
@@ -147,6 +167,13 @@ type ManagedMcpTool struct {
 	Tool          McpTool
 }
 
+type McpServerApprovalSnapshot struct {
+	ServerName     string `json:"server"`
+	ProviderID     string `json:"providerId,omitempty"`
+	DisplayName    string `json:"displayName,omitempty"`
+	ApprovalPolicy string `json:"approvalPolicy"`
+}
+
 // McpDiscoveryFailure represents a failed server discovery.
 type McpDiscoveryFailure struct {
 	ServerName  string            `json:"server"`
@@ -181,6 +208,7 @@ type McpServerStatusSnapshot struct {
 	Phase         string `json:"phase,omitempty"`
 	Initialized   bool   `json:"initialized"`
 	ToolCount     int    `json:"tool_count"`
+	PromptCount   int    `json:"prompt_count,omitempty"`
 	ResourceCount int    `json:"resource_count"`
 	RestartCount  int    `json:"restart_count,omitempty"`
 	LastError     string `json:"last_error,omitempty"`
@@ -221,6 +249,8 @@ type ManagedMcpServer struct {
 	initialized       bool
 	toolsCache        []ManagedMcpTool
 	toolsCachedAt     time.Time
+	promptsCache      *McpListPromptsResult
+	promptsCachedAt   time.Time
 	resourcesCache    *McpListResourcesResult
 	resourcesCachedAt time.Time
 	transport         string
@@ -291,6 +321,23 @@ func (sm *McpServerManager) AddManagedServerConfig(cfg ServerConfig) error {
 	return nil
 }
 
+func (sm *McpServerManager) SetManagedServerApproval(name, providerID, displayName, approvalPolicy string) bool {
+	resolved, ok := sm.ResolveServerName(name)
+	if !ok {
+		return false
+	}
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	server, ok := sm.servers[resolved]
+	if !ok {
+		return false
+	}
+	server.config.ProviderID = strings.TrimSpace(providerID)
+	server.config.DisplayName = strings.TrimSpace(displayName)
+	server.config.ApprovalPolicy = config.NormalizeMCPProviderApprovalPolicy(approvalPolicy)
+	return true
+}
+
 func (sm *McpServerManager) RemoveManagedServer(ctx context.Context, name string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -333,6 +380,8 @@ func (sm *McpServerManager) shutdownManagedServer(ctx context.Context, server *M
 	server.initialized = false
 	server.toolsCache = nil
 	server.toolsCachedAt = time.Time{}
+	server.promptsCache = nil
+	server.promptsCachedAt = time.Time{}
 	server.resourcesCache = nil
 	server.resourcesCachedAt = time.Time{}
 	server.phase = "shutdown"
@@ -708,6 +757,61 @@ func (sm *McpServerManager) ListResources(ctx context.Context, serverName string
 	return &result, nil
 }
 
+// ListPrompts lists prompts from a specific server.
+func (sm *McpServerManager) ListPrompts(ctx context.Context, serverName string) (*McpListPromptsResult, error) {
+	if resolved, ok := sm.ResolveServerName(serverName); ok {
+		serverName = resolved
+	}
+	if cached, ok := sm.cachedPrompts(serverName); ok {
+		return cached, nil
+	}
+	sm.mu.Lock()
+	_, ok := sm.servers[serverName]
+	sm.mu.Unlock()
+
+	if !ok {
+		return nil, &McpServerManagerError{
+			Kind:    "unknown_server",
+			Server:  serverName,
+			Message: fmt.Sprintf("unknown MCP server `%s`", serverName),
+		}
+	}
+
+	var allPrompts []McpPrompt
+	var cursor *string
+	sm.markServerPhase(serverName, "prompt_discovery")
+
+	for {
+		prompts, nextCursor, err := sm.listPromptsOnce(ctx, serverName, cursor)
+		if err != nil {
+			if isRetryableError(err) {
+				if resetErr := sm.resetServer(serverName); resetErr != nil {
+					return nil, resetErr
+				}
+				prompts, nextCursor, err = sm.listPromptsOnce(ctx, serverName, nil)
+				if err != nil {
+					sm.markServerError(serverName, "prompt_discovery", err)
+					return nil, err
+				}
+			} else {
+				sm.markServerError(serverName, "prompt_discovery", err)
+				return nil, err
+			}
+		}
+
+		allPrompts = append(allPrompts, prompts...)
+		cursor = nextCursor
+		if cursor == nil {
+			break
+		}
+	}
+
+	result := &McpListPromptsResult{Prompts: allPrompts}
+	sm.cachePrompts(serverName, result)
+	sm.markServerPhase(serverName, "ready")
+	return result, nil
+}
+
 // ReadResource reads a specific resource from a server.
 func (sm *McpServerManager) ReadResource(ctx context.Context, serverName, uri string) (*McpReadResourceResult, error) {
 	if resolved, ok := sm.ResolveServerName(serverName); ok {
@@ -817,6 +921,8 @@ func (sm *McpServerManager) Shutdown(ctx context.Context) error {
 		server.initialized = false
 		server.toolsCache = nil
 		server.toolsCachedAt = time.Time{}
+		server.promptsCache = nil
+		server.promptsCachedAt = time.Time{}
 		server.resourcesCache = nil
 		server.resourcesCachedAt = time.Time{}
 		server.phase = "shutdown"
@@ -858,6 +964,10 @@ func (sm *McpServerManager) statusSnapshotsLocked() []McpServerStatusSnapshot {
 		if server.resourcesCache != nil {
 			resourceCount = len(server.resourcesCache.Resources)
 		}
+		promptCount := 0
+		if server.promptsCache != nil {
+			promptCount = len(server.promptsCache.Prompts)
+		}
 		snapshots = append(snapshots, McpServerStatusSnapshot{
 			ServerName:    name,
 			Transport:     nonEmpty(server.transport, "stdio"),
@@ -865,6 +975,7 @@ func (sm *McpServerManager) statusSnapshotsLocked() []McpServerStatusSnapshot {
 			Phase:         server.phase,
 			Initialized:   server.initialized,
 			ToolCount:     len(server.toolsCache),
+			PromptCount:   promptCount,
 			ResourceCount: resourceCount,
 			RestartCount:  server.restartCount,
 			LastError:     server.lastError,
@@ -882,6 +993,9 @@ func (sm *McpServerManager) statusSnapshotsLocked() []McpServerStatusSnapshot {
 			}
 			if last.ResourceCount == 0 {
 				last.ResourceCount = persisted.ResourceCount
+			}
+			if last.PromptCount == 0 {
+				last.PromptCount = persisted.PromptCount
 			}
 		}
 	}
@@ -949,6 +1063,68 @@ func (sm *McpServerManager) CachedToolsForServer(name string) []ManagedMcpTool {
 		return tools[i].RawName < tools[j].RawName
 	})
 	return tools
+}
+
+// CachedResourcesForServer returns the last discovered resources for a managed
+// server when the resource discovery cache is still fresh, without triggering
+// network or process IO.
+func (sm *McpServerManager) CachedResourcesForServer(name string) []McpResource {
+	resolved, ok := sm.ResolveServerName(name)
+	if !ok {
+		return nil
+	}
+	cached, ok := sm.cachedResources(resolved)
+	if !ok || cached == nil || len(cached.Resources) == 0 {
+		return nil
+	}
+	resources := append([]McpResource(nil), cached.Resources...)
+	sort.Slice(resources, func(i, j int) bool {
+		if resources[i].Name != resources[j].Name {
+			return resources[i].Name < resources[j].Name
+		}
+		return resources[i].URI < resources[j].URI
+	})
+	return resources
+}
+
+// CachedPromptsForServer returns the last discovered prompts for a managed
+// server when the prompt discovery cache is still fresh, without triggering
+// network or process IO.
+func (sm *McpServerManager) CachedPromptsForServer(name string) []McpPrompt {
+	resolved, ok := sm.ResolveServerName(name)
+	if !ok {
+		return nil
+	}
+	cached, ok := sm.cachedPrompts(resolved)
+	if !ok || cached == nil || len(cached.Prompts) == 0 {
+		return nil
+	}
+	prompts := append([]McpPrompt(nil), cached.Prompts...)
+	sort.Slice(prompts, func(i, j int) bool { return prompts[i].Name < prompts[j].Name })
+	return prompts
+}
+
+func (sm *McpServerManager) ApprovalForServer(name string) (McpServerApprovalSnapshot, bool) {
+	resolved, ok := sm.ResolveServerName(name)
+	if !ok {
+		return McpServerApprovalSnapshot{}, false
+	}
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	server, ok := sm.servers[resolved]
+	if !ok {
+		return McpServerApprovalSnapshot{}, false
+	}
+	displayName := strings.TrimSpace(server.config.DisplayName)
+	if displayName == "" {
+		displayName = resolved
+	}
+	return McpServerApprovalSnapshot{
+		ServerName:     resolved,
+		ProviderID:     strings.TrimSpace(server.config.ProviderID),
+		DisplayName:    displayName,
+		ApprovalPolicy: config.NormalizeMCPProviderApprovalPolicy(server.config.ApprovalPolicy),
+	}, true
 }
 
 // ResolveServerName maps user/model-facing MCP server aliases to configured
@@ -1202,6 +1378,79 @@ func (sm *McpServerManager) listToolsOnce(ctx context.Context, serverName string
 	}
 
 	return result.Tools, result.NextCursor, nil
+}
+
+func (sm *McpServerManager) listPromptsOnce(ctx context.Context, serverName string, cursor *string) ([]McpPrompt, *string, error) {
+	sm.mu.Lock()
+	_, ok := sm.servers[serverName]
+	sm.mu.Unlock()
+
+	if !ok {
+		return nil, nil, &McpServerManagerError{
+			Kind:    "unknown_server",
+			Server:  serverName,
+			Message: fmt.Sprintf("unknown MCP server `%s`", serverName),
+		}
+	}
+
+	if err := sm.ensureServerReady(ctx, serverName); err != nil {
+		return nil, nil, err
+	}
+
+	var params json.RawMessage
+	if cursor != nil {
+		data, err := json.Marshal(map[string]string{"cursor": *cursor})
+		if err != nil {
+			return nil, nil, &McpServerManagerError{
+				Kind:    "invalid_response",
+				Server:  serverName,
+				Method:  "prompts/list",
+				Message: fmt.Sprintf("failed to marshal prompts/list params: %v", err),
+			}
+		}
+		params = json.RawMessage(data)
+	}
+
+	response, err := sm.sendServerRequest(ctx, serverName, "prompts/list", params, sm.listToolsTimeoutMs)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if response.Error != nil {
+		return nil, nil, &McpServerManagerError{
+			Kind:    "jsonrpc",
+			Server:  serverName,
+			Method:  "prompts/list",
+			Message: response.Error.Message,
+		}
+	}
+
+	var result McpListPromptsResult
+	if response.Result != nil {
+		raw, ok := response.Result.(json.RawMessage)
+		if !ok {
+			b, err := json.Marshal(response.Result)
+			if err != nil {
+				return nil, nil, &McpServerManagerError{
+					Kind:    "invalid_response",
+					Server:  serverName,
+					Method:  "prompts/list",
+					Message: fmt.Sprintf("failed to marshal prompts result: %v", err),
+				}
+			}
+			raw = json.RawMessage(b)
+		}
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return nil, nil, &McpServerManagerError{
+				Kind:    "invalid_response",
+				Server:  serverName,
+				Method:  "prompts/list",
+				Message: fmt.Sprintf("failed to parse prompts result: %v", err),
+			}
+		}
+	}
+
+	return result.Prompts, result.NextCursor, nil
 }
 
 func (sm *McpServerManager) discoverRouteForQualifiedTool(ctx context.Context, qualifiedName string) (ToolRoute, bool, error) {
@@ -1701,7 +1950,7 @@ func (sm *McpServerManager) initializeSSEServer(ctx context.Context, serverName 
 func mergedMcpOAuthHeaders(serverName string, headers map[string]string) map[string]string {
 	merged := make(map[string]string, len(headers)+1)
 	for key, value := range headers {
-		merged[key] = value
+		merged[key] = expandMcpEnvRefs(value)
 	}
 	if hasAuthorizationHeader(merged) {
 		return merged
@@ -1994,6 +2243,8 @@ func (sm *McpServerManager) resetServer(serverName string) error {
 	server.phase = "shutdown"
 	server.toolsCache = nil
 	server.toolsCachedAt = time.Time{}
+	server.promptsCache = nil
+	server.promptsCachedAt = time.Time{}
 	server.resourcesCache = nil
 	server.resourcesCachedAt = time.Time{}
 	server.restartCount++
@@ -2073,12 +2324,54 @@ func (sm *McpServerManager) cacheResources(serverName string, resources *McpList
 	server.resourcesCachedAt = time.Now()
 }
 
+func (sm *McpServerManager) cachedPrompts(serverName string) (*McpListPromptsResult, bool) {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
+	server, ok := sm.servers[serverName]
+	if !ok || server.promptsCachedAt.IsZero() || time.Since(server.promptsCachedAt) > mcpDiscoveryCacheTTL || server.promptsCache == nil {
+		return nil, false
+	}
+	return cloneMcpListPromptsResult(server.promptsCache), true
+}
+
+func (sm *McpServerManager) cachePrompts(serverName string, prompts *McpListPromptsResult) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	server, ok := sm.servers[serverName]
+	if !ok {
+		return
+	}
+	server.promptsCache = cloneMcpListPromptsResult(prompts)
+	server.promptsCachedAt = time.Now()
+}
+
 func cloneMcpListResourcesResult(result *McpListResourcesResult) *McpListResourcesResult {
 	if result == nil {
 		return nil
 	}
 	clone := &McpListResourcesResult{
 		Resources: append([]McpResource(nil), result.Resources...),
+	}
+	if result.NextCursor != nil {
+		next := *result.NextCursor
+		clone.NextCursor = &next
+	}
+	return clone
+}
+
+func cloneMcpListPromptsResult(result *McpListPromptsResult) *McpListPromptsResult {
+	if result == nil {
+		return nil
+	}
+	clone := &McpListPromptsResult{
+		Prompts: make([]McpPrompt, 0, len(result.Prompts)),
+	}
+	for _, prompt := range result.Prompts {
+		arguments := append([]McpPromptArgument(nil), prompt.Arguments...)
+		prompt.Arguments = arguments
+		clone.Prompts = append(clone.Prompts, prompt)
 	}
 	if result.NextCursor != nil {
 		next := *result.NextCursor
@@ -2162,7 +2455,7 @@ func McpStdioProcessSpawn(config *ServerConfig) (*McpStdioProcess, error) {
 		cmd.Env = os.Environ()
 	}
 	for k, v := range config.Env {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, expandMcpEnvRefs(v)))
 	}
 
 	stdin, err := cmd.StdinPipe()

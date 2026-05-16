@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	mcpconnectpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
+	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -1825,6 +1828,974 @@ func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "literal-token") || strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") {
 		t.Fatalf("plugins response leaked secret-looking value: %s", rec.Body.String())
+	}
+}
+
+func TestMCPProvidersEndpointListsPluginProviderWithoutSecrets(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"description":"demo provider",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"stdio",
+				"command":"node",
+				"args":["server.js"],
+				"env":{"GITHUB_TOKEN":{"secret":true,"required":true,"scope":"user","prompt":"GitHub token"}},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET providers = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 {
+		t.Fatalf("providers len = %d: %+v", len(body.Providers), body)
+	}
+	provider := body.Providers[0]
+	if provider.ID != "mcp-demo@bundled:github" || provider.PluginID != "mcp-demo@bundled" || provider.DeclaredName != "github" {
+		t.Fatalf("unexpected provider identity: %+v", provider)
+	}
+	if provider.Origin != mcpproviderpkg.OriginBundledPlugin || !provider.Active || provider.Status != mcpproviderpkg.StatusBlockedMissingSecret {
+		t.Fatalf("unexpected provider state: %+v", provider)
+	}
+	if provider.RuntimeName != pluginpkg.PluginMcpRuntimeServerName("mcp-demo@bundled", "github") {
+		t.Fatalf("runtime name = %q", provider.RuntimeName)
+	}
+	if provider.AuthType != "env" || !provider.AuthRequired || len(provider.MissingSecrets) != 1 || provider.MissingSecrets[0].Key != "GITHUB_TOKEN" {
+		t.Fatalf("unexpected provider auth metadata: %+v", provider)
+	}
+	if provider.ToolCount != 0 || len(provider.DeclaredToolNames) != 1 || provider.DeclaredToolNames[0] != "get_me" {
+		t.Fatalf("unexpected provider tool metadata: %+v", provider)
+	}
+	if strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") || strings.Contains(rec.Body.String(), "literal-token") {
+		t.Fatalf("providers response leaked secret-looking value: %s", rec.Body.String())
+	}
+
+	detailReq := httptest.NewRequest(http.MethodGet, "/api/mcp/providers/"+url.PathEscape("mcp-demo@bundled:github"), nil)
+	detailRec := httptest.NewRecorder()
+	handler.ServeHTTP(detailRec, detailReq)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("GET provider detail = %d: %s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail mcpProviderDetailResponse
+	if err := json.NewDecoder(detailRec.Body).Decode(&detail); err != nil {
+		t.Fatalf("decode provider detail: %v", err)
+	}
+	if detail.Provider.ID != "mcp-demo@bundled:github" || detail.Provider.PluginID != "mcp-demo@bundled" {
+		t.Fatalf("unexpected provider detail: %+v", detail.Provider)
+	}
+}
+
+func TestMCPProvidersEndpointListsMCPConnectRegistryClient(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	registryPayload := `[
+		{
+			"id":"mcp-client-github-abc123",
+			"displayName":"MCP: GitHub",
+			"sourceUrl":"https://github.com/modelcontextprotocol/servers",
+			"intent":"github_repository",
+			"serverKey":"github-abc123",
+			"transportSummary":"http https://api.githubcopilot.com/mcp/",
+			"authStatus":"Requires GITHUB_PERSONAL_ACCESS_TOKEN or GITHUB_PAT_TOKEN for GitHub MCP.",
+			"status":"Not connected",
+			"lastTestResult":"waiting for confirmation",
+			"discoveredToolCount":2,
+			"discoveredResourceCount":1
+		}
+	]`
+	if err := os.WriteFile(filepath.Join(configHome, "mcp-connect-clients.json"), []byte(registryPayload), 0o644); err != nil {
+		t.Fatalf("write registry: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome})
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET providers = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 {
+		t.Fatalf("providers len = %d: %+v", len(body.Providers), body)
+	}
+	provider := body.Providers[0]
+	if provider.ID != "mcp-client-github-abc123" || provider.Origin != mcpproviderpkg.OriginMCPConnect || provider.RuntimeName != "github-abc123" {
+		t.Fatalf("unexpected mcp connect provider: %+v", provider)
+	}
+	if provider.ToolCount != 2 || provider.ResourceCount != 1 || provider.Status != "not_connected" || provider.Transport != "http" {
+		t.Fatalf("unexpected mcp connect provider metadata: %+v", provider)
+	}
+	if strings.Contains(rec.Body.String(), "TOKEN_VALUE") || strings.Contains(rec.Body.String(), "secret-token") {
+		t.Fatalf("providers response leaked secret-looking value: %s", rec.Body.String())
+	}
+
+	disabledHandler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: configHome,
+		RuntimeConfig: config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{
+			MCPProviders: config.RuntimeMCPProviderConfig{EnabledProviders: map[string]bool{
+				"mcp-client-github-abc123": false,
+			}},
+		}},
+	})
+	disabledReq := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	disabledRec := httptest.NewRecorder()
+	disabledHandler.ServeHTTP(disabledRec, disabledReq)
+	if disabledRec.Code != http.StatusOK {
+		t.Fatalf("GET disabled providers = %d: %s", disabledRec.Code, disabledRec.Body.String())
+	}
+	var disabledBody mcpproviderpkg.Response
+	if err := json.NewDecoder(disabledRec.Body).Decode(&disabledBody); err != nil {
+		t.Fatalf("decode disabled providers: %v", err)
+	}
+	if len(disabledBody.Providers) != 1 || disabledBody.Providers[0].Active || disabledBody.Providers[0].Status != mcpproviderpkg.StatusDisabled {
+		t.Fatalf("expected disabled MCP Connect provider: %+v", disabledBody)
+	}
+	if disabledBody.Providers[0].ToolCount != 0 || disabledBody.Providers[0].ResourceCount != 0 {
+		t.Fatalf("disabled MCP Connect provider should not expose tools/resources: %+v", disabledBody.Providers[0])
+	}
+}
+
+func TestMCPProviderEnableActionReactivatesMCPConnectFromRegistryConfig(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	registry := mcpconnectpkg.NewRegistry(filepath.Join(configHome, "mcp-connect-clients.json"))
+	entry, err := registry.Upsert(mcpconnectpkg.ClientEntry{
+		ID:               "mcp-client-docs",
+		DisplayName:      "MCP: Docs",
+		SourceURL:        "https://docs.example.test/mcp",
+		Intent:           mcpconnectpkg.IntentRemoteDocs,
+		ServerKey:        "remote-docs",
+		TransportSummary: "streamable_http https://docs.example.test/mcp",
+		ServerConfig: map[string]any{
+			"type": "streamable_http",
+			"url":  "https://docs.example.test/mcp",
+		},
+		Status: mcpconnectpkg.StatusNotConnected,
+	})
+	if err != nil {
+		t.Fatalf("upsert registry entry: %v", err)
+	}
+	manager := mcppkg.NewMcpServerManager(nil, 1000, 1000)
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: configHome,
+		MCPManager: manager,
+		RuntimeConfig: config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{
+			MCPProviders: config.RuntimeMCPProviderConfig{EnabledProviders: map[string]bool{
+				entry.ID: false,
+			}},
+		}},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape(entry.ID)+"/enabled", strings.NewReader(`{"enabled":true}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("MCP Connect provider enable POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := manager.ResolveServerName("remote-docs"); !ok {
+		t.Fatalf("MCP Connect runtime server was not registered from registry config")
+	}
+	snapshots := manager.StatusSnapshots()
+	if len(snapshots) != 1 || snapshots[0].Transport != "streamable_http" {
+		t.Fatalf("unexpected runtime snapshot after reactivation: %+v", snapshots)
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode provider response: %v", err)
+	}
+	if len(body.Providers) != 1 || !body.Providers[0].Active || body.Providers[0].RuntimeName != "remote-docs" {
+		t.Fatalf("expected active MCP Connect provider response: %+v", body)
+	}
+	settings, err := os.ReadFile(filepath.Join(configHome, "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(settings), `"mcp-client-docs": true`) {
+		t.Fatalf("settings missing MCP Connect provider state: %s", settings)
+	}
+}
+
+func TestMCPProviderInstallTemplateWritesMarketplaceProvider(t *testing.T) {
+	dir := t.TempDir()
+	manager := mcppkg.NewMcpServerManager(nil, 1000, 1000)
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), MCPManager: manager})
+	body := `{
+		"template": {
+			"key": "github",
+			"name": "GitHub",
+			"description": "GitHub MCP",
+			"command": "npx",
+			"args": ["-y", "@modelcontextprotocol/server-github", "--owner", "{{owner@string::Repository owner}}"],
+			"env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "{{githubToken@secret::GitHub token}}"},
+			"homepage": "https://github.com/modelcontextprotocol/servers"
+		},
+		"values": {"owner": "autobytaste"},
+		"secretEnv": {"githubToken": "GITHUB_TOKEN"},
+		"enabled": true
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/install-template", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("install template POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "ghp_secret") || strings.Contains(rec.Body.String(), "${GITHUB_TOKEN}") {
+		t.Fatalf("install response leaked secret material: %s", rec.Body.String())
+	}
+	if _, ok := manager.ResolveServerName("github"); !ok {
+		t.Fatalf("enabled marketplace provider was not registered with MCP manager")
+	}
+	var response mcpProviderInstallTemplateResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode install response: %v", err)
+	}
+	if response.ProviderID != "mcp:github" || response.ServerKey != "github" {
+		t.Fatalf("unexpected install response: %+v", response)
+	}
+	if len(response.Providers.Providers) != 1 || response.Providers.Providers[0].Origin != mcpproviderpkg.OriginMarketplace || response.Providers.Providers[0].DisplayName != "GitHub" {
+		t.Fatalf("expected marketplace provider in refreshed list: %+v", response.Providers)
+	}
+	settings, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	for _, want := range []string{`"github"`, `"mcp:github": true`, `"origin": "marketplace"`, `"${GITHUB_TOKEN}"`} {
+		if !strings.Contains(string(settings), want) {
+			t.Fatalf("settings missing %s: %s", want, settings)
+		}
+	}
+}
+
+func TestMCPProviderInstallTemplateReportsMissingParameter(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	body := `{
+		"template": {
+			"key": "docs",
+			"command": "uvx docs-server --root {{root@string::Docs root}}"
+		}
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/install-template", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("install template POST = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var response mcpProviderInstallTemplateResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode missing response: %v", err)
+	}
+	if len(response.Missing) != 1 || response.Missing[0].Name != "root" {
+		t.Fatalf("expected missing root parameter: %+v", response)
+	}
+}
+
+func TestMCPProviderInstallDeepLinkDecodesTemplate(t *testing.T) {
+	dir := t.TempDir()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	template := `{"key":"docs","name":"Docs","url":"https://docs.example.test/mcp"}`
+	link := "tastecode://install-mcp#" + base64.RawURLEncoding.EncodeToString([]byte(template))
+	body := fmt.Sprintf(`{"link":%q}`, link)
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/install-deeplink", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("install deeplink POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	var response mcpProviderInstallDeepLinkResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode deeplink response: %v", err)
+	}
+	if response.Template.Key != "docs" || response.Template.URL != "https://docs.example.test/mcp" || !strings.Contains(response.ConfigPreview, "docs.example.test") {
+		t.Fatalf("unexpected deeplink response: %+v", response)
+	}
+}
+
+func TestMCPProviderCatalogEndpointFetchesTemplates(t *testing.T) {
+	dir := t.TempDir()
+	catalogServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"servers":[{"key":"docs","name":"Docs","url":"https://docs.example.test/mcp"}]}`))
+	}))
+	defer catalogServer.Close()
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers/catalog?url="+url.QueryEscape(catalogServer.URL), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("catalog GET = %d: %s", rec.Code, rec.Body.String())
+	}
+	var response mcpproviderpkg.MarketplaceCatalog
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode catalog response: %v", err)
+	}
+	if len(response.Templates) != 1 || response.Templates[0].Key != "docs" {
+		t.Fatalf("unexpected catalog response: %+v", response)
+	}
+}
+
+func TestMCPProvidersEndpointListsManualConfigWithoutConfigValues(t *testing.T) {
+	dir := t.TempDir()
+	runtimeConfig := config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Mcp: config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+				"filesystem": {
+					Scope: config.ConfigSourceUser,
+					Config: config.McpStdioServerConfig{
+						Command: "npx",
+						Args:    []string{"-y", "@modelcontextprotocol/server-filesystem", dir},
+						Env:     map[string]string{"FILESYSTEM_TOKEN": "secret-token-value"},
+					},
+				},
+			}},
+			MCPProviders: config.RuntimeMCPProviderConfig{
+				ApprovalPolicies: map[string]string{"mcp:filesystem": "once"},
+			},
+		},
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), RuntimeConfig: runtimeConfig})
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET providers = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 {
+		t.Fatalf("providers len = %d: %+v", len(body.Providers), body)
+	}
+	provider := body.Providers[0]
+	if provider.ID != "mcp:filesystem" || provider.Origin != mcpproviderpkg.OriginManual || provider.ConfigScope != "user" {
+		t.Fatalf("unexpected manual provider: %+v", provider)
+	}
+	if provider.ApprovalPolicy != "once" {
+		t.Fatalf("approval policy = %q, want once", provider.ApprovalPolicy)
+	}
+	if provider.Transport != "stdio" || provider.Command != "npx" || provider.AuthType != "env" || !provider.AuthRequired {
+		t.Fatalf("unexpected manual provider metadata: %+v", provider)
+	}
+	if len(provider.ConfigKeys) != 1 || provider.ConfigKeys[0] != "FILESYSTEM_TOKEN" {
+		t.Fatalf("expected only config key names, got %+v", provider.ConfigKeys)
+	}
+	if strings.Contains(rec.Body.String(), "secret-token-value") {
+		t.Fatalf("providers response leaked env value: %s", rec.Body.String())
+	}
+}
+
+func TestMCPProvidersEndpointListsCachedPromptsAndResources(t *testing.T) {
+	dir := t.TempDir()
+	mcpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mcppkg.JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode MCP request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			writeMCPJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{"prompts": map[string]interface{}{}, "resources": map[string]interface{}{}},
+				"serverInfo":      map[string]interface{}{"name": "docs", "version": "1.0.0"},
+			})
+		case "prompts/list":
+			writeMCPJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"prompts": []map[string]interface{}{
+					{
+						"name":        "summarize",
+						"description": "Summarize docs",
+						"arguments": []map[string]interface{}{
+							{
+								"name":        "topic",
+								"description": "Topic to summarize",
+								"required":    true,
+							},
+						},
+					},
+				},
+			})
+		case "resources/list":
+			writeMCPJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"resources": []map[string]interface{}{
+					{
+						"uri":         "file:///tmp/demo.md",
+						"name":        "demo.md",
+						"description": "Demo markdown",
+						"mimeType":    "text/markdown",
+					},
+				},
+			})
+		default:
+			t.Fatalf("unexpected MCP JSON-RPC method: %s", req.Method)
+		}
+	}))
+	defer mcpServer.Close()
+
+	runtimeConfig := config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Mcp: config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+				"docs": {
+					Scope: config.ConfigSourceUser,
+					Config: config.McpRemoteServerConfig{
+						Transport: "http",
+						URL:       mcpServer.URL,
+					},
+				},
+			}},
+		},
+	}
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:      "docs",
+		Transport: "http",
+		URL:       mcpServer.URL,
+	}}, 1000, 1000)
+	if _, err := manager.ListPrompts(context.Background(), "docs"); err != nil {
+		t.Fatalf("ListPrompts: %v", err)
+	}
+	if _, err := manager.ListResources(context.Background(), "docs"); err != nil {
+		t.Fatalf("ListResources: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), RuntimeConfig: runtimeConfig, MCPManager: manager})
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET providers = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 {
+		t.Fatalf("providers len = %d: %+v", len(body.Providers), body)
+	}
+	provider := body.Providers[0]
+	if provider.PromptCount != 1 || len(provider.Prompts) != 1 {
+		t.Fatalf("expected cached provider prompt: %+v", provider)
+	}
+	if provider.Prompts[0].Name != "summarize" || len(provider.Prompts[0].Arguments) != 1 || !provider.Prompts[0].Arguments[0].Required {
+		t.Fatalf("unexpected prompt metadata: %+v", provider.Prompts[0])
+	}
+	if provider.ResourceCount != 1 || len(provider.Resources) != 1 {
+		t.Fatalf("expected cached provider resource: %+v", provider)
+	}
+	if provider.Resources[0].URI != "file:///tmp/demo.md" || provider.Resources[0].MIMEType != "text/markdown" {
+		t.Fatalf("unexpected resource metadata: %+v", provider.Resources[0])
+	}
+}
+
+func TestMCPProviderEnableActionPersistsManualProviderState(t *testing.T) {
+	dir := t.TempDir()
+	runtimeConfig := config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Mcp: config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+				"filesystem": {
+					Scope: config.ConfigSourceUser,
+					Config: config.McpStdioServerConfig{
+						Command: "npx",
+						Args:    []string{"-y", "@modelcontextprotocol/server-filesystem", dir},
+						Env:     map[string]string{"FILESYSTEM_TOKEN": "secret-token-value"},
+					},
+				},
+			}},
+		},
+	}
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:      "filesystem",
+		Transport: "stdio",
+		Command:   "npx",
+		Args:      []string{"-y", "@modelcontextprotocol/server-filesystem", dir},
+	}}, 1000, 1000)
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), RuntimeConfig: runtimeConfig, MCPManager: manager})
+
+	disableReq := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp:filesystem")+"/enabled", strings.NewReader(`{"enabled":false}`))
+	disableRec := httptest.NewRecorder()
+	handler.ServeHTTP(disableRec, disableReq)
+	if disableRec.Code != http.StatusOK {
+		t.Fatalf("manual provider disable POST = %d: %s", disableRec.Code, disableRec.Body.String())
+	}
+	if _, ok := manager.ResolveServerName("filesystem"); ok {
+		t.Fatalf("manual runtime server still registered after provider disable")
+	}
+	var disabled mcpproviderpkg.Response
+	if err := json.NewDecoder(disableRec.Body).Decode(&disabled); err != nil {
+		t.Fatalf("decode disabled providers: %v", err)
+	}
+	if len(disabled.Providers) != 1 || disabled.Providers[0].Active || disabled.Providers[0].Status != mcpproviderpkg.StatusDisabled {
+		t.Fatalf("expected disabled manual provider: %+v", disabled)
+	}
+	settings, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings after disable: %v", err)
+	}
+	if !strings.Contains(string(settings), `"mcp:filesystem": false`) {
+		t.Fatalf("settings missing disabled provider state: %s", settings)
+	}
+	if strings.Contains(disableRec.Body.String(), "secret-token-value") {
+		t.Fatalf("disable response leaked manual env value: %s", disableRec.Body.String())
+	}
+
+	enableReq := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp:filesystem")+"/enabled", strings.NewReader(`{"enabled":true}`))
+	enableRec := httptest.NewRecorder()
+	handler.ServeHTTP(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("manual provider enable POST = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+	if _, ok := manager.ResolveServerName("filesystem"); !ok {
+		t.Fatalf("manual runtime server not registered after provider enable")
+	}
+	var enabled mcpproviderpkg.Response
+	if err := json.NewDecoder(enableRec.Body).Decode(&enabled); err != nil {
+		t.Fatalf("decode enabled providers: %v", err)
+	}
+	if len(enabled.Providers) != 1 || !enabled.Providers[0].Active || enabled.Providers[0].RuntimeName != "filesystem" {
+		t.Fatalf("expected enabled manual provider: %+v", enabled)
+	}
+	settings, err = os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings after enable: %v", err)
+	}
+	if !strings.Contains(string(settings), `"mcp:filesystem": true`) {
+		t.Fatalf("settings missing enabled provider state: %s", settings)
+	}
+}
+
+func TestMCPProviderApprovalActionPersistsPolicyAndUpdatesRuntimeServer(t *testing.T) {
+	dir := t.TempDir()
+	runtimeConfig := config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Mcp: config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+				"filesystem": {
+					Scope:  config.ConfigSourceUser,
+					Config: config.McpStdioServerConfig{Command: "npx"},
+				},
+			}},
+		},
+	}
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:      "filesystem",
+		Transport: "stdio",
+		Command:   "npx",
+	}}, 1000, 1000)
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), RuntimeConfig: runtimeConfig, MCPManager: manager})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp:filesystem")+"/approval", strings.NewReader(`{"approvalPolicy":"always"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("approval POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 || body.Providers[0].ApprovalPolicy != "always" {
+		t.Fatalf("expected always approval policy: %+v", body)
+	}
+	approval, ok := manager.ApprovalForServer("filesystem")
+	if !ok || approval.ApprovalPolicy != "always" || approval.ProviderID != "mcp:filesystem" {
+		t.Fatalf("runtime approval metadata not updated: %+v ok=%v", approval, ok)
+	}
+	settings, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(settings), `"approvalPolicies"`) || !strings.Contains(string(settings), `"mcp:filesystem": "always"`) {
+		t.Fatalf("settings missing approval policy: %s", settings)
+	}
+}
+
+func TestMCPProviderEnableActionDisablesPluginProviderAndRuntimeServer(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"echo":{
+				"transport":"stdio",
+				"command":"node",
+				"args":["server.js"],
+				"smokeTests":[{"name":"list","tool":"__list_tools","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	runtimeName := pluginpkg.PluginMcpRuntimeServerName("mcp-demo@bundled", "echo")
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{Name: runtimeName, Transport: "stdio", Command: "node", Args: []string{"server.js"}}}, 1000, 1000)
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), MCPManager: manager})
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp-demo@bundled:echo")+"/enabled", strings.NewReader(`{"enabled":false}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("provider disable POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := manager.ResolveServerName(runtimeName); ok {
+		t.Fatalf("runtime server %q still registered after provider disable", runtimeName)
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 || body.Providers[0].Active || body.Providers[0].Status != mcpproviderpkg.StatusDisabled {
+		t.Fatalf("expected disabled provider response: %+v", body)
+	}
+	settings, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(settings), `"mcp-demo@bundled": false`) {
+		t.Fatalf("settings missing disabled plugin state: %s", settings)
+	}
+}
+
+func TestMCPProviderDisableRemovesModelFacingMCPTools(t *testing.T) {
+	dir := t.TempDir()
+	mcpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected MCP method: %s", r.Method)
+		}
+		var req mcppkg.JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode MCP request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			writeMCPJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
+				"serverInfo":      map[string]interface{}{"name": "mcp-demo", "version": "1.0.0"},
+			})
+		case "tools/list":
+			writeMCPJSONRPCResponse(t, w, req.ID, map[string]interface{}{
+				"tools": []map[string]interface{}{
+					{
+						"name":        "echo",
+						"description": "Echo input",
+						"inputSchema": map[string]interface{}{"type": "object"},
+					},
+				},
+			})
+		default:
+			t.Fatalf("unexpected MCP JSON-RPC method: %s", req.Method)
+		}
+	}))
+	defer mcpServer.Close()
+
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := fmt.Sprintf(`{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"echo":{
+				"transport":"http",
+				"url":%q,
+				"smokeTests":[{"name":"list","tool":"echo","expect":{"success":true}}]
+			}
+		}
+	}`, mcpServer.URL)
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	runtimeName := pluginpkg.PluginMcpRuntimeServerName("mcp-demo@bundled", "echo")
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:      runtimeName,
+		Transport: "http",
+		URL:       mcpServer.URL,
+	}}, 1000, 1000)
+	exec := runtimepkg.NewToolExecutorWithMCP(dir, manager)
+	before, err := exec.Execute(context.Background(), "mcp", `{"tool":"__list_tools"}`)
+	if err != nil {
+		t.Fatalf("mcp __list_tools before disable: %v", err)
+	}
+	if !strings.Contains(before, `"name":"echo"`) || !strings.Contains(before, runtimeName) {
+		t.Fatalf("expected model-facing MCP tools before disable, got: %s", before)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), MCPManager: manager})
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp-demo@bundled:echo")+"/enabled", strings.NewReader(`{"enabled":false}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("provider disable POST = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	after, err := exec.Execute(context.Background(), "mcp", `{"tool":"__list_tools"}`)
+	if err != nil {
+		t.Fatalf("mcp __list_tools after disable: %v", err)
+	}
+	if strings.Contains(after, `"name":"echo"`) || strings.Contains(after, runtimeName) {
+		t.Fatalf("disabled provider still exposed model-facing MCP tool: %s", after)
+	}
+}
+
+func writeMCPJSONRPCResponse(t *testing.T, w http.ResponseWriter, id mcppkg.JsonRpcId, result interface{}) {
+	t.Helper()
+	if err := json.NewEncoder(w).Encode(mcppkg.JsonRpcResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Result:  result,
+	}); err != nil {
+		t.Fatalf("encode MCP JSON-RPC response: %v", err)
+	}
+}
+
+func TestMCPProviderEnableActionEnablesPluginProviderAndRuntimeServer(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"echo":{
+				"transport":"stdio",
+				"command":"node",
+				"args":["server.js"],
+				"smokeTests":[{"name":"list","tool":"__list_tools","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	runtimeName := pluginpkg.PluginMcpRuntimeServerName("mcp-demo@bundled", "echo")
+	manager := mcppkg.NewMcpServerManager(nil, 1000, 1000)
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: filepath.Join(dir, ".tastecode"),
+		MCPManager: manager,
+		PluginConfig: config.RuntimePluginConfig{
+			EnabledPlugins: map[string]bool{"mcp-demo@bundled": false},
+		},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp-demo@bundled:echo")+"/enabled", strings.NewReader(`{"enabled":true}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("provider enable POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := manager.ResolveServerName(runtimeName); !ok {
+		t.Fatalf("runtime server %q not registered after provider enable", runtimeName)
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 || !body.Providers[0].Active || body.Providers[0].RuntimeName != runtimeName {
+		t.Fatalf("expected enabled provider response: %+v", body)
+	}
+	settings, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	if !strings.Contains(string(settings), `"mcp-demo@bundled": true`) {
+		t.Fatalf("settings missing enabled plugin state: %s", settings)
+	}
+}
+
+func TestMCPProviderSecretActionStoresSecretAndRegistersRuntimeServer(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"stdio",
+				"command":"node",
+				"args":["server.js"],
+				"env":{"GITHUB_TOKEN":{"secret":true,"required":true,"scope":"user","prompt":"GitHub token"}},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	runtimeName := pluginpkg.PluginMcpRuntimeServerName("mcp-demo@bundled", "github")
+	manager := mcppkg.NewMcpServerManager(nil, 1000, 1000)
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode"), MCPManager: manager})
+	secretValue := "GITHUB_TOKEN_VALUE"
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp-demo@bundled:github")+"/secret", strings.NewReader(`{"key":"GITHUB_TOKEN","value":"`+secretValue+`"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("provider secret POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), secretValue) {
+		t.Fatalf("provider secret response leaked submitted value: %s", rec.Body.String())
+	}
+	if _, ok := manager.ResolveServerName(runtimeName); !ok {
+		t.Fatalf("runtime server %q was not registered after provider secret", runtimeName)
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 || len(body.Providers[0].MissingSecrets) != 0 || body.Providers[0].Status == mcpproviderpkg.StatusBlockedMissingSecret {
+		t.Fatalf("expected unblocked provider after secret: %+v", body)
+	}
+	secretPath := pluginmcppkg.SecretStorePath(filepath.Join(dir, ".tastecode"))
+	stored, err := pluginmcppkg.LoadFileSecretStore(secretPath)
+	if err != nil {
+		t.Fatalf("load persisted secret store: %v", err)
+	}
+	storageKey := pluginmcppkg.MissingSecretStorageKey("mcp-demo@bundled", "github", "GITHUB_TOKEN")
+	if stored[storageKey] != secretValue {
+		t.Fatalf("persisted secret not found")
+	}
+	info, err := os.Stat(secretPath)
+	if err != nil {
+		t.Fatalf("stat persisted secret store: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("persisted secret store mode = %v, want 0600", got)
+	}
+	if settings, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json")); err == nil && strings.Contains(string(settings), secretValue) {
+		t.Fatalf("settings.json leaked submitted secret")
+	}
+	freshHandler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	freshReq := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	freshRec := httptest.NewRecorder()
+	freshHandler.ServeHTTP(freshRec, freshReq)
+	if freshRec.Code != http.StatusOK {
+		t.Fatalf("fresh providers GET = %d: %s", freshRec.Code, freshRec.Body.String())
+	}
+	var freshBody mcpproviderpkg.Response
+	if err := json.NewDecoder(freshRec.Body).Decode(&freshBody); err != nil {
+		t.Fatalf("decode fresh providers: %v", err)
+	}
+	if len(freshBody.Providers) != 1 || len(freshBody.Providers[0].MissingSecrets) != 0 || freshBody.Providers[0].Status == mcpproviderpkg.StatusBlockedMissingSecret {
+		t.Fatalf("expected persisted secret to unblock fresh handler: %+v", freshBody)
+	}
+}
+
+func TestMCPProviderSecretActionRejectsUndeclaredSecret(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"github":{
+				"transport":"stdio",
+				"command":"node",
+				"env":{"GITHUB_TOKEN":{"secret":true,"required":true,"scope":"user"}},
+				"smokeTests":[{"name":"me","tool":"get_me","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp-demo@bundled:github")+"/secret", strings.NewReader(`{"key":"OTHER_TOKEN","value":"secret"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("provider undeclared secret POST = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMCPProviderRetryActionReturnsProviderList(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"mcp-demo",
+		"version":"1.0.0",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"echo":{
+				"transport":"stdio",
+				"command":"node",
+				"smokeTests":[{"name":"list","tool":"__list_tools","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/providers/"+url.PathEscape("mcp-demo@bundled:echo")+"/retry", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("provider retry POST = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 || body.Providers[0].ID != "mcp-demo@bundled:echo" {
+		t.Fatalf("unexpected provider retry response: %+v", body)
 	}
 }
 

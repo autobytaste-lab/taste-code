@@ -290,7 +290,7 @@ func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor
 		pluginManager.SetMCPConnectRegistry(mcpConnectRegistry)
 	}
 	integrations.PluginManager = pluginManager
-	mcpConfigs, unsupportedMCP := mcpServerConfigsFromRuntimeConfig(cfg.FeatureConfig.Mcp, pluginManager)
+	mcpConfigs, unsupportedMCP := mcpServerConfigsFromRuntimeConfig(cfg.FeatureConfig.Mcp, pluginManager, cfg.FeatureConfig.MCPProviders)
 	integrations.MCPManager = mcpServerManagerFromConfigs(mcpConfigs, unsupportedMCP, configHome)
 	if integrations.MCPManager != nil {
 		cleanups = append(cleanups, func() {

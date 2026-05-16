@@ -1,0 +1,155 @@
+package mcpprovider
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const DefaultMarketplaceCatalogURL = "https://mcpsvr.com/servers.json"
+
+type MarketplaceCatalogOptions struct {
+	URL       string
+	CachePath string
+	TTL       time.Duration
+	Client    *http.Client
+}
+
+type MarketplaceCatalog struct {
+	Templates []MarketplaceTemplate `json:"templates"`
+	SourceURL string                `json:"sourceUrl"`
+	FetchedAt string                `json:"fetchedAt,omitempty"`
+	Cached    bool                  `json:"cached,omitempty"`
+}
+
+func FetchMarketplaceCatalog(ctx context.Context, options MarketplaceCatalogOptions) (MarketplaceCatalog, error) {
+	sourceURL := strings.TrimSpace(options.URL)
+	if sourceURL == "" {
+		sourceURL = DefaultMarketplaceCatalogURL
+	}
+	ttl := options.TTL
+	if ttl <= 0 {
+		ttl = time.Hour
+	}
+	if strings.TrimSpace(options.CachePath) != "" {
+		if catalog, ok := cachedMarketplaceCatalog(options.CachePath, sourceURL, ttl); ok {
+			return catalog, nil
+		}
+	}
+	client := options.Client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	if err != nil {
+		return MarketplaceCatalog{}, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if strings.TrimSpace(options.CachePath) != "" {
+			if catalog, ok := cachedMarketplaceCatalog(options.CachePath, sourceURL, 0); ok {
+				catalog.Cached = true
+				return catalog, nil
+			}
+		}
+		return MarketplaceCatalog{}, fmt.Errorf("fetch marketplace catalog: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return MarketplaceCatalog{}, fmt.Errorf("fetch marketplace catalog: HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return MarketplaceCatalog{}, fmt.Errorf("read marketplace catalog: %w", err)
+	}
+	catalog, err := ParseMarketplaceCatalog(data)
+	if err != nil {
+		return MarketplaceCatalog{}, err
+	}
+	catalog.SourceURL = sourceURL
+	catalog.FetchedAt = time.Now().UTC().Format(time.RFC3339)
+	if strings.TrimSpace(options.CachePath) != "" {
+		_ = writeMarketplaceCatalogCache(options.CachePath, catalog)
+	}
+	return catalog, nil
+}
+
+func ParseMarketplaceCatalog(data []byte) (MarketplaceCatalog, error) {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return MarketplaceCatalog{}, fmt.Errorf("marketplace catalog is empty")
+	}
+	var templates []MarketplaceTemplate
+	if len(data) > 0 && data[0] == '[' {
+		if err := json.Unmarshal(data, &templates); err != nil {
+			return MarketplaceCatalog{}, fmt.Errorf("parse marketplace catalog: %w", err)
+		}
+	} else {
+		var wrapped struct {
+			Servers   []MarketplaceTemplate `json:"servers"`
+			Templates []MarketplaceTemplate `json:"templates"`
+		}
+		if err := json.Unmarshal(data, &wrapped); err != nil {
+			return MarketplaceCatalog{}, fmt.Errorf("parse marketplace catalog: %w", err)
+		}
+		if len(wrapped.Servers) > 0 {
+			templates = wrapped.Servers
+		} else {
+			templates = wrapped.Templates
+		}
+	}
+	out := make([]MarketplaceTemplate, 0, len(templates))
+	for _, template := range templates {
+		template = normalizeMarketplaceTemplate(template)
+		if strings.TrimSpace(template.Key) == "" && strings.TrimSpace(template.Name) == "" {
+			continue
+		}
+		out = append(out, template)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(firstNonEmpty(out[i].Name, out[i].Key)) < strings.ToLower(firstNonEmpty(out[j].Name, out[j].Key))
+	})
+	return MarketplaceCatalog{Templates: out}, nil
+}
+
+func cachedMarketplaceCatalog(path, sourceURL string, ttl time.Duration) (MarketplaceCatalog, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return MarketplaceCatalog{}, false
+	}
+	if ttl > 0 && time.Since(info.ModTime()) > ttl {
+		return MarketplaceCatalog{}, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return MarketplaceCatalog{}, false
+	}
+	var catalog MarketplaceCatalog
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		return MarketplaceCatalog{}, false
+	}
+	if strings.TrimSpace(catalog.SourceURL) != "" && catalog.SourceURL != sourceURL {
+		return MarketplaceCatalog{}, false
+	}
+	catalog.Cached = true
+	return catalog, true
+}
+
+func writeMarketplaceCatalogCache(path string, catalog MarketplaceCatalog) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(catalog, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0644)
+}

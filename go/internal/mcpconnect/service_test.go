@@ -1,6 +1,7 @@
 package mcpconnect
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -104,6 +105,16 @@ func TestRegistryUpsertsMCPClientWithoutSecrets(t *testing.T) {
 	if !strings.Contains(string(raw), "<redacted>") {
 		t.Fatalf("registry should preserve redacted diagnostic: %s", string(raw))
 	}
+	var storedEntries []ClientEntry
+	if err := json.Unmarshal(raw, &storedEntries); err != nil {
+		t.Fatalf("unmarshal stored registry: %v", err)
+	}
+	if len(storedEntries) != 1 || storedEntries[0].ServerConfig["url"] != "https://api.githubcopilot.com/mcp/" {
+		t.Fatalf("registry did not persist server config: %+v", storedEntries)
+	}
+	if _, ok := ServerConfigFromEntry(storedEntries[0]); !ok {
+		t.Fatalf("stored registry entry should produce runtime server config: %+v", storedEntries[0])
+	}
 }
 
 func TestRegistryUpsertUpdatesExistingEntry(t *testing.T) {
@@ -175,6 +186,20 @@ func TestServiceConfirmWritesSettingsAndCreatesNotConnectedEntry(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Status != StatusNotConnected {
 		t.Fatalf("entries = %+v", entries)
+	}
+}
+
+func TestServerConfigFromEntryFallsBackToTransportSummary(t *testing.T) {
+	cfg, ok := ServerConfigFromEntry(ClientEntry{
+		ID:               "mcp-client-docs",
+		ServerKey:        "remote-docs",
+		TransportSummary: "streamable_http https://docs.example.test/mcp",
+	})
+	if !ok {
+		t.Fatal("ServerConfigFromEntry returned false")
+	}
+	if cfg.Name != "remote-docs" || cfg.Transport != "streamable_http" || cfg.URL != "https://docs.example.test/mcp" {
+		t.Fatalf("unexpected config: %+v", cfg)
 	}
 }
 

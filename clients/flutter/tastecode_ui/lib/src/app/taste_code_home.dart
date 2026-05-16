@@ -2,9 +2,10 @@
 part of '../tastecode_ui.dart';
 
 class TasteCodeHome extends StatefulWidget {
-  const TasteCodeHome({super.key, required this.api});
+  const TasteCodeHome({super.key, required this.api, this.deepLinkBridge});
 
   final TasteCodeApi api;
+  final TasteCodeDeepLinkBridge? deepLinkBridge;
 
   @override
   State<TasteCodeHome> createState() => _TasteCodeHomeState();
@@ -112,6 +113,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _knownPluginTabIds = <String>{};
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
   final _browserTabs = <_BrowserPanelTab>[];
+  TasteCodeDeepLinkBridge? _deepLinkBridge;
+  StreamSubscription<String>? _deepLinkSubscription;
+  String _pendingMcpInstallDeepLink = '';
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
   bool _serverOnline = false;
   String _serverStatusDetail = 'Checking runtime';
@@ -130,6 +134,44 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     unawaited(_loadPersistedSidebarProjects());
     _loadSession();
     _startServerStatusPolling();
+    _startDeepLinkBridge();
+  }
+
+  void _startDeepLinkBridge() {
+    final bridge = widget.deepLinkBridge ?? TasteCodeDeepLinkBridge();
+    _deepLinkBridge = bridge;
+    _deepLinkSubscription = bridge.links.listen(_handleDeepLink);
+    unawaited(
+      bridge.start().then((links) {
+        for (final link in links) {
+          _handleDeepLink(link);
+        }
+      }).catchError((_) {
+        return null;
+      }),
+    );
+  }
+
+  void _handleDeepLink(String link) {
+    final normalized = link.trim();
+    if (normalized.isEmpty || !mounted) {
+      return;
+    }
+    _setHomeState(() {
+      _pendingMcpInstallDeepLink = normalized;
+      _pluginsPageVisible = true;
+      _providerManagerPageVisible = false;
+      _status = 'mcp install';
+    });
+  }
+
+  void _consumeMcpInstallDeepLink() {
+    if (_pendingMcpInstallDeepLink.isEmpty || !mounted) {
+      return;
+    }
+    _setHomeState(() {
+      _pendingMcpInstallDeepLink = '';
+    });
   }
 
   void _setHomeState(VoidCallback update) => setState(update);
@@ -174,6 +216,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _autoDiffRefreshTimer?.cancel();
     _serverStatusTimer?.cancel();
     _superpowerSubscription?.cancel();
+    unawaited(_deepLinkSubscription?.cancel());
+    if (widget.deepLinkBridge == null) {
+      _deepLinkBridge?.dispose();
+    }
     for (final subscription in _workforceSubscriptions.values) {
       unawaited(subscription.cancel());
     }
