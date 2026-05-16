@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	osexec "os/exec"
 	"path/filepath"
@@ -882,6 +884,136 @@ sys.exit(1)
 	if strings.Contains(out, `"tools":null`) || strings.Contains(out, `"ServerName"`) || strings.Contains(out, `"Error"`) || strings.Contains(out, `"Context"`) {
 		t.Fatalf("mcp __list_tools should not expose null tools or Go field names, got: %s", out)
 	}
+}
+
+func TestToolExecutorMcpApprovalPolicyRequiresPrompt(t *testing.T) {
+	server, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer server.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:           "docs",
+		Transport:      "http",
+		URL:            server.URL,
+		ProviderID:     "mcp:docs",
+		DisplayName:    "Docs",
+		ApprovalPolicy: config.MCPProviderApprovalAlways,
+	}}, 1000, 1000)
+	exec := NewToolExecutorWithMCPApproval(t.TempDir(), manager, nil)
+
+	_, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+	if err == nil || !strings.Contains(err.Error(), "requires approval") {
+		t.Fatalf("expected approval error, got %v", err)
+	}
+	if *callCount != 0 {
+		t.Fatalf("tools/call should not run before approval, got %d calls", *callCount)
+	}
+}
+
+func TestToolExecutorMcpApprovalPolicyOnceCachesGrant(t *testing.T) {
+	server, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer server.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:           "docs",
+		Transport:      "http",
+		URL:            server.URL,
+		ProviderID:     "mcp:docs",
+		DisplayName:    "Docs",
+		ApprovalPolicy: config.MCPProviderApprovalOnce,
+	}}, 1000, 1000)
+	prompter := &countingMCPApprovalPrompter{allow: true}
+	exec := NewToolExecutorWithMCPApproval(t.TempDir(), manager, prompter)
+
+	for i := 0; i < 2; i++ {
+		out, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+		if err != nil {
+			t.Fatalf("mcp call %d failed: %v", i, err)
+		}
+		if !strings.Contains(out, "echo:hi") {
+			t.Fatalf("unexpected mcp output %d: %s", i, out)
+		}
+	}
+	if prompter.calls != 1 {
+		t.Fatalf("approval prompt calls = %d, want 1", prompter.calls)
+	}
+	if *callCount != 2 {
+		t.Fatalf("tools/call count = %d, want 2", *callCount)
+	}
+}
+
+func newRuntimeMCPApprovalTestServer(t *testing.T) (*httptest.Server, *int) {
+	t.Helper()
+	callCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mcppkg.JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode MCP request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		response := func(result interface{}) {
+			if err := json.NewEncoder(w).Encode(mcppkg.JsonRpcResponse{JSONRPC: "2.0", ID: req.ID, Result: result}); err != nil {
+				t.Fatalf("encode MCP response: %v", err)
+			}
+		}
+		switch req.Method {
+		case "initialize":
+			response(map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
+				"serverInfo":      map[string]interface{}{"name": "docs", "version": "1.0.0"},
+			})
+		case "tools/list":
+			response(map[string]interface{}{
+				"tools": []map[string]interface{}{
+					{"name": "echo", "description": "Echo text"},
+				},
+			})
+		case "tools/call":
+			callCount++
+			response(map[string]interface{}{
+				"content": []map[string]interface{}{{"type": "text", "text": "echo:hi"}},
+				"isError": false,
+			})
+		default:
+			t.Fatalf("unexpected MCP method: %s", req.Method)
+		}
+	}))
+	return server, &callCount
+}
+
+type countingMCPApprovalPrompter struct {
+	allow bool
+	calls int
+}
+
+func (p *countingMCPApprovalPrompter) Decide(req *PermissionRequest) PermissionPromptDecision {
+	p.calls++
+	if p.allow {
+		return PromptAllow
+	}
+	return PromptDeny
+}
+
+func (p *countingMCPApprovalPrompter) GetDeniedReason() string { return "denied" }
+func (p *countingMCPApprovalPrompter) FormatDenyReason(toolName, ruleRaw string) string {
+	return "denied"
+}
+func (p *countingMCPApprovalPrompter) FormatHookDenied(toolName string) string {
+	return "denied"
+}
+func (p *countingMCPApprovalPrompter) FormatHookAskReason(toolName string) string {
+	return "ask"
+}
+func (p *countingMCPApprovalPrompter) FormatAskReason(toolName, ruleRaw string) string {
+	return "ask"
+}
+func (p *countingMCPApprovalPrompter) FormatEscalationReason(toolName, currentMode, requiredMode string) string {
+	return "approval required"
+}
+func (p *countingMCPApprovalPrompter) FormatDefaultDenied(toolName, requiredMode, currentMode string) string {
+	return "denied"
 }
 
 func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {

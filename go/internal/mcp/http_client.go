@@ -118,7 +118,7 @@ func (c *McpHTTPClient) postJSONRPC(ctx context.Context, payload []byte) (*JsonR
 func (c *McpHTTPClient) resolvedHeaders(ctx context.Context) (map[string]string, error) {
 	headers := make(map[string]string, len(c.headers))
 	for key, value := range c.headers {
-		headers[key] = value
+		headers[key] = expandMcpEnvRefs(value)
 	}
 	if strings.TrimSpace(c.headersHelper) == "" {
 		return headers, nil

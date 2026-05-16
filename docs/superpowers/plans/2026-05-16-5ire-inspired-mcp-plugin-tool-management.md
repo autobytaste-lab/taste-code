@@ -214,6 +214,75 @@ The JSON should accept the same marketplace template shape. The handler should o
 
 ## Implementation Phases
 
+## Progress Update: 2026-05-16
+
+Built so far:
+
+- Added the backend provider compiler in `go/internal/mcpprovider/provider.go`.
+- Compiles MCP providers from plugin `mcpServers`, MCP Connect registry summaries, and manual top-level MCP config.
+- Provider records now expose origin, active state, runtime name, transport, auth type, config key names, missing secret prompts, cached tools, resource count, phase, status, and last errors without returning raw secret/env/header values.
+- Added provider web routes in `go/internal/webui/server.go`:
+  - `GET /api/mcp/providers`
+  - `GET /api/mcp/providers/{id}`
+  - `POST /api/mcp/providers/{id}/enabled`
+  - `POST /api/mcp/providers/{id}/secret`
+  - `POST /api/mcp/providers/{id}/retry`
+  - `POST /api/mcp/providers/{id}/oauth`
+- Added plugin-backed provider activation/deactivation against the existing `McpServerManager`.
+- Added plugin-backed secret submission that stores only the runtime secret value in the existing in-memory plugin MCP secret resolver and re-registers the provider runtime config when ready.
+- Added retry behavior that restarts an existing runtime MCP server or registers an active plugin-backed provider if it is missing.
+- Exported `MCPServerConfigFromPluginSpec` from `go/internal/plugin/manager.go` so provider routes can reuse the same runtime config conversion as plugin startup.
+- Added Go tests for provider list/detail, plugin missing-secret blocking, MCP Connect provider compilation, manual config redaction, enable/disable runtime state, secret validation, and retry response shape.
+- Added Flutter provider DTOs and API methods in `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`.
+- Added Flutter model/API tests for provider parsing, route encoding, enable, secret submission, retry, detail, and OAuth route wrappers.
+- Added a provider-first Flutter surface under the Plugins page with an `MCP Providers` tab, provider list/detail views, status/action controls, missing-secret entry, OAuth entry, retry, and tool display.
+- Linked plugin MCP server detail cards to their matching provider detail records.
+- Added widget coverage for the MCP provider tab and detail view.
+- Added backend regression coverage proving provider disable removes cached provider tools from the model-facing `mcp __list_tools` runtime path.
+- Added durable `mcpProviders.enabled` settings state for non-plugin providers.
+- Manual MCP providers can now be disabled/enabled through the provider API, persist to `.tastecode/settings.json`, and remove/re-add their runtime MCP server config.
+- MCP Connect provider summaries now honor persisted `mcpProviders.enabled` state and stop reporting tools/resources while disabled.
+- Updated the Flutter provider toggle so manual providers can be toggled from the `MCP Providers` tab.
+- MCP Connect registry entries now persist the runtime MCP server config needed to reactivate a provider.
+- MCP Connect providers can now be disabled/enabled from provider state and re-added to `McpServerManager` from the registry even when the live top-level `mcpServers` runtime config is absent.
+- Added a transport-summary fallback for older MCP Connect registry entries that do not yet have `serverConfig`.
+- Provider records now include cached MCP resource metadata in addition to resource counts.
+- Exported cached runtime resources from `McpServerManager` without triggering network/process discovery during provider list/detail reads.
+- Added a Flutter `Resources` panel in provider details and resource-count provider pills when resource metadata is available.
+- Added MCPSvr-style marketplace template parsing in `go/internal/mcpprovider/marketplace.go`.
+- Marketplace templates now support `{{name@type::description}}` placeholder extraction, required non-secret parameter validation, secret placeholder rendering as environment references, unsafe command rejection, stdio templates, and remote URL/header templates.
+- Added redacted config preview generation for marketplace templates without raw secret values.
+- Added durable marketplace provider metadata under `mcpProviders.installed` so installed templates compile back as `origin: marketplace` providers instead of anonymous manual providers.
+- Added `POST /api/mcp/providers/install-template` to persist a rendered marketplace template into `.tastecode/settings.json`, optionally enable it, update in-memory runtime config, and register it with `McpServerManager`.
+- Added `POST /api/mcp/providers/install-deeplink` to decode `tastecode://install-mcp#<base64-json>` templates and return extracted parameters/preview for a wizard flow.
+- Added MCPSvr remote catalog parsing/fetching with a TTL cache and safe cached fallback.
+- Added `GET /api/mcp/providers/catalog` with optional catalog URL override for marketplace drawer/search flows.
+- MCP env/header values now expand `${ENV_VAR}` at runtime, allowing marketplace-installed secret placeholders to stay out of settings while still resolving from the process environment.
+- Added Flutter marketplace catalog, install-template, and deep-link DTOs/API methods.
+- Added a Flutter MCP Marketplace dialog from the provider tab with catalog loading, search/filtering, template summaries, parameter and secret-env input fields, disabled-by-default installs, and post-install provider refresh.
+- Added widget coverage for installing an MCP marketplace template through the provider-first UI.
+- Added a reusable provider lifecycle manager in `go/internal/mcpprovider/lifecycle.go` that owns runtime add/remove/retry decisions, skips providers blocked by missing secrets, re-adds active unregistered providers on retry, and delegates cache clearing to the existing `McpServerManager` removal/restart paths.
+- Updated provider enable, retry, secret unblock, and marketplace install paths to use the shared lifecycle manager instead of each web handler manipulating `McpServerManager` directly.
+- Added MCP `prompts/list` discovery and caching in `McpServerManager`, including cached prompt reads that do not trigger process or network I/O during provider list/detail requests.
+- Provider records now expose cached prompt metadata and prompt counts alongside tools and resources.
+- Added Flutter provider prompt models and a Prompts panel in provider details, with focused model/widget coverage.
+- Added durable provider-level approval policy under `mcpProviders.approvalPolicies`, exposed as `approvalPolicy` on provider records.
+- Added `POST /api/mcp/providers/{id}/approval` plus Flutter API/model support and a provider detail approval control for `never`, `once`, and `always`.
+- Runtime MCP server configs now carry provider id, display name, and approval policy metadata.
+- Model-facing `mcp` tool calls now enforce provider approval before `tools/call`; `once` caches a per-runtime provider grant, `always` prompts every call, and calls are denied when approval is required but no permission prompter is available.
+- Registered the native macOS `tastecode://` URL scheme and added an Apple-event handler that queues incoming links through a Flutter `MethodChannel`.
+- Added a Flutter `TasteCodeDeepLinkBridge` and app-level routing so `tastecode://install-mcp#<base64-json>` opens the Plugins page, previews the link through `POST /api/mcp/providers/install-deeplink`, and launches the same MCP provider install wizard used by marketplace templates.
+- Added Flutter unit/widget coverage for queued deep links and deep-link-driven MCP provider installs, and verified the macOS runner with a debug build.
+- Added a durable plugin MCP secret store under the TasteCode config home, loaded by the web runtime on startup and written with `0600` permissions when plugin/provider MCP secrets are submitted.
+- Provider and plugin MCP secret submission now write through the durable store, keep raw values out of settings/plugin manifests/API responses, and a fresh runtime handler can resolve persisted secrets to unblock providers after restart.
+- Added live MCP provider snapshot polling in the Flutter provider tab so provider status/capability changes from the existing backend manager snapshots update while the tab is open.
+
+Remaining work:
+
+- No remaining major work from this plan.
+- Optional hardening: replace the local `0600` plugin MCP secret store with an OS keychain-backed implementation when TasteCode selects a concrete cross-platform secrets backend.
+- Optional polish: add backend SSE/provider event streaming if provider status needs lower latency than the current tab-scoped snapshot polling.
+
 ### Phase 1: Provider Read Model
 
 Files likely touched:
@@ -341,4 +410,3 @@ Tasks:
 - **Secret handling:** marketplace templates often place placeholder secrets inside env/header values. TasteCode must convert these to secret refs.
 - **Compatibility:** existing MCP tool names and plugin DTOs should remain backward compatible while provider APIs are added.
 - **Process churn:** activation/deactivation should avoid spawning duplicate MCP server processes for the same runtime name.
-

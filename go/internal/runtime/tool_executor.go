@@ -33,14 +33,17 @@ func toJSON(v interface{}) (string, error) {
 
 // toolExecutor implements ToolExecutor by dispatching to registered tools.
 type toolExecutor struct {
-	fileOps         *tools.FileOps
-	baseDir         string
-	todoBaseDir     string
-	todoSessionID   string
-	todoSessionPath string
-	askUserQuestion AskUserQuestionHandler
-	mcpManager      *mcppkg.McpServerManager
-	browserManager  *browsertools.Manager
+	fileOps             *tools.FileOps
+	baseDir             string
+	todoBaseDir         string
+	todoSessionID       string
+	todoSessionPath     string
+	askUserQuestion     AskUserQuestionHandler
+	mcpManager          *mcppkg.McpServerManager
+	mcpApprovalPrompter PermissionPrompter
+	mcpApprovalMu       sync.Mutex
+	mcpApprovalGrants   map[string]struct{}
+	browserManager      *browsertools.Manager
 }
 
 // NewToolExecutor creates a new tool executor with the given base directory.
@@ -72,6 +75,15 @@ func NewToolExecutorWithMCP(baseDir string, manager *mcppkg.McpServerManager) To
 	}
 }
 
+func NewToolExecutorWithMCPApproval(baseDir string, manager *mcppkg.McpServerManager, prompter PermissionPrompter) ToolExecutor {
+	return &toolExecutor{
+		baseDir:             baseDir,
+		fileOps:             tools.NewFileOps(baseDir),
+		mcpManager:          manager,
+		mcpApprovalPrompter: prompter,
+	}
+}
+
 // NewToolExecutorWithAskUserQuestionAndMCP creates a tool executor with both TUI question handling and MCP transports.
 func NewToolExecutorWithAskUserQuestionAndMCP(baseDir string, handler AskUserQuestionHandler, manager *mcppkg.McpServerManager) ToolExecutor {
 	return &toolExecutor{
@@ -79,6 +91,16 @@ func NewToolExecutorWithAskUserQuestionAndMCP(baseDir string, handler AskUserQue
 		fileOps:         tools.NewFileOps(baseDir),
 		askUserQuestion: handler,
 		mcpManager:      manager,
+	}
+}
+
+func NewToolExecutorWithAskUserQuestionMCPAndApproval(baseDir string, handler AskUserQuestionHandler, manager *mcppkg.McpServerManager, prompter PermissionPrompter) ToolExecutor {
+	return &toolExecutor{
+		baseDir:             baseDir,
+		fileOps:             tools.NewFileOps(baseDir),
+		askUserQuestion:     handler,
+		mcpManager:          manager,
+		mcpApprovalPrompter: prompter,
 	}
 }
 
@@ -1403,6 +1425,9 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 	if params.Arguments == nil {
 		params.Arguments = map[string]interface{}{}
 	}
+	if err := t.authorizeMcpToolCall(params.Server, params.Tool, input); err != nil {
+		return "", err
+	}
 	_ = t.mcpManager.DiscoverToolsBestEffort(ctx)
 	result, err := t.mcpManager.CallTool(ctx, qualifyMcpToolName(params.Server, params.Tool), params.Arguments)
 	if err != nil {
@@ -1420,6 +1445,55 @@ func (t *toolExecutor) resolveMcpServerName(serverName string) string {
 		return resolved
 	}
 	return serverName
+}
+
+func (t *toolExecutor) authorizeMcpToolCall(serverName, toolName, input string) error {
+	if t == nil || t.mcpManager == nil {
+		return nil
+	}
+	approval, ok := t.mcpManager.ApprovalForServer(serverName)
+	if !ok || approval.ApprovalPolicy == config.MCPProviderApprovalNever {
+		return nil
+	}
+	grantKey := approval.ProviderID
+	if grantKey == "" {
+		grantKey = approval.ServerName
+	}
+	if approval.ApprovalPolicy == config.MCPProviderApprovalOnce {
+		t.mcpApprovalMu.Lock()
+		_, approved := t.mcpApprovalGrants[grantKey]
+		t.mcpApprovalMu.Unlock()
+		if approved {
+			return nil
+		}
+	}
+	reason := fmt.Sprintf("MCP provider %q requires approval to call tool %q on server %q", approval.DisplayName, toolName, approval.ServerName)
+	if t.mcpApprovalPrompter == nil {
+		return fmt.Errorf("%s, but no permission prompter is available", reason)
+	}
+	decision := t.mcpApprovalPrompter.Decide(&PermissionRequest{
+		ToolName:     "mcp",
+		Input:        input,
+		CurrentMode:  PermissionPrompt,
+		RequiredMode: PermissionPrompt,
+		Reason:       reason,
+	})
+	if decision != PromptAllow {
+		denied := strings.TrimSpace(t.mcpApprovalPrompter.GetDeniedReason())
+		if denied == "" {
+			denied = "MCP tool call denied by user"
+		}
+		return fmt.Errorf("%s", denied)
+	}
+	if approval.ApprovalPolicy == config.MCPProviderApprovalOnce {
+		t.mcpApprovalMu.Lock()
+		if t.mcpApprovalGrants == nil {
+			t.mcpApprovalGrants = map[string]struct{}{}
+		}
+		t.mcpApprovalGrants[grantKey] = struct{}{}
+		t.mcpApprovalMu.Unlock()
+	}
+	return nil
 }
 
 func qualifyMcpToolName(serverName, toolName string) string {

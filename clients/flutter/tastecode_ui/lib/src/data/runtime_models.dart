@@ -2343,6 +2343,138 @@ class TasteCodeApi {
     );
   }
 
+  Future<McpProvidersResponse> fetchMcpProviders() async {
+    final response = await _client.get(_uri('/api/mcp/providers'));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProvidersResponse.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<McpProviderDetailResponse> fetchMcpProvider(String id) async {
+    final response = await _client.get(
+      _uri('/api/mcp/providers/${Uri.encodeComponent(id)}'),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProviderDetailResponse.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<McpMarketplaceCatalog> fetchMcpProviderCatalog(
+      {String url = ''}) async {
+    final path = url.trim().isEmpty
+        ? '/api/mcp/providers/catalog'
+        : '/api/mcp/providers/catalog?url=${Uri.encodeQueryComponent(url.trim())}';
+    final response = await _client.get(_uri(path));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpMarketplaceCatalog.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<McpProvidersResponse> setMcpProviderEnabled(
+    String id,
+    bool enabled,
+  ) async {
+    final response = await _client.post(
+      _uri('/api/mcp/providers/${Uri.encodeComponent(id)}/enabled'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'enabled': enabled}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProvidersResponse.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<McpProvidersResponse> setMcpProviderApprovalPolicy(
+    String id,
+    String approvalPolicy,
+  ) async {
+    final response = await _client.post(
+      _uri('/api/mcp/providers/${Uri.encodeComponent(id)}/approval'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'approvalPolicy': approvalPolicy}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProvidersResponse.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<McpProvidersResponse> setMcpProviderSecret({
+    required String id,
+    required String key,
+    required String value,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/mcp/providers/${Uri.encodeComponent(id)}/secret'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'key': key, 'value': value}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProvidersResponse.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<McpProvidersResponse> retryMcpProvider(String id) async {
+    final response = await _client.post(
+      _uri('/api/mcp/providers/${Uri.encodeComponent(id)}/retry'),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProvidersResponse.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<PluginMcpOAuthBeginResult> beginMcpProviderOAuth(String id) async {
+    final response = await _client.post(
+      _uri('/api/mcp/providers/${Uri.encodeComponent(id)}/oauth'),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return PluginMcpOAuthBeginResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<McpProviderInstallTemplateResponse> installMcpProviderTemplate(
+    McpProviderInstallTemplateRequest request,
+  ) async {
+    final response = await _client.post(
+      _uri('/api/mcp/providers/install-template'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(request.toJson()),
+    );
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProviderInstallTemplateResponse.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<McpProviderInstallDeepLinkResponse> previewMcpProviderDeepLink(
+    String link,
+  ) async {
+    final response = await _client.post(
+      _uri('/api/mcp/providers/install-deeplink'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'link': link}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return McpProviderInstallDeepLinkResponse.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
   Future<RuntimeDiff> fetchDiff({String? cwd}) async {
     final response =
         await _client.get(_uri(_withWorkspaceQuery('/api/diff', cwd)));
@@ -5901,6 +6033,488 @@ class SkillDoctorCheck {
   final String status;
   final String message;
   final String detail;
+}
+
+class McpProvidersResponse {
+  const McpProvidersResponse({
+    required this.providers,
+    required this.failures,
+  });
+
+  factory McpProvidersResponse.fromJson(Map<String, dynamic> json) =>
+      McpProvidersResponse(
+        providers: _list(json['providers'])
+            .map((item) => McpProviderItem.fromJson(_jsonMap(item)))
+            .toList(),
+        failures: _list(json['failures'])
+            .map((item) => McpProviderFailure.fromJson(_jsonMap(item)))
+            .toList(),
+      );
+
+  final List<McpProviderItem> providers;
+  final List<McpProviderFailure> failures;
+}
+
+class McpProviderDetailResponse {
+  const McpProviderDetailResponse({required this.provider});
+
+  factory McpProviderDetailResponse.fromJson(Map<String, dynamic> json) =>
+      McpProviderDetailResponse(
+        provider: McpProviderItem.fromJson(_jsonMap(json['provider'])),
+      );
+
+  final McpProviderItem provider;
+}
+
+class McpMarketplaceTemplate {
+  const McpMarketplaceTemplate({
+    required this.key,
+    required this.name,
+    required this.description,
+    required this.transport,
+    required this.command,
+    this.args = const [],
+    this.env = const {},
+    required this.url,
+    this.headers = const {},
+    required this.homepage,
+    required this.sourceUrl,
+  });
+
+  factory McpMarketplaceTemplate.fromJson(Map<String, dynamic> json) =>
+      McpMarketplaceTemplate(
+        key: _string(json['key']),
+        name: _string(json['name']),
+        description: _string(json['description']),
+        transport: _string(json['transport']),
+        command: _string(json['command']),
+        args: _stringList(json['args']),
+        env: _stringMap(json['env']),
+        url: _string(json['url']),
+        headers: _stringMap(json['headers']),
+        homepage: _string(json['homepage']),
+        sourceUrl: _string(json['sourceUrl']),
+      );
+
+  Map<String, Object?> toJson() => {
+        if (key.trim().isNotEmpty) 'key': key.trim(),
+        if (name.trim().isNotEmpty) 'name': name.trim(),
+        if (description.trim().isNotEmpty) 'description': description.trim(),
+        if (transport.trim().isNotEmpty) 'transport': transport.trim(),
+        if (command.trim().isNotEmpty) 'command': command.trim(),
+        if (args.isNotEmpty) 'args': args,
+        if (env.isNotEmpty) 'env': env,
+        if (url.trim().isNotEmpty) 'url': url.trim(),
+        if (headers.isNotEmpty) 'headers': headers,
+        if (homepage.trim().isNotEmpty) 'homepage': homepage.trim(),
+        if (sourceUrl.trim().isNotEmpty) 'sourceUrl': sourceUrl.trim(),
+      };
+
+  final String key;
+  final String name;
+  final String description;
+  final String transport;
+  final String command;
+  final List<String> args;
+  final Map<String, String> env;
+  final String url;
+  final Map<String, String> headers;
+  final String homepage;
+  final String sourceUrl;
+}
+
+class McpMarketplaceCatalog {
+  const McpMarketplaceCatalog({
+    required this.templates,
+    required this.sourceUrl,
+    required this.fetchedAt,
+    required this.cached,
+  });
+
+  factory McpMarketplaceCatalog.fromJson(Map<String, dynamic> json) =>
+      McpMarketplaceCatalog(
+        templates: _list(json['templates'])
+            .map((item) => McpMarketplaceTemplate.fromJson(_jsonMap(item)))
+            .toList(),
+        sourceUrl: _string(json['sourceUrl']),
+        fetchedAt: _string(json['fetchedAt']),
+        cached: _bool(json['cached']),
+      );
+
+  final List<McpMarketplaceTemplate> templates;
+  final String sourceUrl;
+  final String fetchedAt;
+  final bool cached;
+}
+
+class McpMarketplaceParameter {
+  const McpMarketplaceParameter({
+    required this.name,
+    required this.type,
+    required this.description,
+    required this.secret,
+    required this.defaultEnv,
+  });
+
+  factory McpMarketplaceParameter.fromJson(Map<String, dynamic> json) =>
+      McpMarketplaceParameter(
+        name: _string(json['name']),
+        type: _string(json['type'], fallback: 'string'),
+        description: _string(json['description']),
+        secret: _bool(json['secret']),
+        defaultEnv: _string(json['defaultEnv']),
+      );
+
+  final String name;
+  final String type;
+  final String description;
+  final bool secret;
+  final String defaultEnv;
+}
+
+class McpProviderInstallTemplateRequest {
+  const McpProviderInstallTemplateRequest({
+    required this.template,
+    this.values = const {},
+    this.secretEnv = const {},
+    this.enabled,
+    this.previewOnly = false,
+  });
+
+  Map<String, Object?> toJson() => {
+        'template': template.toJson(),
+        if (values.isNotEmpty) 'values': values,
+        if (secretEnv.isNotEmpty) 'secretEnv': secretEnv,
+        if (enabled != null) 'enabled': enabled,
+        if (previewOnly) 'previewOnly': true,
+      };
+
+  final McpMarketplaceTemplate template;
+  final Map<String, String> values;
+  final Map<String, String> secretEnv;
+  final bool? enabled;
+  final bool previewOnly;
+}
+
+class McpProviderInstallTemplateResponse {
+  const McpProviderInstallTemplateResponse({
+    required this.providerId,
+    required this.serverKey,
+    required this.displayName,
+    required this.configPreview,
+    required this.parameters,
+    required this.missing,
+    required this.providers,
+  });
+
+  factory McpProviderInstallTemplateResponse.fromJson(
+    Map<String, dynamic> json,
+  ) =>
+      McpProviderInstallTemplateResponse(
+        providerId: _string(json['providerId']),
+        serverKey: _string(json['serverKey']),
+        displayName: _string(json['displayName']),
+        configPreview: _string(json['configPreview']),
+        parameters: _list(json['parameters'])
+            .map((item) => McpMarketplaceParameter.fromJson(_jsonMap(item)))
+            .toList(),
+        missing: _list(json['missing'])
+            .map((item) => McpMarketplaceParameter.fromJson(_jsonMap(item)))
+            .toList(),
+        providers: McpProvidersResponse.fromJson(_jsonMap(json['providers'])),
+      );
+
+  final String providerId;
+  final String serverKey;
+  final String displayName;
+  final String configPreview;
+  final List<McpMarketplaceParameter> parameters;
+  final List<McpMarketplaceParameter> missing;
+  final McpProvidersResponse providers;
+}
+
+class McpProviderInstallDeepLinkResponse {
+  const McpProviderInstallDeepLinkResponse({
+    required this.template,
+    required this.configPreview,
+    required this.parameters,
+    required this.missing,
+  });
+
+  factory McpProviderInstallDeepLinkResponse.fromJson(
+    Map<String, dynamic> json,
+  ) =>
+      McpProviderInstallDeepLinkResponse(
+        template: McpMarketplaceTemplate.fromJson(_jsonMap(json['template'])),
+        configPreview: _string(json['configPreview']),
+        parameters: _list(json['parameters'])
+            .map((item) => McpMarketplaceParameter.fromJson(_jsonMap(item)))
+            .toList(),
+        missing: _list(json['missing'])
+            .map((item) => McpMarketplaceParameter.fromJson(_jsonMap(item)))
+            .toList(),
+      );
+
+  final McpMarketplaceTemplate template;
+  final String configPreview;
+  final List<McpMarketplaceParameter> parameters;
+  final List<McpMarketplaceParameter> missing;
+}
+
+class McpProviderItem {
+  const McpProviderItem({
+    required this.id,
+    required this.displayName,
+    required this.description,
+    required this.origin,
+    required this.configScope,
+    required this.pluginId,
+    required this.pluginName,
+    required this.declaredName,
+    required this.runtimeName,
+    required this.sourceUrl,
+    required this.transport,
+    required this.command,
+    required this.args,
+    required this.url,
+    required this.active,
+    required this.approvalPolicy,
+    required this.status,
+    required this.phase,
+    required this.authType,
+    required this.authRequired,
+    required this.configKeys,
+    required this.missingSecrets,
+    required this.toolCount,
+    required this.tools,
+    required this.declaredToolNames,
+    required this.promptCount,
+    required this.prompts,
+    required this.resourceCount,
+    required this.resources,
+    required this.lastError,
+    required this.lastTestResult,
+  });
+
+  factory McpProviderItem.fromJson(Map<String, dynamic> json) =>
+      McpProviderItem(
+        id: _string(json['id']),
+        displayName: _string(json['displayName']),
+        description: _string(json['description']),
+        origin: _string(json['origin']),
+        configScope: _string(json['configScope']),
+        pluginId: _string(json['pluginId']),
+        pluginName: _string(json['pluginName']),
+        declaredName: _string(json['declaredName']),
+        runtimeName: _string(json['runtimeName']),
+        sourceUrl: _string(json['sourceUrl']),
+        transport: _string(json['transport']),
+        command: _string(json['command']),
+        args: _stringList(json['args']),
+        url: _string(json['url']),
+        active: _bool(json['active']),
+        approvalPolicy: _string(json['approvalPolicy'], fallback: 'never'),
+        status: _string(json['status']),
+        phase: _string(json['phase']),
+        authType: _string(json['authType']),
+        authRequired: _bool(json['authRequired']),
+        configKeys: _stringList(json['configKeys']),
+        missingSecrets: _list(json['missingSecrets'])
+            .map((item) => McpProviderMissingSecret.fromJson(_jsonMap(item)))
+            .toList(),
+        toolCount: _int(json['toolCount']),
+        tools: _list(json['tools'])
+            .map((item) => McpProviderToolItem.fromJson(_jsonMap(item)))
+            .toList(),
+        declaredToolNames: _stringList(json['declaredToolNames']),
+        promptCount: _int(json['promptCount']),
+        prompts: _list(json['prompts'])
+            .map((item) => McpProviderPromptItem.fromJson(_jsonMap(item)))
+            .toList(),
+        resourceCount: _int(json['resourceCount']),
+        resources: _list(json['resources'])
+            .map((item) => McpProviderResourceItem.fromJson(_jsonMap(item)))
+            .toList(),
+        lastError: _string(json['lastError']),
+        lastTestResult: _string(json['lastTestResult']),
+      );
+
+  final String id;
+  final String displayName;
+  final String description;
+  final String origin;
+  final String configScope;
+  final String pluginId;
+  final String pluginName;
+  final String declaredName;
+  final String runtimeName;
+  final String sourceUrl;
+  final String transport;
+  final String command;
+  final List<String> args;
+  final String url;
+  final bool active;
+  final String approvalPolicy;
+  final String status;
+  final String phase;
+  final String authType;
+  final bool authRequired;
+  final List<String> configKeys;
+  final List<McpProviderMissingSecret> missingSecrets;
+  final int toolCount;
+  final List<McpProviderToolItem> tools;
+  final List<String> declaredToolNames;
+  final int promptCount;
+  final List<McpProviderPromptItem> prompts;
+  final int resourceCount;
+  final List<McpProviderResourceItem> resources;
+  final String lastError;
+  final String lastTestResult;
+
+  bool get isPluginBacked =>
+      pluginId.trim().isNotEmpty && declaredName.trim().isNotEmpty;
+  bool get isReady => status == 'ready';
+  bool get isDisabled => !active || status == 'disabled';
+  bool get isBlocked => status == 'blocked_missing_secret';
+  bool get needsSecrets => missingSecrets.isNotEmpty;
+  bool get usesOAuth => authType.trim().toLowerCase() == 'oauth';
+
+  List<String> get availableToolNames {
+    final discovered = tools
+        .map((tool) => tool.name)
+        .where((name) => name.trim().isNotEmpty)
+        .toList();
+    return discovered.isNotEmpty ? discovered : declaredToolNames;
+  }
+}
+
+class McpProviderMissingSecret {
+  const McpProviderMissingSecret({
+    required this.key,
+    required this.prompt,
+    required this.scope,
+  });
+
+  factory McpProviderMissingSecret.fromJson(Map<String, dynamic> json) =>
+      McpProviderMissingSecret(
+        key: _string(json['key']),
+        prompt: _string(json['prompt']),
+        scope: _string(json['scope'], fallback: 'user'),
+      );
+
+  final String key;
+  final String prompt;
+  final String scope;
+}
+
+class McpProviderToolItem {
+  const McpProviderToolItem({
+    required this.name,
+    required this.description,
+    required this.serverName,
+  });
+
+  factory McpProviderToolItem.fromJson(Map<String, dynamic> json) =>
+      McpProviderToolItem(
+        name: _string(json['name']),
+        description: _string(json['description']),
+        serverName: _string(json['serverName']),
+      );
+
+  final String name;
+  final String description;
+  final String serverName;
+}
+
+class McpProviderPromptItem {
+  const McpProviderPromptItem({
+    required this.name,
+    required this.description,
+    required this.arguments,
+    required this.serverName,
+  });
+
+  factory McpProviderPromptItem.fromJson(Map<String, dynamic> json) =>
+      McpProviderPromptItem(
+        name: _string(json['name']),
+        description: _string(json['description']),
+        arguments: _list(json['arguments'])
+            .map((item) =>
+                McpProviderPromptArgumentItem.fromJson(_jsonMap(item)))
+            .toList(),
+        serverName: _string(json['serverName']),
+      );
+
+  final String name;
+  final String description;
+  final List<McpProviderPromptArgumentItem> arguments;
+  final String serverName;
+}
+
+class McpProviderPromptArgumentItem {
+  const McpProviderPromptArgumentItem({
+    required this.name,
+    required this.description,
+    required this.required,
+  });
+
+  factory McpProviderPromptArgumentItem.fromJson(Map<String, dynamic> json) =>
+      McpProviderPromptArgumentItem(
+        name: _string(json['name']),
+        description: _string(json['description']),
+        required: _bool(json['required']),
+      );
+
+  final String name;
+  final String description;
+  final bool required;
+}
+
+class McpProviderResourceItem {
+  const McpProviderResourceItem({
+    required this.uri,
+    required this.name,
+    required this.description,
+    required this.mimeType,
+    required this.serverName,
+  });
+
+  factory McpProviderResourceItem.fromJson(Map<String, dynamic> json) =>
+      McpProviderResourceItem(
+        uri: _string(json['uri']),
+        name: _string(json['name']),
+        description: _string(json['description']),
+        mimeType: _string(json['mimeType']),
+        serverName: _string(json['serverName']),
+      );
+
+  final String uri;
+  final String name;
+  final String description;
+  final String mimeType;
+  final String serverName;
+}
+
+class McpProviderFailure {
+  const McpProviderFailure({
+    required this.pluginRoot,
+    required this.kind,
+    required this.source,
+    required this.error,
+  });
+
+  factory McpProviderFailure.fromJson(Map<String, dynamic> json) =>
+      McpProviderFailure(
+        pluginRoot: _string(json['pluginRoot']),
+        kind: _string(json['kind']),
+        source: _string(json['source']),
+        error: _string(json['error']),
+      );
+
+  final String pluginRoot;
+  final String kind;
+  final String source;
+  final String error;
 }
 
 class PluginSummaryItem {

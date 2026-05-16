@@ -110,7 +110,7 @@ func writeJsonRpcScript(t *testing.T) string {
 
 // ============================================================================
 // Full MCP server script — supports initialize, tools/list, tools/call,
-// resources/list, resources/read
+// prompts/list, resources/list, resources/read
 // ============================================================================
 
 var mcpServerScript = `#!/usr/bin/env python3
@@ -156,7 +156,7 @@ while True:
             'id': request['id'],
             'result': {
                 'protocolVersion': request['params']['protocolVersion'],
-                'capabilities': {'tools': {}, 'resources': {}},
+                'capabilities': {'tools': {}, 'prompts': {}, 'resources': {}},
                 'serverInfo': {'name': 'fake-mcp', 'version': '0.2.0'}
             }
         })
@@ -202,8 +202,25 @@ while True:
                     'content': [{'type': 'text', 'text': f'echo:{text}'}],
                     'structuredContent': {'echoed': text},
                     'isError': False
-                }
-            })
+            }
+        })
+    elif method == 'prompts/list':
+        record_call('prompts/list')
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'prompts': [{
+                    'name': 'summarize',
+                    'description': 'Summarize selected context',
+                    'arguments': [{
+                        'name': 'topic',
+                        'description': 'Topic to summarize',
+                        'required': True
+                    }]
+                }]
+            }
+        })
     elif method == 'resources/list':
         record_call('resources/list')
         send_message({
@@ -1330,6 +1347,18 @@ func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 		}
 	}
 	for i := 0; i < 2; i++ {
+		prompts, err := manager.ListPrompts(ctx, "test-server")
+		if err != nil {
+			t.Fatalf("list prompts %d: %v", i, err)
+		}
+		if len(prompts.Prompts) != 1 {
+			t.Fatalf("list prompts %d returned %d prompts, want 1", i, len(prompts.Prompts))
+		}
+		if cached := manager.CachedPromptsForServer("test-server"); len(cached) != 1 || cached[0].Name != "summarize" {
+			t.Fatalf("cached prompts %d = %+v, want summarize prompt", i, cached)
+		}
+	}
+	for i := 0; i < 2; i++ {
 		resources, err := manager.ListResources(ctx, "test-server")
 		if err != nil {
 			t.Fatalf("list resources %d: %v", i, err)
@@ -1341,6 +1370,9 @@ func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 
 	if got := countMcpServerCalls(t, countFile, "tools/list"); got != 1 {
 		t.Fatalf("tools/list calls = %d, want 1", got)
+	}
+	if got := countMcpServerCalls(t, countFile, "prompts/list"); got != 1 {
+		t.Fatalf("prompts/list calls = %d, want 1", got)
 	}
 	if got := countMcpServerCalls(t, countFile, "resources/list"); got != 1 {
 		t.Fatalf("resources/list calls = %d, want 1", got)

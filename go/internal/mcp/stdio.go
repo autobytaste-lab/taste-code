@@ -47,11 +47,14 @@ func (s State) String() string {
 
 // ServerConfig holds the configuration for an MCP server.
 type ServerConfig struct {
-	Name      string            `json:"name"`
-	Transport string            `json:"transport,omitempty"`
-	Command   string            `json:"command,omitempty"`
-	Args      []string          `json:"args,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
+	Name           string            `json:"name"`
+	Transport      string            `json:"transport,omitempty"`
+	ProviderID     string            `json:"provider_id,omitempty"`
+	DisplayName    string            `json:"display_name,omitempty"`
+	ApprovalPolicy string            `json:"approval_policy,omitempty"`
+	Command        string            `json:"command,omitempty"`
+	Args           []string          `json:"args,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
 	// StdioFraming controls stdio JSON-RPC message framing. Supported values are
 	// "content-length" (default) and "line"/"jsonl" for newline-delimited JSON.
 	StdioFraming string            `json:"stdio_framing,omitempty"`
@@ -117,7 +120,7 @@ func (c *Client) Start(ctx context.Context) error {
 		cmd.Env = os.Environ()
 	}
 	for k, v := range c.config.Env {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, expandMcpEnvRefs(v)))
 	}
 
 	var err error

@@ -291,13 +291,28 @@ func (pm *PluginManager) EnabledMCPServerConfigs() []mcp.ServerConfig {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			configs = append(configs, mcpServerConfigFromPluginSpec(PluginMcpRuntimeServerName(rp.Metadata.ID, name), rp.McpServers[name]))
+			cfg := MCPServerConfigFromPluginSpec(PluginMcpRuntimeServerName(rp.Metadata.ID, name), rp.McpServers[name])
+			cfg.ProviderID = rp.Metadata.ID + ":" + name
+			cfg.DisplayName = pluginProviderDisplayName(rp.Metadata.Name, name)
+			configs = append(configs, cfg)
 		}
 	}
 	return configs
 }
 
-func mcpServerConfigFromPluginSpec(name string, spec PluginMcpServerSpec) mcp.ServerConfig {
+func pluginProviderDisplayName(pluginName, declaredName string) string {
+	pluginName = strings.TrimSpace(pluginName)
+	declaredName = strings.TrimSpace(declaredName)
+	if pluginName == "" {
+		return declaredName
+	}
+	if declaredName == "" || strings.EqualFold(pluginName, declaredName) {
+		return pluginName
+	}
+	return fmt.Sprintf("%s: %s", pluginName, declaredName)
+}
+
+func MCPServerConfigFromPluginSpec(name string, spec PluginMcpServerSpec) mcp.ServerConfig {
 	return mcp.ServerConfig{
 		Name:          name,
 		Transport:     strings.TrimSpace(spec.Transport),

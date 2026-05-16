@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -69,5 +71,35 @@ void main() {
 
     final bridge = IosPushBridge();
     expect(await bridge.requestDeviceToken(), 'apns-token-1');
+  });
+
+  test('TasteCodeDeepLinkBridge returns queued native links', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(TasteCodeDeepLinkBridge.channel,
+            (call) async {
+      expect(call.method, 'listen');
+      return [' tastecode://install-mcp#abc ', ''];
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(TasteCodeDeepLinkBridge.channel, null);
+    });
+
+    final bridge = TasteCodeDeepLinkBridge();
+    addTearDown(bridge.dispose);
+
+    expect(await bridge.start(), ['tastecode://install-mcp#abc']);
+  });
+
+  test('TasteCodeDeepLinkBridge test stream emits links', () async {
+    final controller = StreamController<String>();
+    addTearDown(controller.close);
+    final bridge = TasteCodeDeepLinkBridge.test(controller.stream);
+
+    expect(await bridge.start(), isEmpty);
+    final emitted =
+        expectLater(bridge.links, emits('tastecode://install-mcp#def'));
+    controller.add('tastecode://install-mcp#def');
+    await emitted;
   });
 }

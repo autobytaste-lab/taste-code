@@ -1668,7 +1668,7 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	base := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
 		"base": {Config: config.McpRemoteServerConfig{URL: "https://base.example.test/mcp"}},
 	}}
-	configs, unsupported := mcpServerConfigsFromRuntimeConfig(base, mgr)
+	configs, unsupported := mcpServerConfigsFromRuntimeConfig(base, mgr, config.RuntimeMCPProviderConfig{})
 	if len(unsupported) != 0 {
 		t.Fatalf("unsupported = %+v, want none", unsupported)
 	}
@@ -1693,7 +1693,7 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	if _, err := mgr.Disable("demo"); err != nil {
 		t.Fatalf("disable plugin: %v", err)
 	}
-	configs, unsupported = mcpServerConfigsFromRuntimeConfig(base, mgr)
+	configs, unsupported = mcpServerConfigsFromRuntimeConfig(base, mgr, config.RuntimeMCPProviderConfig{})
 	if len(unsupported) != 0 {
 		t.Fatalf("unsupported after disable = %+v, want none", unsupported)
 	}

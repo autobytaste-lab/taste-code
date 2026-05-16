@@ -228,6 +228,37 @@ func TestRuntimePluginConfig(t *testing.T) {
 	}
 }
 
+func TestRuntimeMCPProviderConfig(t *testing.T) {
+	cfg := &RuntimeMCPProviderConfig{
+		EnabledProviders: map[string]bool{
+			"mcp:files": false,
+		},
+	}
+
+	if cfg.StateFor("mcp:files", true) {
+		t.Error("expected mcp:files to be disabled")
+	}
+	if !cfg.StateFor("mcp:git", true) {
+		t.Error("expected default true for unknown provider")
+	}
+
+	cfg.SetProviderState("mcp:files", true)
+	if !cfg.StateFor("mcp:files", false) {
+		t.Error("expected mcp:files to be enabled after set")
+	}
+	cfg.SetInstalledProvider("mcp:docs", RuntimeMCPInstalledProvider{Origin: "marketplace", DisplayName: "Docs"})
+	if cfg.InstalledProviders["mcp:docs"].DisplayName != "Docs" {
+		t.Fatalf("installed provider metadata not stored: %+v", cfg.InstalledProviders)
+	}
+	cfg.SetApprovalPolicy("mcp:docs", "always")
+	if got := cfg.ApprovalPolicyFor("mcp:docs"); got != MCPProviderApprovalAlways {
+		t.Fatalf("approval policy = %q, want always", got)
+	}
+	if got := cfg.ApprovalPolicyFor("mcp:unknown"); got != MCPProviderApprovalNever {
+		t.Fatalf("unknown approval policy = %q, want never", got)
+	}
+}
+
 func TestSetPluginStateInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -274,6 +305,109 @@ func TestSetPluginStateInSettings(t *testing.T) {
 	}
 	if len(plugins["externalDirectories"].([]interface{})) != 1 {
 		t.Fatalf("plugin directories should be preserved: %+v", plugins)
+	}
+}
+
+func TestSetMCPProviderStateInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "openai",
+  "mcpProviders": {
+    "enabled": {
+      "mcp:old": true
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetMCPProviderStateInSettings(configDir, "mcp:filesystem", false); err != nil {
+		t.Fatalf("SetMCPProviderStateInSettings disable: %v", err)
+	}
+	if err := SetMCPProviderStateInSettings(configDir, "mcp:old", false); err != nil {
+		t.Fatalf("SetMCPProviderStateInSettings update: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	if settings["defaultProvider"] != "openai" {
+		t.Fatalf("unrelated settings should be preserved: %+v", settings)
+	}
+	providers := settings["mcpProviders"].(map[string]interface{})
+	enabled := providers["enabled"].(map[string]interface{})
+	if enabled["mcp:filesystem"] != false || enabled["mcp:old"] != false {
+		t.Fatalf("provider enablement not persisted: %+v", enabled)
+	}
+}
+
+func TestSetMCPProviderApprovalPolicyInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"defaultProvider":"openai","mcpProviders":{"enabled":{"mcp:docs":true}}}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMCPProviderApprovalPolicyInSettings(configDir, "mcp:docs", "always"); err != nil {
+		t.Fatalf("SetMCPProviderApprovalPolicyInSettings: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	providers := settings["mcpProviders"].(map[string]interface{})
+	policies := providers["approvalPolicies"].(map[string]interface{})
+	if policies["mcp:docs"] != "always" {
+		t.Fatalf("approval policy not persisted: %+v", policies)
+	}
+	enabled := providers["enabled"].(map[string]interface{})
+	if enabled["mcp:docs"] != true {
+		t.Fatalf("existing provider state should be preserved: %+v", enabled)
+	}
+}
+
+func TestSetMCPInstalledProviderInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMCPInstalledProviderInSettings(configDir, "mcp:docs", RuntimeMCPInstalledProvider{
+		Origin:      "marketplace",
+		DisplayName: "Docs",
+		Description: "Docs server",
+		Homepage:    "https://docs.example.test",
+		ServerKey:   "docs",
+	}); err != nil {
+		t.Fatalf("SetMCPInstalledProviderInSettings: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	providers := settings["mcpProviders"].(map[string]interface{})
+	installed := providers["installed"].(map[string]interface{})
+	item := installed["mcp:docs"].(map[string]interface{})
+	if item["origin"] != "marketplace" || item["displayName"] != "Docs" || item["serverKey"] != "docs" {
+		t.Fatalf("installed provider metadata not persisted: %+v", item)
 	}
 }
 
@@ -1660,6 +1794,45 @@ func TestParsePluginConfig(t *testing.T) {
 	cfg2 := parsePluginConfig(map[string]interface{}{})
 	if cfg2.EnabledPlugins != nil || len(cfg2.ExternalDirectories) != 0 {
 		t.Error("expected empty plugin config for empty input")
+	}
+}
+
+func TestParseMCPProviderConfig(t *testing.T) {
+	cfg := parseMCPProviderConfig(map[string]interface{}{
+		"enabled": map[string]interface{}{
+			"mcp:files": false,
+			"mcp:git":   true,
+		},
+		"installed": map[string]interface{}{
+			"mcp:docs": map[string]interface{}{
+				"origin":      "marketplace",
+				"displayName": "Docs",
+				"homepage":    "https://docs.example.test",
+				"serverKey":   "docs",
+			},
+		},
+		"approvalPolicies": map[string]interface{}{
+			"mcp:docs": "always",
+			"mcp:bad":  "root",
+		},
+	})
+	if cfg.EnabledProviders["mcp:files"] {
+		t.Error("expected mcp:files disabled")
+	}
+	if !cfg.EnabledProviders["mcp:git"] {
+		t.Error("expected mcp:git enabled")
+	}
+	if cfg.InstalledProviders["mcp:docs"].DisplayName != "Docs" || cfg.InstalledProviders["mcp:docs"].Origin != "marketplace" {
+		t.Fatalf("installed provider metadata not parsed: %+v", cfg.InstalledProviders)
+	}
+	if cfg.ApprovalPolicyFor("mcp:docs") != MCPProviderApprovalAlways {
+		t.Fatalf("approval policy not parsed: %+v", cfg.ApprovalPolicies)
+	}
+	if cfg.ApprovalPolicyFor("mcp:bad") != MCPProviderApprovalNever {
+		t.Fatalf("invalid approval policy should normalize to never: %+v", cfg.ApprovalPolicies)
+	}
+	if empty := parseMCPProviderConfig(map[string]interface{}{}); empty.EnabledProviders != nil {
+		t.Error("expected empty MCP provider config")
 	}
 }
 

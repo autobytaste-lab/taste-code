@@ -155,7 +155,7 @@ func (c *McpWebSocketClient) connection(ctx context.Context) (*websocket.Conn, e
 func (c *McpWebSocketClient) resolvedHeaders(ctx context.Context) (map[string]string, error) {
 	headers := make(map[string]string, len(c.headers))
 	for key, value := range c.headers {
-		headers[key] = value
+		headers[key] = expandMcpEnvRefs(value)
 	}
 	if strings.TrimSpace(c.headersHelper) == "" {
 		return headers, nil

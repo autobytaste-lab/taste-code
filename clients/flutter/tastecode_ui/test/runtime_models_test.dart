@@ -34,7 +34,6 @@ void main() {
     );
   }
 
-
   group('queued input visible text', () {
     test('prefers compact display text while preserving full input', () {
       const fullInspectPrompt = '''
@@ -1456,6 +1455,397 @@ Selected browser element context:
     expect(client.path, '/api/plugins/github%40bundled/mcp/github/oauth');
     expect(result.status, 'authorization_required');
     expect(result.opened, isTrue);
+  });
+
+  test('McpProvidersResponse parses provider view without secret values', () {
+    final response = McpProvidersResponse.fromJson({
+      'providers': [
+        {
+          'id': 'github@external:github',
+          'displayName': 'GitHub: github',
+          'description': 'GitHub workflows',
+          'origin': 'external_plugin',
+          'pluginId': 'github@external',
+          'pluginName': 'GitHub',
+          'declaredName': 'github',
+          'runtimeName': 'plugin_github_external_github',
+          'transport': 'http',
+          'url': 'https://api.githubcopilot.com/mcp/',
+          'active': true,
+          'status': 'blocked_missing_secret',
+          'authType': 'oauth',
+          'authRequired': true,
+          'configKeys': ['GITHUB_TOKEN'],
+          'missingSecrets': [
+            {'key': 'GITHUB_TOKEN', 'prompt': 'GitHub token', 'scope': 'user'}
+          ],
+          'toolCount': 0,
+          'declaredToolNames': ['get_me'],
+        },
+        {
+          'id': 'mcp:filesystem',
+          'displayName': 'filesystem',
+          'origin': 'manual',
+          'configScope': 'user',
+          'runtimeName': 'filesystem',
+          'transport': 'stdio',
+          'command': 'npx',
+          'args': ['-y', '@modelcontextprotocol/server-filesystem'],
+          'active': true,
+          'approvalPolicy': 'always',
+          'status': 'ready',
+          'configKeys': ['FILESYSTEM_ROOT'],
+          'toolCount': 1,
+          'tools': [
+            {
+              'name': 'read_file',
+              'serverName': 'filesystem',
+              'description': 'Read a file',
+            }
+          ],
+          'promptCount': 1,
+          'prompts': [
+            {
+              'name': 'summarize',
+              'serverName': 'filesystem',
+              'description': 'Summarize selected files',
+              'arguments': [
+                {
+                  'name': 'topic',
+                  'description': 'Summary topic',
+                  'required': true,
+                }
+              ],
+            }
+          ],
+          'resourceCount': 1,
+          'resources': [
+            {
+              'uri': 'file:///tmp/demo.md',
+              'name': 'demo.md',
+              'description': 'Demo markdown',
+              'mimeType': 'text/markdown',
+              'serverName': 'filesystem',
+            }
+          ],
+        },
+      ],
+      'failures': [
+        {
+          'pluginRoot': '/tmp/bad-plugin',
+          'kind': 'manifest',
+          'source': '/tmp/bad-plugin/plugin.json',
+          'error': 'invalid manifest',
+        }
+      ],
+    });
+
+    final pluginProvider = response.providers.first;
+    final manualProvider = response.providers.last;
+    expect(pluginProvider.isPluginBacked, isTrue);
+    expect(pluginProvider.needsSecrets, isTrue);
+    expect(pluginProvider.usesOAuth, isTrue);
+    expect(pluginProvider.availableToolNames, ['get_me']);
+    expect(manualProvider.origin, 'manual');
+    expect(manualProvider.approvalPolicy, 'always');
+    expect(manualProvider.isReady, isTrue);
+    expect(manualProvider.availableToolNames, ['read_file']);
+    expect(manualProvider.promptCount, 1);
+    expect(manualProvider.prompts.single.name, 'summarize');
+    expect(manualProvider.prompts.single.arguments.single.required, isTrue);
+    expect(manualProvider.resourceCount, 1);
+    expect(manualProvider.resources.single.uri, 'file:///tmp/demo.md');
+    expect(manualProvider.resources.single.mimeType, 'text/markdown');
+    expect(response.failures.single.kind, 'manifest');
+    expect(response.toString(), isNot(contains('secret-token')));
+  });
+
+  test('TasteCodeApi fetchMcpProviders calls provider collection route',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'providers': [
+          {
+            'id': 'mcp:filesystem',
+            'displayName': 'filesystem',
+            'origin': 'manual',
+            'runtimeName': 'filesystem',
+            'active': true,
+            'approvalPolicy': 'once',
+            'status': 'ready',
+            'toolCount': 0,
+          }
+        ],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+    final response = await api.fetchMcpProviders();
+
+    expect(client.method, 'GET');
+    expect(client.path, '/api/mcp/providers');
+    expect(response.providers.single.id, 'mcp:filesystem');
+    expect(response.providers.single.approvalPolicy, 'once');
+  });
+
+  test('TasteCodeApi MCP provider routes encode provider ids and bodies',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({'providers': []}),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+    await api.setMcpProviderSecret(
+      id: 'github@external:github',
+      key: 'GITHUB_TOKEN',
+      value: 'secret-token',
+    );
+
+    expect(client.method, 'POST');
+    expect(
+      client.path,
+      '/api/mcp/providers/github%40external%3Agithub/secret',
+    );
+    expect(client.body['key'], 'GITHUB_TOKEN');
+    expect(client.body['value'], 'secret-token');
+  });
+
+  test('TasteCodeApi MCP provider detail, enable, retry, and OAuth routes',
+      () async {
+    final providerJson = {
+      'id': 'github@external:github',
+      'displayName': 'GitHub',
+      'origin': 'external_plugin',
+      'pluginId': 'github@external',
+      'declaredName': 'github',
+      'runtimeName': 'plugin_github_external_github',
+      'active': true,
+      'status': 'ready',
+      'toolCount': 0,
+    };
+
+    final detailClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({'provider': providerJson}),
+    );
+    final detailApi =
+        TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: detailClient);
+    final detail = await detailApi.fetchMcpProvider('github@external:github');
+    expect(detailClient.path, '/api/mcp/providers/github%40external%3Agithub');
+    expect(detail.provider.isPluginBacked, isTrue);
+
+    final enabledClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'providers': [providerJson]
+      }),
+    );
+    final enabledApi =
+        TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: enabledClient);
+    await enabledApi.setMcpProviderEnabled('github@external:github', false);
+    expect(
+      enabledClient.path,
+      '/api/mcp/providers/github%40external%3Agithub/enabled',
+    );
+    expect(enabledClient.body['enabled'], isFalse);
+
+    final approvalClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'providers': [providerJson]
+      }),
+    );
+    final approvalApi =
+        TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: approvalClient);
+    await approvalApi.setMcpProviderApprovalPolicy(
+      'github@external:github',
+      'always',
+    );
+    expect(
+      approvalClient.path,
+      '/api/mcp/providers/github%40external%3Agithub/approval',
+    );
+    expect(approvalClient.body['approvalPolicy'], 'always');
+
+    final retryClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'providers': [providerJson]
+      }),
+    );
+    final retryApi =
+        TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: retryClient);
+    await retryApi.retryMcpProvider('github@external:github');
+    expect(
+      retryClient.path,
+      '/api/mcp/providers/github%40external%3Agithub/retry',
+    );
+
+    final oauthClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'pluginId': 'github@external',
+        'serverName': 'github',
+        'connectServer': 'github',
+        'status': 'authorization_required',
+      }),
+    );
+    final oauthApi =
+        TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: oauthClient);
+    final oauth =
+        await oauthApi.beginMcpProviderOAuth('github@external:github');
+    expect(
+      oauthClient.path,
+      '/api/mcp/providers/github%40external%3Agithub/oauth',
+    );
+    expect(oauth.status, 'authorization_required');
+  });
+
+  test('MCP marketplace install models parse parameters and providers', () {
+    final response = McpProviderInstallTemplateResponse.fromJson({
+      'providerId': 'mcp:github',
+      'serverKey': 'github',
+      'displayName': 'GitHub',
+      'configPreview': '{"env":{"TOKEN":"[env:GITHUB_TOKEN]"}}',
+      'parameters': [
+        {
+          'name': 'githubToken',
+          'type': 'secret',
+          'description': 'GitHub token',
+          'secret': true,
+          'defaultEnv': 'GITHUB_TOKEN',
+        }
+      ],
+      'providers': {
+        'providers': [
+          {
+            'id': 'mcp:github',
+            'displayName': 'GitHub',
+            'origin': 'marketplace',
+            'runtimeName': 'github',
+            'active': false,
+            'status': 'disabled',
+            'toolCount': 0,
+          }
+        ],
+      },
+    });
+
+    expect(response.providerId, 'mcp:github');
+    expect(response.parameters.single.secret, isTrue);
+    expect(response.providers.providers.single.origin, 'marketplace');
+
+    const request = McpProviderInstallTemplateRequest(
+      template: McpMarketplaceTemplate(
+        key: 'github',
+        name: 'GitHub',
+        description: 'GitHub MCP',
+        transport: '',
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-github'],
+        env: {'GITHUB_TOKEN': '{{githubToken@secret::GitHub token}}'},
+        url: '',
+        homepage: 'https://github.com/modelcontextprotocol/servers',
+        sourceUrl: '',
+      ),
+      secretEnv: {'githubToken': 'GITHUB_TOKEN'},
+      enabled: false,
+    );
+    final json = request.toJson();
+    expect(json['template'], isA<Map<String, Object?>>());
+    expect(json['secretEnv'], {'githubToken': 'GITHUB_TOKEN'});
+    expect(json.toString(), isNot(contains('ghp_secret')));
+  });
+
+  test('TasteCodeApi MCP marketplace install and deeplink routes', () async {
+    final installClient = _CaptureJsonClient(
+      statusCode: 201,
+      responseBody: jsonEncode({
+        'providerId': 'mcp:docs',
+        'serverKey': 'docs',
+        'displayName': 'Docs',
+        'configPreview': '{"url":"https://docs.example.test/mcp"}',
+        'parameters': [],
+        'providers': {'providers': []},
+      }),
+    );
+    final installApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: installClient);
+
+    final install = await installApi.installMcpProviderTemplate(
+      const McpProviderInstallTemplateRequest(
+        template: McpMarketplaceTemplate(
+          key: 'docs',
+          name: 'Docs',
+          description: '',
+          transport: '',
+          command: '',
+          url: 'https://docs.example.test/mcp',
+          homepage: '',
+          sourceUrl: '',
+        ),
+      ),
+    );
+
+    expect(install.providerId, 'mcp:docs');
+    expect(installClient.method, 'POST');
+    expect(installClient.path, '/api/mcp/providers/install-template');
+
+    final deepLinkClient = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'template': {
+          'key': 'docs',
+          'name': 'Docs',
+          'url': 'https://docs.example.test/mcp',
+        },
+        'configPreview': '{"url":"https://docs.example.test/mcp"}',
+        'parameters': [],
+        'missing': [],
+      }),
+    );
+    final deepLinkApi =
+        TasteCodeApi(baseUrl: 'http://runtime.test', client: deepLinkClient);
+
+    final preview = await deepLinkApi.previewMcpProviderDeepLink(
+      'tastecode://install-mcp#abc',
+    );
+
+    expect(preview.template.key, 'docs');
+    expect(deepLinkClient.method, 'POST');
+    expect(deepLinkClient.path, '/api/mcp/providers/install-deeplink');
+  });
+
+  test('TasteCodeApi MCP marketplace catalog route parses templates', () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'templates': [
+          {
+            'key': 'docs',
+            'name': 'Docs',
+            'url': 'https://docs.example.test/mcp',
+          }
+        ],
+        'sourceUrl': 'https://catalog.example.test/servers.json',
+        'cached': true,
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime.test', client: client);
+
+    final catalog = await api.fetchMcpProviderCatalog(
+      url: 'https://catalog.example.test/servers.json',
+    );
+
+    expect(catalog.templates.single.key, 'docs');
+    expect(catalog.cached, isTrue);
+    expect(client.method, 'GET');
+    expect(
+      client.path,
+      '/api/mcp/providers/catalog?url=https%3A%2F%2Fcatalog.example.test%2Fservers.json',
+    );
   });
 
   test('pluginSidebarActionPrompt builds generic plugin run slash command', () {

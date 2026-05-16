@@ -42,13 +42,17 @@ Future<void> switchToSuperpowerMode(WidgetTester tester) async {
 Future<void> pumpDesktopTasteCodeApp(
   WidgetTester tester, {
   required TasteCodeApi api,
+  TasteCodeDeepLinkBridge? deepLinkBridge,
 }) async {
   tester.view.physicalSize = const Size(1600, 1000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 
-  await tester.pumpWidget(TasteCodeApp(api: api));
+  await tester.pumpWidget(TasteCodeApp(
+    api: api,
+    deepLinkBridge: deepLinkBridge,
+  ));
   await pumpUiTick(tester);
   await pumpUiTick(tester);
 }
@@ -971,6 +975,208 @@ void main() {
       client.requestPaths,
       contains('/api/plugins/github%40bundled/mcp/github/oauth'),
     );
+  });
+
+  testWidgets('plugin MCP server card links to provider detail',
+      (tester) async {
+    final client = _PluginMarketClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+    );
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('GitHub').first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Provider'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(client.requestPaths, contains('/api/mcp/providers'));
+    expect(find.text('MCP Providers'), findsWidgets);
+    expect(find.text('GitHub Provider'), findsOneWidget);
+    expect(find.text('Secrets'), findsOneWidget);
+  });
+
+  testWidgets('plugins page MCP providers tab renders provider details',
+      (tester) async {
+    final client = _PluginMarketClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+    );
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('MCP Providers'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(client.requestPaths, contains('/api/mcp/providers'));
+    expect(find.text('GitHub Provider'), findsOneWidget);
+    expect(find.text('Needs secret'), findsOneWidget);
+    expect(find.text('Manual Files'), findsOneWidget);
+
+    await tester.tap(find.text('GitHub Provider'));
+    await pumpUiTick(tester);
+
+    expect(find.text('Details'), findsOneWidget);
+    expect(find.text('Secrets'), findsOneWidget);
+    expect(find.text('Tools'), findsOneWidget);
+    expect(find.text('Prompts'), findsOneWidget);
+    expect(find.text('Resources'), findsOneWidget);
+    expect(find.text('GITHUB_TOKEN'), findsWidgets);
+    expect(find.text('get_me'), findsOneWidget);
+  });
+
+  testWidgets('MCP provider tab can toggle manual providers', (tester) async {
+    final client = _PluginMarketClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+    );
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.text('MCP Providers'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.byType(Switch).last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(
+      client.requestPaths,
+      contains('/api/mcp/providers/mcp%3Afiles/enabled'),
+    );
+    expect(find.text('Disabled'), findsWidgets);
+  });
+
+  testWidgets('MCP provider tab polls live status snapshots', (tester) async {
+    final client = _PluginMarketClient(liveProviderStatus: true);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+    );
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.text('MCP Providers'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.text('Starting'), findsWidgets);
+    await tester.pump(const Duration(seconds: 4));
+    await pumpUiTick(tester);
+
+    expect(client.providerRequestCount, greaterThanOrEqualTo(2));
+    expect(find.text('Ready'), findsWidgets);
+  });
+
+  testWidgets('MCP provider marketplace installs template', (tester) async {
+    final client = _PluginMarketClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+    );
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.text('MCP Providers'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Marketplace'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.text('MCP Marketplace'), findsOneWidget);
+    expect(find.text('Docs Provider'), findsOneWidget);
+
+    await tester.tap(find.text('Install').last);
+    await pumpUiTick(tester);
+
+    expect(find.text('Install Docs Provider'), findsOneWidget);
+    expect(find.text('root'), findsOneWidget);
+
+    await tester.enterText(
+        find.widgetWithText(TextField, 'root'), '/repo/docs');
+    await pumpUiTick(tester);
+    await tester.tap(find.text('Install provider'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(client.requestPaths, contains('/api/mcp/providers/catalog'));
+    expect(
+        client.requestPaths, contains('/api/mcp/providers/install-template'));
+    expect(find.text('Docs Provider'), findsWidgets);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('MCP install deeplink opens provider install wizard',
+      (tester) async {
+    final client = _PluginMarketClient();
+    final links = StreamController<String>.broadcast();
+    addTearDown(links.close);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+      ),
+      deepLinkBridge: TasteCodeDeepLinkBridge.test(links.stream),
+    );
+
+    links.add('tastecode://install-mcp#abc');
+    for (var i = 0;
+        i < 10 && find.text('Install Deep Docs').evaluate().isEmpty;
+        i += 1) {
+      await tester.pump(const Duration(milliseconds: 220));
+    }
+
+    expect(
+      client.requestPaths,
+      contains('/api/mcp/providers/install-deeplink'),
+    );
+    expect(find.text('Install Deep Docs'), findsOneWidget);
+    expect(find.text('workspace'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'workspace'),
+      '/repo/deep-docs',
+    );
+    await pumpUiTick(tester);
+    await tester.tap(find.text('Install provider'));
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(
+      client.requestPaths,
+      contains('/api/mcp/providers/install-template'),
+    );
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('plugins page skills tab renders integrated skill manager',
@@ -1974,7 +2180,11 @@ class _TailnetSettingsClient extends http.BaseClient {
 }
 
 class _PluginMarketClient extends http.BaseClient {
+  _PluginMarketClient({this.liveProviderStatus = false});
+
+  final bool liveProviderStatus;
   final requestPaths = <String>[];
+  int providerRequestCount = 0;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -2069,6 +2279,217 @@ class _PluginMarketClient extends http.BaseClient {
         'message': 'Open authorization_url',
         'opened': true,
         'auth': {'server': 'github', 'status': 'authorization_required'},
+      });
+    }
+    if (request.url.path == '/api/mcp/providers/catalog') {
+      return _jsonResponse({
+        'templates': [
+          {
+            'key': 'docs',
+            'name': 'Docs Provider',
+            'description': 'Browse docs through MCP resources.',
+            'command': 'uvx',
+            'args': ['docs-server', '--root', '{{root@string::Docs root}}'],
+            'homepage': 'https://docs.example.test',
+          }
+        ],
+        'sourceUrl': 'https://mcpsvr.com/servers.json',
+      });
+    }
+    if (request.url.path == '/api/mcp/providers/install-template') {
+      return _jsonResponse({
+        'providerId': 'mcp:docs',
+        'serverKey': 'docs',
+        'displayName': 'Docs Provider',
+        'configPreview': '{"command":"uvx"}',
+        'parameters': [],
+        'providers': {
+          'providers': [
+            {
+              'id': 'mcp:docs',
+              'displayName': 'Docs Provider',
+              'description': 'Browse docs through MCP resources.',
+              'origin': 'marketplace',
+              'runtimeName': 'docs',
+              'transport': 'stdio',
+              'command': 'uvx',
+              'active': false,
+              'approvalPolicy': 'never',
+              'status': 'disabled',
+              'toolCount': 0,
+            }
+          ],
+        },
+      }, statusCode: 201);
+    }
+    if (request.url.path == '/api/mcp/providers/install-deeplink') {
+      return _jsonResponse({
+        'template': {
+          'key': 'deep-docs',
+          'name': 'Deep Docs',
+          'description': 'Install docs from a TasteCode link.',
+          'command': 'uvx',
+          'args': [
+            'deep-docs-server',
+            '--workspace',
+            '{{workspace@string::Workspace path}}',
+          ],
+          'homepage': 'https://docs.example.test',
+        },
+        'configPreview': '{"command":"uvx"}',
+        'parameters': [
+          {
+            'name': 'workspace',
+            'type': 'string',
+            'description': 'Workspace path',
+          }
+        ],
+        'missing': [
+          {
+            'name': 'workspace',
+            'type': 'string',
+            'description': 'Workspace path',
+          }
+        ],
+      });
+    }
+    if (request.url.path == '/api/mcp/providers') {
+      providerRequestCount += 1;
+      final manualStatus = liveProviderStatus && providerRequestCount == 1
+          ? 'starting'
+          : 'ready';
+      return _jsonResponse({
+        'providers': [
+          {
+            'id': 'github@bundled:github',
+            'displayName': 'GitHub Provider',
+            'description': 'GitHub workflows and hosted MCP tools.',
+            'origin': 'bundled_plugin',
+            'pluginId': 'github@bundled',
+            'pluginName': 'GitHub',
+            'declaredName': 'github',
+            'runtimeName': 'plugin_github_bundled_github',
+            'transport': 'http',
+            'url': 'https://api.githubcopilot.com/mcp/',
+            'active': true,
+            'status': 'blocked_missing_secret',
+            'authType': 'oauth',
+            'authRequired': true,
+            'configKeys': ['GITHUB_TOKEN'],
+            'missingSecrets': [
+              {
+                'key': 'GITHUB_TOKEN',
+                'prompt': 'GitHub token',
+                'scope': 'user',
+              }
+            ],
+            'toolCount': 0,
+            'declaredToolNames': ['get_me'],
+          },
+          {
+            'id': 'mcp:files',
+            'displayName': 'Manual Files',
+            'origin': 'manual',
+            'configScope': 'user',
+            'runtimeName': 'files',
+            'transport': 'stdio',
+            'command': 'npx',
+            'active': true,
+            'approvalPolicy': 'once',
+            'status': manualStatus,
+            'toolCount': manualStatus == 'ready' ? 1 : 0,
+            if (manualStatus == 'ready') ...{
+              'tools': [
+                {
+                  'name': 'read_file',
+                  'serverName': 'files',
+                  'description': 'Read a file',
+                }
+              ],
+              'promptCount': 1,
+              'prompts': [
+                {
+                  'name': 'summarize',
+                  'description': 'Summarize a workspace file.',
+                  'serverName': 'files',
+                  'arguments': [
+                    {
+                      'name': 'path',
+                      'description': 'File path',
+                      'required': true,
+                    }
+                  ],
+                }
+              ],
+              'resourceCount': 1,
+              'resources': [
+                {
+                  'uri': 'file:///tmp/demo.md',
+                  'name': 'demo.md',
+                  'description': 'Demo markdown',
+                  'mimeType': 'text/markdown',
+                  'serverName': 'files',
+                }
+              ],
+            },
+          },
+        ],
+      });
+    }
+    if (request.url.path == '/api/mcp/providers/mcp%3Afiles/enabled') {
+      return _jsonResponse({
+        'providers': [
+          {
+            'id': 'github@bundled:github',
+            'displayName': 'GitHub Provider',
+            'origin': 'bundled_plugin',
+            'pluginId': 'github@bundled',
+            'declaredName': 'github',
+            'runtimeName': 'plugin_github_bundled_github',
+            'active': true,
+            'status': 'blocked_missing_secret',
+            'toolCount': 0,
+            'declaredToolNames': ['get_me'],
+          },
+          {
+            'id': 'mcp:files',
+            'displayName': 'Manual Files',
+            'origin': 'manual',
+            'configScope': 'user',
+            'runtimeName': 'files',
+            'transport': 'stdio',
+            'command': 'npx',
+            'active': false,
+            'status': 'disabled',
+            'toolCount': 0,
+          },
+        ],
+      });
+    }
+    if (request.url.path == '/api/mcp/providers/mcp%3Afiles/approval') {
+      return _jsonResponse({
+        'providers': [
+          {
+            'id': 'mcp:files',
+            'displayName': 'Manual Files',
+            'origin': 'manual',
+            'configScope': 'user',
+            'runtimeName': 'files',
+            'transport': 'stdio',
+            'command': 'npx',
+            'active': true,
+            'approvalPolicy': 'always',
+            'status': 'ready',
+            'toolCount': 1,
+            'tools': [
+              {
+                'name': 'read_file',
+                'serverName': 'files',
+                'description': 'Read a file',
+              }
+            ],
+          },
+        ],
       });
     }
     if (request.url.path == '/api/skills') {
