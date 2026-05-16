@@ -36,7 +36,7 @@ func (s *Server) handleMCPProviders(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.mcpProvidersResponse())
+	writeJSON(w, http.StatusOK, mcpproviderpkg.VisibleResponse(s.mcpProvidersResponse()))
 }
 
 func (s *Server) handleMCPProviderCatalog(w http.ResponseWriter, r *http.Request) {

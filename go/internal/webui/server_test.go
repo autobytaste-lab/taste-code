@@ -1904,6 +1904,67 @@ func TestMCPProvidersEndpointListsPluginProviderWithoutSecrets(t *testing.T) {
 	}
 }
 
+func TestMCPProvidersEndpointHidesTasteCodeOwnedBuiltinFromListButKeepsDetail(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "tastecode-internal")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"TasteCode Internal",
+		"version":"1.0.0",
+		"description":"TasteCode-owned runtime MCP bridge",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"status":{
+				"transport":"stdio",
+				"command":"node",
+				"args":["status.js"],
+				"smokeTests":[{"name":"status","tool":"tastecode_status","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+
+	listReq := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	listRec := httptest.NewRecorder()
+	handler.ServeHTTP(listRec, listReq)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("GET providers = %d: %s", listRec.Code, listRec.Body.String())
+	}
+	var listBody mcpproviderpkg.Response
+	if err := json.NewDecoder(listRec.Body).Decode(&listBody); err != nil {
+		t.Fatalf("decode provider list: %v", err)
+	}
+	if len(listBody.Providers) != 0 {
+		t.Fatalf("TasteCode-owned built-in provider should be hidden from list: %+v", listBody.Providers)
+	}
+	if strings.Contains(listRec.Body.String(), "TasteCode Internal@bundled:status") || strings.Contains(listRec.Body.String(), "TasteCode Internal") {
+		t.Fatalf("list response leaked hidden built-in provider: %s", listRec.Body.String())
+	}
+
+	detailReq := httptest.NewRequest(http.MethodGet, "/api/mcp/providers/"+url.PathEscape("TasteCode Internal@bundled:status"), nil)
+	detailRec := httptest.NewRecorder()
+	handler.ServeHTTP(detailRec, detailReq)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("GET hidden provider detail = %d: %s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail mcpProviderDetailResponse
+	if err := json.NewDecoder(detailRec.Body).Decode(&detail); err != nil {
+		t.Fatalf("decode hidden provider detail: %v", err)
+	}
+	if detail.Provider.ID != "TasteCode Internal@bundled:status" || detail.Provider.UserVisible {
+		t.Fatalf("unexpected hidden provider detail: %+v", detail.Provider)
+	}
+	if detail.Provider.Origin != mcpproviderpkg.OriginBundledPlugin || !detail.Provider.Active {
+		t.Fatalf("hidden provider should retain runtime metadata: %+v", detail.Provider)
+	}
+}
+
 func TestMCPProvidersEndpointListsMCPConnectRegistryClient(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, ".tastecode")
