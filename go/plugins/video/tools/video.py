@@ -630,6 +630,25 @@ def pixelle_config_path(input_data: dict, service_dir: Path) -> Path:
     return (service_dir / "config.yaml").resolve()
 
 
+def pixelle_output_root(input_data: dict, paths: dict) -> Path:
+    raw = compact(
+        input_data.get("pixelle_output_dir")
+        or input_data.get("output_dir")
+        or os.environ.get("TASTECODE_VIDEO_TMP")
+        or os.environ.get("TASTECODE_TMP_DIR")
+        or "$HOME/.tastecode/tmp"
+    )
+    root = Path(os.path.expandvars(raw)).expanduser()
+    if not root.is_absolute():
+        root = paths["workspace"] / root
+    root = root.resolve()
+    if root.name == "pixelle" and root.parent.name == "video":
+        return root
+    if root.name == "video":
+        return root / "pixelle"
+    return root / "video" / "pixelle"
+
+
 def pixelle_session_dir(paths: dict, input_data: dict, topic: str) -> tuple[str, Path]:
     explicit = compact(input_data.get("session"))
     if explicit:
@@ -637,7 +656,7 @@ def pixelle_session_dir(paths: dict, input_data: dict, topic: str) -> tuple[str,
     else:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
         session = f"{safe_slug(topic or 'pixelle-video')}-{stamp}"
-    return session, (paths["video"] / "pixelle" / session).resolve()
+    return session, (pixelle_output_root(input_data, paths) / session).resolve()
 
 
 def redacted_env_names() -> list[str]:
@@ -970,7 +989,7 @@ def create_pixelle_session(input_data: dict, action: str) -> None:
     config_path = pixelle_config_path(input_data, service_dir)
     backend = pixelle_backend(input_data)
     session, session_dir = pixelle_session_dir(paths, input_data, topic or action)
-    helper_path = (paths["video"] / "pixelle" / "bin" / "pixelle-helper").resolve()
+    helper_path = (pixelle_output_root(input_data, paths) / "bin" / "pixelle-helper").resolve()
     duration = int_value(input_data, "duration", 30, 5, 600)
     plan_only = action == "pixelle_plan"
     dry_default = action in {"pixelle_plan", "pixelle_setup", "pixelle_check"}
@@ -1025,7 +1044,7 @@ def create_pixelle_session(input_data: dict, action: str) -> None:
         "backend_url": backend.get("backend_url", ""),
         "service_dir": str(service_dir),
         "config_path": str(config_path),
-        "expected_output_dir": str(service_dir / "outputs"),
+        "expected_output_dir": str(session_dir),
         "checkout": checkout_result,
         "config": config_result,
         "dry_run": dry_run,
@@ -1057,7 +1076,7 @@ def create_pixelle_session(input_data: dict, action: str) -> None:
     (session_dir / "pixelle.config.example.yaml").write_text(pixelle_config_example(), encoding="utf-8")
     report_path.write_text(make_pixelle_readme(job, helper_path, command_preview), encoding="utf-8")
     paths["tastecode"].mkdir(parents=True, exist_ok=True)
-    paths["state"].write_text(json.dumps({**job, "status": status_value, "mode": "pixelle", "video_dir": str(session_dir)}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    paths["state"].write_text(json.dumps({**job, "status": status_value, "mode": "pixelle", "video_dir": str(session_dir), "tmp_output_root": str(pixelle_output_root(input_data, paths))}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if pixelle_bool(input_data, "strict", False) and any(not item.get("ok") and item.get("required") for item in checks):
         fail("pixelle strict readiness check failed; inspect generated status.json")
     next_steps = [
