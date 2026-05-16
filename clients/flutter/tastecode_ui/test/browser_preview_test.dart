@@ -863,6 +863,41 @@ Search results:
       );
     });
 
+    test('inspect submission pair keeps full input separate from compact display text', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': '#save-button',
+        'text': 'Save changes',
+        'tagName': 'button',
+        'attributes': {'aria-label': 'Save project'},
+        'domSnippet': '<button id="save-button">Save changes</button>',
+        'selectionPoint': {
+          'available': true,
+          'viewportX': 100,
+          'viewportY': 50,
+          'elementX': 20,
+          'elementY': 10,
+          'eventType': 'pointerdown',
+        },
+      });
+
+      final fullInput = formatBrowserElementChatPrompt(
+        userRequest: 'Make this primary.',
+        context: context,
+      );
+      final displayText = formatBrowserElementChatDisplayText(
+        userRequest: 'Make this primary.',
+        context: context,
+      );
+
+      expect(fullInput, contains('Update the selected browser preview element:'));
+      expect(fullInput, contains('Selected browser element context:'));
+      expect(fullInput, contains('Make this primary.'));
+      expect(displayText, 'Inspect Save project');
+      expect(displayText, isNot(contains('Make this primary.')));
+      expect(displayText, isNot(contains('Selected browser element context:')));
+    });
+
     test('partial pointer context remains sendable and includes precise point', () {
       final context = BrowserElementContext.fromJson({
         'url': 'http://localhost:5173/',
