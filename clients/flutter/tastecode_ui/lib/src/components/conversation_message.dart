@@ -1,6 +1,38 @@
 // Extracted from conversation.dart to keep conversation UI maintainable.
 part of '../tastecode_ui.dart';
 
+@visibleForTesting
+class ConversationMessageTestHarness extends StatelessWidget {
+  const ConversationMessageTestHarness({
+    super.key,
+    required this.message,
+    this.workspacePath = '',
+  });
+
+  final ChatMessage message;
+  final String workspacePath;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        body: _MessageView(
+          message: message,
+          messageIndex: 0,
+          onAnswerAsk: (_, __) async {},
+          onStopTurn: () {},
+          workspacePath: workspacePath,
+          runtimeBaseUrl: '',
+          onShowArtifactInReview: (_) {},
+          onOpenBrowserTarget: (_) {},
+          onOpenArtifact: (_, __) async {},
+          isLatestAssistant: true,
+        ),
+      ),
+    );
+  }
+}
+
 class _MessageView extends StatelessWidget {
   const _MessageView({
     required this.message,

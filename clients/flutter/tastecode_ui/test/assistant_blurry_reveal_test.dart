@@ -11,7 +11,32 @@ Duration _assistantRevealSettleDuration(int textLength) {
 }
 
 void main() {
-  testWidgets('markdown-formatted assistant text renders without dark background panel',
+  testWidgets('inspect user message renders compact text without full prompt',
+      (tester) async {
+    const fullInspectPrompt = '''
+Update the selected browser preview element:
+
+User request:
+Make this primary.
+
+Selected browser element context:
+- Selector: #save-button
+- Text: Save changes
+''';
+
+    await tester.pumpWidget(
+      ConversationMessageTestHarness(
+        message: ChatMessage.user('Inspect Save project'),
+      ),
+    );
+
+    expect(find.text('Inspect Save project'), findsOneWidget);
+    expect(find.textContaining('Selected browser element context'), findsNothing);
+    expect(find.textContaining(fullInspectPrompt), findsNothing);
+  });
+
+  testWidgets(
+      'markdown-formatted assistant text renders without dark background panel',
       (tester) async {
     const panelKey = ValueKey('conversation-markdown-dark-background');
 
