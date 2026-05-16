@@ -6214,6 +6214,14 @@ class PluginMcpServerStatus {
     required this.resourceCount,
     required this.missingSecrets,
     required this.smokeTests,
+    required this.toolsets,
+    required this.defaultToolsets,
+    required this.toolsetsSource,
+    required this.toolsetsHeader,
+    required this.toolsHeader,
+    required this.readOnlyHeader,
+    required this.lockdownHeader,
+    required this.insidersHeader,
     required this.error,
   });
 
@@ -6238,6 +6246,16 @@ class PluginMcpServerStatus {
         smokeTests: _list(json['smokeTests'])
             .map((item) => PluginMcpSmokeStatus.fromJson(_jsonMap(item)))
             .toList(),
+        toolsets: _list(json['toolsets'])
+            .map((item) => PluginMcpToolsetItem.fromJson(_jsonMap(item)))
+            .toList(),
+        defaultToolsets: _stringList(json['defaultToolsets']),
+        toolsetsSource: _string(json['toolsetsSource']),
+        toolsetsHeader: _string(json['toolsetsHeader']),
+        toolsHeader: _string(json['toolsHeader']),
+        readOnlyHeader: _string(json['readOnlyHeader']),
+        lockdownHeader: _string(json['lockdownHeader']),
+        insidersHeader: _string(json['insidersHeader']),
         error: _string(json['error']),
       );
 
@@ -6256,11 +6274,50 @@ class PluginMcpServerStatus {
   final int resourceCount;
   final List<PluginMcpMissingSecret> missingSecrets;
   final List<PluginMcpSmokeStatus> smokeTests;
+  final List<PluginMcpToolsetItem> toolsets;
+  final List<String> defaultToolsets;
+  final String toolsetsSource;
+  final String toolsetsHeader;
+  final String toolsHeader;
+  final String readOnlyHeader;
+  final String lockdownHeader;
+  final String insidersHeader;
   final String error;
 
   bool get isReady => state == 'ready';
   bool get isBlocked => state == 'blocked_missing_secret';
   bool get usesOAuth => authType.trim().toLowerCase() == 'oauth';
+}
+
+class PluginMcpToolsetItem {
+  const PluginMcpToolsetItem({
+    required this.name,
+    required this.description,
+    required this.availability,
+    required this.url,
+    required this.readOnlyUrl,
+    required this.isDefault,
+    required this.special,
+  });
+
+  factory PluginMcpToolsetItem.fromJson(Map<String, dynamic> json) =>
+      PluginMcpToolsetItem(
+        name: _string(json['name']),
+        description: _string(json['description']),
+        availability: _string(json['availability']),
+        url: _string(json['url']),
+        readOnlyUrl: _string(json['readOnlyUrl']),
+        isDefault: _bool(json['default']),
+        special: _bool(json['special']),
+      );
+
+  final String name;
+  final String description;
+  final String availability;
+  final String url;
+  final String readOnlyUrl;
+  final bool isDefault;
+  final bool special;
 }
 
 class PluginMcpOAuthBeginResult {

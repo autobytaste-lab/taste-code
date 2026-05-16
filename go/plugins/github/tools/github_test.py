@@ -42,14 +42,26 @@ class GitHubPluginToolTest(unittest.TestCase):
         self.assertEqual(result["status"]["token_env"], "GITHUB_PERSONAL_ACCESS_TOKEN")
         self.assertEqual(result["status"]["token_alias_env"], "GITHUB_PAT_TOKEN")
         self.assertEqual(result["status"]["mcp_transport"], "http")
+        self.assertIn("repos", [item["name"] for item in result["status"]["available_toolsets"]])
+        self.assertEqual(
+            result["status"]["default_toolsets"],
+            ["context", "repos", "issues", "pull_requests", "users"],
+        )
 
     def test_mcp_config_matches_hosted_server_shape(self) -> None:
-        config = run_tool({"action": "mcp_config"})["config"]
+        result = run_tool({"action": "mcp_config"})
+        config = result["config"]
         github = config["mcpServers"]["github"]
         self.assertEqual(github["type"], "http")
         self.assertEqual(github["url"], "https://api.githubcopilot.com/mcp/")
         self.assertEqual(github["oauth"], {"xaa": True})
         self.assertNotIn("headers_helper", github)
+        self.assertEqual(result["metadata"]["toolsets_header"], "X-MCP-Toolsets")
+        self.assertEqual(result["metadata"]["lockdown_header"], "X-MCP-Lockdown")
+        self.assertIn(
+            "github_support_docs_search",
+            [item["name"] for item in result["metadata"]["toolsets"]],
+        )
 
     def test_issue_plan_builds_mcp_first_prompt(self) -> None:
         workflow = run_tool({
@@ -92,6 +104,11 @@ class GitHubPluginManifestTest(unittest.TestCase):
         self.assertEqual(server["url"], "https://api.githubcopilot.com/mcp/")
         self.assertEqual(server["oauth"], {"xaa": True})
         self.assertEqual(server["smokeTests"][0]["tool"], "get_me")
+        self.assertEqual(server["toolsetsHeader"], "X-MCP-Toolsets")
+        self.assertEqual(server["defaultToolsets"], ["context", "repos", "issues", "pull_requests", "users"])
+        names = [item["name"] for item in server["toolsets"]]
+        for toolset in ("all", "context", "repos", "issues", "pull_requests", "copilot_spaces", "github_support_docs_search"):
+            self.assertIn(toolset, names)
 
     def test_manifest_declares_compact_right_panel_tab(self) -> None:
         manifest = json.loads(MANIFEST.read_text())

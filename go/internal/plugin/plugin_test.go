@@ -252,6 +252,28 @@ func TestBundledGitHubManifest_RightSidebarActionExecution(t *testing.T) {
 			t.Fatalf("github action %s execution = %q, want %q", action, got, execution)
 		}
 	}
+	server := manifest.McpServers["github"]
+	if server.ToolsetsHeader != "X-MCP-Toolsets" {
+		t.Fatalf("github toolsets header = %q, want X-MCP-Toolsets", server.ToolsetsHeader)
+	}
+	if server.LockdownHeader != "X-MCP-Lockdown" {
+		t.Fatalf("github lockdown header = %q, want X-MCP-Lockdown", server.LockdownHeader)
+	}
+	if len(server.DefaultToolsets) != 5 || server.DefaultToolsets[0] != "context" || server.DefaultToolsets[1] != "repos" {
+		t.Fatalf("unexpected github default toolsets: %+v", server.DefaultToolsets)
+	}
+	toolsets := map[string]PluginMcpToolsetSpec{}
+	for _, toolset := range server.Toolsets {
+		toolsets[toolset.Name] = toolset
+	}
+	for _, name := range []string{"all", "context", "repos", "issues", "pull_requests", "copilot_spaces", "github_support_docs_search"} {
+		if _, ok := toolsets[name]; !ok {
+			t.Fatalf("github MCP toolset %q missing from manifest metadata", name)
+		}
+	}
+	if toolsets["github_support_docs_search"].Availability != "remote_only" {
+		t.Fatalf("github_support_docs_search availability = %q, want remote_only", toolsets["github_support_docs_search"].Availability)
+	}
 }
 
 func TestPluginManifest_Validation(t *testing.T) {
@@ -347,6 +369,80 @@ func TestPluginManagerDiscoversRustStyleManifestAndEnabledTools(t *testing.T) {
 	}
 	if !strings.Contains(out, `demo@external:demo_echo:{"message":"hello"}`) {
 		t.Fatalf("unexpected plugin output: %s", out)
+	}
+}
+
+func TestPluginManagerEnabledMCPServerConfigsOnlyIncludesEnabledPlugins(t *testing.T) {
+	root := t.TempDir()
+	externalDir := filepath.Join(root, "external")
+	enabledRoot := filepath.Join(externalDir, "enabled")
+	disabledRoot := filepath.Join(externalDir, "disabled")
+	for _, dir := range []string{enabledRoot, disabledRoot} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enabledManifest := `{
+  "name": "enabled",
+  "version": "1.0.0",
+  "defaultEnabled": true,
+  "mcpServers": {
+    "remote": {
+      "transport": "http",
+      "url": "https://enabled.example.test/mcp",
+      "smokeTests": [{"name":"list tools","tool":"__list_tools","expect":{"success":true}}],
+      "headersHelper": "printf '{\"Authorization\":\"Bearer test\"}'"
+    }
+  }
+}`
+	disabledManifest := `{
+  "name": "disabled",
+  "version": "1.0.0",
+  "defaultEnabled": true,
+  "mcpServers": {
+    "remote": {
+      "transport": "http",
+      "url": "https://disabled.example.test/mcp",
+      "smokeTests": [{"name":"list tools","tool":"__list_tools","expect":{"success":true}}]
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(enabledRoot, "plugin.json"), []byte(enabledManifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(disabledRoot, "plugin.json"), []byte(disabledManifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := NewManagerConfig(root)
+	cfg.ExternalDirs = []string{externalDir}
+	cfg.EnabledPlugins["enabled@external"] = true
+	cfg.EnabledPlugins["disabled@external"] = false
+	mgr := NewPluginManagerWithConfig(cfg)
+	_, failures := mgr.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected failures: %v", failures)
+	}
+
+	configs := mgr.EnabledMCPServerConfigs()
+	if len(configs) != 1 {
+		t.Fatalf("configs len = %d, want 1: %+v", len(configs), configs)
+	}
+	if configs[0].Name != "enabled_external__remote" {
+		t.Fatalf("config name = %q, want enabled_external__remote", configs[0].Name)
+	}
+	if configs[0].Transport != "http" || configs[0].URL != "https://enabled.example.test/mcp" {
+		t.Fatalf("unexpected enabled MCP config: %+v", configs[0])
+	}
+	if configs[0].HeadersHelper == "" {
+		t.Fatalf("headers helper should be preserved: %+v", configs[0])
+	}
+
+	if _, err := mgr.Disable("enabled"); err != nil {
+		t.Fatalf("disable plugin by name: %v", err)
+	}
+	if configs := mgr.EnabledMCPServerConfigs(); len(configs) != 0 {
+		t.Fatalf("disabled plugin MCP configs should be hidden, got %+v", configs)
 	}
 }
 

@@ -31,6 +31,39 @@ FIRECRAWL_API_URL="${FIRECRAWL_API_URL:-}"
 FIRECRAWL_API_KEY_FILE="${FIRECRAWL_API_KEY_FILE:-$ROOT_DIR/.tastecode/firecrawl-api-key}"
 FIRECRAWL_LOCAL_DEFAULT_API_URL="http://localhost:3002"
 
+load_env_file() {
+  local env_file="$1"
+  [[ -f "$env_file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" == export[[:space:]]* ]]; then
+      line="${line#export }"
+      line="${line#"${line%%[![:space:]]*}"}"
+    fi
+    [[ "$line" == *"="* ]] || continue
+    local key="${line%%=*}"
+    local value="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    [[ -n "${!key:-}" || -z "$value" ]] && continue
+    if [[ ${#value} -ge 2 ]]; then
+      local first="${value:0:1}"
+      local last="${value: -1}"
+      if [[ "$first" == "$last" && ( "$first" == "\"" || "$first" == "'" ) ]]; then
+        value="${value:1:${#value}-2}"
+      fi
+    fi
+    export "$key=$value"
+  done < "$env_file"
+}
+
+load_env_file "$ROOT_DIR/.env"
+load_env_file "$RUNTIME_DIR/.env"
+
 usage() {
   cat >&2 <<'EOF'
 Usage: ./server.sh [--host HOST] [--port PORT] [--tunnel|--no-tunnel] [--monitor|--no-monitor] [--firecrawl|--no-firecrawl]

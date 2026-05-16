@@ -613,6 +613,33 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
               ),
             ),
           ],
+          if (server.toolsets.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Toolsets (${server.toolsets.length})',
+              style: const TextStyle(
+                color: tcMuted,
+                fontSize: 11,
+                height: 1.25,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final toolset in server.toolsets)
+                  Tooltip(
+                    message: _pluginMcpToolsetTooltip(toolset),
+                    child: _PluginDetailPill(
+                      label: toolset.name,
+                      color: _pluginMcpToolsetColor(toolset),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -668,6 +695,37 @@ class _PluginMcpOAuthButton extends StatelessWidget {
       ),
     );
   }
+}
+
+String _pluginMcpToolsetTooltip(PluginMcpToolsetItem toolset) {
+  final parts = <String>[];
+  final name = toolset.name.trim();
+  if (name.isNotEmpty) {
+    parts.add(name);
+  }
+  final description = toolset.description.trim();
+  if (description.isNotEmpty) {
+    parts.add(description);
+  }
+  final availability = toolset.availability.trim();
+  if (availability.isNotEmpty) {
+    parts.add(availability.replaceAll('_', ' '));
+  }
+  return parts.join('\n');
+}
+
+Color _pluginMcpToolsetColor(PluginMcpToolsetItem toolset) {
+  final availability = toolset.availability.trim().toLowerCase();
+  if (toolset.special || toolset.isDefault) {
+    return const Color(0xff9fc1ff);
+  }
+  if (availability == 'remote_only') {
+    return const Color(0xffd6adff);
+  }
+  if (availability == 'local') {
+    return const Color(0xff88c999);
+  }
+  return tcMuted;
 }
 
 String _pluginMcpAuthLabel(PluginMcpServerStatus server) {
@@ -1069,13 +1127,18 @@ class _PluginDetailPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: color.withValues(alpha: 0.24)),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 10,
-          height: 1.1,
-          fontWeight: tcAppFontWeight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 180),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontSize: 10,
+            height: 1.1,
+            fontWeight: tcAppFontWeight,
+          ),
         ),
       ),
     );

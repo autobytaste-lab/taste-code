@@ -103,6 +103,33 @@ def remote_headers_helper() -> str:
     )
 
 
+def mcp_metadata() -> dict:
+    try:
+        manifest = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {
+            "toolsets": [],
+            "default_toolsets": [],
+            "toolsets_source": "",
+            "toolsets_header": "X-MCP-Toolsets",
+            "tools_header": "X-MCP-Tools",
+            "read_only_header": "X-MCP-Readonly",
+            "lockdown_header": "X-MCP-Lockdown",
+            "insiders_header": "X-MCP-Insiders",
+        }
+    server = (manifest.get("mcpServers") or {}).get(SERVER_NAME) or {}
+    return {
+        "toolsets": server.get("toolsets") or [],
+        "default_toolsets": server.get("defaultToolsets") or [],
+        "toolsets_source": server.get("toolsetsSource") or "",
+        "toolsets_header": server.get("toolsetsHeader") or "X-MCP-Toolsets",
+        "tools_header": server.get("toolsHeader") or "X-MCP-Tools",
+        "read_only_header": server.get("readOnlyHeader") or "X-MCP-Readonly",
+        "lockdown_header": server.get("lockdownHeader") or "X-MCP-Lockdown",
+        "insiders_header": server.get("insidersHeader") or "X-MCP-Insiders",
+    }
+
+
 def mcp_config() -> dict:
     return {
         "mcpServers": {
@@ -139,6 +166,7 @@ def local_mcp_config() -> dict:
 
 def status(data: dict) -> dict:
     token_present = github_token_present()
+    metadata = mcp_metadata()
     token_hint = (
         f"set {TOKEN_ENV} or {TOKEN_ALIAS_ENV} with a GitHub token that has the narrow scopes needed for the workflow"
     )
@@ -158,6 +186,10 @@ def status(data: dict) -> dict:
         "token_alias_env": TOKEN_ALIAS_ENV,
         "toolsets_env": TOOLSETS_ENV,
         "toolsets": os.environ.get(TOOLSETS_ENV, ""),
+        "available_toolsets": metadata["toolsets"],
+        "default_toolsets": metadata["default_toolsets"],
+        "toolsets_source": metadata["toolsets_source"],
+        "toolsets_header": metadata["toolsets_header"],
         "ready_for_live_mcp": True,
         "local_docker_fallback_available": bool(docker_path),
         "recovery": [
@@ -170,11 +202,14 @@ def status(data: dict) -> dict:
 
 
 def guide(data: dict) -> dict:
+    metadata = mcp_metadata()
     return {
         "type": "github_plugin_guide",
         "server": SERVER_NAME,
         "summary": "Use the GitHub plugin for workflow prompts and GitHub's hosted MCP server for live GitHub tools/resources.",
         "actions": ["mcp_setup", "issue_plan", "pr_review", "release_notes", "status"],
+        "available_toolsets": metadata["toolsets"],
+        "default_toolsets": metadata["default_toolsets"],
         "safe_defaults": [
             "default tests do not call GitHub",
             "local fallback tokens are detected only as present/absent and are never printed",
@@ -245,6 +280,7 @@ Instructions:
 
 def mcp_setup(data: dict) -> dict:
     current = status(data)
+    metadata = mcp_metadata()
     return {
         "type": "github_mcp_setup",
         "server": SERVER_NAME,
@@ -253,6 +289,7 @@ def mcp_setup(data: dict) -> dict:
         "auth": "OAuth from the TasteCode plugin manager",
         "config": mcp_config(),
         "local_fallback_config": local_mcp_config(),
+        "metadata": metadata,
         "status": current,
         "tool_discovery": {"server": SERVER_NAME, "tool": "__list_tools"},
         "resource_discovery": {"list": "list_mcp_resources", "read": "read_mcp_resource"},
@@ -277,7 +314,7 @@ def main() -> None:
     elif action == "status":
         ok({"status": status(data)})
     elif action == "mcp_config":
-        ok({"config": mcp_config()})
+        ok({"config": mcp_config(), "metadata": mcp_metadata()})
     elif action == "mcp_setup":
         ok({"setup": mcp_setup(data)})
     elif action in {"issue_plan", "pr_review", "release_notes"}:

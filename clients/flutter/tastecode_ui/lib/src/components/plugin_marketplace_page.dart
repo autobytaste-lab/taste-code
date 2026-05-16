@@ -77,6 +77,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   String _selectedPluginId = '';
   String? _busyId;
   String? _error;
+  Timer? _mcpOAuthPollTimer;
 
   @override
   void initState() {
@@ -103,6 +104,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
 
   @override
   void dispose() {
+    _mcpOAuthPollTimer?.cancel();
     _searchController
       ..removeListener(_handleSearchChanged)
       ..dispose();
@@ -315,8 +317,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     required String pluginId,
     required String serverName,
   }) async {
+    _mcpOAuthPollTimer?.cancel();
     for (var attempt = 0; attempt < 30; attempt += 1) {
-      await Future<void>.delayed(const Duration(seconds: 2));
+      final completer = Completer<void>();
+      _mcpOAuthPollTimer = Timer(const Duration(seconds: 2), () {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      });
+      await completer.future;
       if (!mounted) {
         return;
       }
@@ -331,6 +340,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         });
         if (_pluginOAuthStatus(plugins, pluginId, serverName) ==
             'authenticated') {
+          _mcpOAuthPollTimer?.cancel();
+          _mcpOAuthPollTimer = null;
           showTasteCodeToast(context, 'OAuth complete');
           return;
         }
@@ -338,6 +349,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         // Keep polling briefly; the user may still be completing browser auth.
       }
     }
+    _mcpOAuthPollTimer?.cancel();
+    _mcpOAuthPollTimer = null;
   }
 
   String _pluginOAuthStatus(
