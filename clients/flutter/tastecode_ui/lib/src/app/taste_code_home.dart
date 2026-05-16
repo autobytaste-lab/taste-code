@@ -25,8 +25,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _conversationSummariesRevision = ValueNotifier<int>(0);
   final _activeConversationRevision = ValueNotifier<int>(0);
   late final ChatPerformanceProbe _chatPerformanceProbe;
-  final ChatPerformancePolicy _chatPerformancePolicy =
-      const ChatPerformancePolicy();
+  final ChatPerformanceGovernor _chatPerformanceGovernor =
+      const ChatPerformanceGovernor();
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   FileEntry? _projectRoot;
@@ -188,7 +188,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
 
   ChatPerformanceDecision _evaluateChatPerformance(ChatConversation chat) {
     final snapshot = _chatPerformanceSnapshotFor(chat);
-    final decision = _chatPerformancePolicy.evaluate(snapshot);
+    final governorDecision = _chatPerformanceGovernor.evaluate(
+      snapshot,
+      eventKind: ChatPerformanceEventKind.other,
+      chatActive: _chatIsActive(chat),
+      userNearBottom: _isScrollNearBottom(),
+    );
+    final decision = governorDecision.policy;
     _chatPerformanceProbe.recordPolicyDecision(
       decision,
       snapshot: snapshot,

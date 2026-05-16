@@ -36,29 +36,26 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     );
   }
 
+  ChatConversation? get _activeStreamingChatForPerformance {
+    final id = _activeChatId;
+    if (id.isEmpty) {
+      return null;
+    }
+    return _chatByIdAnyScope(id);
+  }
+
   Duration _assistantTextFlushDelay() {
-    var pendingChars = 0;
-    for (final buffer in _pendingAssistantText.values) {
-      pendingChars += buffer.length;
+    final activeChat = _activeStreamingChatForPerformance;
+    if (activeChat == null) {
+      return const Duration(milliseconds: 80);
     }
-    final activeTextLength = _activeAssistant?.text.length ?? 0;
-    final totalActiveChars = activeTextLength + pendingChars;
-    if (totalActiveChars >= 60000) {
-      return const Duration(milliseconds: 420);
-    }
-    if (totalActiveChars >= 30000) {
-      return const Duration(milliseconds: 320);
-    }
-    if (totalActiveChars >= 15000) {
-      return const Duration(milliseconds: 220);
-    }
-    if (totalActiveChars >= 5000) {
-      return const Duration(milliseconds: 140);
-    }
-    if (pendingChars >= 1200) {
-      return const Duration(milliseconds: 96);
-    }
-    return const Duration(milliseconds: 80);
+    final decision = _chatPerformanceGovernor.evaluate(
+      _chatPerformanceSnapshotFor(activeChat),
+      eventKind: ChatPerformanceEventKind.text,
+      chatActive: true,
+      userNearBottom: _isScrollNearBottom(),
+    );
+    return decision.streamFlushDelay;
   }
 
   void _flushPendingAssistantText({ChatConversation? chat}) {
@@ -243,23 +240,29 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _scrollToBottomForStreamingOutput() {
-    var shouldScroll = true;
-    if (_scrollController.hasClients) {
-      final position = _scrollController.position;
-      shouldScroll = _chatPerformancePolicy.shouldFollowStreamingOutput(
-        pixels: position.pixels,
-        maxScrollExtent: position.maxScrollExtent,
-        viewportDimension: position.viewportDimension,
-      );
+    final activeChat = _activeStreamingChatForPerformance;
+    final decision = activeChat == null
+        ? null
+        : _chatPerformanceGovernor.evaluate(
+            _chatPerformanceSnapshotFor(activeChat),
+            eventKind: ChatPerformanceEventKind.text,
+            chatActive: true,
+            userNearBottom: _isScrollNearBottom(),
+          );
+    switch (decision?.scrollAction ?? ChatPerformanceScrollAction.followNow) {
+      case ChatPerformanceScrollAction.followNow:
+        _scrollToBottom(immediate: true);
+        return;
+      case ChatPerformanceScrollAction.coalesce:
+        _scrollToBottom();
+        return;
+      case ChatPerformanceScrollAction.none:
+        _chatPerformanceProbe.recordScrollToBottom(
+          immediate: false,
+          scheduledAlready: true,
+        );
+        return;
     }
-    if (shouldScroll) {
-      _scrollToBottom(immediate: true);
-      return;
-    }
-    _chatPerformanceProbe.recordScrollToBottom(
-      immediate: false,
-      scheduledAlready: true,
-    );
   }
 
   void _scrollToBottom({bool immediate = false}) {

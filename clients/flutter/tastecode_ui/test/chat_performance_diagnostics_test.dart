@@ -405,6 +405,39 @@ void main() {
       expect(decision.notifyActiveConversation, isTrue);
       expect(decision.notifySummaries, isFalse);
     });
+
+    test('uses max bounded delay when policy delay is too large', () {
+      const governor = ChatPerformanceGovernor(
+        policy: ChatPerformancePolicy(
+          relaxedStreamFlushDelay: Duration(milliseconds: 500),
+        ),
+        maxStreamFlushDelay: Duration(milliseconds: 160),
+      );
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-bound',
+        messageCount: 80,
+        userMessageCount: 40,
+        assistantMessageCount: 40,
+        totalRetainedTextChars: 240000,
+        activeAssistantTextChars: 64000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 12000,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 30,
+        markdownBlockCountEstimate: 40,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 160));
+    });
   });
 
   group('ConversationStore diagnostics', () {
