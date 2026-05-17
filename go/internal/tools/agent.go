@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,11 +27,19 @@ type AgentInput struct {
 	Provider              *string                `json:"provider,omitempty"`
 	BaseURL               *string                `json:"base_url,omitempty"`
 	BaseURLCamel          *string                `json:"baseURL,omitempty"`
+	OpenAIAPI             *string                `json:"openAIAPI,omitempty"`
+	APIKeyEnv             *string                `json:"apiKeyEnv,omitempty"`
+	Auth                  *string                `json:"auth,omitempty"`
+	OAuthProvider         *string                `json:"oauthProvider,omitempty"`
+	OAuthTokenEnv         *string                `json:"oauthTokenEnv,omitempty"`
+	OAuthTokenPath        *string                `json:"oauthTokenPath,omitempty"`
 	Responsibility        *string                `json:"responsibility,omitempty"`
 	Privacy               *string                `json:"privacy,omitempty"`
 	ModelEntryID          *string                `json:"model_entry_id,omitempty"`
 	SelectedBy            *string                `json:"selected_by,omitempty"`
 	SelectionReason       *string                `json:"selection_reason,omitempty"`
+	MergePolicy           *string                `json:"merge_policy,omitempty"`
+	MergePolicyCamel      *string                `json:"mergePolicy,omitempty"`
 	RequiredCapabilities  []string               `json:"required_capabilities,omitempty"`
 	PreferredCapabilities []string               `json:"preferred_capabilities,omitempty"`
 	Capabilities          []string               `json:"capabilities,omitempty"`
@@ -49,11 +58,18 @@ type AgentOutput struct {
 	Model                 *string                `json:"model,omitempty"`
 	Provider              *string                `json:"provider,omitempty"`
 	BaseURL               *string                `json:"base_url,omitempty"`
+	OpenAIAPI             *string                `json:"openAIAPI,omitempty"`
+	APIKeyEnv             *string                `json:"apiKeyEnv,omitempty"`
+	Auth                  *string                `json:"auth,omitempty"`
+	OAuthProvider         *string                `json:"oauthProvider,omitempty"`
+	OAuthTokenEnv         *string                `json:"oauthTokenEnv,omitempty"`
+	OAuthTokenPath        *string                `json:"oauthTokenPath,omitempty"`
 	Responsibility        *string                `json:"responsibility,omitempty"`
 	Privacy               *string                `json:"privacy,omitempty"`
 	ModelEntryID          *string                `json:"model_entry_id,omitempty"`
 	SelectedBy            *string                `json:"selected_by,omitempty"`
 	SelectionReason       *string                `json:"selection_reason,omitempty"`
+	MergePolicy           *string                `json:"merge_policy,omitempty"`
 	RequiredCapabilities  []string               `json:"required_capabilities,omitempty"`
 	PreferredCapabilities []string               `json:"preferred_capabilities,omitempty"`
 	Capabilities          []string               `json:"capabilities,omitempty"`
@@ -105,6 +121,7 @@ type LaneEventBlocker struct {
 // AgentJob is the internal job descriptor for spawning an agent goroutine.
 type AgentJob struct {
 	Manifest     AgentOutput
+	Context      context.Context
 	Prompt       string
 	SystemPrompt []string
 	AllowedTools map[string]struct{}
@@ -117,6 +134,10 @@ type AgentJobRunner func(*AgentStore, *AgentJob) error
 
 var agentRunnerMu sync.RWMutex
 var agentJobRunner AgentJobRunner = runAgentStore
+var agentCancelRegistry = struct {
+	sync.Mutex
+	cancel map[string]context.CancelFunc
+}{cancel: map[string]context.CancelFunc{}}
 
 func currentAgentJobRunner() AgentJobRunner {
 	agentRunnerMu.RLock()
@@ -143,6 +164,32 @@ func InstallAgentJobRunner(runner AgentJobRunner) func() {
 		agentJobRunner = previous
 		agentRunnerMu.Unlock()
 	}
+}
+
+// CancelAgent requests cancellation for a running agent job.
+func CancelAgent(agentID string) bool {
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return false
+	}
+	agentCancelRegistry.Lock()
+	cancel, ok := agentCancelRegistry.cancel[agentID]
+	agentCancelRegistry.Unlock()
+	if ok && cancel != nil {
+		cancel()
+	}
+	return ok
+}
+
+// CancelAgents requests cancellation for multiple running agent jobs.
+func CancelAgents(agentIDs []string) int {
+	count := 0
+	for _, agentID := range agentIDs {
+		if CancelAgent(agentID) {
+			count++
+		}
+	}
+	return count
 }
 
 const (
@@ -698,6 +745,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	model := resolveAgentModel(input.Model)
 	provider := normalizeOptionalString(input.Provider)
 	baseURL := normalizeAgentBaseURL(input)
+	mergePolicy := normalizeAgentMergePolicy(input)
 
 	agentName := ""
 	if input.Name != nil {
@@ -719,8 +767,8 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	// Write output file.
 	outputContents := fmt.Sprintf(
-		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- responsibility: %s\n- privacy: %s\n- model_entry_id: %s\n- selected_by: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
-		agentID, agentName, input.Description, normalizedSubagentType, agentInputString(input.Responsibility), agentInputString(input.Privacy), agentInputString(input.ModelEntryID), agentInputString(input.SelectedBy), createdAt, input.Prompt,
+		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- responsibility: %s\n- privacy: %s\n- merge_policy: %s\n- model_entry_id: %s\n- selected_by: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
+		agentID, agentName, input.Description, normalizedSubagentType, agentInputString(input.Responsibility), agentInputString(input.Privacy), agentInputString(mergePolicy), agentInputString(input.ModelEntryID), agentInputString(input.SelectedBy), createdAt, input.Prompt,
 	)
 	if err := os.WriteFile(outputFile, []byte(outputContents), 0644); err != nil {
 		return nil, fmt.Errorf("write output file: %w", err)
@@ -740,11 +788,18 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		Model:                 &model,
 		Provider:              provider,
 		BaseURL:               baseURL,
+		OpenAIAPI:             normalizeOptionalString(input.OpenAIAPI),
+		APIKeyEnv:             normalizeOptionalString(input.APIKeyEnv),
+		Auth:                  normalizeOptionalString(input.Auth),
+		OAuthProvider:         normalizeOptionalString(input.OAuthProvider),
+		OAuthTokenEnv:         normalizeOptionalString(input.OAuthTokenEnv),
+		OAuthTokenPath:        normalizeOptionalString(input.OAuthTokenPath),
 		Responsibility:        normalizeOptionalString(input.Responsibility),
 		Privacy:               normalizeOptionalString(input.Privacy),
 		ModelEntryID:          normalizeOptionalString(input.ModelEntryID),
 		SelectedBy:            normalizeOptionalString(input.SelectedBy),
 		SelectionReason:       normalizeOptionalString(input.SelectionReason),
+		MergePolicy:           mergePolicy,
 		RequiredCapabilities:  append([]string(nil), input.RequiredCapabilities...),
 		PreferredCapabilities: append([]string(nil), input.PreferredCapabilities...),
 		Capabilities:          append([]string(nil), input.Capabilities...),
@@ -786,16 +841,27 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	s.agents[agentID] = &output
 	s.mu.Unlock()
 
+	ctx, cancel := context.WithCancel(context.Background())
 	job := AgentJob{
 		Manifest:     output,
+		Context:      ctx,
 		Prompt:       input.Prompt,
 		SystemPrompt: sysPrompt,
 		AllowedTools: allowedTools,
 		WorkspaceDir: workspaceDir,
 	}
+	agentCancelRegistry.Lock()
+	agentCancelRegistry.cancel[agentID] = cancel
+	agentCancelRegistry.Unlock()
 
 	// Spawn agent in a goroutine.
 	go func() {
+		defer func() {
+			cancel()
+			agentCancelRegistry.Lock()
+			delete(agentCancelRegistry.cancel, agentID)
+			agentCancelRegistry.Unlock()
+		}()
 		agentLaneTrace(&job.Manifest, "runner_started", nil, map[string]interface{}{
 			"workspace_dir":       job.WorkspaceDir,
 			"allowed_tool_count":  len(job.AllowedTools),
@@ -842,6 +908,29 @@ func normalizeAgentBaseURL(input AgentInput) *string {
 		return normalized
 	}
 	return normalizeOptionalString(input.BaseURLCamel)
+}
+
+func normalizeAgentMergePolicy(input AgentInput) *string {
+	value := normalizeOptionalString(input.MergePolicy)
+	if value == nil {
+		value = normalizeOptionalString(input.MergePolicyCamel)
+	}
+	if value == nil {
+		return nil
+	}
+	normalized := strings.ToLower(strings.TrimSpace(*value))
+	normalized = strings.ReplaceAll(normalized, "-", "_")
+	switch normalized {
+	case "none", "no_merge", "readonly", "read_only", "summary_only":
+		normalized = "none"
+	case "auto", "automatic":
+		normalized = "auto"
+	case "required", "require", "must_merge", "merge":
+		normalized = "required"
+	default:
+		return nil
+	}
+	return &normalized
 }
 
 // GetAgent retrieves an agent by ID.

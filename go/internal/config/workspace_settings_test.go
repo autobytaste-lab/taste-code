@@ -28,6 +28,9 @@ func TestDefaultSettingsJSONIncludesTeamAgentDefaults(t *testing.T) {
 	if got := int(team["timeoutSeconds"].(float64)); got != 600 {
 		t.Fatalf("teamAgent.timeoutSeconds = %d, want 600", got)
 	}
+	if commands, ok := team["postMergeCommands"].([]any); !ok || len(commands) != 0 {
+		t.Fatalf("teamAgent.postMergeCommands = %+v, want empty array", team["postMergeCommands"])
+	}
 	tailscale, ok := settings["tailscale"].(map[string]any)
 	if !ok {
 		t.Fatalf("tailscale defaults missing: %+v", settings)
@@ -140,7 +143,7 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 
 	view, err := SaveWorkspaceSettingsPatch(workspace, WorkspaceSettingsPatch{
 		Settings: WorkspaceSettingsBody{
-			TeamAgent: TeamAgentSettings{LaneCount: 4, IsolateWorkspace: true, Privacy: "local_only", TimeoutSeconds: 900},
+			TeamAgent: TeamAgentSettings{LaneCount: 4, IsolateWorkspace: true, Privacy: "local_only", TimeoutSeconds: 900, PostMergeCommands: []string{"go test ./internal/runtime"}},
 			Monitor:   MonitorSettingsView{Name: "new", Labels: map[string]string{"team": "runtime"}, SnapshotIntervalMS: 4000, QueueSize: 64},
 			Tailscale: TailscaleSettingsView{Enabled: true, Hostname: "tastecode-dev", Ephemeral: true, Tags: []string{"tag:tastecode-runtime"}, ServeRuntimeAPI: true, ListenPort: 8765, AdminAPI: TailscaleAdminSettingsView{Enabled: true, Tailnet: "example.com", OAuthClientID: "oauth-client", Scopes: []string{"devices:core"}}},
 		},
@@ -166,6 +169,10 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	if int(team["laneCount"].(float64)) != 4 || team["privacy"] != "local_only" {
 		t.Fatalf("teamAgent not saved: %+v", team)
 	}
+	postMergeCommands := team["postMergeCommands"].([]any)
+	if len(postMergeCommands) != 1 || postMergeCommands[0] != "go test ./internal/runtime" {
+		t.Fatalf("teamAgent.postMergeCommands not saved: %+v", postMergeCommands)
+	}
 	monitor := saved["monitor"].(map[string]any)
 	if monitor["token"] != "keep-secret" || monitor["name"] != "new" {
 		t.Fatalf("monitor secret/name not preserved correctly: %+v", monitor)
@@ -188,7 +195,7 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 func TestValidateWorkspaceSettingsPatchRejectsInvalidValues(t *testing.T) {
 	_, err := ValidateWorkspaceSettingsPatch(WorkspaceSettingsPatch{
 		Settings: WorkspaceSettingsBody{
-			TeamAgent: TeamAgentSettings{LaneCount: 0, Privacy: "space", TimeoutSeconds: -1},
+			TeamAgent: TeamAgentSettings{LaneCount: 0, Privacy: "space", TimeoutSeconds: -1, PostMergeCommands: []string{"  "}},
 			Monitor:   MonitorSettingsView{CoordinatorURL: "not a url", SnapshotIntervalMS: -5, QueueSize: 0},
 			Tailscale: TailscaleSettingsView{Hostname: "bad host", Tags: []string{"runtime"}, ListenPort: 70000, AllowFunnel: true},
 		},

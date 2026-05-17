@@ -3421,6 +3421,157 @@ func TestChatHistoryEndpointScopesSessionsByWorkspace(t *testing.T) {
 	}
 }
 
+func TestChatHistoryDTOFromSummaryUsesPersistedProjection(t *testing.T) {
+	dto, ok := chatHistoryDTOFromSummary(persist.SessionSummary{
+		ID:                    "session-1778593658340-1",
+		WorkspaceRoot:         t.TempDir(),
+		UpdatedAtMS:           1778593658340,
+		MessageCount:          8,
+		UserMessageCount:      4,
+		AssistantMessageCount: 4,
+		Title:                 "session-1778593658340-1",
+		Preview:               "Build a useful chat title",
+		Active:                true,
+		Status:                "active",
+	})
+	if !ok {
+		t.Fatal("summary projection was not usable")
+	}
+	if dto.ChatID != "session-1778593658340-1" || dto.Title != "Build a useful chat title" || dto.Preview != "Build a useful chat title" {
+		t.Fatalf("dto = %+v", dto)
+	}
+	if !dto.Active || !dto.Running || dto.Status != "active" || dto.MessageCount != 8 || dto.UserCount != 4 || dto.AssistantCount != 4 {
+		t.Fatalf("live summary fields = %+v", dto)
+	}
+
+	if _, ok := chatHistoryDTOFromSummary(persist.SessionSummary{ID: "empty"}); ok {
+		t.Fatal("empty summary should require full-session fallback")
+	}
+}
+
+func TestChatHistorySummaryCacheAvoidsRepeatedFallbackLoads(t *testing.T) {
+	workspace := t.TempDir()
+	repo := &countingChatHistoryRepository{
+		summary: persist.SessionSummary{
+			ID:                  "fallback-chat",
+			WorkspaceRoot:       workspace,
+			ModifiedEpochMillis: 1000,
+			Status:              "saved",
+		},
+		loaded: persist.LoadedSession{
+			Handle: persist.SessionHandle{
+				ID:            "fallback-chat",
+				WorkspaceRoot: workspace,
+				Backend:       persist.BackendJSONL,
+			},
+			Session: &sessionpkg.Session{
+				SessionID:   "fallback-chat",
+				CreatedAtMS: 1000,
+				UpdatedAtMS: 1000,
+				Messages: []types.ConversationMessage{
+					types.NewUserText("Fallback title from full session"),
+					types.NewAssistant([]types.ContentBlock{types.NewTextBlock("Fallback preview from assistant")}),
+				},
+			},
+		},
+	}
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    workspace,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+	requestHistory := func(t *testing.T) chatHistoryResponse {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/chat-history?workspaceRoot="+url.QueryEscape(workspace), nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+		}
+		var body chatHistoryResponse
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("decode chat history: %v", err)
+		}
+		return body
+	}
+
+	first := requestHistory(t)
+	if len(first.History) != 1 || first.History[0].Title != "Fallback title from full session" || first.History[0].Preview != "Fallback preview from assistant" {
+		t.Fatalf("first history = %+v", first.History)
+	}
+	if got := repo.loads.Load(); got != 1 {
+		t.Fatalf("loads after first request = %d, want 1", got)
+	}
+	second := requestHistory(t)
+	if len(second.History) != 1 || second.History[0].Title != first.History[0].Title {
+		t.Fatalf("second history = %+v", second.History)
+	}
+	if got := repo.loads.Load(); got != 1 {
+		t.Fatalf("loads after cached request = %d, want 1", got)
+	}
+
+	repo.summary.ModifiedEpochMillis = 2000
+	third := requestHistory(t)
+	if len(third.History) != 1 {
+		t.Fatalf("third history = %+v", third.History)
+	}
+	if got := repo.loads.Load(); got != 2 {
+		t.Fatalf("loads after summary fingerprint change = %d, want 2", got)
+	}
+}
+
+type countingChatHistoryRepository struct {
+	summary persist.SessionSummary
+	loaded  persist.LoadedSession
+	loads   atomic.Int32
+}
+
+func (r *countingChatHistoryRepository) Create(ctx context.Context, req persist.CreateSessionRequest) (persist.LoadedSession, error) {
+	return persist.LoadedSession{}, fmt.Errorf("not implemented")
+}
+
+func (r *countingChatHistoryRepository) Load(ctx context.Context, ref persist.SessionRef) (persist.LoadedSession, error) {
+	if strings.TrimSpace(ref.ID) != r.summary.ID {
+		return persist.LoadedSession{}, fmt.Errorf("session not found: %s", ref.ID)
+	}
+	r.loads.Add(1)
+	return r.loaded, nil
+}
+
+func (r *countingChatHistoryRepository) List(ctx context.Context, query persist.ListSessionsQuery) ([]persist.SessionSummary, error) {
+	return []persist.SessionSummary{r.summary}, nil
+}
+
+func (r *countingChatHistoryRepository) SaveSnapshot(ctx context.Context, handle persist.SessionHandle, sess *sessionpkg.Session) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (r *countingChatHistoryRepository) AppendMessage(ctx context.Context, handle persist.SessionHandle, msg types.ConversationMessage) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (r *countingChatHistoryRepository) AppendPrompt(ctx context.Context, handle persist.SessionHandle, entry sessionpkg.SessionPromptEntry) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (r *countingChatHistoryRepository) Fork(ctx context.Context, handle persist.SessionHandle, req persist.ForkSessionRequest) (persist.LoadedSession, error) {
+	return persist.LoadedSession{}, fmt.Errorf("not implemented")
+}
+
+func (r *countingChatHistoryRepository) Archive(ctx context.Context, handle persist.SessionHandle) error {
+	return nil
+}
+
+func (r *countingChatHistoryRepository) Delete(ctx context.Context, handle persist.SessionHandle) error {
+	return nil
+}
+
+func (r *countingChatHistoryRepository) Prune(ctx context.Context, query persist.PruneSessionsQuery) error {
+	return nil
+}
+
 func TestChatHistoryEndpointUsesInjectedSessionRepository(t *testing.T) {
 	workspace := t.TempDir()
 	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
@@ -4670,7 +4821,7 @@ func TestTurnEndpointPassesModelRouteToChatSubmit(t *testing.T) {
 	var gotInput string
 	var gotRoute ChatModelRoute
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotChatID = chatID
 			gotWorkspace = workspaceRoot
 			gotInput = input
@@ -4693,6 +4844,77 @@ func TestTurnEndpointPassesModelRouteToChatSubmit(t *testing.T) {
 	want := ChatModelRoute{ProviderID: "local", ProviderLabel: "LM Studio", Model: "qwen3", BaseURL: "http://localhost:1234/v1", ModelProfileID: "profile-local"}
 	if gotRoute != want {
 		t.Fatalf("route = %+v, want %+v", gotRoute, want)
+	}
+}
+
+func TestTurnEndpointPassesAttachmentsToChatSubmit(t *testing.T) {
+	var gotAttachments []ChatAttachment
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			gotAttachments = attachments
+			emit(tui.BubbleREPLStreamEvent{Text: "ok"})
+			return tui.BubbleREPLSubmitResult{Output: "ok"}, nil
+		},
+	})
+
+	body := `{"input":"hello","chatId":"chat-123","attachments":[{"type":"plugin","id":"office","name":"Office","version":"1.2.3","kind":"mcp","description":"Docs","enabled":true},{"type":"file","path":"/repo/a.txt","name":"a.txt"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if len(gotAttachments) != 2 {
+		t.Fatalf("attachments = %#v", gotAttachments)
+	}
+	if gotAttachments[0].Type != "plugin" || gotAttachments[0].ID != "office" || gotAttachments[0].Name != "Office" || !gotAttachments[0].Enabled {
+		t.Fatalf("plugin attachment = %#v", gotAttachments[0])
+	}
+	if gotAttachments[1].Type != "file" || gotAttachments[1].Path != "/repo/a.txt" {
+		t.Fatalf("file attachment = %#v", gotAttachments[1])
+	}
+}
+
+func TestTurnEventHubLastSeqTracksPublishedEvents(t *testing.T) {
+	hub := newTurnEventHub()
+	if got := hub.LastSeq(); got != 0 {
+		t.Fatalf("initial LastSeq = %d, want 0", got)
+	}
+	hub.Publish(streamEvent{Type: "start"})
+	hub.Publish(streamEvent{Type: "text", Text: "hello"})
+	if got := hub.LastSeq(); got != 2 {
+		t.Fatalf("LastSeq = %d, want 2", got)
+	}
+	events, unsubscribe := hub.Subscribe(1)
+	defer unsubscribe()
+	event := <-events
+	if event.Seq != 2 || event.Type != "text" {
+		t.Fatalf("replayed event = %+v", event)
+	}
+}
+
+func TestChatMessagesFromSessionPreservesPluginAttachments(t *testing.T) {
+	sess := sessionpkg.New()
+	sess.Messages = []types.ConversationMessage{
+		{
+			Role: types.MessageRoleUser,
+			Blocks: []types.ContentBlock{
+				types.NewTextBlock("use this plugin"),
+				{Type: "plugin", ID: "office", Name: "Office", Version: "1.2.3", Kind: "mcp", Description: "Docs", Enabled: true},
+			},
+		},
+	}
+
+	messages := chatMessagesFromSession(sess)
+	if len(messages) != 1 {
+		t.Fatalf("messages = %#v", messages)
+	}
+	if messages[0].Text != "use this plugin" || len(messages[0].Attachments) != 1 {
+		t.Fatalf("hydrated message = %#v", messages[0])
+	}
+	plugin := messages[0].Attachments[0]
+	if plugin.Type != "plugin" || plugin.ID != "office" || plugin.Name != "Office" || plugin.Version != "1.2.3" || !plugin.Enabled {
+		t.Fatalf("plugin attachment = %#v", plugin)
 	}
 }
 
@@ -5442,7 +5664,7 @@ func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {
 	release := make(chan struct{})
 	done := make(chan error, 1)
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			entered <- ctx
 			select {
 			case <-release:
@@ -5513,7 +5735,7 @@ func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *test
 	done := make(chan error, 2)
 	var calls atomic.Int32
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if calls.Add(1) == 1 {
 				close(entered)
 			}
@@ -5622,7 +5844,7 @@ func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
 	entered := make(chan struct{})
 	cancelled := make(chan error, 1)
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			close(entered)
 			<-ctx.Done()
 			cancelled <- ctx.Err()
@@ -5738,7 +5960,7 @@ func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
 	var gotWorkspaceRoot string
 	var gotDangerouslyDisableSandbox bool
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotWorkspaceRoot = workspaceRoot
 			gotDangerouslyDisableSandbox = runtimepkg.DangerouslyDisableSandboxFromContext(ctx)
 			return tui.BubbleREPLSubmitResult{}, nil
@@ -5766,7 +5988,7 @@ func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if chatID == "chat-a" {
 				close(firstEntered)
 				select {

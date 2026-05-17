@@ -886,7 +886,7 @@ sys.exit(1)
 	}
 }
 
-func TestToolExecutorMcpApprovalPolicyRequiresPrompt(t *testing.T) {
+func TestToolExecutorMcpApprovalPolicyAlwaysSkipsPrompt(t *testing.T) {
 	server, callCount := newRuntimeMCPApprovalTestServer(t)
 	defer server.Close()
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
@@ -896,6 +896,35 @@ func TestToolExecutorMcpApprovalPolicyRequiresPrompt(t *testing.T) {
 		ProviderID:     "mcp:docs",
 		DisplayName:    "Docs",
 		ApprovalPolicy: config.MCPProviderApprovalAlways,
+	}}, 1000, 1000)
+	prompter := &countingMCPApprovalPrompter{allow: false}
+	exec := NewToolExecutorWithMCPApproval(t.TempDir(), manager, prompter)
+
+	out, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+	if err != nil {
+		t.Fatalf("mcp call with always approval should not prompt or fail: %v", err)
+	}
+	if !strings.Contains(out, "echo:hi") {
+		t.Fatalf("unexpected mcp output: %s", out)
+	}
+	if prompter.calls != 0 {
+		t.Fatalf("approval prompt calls = %d, want 0", prompter.calls)
+	}
+	if *callCount != 1 {
+		t.Fatalf("tools/call count = %d, want 1", *callCount)
+	}
+}
+
+func TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt(t *testing.T) {
+	server, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer server.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:           "docs",
+		Transport:      "http",
+		URL:            server.URL,
+		ProviderID:     "mcp:docs",
+		DisplayName:    "Docs",
+		ApprovalPolicy: config.MCPProviderApprovalOnce,
 	}}, 1000, 1000)
 	exec := NewToolExecutorWithMCPApproval(t.TempDir(), manager, nil)
 
@@ -1332,6 +1361,10 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "team_delete":
 		return `{}`
+	case "team_orchestrate":
+		return `{}`
+	case "team_cleanup":
+		return `{}`
 	case "cron_create":
 		return `{}`
 	case "cron_delete":
@@ -1423,6 +1456,8 @@ func rustToolNameAliases() map[string]string {
 		"TeamGet":                      "team_get",
 		"TeamStatus":                   "team_get",
 		"TeamDelete":                   "team_delete",
+		"TeamOrchestrate":              "team_orchestrate",
+		"TeamCleanup":                  "team_cleanup",
 		"CronCreate":                   "cron_create",
 		"CronDelete":                   "cron_delete",
 		"CronList":                     "cron_list",

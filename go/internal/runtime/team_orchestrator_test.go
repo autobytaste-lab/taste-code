@@ -1,0 +1,358 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
+	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+)
+
+func init() {
+	defaultTeamOrchestrate = func(context.Context, *TeamRegistry, Team, teamOrchestratorOptions) {}
+}
+
+func TestTeamCreateStartsTeamOrchestrator(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	restoreAgent := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		job.Result = "lane done"
+		return nil
+	})
+	defer restoreAgent()
+
+	started := make(chan Team, 1)
+	restoreOrchestrator := InstallTeamOrchestratorForTest(func(_ context.Context, registry *TeamRegistry, team Team, _ teamOrchestratorOptions) {
+		started <- team
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			orchestration.Status = TeamOrchestrationCompleted
+			orchestration.CurrentActivity = "coordination complete"
+			orchestration.ResultSummary = "coordinated"
+		})
+	})
+	defer restoreOrchestrator()
+
+	raw, err := handleTeamCreateBuiltin(`{"name":"coordinated","tasks":[{"prompt":"do work","isolate_workspace":false}]}`)
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var created struct {
+		TeamID string `json:"team_id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &created); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+	select {
+	case team := <-started:
+		if team.TeamID != created.TeamID {
+			t.Fatalf("orchestrator team id = %q, want %q", team.TeamID, created.TeamID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for orchestrator start")
+	}
+
+	statusJSON, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, created.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var snapshot teamStatusSnapshot
+	if err := json.Unmarshal([]byte(statusJSON), &snapshot); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, statusJSON)
+	}
+	if snapshot.Orchestration == nil || snapshot.Orchestration.Status != TeamOrchestrationCompleted.String() {
+		t.Fatalf("expected completed orchestration, got %+v output=%s", snapshot.Orchestration, statusJSON)
+	}
+}
+
+func TestTeamOrchestrateRetriesExistingTeam(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	team := defaultTeamRegistry.Create("retry coordination", []string{"task-a"}, []string{"agent-a"})
+	defaultTeamRegistry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationFailed
+		orchestration.Error = "previous verification failed"
+		orchestration.WorkspaceDir = "/tmp/previous-workspace"
+	})
+
+	started := make(chan teamOrchestratorOptions, 1)
+	restore := InstallTeamOrchestratorForTest(func(_ context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
+		started <- opts
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			orchestration.Status = TeamOrchestrationCompleted
+			orchestration.CurrentActivity = "coordination complete"
+			orchestration.ResultSummary = "retried"
+		})
+	})
+	defer restore()
+
+	raw, err := handleTeamOrchestrateBuiltin(fmt.Sprintf(`{"team_id":%q,"workspace_dir":%q}`, team.TeamID, "/tmp/retry-workspace"))
+	if err != nil {
+		t.Fatalf("team_orchestrate failed: %v", err)
+	}
+	var snapshot teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
+		t.Fatalf("team_orchestrate output should decode: %v; output=%s", err, raw)
+	}
+	if snapshot.Orchestration == nil {
+		t.Fatalf("team_orchestrate should return orchestration snapshot, got nil output=%s", raw)
+	}
+	if snapshot.Orchestration.Status != TeamOrchestrationWaiting.String() && snapshot.Orchestration.Status != TeamOrchestrationCompleted.String() {
+		t.Fatalf("team_orchestrate status = %q, want waiting or completed; output=%s", snapshot.Orchestration.Status, raw)
+	}
+	if snapshot.Orchestration.Error != "" {
+		t.Fatalf("retry orchestration should clear stale error, got %q; output=%s", snapshot.Orchestration.Error, raw)
+	}
+	select {
+	case opts := <-started:
+		if opts.WorkspaceDir != "/tmp/retry-workspace" || !opts.Enabled {
+			t.Fatalf("orchestrator opts = %+v", opts)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for retry orchestrator")
+	}
+}
+
+func TestTeamOrchestratorSpawnsBackupAgentForFailedLane(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	restoreOrchestrator := InstallTeamOrchestratorForTest(runTeamOrchestrator)
+	defer restoreOrchestrator()
+	seen := make(chan string, 4)
+	restoreAgent := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest.Description
+		if strings.HasPrefix(job.Manifest.Description, "Backup recovery") {
+			job.Result = "backup covered failed task"
+			return nil
+		}
+		return errors.New("simulated required lane failure")
+	})
+	defer restoreAgent()
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{"name":"recoverable","cwd":%q,"tasks":[{"description":"implement required feature","prompt":"do required work","isolate_workspace":false}]}`, t.TempDir()))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var created struct {
+		TeamID string `json:"team_id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &created); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+
+	var snapshot teamStatusSnapshot
+	deadline := time.After(5 * time.Second)
+	for {
+		statusJSON, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, created.TeamID))
+		if err != nil {
+			t.Fatalf("team_get failed: %v", err)
+		}
+		if err := json.Unmarshal([]byte(statusJSON), &snapshot); err != nil {
+			t.Fatalf("team_get output should decode: %v; output=%s", err, statusJSON)
+		}
+		if snapshot.Orchestration != nil && snapshot.Orchestration.Status == TeamOrchestrationCompleted.String() {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatalf("timed out waiting for recovered orchestration; last snapshot=%+v", snapshot.Orchestration)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
+	if snapshot.Status != TeamCompleted.String() {
+		t.Fatalf("team status = %q, want completed after backup recovery", snapshot.Status)
+	}
+	if snapshot.AgentCount != 2 || len(snapshot.Orchestration.RecoveryAttempts) != 1 {
+		t.Fatalf("expected original plus backup agent and one recovery attempt, snapshot=%+v", snapshot)
+	}
+	attempt := snapshot.Orchestration.RecoveryAttempts[0]
+	if attempt.Status != "completed" || attempt.BackupAgentID == "" || attempt.OriginalAgentID == "" {
+		t.Fatalf("unexpected recovery attempt: %+v", attempt)
+	}
+	if len(snapshot.Orchestration.TaskCoverage) != 1 || snapshot.Orchestration.TaskCoverage[0].Status != "covered" {
+		t.Fatalf("expected covered task after backup recovery, got %+v", snapshot.Orchestration.TaskCoverage)
+	}
+	seenDescriptions := []string{<-seen, <-seen}
+	if !strings.Contains(strings.Join(seenDescriptions, "\n"), "Backup recovery") {
+		t.Fatalf("backup agent was not launched, seen descriptions=%+v", seenDescriptions)
+	}
+}
+
+func TestMergeTeamAgentWorktreesSkipsReadOnlyLaneWhenParentDirty(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "team-readonly@example.com")
+	runGit("config", "user.name", "Team Readonly")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial")
+	worktree := filepath.Join(t.TempDir(), "review-worktree")
+	branch := "tastecode/agent-review"
+	runGit("worktree", "add", "-b", branch, worktree, "HEAD")
+	if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("local dirty change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	responsibility := "implement"
+	subagentType := "verification"
+	mergePolicy := "none"
+	agents := []*tools.AgentOutput{{
+		AgentID:          "agent-review",
+		Name:             "review",
+		Description:      "Review code only and summarize risks.",
+		SubagentType:     &subagentType,
+		Responsibility:   &responsibility,
+		MergePolicy:      &mergePolicy,
+		Status:           "completed",
+		WorkspaceDir:     worktree,
+		WorkspaceRepo:    repo,
+		WorkspaceBranch:  branch,
+		WorkspaceManaged: true,
+	}}
+
+	result, err := mergeTeamAgentWorktrees(context.Background(), repo, agents)
+	if err != nil {
+		t.Fatalf("merge_policy=none lane should skip merge even when parent is dirty: %v", err)
+	}
+	if len(result.merged) != 0 || len(result.skipped) != 1 || !strings.Contains(result.skipped[0], "merge_policy=none") {
+		t.Fatalf("unexpected merge_policy=none merge result: %+v", result)
+	}
+}
+
+func TestMergeTeamAgentWorktreesAutoSkipsNoDiffBranchWhenParentDirty(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "team-auto@example.com")
+	runGit("config", "user.name", "Team Auto")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial")
+	worktree := filepath.Join(t.TempDir(), "auto-worktree")
+	branch := "tastecode/agent-auto"
+	runGit("worktree", "add", "-b", branch, worktree, "HEAD")
+	if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("local dirty change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	responsibility := "implement"
+	mergePolicy := "auto"
+	agents := []*tools.AgentOutput{{
+		AgentID:          "agent-auto",
+		Name:             "optional implementation",
+		Description:      "Attempt an optional cleanup only if a change is needed.",
+		Responsibility:   &responsibility,
+		MergePolicy:      &mergePolicy,
+		Status:           "completed",
+		WorkspaceDir:     worktree,
+		WorkspaceRepo:    repo,
+		WorkspaceBranch:  branch,
+		WorkspaceManaged: true,
+	}}
+
+	result, err := mergeTeamAgentWorktrees(context.Background(), repo, agents)
+	if err != nil {
+		t.Fatalf("merge_policy=auto no-diff lane should skip before dirty parent merge checks: %v", err)
+	}
+	if len(result.merged) != 0 || len(result.skipped) != 1 || !strings.Contains(result.skipped[0], "merge_policy=auto with no branch diff") {
+		t.Fatalf("unexpected merge_policy=auto merge result: %+v", result)
+	}
+}
+
+func TestConfiguredTeamPostMergeCommandWinsOverDiscovery(t *testing.T) {
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"teamAgent":{"postMergeCommands":["go test ./internal/runtime","go test ./internal/tools"]}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "package.json"), []byte(`{"scripts":{"test":"exit 1"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir, command, args := discoverTeamVerificationCommand(workspace)
+	if dir != workspace || command != "sh" || len(args) != 2 || args[0] != "-lc" {
+		t.Fatalf("verification command = dir=%q command=%q args=%v", dir, command, args)
+	}
+	if got := args[1]; !strings.Contains(got, "go test ./internal/runtime && go test ./internal/tools") {
+		t.Fatalf("configured command = %q", got)
+	}
+}
+
+func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
+	storeDir := t.TempDir()
+	registry := &TeamRegistry{storeDir: storeDir}
+	team := Team{TeamID: "team-review", Name: "Review team", Status: TeamCompleted}
+	outputFile := filepath.Join(t.TempDir(), "agent-review.md")
+	if err := os.WriteFile(outputFile, []byte("handoff\n\n## Result\n\nFound issue A in routing.\n\nFound issue B in UI reporting.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	agents := []*tools.AgentOutput{{
+		AgentID:    "agent-review",
+		Name:       "codebase-review",
+		Status:     "completed",
+		OutputFile: outputFile,
+	}}
+
+	resultFile, resultSummary, err := writeTeamOrchestrationReport(
+		registry,
+		team,
+		agents,
+		teamMergeResult{skipped: []string{"agent-review: merge_policy=none (review)"}},
+		&TeamVerificationResult{Status: "skipped", Error: "no managed worktree branches merged"},
+	)
+	if err != nil {
+		t.Fatalf("writeTeamOrchestrationReport failed: %v", err)
+	}
+	if !strings.Contains(resultSummary, "Subagent results:") ||
+		!strings.Contains(resultSummary, "Found issue A in routing") ||
+		!strings.Contains(resultSummary, "Found issue B in UI reporting") {
+		t.Fatalf("coordination summary did not synthesize agent result:\n%s", resultSummary)
+	}
+	data, err := os.ReadFile(resultFile)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	report := string(data)
+	if !strings.Contains(report, "## Coordination Summary") ||
+		!strings.Contains(report, "## Agent Results") ||
+		!strings.Contains(report, "Found issue A in routing") {
+		t.Fatalf("report missing synthesized detail:\n%s", report)
+	}
+}

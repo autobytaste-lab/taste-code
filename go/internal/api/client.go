@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 )
 
 const defaultMaxOutputTokens = 4096
+const systemPromptDynamicBoundary = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
 
 // Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
 // streaming responses via SSE, and token usage tracking.
@@ -59,22 +61,25 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 	}
 
 	baseURL := defaultBaseURL(provider)
+	configHasExplicitBaseURL := false
 	if preferLMStudioNative {
 		baseURL = DefaultLMStudioBaseURL
 	} else if preferVMLX {
 		baseURL = DefaultVMLXBaseURL
 	}
-	if cfg.FeatureConfig.BaseURL != nil && *cfg.FeatureConfig.BaseURL != "" {
-		baseURL = *cfg.FeatureConfig.BaseURL
+	if cfg.FeatureConfig.BaseURL != nil && strings.TrimSpace(*cfg.FeatureConfig.BaseURL) != "" {
+		baseURL = strings.TrimSpace(*cfg.FeatureConfig.BaseURL)
+		configHasExplicitBaseURL = true
 	}
 	if namedProvider != nil && strings.TrimSpace(namedProvider.BaseURL) != "" {
 		baseURL = strings.TrimSpace(namedProvider.BaseURL)
+		configHasExplicitBaseURL = true
 	}
-	if envBaseURL := lmStudioBaseURLEnvValue(); preferLMStudioNative && envBaseURL != "" {
+	if envBaseURL := lmStudioBaseURLEnvValue(); preferLMStudioNative && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
-	} else if envBaseURL := vmlxBaseURLEnvValue(); preferVMLX && envBaseURL != "" {
+	} else if envBaseURL := vmlxBaseURLEnvValue(); preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
-	} else if envBaseURL := config.ProviderBaseURLEnvValue(provider); !preferLMStudioNative && !preferVMLX && envBaseURL != "" {
+	} else if envBaseURL := config.ProviderBaseURLEnvValue(provider); !preferLMStudioNative && !preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
 	}
 	authSettings := resolveClientAuthSettings(cfg, provider, baseURL, namedProvider)
@@ -88,7 +93,7 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		cfg:                    cfg,
 		provider:               provider,
 		baseURL:                baseURL,
-		apiKey:                 "", // set via env or config
+		apiKey:                 authSettings.apiKey,
 		openAIAPI:              resolveOpenAIAPI(provider, baseURL, authSettings),
 		apiKeyEnv:              authSettings.apiKeyEnv,
 		authMode:               authSettings.authMode,
@@ -223,6 +228,7 @@ func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCap
 
 type clientAuthSettings struct {
 	openAIAPI             string
+	apiKey                string
 	apiKeyEnv             string
 	authMode              string
 	oauthProvider         string
@@ -270,6 +276,7 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 	var settings clientAuthSettings
 	if cfg != nil {
 		settings.openAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
+		settings.apiKey = strings.TrimSpace(cfg.FeatureConfig.APIKey)
 		settings.apiKeyEnv = strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv)
 		settings.authMode = strings.TrimSpace(cfg.FeatureConfig.Auth)
 		settings.oauthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
@@ -344,6 +351,9 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 	}
 	if strings.TrimSpace(endpoint.APIKeyEnv) != "" {
 		s.apiKeyEnv = strings.TrimSpace(endpoint.APIKeyEnv)
+	}
+	if strings.TrimSpace(endpoint.APIKey) != "" {
+		s.apiKey = strings.TrimSpace(endpoint.APIKey)
 	}
 	if strings.TrimSpace(endpoint.OpenAIAPI) != "" {
 		s.openAIAPI = strings.TrimSpace(endpoint.OpenAIAPI)
@@ -622,10 +632,10 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 	switch c.provider {
 	case config.ProviderAnthropic:
 		req.Header.Set("anthropic-version", "2023-06-01")
-		if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
-			auth.ApplyHeaders(req)
-		} else if c.apiKey != "" {
+		if c.apiKey != "" {
 			req.Header.Set("x-api-key", c.apiKey)
+		} else if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
+			auth.ApplyHeaders(req)
 		}
 	default:
 		if bearer := c.providerBearerToken(); bearer != "" {
@@ -1253,6 +1263,9 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if stream && c.provider == config.ProviderOpenAI {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
 		}
+		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() {
+			reqBody["prompt_cache_key"] = openAIPromptCacheKey("chat_completions", wireModel, opts.SystemPrompt, opts.Tools)
+		}
 	}
 
 	return json.Marshal(reqBody)
@@ -1282,6 +1295,9 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	if strings.TrimSpace(opts.SystemPrompt) != "" {
 		payload["instructions"] = opts.SystemPrompt
 	}
+	if !c.usesOpenAICodexBackend() {
+		payload["prompt_cache_key"] = openAIPromptCacheKey("responses", wireModel, opts.SystemPrompt, opts.Tools)
+	}
 	if opts.Temperature != nil && !isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() {
 		payload["temperature"] = *opts.Temperature
 	}
@@ -1295,6 +1311,36 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 		payload["tool_choice"] = openAIResponsesToolChoice(opts.ToolChoice)
 	}
 	return json.Marshal(payload)
+}
+
+func openAIPromptCacheKey(apiMode, model, systemPrompt string, tools []ToolDef) string {
+	stable := struct {
+		Version      int       `json:"version"`
+		APIMode      string    `json:"api_mode"`
+		Model        string    `json:"model"`
+		SystemPrefix string    `json:"system_prefix"`
+		Tools        []ToolDef `json:"tools,omitempty"`
+	}{
+		Version:      1,
+		APIMode:      apiMode,
+		Model:        stripRoutingPrefix(model),
+		SystemPrefix: stableSystemPromptPrefix(systemPrompt),
+		Tools:        tools,
+	}
+	data, err := json.Marshal(stable)
+	if err != nil {
+		data = []byte(apiMode + "\x00" + model + "\x00" + stableSystemPromptPrefix(systemPrompt))
+	}
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("tc:v1:%x", sum[:12])
+}
+
+func stableSystemPromptPrefix(systemPrompt string) string {
+	systemPrompt = strings.TrimSpace(systemPrompt)
+	if idx := strings.Index(systemPrompt, systemPromptDynamicBoundary); idx >= 0 {
+		return strings.TrimSpace(systemPrompt[:idx])
+	}
+	return systemPrompt
 }
 
 func openAIResponsesInput(messages []types.ConversationMessage) []map[string]interface{} {
@@ -2164,35 +2210,19 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		if choice.FinishReason != "" {
 			events <- types.NewMessageDeltaEvent(
 				normalizeFinishReason(choice.FinishReason),
-				openAICompatibleChunkUsage(event.Usage),
+				openAIUsageToTokenUsage(&event.Usage),
 			)
 			*stopReasonEmitted = true
 		}
 	}
 
-	if event.Usage.TotalTokens > 0 {
-		*totalPromptTokens = event.Usage.PromptTokens
+	if openAIUsageHasTokens(&event.Usage) {
+		usage := openAIUsageToTokenUsage(&event.Usage)
+		*totalPromptTokens = int(usage.InputTokens + usage.CacheReadInput)
 		*totalCompletionTokens = event.Usage.CompletionTokens
-
-		usage := types.TokenUsage{
-			InputTokens:  uint32(*totalPromptTokens),
-			OutputTokens: uint32(*totalCompletionTokens),
-		}
 		events <- types.NewUsageEvent(usage)
 	}
 	return nil
-}
-
-func openAICompatibleChunkUsage(usage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
-}) types.TokenUsage {
-	return types.TokenUsage{
-		InputTokens:  uint32FromNonNegativeInt(usage.PromptTokens),
-		OutputTokens: uint32FromNonNegativeInt(usage.CompletionTokens),
-		TotalTokens:  uint32FromNonNegativeInt(usage.TotalTokens),
-	}
 }
 
 func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) (bool, error) {
@@ -2303,14 +2333,17 @@ func emitOpenAIResponsesResponsePayload(events chan<- types.AssistantEvent, curr
 		emitOpenAIResponsesCompletedText(events, currentText, text)
 	}
 	emitOpenAIResponsesOutputItems(events, currentText, response["output"], toolCalls, emittedToolCalls)
-	emitOpenAIResponsesUsage(events, response["usage"], totalPromptTokens, totalCompletionTokens)
-	events <- types.NewMessageDeltaEvent(
-		openAIResponsesFinishReason(response),
-		types.TokenUsage{
+	usage, hasUsage := emitOpenAIResponsesUsage(events, response["usage"], totalPromptTokens, totalCompletionTokens)
+	if !hasUsage {
+		usage = types.TokenUsage{
 			InputTokens:  uint32FromNonNegativeInt(*totalPromptTokens),
 			OutputTokens: uint32FromNonNegativeInt(*totalCompletionTokens),
 			TotalTokens:  uint32FromNonNegativeInt(*totalPromptTokens + *totalCompletionTokens),
-		},
+		}
+	}
+	events <- types.NewMessageDeltaEvent(
+		openAIResponsesFinishReason(response),
+		usage,
 	)
 	*stopReasonEmitted = true
 }
@@ -2528,22 +2561,50 @@ func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, curren
 	currentText.WriteString(text)
 }
 
-func emitOpenAIResponsesUsage(events chan<- types.AssistantEvent, raw interface{}, totalPromptTokens, totalCompletionTokens *int) {
+func emitOpenAIResponsesUsage(events chan<- types.AssistantEvent, raw interface{}, totalPromptTokens, totalCompletionTokens *int) (types.TokenUsage, bool) {
 	usage, ok := raw.(map[string]interface{})
 	if !ok {
-		return
+		return types.TokenUsage{}, false
 	}
 	inputTokens := intFromInterface(usage["input_tokens"])
 	outputTokens := intFromInterface(usage["output_tokens"])
-	if inputTokens == 0 && outputTokens == 0 {
-		return
+	cacheReadTokens := intFromInterface(nestedMapValue(usage, "input_tokens_details", "cached_tokens"))
+	if inputTokens == 0 && outputTokens == 0 && cacheReadTokens == 0 {
+		return types.TokenUsage{}, false
+	}
+	if cacheReadTokens < 0 {
+		cacheReadTokens = 0
+	}
+	nonCachedInputTokens := inputTokens - cacheReadTokens
+	if nonCachedInputTokens < 0 {
+		nonCachedInputTokens = 0
 	}
 	*totalPromptTokens = inputTokens
 	*totalCompletionTokens = outputTokens
-	events <- types.NewUsageEvent(types.TokenUsage{
-		InputTokens:  uint32(inputTokens),
-		OutputTokens: uint32(outputTokens),
-	})
+	totalTokens := intFromInterface(usage["total_tokens"])
+	if totalTokens <= 0 {
+		totalTokens = nonCachedInputTokens + cacheReadTokens + outputTokens
+	}
+	tokenUsage := types.TokenUsage{
+		InputTokens:    uint32FromNonNegativeInt(nonCachedInputTokens),
+		OutputTokens:   uint32FromNonNegativeInt(outputTokens),
+		CacheReadInput: uint32FromNonNegativeInt(cacheReadTokens),
+		TotalTokens:    uint32FromNonNegativeInt(totalTokens),
+	}
+	events <- types.NewUsageEvent(tokenUsage)
+	return tokenUsage, true
+}
+
+func nestedMapValue(parent map[string]interface{}, keys ...string) interface{} {
+	var current interface{} = parent
+	for _, key := range keys {
+		obj, ok := current.(map[string]interface{})
+		if !ok {
+			return nil
+		}
+		current = obj[key]
+	}
+	return current
 }
 
 func uint32FromInterface(value interface{}) uint32 {
@@ -2682,11 +2743,7 @@ type openAICompatibleStreamChunk struct {
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason,omitempty"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage"`
+	Usage openAiUsage `json:"usage"`
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`

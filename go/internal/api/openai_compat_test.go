@@ -655,6 +655,39 @@ func TestParseChatCompletionResponse(t *testing.T) {
 	}
 }
 
+func TestParseChatCompletionResponseTracksCachedPromptTokens(t *testing.T) {
+	body := `{
+		"id": "msg-123",
+		"model": "gpt-4",
+		"choices": [{
+			"message": {
+				"role": "assistant",
+				"content": "Hello world"
+			},
+			"finish_reason": "stop"
+		}],
+		"usage": {
+			"prompt_tokens": 10,
+			"prompt_tokens_details": {"cached_tokens": 6},
+			"completion_tokens": 5,
+			"total_tokens": 15
+		}
+	}`
+
+	events, err := parseChatCompletionResponse(body, 4096)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	usage := usageEventFromAssistantEvents(events)
+	if usage == nil {
+		t.Fatal("expected usage event")
+	}
+	if usage.InputTokens != 4 || usage.CacheReadInput != 6 || usage.OutputTokens != 5 || usage.TotalTokens != 15 {
+		t.Fatalf("usage = %#v, want input=4 cache_read=6 output=5 total=15", usage)
+	}
+}
+
 func writeTempAttachment(t *testing.T, name string, data []byte) string {
 	t.Helper()
 	path := t.TempDir() + string(os.PathSeparator) + name
@@ -746,6 +779,42 @@ data: [DONE]
 
 	if !foundText {
 		t.Error("expected text_delta event with 'Hello'")
+	}
+}
+
+func TestOpenAISSEMParserTracksCachedPromptTokens(t *testing.T) {
+	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}
+
+data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"msg-1","model":"gpt-4","choices":[],"usage":{"prompt_tokens":12,"prompt_tokens_details":{"cached_tokens":7},"completion_tokens":4,"total_tokens":16}}
+
+data: [DONE]
+`
+
+	body := io.NopCloser(strings.NewReader(sseData))
+	events := make(chan types.AssistantEvent, 64)
+
+	parser := newOpenAISSEMParser("test-provider", "gpt-4", "req-123")
+	err := parser.parseStream(body, events)
+	close(events)
+
+	if err != nil {
+		t.Fatalf("parseStream error: %v", err)
+	}
+
+	var gotUsage *types.TokenUsage
+	for event := range events {
+		if event.Type == types.EventUsage {
+			gotUsage = event.Usage
+			break
+		}
+	}
+	if gotUsage == nil {
+		t.Fatal("expected usage event")
+	}
+	if gotUsage.InputTokens != 5 || gotUsage.CacheReadInput != 7 || gotUsage.OutputTokens != 4 || gotUsage.TotalTokens != 16 {
+		t.Fatalf("usage = %#v, want input=5 cache_read=7 output=4 total=16", gotUsage)
 	}
 }
 
@@ -995,6 +1064,15 @@ func TestChatCompletionChunkJSON(t *testing.T) {
 	if chunk.Choices[0].Delta.Content != "Hello" {
 		t.Errorf("content = %q, want %q", chunk.Choices[0].Delta.Content, "Hello")
 	}
+}
+
+func usageEventFromAssistantEvents(events []types.AssistantEvent) *types.TokenUsage {
+	for _, event := range events {
+		if event.Type == types.EventUsage {
+			return event.Usage
+		}
+	}
+	return nil
 }
 
 func TestDeltaToolCallJSON(t *testing.T) {

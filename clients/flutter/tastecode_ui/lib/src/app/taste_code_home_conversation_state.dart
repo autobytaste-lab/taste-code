@@ -256,6 +256,26 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         (chat.busy || workforce.hasActiveAgents);
   }
 
+  void _appendWorkforceCompletionReportIfReady(
+    ChatConversation chat,
+    ChatMessage assistant,
+    RuntimeWorkforce workforce,
+  ) {
+    if (workforce.isEmpty || workforce.hasActiveAgents) {
+      return;
+    }
+    final report = workforceCompletionReport(workforce);
+    if (report.trim().isEmpty) {
+      return;
+    }
+    if (assistant.text.contains('## Team agent report')) {
+      return;
+    }
+    assistant.appendText('\n$report\n');
+    assistant.markTurnDone(DateTime.now());
+    chat.inactiveStreamTextCompacted = false;
+  }
+
   void _applySubscribedWorkforce(
     String workspacePath,
     RuntimeWorkforce workforce,
@@ -294,6 +314,8 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         final assistant = chat.activeAssistant;
         if (assistant != null) {
           assistant.workforce = scopedWorkforce;
+          _appendWorkforceCompletionReportIfReady(
+              chat, assistant, scopedWorkforce);
         }
         _updateChatWorkforceStatus(chat, scopedWorkforce);
         _upsertSummaryForChat(chat);
@@ -305,6 +327,8 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         activeUpdates.forEach((chat, scopedWorkforce) {
           final assistant = _ensureAssistantForChat(chat);
           assistant.workforce = scopedWorkforce;
+          _appendWorkforceCompletionReportIfReady(
+              chat, assistant, scopedWorkforce);
           _updateChatWorkforceStatus(chat, scopedWorkforce);
         });
       });

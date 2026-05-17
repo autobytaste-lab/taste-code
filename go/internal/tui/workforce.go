@@ -124,6 +124,9 @@ func workforceTeamFromMap(payload map[string]interface{}) BubbleREPLTeamStatus {
 			Unknown:   workforceIntField(summary, "unknown"),
 		}
 	}
+	if orchestration := workforceMap(payload["orchestration"]); orchestration != nil {
+		team.Orchestration = workforceTeamOrchestrationFromMap(orchestration)
+	}
 	for _, agentMap := range workforceMapSlice(payload["agents"]) {
 		if agent := normalizeWorkforceAgent(workforceAgentFromMap(agentMap)); agent.AgentID != "" {
 			team.Agents = append(team.Agents, agent)
@@ -145,9 +148,12 @@ func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus
 		Model:          workforceStringField(payload, "model"),
 		Provider:       workforceStringField(payload, "provider"),
 		WorkspaceMode:  workforceStringField(payload, "workspace_mode", "workspaceMode"),
+		OutputFile:     workforceStringField(payload, "output_file", "outputFile"),
+		ManifestFile:   workforceStringField(payload, "manifest_file", "manifestFile"),
 		Error:          workforceStringField(payload, "error", "err"),
 		Blocker:        workforceBlockerText(payload["current_blocker"], payload["currentBlocker"], payload["blocker"]),
 		DerivedState:   workforceStringField(payload, "derived_state", "derivedState"),
+		ResultSummary:  workforceStringField(payload, "result_summary", "resultSummary", "summary", "result"),
 		Conversation:   workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
 	}
 }
@@ -156,6 +162,7 @@ func normalizeWorkforceTeam(team BubbleREPLTeamStatus) BubbleREPLTeamStatus {
 	team.TeamID = strings.TrimSpace(team.TeamID)
 	team.Name = strings.TrimSpace(team.Name)
 	team.Status = normalizeWorkforceStatus(team.Status)
+	team.Orchestration = normalizeWorkforceTeamOrchestration(team.Orchestration)
 	agents := make([]BubbleREPLAgentStatus, 0, len(team.Agents))
 	summary := BubbleREPLTeamSummary{}
 	for _, agent := range team.Agents {
@@ -194,7 +201,48 @@ func normalizeWorkforceTeam(team BubbleREPLTeamStatus) BubbleREPLTeamStatus {
 			team.Status = "unknown"
 		}
 	}
+	switch team.Orchestration.Status {
+	case "waiting", "recovering", "merging", "verifying", "synthesizing":
+		team.Status = "running"
+	case "failed":
+		if team.Status != "completed" {
+			team.Status = "failed"
+		}
+	}
 	return team
+}
+
+func workforceTeamOrchestrationFromMap(payload map[string]interface{}) BubbleREPLTeamOrchestration {
+	if payload == nil {
+		return BubbleREPLTeamOrchestration{}
+	}
+	verification := ""
+	if verificationMap := workforceMap(payload["verification"]); verificationMap != nil {
+		verification = workforceStringField(verificationMap, "status")
+	}
+	return BubbleREPLTeamOrchestration{
+		Status:          workforceStringField(payload, "status"),
+		CurrentActivity: workforceStringField(payload, "current_activity", "currentActivity", "activity"),
+		ResultSummary:   workforceStringField(payload, "result_summary", "resultSummary", "summary", "result"),
+		ResultFile:      workforceStringField(payload, "result_file", "resultFile"),
+		Error:           workforceStringField(payload, "error", "err"),
+		Verification:    verification,
+		MergedCount:     len(workforceStringSlice(payload["merged_branches"], payload["mergedBranches"])),
+		SkippedCount:    len(workforceStringSlice(payload["skipped_branches"], payload["skippedBranches"])),
+	}
+}
+
+func normalizeWorkforceTeamOrchestration(orchestration BubbleREPLTeamOrchestration) BubbleREPLTeamOrchestration {
+	orchestration.Status = normalizeWorkforceStatus(orchestration.Status)
+	orchestration.CurrentActivity = strings.TrimSpace(orchestration.CurrentActivity)
+	orchestration.ResultSummary = strings.TrimSpace(orchestration.ResultSummary)
+	orchestration.ResultFile = strings.TrimSpace(orchestration.ResultFile)
+	orchestration.Error = strings.TrimSpace(orchestration.Error)
+	orchestration.Verification = normalizeWorkforceStatus(orchestration.Verification)
+	if orchestration.Error != "" {
+		orchestration.Status = "failed"
+	}
+	return orchestration
 }
 
 func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus {
@@ -206,9 +254,12 @@ func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus 
 	agent.Model = strings.TrimSpace(agent.Model)
 	agent.Provider = strings.TrimSpace(agent.Provider)
 	agent.WorkspaceMode = strings.TrimSpace(agent.WorkspaceMode)
+	agent.OutputFile = strings.TrimSpace(agent.OutputFile)
+	agent.ManifestFile = strings.TrimSpace(agent.ManifestFile)
 	agent.Error = strings.TrimSpace(agent.Error)
 	agent.Blocker = strings.TrimSpace(agent.Blocker)
 	agent.DerivedState = strings.TrimSpace(agent.DerivedState)
+	agent.ResultSummary = strings.TrimSpace(agent.ResultSummary)
 	agent.Conversation = normalizeWorkforceConversation(agent.Conversation)
 	if agent.Error != "" {
 		agent.Status = "failed"
@@ -407,7 +458,36 @@ func formatLiveWorkforceTeamLine(team BubbleREPLTeamStatus, width int) string {
 	if failed > 0 {
 		parts = append(parts, fmt.Sprintf("fail %d", failed))
 	}
+	if detail := workforceTeamOrchestrationDetail(team.Orchestration); detail != "" {
+		parts = append(parts, detail)
+	}
 	return workforceStatusStyle.Render(strings.Join(parts, " · "))
+}
+
+func workforceTeamOrchestrationDetail(orchestration BubbleREPLTeamOrchestration) string {
+	orchestration = normalizeWorkforceTeamOrchestration(orchestration)
+	if orchestration.Status == "" {
+		return ""
+	}
+	if orchestration.CurrentActivity != "" {
+		return "coord: " + orchestration.CurrentActivity
+	}
+	switch orchestration.Status {
+	case "waiting", "recovering", "merging", "verifying", "synthesizing":
+		return "coord: " + orchestration.Status
+	case "failed":
+		if orchestration.Error != "" {
+			return "coord failed: " + orchestration.Error
+		}
+		return "coord failed"
+	case "completed":
+		if orchestration.ResultSummary != "" {
+			return "coord done: " + orchestration.ResultSummary
+		}
+		return "coord done"
+	default:
+		return ""
+	}
 }
 
 func formatLiveWorkforceAgentLine(agent BubbleREPLAgentStatus) string {
@@ -575,6 +655,33 @@ func workforceStringField(payload map[string]interface{}, names ...string) strin
 		}
 	}
 	return ""
+}
+
+func workforceStringSlice(values ...interface{}) []string {
+	var out []string
+	for _, value := range values {
+		switch typed := value.(type) {
+		case []interface{}:
+			for _, item := range typed {
+				if text := strings.TrimSpace(fmt.Sprint(item)); text != "" && text != "<nil>" {
+					out = append(out, text)
+				}
+			}
+			return out
+		case []string:
+			for _, item := range typed {
+				if text := strings.TrimSpace(item); text != "" {
+					out = append(out, text)
+				}
+			}
+			return out
+		case string:
+			if text := strings.TrimSpace(typed); text != "" {
+				return []string{text}
+			}
+		}
+	}
+	return nil
 }
 
 func workforceIntField(payload map[string]interface{}, names ...string) int {

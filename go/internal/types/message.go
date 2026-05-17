@@ -46,6 +46,14 @@ type ContentBlock struct {
 	Path      string `json:"path,omitempty"`
 	MediaType string `json:"media_type,omitempty"`
 	FileName  string `json:"file_name,omitempty"`
+	// Web UI plugin attachment fields
+	ID          string `json:"id,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Enabled     bool   `json:"enabled,omitempty"`
 	// ToolUse block fields
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	ToolName  string `json:"tool_name,omitempty"`

@@ -204,7 +204,7 @@ func TestResolveReplacesProviderIncompatibleExplicitModelWithDefault(t *testing.
 	if err != nil {
 		t.Fatalf("Resolve failed: %v", err)
 	}
-	if decision.Model != "gpt-5.5" || decision.Provider != "openai" || decision.BaseURL != defaultBaseURL || decision.OpenAIAPI != "responses" || decision.Auth != "oauth" || decision.OAuthProvider != "codex" {
+	if decision.Model != "gpt-5.5" || decision.Provider != "codex" || decision.BaseURL != defaultBaseURL || decision.OpenAIAPI != "responses" || decision.Auth != "oauth" || decision.OAuthProvider != "codex" {
 		t.Fatalf("explicit Claude should be replaced with Codex default: %+v", decision)
 	}
 	if decision.SelectedBy != "default" || !strings.Contains(decision.SelectionReason, "Explicit model") {
@@ -268,7 +268,7 @@ func TestResolveExplicitOverrideBypassesRouter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve failed: %v", err)
 	}
-	if decision.SelectedBy != "explicit" || decision.Model != "manual-model" || decision.Provider != "openai" || decision.BaseURL != "http://127.0.0.1:1234/v1" {
+	if decision.SelectedBy != "explicit" || decision.Model != "manual-model" || decision.Provider != "local-lmstudio" || decision.BaseURL != "http://127.0.0.1:1234/v1" {
 		t.Fatalf("unexpected explicit decision: %+v", decision)
 	}
 }

@@ -242,6 +242,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _providerManagerPageVisible = false;
       _ensureHistoryPlaceholder(item);
       _hydratingChatIds.add(chatId);
+      _hydrationBufferedEvents.remove(chatId);
       _chatHydrationErrors.remove(chatId);
       _activeChatId = chatId;
       _conversationStore.activeChatId = chatId;
@@ -287,6 +288,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         }
         _hydratingChatIds.remove(chatId);
       });
+      _replayBufferedHydrationEvents(
+        detail.chat,
+        loadedThroughSeq: detail.hydratedThroughSeq,
+      );
       if (_activeChatId == chatId) {
         unawaited(_refreshTodos());
         _scrollToBottom();
@@ -319,6 +324,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _status = 'chat load failed';
         }
       });
+      final failed = _chatByIdAnyScope(chatId);
+      if (failed != null) {
+        _replayBufferedHydrationEvents(failed, loadedThroughSeq: 0);
+      } else {
+        _hydrationBufferedEvents.remove(chatId);
+      }
     }
   }
 

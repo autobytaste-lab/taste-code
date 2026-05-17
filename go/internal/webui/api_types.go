@@ -81,13 +81,28 @@ type pairingVerifyRequest struct {
 }
 
 type turnRequest struct {
-	Input                     string         `json:"input"`
-	ChatID                    string         `json:"chatId,omitempty"`
-	WorkspaceRoot             string         `json:"workspaceRoot,omitempty"`
-	ModelRoute                ChatModelRoute `json:"modelRoute,omitempty"`
-	DangerouslyDisableSandbox bool           `json:"dangerouslyDisableSandbox,omitempty"`
-	Resume                    bool           `json:"resume,omitempty"`
-	AfterSeq                  int64          `json:"afterSeq,omitempty"`
+	Input                     string           `json:"input"`
+	ChatID                    string           `json:"chatId,omitempty"`
+	WorkspaceRoot             string           `json:"workspaceRoot,omitempty"`
+	ModelRoute                ChatModelRoute   `json:"modelRoute,omitempty"`
+	Attachments               []ChatAttachment `json:"attachments,omitempty"`
+	DangerouslyDisableSandbox bool             `json:"dangerouslyDisableSandbox,omitempty"`
+	Resume                    bool             `json:"resume,omitempty"`
+	AfterSeq                  int64            `json:"afterSeq,omitempty"`
+}
+
+type ChatAttachment struct {
+	Type        string `json:"type,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Name        string `json:"name,omitempty"`
+	IsImage     bool   `json:"isImage,omitempty"`
+	Temporary   bool   `json:"temporary,omitempty"`
+	ID          string `json:"id,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Enabled     bool   `json:"enabled,omitempty"`
 }
 
 type turnStopRequest struct {
@@ -610,18 +625,20 @@ type chatHistoryDTO struct {
 }
 
 type chatConversationResponse struct {
-	ChatID        string           `json:"chatId"`
-	Title         string           `json:"title"`
-	Messages      []chatMessageDTO `json:"messages"`
-	ModelRoute    ChatModelRoute   `json:"modelRoute,omitempty"`
-	LoadedThrough string           `json:"loadedThrough,omitempty"`
-	Error         string           `json:"error,omitempty"`
+	ChatID           string           `json:"chatId"`
+	Title            string           `json:"title"`
+	Messages         []chatMessageDTO `json:"messages"`
+	ModelRoute       ChatModelRoute   `json:"modelRoute,omitempty"`
+	LoadedThrough    string           `json:"loadedThrough,omitempty"`
+	LoadedThroughSeq int64            `json:"loadedThroughSeq,omitempty"`
+	Error            string           `json:"error,omitempty"`
 }
 
 type chatMessageDTO struct {
-	Role      string `json:"role"`
-	Text      string `json:"text"`
-	CreatedAt string `json:"createdAt,omitempty"`
+	Role        string           `json:"role"`
+	Text        string           `json:"text"`
+	CreatedAt   string           `json:"createdAt,omitempty"`
+	Attachments []ChatAttachment `json:"attachments,omitempty"`
 }
 
 type diffResponse struct {
@@ -847,16 +864,18 @@ type workforceDTO struct {
 }
 
 type workforcePubSub struct {
-	mu       sync.Mutex
-	provider func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent
-	topics   map[string]*workforceTopic
+	mu          sync.Mutex
+	provider    func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent
+	onCompleted func(workspaceRoot string, team tui.BubbleREPLTeamStatus)
+	topics      map[string]*workforceTopic
 }
 
 type workforceTopic struct {
-	workspaceRoot string
-	subscribers   map[chan streamEvent]struct{}
-	cancel        context.CancelFunc
-	lastKey       string
+	workspaceRoot  string
+	subscribers    map[chan streamEvent]struct{}
+	cancel         context.CancelFunc
+	lastKey        string
+	completedTeams map[string]string
 }
 
 type superpowerPubSub struct {
@@ -948,10 +967,11 @@ func (h *superpowerPubSub) PublishAll(stateForProject func(projectID string) map
 	}
 }
 
-func newWorkforcePubSub(provider func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent) *workforcePubSub {
+func newWorkforcePubSub(provider func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent, onCompleted func(workspaceRoot string, team tui.BubbleREPLTeamStatus)) *workforcePubSub {
 	return &workforcePubSub{
-		provider: provider,
-		topics:   make(map[string]*workforceTopic),
+		provider:    provider,
+		onCompleted: onCompleted,
+		topics:      make(map[string]*workforceTopic),
 	}
 }
 

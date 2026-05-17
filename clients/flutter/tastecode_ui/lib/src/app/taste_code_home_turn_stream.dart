@@ -154,6 +154,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       chat.activeTurnSubscription = null;
       chat.activeTurnDone = null;
       chat.activeInput = queued.input;
+      chat.inactiveStreamTextCompacted = false;
       chat.contextOverLimitNoticeShown = false;
       chat.compactionNoticeKeys.clear();
       chat.messages.add(user);
@@ -301,6 +302,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           chatId: chat.id,
           workspaceRoot: chat.workspacePath,
           modelRoute: chat.modelRoute,
+          attachments: queued.attachments,
           resume: resume,
           afterSeq: lastSeq,
         )) {

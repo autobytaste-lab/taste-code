@@ -140,8 +140,11 @@ func (r *Repository) List(ctx context.Context, query persist.ListSessionsQuery) 
 			item.Status = "active"
 		}
 		if loaded, loadErr := r.store.LoadSession(summary.ID); loadErr == nil {
+			item.CreatedAtMS = loaded.Session.CreatedAtMS
+			item.UpdatedAtMS = loaded.Session.UpdatedAtMS
 			item.Title = sessionTitle(loaded.Session, summary.ID)
 			item.Preview = sessionPreview(loaded.Session)
+			item.UserMessageCount, item.AssistantMessageCount = sessionRoleCounts(loaded.Session)
 		}
 		out = append(out, item)
 	}
@@ -488,8 +491,17 @@ func sessionTitle(sess *sessionpkg.Session, fallback string) string {
 	if title := strings.TrimSpace(sess.Title); title != "" {
 		return title
 	}
-	if preview := sessionPreview(sess); preview != "" {
-		return compactText(preview, 72)
+	for _, msg := range sess.Messages {
+		if msg.Role == types.MessageRoleUser {
+			if text := strings.TrimSpace(msg.TextContent()); text != "" {
+				return compactText(text, 72)
+			}
+		}
+	}
+	for _, msg := range sess.Messages {
+		if text := strings.TrimSpace(msg.TextContent()); text != "" {
+			return compactText(text, 72)
+		}
 	}
 	return fallback
 }
@@ -498,19 +510,30 @@ func sessionPreview(sess *sessionpkg.Session) string {
 	if sess == nil {
 		return ""
 	}
-	for _, msg := range sess.Messages {
-		if msg.Role == types.MessageRoleUser {
-			if text := strings.TrimSpace(msg.TextContent()); text != "" {
-				return compactText(text, 160)
-			}
-		}
-	}
-	for _, msg := range sess.Messages {
+	for i := len(sess.Messages) - 1; i >= 0; i-- {
+		msg := sess.Messages[i]
 		if text := strings.TrimSpace(msg.TextContent()); text != "" {
 			return compactText(text, 160)
 		}
 	}
 	return ""
+}
+
+func sessionRoleCounts(sess *sessionpkg.Session) (int, int) {
+	if sess == nil {
+		return 0, 0
+	}
+	userCount := 0
+	assistantCount := 0
+	for _, message := range sess.Messages {
+		switch message.Role {
+		case types.MessageRoleUser:
+			userCount++
+		case types.MessageRoleAssistant:
+			assistantCount++
+		}
+	}
+	return userCount, assistantCount
 }
 
 func compactText(text string, max int) string {

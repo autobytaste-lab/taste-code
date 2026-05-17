@@ -619,6 +619,10 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleTeamGetBuiltin(input)
 	case "team_delete":
 		return handleTeamDeleteBuiltin(input)
+	case "team_orchestrate":
+		return handleTeamOrchestrateBuiltin(input)
+	case "team_cleanup":
+		return handleTeamCleanupBuiltin(input)
 
 	// Cron
 	case "cron_create":

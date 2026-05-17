@@ -1390,7 +1390,7 @@ func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
 	}
 }
 
-func TestLoadFromDirOpenAIBaseURLEnvOverridesSettings(t *testing.T) {
+func TestLoadFromDirOpenAIBaseURLSettingsWinOverEnv(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
@@ -1410,12 +1410,12 @@ func TestLoadFromDirOpenAIBaseURLEnvOverridesSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadFromDir error: %v", err)
 	}
-	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "http://localhost:12345/v1" {
-		t.Fatalf("baseURL = %v, want OPENAI_BASE_URL override", cfg.FeatureConfig.BaseURL)
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "https://settings.example.com/v1" {
+		t.Fatalf("baseURL = %v, want settings baseURL", cfg.FeatureConfig.BaseURL)
 	}
 }
 
-func TestLoadFromDirLocalProviderUsesOpenAIBaseURLEnv(t *testing.T) {
+func TestLoadFromDirLocalProviderBaseURLSettingsWinOverEnv(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
@@ -1435,8 +1435,8 @@ func TestLoadFromDirLocalProviderUsesOpenAIBaseURLEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadFromDir error: %v", err)
 	}
-	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "http://localhost:12345/v1" {
-		t.Fatalf("baseURL = %v, want OPENAI_BASE_URL override", cfg.FeatureConfig.BaseURL)
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "https://settings.example.com/v1" {
+		t.Fatalf("baseURL = %v, want settings baseURL", cfg.FeatureConfig.BaseURL)
 	}
 }
 

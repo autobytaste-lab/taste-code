@@ -35,6 +35,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _chatHistoryByWorkspace = <String, List<ProjectChatHistoryItem>>{};
   final _chatHistoryLoadingWorkspaces = <String>{};
   final _hydratingChatIds = <String>{};
+  final _hydrationBufferedEvents = <String, List<RuntimeEvent>>{};
   final _chatHydrationErrors = <String, String>{};
   final _expandedProjectPaths = <String>{};
   List<RuntimeProviderChoice> _providerChoices = const [];
@@ -48,6 +49,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _skillsSaving = false;
   String _skillsError = '';
   List<ChatAttachment> _pendingAttachments = const [];
+  final AudioRecorder _voiceRecorder = AudioRecorder();
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
   ProjectSuperpowerState _projectSuperpower =
@@ -119,6 +121,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
   bool _serverOnline = false;
   String _serverStatusDetail = 'Checking runtime';
+  bool _voiceRecording = false;
+  bool _voiceTranscribing = false;
 
   @override
   void initState() {
@@ -198,6 +202,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _conversationStore.enforceCachePressure(
       activeChatId: chat.id,
       highPressure: governorDecision.evictInactiveDetails,
+      protectedChatIds: _hydratingChatIds,
     );
     _chatPerformanceProbe.recordPolicyDecision(
       decision,
@@ -223,6 +228,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _scrollController.dispose();
     _focusNode.dispose();
     _sidebarSearchFocusNode.dispose();
+    unawaited(_voiceRecorder.dispose());
     _conversationSummariesRevision.dispose();
     _activeConversationRevision.dispose();
     _developerLogsTimer?.cancel();

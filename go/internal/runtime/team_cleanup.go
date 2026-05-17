@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
@@ -18,6 +19,52 @@ func cleanupTeamManagedWorktrees(team Team) []string {
 			continue
 		}
 		warnings = append(warnings, cleanupManagedAgentWorktree(agent)...)
+	}
+	return warnings
+}
+
+func cleanupTeamAgentFiles(team Team) []string {
+	warnings := []string{}
+	for _, agentID := range team.AgentIDs {
+		agent, err := tools.LoadAgentManifest(agentID)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("agent %s file cleanup skipped: %v", agentID, err))
+			continue
+		}
+		warnings = append(warnings, cleanupAgentFiles(agent)...)
+	}
+	return warnings
+}
+
+func cleanupAgentFiles(agent *tools.AgentOutput) []string {
+	if agent == nil {
+		return nil
+	}
+	paths := []string{
+		strings.TrimSpace(agent.OutputFile),
+		strings.TrimSpace(agent.ManifestFile),
+	}
+	if manifest := strings.TrimSpace(agent.ManifestFile); manifest != "" {
+		dir := filepath.Dir(manifest)
+		paths = append(paths,
+			filepath.Join(dir, agent.AgentID+".session.jsonl"),
+			filepath.Join(dir, agent.AgentID+".conversation.json"),
+		)
+	}
+	warnings := []string{}
+	seen := map[string]struct{}{}
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		if _, ok := seen[path]; ok {
+			continue
+		}
+		seen[path] = struct{}{}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			warnings = append(warnings, fmt.Sprintf("remove agent file %s failed: %v", path, err))
+		}
 	}
 	return warnings
 }

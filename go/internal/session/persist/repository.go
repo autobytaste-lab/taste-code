@@ -60,17 +60,20 @@ type LoadedSession struct {
 
 // SessionSummary is the backend-neutral chat-history projection.
 type SessionSummary struct {
-	ID                  string
-	WorkspaceRoot       string
-	UpdatedAtMS         uint64
-	ModifiedEpochMillis uint64
-	MessageCount        int
-	Title               string
-	Preview             string
-	ParentSessionID     *string
-	BranchName          *string
-	Active              bool
-	Status              string
+	ID                    string
+	WorkspaceRoot         string
+	CreatedAtMS           uint64
+	UpdatedAtMS           uint64
+	ModifiedEpochMillis   uint64
+	MessageCount          int
+	UserMessageCount      int
+	AssistantMessageCount int
+	Title                 string
+	Preview               string
+	ParentSessionID       *string
+	BranchName            *string
+	Active                bool
+	Status                string
 }
 
 // CreateSessionRequest carries optional metadata for a new session.

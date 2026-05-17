@@ -1,0 +1,1278 @@
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+)
+
+const (
+	defaultTeamOrchestratorTimeout = 30 * time.Minute
+	teamOrchestratorPollInterval   = 200 * time.Millisecond
+	teamOrchestratorCommandTimeout = 5 * time.Minute
+	teamOrchestratorLogLimit       = 4000
+	defaultTeamRecoveryMaxAttempts = 2
+)
+
+type teamOrchestratorOptions struct {
+	WorkspaceDir string
+	Timeout      time.Duration
+	Enabled      bool
+}
+
+type TeamOrchestratorRunner func(context.Context, *TeamRegistry, Team, teamOrchestratorOptions)
+
+var (
+	teamOrchestratorMu       sync.RWMutex
+	defaultTeamOrchestrate   TeamOrchestratorRunner = runTeamOrchestrator
+	teamOrchestratorCancelMu sync.Mutex
+	teamOrchestratorCancels  = map[string]context.CancelFunc{}
+)
+
+func InstallTeamOrchestratorForTest(runner TeamOrchestratorRunner) func() {
+	teamOrchestratorMu.Lock()
+	previous := defaultTeamOrchestrate
+	if runner == nil {
+		defaultTeamOrchestrate = runTeamOrchestrator
+	} else {
+		defaultTeamOrchestrate = runner
+	}
+	teamOrchestratorMu.Unlock()
+	return func() {
+		teamOrchestratorMu.Lock()
+		defaultTeamOrchestrate = previous
+		teamOrchestratorMu.Unlock()
+	}
+}
+
+func currentTeamOrchestratorRunner() TeamOrchestratorRunner {
+	teamOrchestratorMu.RLock()
+	defer teamOrchestratorMu.RUnlock()
+	return defaultTeamOrchestrate
+}
+
+func startTeamOrchestrator(registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
+	if registry == nil || len(team.AgentIDs) == 0 || !opts.Enabled {
+		return
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = defaultTeamOrchestratorTimeout
+	}
+	started := teamOrchestratorTimestamp()
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationWaiting
+		orchestration.StartedAt = started
+		orchestration.CompletedAt = ""
+		orchestration.WorkspaceDir = strings.TrimSpace(opts.WorkspaceDir)
+		orchestration.CurrentActivity = "waiting for agents"
+		orchestration.ResultFile = ""
+		orchestration.ResultSummary = ""
+		orchestration.Error = ""
+		orchestration.Verification = nil
+		appendTeamOrchestrationEvent(orchestration, "waiting", "waiting for agent lanes", nil)
+	})
+	if updated, ok := registry.Get(team.TeamID); ok {
+		team = updated
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	teamOrchestratorCancelMu.Lock()
+	teamOrchestratorCancels[team.TeamID] = cancel
+	teamOrchestratorCancelMu.Unlock()
+	go func() {
+		defer func() {
+			cancel()
+			teamOrchestratorCancelMu.Lock()
+			delete(teamOrchestratorCancels, team.TeamID)
+			teamOrchestratorCancelMu.Unlock()
+		}()
+		currentTeamOrchestratorRunner()(ctx, registry, team, opts)
+	}()
+}
+
+func cancelTeamOrchestrator(teamID string) bool {
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return false
+	}
+	teamOrchestratorCancelMu.Lock()
+	cancel, ok := teamOrchestratorCancels[teamID]
+	teamOrchestratorCancelMu.Unlock()
+	if ok && cancel != nil {
+		cancel()
+	}
+	return ok
+}
+
+func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
+	ctx := parent
+	cancel := func() {}
+	if opts.Timeout > 0 {
+		ctx, cancel = context.WithTimeout(parent, opts.Timeout)
+	}
+	defer cancel()
+
+	logger.Default().Debug("team orchestrator waiting", "team_id", team.TeamID, "agent_count", len(team.AgentIDs))
+	agents, failed, err := waitForTeamAgentsTerminal(ctx, registry, team)
+	if err != nil {
+		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("wait for agents: %v", err))
+		return
+	}
+	if len(failed) > 0 {
+		agents, failed, err = recoverFailedTeamLanes(ctx, registry, team, opts, agents, failed)
+		if err != nil {
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("recover failed lanes: %v", err))
+			return
+		}
+		if updated, ok := registry.Get(team.TeamID); ok {
+			team = updated
+		}
+		if len(failed) > 0 {
+			messages := failedTeamAgentMessages(failed)
+			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+				orchestration.Status = TeamOrchestrationSkipped
+				orchestration.CompletedAt = teamOrchestratorTimestamp()
+				orchestration.CurrentActivity = "skipped after unrecovered lane failure"
+				orchestration.Error = "one or more required agent lanes remained failed after recovery"
+				orchestration.Warnings = append(orchestration.Warnings, messages...)
+				appendTeamOrchestrationEvent(orchestration, "skipped", orchestration.Error, map[string]any{"failed_lanes": messages})
+			})
+			return
+		}
+	}
+
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationMerging
+		orchestration.CurrentActivity = "merging managed worktrees"
+		appendTeamOrchestrationEvent(orchestration, "merging", "merging managed worktrees", nil)
+	})
+	mergeResult, err := mergeTeamAgentWorktrees(ctx, opts.WorkspaceDir, agents)
+	if err != nil {
+		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("merge managed worktrees: %v", err))
+		return
+	}
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.MergedBranches = appendUniqueStrings(orchestration.MergedBranches, mergeResult.merged)
+		orchestration.SkippedBranches = appendUniqueStrings(orchestration.SkippedBranches, mergeResult.skipped)
+		orchestration.Warnings = append(orchestration.Warnings, mergeResult.warnings...)
+		appendTeamOrchestrationEvent(orchestration, "merged", "managed worktree merge completed", map[string]any{
+			"merged":  append([]string(nil), mergeResult.merged...),
+			"skipped": append([]string(nil), mergeResult.skipped...),
+		})
+	})
+
+	verification := &TeamVerificationResult{Status: "skipped", Error: "no managed worktree branches merged"}
+	if len(mergeResult.merged) == 0 {
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			orchestration.Verification = verification
+			appendTeamOrchestrationEvent(orchestration, "verification_skipped", verification.Error, nil)
+		})
+	} else {
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			orchestration.Status = TeamOrchestrationVerifying
+			orchestration.CurrentActivity = "running post-merge verification"
+			appendTeamOrchestrationEvent(orchestration, "verifying", "running post-merge verification", nil)
+		})
+		verification = runTeamPostMergeVerification(ctx, opts.WorkspaceDir)
+		if verification.Status == "failed" || verification.Status == "timeout" {
+			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+				orchestration.Verification = verification
+			})
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("post-merge verification %s: %s", verification.Status, verification.Error))
+			return
+		}
+	}
+	markTeamCoverageVerification(registry, team.TeamID, verification)
+
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationSynthesizing
+		orchestration.CurrentActivity = "writing team synthesis"
+		orchestration.Verification = verification
+		appendTeamOrchestrationEvent(orchestration, "synthesizing", "writing team synthesis report", nil)
+	})
+	resultFile, resultSummary, err := writeTeamOrchestrationReport(registry, team, agents, mergeResult, verification)
+	if err != nil {
+		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("write synthesis report: %v", err))
+		return
+	}
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationCompleted
+		orchestration.CompletedAt = teamOrchestratorTimestamp()
+		orchestration.CurrentActivity = "coordination complete"
+		orchestration.ResultFile = resultFile
+		orchestration.ResultSummary = resultSummary
+		orchestration.Error = ""
+		appendTeamOrchestrationEvent(orchestration, "completed", resultSummary, map[string]any{"result_file": resultFile})
+	})
+	logger.Default().Debug("team orchestrator completed", "team_id", team.TeamID, "result_file", resultFile)
+}
+
+type failedTeamAgent struct {
+	Agent   *tools.AgentOutput
+	Message string
+}
+
+func waitForTeamAgentsTerminal(ctx context.Context, registry *TeamRegistry, team Team) ([]*tools.AgentOutput, []failedTeamAgent, error) {
+	for {
+		if registry != nil {
+			current, ok := registry.Get(team.TeamID)
+			if !ok || current.Status == TeamDeleted {
+				return nil, nil, fmt.Errorf("team %s was deleted", team.TeamID)
+			}
+		}
+		agents := make([]*tools.AgentOutput, 0, len(team.AgentIDs))
+		failed := []failedTeamAgent{}
+		pending := 0
+		for _, agentID := range team.AgentIDs {
+			agent, err := tools.LoadAgentManifest(agentID)
+			if err != nil {
+				pending++
+				continue
+			}
+			agents = append(agents, agent)
+			switch normalizeTeamAgentStatus(agent.Status) {
+			case "completed":
+			case "failed":
+				message := fmt.Sprintf("%s failed", agentID)
+				if agent.Error != nil && strings.TrimSpace(*agent.Error) != "" {
+					message = fmt.Sprintf("%s failed: %s", agentID, strings.TrimSpace(*agent.Error))
+				}
+				failed = append(failed, failedTeamAgent{Agent: agent, Message: message})
+			default:
+				pending++
+			}
+		}
+		if pending == 0 && len(agents) == len(team.AgentIDs) {
+			sort.Slice(agents, func(i, j int) bool {
+				return agents[i].AgentID < agents[j].AgentID
+			})
+			return agents, failed, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(teamOrchestratorPollInterval):
+		}
+	}
+}
+
+func recoverFailedTeamLanes(ctx context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions, agents []*tools.AgentOutput, failed []failedTeamAgent) ([]*tools.AgentOutput, []failedTeamAgent, error) {
+	if registry == nil || len(failed) == 0 {
+		return completedTeamAgents(agents), failed, nil
+	}
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationRecovering
+		orchestration.CurrentActivity = "recovering failed lanes"
+		orchestration.Warnings = append(orchestration.Warnings, failedTeamAgentMessages(failed)...)
+		appendTeamOrchestrationEvent(orchestration, "recovering", "spawning backup lanes for failed required tasks", map[string]any{"failed_lanes": failedTeamAgentMessages(failed)})
+	})
+
+	for _, failure := range failed {
+		if failure.Agent == nil {
+			continue
+		}
+		agentID := failure.Agent.AgentID
+		if completedRecoveryAgentID(registry, team.TeamID, agentID) != "" {
+			continue
+		}
+		if recoveryAttemptCount(registry, team.TeamID, agentID) >= defaultTeamRecoveryMaxAttempts {
+			continue
+		}
+		backup, err := spawnBackupTeamAgent(team, opts, failure)
+		if err != nil {
+			recordTeamRecoveryFailure(registry, team, failure, "", err)
+			continue
+		}
+		if updated, ok := registry.AppendAgentIDs(team.TeamID, backup.AgentID); ok {
+			team = updated
+		}
+		recordTeamRecoveryStart(registry, team, failure, backup)
+	}
+
+	if updated, ok := registry.Get(team.TeamID); ok {
+		team = updated
+	}
+	agents, failed, err := waitForTeamAgentsTerminal(ctx, registry, team)
+	if err != nil {
+		return nil, nil, err
+	}
+	recordTeamRecoveryResults(registry, team, agents)
+	covered := completedRecoveryOriginals(registry, team.TeamID)
+	unresolved := make([]failedTeamAgent, 0, len(failed))
+	for _, failure := range failed {
+		if failure.Agent != nil {
+			if _, ok := covered[failure.Agent.AgentID]; ok {
+				continue
+			}
+		}
+		unresolved = append(unresolved, failure)
+	}
+	return completedTeamAgents(agents), unresolved, nil
+}
+
+func spawnBackupTeamAgent(team Team, opts teamOrchestratorOptions, failure failedTeamAgent) (*tools.AgentOutput, error) {
+	agent := failure.Agent
+	if agent == nil {
+		return nil, fmt.Errorf("failed agent manifest unavailable")
+	}
+	workspaceDir := strings.TrimSpace(opts.WorkspaceDir)
+	if workspaceDir == "" {
+		workspaceDir = strings.TrimSpace(agent.WorkspaceRepo)
+	}
+	if workspaceDir == "" {
+		workspaceDir = strings.TrimSpace(agent.WorkspaceDir)
+	}
+	isolate := agent.WorkspaceManaged
+	subagentType := optionalStringValue(agent.SubagentType)
+	name := "backup-" + strings.TrimSpace(agent.Name)
+	if strings.TrimSpace(name) == "backup-" {
+		name = "backup-" + strings.TrimSpace(agent.AgentID)
+	}
+	description := "Backup recovery for " + strings.TrimSpace(agent.Description)
+	if strings.TrimSpace(agent.Description) == "" {
+		description = "Backup recovery for failed team lane " + agent.AgentID
+	}
+	prompt := buildBackupAgentPrompt(team, failure)
+	input := tools.AgentInput{
+		Description:           description,
+		Prompt:                prompt,
+		SubagentType:          strPtrOrNil(subagentType),
+		Name:                  strPtrOrNil(name),
+		Model:                 cloneStringPtr(agent.Model),
+		Provider:              cloneStringPtr(agent.Provider),
+		BaseURL:               cloneStringPtr(agent.BaseURL),
+		OpenAIAPI:             cloneStringPtr(agent.OpenAIAPI),
+		APIKeyEnv:             cloneStringPtr(agent.APIKeyEnv),
+		Auth:                  cloneStringPtr(agent.Auth),
+		OAuthProvider:         cloneStringPtr(agent.OAuthProvider),
+		OAuthTokenEnv:         cloneStringPtr(agent.OAuthTokenEnv),
+		OAuthTokenPath:        cloneStringPtr(agent.OAuthTokenPath),
+		ModelEntryID:          cloneStringPtr(agent.ModelEntryID),
+		SelectedBy:            cloneStringPtr(agent.SelectedBy),
+		SelectionReason:       cloneStringPtr(agent.SelectionReason),
+		Responsibility:        cloneStringPtr(agent.Responsibility),
+		Privacy:               cloneStringPtr(agent.Privacy),
+		RequiredCapabilities:  append([]string(nil), agent.RequiredCapabilities...),
+		PreferredCapabilities: append([]string(nil), agent.PreferredCapabilities...),
+		IsolateWorkspace:      &isolate,
+	}
+	if workspaceDir != "" {
+		input.WorkspaceDir = &workspaceDir
+	}
+	return tools.ExecuteAgent(input)
+}
+
+func buildBackupAgentPrompt(team Team, failure failedTeamAgent) string {
+	agent := failure.Agent
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are a backup agent for team %s (%s).\n\n", team.TeamID, team.Name)
+	fmt.Fprintf(&b, "The original required lane failed and this task still needs correct completion.\n\n")
+	fmt.Fprintf(&b, "Original agent: %s\n", agent.AgentID)
+	if strings.TrimSpace(agent.Description) != "" {
+		fmt.Fprintf(&b, "Original task: %s\n", strings.TrimSpace(agent.Description))
+	}
+	if strings.TrimSpace(failure.Message) != "" {
+		fmt.Fprintf(&b, "Failure: %s\n", strings.TrimSpace(failure.Message))
+	}
+	if strings.TrimSpace(agent.ManifestFile) != "" {
+		fmt.Fprintf(&b, "Failed manifest: %s\n", strings.TrimSpace(agent.ManifestFile))
+	}
+	if strings.TrimSpace(agent.OutputFile) != "" {
+		fmt.Fprintf(&b, "Failed handoff/output: %s\n", strings.TrimSpace(agent.OutputFile))
+	}
+	fmt.Fprintf(&b, "\nRecover only this failed task. Reuse useful context from the failed manifest/output, avoid reverting teammate work, and finish with a concise summary of what is now covered.")
+	return b.String()
+}
+
+func recordTeamRecoveryStart(registry *TeamRegistry, team Team, failure failedTeamAgent, backup *tools.AgentOutput) {
+	if registry == nil || failure.Agent == nil || backup == nil {
+		return
+	}
+	now := teamOrchestratorTimestamp()
+	originalID := failure.Agent.AgentID
+	taskID := teamTaskIDForAgent(team, originalID)
+	attempt := recoveryAttemptCount(registry, team.TeamID, originalID) + 1
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.RecoveryAttempts = append(orchestration.RecoveryAttempts, TeamRecoveryAttempt{
+			OriginalAgentID: originalID,
+			BackupAgentID:   backup.AgentID,
+			TaskID:          taskID,
+			Attempt:         attempt,
+			Strategy:        "backup_agent",
+			Status:          "running",
+			StartedAt:       now,
+		})
+		upsertTeamTaskCoverage(orchestration, TeamTaskCoverage{
+			TaskID:           taskID,
+			Status:           "recovering",
+			OriginalAgentID:  originalID,
+			CoveredByAgentID: "",
+			RecoveryAgentID:  backup.AgentID,
+			Verification:     "pending",
+		})
+		appendTeamOrchestrationEvent(orchestration, "backup_agent_started", "backup agent started for failed lane", map[string]any{
+			"original_agent_id": originalID,
+			"backup_agent_id":   backup.AgentID,
+			"task_id":           taskID,
+			"attempt":           attempt,
+		})
+	})
+}
+
+func recordTeamRecoveryFailure(registry *TeamRegistry, team Team, failure failedTeamAgent, backupAgentID string, err error) {
+	if registry == nil || failure.Agent == nil || err == nil {
+		return
+	}
+	now := teamOrchestratorTimestamp()
+	originalID := failure.Agent.AgentID
+	taskID := teamTaskIDForAgent(team, originalID)
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.RecoveryAttempts = append(orchestration.RecoveryAttempts, TeamRecoveryAttempt{
+			OriginalAgentID: originalID,
+			BackupAgentID:   backupAgentID,
+			TaskID:          taskID,
+			Attempt:         recoveryAttemptCountInOrchestration(orchestration, originalID) + 1,
+			Strategy:        "backup_agent",
+			Status:          "failed",
+			StartedAt:       now,
+			CompletedAt:     now,
+			Error:           err.Error(),
+		})
+		upsertTeamTaskCoverage(orchestration, TeamTaskCoverage{
+			TaskID:          taskID,
+			Status:          "uncovered",
+			OriginalAgentID: originalID,
+			RecoveryAgentID: backupAgentID,
+			Verification:    "failed",
+		})
+		appendTeamOrchestrationEvent(orchestration, "backup_agent_failed", "backup agent could not be started", map[string]any{
+			"original_agent_id": originalID,
+			"task_id":           taskID,
+			"error":             err.Error(),
+		})
+	})
+}
+
+func recordTeamRecoveryResults(registry *TeamRegistry, team Team, agents []*tools.AgentOutput) {
+	if registry == nil {
+		return
+	}
+	byID := map[string]*tools.AgentOutput{}
+	for _, agent := range agents {
+		if agent != nil {
+			byID[agent.AgentID] = agent
+		}
+	}
+	now := teamOrchestratorTimestamp()
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		for i := range orchestration.RecoveryAttempts {
+			attempt := &orchestration.RecoveryAttempts[i]
+			if strings.TrimSpace(attempt.BackupAgentID) == "" || attempt.Status == "completed" || attempt.Status == "failed" {
+				continue
+			}
+			backup := byID[attempt.BackupAgentID]
+			if backup == nil {
+				continue
+			}
+			switch normalizeTeamAgentStatus(backup.Status) {
+			case "completed":
+				attempt.Status = "completed"
+				attempt.CompletedAt = now
+				upsertTeamTaskCoverage(orchestration, TeamTaskCoverage{
+					TaskID:           attempt.TaskID,
+					Status:           "covered",
+					OriginalAgentID:  attempt.OriginalAgentID,
+					CoveredByAgentID: attempt.BackupAgentID,
+					RecoveryAgentID:  attempt.BackupAgentID,
+					Verification:     "pending",
+				})
+				appendTeamOrchestrationEvent(orchestration, "backup_agent_completed", "backup agent covered failed lane", map[string]any{
+					"original_agent_id": attempt.OriginalAgentID,
+					"backup_agent_id":   attempt.BackupAgentID,
+					"task_id":           attempt.TaskID,
+				})
+			case "failed":
+				attempt.Status = "failed"
+				attempt.CompletedAt = now
+				if backup.Error != nil {
+					attempt.Error = strings.TrimSpace(*backup.Error)
+				}
+				upsertTeamTaskCoverage(orchestration, TeamTaskCoverage{
+					TaskID:          attempt.TaskID,
+					Status:          "uncovered",
+					OriginalAgentID: attempt.OriginalAgentID,
+					RecoveryAgentID: attempt.BackupAgentID,
+					Verification:    "failed",
+				})
+			}
+		}
+	})
+}
+
+func markTeamCoverageVerification(registry *TeamRegistry, teamID string, verification *TeamVerificationResult) {
+	if registry == nil || verification == nil {
+		return
+	}
+	status := strings.TrimSpace(verification.Status)
+	if status == "" {
+		status = "skipped"
+	}
+	registry.UpdateOrchestration(teamID, func(orchestration *TeamOrchestration) {
+		for i := range orchestration.TaskCoverage {
+			if orchestration.TaskCoverage[i].Status == "covered" {
+				orchestration.TaskCoverage[i].Verification = status
+			}
+		}
+	})
+}
+
+func completedRecoveryAgentID(registry *TeamRegistry, teamID, originalAgentID string) string {
+	team, ok := registry.Get(teamID)
+	if !ok || team.Orchestration == nil {
+		return ""
+	}
+	for _, attempt := range team.Orchestration.RecoveryAttempts {
+		if attempt.OriginalAgentID == originalAgentID && attempt.Status == "completed" && strings.TrimSpace(attempt.BackupAgentID) != "" {
+			return attempt.BackupAgentID
+		}
+	}
+	return ""
+}
+
+func completedRecoveryOriginals(registry *TeamRegistry, teamID string) map[string]struct{} {
+	covered := map[string]struct{}{}
+	team, ok := registry.Get(teamID)
+	if !ok || team.Orchestration == nil {
+		return covered
+	}
+	for _, attempt := range team.Orchestration.RecoveryAttempts {
+		if attempt.Status == "completed" && strings.TrimSpace(attempt.OriginalAgentID) != "" {
+			covered[attempt.OriginalAgentID] = struct{}{}
+		}
+	}
+	return covered
+}
+
+func recoveryAttemptCount(registry *TeamRegistry, teamID, originalAgentID string) int {
+	team, ok := registry.Get(teamID)
+	if !ok || team.Orchestration == nil {
+		return 0
+	}
+	return recoveryAttemptCountInOrchestration(team.Orchestration, originalAgentID)
+}
+
+func recoveryAttemptCountInOrchestration(orchestration *TeamOrchestration, originalAgentID string) int {
+	if orchestration == nil {
+		return 0
+	}
+	count := 0
+	for _, attempt := range orchestration.RecoveryAttempts {
+		if attempt.OriginalAgentID == originalAgentID {
+			count++
+		}
+	}
+	return count
+}
+
+func upsertTeamTaskCoverage(orchestration *TeamOrchestration, coverage TeamTaskCoverage) {
+	if orchestration == nil {
+		return
+	}
+	for i := range orchestration.TaskCoverage {
+		current := &orchestration.TaskCoverage[i]
+		if strings.TrimSpace(coverage.TaskID) != "" && current.TaskID == coverage.TaskID {
+			*current = coverage
+			return
+		}
+		if strings.TrimSpace(coverage.TaskID) == "" && current.OriginalAgentID == coverage.OriginalAgentID {
+			*current = coverage
+			return
+		}
+	}
+	orchestration.TaskCoverage = append(orchestration.TaskCoverage, coverage)
+}
+
+func completedTeamAgents(agents []*tools.AgentOutput) []*tools.AgentOutput {
+	completed := make([]*tools.AgentOutput, 0, len(agents))
+	for _, agent := range agents {
+		if agent != nil && normalizeTeamAgentStatus(agent.Status) == "completed" {
+			completed = append(completed, agent)
+		}
+	}
+	sort.Slice(completed, func(i, j int) bool {
+		return completed[i].AgentID < completed[j].AgentID
+	})
+	return completed
+}
+
+func failedTeamAgentMessages(failed []failedTeamAgent) []string {
+	messages := make([]string, 0, len(failed))
+	for _, failure := range failed {
+		if strings.TrimSpace(failure.Message) != "" {
+			messages = append(messages, failure.Message)
+		}
+	}
+	return messages
+}
+
+func teamTaskIDForAgent(team Team, agentID string) string {
+	for i, id := range team.AgentIDs {
+		if id == agentID && i < len(team.TaskIDs) {
+			return team.TaskIDs[i]
+		}
+	}
+	return ""
+}
+
+func strPtrOrNil(value string) *string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func cloneStringPtr(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	cloned := strings.TrimSpace(*value)
+	if cloned == "" {
+		return nil
+	}
+	return &cloned
+}
+
+type teamMergeResult struct {
+	merged   []string
+	skipped  []string
+	warnings []string
+}
+
+func mergeTeamAgentWorktrees(ctx context.Context, workspaceDir string, agents []*tools.AgentOutput) (teamMergeResult, error) {
+	result := teamMergeResult{}
+	for _, agent := range agents {
+		if agent == nil {
+			continue
+		}
+		mergePolicy := teamAgentMergePolicy(agent)
+		if mergePolicy == "none" {
+			result.skipped = append(result.skipped, fmt.Sprintf("%s: merge_policy=none (%s)", agent.AgentID, readOnlyTeamAgentReason(agent)))
+			continue
+		}
+		branch := strings.TrimSpace(agent.WorkspaceBranch)
+		if !agent.WorkspaceManaged || strings.TrimSpace(agent.WorkspaceDir) == "" || branch == "" {
+			result.skipped = append(result.skipped, fmt.Sprintf("%s: no managed worktree branch", agent.AgentID))
+			continue
+		}
+		parent := strings.TrimSpace(agent.WorkspaceRepo)
+		if parent == "" {
+			parent = strings.TrimSpace(workspaceDir)
+		}
+		if parent == "" {
+			return result, fmt.Errorf("agent %s has no parent workspace for branch %s", agent.AgentID, branch)
+		}
+		if mergePolicy == "auto" {
+			hasDiff, err := teamAgentBranchHasDiff(ctx, parent, branch)
+			if err != nil {
+				return result, fmt.Errorf("agent %s branch %s: check branch diff: %w", agent.AgentID, branch, err)
+			}
+			if !hasDiff {
+				result.skipped = append(result.skipped, fmt.Sprintf("%s: merge_policy=auto with no branch diff", agent.AgentID))
+				continue
+			}
+		}
+		if err := mergeTeamAgentBranch(ctx, parent, agent.WorkspaceDir, branch); err != nil {
+			return result, fmt.Errorf("agent %s branch %s: %w", agent.AgentID, branch, err)
+		}
+		result.merged = append(result.merged, branch)
+	}
+	return result, nil
+}
+
+func teamAgentMergePolicy(agent *tools.AgentOutput) string {
+	if agent == nil {
+		return "required"
+	}
+	if policy := normalizeTeamMergePolicy(optionalStringValue(agent.MergePolicy)); policy != "" {
+		return policy
+	}
+	if isReadOnlyTeamAgent(agent) {
+		return "none"
+	}
+	return "required"
+}
+
+func isReadOnlyTeamAgent(agent *tools.AgentOutput) bool {
+	if agent == nil {
+		return false
+	}
+	responsibility := strings.ToLower(strings.TrimSpace(optionalStringValue(agent.Responsibility)))
+	subagentType := strings.ToLower(strings.TrimSpace(optionalStringValue(agent.SubagentType)))
+	for _, value := range []string{responsibility, subagentType, strings.ToLower(strings.TrimSpace(agent.Name)), strings.ToLower(strings.TrimSpace(agent.Description))} {
+		if value == "" {
+			continue
+		}
+		if value == "review" || value == "qa" || value == "research" || value == "architecture" || value == "summary" || value == "plan" {
+			return true
+		}
+		if strings.Contains(value, "review") ||
+			strings.Contains(value, "qa") ||
+			strings.Contains(value, "quality") ||
+			strings.Contains(value, "research") ||
+			strings.Contains(value, "analysis") ||
+			strings.Contains(value, "architecture") ||
+			strings.Contains(value, "summar") ||
+			strings.Contains(value, "plan") ||
+			strings.Contains(value, "inspect") ||
+			strings.Contains(value, "audit") {
+			return true
+		}
+	}
+	return false
+}
+
+func readOnlyTeamAgentReason(agent *tools.AgentOutput) string {
+	if agent == nil {
+		return "read-only"
+	}
+	for _, value := range []string{
+		optionalStringValue(agent.Responsibility),
+		optionalStringValue(agent.SubagentType),
+		agent.Name,
+		agent.Description,
+	} {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			return value
+		}
+	}
+	return "read-only"
+}
+
+func teamAgentBranchHasDiff(ctx context.Context, parentDir, branch string) (bool, error) {
+	if _, err := gitOutput(ctx, parentDir, "rev-parse", "--verify", branch); err != nil {
+		return false, fmt.Errorf("branch does not exist: %w", err)
+	}
+	_, err := runCommand(ctx, parentDir, "git", "diff", "--quiet", "HEAD..."+branch)
+	if err == nil {
+		return false, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return true, nil
+	}
+	return false, err
+}
+
+func mergeTeamAgentBranch(ctx context.Context, parentDir, worktreeDir, branch string) error {
+	if _, err := os.Stat(worktreeDir); err != nil {
+		return fmt.Errorf("worktree unavailable: %w", err)
+	}
+	if dirty, err := gitOutput(ctx, worktreeDir, "status", "--porcelain"); err != nil {
+		return fmt.Errorf("check worktree status: %w", err)
+	} else if strings.TrimSpace(dirty) != "" {
+		return fmt.Errorf("worktree has uncommitted changes")
+	}
+	if dirty, err := gitOutput(ctx, parentDir, "status", "--porcelain"); err != nil {
+		return fmt.Errorf("check parent status: %w", err)
+	} else if strings.TrimSpace(dirty) != "" {
+		return fmt.Errorf("parent workspace has uncommitted changes")
+	}
+	if _, err := gitOutput(ctx, parentDir, "rev-parse", "--verify", branch); err != nil {
+		return fmt.Errorf("branch does not exist: %w", err)
+	}
+	if deletions, err := gitOutput(ctx, parentDir, "diff", "--diff-filter=D", "--name-only", "HEAD..."+branch); err != nil {
+		return fmt.Errorf("check branch deletions: %w", err)
+	} else if strings.TrimSpace(deletions) != "" {
+		return fmt.Errorf("branch deletes files: %s", strings.Join(strings.Fields(deletions), ", "))
+	}
+
+	backups := snapshotOrchestratorOwnedFiles(parentDir)
+	if _, err := gitOutput(ctx, parentDir, "merge", branch, "--no-ff", "--no-edit", "-m", fmt.Sprintf("chore: merge team agent (%s)", branch)); err != nil {
+		return err
+	}
+	restored := restoreOrchestratorOwnedFiles(parentDir, backups)
+	if len(restored) > 0 {
+		args := append([]string{"add"}, restored...)
+		if _, err := gitOutput(ctx, parentDir, args...); err != nil {
+			return fmt.Errorf("stage restored orchestrator files: %w", err)
+		}
+		if _, err := gitOutput(ctx, parentDir, "commit", "--amend", "--no-edit"); err != nil {
+			return fmt.Errorf("amend merge with restored orchestrator files: %w", err)
+		}
+	}
+	return nil
+}
+
+type fileSnapshot struct {
+	path   string
+	data   []byte
+	exists bool
+}
+
+func snapshotOrchestratorOwnedFiles(parentDir string) []fileSnapshot {
+	paths := []string{
+		filepath.Join(".planning", "STATE.md"),
+		filepath.Join(".planning", "ROADMAP.md"),
+		filepath.Join(".tastecode", "settings.json"),
+	}
+	snapshots := make([]fileSnapshot, 0, len(paths))
+	for _, rel := range paths {
+		full := filepath.Join(parentDir, rel)
+		data, err := os.ReadFile(full)
+		snapshots = append(snapshots, fileSnapshot{
+			path:   rel,
+			data:   data,
+			exists: err == nil,
+		})
+	}
+	return snapshots
+}
+
+func restoreOrchestratorOwnedFiles(parentDir string, snapshots []fileSnapshot) []string {
+	restored := []string{}
+	for _, snapshot := range snapshots {
+		full := filepath.Join(parentDir, snapshot.path)
+		if !snapshot.exists {
+			if _, err := os.Stat(full); err == nil {
+				_ = os.Remove(full)
+				restored = append(restored, snapshot.path)
+			}
+			continue
+		}
+		current, err := os.ReadFile(full)
+		if err == nil && bytes.Equal(current, snapshot.data) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err == nil {
+			if writeErr := os.WriteFile(full, snapshot.data, 0644); writeErr == nil {
+				restored = append(restored, snapshot.path)
+			}
+		}
+	}
+	return restored
+}
+
+func runTeamPostMergeVerification(ctx context.Context, workspaceDir string) *TeamVerificationResult {
+	dir, command, args := discoverTeamVerificationCommand(workspaceDir)
+	if command == "" {
+		return &TeamVerificationResult{Status: "skipped", Error: "no safe verification command discovered"}
+	}
+	start := time.Now()
+	output, err := runCommand(ctx, dir, command, args...)
+	result := &TeamVerificationResult{
+		Status:     "passed",
+		Command:    strings.Join(append([]string{command}, args...), " "),
+		Dir:        dir,
+		DurationMS: time.Since(start).Milliseconds(),
+		Stdout:     capLog(output.stdout),
+		Stderr:     capLog(output.stderr),
+	}
+	if err != nil {
+		result.Status = "failed"
+		result.Error = err.Error()
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			result.ExitCode = exitErr.ExitCode()
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			result.Status = "timeout"
+		}
+	}
+	return result
+}
+
+func discoverTeamVerificationCommand(workspaceDir string) (string, string, []string) {
+	workspaceDir = strings.TrimSpace(workspaceDir)
+	if workspaceDir == "" {
+		return "", "", nil
+	}
+	if configured := configuredTeamPostMergeCommand(workspaceDir); configured != "" {
+		return workspaceDir, "sh", []string{"-lc", configured}
+	}
+	if teamOrchestratorFileExists(filepath.Join(workspaceDir, "go", "go.mod")) {
+		return filepath.Join(workspaceDir, "go"), "go", []string{"test", "./..."}
+	}
+	if teamOrchestratorFileExists(filepath.Join(workspaceDir, "go.mod")) {
+		return workspaceDir, "go", []string{"test", "./..."}
+	}
+	if teamOrchestratorFileExists(filepath.Join(workspaceDir, "package.json")) {
+		if teamOrchestratorFileExists(filepath.Join(workspaceDir, "pnpm-lock.yaml")) {
+			return workspaceDir, "pnpm", []string{"test"}
+		}
+		if teamOrchestratorFileExists(filepath.Join(workspaceDir, "yarn.lock")) {
+			return workspaceDir, "yarn", []string{"test"}
+		}
+		return workspaceDir, "npm", []string{"test"}
+	}
+	return "", "", nil
+}
+
+func configuredTeamPostMergeCommand(workspaceDir string) string {
+	data, err := os.ReadFile(filepath.Join(workspaceDir, ".tastecode", "settings.json"))
+	if err != nil {
+		return ""
+	}
+	var doc struct {
+		TeamAgent struct {
+			PostMergeCommands []string `json:"postMergeCommands"`
+		} `json:"teamAgent"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return ""
+	}
+	commands := make([]string, 0, len(doc.TeamAgent.PostMergeCommands))
+	for _, command := range doc.TeamAgent.PostMergeCommands {
+		if command = strings.TrimSpace(command); command != "" {
+			commands = append(commands, command)
+		}
+	}
+	return strings.Join(commands, " && ")
+}
+
+func writeTeamOrchestrationReport(registry *TeamRegistry, team Team, agents []*tools.AgentOutput, mergeResult teamMergeResult, verification *TeamVerificationResult) (string, string, error) {
+	if registry == nil || strings.TrimSpace(registry.storeDir) == "" {
+		return "", "", fmt.Errorf("team registry store directory is unavailable")
+	}
+	if current, ok := registry.Get(team.TeamID); ok {
+		team = current
+	}
+	agentResults := collectTeamAgentResultDetails(agents)
+	summary := buildTeamCoordinationSummary(team, agentResults, mergeResult, verification)
+	path := filepath.Join(registry.storeDir, team.TeamID+"-orchestration.md")
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Team Orchestration\n\n")
+	fmt.Fprintf(&b, "- team_id: %s\n", team.TeamID)
+	fmt.Fprintf(&b, "- name: %s\n", team.Name)
+	fmt.Fprintf(&b, "- status: %s\n\n", team.Status.String())
+	fmt.Fprintf(&b, "## Coordination Summary\n\n%s\n\n", summary)
+	fmt.Fprintf(&b, "## Lanes\n\n")
+	for _, result := range agentResults {
+		fmt.Fprintf(&b, "- %s (%s): %s", result.AgentID, result.Name, result.Status)
+		if strings.TrimSpace(result.Branch) != "" {
+			fmt.Fprintf(&b, " [%s]", result.Branch)
+		}
+		if result.Summary != "" {
+			fmt.Fprintf(&b, " - %s", result.Summary)
+		}
+		if result.Blocker != "" {
+			fmt.Fprintf(&b, " blocker=%s", result.Blocker)
+		}
+		fmt.Fprintf(&b, "\n")
+	}
+	fmt.Fprintf(&b, "\n## Agent Results\n\n")
+	for _, result := range agentResults {
+		fmt.Fprintf(&b, "### %s\n\n", result.DisplayName())
+		if result.Detail != "" {
+			fmt.Fprintf(&b, "%s\n\n", result.Detail)
+			continue
+		}
+		if result.Summary != "" {
+			fmt.Fprintf(&b, "%s\n\n", result.Summary)
+			continue
+		}
+		fmt.Fprintf(&b, "%s\n\n", result.Status)
+	}
+	fmt.Fprintf(&b, "\n## Integration\n\n")
+	fmt.Fprintf(&b, "- merged_branches: %s\n", strings.Join(mergeResult.merged, ", "))
+	fmt.Fprintf(&b, "- skipped_branches: %s\n", strings.Join(mergeResult.skipped, ", "))
+	if verification != nil {
+		fmt.Fprintf(&b, "- verification: %s\n", verification.Status)
+		if verification.Command != "" {
+			fmt.Fprintf(&b, "- verification_command: %s\n", verification.Command)
+		}
+		if verification.Error != "" {
+			fmt.Fprintf(&b, "- verification_error: %s\n", verification.Error)
+		}
+	}
+	fmt.Fprintf(&b, "\n## Result\n\n%s\n", summary)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0644); err != nil {
+		return "", "", err
+	}
+	return path, summary, nil
+}
+
+type teamAgentResultDetail struct {
+	AgentID string
+	Name    string
+	Status  string
+	Summary string
+	Detail  string
+	Blocker string
+	Branch  string
+}
+
+func (r teamAgentResultDetail) DisplayName() string {
+	if strings.TrimSpace(r.Name) != "" {
+		return strings.TrimSpace(r.Name)
+	}
+	if strings.TrimSpace(r.AgentID) != "" {
+		return strings.TrimSpace(r.AgentID)
+	}
+	return "agent"
+}
+
+func collectTeamAgentResultDetails(agents []*tools.AgentOutput) []teamAgentResultDetail {
+	results := make([]teamAgentResultDetail, 0, len(agents))
+	for _, agent := range agents {
+		if agent == nil {
+			continue
+		}
+		summary := loadAgentResultSummary(agent)
+		if summary == "" {
+			summary = strings.TrimSpace(agent.CurrentActivity)
+		}
+		detail := loadAgentResultDetail(agent, 1800)
+		blocker := ""
+		if agent.CurrentBlocker != nil {
+			blocker = strings.TrimSpace(agent.CurrentBlocker.Class)
+		}
+		results = append(results, teamAgentResultDetail{
+			AgentID: strings.TrimSpace(agent.AgentID),
+			Name:    strings.TrimSpace(agent.Name),
+			Status:  normalizeTeamAgentStatus(agent.Status),
+			Summary: summary,
+			Detail:  detail,
+			Blocker: blocker,
+			Branch:  strings.TrimSpace(agent.WorkspaceBranch),
+		})
+	}
+	return results
+}
+
+func buildTeamCoordinationSummary(team Team, results []teamAgentResultDetail, mergeResult teamMergeResult, verification *TeamVerificationResult) string {
+	var b strings.Builder
+	name := strings.TrimSpace(team.Name)
+	if name == "" {
+		name = strings.TrimSpace(team.TeamID)
+	}
+	if name == "" {
+		name = "team"
+	}
+	completed, failed := 0, 0
+	for _, result := range results {
+		switch result.Status {
+		case "completed":
+			completed++
+		case "failed":
+			failed++
+		}
+	}
+	if failed == 0 {
+		fmt.Fprintf(&b, "Completed coordination for %s: all %d lane(s) finished.", name, len(results))
+	} else {
+		fmt.Fprintf(&b, "Completed coordination for %s: %d/%d lane(s) finished and %d failed.", name, completed, len(results), failed)
+	}
+	fmt.Fprintf(&b, "\n\nSubagent results:\n")
+	for _, result := range results {
+		detail := firstNonEmptyTeamString(result.Detail, result.Summary, result.Status)
+		detail = compactTextForTeamSummary(detail, 900)
+		if detail == "" {
+			detail = result.Status
+		}
+		fmt.Fprintf(&b, "- %s: %s", result.DisplayName(), detail)
+		if result.Blocker != "" {
+			fmt.Fprintf(&b, " (blocker: %s)", result.Blocker)
+		}
+		fmt.Fprintf(&b, "\n")
+	}
+	integration := teamIntegrationSummary(mergeResult, verification)
+	if integration != "" {
+		fmt.Fprintf(&b, "\nIntegration and verification:\n%s\n", integration)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func firstNonEmptyTeamString(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func teamIntegrationSummary(mergeResult teamMergeResult, verification *TeamVerificationResult) string {
+	parts := []string{}
+	if len(mergeResult.merged) > 0 {
+		parts = append(parts, fmt.Sprintf("- Merged %d managed branch(es): %s.", len(mergeResult.merged), strings.Join(mergeResult.merged, ", ")))
+	} else if len(mergeResult.skipped) > 0 {
+		parts = append(parts, "- No managed branches were merged.")
+	}
+	if len(mergeResult.skipped) > 0 {
+		parts = append(parts, fmt.Sprintf("- Skipped %d branch(es): %s.", len(mergeResult.skipped), strings.Join(mergeResult.skipped, "; ")))
+	}
+	if verification != nil && strings.TrimSpace(verification.Status) != "" {
+		line := fmt.Sprintf("- Verification %s.", strings.TrimSpace(verification.Status))
+		if strings.TrimSpace(verification.Command) != "" {
+			line = fmt.Sprintf("- Verification %s with `%s`.", strings.TrimSpace(verification.Status), strings.TrimSpace(verification.Command))
+		}
+		if strings.TrimSpace(verification.Error) != "" {
+			line += " " + compactTextForTeamSummary(verification.Error, 300)
+		}
+		parts = append(parts, line)
+	}
+	return strings.Join(parts, "\n")
+}
+
+func loadAgentResultDetail(agent *tools.AgentOutput, maxChars int) string {
+	if agent == nil {
+		return ""
+	}
+	outputFile := strings.TrimSpace(agent.OutputFile)
+	if outputFile == "" {
+		return ""
+	}
+	data, err := os.ReadFile(outputFile)
+	if err != nil {
+		return ""
+	}
+	text := extractAgentResultText(string(data))
+	return compactTextForTeamSummary(text, maxChars)
+}
+
+func extractAgentResultText(text string) string {
+	marker := "## Result"
+	idx := strings.LastIndex(text, marker)
+	if idx >= 0 {
+		text = text[idx+len(marker):]
+	}
+	text = strings.TrimSpace(strings.TrimLeft(text, "#\r\n \t"))
+	return text
+}
+
+func compactTextForTeamSummary(text string, maxChars int) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	lines := strings.Split(text, "\n")
+	cleaned := make([]string, 0, len(lines))
+	blank := false
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			if !blank && len(cleaned) > 0 {
+				cleaned = append(cleaned, "")
+				blank = true
+			}
+			continue
+		}
+		cleaned = append(cleaned, line)
+		blank = false
+	}
+	text = strings.TrimSpace(strings.Join(cleaned, "\n"))
+	if maxChars <= 0 || len([]rune(text)) <= maxChars {
+		return text
+	}
+	runes := []rune(text)
+	truncated := strings.TrimSpace(string(runes[:maxChars]))
+	if cut := strings.LastIndexAny(truncated, ".\n"); cut > maxChars/2 {
+		truncated = strings.TrimSpace(truncated[:cut+1])
+	} else if cut := strings.LastIndex(truncated, " "); cut > maxChars/2 {
+		truncated = strings.TrimSpace(truncated[:cut])
+	}
+	return truncated + "..."
+}
+
+type commandOutput struct {
+	stdout string
+	stderr string
+}
+
+func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
+	output, err := runCommand(ctx, dir, "git", args...)
+	if strings.TrimSpace(output.stderr) != "" && err != nil {
+		return output.stdout, fmt.Errorf("%w: %s", err, strings.TrimSpace(output.stderr))
+	}
+	return output.stdout, err
+}
+
+func runCommand(parent context.Context, dir, name string, args ...string) (commandOutput, error) {
+	ctx, cancel := context.WithTimeout(parent, teamOrchestratorCommandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return commandOutput{stdout: stdout.String(), stderr: stderr.String()}, err
+}
+
+func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string) {
+	if registry == nil {
+		return
+	}
+	registry.UpdateOrchestration(teamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationFailed
+		orchestration.CompletedAt = teamOrchestratorTimestamp()
+		orchestration.CurrentActivity = "coordination failed"
+		orchestration.Error = strings.TrimSpace(msg)
+		appendTeamOrchestrationEvent(orchestration, "failed", orchestration.Error, nil)
+	})
+}
+
+func appendTeamOrchestrationEvent(orchestration *TeamOrchestration, name, detail string, data map[string]any) {
+	if orchestration == nil {
+		return
+	}
+	orchestration.Events = append(orchestration.Events, TeamOrchestrationEvent{
+		Name:   strings.TrimSpace(name),
+		At:     teamOrchestratorTimestamp(),
+		Detail: strings.TrimSpace(detail),
+		Data:   data,
+	})
+	if len(orchestration.Events) > 50 {
+		orchestration.Events = append([]TeamOrchestrationEvent(nil), orchestration.Events[len(orchestration.Events)-50:]...)
+	}
+}
+
+func appendUniqueStrings(existing []string, values []string) []string {
+	seen := make(map[string]struct{}, len(existing)+len(values))
+	out := make([]string, 0, len(existing)+len(values))
+	for _, value := range append(existing, values...) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
+}
+
+func capLog(text string) string {
+	text = strings.TrimSpace(text)
+	if len(text) <= teamOrchestratorLogLimit {
+		return text
+	}
+	return text[:teamOrchestratorLogLimit] + "\n...[truncated]"
+}
+
+func teamOrchestratorFileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
+}
+
+func teamOrchestratorTimestamp() string {
+	return time.Now().UTC().Format(time.RFC3339)
+}

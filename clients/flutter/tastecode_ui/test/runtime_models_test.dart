@@ -34,6 +34,122 @@ void main() {
     );
   }
 
+  group('chat attachments', () {
+    test('parses legacy file attachment JSON', () {
+      final attachment = ChatAttachment.fromJson({
+        'path': '/tmp/example.txt',
+        'name': 'example.txt',
+        'isImage': false,
+        'temporary': true,
+      });
+
+      expect(attachment.kind, 'file');
+      expect(attachment.isPlugin, isFalse);
+      expect(attachment.path, '/tmp/example.txt');
+      expect(attachment.displayName, 'example.txt');
+      expect(attachment.temporary, isTrue);
+    });
+
+    test('parses plugin attachment JSON and round-trips compact metadata', () {
+      final attachment = ChatAttachment.fromJson({
+        'type': 'plugin',
+        'id': 'plugin-firecrawl',
+        'name': 'Firecrawl',
+        'version': '1.2.3',
+        'kind': 'mcp',
+        'description': 'Web data tools',
+        'icon': 'extension',
+        'enabled': false,
+      });
+
+      expect(attachment.kind, 'plugin');
+      expect(attachment.isPlugin, isTrue);
+      expect(attachment.pluginId, 'plugin-firecrawl');
+      expect(attachment.displayName, 'Firecrawl');
+      expect(attachment.pluginKind, 'mcp');
+      expect(attachment.enabled, isFalse);
+      expect(attachment.toJson(), {
+        'type': 'plugin',
+        'id': 'plugin-firecrawl',
+        'name': 'Firecrawl',
+        'version': '1.2.3',
+        'kind': 'mcp',
+        'description': 'Web data tools',
+        'icon': 'extension',
+        'enabled': false,
+      });
+    });
+
+    test('plugin attachment factory trims values and falls back to ID', () {
+      final plugin = PluginSummaryItem.fromJson({
+        'id': ' plugin-github ',
+        'name': ' ',
+        'version': ' mcp-connect ',
+        'kind': ' mcp ',
+        'description': ' GitHub tools ',
+        'enabled': true,
+        'ui': {'icon': ' hub '},
+      });
+
+      final attachment = ChatAttachment.plugin(plugin);
+
+      expect(attachment.pluginId, 'plugin-github');
+      expect(attachment.displayName, 'plugin-github');
+      expect(attachment.version, 'mcp-connect');
+      expect(attachment.pluginKind, 'mcp');
+      expect(attachment.description, 'GitHub tools');
+      expect(attachment.icon, isEmpty);
+      expect(attachment.stableKey, 'plugin:plugin-github');
+    });
+
+    test('project chat hydration preserves user plugin attachments', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-plugin',
+        'title': 'Plugin chat',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'Use this plugin',
+            'attachments': [
+              {
+                'type': 'plugin',
+                'id': 'plugin-firecrawl',
+                'name': 'Firecrawl',
+                'kind': 'mcp',
+              }
+            ],
+          },
+          {'role': 'assistant', 'text': 'Done'}
+        ],
+      });
+
+      final chat = conversation.toChatConversation();
+
+      expect(chat.messages, hasLength(2));
+      expect(chat.messages.first.attachments, hasLength(1));
+      final attachment = chat.messages.first.attachments.single;
+      expect(attachment.isPlugin, isTrue);
+      expect(attachment.pluginId, 'plugin-firecrawl');
+      expect(attachment.displayName, 'Firecrawl');
+      expect(chat.messages.last.attachments, isEmpty);
+    });
+
+    test('project chat hydration remains compatible without attachments', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-old',
+        'title': 'Old chat',
+        'messages': [
+          {'role': 'user', 'text': 'hello'}
+        ],
+      });
+
+      final chat = conversation.toChatConversation();
+
+      expect(chat.messages.single.text, 'hello');
+      expect(chat.messages.single.attachments, isEmpty);
+    });
+  });
+
   group('queued input visible text', () {
     test('prefers compact display text while preserving full input', () {
       const fullInspectPrompt = '''
@@ -149,6 +265,50 @@ Selected browser element context:
       expect(history.modelRoute, route);
       expect(conversation.modelRoute, route);
       expect(conversation.toChatConversation().modelRoute, route);
+    });
+  });
+
+  group('runtime tool models', () {
+    test('parses snake_case persisted tool error flag', () {
+      final tool = RuntimeTool.fromJson({
+        'id': 'toolu_edit_1',
+        'name': 'edit_file',
+        'input': jsonEncode({
+          'path': '/workspace/lib/app.dart',
+          'old_string': 'old',
+          'new_string': 'new',
+        }),
+        'output': jsonEncode({
+          'filePath': '/workspace/lib/app.dart',
+          'oldString': 'old',
+          'newString': 'new',
+          'structuredPatch': [
+            {
+              'oldStart': 1,
+              'oldLines': 1,
+              'newStart': 1,
+              'newLines': 1,
+              'lines': ['-old', '+new'],
+            }
+          ],
+        }),
+        'is_error': false,
+      });
+
+      expect(tool.name, 'edit_file');
+      expect(tool.isError, isFalse);
+      expect(tool.running, isFalse);
+    });
+
+    test('parses camelCase live stream tool error flag', () {
+      final tool = RuntimeTool.fromJson({
+        'id': 'toolu_bash_1',
+        'name': 'bash',
+        'output': 'Tool execution failed',
+        'isError': true,
+      });
+
+      expect(tool.isError, isTrue);
     });
   });
 
@@ -559,6 +719,35 @@ Selected browser element context:
     expect(merged.map((item) => item.chatId), ['local-1']);
   });
 
+  test('chat history keeps running restored chat over older saved summary', () {
+    final saved = historyItem(
+      'chat-restored',
+      title: 'continue after restart',
+      preview: 'previous answer',
+      createdAt: DateTime.utc(2026, 5, 12, 12, 5),
+      running: false,
+      assistantCount: 4,
+    );
+    final localRunning = historyItem(
+      'chat-restored',
+      title: 'continue after restart',
+      preview: 'running',
+      createdAt: DateTime.utc(2026, 5, 12, 12),
+      running: true,
+      assistantCount: 1,
+    );
+
+    final merged = mergeProjectChatHistory(
+      local: [localRunning],
+      saved: [saved],
+    );
+
+    expect(merged, hasLength(1));
+    expect(merged.single.chatId, 'chat-restored');
+    expect(merged.single.running, isTrue);
+    expect(merged.single.status, 'running');
+  });
+
   test('project chat history filters archived ids from local and saved lists',
       () {
     final visibleLocal = historyItem(
@@ -757,6 +946,42 @@ Selected browser element context:
     expect(assistant.turnDone, isTrue);
     expect(assistant.tools['tool-1']?.running, isFalse);
     expect(assistant.displayElements.single.tool?.running, isFalse);
+  });
+
+  test('final assistant output appends missing streamed suffix', () {
+    final assistant = ChatMessage.assistant('', turnDone: false);
+    assistant.appendText('Here is the first part');
+
+    final suffix = finalAssistantOutputToInsert(
+      assistant,
+      'Here is the first part and the missing tail.',
+    );
+
+    expect(suffix, ' and the missing tail.');
+    assistant.insertTextBeforeToolsWhenEmpty(suffix);
+    expect(assistant.text, 'Here is the first part and the missing tail.');
+    expect(assistant.displayElements.single.text,
+        'Here is the first part and the missing tail.');
+  });
+
+  test('final assistant output does not duplicate completed stream', () {
+    final assistant = ChatMessage.assistant('', turnDone: false);
+    assistant.appendText('Already fully streamed.');
+
+    expect(
+      finalAssistantOutputToInsert(assistant, 'Already fully streamed.'),
+      isEmpty,
+    );
+  });
+
+  test('final assistant output still ignores divergent non-local result', () {
+    final assistant = ChatMessage.assistant('', turnDone: false);
+    assistant.appendText('Streamed answer.');
+
+    expect(
+      finalAssistantOutputToInsert(assistant, 'Completely different answer.'),
+      isEmpty,
+    );
   });
 
   test('chat conversation hides Superpower launch prefixes', () {
@@ -1909,6 +2134,127 @@ Selected browser element context:
     expect(merged.running, isFalse);
   });
 
+  test('RuntimeTool summaryOnly drops payload fields for compacted chats', () {
+    final compact = RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"cat huge.log"}',
+      output: 'large output',
+      imagePaths: const ['/tmp/shot.png'],
+      imageUrls: const ['/api/image?path=%2Ftmp%2Fshot.png'],
+      isError: true,
+      running: true,
+    ).summaryOnly();
+
+    expect(compact.id, 'tool-1');
+    expect(compact.name, 'bash');
+    expect(compact.input, isEmpty);
+    expect(compact.output, isEmpty);
+    expect(compact.imagePaths, isEmpty);
+    expect(compact.imageUrls, isEmpty);
+    expect(compact.isError, isTrue);
+    expect(compact.running, isTrue);
+  });
+
+  test('inactive assistant retention protects interactive background chats',
+      () {
+    final background = ChatConversation(
+      id: 'background',
+      title: 'Background',
+      status: 'running',
+    );
+    expect(
+      shouldRetainInactiveAssistantDetail(background, active: false),
+      isFalse,
+    );
+    expect(
+      shouldRetainInactiveAssistantDetail(background, active: true),
+      isTrue,
+    );
+
+    final queued = ChatConversation(id: 'queued', title: 'Queued')
+      ..queuedInputs = [
+        QueuedChatInput(
+          id: 1,
+          input: 'next prompt',
+          displayText: 'next prompt',
+          attachments: const [],
+        ),
+      ];
+    expect(
+      shouldRetainInactiveAssistantDetail(queued, active: false),
+      isTrue,
+    );
+
+    final waiting = ChatConversation(
+      id: 'waiting',
+      title: 'Waiting',
+      status: 'waiting for approval',
+    );
+    expect(
+      shouldRetainInactiveAssistantDetail(waiting, active: false),
+      isTrue,
+    );
+
+    final asking = ChatConversation(id: 'asking', title: 'Asking')
+      ..activeAssistant = ChatMessage.assistant('', turnDone: false);
+    asking.activeAssistant!.appendAsk(RuntimeAsk(
+      id: 'ask-1',
+      question: 'Continue?',
+      options: const ['Yes', 'No'],
+      multiple: false,
+    ));
+    expect(
+      shouldRetainInactiveAssistantDetail(asking, active: false),
+      isTrue,
+    );
+  });
+
+  test('inactive summary tool compacts payloads unless detail is protected',
+      () {
+    final tool = RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"cat huge.log"}',
+      output: 'large output',
+      imagePaths: const ['/tmp/shot.png'],
+      imageUrls: const ['/api/image?path=%2Ftmp%2Fshot.png'],
+      isError: false,
+      running: true,
+    );
+
+    final background = ChatConversation(
+      id: 'background',
+      title: 'Background',
+      status: 'running',
+    );
+    final compact = runtimeToolForInactiveSummary(
+      background,
+      tool,
+      active: false,
+    );
+    expect(compact.input, isEmpty);
+    expect(compact.output, isEmpty);
+    expect(compact.imagePaths, isEmpty);
+    expect(compact.imageUrls, isEmpty);
+    expect(compact.running, isTrue);
+
+    final waiting = ChatConversation(
+      id: 'waiting',
+      title: 'Waiting',
+      status: 'waiting for approval',
+    );
+    final retained = runtimeToolForInactiveSummary(
+      waiting,
+      tool,
+      active: false,
+    );
+    expect(retained.input, tool.input);
+    expect(retained.output, tool.output);
+    expect(retained.imagePaths, tool.imagePaths);
+    expect(retained.imageUrls, tool.imageUrls);
+  });
+
   test('ConversationSummary updates from chat without retaining detail', () {
     final chat = ChatConversation(
       id: 'chat-1',
@@ -2166,12 +2512,17 @@ Selected browser element context:
       'chatId': 'chat-1',
       'title': 'Hydrated',
       'loadedThrough': '2026-05-09T00:00:00Z',
+      'loadedThroughSeq': 42,
       'messages': [
         {'role': 'user', 'text': 'hello'},
       ],
     });
 
     expect(conversation.loadedThrough, '2026-05-09T00:00:00Z');
+    expect(conversation.loadedThroughSeq, 42);
+    final detail = ConversationDetail.fromProjectConversation(conversation);
+    expect(detail.hydratedThrough, '2026-05-09T00:00:00Z');
+    expect(detail.hydratedThroughSeq, 42);
   });
 
   test('projectNameFromPath derives readable project names', () {
@@ -3874,6 +4225,7 @@ Selected browser element context:
             'chatId': 'chat-1',
             'title': 'Hydrated',
             'loadedThrough': 'seq-1',
+            'loadedThroughSeq': 7,
             'messages': [
               {'role': 'user', 'text': 'hello'},
             ],
@@ -3891,6 +4243,7 @@ Selected browser element context:
     expect(requests, hasLength(1));
     expect(conversation.chatId, 'chat-1');
     expect(conversation.loadedThrough, 'seq-1');
+    expect(conversation.loadedThroughSeq, 7);
     api.dispose();
   });
 
@@ -4702,6 +5055,10 @@ Selected browser element context:
     expect(workforce.agents.single.conversation.single.role, 'assistant');
     expect(workforceBehaviorSnapshot(workforce), 'Builder: Editing files');
     expect(isActiveWorkforceStatus('waiting'), isTrue);
+    expect(
+        RuntimeWorkforceOrchestration.fromJson({'status': 'recovering'})
+            .isActive,
+        isTrue);
     expect(isActiveWorkforceStatus('completed'), isFalse);
   });
 
@@ -4731,6 +5088,82 @@ Selected browser element context:
       workforceBehaviorSnapshot(workforce),
       'Builder: Applying the UI patch now',
     );
+  });
+
+  test('workforce snapshot parses team orchestration state', () {
+    final workforce = RuntimeWorkforce.fromJson({
+      'source': 'team_get',
+      'teams': [
+        {
+          'team_id': 'team-1',
+          'name': 'Implementation team',
+          'status': 'completed',
+          'summary': {'completed': 2},
+          'orchestration': {
+            'status': 'verifying',
+            'current_activity': 'running post-merge verification',
+            'merged_branches': ['tastecode/agent-a'],
+            'verification': {'status': 'passed'},
+          },
+          'agents': [
+            {'agent_id': 'agent-1', 'status': 'completed'},
+            {'agent_id': 'agent-2', 'status': 'completed'},
+          ],
+        },
+      ],
+    });
+
+    final team = workforce.teams.single;
+    expect(team.status, 'running');
+    expect(team.orchestration.status, 'verifying');
+    expect(team.orchestration.activity, 'running post-merge verification');
+    expect(team.orchestration.mergedCount, 1);
+    expect(team.orchestration.verificationStatus, 'passed');
+    expect(workforce.hasActiveAgents, isTrue);
+    expect(workforceBehaviorSnapshot(workforce),
+        'Implementation team: running post-merge verification');
+  });
+
+  test('workforce keeps completed team status when coordination failed', () {
+    final workforce = RuntimeWorkforce.fromJson({
+      'source': 'team_get',
+      'teams': [
+        {
+          'team_id': 'team-1',
+          'name': 'Implementation team',
+          'status': 'completed',
+          'summary': {'completed': 2},
+          'orchestration': {
+            'status': 'failed',
+            'current_activity': 'coordination failed',
+            'error': 'post-merge verification failed',
+          },
+          'agents': [
+            {'agent_id': 'agent-1', 'status': 'completed'},
+            {'agent_id': 'agent-2', 'status': 'completed'},
+          ],
+        },
+      ],
+    });
+
+    final team = workforce.teams.single;
+    expect(team.status, 'completed');
+    expect(team.orchestration.isFailed, isTrue);
+    expect(workforceBehaviorSnapshot(workforce),
+        'Implementation team: coordination failed');
+  });
+
+  test('completed coordination ignores stale orchestration error', () {
+    final orchestration = RuntimeWorkforceOrchestration.fromJson({
+      'status': 'completed',
+      'current_activity': 'coordination complete',
+      'result_summary': 'coordinated',
+      'error': 'previous verification failed',
+    });
+
+    expect(orchestration.isTerminalSuccess, isTrue);
+    expect(orchestration.isFailed, isFalse);
+    expect(orchestration.displayText, 'coordination complete');
   });
 
   test('workspace workforce updates only apply to tracked chats', () {
@@ -5697,6 +6130,8 @@ diff --git a/README.md b/README.md
       display.collapsedLabel,
       'edited presentation_helpers.dart · 3 tools · 1 file changed · +5 -1 · success',
     );
+    expect(display.collapsedLabel, isNot(contains('Tool call:')));
+    expect(display.collapsedLabel, isNot(contains('Tool result:')));
     expect(display.tools.map((tool) => tool.title), [
       'read conversation.dart',
       'search TurnActivitySummary',
@@ -7267,6 +7702,85 @@ diff --git a/README.md b/README.md
       expect(prompt, isNot(contains('Plugin tool: github')));
       expect(prompt, isNot(contains('"action":"issue_plan"')));
     });
+  });
+
+  test('RuntimeWorkforce parses result summaries and formats completion report',
+      () {
+    final workforce = RuntimeWorkforce.fromJson({
+      'source': 'team_get',
+      'teams': [
+        {
+          'team_id': 'team-1',
+          'name': 'Implementation team',
+          'status': 'completed',
+          'agent_count': 1,
+          'summary': {'completed': 1},
+          'agents': [
+            {
+              'agent_id': 'agent-1',
+              'name': 'implement',
+              'status': 'completed',
+              'result_summary': 'Patched team completion reporting.',
+            }
+          ],
+        }
+      ],
+    });
+
+    expect(workforce.hasActiveAgents, isFalse);
+    expect(workforce.teams.single.agents.single.resultSummary,
+        'Patched team completion reporting.');
+    final report = workforceCompletionReport(workforce);
+    expect(report, contains('## Team agent report'));
+    expect(report, contains('All 1 team agent completed.'));
+    expect(report, contains('implement: completed'));
+    expect(report, contains('Patched team completion reporting.'));
+  });
+
+  test('RuntimeWorkforce completion report prefers coordination synthesis', () {
+    const synthesis =
+        'Completed coordination for Review team: all 2 lane(s) finished.\n\n'
+        'Subagent results:\n'
+        '- API review: Found missing auth propagation.\n'
+        '- UI review: Found truncated coordination report.';
+    final workforce = RuntimeWorkforce.fromJson({
+      'source': 'team_get',
+      'teams': [
+        {
+          'team_id': 'team-1',
+          'name': 'Review team',
+          'status': 'completed',
+          'agent_count': 2,
+          'summary': {'completed': 2},
+          'orchestration': {
+            'status': 'completed',
+            'result_summary': synthesis,
+          },
+          'agents': [
+            {
+              'agent_id': 'agent-1',
+              'name': 'api-review',
+              'status': 'completed',
+              'result_summary': 'agent one summary',
+            },
+            {
+              'agent_id': 'agent-2',
+              'name': 'ui-review',
+              'status': 'completed',
+              'result_summary': 'agent two summary',
+            },
+          ],
+        }
+      ],
+    });
+
+    final report = workforceCompletionReport(workforce);
+    expect(report, contains('## Team agent report'));
+    expect(report, contains('- Coordination: completed'));
+    expect(report, contains('Subagent results:'));
+    expect(report, contains('Found missing auth propagation.'));
+    expect(report, contains('Found truncated coordination report.'));
+    expect(report, isNot(contains('api-review: completed')));
   });
 }
 

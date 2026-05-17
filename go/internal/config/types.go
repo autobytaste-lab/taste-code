@@ -31,7 +31,8 @@ const DefaultSettingsJSON = `{
     "defaultModel": "",
     "defaultBaseURL": "",
     "defaultResponsibility": "",
-    "defaultComplexity": ""
+    "defaultComplexity": "",
+    "postMergeCommands": []
   },
   "compaction": {
     "input_token_threshold": 100000,
@@ -680,6 +681,7 @@ type ProviderSelectionSettings struct {
 	Model               string
 	BaseURL             string
 	OpenAIAPI           string
+	APIKey              string
 	ConversationDisplay string
 	APIKeyEnv           string
 	Auth                string
@@ -757,6 +759,9 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	}
 	if endpoint.OpenAIAPI != "" {
 		out["openAIAPI"] = endpoint.OpenAIAPI
+	}
+	if endpoint.APIKey != "" {
+		out["apiKey"] = endpoint.APIKey
 	}
 	if endpoint.ConversationDisplay != "" {
 		out["conversationDisplay"] = endpoint.ConversationDisplay
@@ -1258,6 +1263,7 @@ type ProviderEndpointConfig struct {
 	Type                string
 	BaseURL             string
 	OpenAIAPI           string
+	APIKey              string
 	ConversationDisplay string
 	APIKeyEnv           string
 	Auth                string
@@ -1331,6 +1337,7 @@ type RuntimeFeatureConfig struct {
 	BaseURL             *string
 	DefaultProvider     *string
 	OpenAIAPI           string
+	APIKey              string
 	ConversationDisplay string
 	APIKeyEnv           string
 	Auth                string
@@ -1574,6 +1581,7 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 	}
 	featureConfig.OpenAIAPI = firstStringValue(merged, "openAIAPI", "openaiAPI", "openai_api", "api")
+	featureConfig.APIKey = firstStringValue(merged, "apiKey", "api_key")
 	featureConfig.ConversationDisplay = firstStringValue(merged, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 	if apiKeyEnv, ok := merged["apiKeyEnv"].(string); ok {
 		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
@@ -1623,8 +1631,6 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			featureConfig.AgentModelRouting = parseAgentModelRoutingConfig(routing)
 		}
 	}
-
-	applyBaseURLEnvOverride(&featureConfig)
 
 	// Parse runtime iteration cap. A missing or non-positive value means the runtime default maximum.
 	if maxIterationsRaw, ok := merged["maxIterations"]; ok {
@@ -2215,6 +2221,7 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 			cfg.BaseURL = strings.TrimSpace(baseURL)
 		}
 		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
+		cfg.APIKey = firstStringValue(obj, "apiKey", "api_key")
 		cfg.ConversationDisplay = firstStringValue(obj, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 		if apiKeyEnv, ok := obj["apiKeyEnv"].(string); ok {
 			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
@@ -2875,30 +2882,6 @@ func contains(slice []string, item string) bool {
 		}
 	}
 	return false
-}
-
-func applyBaseURLEnvOverride(featureConfig *RuntimeFeatureConfig) {
-	provider := ProviderAnthropic
-	if featureConfig.DefaultProvider != nil && strings.TrimSpace(*featureConfig.DefaultProvider) != "" {
-		if isCodexProviderName(*featureConfig.DefaultProvider) {
-			return
-		}
-		if parsed, err := ParseProvider(*featureConfig.DefaultProvider); err == nil {
-			provider = parsed
-		}
-	}
-	if baseURL := ProviderBaseURLEnvValue(provider); baseURL != "" {
-		featureConfig.BaseURL = &baseURL
-	}
-}
-
-func isCodexProviderName(provider string) bool {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "codex", "chatgpt", "openai-codex", "openai_codex":
-		return true
-	default:
-		return false
-	}
 }
 
 // LoadFromDir discovers config files in the given directory and loads them into a RuntimeConfig.

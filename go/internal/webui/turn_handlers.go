@@ -166,6 +166,7 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, tur
 	defer cancel()
 	defer hub.Close()
 	defer s.finishChatTurn(chatID, turnID)
+	s.invalidateChatSummaryCache(workspaceRoot, chatID)
 
 	hub.Publish(streamEvent{Type: "start"})
 	stopHeartbeat := startTurnHubHeartbeat(ctx, hub, start)
@@ -180,7 +181,8 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, tur
 	if req.DangerouslyDisableSandbox {
 		turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
 	}
-	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, req.ModelRoute, emit)
+	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, req.ModelRoute, req.Attachments, emit)
+	s.invalidateChatSummaryCache(workspaceRoot, chatID)
 	turnSummary := finishTurnGitSnapshot(context.Background(), turnGit)
 	if err != nil {
 		stopHeartbeat()
@@ -300,8 +302,9 @@ func (h *workforcePubSub) Subscribe(workspaceRoot string) (<-chan streamEvent, f
 	topic := h.topics[key]
 	if topic == nil {
 		topic = &workforceTopic{
-			workspaceRoot: key,
-			subscribers:   make(map[chan streamEvent]struct{}),
+			workspaceRoot:  key,
+			subscribers:    make(map[chan streamEvent]struct{}),
+			completedTeams: make(map[string]string),
 		}
 		h.topics[key] = topic
 	}
@@ -372,18 +375,152 @@ func (h *workforcePubSub) publishCurrent(key string) {
 		return
 	}
 	topic.lastKey = fingerprint
+	completedTeams := h.markNewCompletedTeamsLocked(topic, workforce.Teams)
 	subscribers := make([]chan streamEvent, 0, len(topic.subscribers))
 	for ch := range topic.subscribers {
 		subscribers = append(subscribers, ch)
 	}
 	h.mu.Unlock()
 	event := streamEvent{Type: "workforce", Workforce: dto}
+	for _, team := range completedTeams {
+		if h.onCompleted != nil {
+			h.onCompleted(topic.workspaceRoot, team)
+		}
+	}
 	for _, ch := range subscribers {
 		select {
 		case ch <- event:
 		default:
 		}
 	}
+}
+
+func (h *workforcePubSub) markNewCompletedTeamsLocked(topic *workforceTopic, teams []tui.BubbleREPLTeamStatus) []tui.BubbleREPLTeamStatus {
+	if h == nil || topic == nil {
+		return nil
+	}
+	if topic.completedTeams == nil {
+		topic.completedTeams = make(map[string]string)
+	}
+	completed := make([]tui.BubbleREPLTeamStatus, 0)
+	for _, team := range teams {
+		team = normalizeCompletedWorkforceTeam(team)
+		if team.TeamID == "" || !workforceTeamComplete(team) {
+			continue
+		}
+		fingerprint := workforceTeamCompletionFingerprint(team)
+		if topic.completedTeams[team.TeamID] == fingerprint {
+			continue
+		}
+		topic.completedTeams[team.TeamID] = fingerprint
+		completed = append(completed, team)
+	}
+	return completed
+}
+
+func normalizeCompletedWorkforceTeam(team tui.BubbleREPLTeamStatus) tui.BubbleREPLTeamStatus {
+	team.TeamID = strings.TrimSpace(team.TeamID)
+	team.Name = strings.TrimSpace(team.Name)
+	team.Status = strings.ToLower(strings.TrimSpace(team.Status))
+	agents := make([]tui.BubbleREPLAgentStatus, 0, len(team.Agents))
+	summary := tui.BubbleREPLTeamSummary{}
+	for _, agent := range team.Agents {
+		agent.AgentID = strings.TrimSpace(agent.AgentID)
+		agent.Name = strings.TrimSpace(agent.Name)
+		agent.Status = strings.ToLower(strings.TrimSpace(agent.Status))
+		agent.Activity = strings.TrimSpace(agent.Activity)
+		agent.Responsibility = strings.TrimSpace(agent.Responsibility)
+		agent.Model = strings.TrimSpace(agent.Model)
+		agent.Provider = strings.TrimSpace(agent.Provider)
+		agent.WorkspaceMode = strings.TrimSpace(agent.WorkspaceMode)
+		agent.OutputFile = strings.TrimSpace(agent.OutputFile)
+		agent.ManifestFile = strings.TrimSpace(agent.ManifestFile)
+		agent.Error = strings.TrimSpace(agent.Error)
+		agent.Blocker = strings.TrimSpace(agent.Blocker)
+		agent.DerivedState = strings.TrimSpace(agent.DerivedState)
+		agent.ResultSummary = strings.TrimSpace(agent.ResultSummary)
+		if agent.AgentID == "" {
+			continue
+		}
+		if agent.Error != "" {
+			agent.Status = "failed"
+		} else if agent.Status == "" && agent.DerivedState != "" {
+			agent.Status = strings.ToLower(strings.TrimSpace(agent.DerivedState))
+		}
+		if agent.Status == "" {
+			agent.Status = "unknown"
+		}
+		agents = append(agents, agent)
+		switch agent.Status {
+		case "completed", "complete", "done":
+			summary.Completed++
+		case "failed", "error":
+			summary.Failed++
+		case "running", "working", "in_progress", "active", "created", "queued", "pending", "waiting":
+			summary.Running++
+		default:
+			summary.Unknown++
+		}
+	}
+	team.Agents = agents
+	if team.AgentCount <= 0 {
+		team.AgentCount = len(agents)
+	}
+	if team.Summary == (tui.BubbleREPLTeamSummary{}) && len(agents) > 0 {
+		team.Summary = summary
+	}
+	if team.Status == "" && len(agents) > 0 {
+		switch {
+		case summary.Failed > 0:
+			team.Status = "failed"
+		case summary.Completed == len(agents):
+			team.Status = "completed"
+		case summary.Running > 0:
+			team.Status = "running"
+		default:
+			team.Status = "unknown"
+		}
+	}
+	return team
+}
+
+func workforceTeamComplete(team tui.BubbleREPLTeamStatus) bool {
+	switch strings.ToLower(strings.TrimSpace(team.Orchestration.Status)) {
+	case "waiting", "recovering", "merging", "verifying", "synthesizing":
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(team.Status)) {
+	case "completed", "complete", "done", "failed", "error":
+		return true
+	}
+	if len(team.Agents) == 0 {
+		return false
+	}
+	for _, agent := range team.Agents {
+		status := strings.ToLower(strings.TrimSpace(agent.Status))
+		if status != "completed" && status != "complete" && status != "done" && status != "failed" && status != "error" {
+			return false
+		}
+	}
+	return true
+}
+
+func workforceTeamCompletionFingerprint(team tui.BubbleREPLTeamStatus) string {
+	parts := []string{team.TeamID, team.Status, fmt.Sprint(len(team.Agents))}
+	parts = append(parts,
+		team.Orchestration.Status,
+		team.Orchestration.CurrentActivity,
+		team.Orchestration.ResultSummary,
+		team.Orchestration.ResultFile,
+		team.Orchestration.Error,
+		team.Orchestration.Verification,
+		fmt.Sprint(team.Orchestration.MergedCount),
+		fmt.Sprint(team.Orchestration.SkippedCount),
+	)
+	for _, agent := range team.Agents {
+		parts = append(parts, agent.AgentID, agent.Status, agent.ResultSummary, agent.OutputFile, agent.ManifestFile, agent.Error)
+	}
+	return strings.Join(parts, "\x00")
 }
 
 func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {

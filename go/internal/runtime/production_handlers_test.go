@@ -321,6 +321,50 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	}
 }
 
+func TestTeamCreateLaunchesDirectAgentDefinitions(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	installStubAgentRunner(t)
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+
+	teamJSON, err := handleTeamCreateBuiltin(`{
+		"name":"codebase analysis",
+		"agents":[
+			{"name":"architecture","role":"architecture","description":"Map package boundaries and runtime entry points."},
+			{"name":"data-flow","role":"research","goal":"Trace data flow through team agent status APIs."},
+			{"name":"risk","role":"review","instructions":"Identify correctness risks and missing tests."},
+			{"name":"docs","role":"docs","task":"Summarize findings for maintainers."}
+		]
+	}`)
+	if err != nil {
+		t.Fatalf("team_create direct agents failed: %v", err)
+	}
+	var teamResult struct {
+		TaskCount  int      `json:"task_count"`
+		AgentCount int      `json:"agent_count"`
+		AgentIDs   []string `json:"agent_ids"`
+		Agents     []struct {
+			Name        string  `json:"name"`
+			Status      string  `json:"status"`
+			MergePolicy *string `json:"merge_policy"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, teamJSON)
+	}
+	if teamResult.TaskCount != 4 || teamResult.AgentCount != 4 || len(teamResult.AgentIDs) != 4 || len(teamResult.Agents) != 4 {
+		t.Fatalf("team_create should launch all direct agent lanes: %+v output=%s", teamResult, teamJSON)
+	}
+	for _, agent := range teamResult.Agents {
+		if agent.Name == "" || agent.Status != "running" {
+			t.Fatalf("unexpected direct agent metadata: %+v output=%s", agent, teamJSON)
+		}
+		if agent.MergePolicy == nil || *agent.MergePolicy == "" {
+			t.Fatalf("direct agent should include merge policy: %+v output=%s", agent, teamJSON)
+		}
+	}
+}
+
 func TestTeamCreateGeneratesNameWhenOmitted(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)

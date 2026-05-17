@@ -48,6 +48,7 @@ class _MessageView extends StatelessWidget {
     this.turnChangeControls,
     this.isLatestAssistant = false,
     this.deferLatestAssistantRichContent = false,
+    this.suppressInlineWorkforce = false,
   });
 
   final ChatMessage message;
@@ -64,6 +65,7 @@ class _MessageView extends StatelessWidget {
   final TurnChangeSummaryControls? turnChangeControls;
   final bool isLatestAssistant;
   final bool deferLatestAssistantRichContent;
+  final bool suppressInlineWorkforce;
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +255,9 @@ class _MessageView extends StatelessWidget {
                 const SizedBox(height: 8),
                 const _StreamingCursorLine(),
               ],
-              if (message.workforce != null && !message.workforce!.isEmpty) ...[
+              if (!suppressInlineWorkforce &&
+                  message.workforce != null &&
+                  !message.workforce!.isEmpty) ...[
                 const SizedBox(height: 12),
                 _WorkforceProgressBlock(workforce: message.workforce!),
               ],

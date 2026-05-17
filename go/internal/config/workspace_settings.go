@@ -33,15 +33,16 @@ type WorkspaceSettingsBody struct {
 }
 
 type TeamAgentSettings struct {
-	LaneCount             int    `json:"laneCount"`
-	IsolateWorkspace      bool   `json:"isolateWorkspace"`
-	Privacy               string `json:"privacy"`
-	TimeoutSeconds        int    `json:"timeoutSeconds"`
-	DefaultProvider       string `json:"defaultProvider"`
-	DefaultModel          string `json:"defaultModel"`
-	DefaultBaseURL        string `json:"defaultBaseURL"`
-	DefaultResponsibility string `json:"defaultResponsibility"`
-	DefaultComplexity     string `json:"defaultComplexity"`
+	LaneCount             int      `json:"laneCount"`
+	IsolateWorkspace      bool     `json:"isolateWorkspace"`
+	Privacy               string   `json:"privacy"`
+	TimeoutSeconds        int      `json:"timeoutSeconds"`
+	DefaultProvider       string   `json:"defaultProvider"`
+	DefaultModel          string   `json:"defaultModel"`
+	DefaultBaseURL        string   `json:"defaultBaseURL"`
+	DefaultResponsibility string   `json:"defaultResponsibility"`
+	DefaultComplexity     string   `json:"defaultComplexity"`
+	PostMergeCommands     []string `json:"postMergeCommands,omitempty"`
 }
 
 type MonitorSettingsView struct {
@@ -193,6 +194,14 @@ func parseTeamAgentSettings(raw map[string]any) TeamAgentSettings {
 	if s, ok := raw["defaultComplexity"].(string); ok {
 		cfg.DefaultComplexity = s
 	}
+	if values, ok := raw["postMergeCommands"].([]any); ok {
+		cfg.PostMergeCommands = nil
+		for _, value := range values {
+			if s, ok := value.(string); ok && strings.TrimSpace(s) != "" {
+				cfg.PostMergeCommands = append(cfg.PostMergeCommands, strings.TrimSpace(s))
+			}
+		}
+	}
 	return cfg
 }
 
@@ -333,6 +342,11 @@ func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, err
 	if !emptyOrURL(team.DefaultBaseURL) {
 		fields = append(fields, WorkspaceSettingsFieldError{Field: "teamAgent.defaultBaseURL", Message: "default base URL must be a valid URL"})
 	}
+	for i, command := range team.PostMergeCommands {
+		if strings.TrimSpace(command) == "" {
+			fields = append(fields, WorkspaceSettingsFieldError{Field: fmt.Sprintf("teamAgent.postMergeCommands.%d", i), Message: "post-merge command must not be empty"})
+		}
+	}
 	monitor := patch.Settings.Monitor
 	if !emptyOrURL(monitor.CoordinatorURL) {
 		fields = append(fields, WorkspaceSettingsFieldError{Field: "monitor.coordinatorURL", Message: "coordinator URL must be a valid URL"})
@@ -419,6 +433,7 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 		"defaultBaseURL":        team.DefaultBaseURL,
 		"defaultResponsibility": team.DefaultResponsibility,
 		"defaultComplexity":     team.DefaultComplexity,
+		"postMergeCommands":     append([]string(nil), team.PostMergeCommands...),
 	}
 	if len(patch.Settings.AgentModelRouting) > 0 {
 		doc["agentModelRouting"] = cloneMap(patch.Settings.AgentModelRouting)

@@ -109,13 +109,14 @@ type BubbleREPLProviderInfo struct {
 
 // BubbleREPLTeamStatus is a compact TUI snapshot of a team lane group.
 type BubbleREPLTeamStatus struct {
-	TeamID     string
-	Name       string
-	Status     string
-	TaskCount  int
-	AgentCount int
-	Summary    BubbleREPLTeamSummary
-	Agents     []BubbleREPLAgentStatus
+	TeamID        string
+	Name          string
+	Status        string
+	TaskCount     int
+	AgentCount    int
+	Summary       BubbleREPLTeamSummary
+	Orchestration BubbleREPLTeamOrchestration
+	Agents        []BubbleREPLAgentStatus
 }
 
 // BubbleREPLTeamSummary aggregates agent status counts for one team.
@@ -124,6 +125,18 @@ type BubbleREPLTeamSummary struct {
 	Completed int
 	Failed    int
 	Unknown   int
+}
+
+// BubbleREPLTeamOrchestration is the team-level coordinator status after lanes finish.
+type BubbleREPLTeamOrchestration struct {
+	Status          string
+	CurrentActivity string
+	ResultSummary   string
+	ResultFile      string
+	Error           string
+	Verification    string
+	MergedCount     int
+	SkippedCount    int
 }
 
 // BubbleREPLAgentStatus is a compact TUI snapshot of an agent lane.
@@ -136,9 +149,12 @@ type BubbleREPLAgentStatus struct {
 	Model          string
 	Provider       string
 	WorkspaceMode  string
+	OutputFile     string
+	ManifestFile   string
 	Error          string
 	Blocker        string
 	DerivedState   string
+	ResultSummary  string
 	Conversation   []BubbleREPLAgentConversationLine
 }
 
