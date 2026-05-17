@@ -454,6 +454,9 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 		deepMerge(models, cloneMap(patch.Settings.Models))
 		doc["models"] = models
 	}
+	if len(patch.Settings.Performance) > 0 {
+		doc["performance"] = cloneMap(patch.Settings.Performance)
+	}
 	monitor, _ := doc["monitor"].(map[string]any)
 	if monitor == nil {
 		monitor = map[string]any{}

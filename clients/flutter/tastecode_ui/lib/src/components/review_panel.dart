@@ -28,6 +28,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.projectRoot,
     required this.settings,
     required this.permissionMode,
+    required this.showProviderAndModel,
     required this.onReloadSettings,
     required this.onFetchTailnetStatus,
     required this.onFetchTailnetDevices,
@@ -37,6 +38,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRunSessionPersistenceAction,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
+    required this.onShowProviderAndModelChanged,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
     required this.superpowerState,
@@ -98,6 +100,7 @@ class _ReviewPanel extends StatelessWidget {
   final FileEntry? projectRoot;
   final RuntimeSettings? settings;
   final String permissionMode;
+  final bool showProviderAndModel;
   final Future<RuntimeSettings?> Function() onReloadSettings;
   final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
   final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
@@ -108,6 +111,7 @@ class _ReviewPanel extends StatelessWidget {
       onRunSessionPersistenceAction;
   final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
+  final ValueChanged<bool> onShowProviderAndModelChanged;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
   final ProjectSuperpowerState superpowerState;
@@ -615,6 +619,8 @@ class _ReviewPanel extends StatelessWidget {
                                     ? _SettingsDialog(
                                         settings: settings,
                                         permissionMode: permissionMode,
+                                        showProviderAndModel:
+                                            showProviderAndModel,
                                         onReload: onReloadSettings,
                                         onFetchTailnetStatus:
                                             onFetchTailnetStatus,
@@ -631,12 +637,16 @@ class _ReviewPanel extends StatelessWidget {
                                         onSaveRawSettings: onSaveRawSettings,
                                         onSaveWorkspaceSettings:
                                             onSaveWorkspaceSettings,
+                                        onShowProviderAndModelChanged:
+                                            onShowProviderAndModelChanged,
                                         embedded: true,
                                       )
                                     : effectiveMode == ReviewPanelMode.tailscale
                                         ? _SettingsDialog(
                                             settings: settings,
                                             permissionMode: permissionMode,
+                                            showProviderAndModel:
+                                                showProviderAndModel,
                                             onReload: onReloadSettings,
                                             onFetchTailnetStatus:
                                                 onFetchTailnetStatus,
@@ -654,6 +664,8 @@ class _ReviewPanel extends StatelessWidget {
                                                 onSaveRawSettings,
                                             onSaveWorkspaceSettings:
                                                 onSaveWorkspaceSettings,
+                                            onShowProviderAndModelChanged:
+                                                onShowProviderAndModelChanged,
                                             embedded: true,
                                             initialSection:
                                                 _SettingsDialogSection

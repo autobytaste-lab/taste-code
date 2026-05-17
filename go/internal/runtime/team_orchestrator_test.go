@@ -73,6 +73,101 @@ func TestTeamCreateStartsTeamOrchestrator(t *testing.T) {
 	}
 }
 
+func TestTeamCreatePhasedWorkflowWaitsForImplementationBeforeQAReview(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+
+	launched := make(chan string, 4)
+	releaseImplement := make(chan struct{})
+	restoreAgent := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		responsibility := stringPtrValue(job.Manifest.Responsibility)
+		launched <- responsibility
+		if responsibility == "implement" {
+			<-releaseImplement
+		}
+		job.Result = responsibility + " done"
+		return nil
+	})
+	defer restoreAgent()
+
+	raw, err := handleTeamCreateBuiltin(`{
+		"name":"ordered workflow",
+		"tasks":[
+			{"prompt":"implement the feature","responsibility":"implement","isolate_workspace":false},
+			{"prompt":"run QA on the implemented feature","responsibility":"qa","isolate_workspace":false},
+			{"prompt":"review the implementation diff","responsibility":"review","isolate_workspace":false}
+		]
+	}`)
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var created struct {
+		TeamID   string `json:"team_id"`
+		Workflow struct {
+			Mode       string `json:"mode"`
+			Sequential bool   `json:"sequential"`
+			Phases     []struct {
+				Name  string   `json:"name"`
+				Roles []string `json:"roles"`
+			} `json:"phases"`
+		} `json:"workflow"`
+		AgentIDs []string `json:"agent_ids"`
+	}
+	if err := json.Unmarshal([]byte(raw), &created); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+	if created.Workflow.Mode != "phased" || !created.Workflow.Sequential || len(created.Workflow.Phases) != 3 {
+		t.Fatalf("expected phased workflow, got %+v output=%s", created.Workflow, raw)
+	}
+	if len(created.AgentIDs) != 1 {
+		t.Fatalf("only implementation phase should launch initially, got agent ids %+v output=%s", created.AgentIDs, raw)
+	}
+
+	select {
+	case got := <-launched:
+		if got != "implement" {
+			t.Fatalf("first launched responsibility = %q, want implement", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for implementation launch")
+	}
+	select {
+	case got := <-launched:
+		t.Fatalf("launched %q before implementation phase completed", got)
+	case <-time.After(250 * time.Millisecond):
+	}
+
+	close(releaseImplement)
+	select {
+	case got := <-launched:
+		if got != "qa" {
+			t.Fatalf("second launched responsibility = %q, want qa", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for QA launch")
+	}
+	select {
+	case got := <-launched:
+		if got != "review" {
+			t.Fatalf("third launched responsibility = %q, want review", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for review launch")
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if team, ok := defaultTeamRegistry.Get(created.TeamID); ok && len(team.AgentIDs) == 3 {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if team, ok := defaultTeamRegistry.Get(created.TeamID); !ok || len(team.AgentIDs) != 3 {
+		t.Fatalf("expected all phased agents appended, got ok=%v team=%+v", ok, team)
+	}
+}
+
 func TestTeamOrchestrateRetriesExistingTeam(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -359,6 +454,111 @@ func TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge(t *testing.T) {
 	}
 	if dirty := strings.TrimSpace(runGit(worktree, "status", "--porcelain")); dirty != "" {
 		t.Fatalf("worktree should be clean after coordinator commit, got %q", dirty)
+	}
+}
+
+func TestTeamOrchestratorVerifiesAfterAllWorktreesMerged(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	repo := t.TempDir()
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(output))
+		}
+		return string(output)
+	}
+	runGit(repo, "init")
+	runGit(repo, "config", "user.email", "team-verify@example.com")
+	runGit(repo, "config", "user.name", "Team Verify")
+	settingsDir := filepath.Join(repo, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"teamAgent":{"postMergeCommands":["test -f one.txt","test -f two.txt"]}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(repo, "add", ".")
+	runGit(repo, "commit", "-m", "initial")
+
+	agentStore := filepath.Join(home, ".tastecode", "agents")
+	if err := os.MkdirAll(agentStore, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agentIDs := []string{"agent-one", "agent-two"}
+	files := []string{"one.txt", "two.txt"}
+	for i, agentID := range agentIDs {
+		worktree := filepath.Join(t.TempDir(), agentID)
+		branch := "tastecode/" + agentID
+		runGit(repo, "worktree", "add", "-b", branch, worktree, "HEAD")
+		if err := os.WriteFile(filepath.Join(worktree, files[i]), []byte(agentID+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		manifest := &tools.AgentOutput{
+			AgentID:          agentID,
+			Name:             agentID,
+			Description:      "implement " + files[i],
+			Status:           "completed",
+			WorkspaceDir:     worktree,
+			WorkspaceRepo:    repo,
+			WorkspaceBranch:  branch,
+			WorkspaceManaged: true,
+			WorkspaceMode:    "git_worktree",
+			OutputFile:       filepath.Join(agentStore, agentID+".md"),
+			ManifestFile:     filepath.Join(agentStore, agentID+".json"),
+			CurrentActivity:  "completed",
+		}
+		if err := tools.SaveAgentManifest(manifest); err != nil {
+			t.Fatalf("save manifest %s: %v", agentID, err)
+		}
+	}
+
+	registry := NewTeamRegistry()
+	team := registry.Create("verify all merged", []string{"task-one", "task-two"}, agentIDs)
+	runTeamOrchestrator(context.Background(), registry, team, teamOrchestratorOptions{
+		WorkspaceDir: repo,
+		Timeout:      10 * time.Second,
+		Enabled:      true,
+	})
+	updated, ok := registry.Get(team.TeamID)
+	if !ok || updated.Orchestration == nil {
+		t.Fatalf("missing updated orchestration: ok=%v team=%+v", ok, updated)
+	}
+	if updated.Orchestration.Status != TeamOrchestrationCompleted {
+		t.Fatalf("orchestration status = %s error=%q", updated.Orchestration.Status, updated.Orchestration.Error)
+	}
+	if got := len(updated.Orchestration.MergedBranches); got != 2 {
+		t.Fatalf("merged branches = %d, want 2: %+v", got, updated.Orchestration.MergedBranches)
+	}
+	if updated.Orchestration.Verification == nil || updated.Orchestration.Verification.Status != "passed" {
+		t.Fatalf("verification should pass after all worktrees merge, got %+v", updated.Orchestration.Verification)
+	}
+	for _, file := range files {
+		if _, err := os.Stat(filepath.Join(repo, file)); err != nil {
+			t.Fatalf("verification file %s missing from parent repo: %v", file, err)
+		}
+	}
+	mergedEvent, verifyingEvent := -1, -1
+	for i, event := range updated.Orchestration.Events {
+		switch event.Name {
+		case "merged":
+			mergedEvent = i
+		case "verifying":
+			verifyingEvent = i
+		}
+	}
+	if mergedEvent < 0 || verifyingEvent < 0 || verifyingEvent <= mergedEvent {
+		t.Fatalf("expected verifying event after merged event: %+v", updated.Orchestration.Events)
 	}
 }
 

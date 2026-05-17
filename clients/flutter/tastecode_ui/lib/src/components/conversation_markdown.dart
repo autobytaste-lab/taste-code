@@ -43,6 +43,9 @@ List<Widget> _buildConversationElementWidgets(
   var toolBufferLastIndex = -1;
   var blockIndex = 0;
   var deferredStreamingPlaceholder = false;
+  final pendingStreamingText = StringBuffer();
+  var pendingStreamingTextBlockIndex = -1;
+  final coalesceLiveAssistantText = !selectableText && !suppressAssistantText;
 
   void addGap() {
     if (widgets.isNotEmpty) {
@@ -96,6 +99,43 @@ List<Widget> _buildConversationElementWidgets(
     );
   }
 
+  void addAssistantTextBlock(String text, int sourceBlockIndex) {
+    addGap();
+    addAnimatedBlock(
+      _AssistantTextBlock(
+        text: text,
+        duplicateSourceText:
+            assistantText.trim().isEmpty ? text : assistantText,
+        revealKey: assistantRevealKey(
+          messageRevealKey: messageRevealKey,
+          blockIndex: sourceBlockIndex,
+        ),
+        selectable: selectableText,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
+        deferRichContent: deferRichContent,
+      ),
+      'text',
+    );
+  }
+
+  void flushPendingStreamingText() {
+    if (pendingStreamingText.isEmpty) {
+      return;
+    }
+    deferredStreamingPlaceholder = false;
+    addAssistantTextBlock(
+      pendingStreamingText.toString(),
+      pendingStreamingTextBlockIndex < 0
+          ? blockIndex
+          : pendingStreamingTextBlockIndex,
+    );
+    pendingStreamingText.clear();
+    pendingStreamingTextBlockIndex = -1;
+  }
+
   void flushTools({bool loopActive = false}) {
     if (toolBuffer.isEmpty) {
       return;
@@ -135,6 +175,14 @@ List<Widget> _buildConversationElementWidgets(
             continue;
           }
         }
+        if (coalesceLiveAssistantText) {
+          deferredStreamingPlaceholder = false;
+          if (pendingStreamingText.isEmpty) {
+            pendingStreamingTextBlockIndex = blockIndex;
+          }
+          pendingStreamingText.write(text);
+          continue;
+        }
         final placeholderOnly = !selectableText &&
             assistantVisibleStreamingText(text).trim().isEmpty;
         if (placeholderOnly &&
@@ -148,27 +196,10 @@ List<Widget> _buildConversationElementWidgets(
         }
         deferredStreamingPlaceholder = false;
         flushTools();
-        addGap();
-        addAnimatedBlock(
-          _AssistantTextBlock(
-            text: text,
-            duplicateSourceText:
-                assistantText.trim().isEmpty ? text : assistantText,
-            revealKey: assistantRevealKey(
-              messageRevealKey: messageRevealKey,
-              blockIndex: blockIndex,
-            ),
-            selectable: selectableText,
-            workspacePath: workspacePath,
-            onShowArtifactInReview: onShowArtifactInReview,
-            onOpenBrowserTarget: onOpenBrowserTarget,
-            onOpenArtifact: onOpenArtifact,
-            deferRichContent: deferRichContent,
-          ),
-          'text',
-        );
+        addAssistantTextBlock(text, blockIndex);
         break;
       case ConversationElementKind.reasoning:
+        flushPendingStreamingText();
         if (!renderReasoningBlocks) {
           flushTools();
           break;
@@ -200,6 +231,7 @@ List<Widget> _buildConversationElementWidgets(
         }
         break;
       case ConversationElementKind.ask:
+        flushPendingStreamingText();
         flushTools();
         final ask = element.ask;
         if (ask != null) {
@@ -218,6 +250,7 @@ List<Widget> _buildConversationElementWidgets(
         break;
     }
   }
+  flushPendingStreamingText();
   flushTools(loopActive: !selectableText);
   if (deferredStreamingPlaceholder && !selectableText) {
     addGap();

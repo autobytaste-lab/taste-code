@@ -1909,6 +1909,7 @@ class _Composer extends StatelessWidget {
     required this.modelLoading,
     required this.providerError,
     required this.modelError,
+    required this.showProviderAndModel,
     required this.todos,
     required this.attachments,
     required this.queuedInputs,
@@ -1950,6 +1951,7 @@ class _Composer extends StatelessWidget {
   final bool modelLoading;
   final String providerError;
   final String modelError;
+  final bool showProviderAndModel;
   final List<TodoListItem> todos;
   final List<ChatAttachment> attachments;
   final List<QueuedChatInput> queuedInputs;
@@ -2081,6 +2083,7 @@ class _Composer extends StatelessWidget {
                 modelLoading: modelLoading,
                 providerError: providerError,
                 modelError: modelError,
+                showProviderAndModel: showProviderAndModel,
                 status: status,
                 onSelectProvider: onSelectProvider,
                 onSelectModel: onSelectModel,
@@ -2266,6 +2269,7 @@ class _Composer extends StatelessWidget {
               modelLoading: modelLoading,
               providerError: providerError,
               modelError: modelError,
+              showProviderAndModel: showProviderAndModel,
               status: status,
               onSelectProvider: onSelectProvider,
               onSelectModel: onSelectModel,
@@ -2753,6 +2757,7 @@ class _ComposerMetaLine extends StatelessWidget {
     required this.modelLoading,
     required this.providerError,
     required this.modelError,
+    required this.showProviderAndModel,
     required this.status,
     required this.onSelectProvider,
     required this.onSelectModel,
@@ -2767,6 +2772,7 @@ class _ComposerMetaLine extends StatelessWidget {
   final bool modelLoading;
   final String providerError;
   final String modelError;
+  final bool showProviderAndModel;
   final String status;
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
   final ValueChanged<String> onSelectModel;
@@ -2786,24 +2792,26 @@ class _ComposerMetaLine extends StatelessWidget {
                 status: gitStatus,
                 onSelected: onCheckoutBranch,
               ),
-              const SizedBox(width: 6),
-              _ComposerProviderMenu(
-                session: session,
-                choices: providerChoices,
-                loading: providerLoading,
-                error: providerError,
-                fallback: status,
-                onSelected: onSelectProvider,
-              ),
-              const SizedBox(width: 6),
-              _ComposerModelMenu(
-                session: session,
-                choices: providerChoices,
-                modelChoices: modelChoices,
-                loading: providerLoading || modelLoading,
-                error: modelError,
-                onSelected: onSelectModel,
-              ),
+              if (showProviderAndModel) ...[
+                const SizedBox(width: 6),
+                _ComposerProviderMenu(
+                  session: session,
+                  choices: providerChoices,
+                  loading: providerLoading,
+                  error: providerError,
+                  fallback: status,
+                  onSelected: onSelectProvider,
+                ),
+                const SizedBox(width: 6),
+                _ComposerModelMenu(
+                  session: session,
+                  choices: providerChoices,
+                  modelChoices: modelChoices,
+                  loading: providerLoading || modelLoading,
+                  error: modelError,
+                  onSelected: onSelectModel,
+                ),
+              ],
             ],
           ),
         ),

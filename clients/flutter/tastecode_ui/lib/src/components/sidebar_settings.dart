@@ -81,6 +81,7 @@ class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({
     required this.settings,
     required this.permissionMode,
+    required this.showProviderAndModel,
     required this.onReload,
     required this.onFetchTailnetStatus,
     required this.onFetchTailnetDevices,
@@ -90,12 +91,14 @@ class _SettingsDialog extends StatefulWidget {
     required this.onRunSessionPersistenceAction,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
+    required this.onShowProviderAndModelChanged,
     this.embedded = false,
     this.initialSection = _SettingsDialogSection.all,
   });
 
   final RuntimeSettings? settings;
   final String permissionMode;
+  final bool showProviderAndModel;
   final Future<RuntimeSettings?> Function() onReload;
   final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
   final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
@@ -106,6 +109,7 @@ class _SettingsDialog extends StatefulWidget {
       onRunSessionPersistenceAction;
   final Future<void> Function(String, String) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
+  final ValueChanged<bool> onShowProviderAndModelChanged;
   final bool embedded;
   final _SettingsDialogSection initialSection;
 
@@ -144,6 +148,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _teamIsolateWorkspace = true;
   String _teamPrivacy = 'allow_cloud';
   bool _monitorEnabled = false;
+  bool _showProviderAndModel = true;
   bool _tailscaleEnabled = false;
   bool _tailscaleEphemeral = true;
   bool _tailscaleServeRuntimeAPI = true;
@@ -180,6 +185,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _replaceSettingsForm(widget.settings);
     if (widget.initialSection == _SettingsDialogSection.all) {
       unawaited(_refreshSessionPersistenceStatus());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SettingsDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.showProviderAndModel != widget.showProviderAndModel) {
+      _showProviderAndModel = widget.showProviderAndModel;
     }
   }
 
@@ -251,6 +264,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         : 'allow_cloud';
     final monitor = workspace.monitor;
     _monitorEnabled = monitor.enabled;
+    _showProviderAndModel = widget.showProviderAndModel;
     _monitorCoordinatorController.text = monitor.coordinatorURL;
     _monitorRuntimeIdController.text = monitor.runtimeID;
     _monitorNameController.text = monitor.name;
@@ -1282,6 +1296,27 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         child: Text(
           'Agent model routing: ${routingEnabled ? 'enabled' : 'disabled'}\nAdvanced route editing remains available in Advanced JSON.',
           style: const TextStyle(color: tcMuted, fontSize: 12),
+        ),
+      ),
+      _SettingsSection(
+        title: 'TasteCode UI',
+        child: SwitchListTile(
+          title: const Text('Show provider and model',
+              style: TextStyle(color: tcText)),
+          subtitle: const Text(
+            'Display the Provider and Model controls below the composer.',
+            style: TextStyle(color: tcMuted, fontSize: 12),
+          ),
+          value: _showProviderAndModel,
+          activeThumbColor: tcYellow,
+          onChanged: _saving || structuredDisabled
+              ? null
+              : (value) {
+                  setState(() {
+                    _showProviderAndModel = value;
+                  });
+                  widget.onShowProviderAndModelChanged(value);
+                },
         ),
       ),
       _SettingsSection(
