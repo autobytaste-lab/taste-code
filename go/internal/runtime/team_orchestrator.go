@@ -1037,7 +1037,7 @@ func collectTeamAgentResultDetails(agents []*tools.AgentOutput) []teamAgentResul
 		if summary == "" {
 			summary = strings.TrimSpace(agent.CurrentActivity)
 		}
-		detail := loadAgentResultDetail(agent, 1800)
+		detail := loadAgentResultDetail(agent)
 		blocker := ""
 		if agent.CurrentBlocker != nil {
 			blocker = strings.TrimSpace(agent.CurrentBlocker.Class)
@@ -1081,13 +1081,13 @@ func buildTeamCoordinationSummary(team Team, results []teamAgentResultDetail, me
 	fmt.Fprintf(&b, "\n\nSubagent results:\n")
 	for _, result := range results {
 		detail := firstNonEmptyTeamString(result.Detail, result.Summary, result.Status)
-		detail = compactTextForTeamSummary(detail, 900)
+		detail = normalizeTeamReportText(detail)
 		if detail == "" {
 			detail = result.Status
 		}
-		fmt.Fprintf(&b, "- %s: %s", result.DisplayName(), detail)
+		fmt.Fprintf(&b, "\n### %s\n\n%s", result.DisplayName(), detail)
 		if result.Blocker != "" {
-			fmt.Fprintf(&b, " (blocker: %s)", result.Blocker)
+			fmt.Fprintf(&b, "\n\nBlocker: %s", result.Blocker)
 		}
 		fmt.Fprintf(&b, "\n")
 	}
@@ -1123,14 +1123,14 @@ func teamIntegrationSummary(mergeResult teamMergeResult, verification *TeamVerif
 			line = fmt.Sprintf("- Verification %s with `%s`.", strings.TrimSpace(verification.Status), strings.TrimSpace(verification.Command))
 		}
 		if strings.TrimSpace(verification.Error) != "" {
-			line += " " + compactTextForTeamSummary(verification.Error, 300)
+			line += " " + normalizeTeamReportText(verification.Error)
 		}
 		parts = append(parts, line)
 	}
 	return strings.Join(parts, "\n")
 }
 
-func loadAgentResultDetail(agent *tools.AgentOutput, maxChars int) string {
+func loadAgentResultDetail(agent *tools.AgentOutput) string {
 	if agent == nil {
 		return ""
 	}
@@ -1143,7 +1143,7 @@ func loadAgentResultDetail(agent *tools.AgentOutput, maxChars int) string {
 		return ""
 	}
 	text := extractAgentResultText(string(data))
-	return compactTextForTeamSummary(text, maxChars)
+	return normalizeTeamReportText(text)
 }
 
 func extractAgentResultText(text string) string {
@@ -1156,7 +1156,7 @@ func extractAgentResultText(text string) string {
 	return text
 }
 
-func compactTextForTeamSummary(text string, maxChars int) string {
+func normalizeTeamReportText(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ""
@@ -1177,17 +1177,7 @@ func compactTextForTeamSummary(text string, maxChars int) string {
 		blank = false
 	}
 	text = strings.TrimSpace(strings.Join(cleaned, "\n"))
-	if maxChars <= 0 || len([]rune(text)) <= maxChars {
-		return text
-	}
-	runes := []rune(text)
-	truncated := strings.TrimSpace(string(runes[:maxChars]))
-	if cut := strings.LastIndexAny(truncated, ".\n"); cut > maxChars/2 {
-		truncated = strings.TrimSpace(truncated[:cut+1])
-	} else if cut := strings.LastIndex(truncated, " "); cut > maxChars/2 {
-		truncated = strings.TrimSpace(truncated[:cut])
-	}
-	return truncated + "..."
+	return text
 }
 
 type commandOutput struct {

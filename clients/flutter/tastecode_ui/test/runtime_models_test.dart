@@ -7738,11 +7738,14 @@ diff --git a/README.md b/README.md
   });
 
   test('RuntimeWorkforce completion report prefers coordination synthesis', () {
+    final longFinding =
+        'Full preserved finding: ${List.filled(80, 'auth propagation evidence').join(' ')}';
     const synthesis =
         'Completed coordination for Review team: all 2 lane(s) finished.\n\n'
         'Subagent results:\n'
         '- API review: Found missing auth propagation.\n'
         '- UI review: Found truncated coordination report.';
+    final fullSynthesis = '$synthesis\n$longFinding';
     final workforce = RuntimeWorkforce.fromJson({
       'source': 'team_get',
       'teams': [
@@ -7754,7 +7757,7 @@ diff --git a/README.md b/README.md
           'summary': {'completed': 2},
           'orchestration': {
             'status': 'completed',
-            'result_summary': synthesis,
+            'result_summary': fullSynthesis,
           },
           'agents': [
             {
@@ -7780,7 +7783,38 @@ diff --git a/README.md b/README.md
     expect(report, contains('Subagent results:'));
     expect(report, contains('Found missing auth propagation.'));
     expect(report, contains('Found truncated coordination report.'));
+    expect(report, contains(longFinding));
     expect(report, isNot(contains('api-review: completed')));
+  });
+
+  test('RuntimeWorkforce completion report does not preview fallback details',
+      () {
+    final longAgentSummary =
+        'Full agent result: ${List.filled(80, 'review finding').join(' ')}';
+    final workforce = RuntimeWorkforce.fromJson({
+      'source': 'team_get',
+      'teams': [
+        {
+          'team_id': 'team-1',
+          'name': 'Review team',
+          'status': 'completed',
+          'agent_count': 1,
+          'summary': {'completed': 1},
+          'agents': [
+            {
+              'agent_id': 'agent-1',
+              'name': 'api-review',
+              'status': 'completed',
+              'result_summary': longAgentSummary,
+            },
+          ],
+        }
+      ],
+    });
+
+    final report = workforceCompletionReport(workforce);
+    expect(report, contains(longAgentSummary));
+    expect(report, isNot(contains('...')));
   });
 }
 
