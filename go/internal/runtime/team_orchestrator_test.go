@@ -292,6 +292,76 @@ func TestMergeTeamAgentWorktreesAutoSkipsNoDiffBranchWhenParentDirty(t *testing.
 	}
 }
 
+func TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo := t.TempDir()
+	runGit := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(output))
+		}
+		return string(output)
+	}
+	runGit(repo, "init")
+	runGit(repo, "config", "user.email", "team-merge@example.com")
+	runGit(repo, "config", "user.name", "Team Merge")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(repo, "add", "README.md")
+	runGit(repo, "commit", "-m", "initial")
+	worktree := filepath.Join(t.TempDir(), "dirty-worktree")
+	branch := "tastecode/agent-dirty"
+	runGit(repo, "worktree", "add", "-b", branch, worktree, "HEAD")
+	if err := os.WriteFile(filepath.Join(worktree, "feature.txt"), []byte("agent change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	responsibility := "implement"
+	mergePolicy := "required"
+	agents := []*tools.AgentOutput{{
+		AgentID:          "agent-dirty",
+		Name:             "implementation",
+		Description:      "Implement feature.",
+		Responsibility:   &responsibility,
+		MergePolicy:      &mergePolicy,
+		Status:           "completed",
+		WorkspaceDir:     worktree,
+		WorkspaceRepo:    repo,
+		WorkspaceBranch:  branch,
+		WorkspaceManaged: true,
+	}}
+
+	result, err := mergeTeamAgentWorktrees(context.Background(), repo, agents)
+	if err != nil {
+		t.Fatalf("dirty worktree should be committed and merged: %v", err)
+	}
+	if len(result.merged) != 1 || result.merged[0] != branch {
+		t.Fatalf("expected merged branch %q, got %+v", branch, result)
+	}
+	if len(result.warnings) != 1 || !strings.Contains(result.warnings[0], "committed worktree changes") {
+		t.Fatalf("expected auto-commit warning, got %+v", result.warnings)
+	}
+	data, err := os.ReadFile(filepath.Join(repo, "feature.txt"))
+	if err != nil {
+		t.Fatalf("merged file missing from parent repo: %v", err)
+	}
+	if string(data) != "agent change\n" {
+		t.Fatalf("merged file content = %q", string(data))
+	}
+	log := runGit(repo, "log", "--oneline", "--all", "-5")
+	if !strings.Contains(log, "chore: team agent agent-dirty") {
+		t.Fatalf("expected coordinator-created agent commit in log:\n%s", log)
+	}
+	if dirty := strings.TrimSpace(runGit(worktree, "status", "--porcelain")); dirty != "" {
+		t.Fatalf("worktree should be clean after coordinator commit, got %q", dirty)
+	}
+}
+
 func TestConfiguredTeamPostMergeCommandWinsOverDiscovery(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")
