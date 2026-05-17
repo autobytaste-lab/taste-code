@@ -38,6 +38,10 @@ func TestVoiceToolDryRunWorkflows(t *testing.T) {
 	if err := os.WriteFile(media, []byte("not really media"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	audio := filepath.Join(baseDir, "clip.wav")
+	if err := os.WriteFile(audio, []byte("not really audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	exec := NewToolExecutor(baseDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -51,6 +55,8 @@ func TestVoiceToolDryRunWorkflows(t *testing.T) {
 		{"extract", `{"action":"extract_audio","input_path":"clip.mp4","dry_run":true}`, "extract-audio"},
 		{"dub", `{"action":"dub","input_path":"clip.mp4","target_language":"en","dry_run":true}`, "dub-video"},
 		{"clone", `{"action":"clone","consent_confirmed":true,"text":"hello","dry_run":true}`, "voice-clone"},
+		{"stt-audio", `{"action":"stt","input_path":"clip.wav","format":"txt","dry_run":true}`, "speech-to-text"},
+		{"transcribe-video-validate", `{"action":"transcribe","input_path":"clip.mp4","format":"vtt","validate":true}`, "speech-to-text"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,7 +85,7 @@ func TestVoiceToolSchemaExposesProductionOptions(t *testing.T) {
 	if !ok {
 		t.Fatalf("voice schema properties missing: %#v", schema)
 	}
-	for _, key := range []string{"stt_engine", "tts_engine", "translator", "source_language", "target_language", "model_size", "compute_type", "reference_audio", "reference_text", "target_text", "consent_confirmed", "dry_run", "profile", "install", "download_heavy_models", "download_models", "allow_clone_model_downloads"} {
+	for _, key := range []string{"stt_engine", "tts_engine", "translator", "source_language", "target_language", "model_size", "compute_type", "reference_audio", "reference_text", "target_text", "consent_confirmed", "dry_run", "validate", "profile", "install", "download_heavy_models", "download_models", "allow_clone_model_downloads"} {
 		if _, ok := properties[key]; !ok {
 			t.Fatalf("voice schema missing %s", key)
 		}
