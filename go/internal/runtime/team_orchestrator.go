@@ -683,6 +683,13 @@ func mergeTeamAgentWorktrees(ctx context.Context, workspaceDir string, agents []
 		if parent == "" {
 			return result, fmt.Errorf("agent %s has no parent workspace for branch %s", agent.AgentID, branch)
 		}
+		commitHash, err := commitTeamAgentWorktreeChanges(ctx, agent.WorkspaceDir, agent.AgentID)
+		if err != nil {
+			return result, fmt.Errorf("agent %s branch %s: commit worktree changes: %w", agent.AgentID, branch, err)
+		}
+		if commitHash != "" {
+			result.warnings = append(result.warnings, fmt.Sprintf("%s: committed worktree changes as %s", agent.AgentID, commitHash))
+		}
 		if mergePolicy == "auto" {
 			hasDiff, err := teamAgentBranchHasDiff(ctx, parent, branch)
 			if err != nil {
@@ -774,6 +781,55 @@ func teamAgentBranchHasDiff(ctx context.Context, parentDir, branch string) (bool
 		return true, nil
 	}
 	return false, err
+}
+
+func commitTeamAgentWorktreeChanges(ctx context.Context, worktreeDir, agentID string) (string, error) {
+	worktreeDir = strings.TrimSpace(worktreeDir)
+	if worktreeDir == "" {
+		return "", fmt.Errorf("worktree path is empty")
+	}
+	if _, err := os.Stat(worktreeDir); err != nil {
+		return "", fmt.Errorf("worktree unavailable: %w", err)
+	}
+	dirty, err := gitOutput(ctx, worktreeDir, "status", "--porcelain")
+	if err != nil {
+		return "", fmt.Errorf("check worktree status: %w", err)
+	}
+	if strings.TrimSpace(dirty) == "" {
+		return "", nil
+	}
+	if _, err := gitOutput(ctx, worktreeDir, "add", "-A"); err != nil {
+		return "", fmt.Errorf("stage worktree changes: %w", err)
+	}
+	_, diffErr := runCommand(ctx, worktreeDir, "git", "diff", "--cached", "--quiet")
+	if diffErr == nil {
+		return "", nil
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(diffErr, &exitErr) || exitErr.ExitCode() != 1 {
+		return "", fmt.Errorf("check staged worktree diff: %w", diffErr)
+	}
+	message := fmt.Sprintf("chore: team agent %s", strings.TrimSpace(agentID))
+	if strings.TrimSpace(agentID) == "" {
+		message = "chore: team agent changes"
+	}
+	if _, err := gitOutput(ctx, worktreeDir,
+		"-c", "user.name=TasteCode Team Agent",
+		"-c", "user.email=tastecode-team-agent@local",
+		"commit", "-m", message,
+	); err != nil {
+		return "", fmt.Errorf("commit staged worktree changes: %w", err)
+	}
+	if dirty, err := gitOutput(ctx, worktreeDir, "status", "--porcelain"); err != nil {
+		return "", fmt.Errorf("check committed worktree status: %w", err)
+	} else if strings.TrimSpace(dirty) != "" {
+		return "", fmt.Errorf("worktree still has uncommitted changes after commit")
+	}
+	commitHash, err := gitOutput(ctx, worktreeDir, "rev-parse", "--short", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("read worktree commit hash: %w", err)
+	}
+	return strings.TrimSpace(commitHash), nil
 }
 
 func mergeTeamAgentBranch(ctx context.Context, parentDir, worktreeDir, branch string) error {
