@@ -77,6 +77,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _providerManagerSaving = false;
   bool _providerLoading = false;
   bool _modelLoading = false;
+  bool _showProviderAndModel = true;
   bool _attachmentDropActive = false;
   double _leftSidebarWidth = tcDefaultLeftSidebarWidth;
   double _rightPanelWidth = tcDefaultRightPanelWidth;

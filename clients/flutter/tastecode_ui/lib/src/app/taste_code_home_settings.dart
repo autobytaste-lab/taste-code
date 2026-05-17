@@ -2,6 +2,12 @@
 part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeSettings on _TasteCodeHomeState {
+  void _setShowProviderAndModel(bool value) {
+    _setHomeState(() {
+      _showProviderAndModel = value;
+    });
+  }
+
   Future<RuntimeSettings?> _fetchAndApplySettings() async {
     try {
       final settings = await _api.fetchSettings();

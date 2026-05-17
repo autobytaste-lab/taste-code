@@ -609,6 +609,21 @@ type teamAgentLaunch struct {
 	ToolUsing             *bool
 	Isolate               *bool
 	WorkspaceDir          string
+	WorkflowPhase         *int
+}
+
+type teamWorkflowPlan struct {
+	Mode       string              `json:"mode"`
+	Phases     []teamWorkflowPhase `json:"phases"`
+	Sequential bool                `json:"sequential"`
+}
+
+type teamWorkflowPhase struct {
+	Index    int               `json:"index"`
+	Name     string            `json:"name"`
+	Launches []teamAgentLaunch `json:"-"`
+	Tasks    []string          `json:"tasks"`
+	Roles    []string          `json:"roles"`
 }
 
 // handleTeamCreateBuiltin handles team creation.
@@ -711,140 +726,27 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 		}
 	}
 
-	agentIDs := make([]string, 0, len(launches))
-	agents := make([]map[string]interface{}, 0, len(launches))
-	logger.Default().Debug("team_create launching agents", "name", params.Name, "task_count", len(taskIDs), "launch_count", len(launches), "warning_count", len(warnings))
-	for _, launch := range launches {
-		var inheritanceWarnings []string
-		launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch, defaults)
-		warnings = append(warnings, inheritanceWarnings...)
-		description := strings.TrimSpace(launch.Description)
-		if description == "" {
-			description = launch.Prompt
-		}
-		agentInput := tools.AgentInput{
-			Description:      description,
-			Prompt:           launch.Prompt,
-			IsolateWorkspace: launch.Isolate,
-		}
-		if strings.TrimSpace(launch.WorkspaceDir) != "" {
-			agentInput.WorkspaceDir = &launch.WorkspaceDir
-		}
-		if strings.TrimSpace(launch.SubagentType) != "" {
-			agentInput.SubagentType = &launch.SubagentType
-		}
-		if strings.TrimSpace(launch.Name) != "" {
-			agentInput.Name = &launch.Name
-		}
-		if responsibility := teamLaunchResponsibility(launch); responsibility != "" {
-			agentInput.Responsibility = &responsibility
-		}
-		if privacy := strings.TrimSpace(launch.Privacy); privacy != "" {
-			agentInput.Privacy = &privacy
-		}
-		if mergePolicy := teamLaunchMergePolicy(launch); mergePolicy != "" {
-			agentInput.MergePolicy = &mergePolicy
-		}
-		agentInput.RequiredCapabilities = append([]string(nil), launch.RequiredCapabilities...)
-		agentInput.PreferredCapabilities = append([]string(nil), launch.PreferredCapabilities...)
-		if strings.TrimSpace(launch.Model) != "" {
-			agentInput.Model = &launch.Model
-		}
-		if strings.TrimSpace(launch.Provider) != "" {
-			agentInput.Provider = &launch.Provider
-		}
-		if strings.TrimSpace(launch.BaseURL) != "" {
-			agentInput.BaseURL = &launch.BaseURL
-		}
-		if strings.TrimSpace(launch.OpenAIAPI) != "" {
-			agentInput.OpenAIAPI = &launch.OpenAIAPI
-		}
-		if strings.TrimSpace(launch.APIKeyEnv) != "" {
-			agentInput.APIKeyEnv = &launch.APIKeyEnv
-		}
-		if strings.TrimSpace(launch.Auth) != "" {
-			agentInput.Auth = &launch.Auth
-		}
-		if strings.TrimSpace(launch.OAuthProvider) != "" {
-			agentInput.OAuthProvider = &launch.OAuthProvider
-		}
-		if strings.TrimSpace(launch.OAuthTokenEnv) != "" {
-			agentInput.OAuthTokenEnv = &launch.OAuthTokenEnv
-		}
-		if strings.TrimSpace(launch.OAuthTokenPath) != "" {
-			agentInput.OAuthTokenPath = &launch.OAuthTokenPath
-		}
-		routeDecision, routeWarnings := resolveTeamAgentRoute(launch)
-		warnings = append(warnings, routeWarnings...)
-		if routeDecision != nil {
-			logger.Default().Debug("team_create route selected",
-				"task_id", launch.TaskID,
-				"lane_name", launch.Name,
-				"responsibility", string(routeDecision.Responsibility),
-				"privacy", string(routeDecision.Privacy),
-				"model_entry_id", routeDecision.ModelEntryID,
-				"provider", routeDecision.Provider,
-				"model", routeDecision.Model,
-				"selected_by", routeDecision.SelectedBy,
-				"fallback_chain", routeDecision.FallbackChain,
-			)
-			applyTeamRouteToAgentInput(&agentInput, *routeDecision)
-		}
-		logger.Default().Debug("team_create launching agent lane",
-			"task_id", launch.TaskID,
-			"description", description,
-			"name", launch.Name,
-			"workspace_dir", launch.WorkspaceDir,
-			"isolate_workspace", launch.Isolate != nil && *launch.Isolate,
-			"responsibility", optionalStringValue(agentInput.Responsibility),
-			"privacy", optionalStringValue(agentInput.Privacy),
-			"model", optionalStringValue(agentInput.Model),
-			"provider", optionalStringValue(agentInput.Provider),
-			"model_entry_id", optionalStringValue(agentInput.ModelEntryID),
-		)
-		agent, err := tools.ExecuteAgent(agentInput)
-		if err != nil {
-			logger.Default().Error("team_create agent launch failed", err, "task_id", launch.TaskID, "name", launch.Name)
-			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
-			continue
-		}
-		logger.Default().Debug("team_create agent lane launched", "task_id", launch.TaskID, "agent_id", agent.AgentID, "name", agent.Name, "manifest_file", agent.ManifestFile, "workspace_dir", agent.WorkspaceDir, "workspace_mode", agent.WorkspaceMode)
-		agentIDs = append(agentIDs, agent.AgentID)
-		agents = append(agents, map[string]interface{}{
-			"task_id":                launch.TaskID,
-			"agent_id":               agent.AgentID,
-			"name":                   agent.Name,
-			"status":                 agent.Status,
-			"current_activity":       agent.CurrentActivity,
-			"model":                  agent.Model,
-			"provider":               agent.Provider,
-			"base_url":               agent.BaseURL,
-			"merge_policy":           agent.MergePolicy,
-			"responsibility":         agent.Responsibility,
-			"privacy":                agent.Privacy,
-			"model_entry_id":         agent.ModelEntryID,
-			"selected_by":            agent.SelectedBy,
-			"selection_reason":       agent.SelectionReason,
-			"required_capabilities":  agent.RequiredCapabilities,
-			"preferred_capabilities": agent.PreferredCapabilities,
-			"capabilities":           agent.Capabilities,
-			"fallback_chain":         agent.FallbackChain,
-			"workspace_dir":          agent.WorkspaceDir,
-			"workspace_mode":         agent.WorkspaceMode,
-			"workspace_repo":         agent.WorkspaceRepo,
-			"workspace_branch":       agent.WorkspaceBranch,
-			"workspace_managed":      agent.WorkspaceManaged,
-			"workspace_note":         agent.WorkspaceNote,
-			"output_file":            agent.OutputFile,
-			"manifest_file":          agent.ManifestFile,
-		})
+	workflow := planTeamWorkflow(launches)
+	initialLaunches := launches
+	if workflow.Sequential && len(workflow.Phases) > 0 {
+		initialLaunches = workflow.Phases[0].Launches
 	}
+	agentIDs, agents, launchWarnings := launchTeamAgentBatch(initialLaunches, defaults)
+	warnings = append(warnings, launchWarnings...)
 
 	team := defaultTeamRegistry.Create(params.Name, taskIDs, agentIDs)
-	startTeamOrchestrator(defaultTeamRegistry, team, teamOrchestratorOptions{
+	orchestratorOpts := teamOrchestratorOptions{
 		WorkspaceDir: resolvedTeamWorkspaceDir(params.Cwd, launches),
 		Enabled:      true,
-	})
+	}
+	if workflow.Sequential {
+		startTeamWorkflowOrchestrator(defaultTeamRegistry, team, workflow, orchestratorOpts, defaults, agentIDs)
+		team = waitForTeamWorkflowLaunchProgress(defaultTeamRegistry, team.TeamID, len(launches), 750*time.Millisecond)
+		agentIDs = append([]string(nil), team.AgentIDs...)
+		agents = teamAgentSummariesFromManifests(agentIDs, taskIDs)
+	} else {
+		startTeamOrchestrator(defaultTeamRegistry, team, orchestratorOpts)
+	}
 	if updated, ok := defaultTeamRegistry.Get(team.TeamID); ok {
 		team = updated
 	}
@@ -856,17 +758,20 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 		}
 	}
 	result, _ := toJSON(map[string]interface{}{
-		"team_id":       team.TeamID,
-		"name":          team.Name,
-		"task_count":    len(team.TaskIDs),
-		"task_ids":      team.TaskIDs,
-		"agent_count":   len(agentIDs),
-		"agent_ids":     agentIDs,
-		"agents":        agents,
-		"status":        team.Status.String(),
-		"orchestration": buildTeamOrchestrationSnapshot(team.Orchestration),
-		"created_at":    team.CreatedAt,
-		"warnings":      warnings,
+		"team_id":              team.TeamID,
+		"name":                 team.Name,
+		"task_count":           len(team.TaskIDs),
+		"task_ids":             team.TaskIDs,
+		"agent_count":          len(agentIDs),
+		"planned_agent_count":  len(launches),
+		"launched_agent_count": len(agentIDs),
+		"agent_ids":            agentIDs,
+		"agents":               agents,
+		"status":               team.Status.String(),
+		"orchestration":        buildTeamOrchestrationSnapshot(team.Orchestration),
+		"workflow":             buildTeamWorkflowSnapshot(workflow),
+		"created_at":           team.CreatedAt,
+		"warnings":             warnings,
 	})
 	return result, nil
 }
@@ -990,6 +895,302 @@ func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, e
 		ToolUsing:             firstOptionalBool(taskMap["tool_using"], taskMap["toolUsing"]),
 		Isolate:               &isolate,
 		WorkspaceDir:          workspaceDir,
+		WorkflowPhase:         firstOptionalInt(taskMap["workflow_phase"], taskMap["workflowPhase"], taskMap["phase"]),
+	}
+}
+
+func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute) ([]string, []map[string]interface{}, []string) {
+	agentIDs := make([]string, 0, len(launches))
+	agents := make([]map[string]interface{}, 0, len(launches))
+	warnings := []string{}
+	logger.Default().Debug("team_create launching agent batch", "launch_count", len(launches))
+	for _, launch := range launches {
+		agent, summary, launchWarnings, err := launchTeamAgentLane(launch, defaults)
+		warnings = append(warnings, launchWarnings...)
+		if err != nil {
+			logger.Default().Error("team_create agent launch failed", err, "task_id", launch.TaskID, "name", launch.Name)
+			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
+			continue
+		}
+		agentIDs = append(agentIDs, agent.AgentID)
+		agents = append(agents, summary)
+	}
+	return agentIDs, agents, warnings
+}
+
+func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute) (*tools.AgentOutput, map[string]interface{}, []string, error) {
+	warnings := []string{}
+	var inheritanceWarnings []string
+	launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch, defaults)
+	warnings = append(warnings, inheritanceWarnings...)
+	description := strings.TrimSpace(launch.Description)
+	if description == "" {
+		description = launch.Prompt
+	}
+	agentInput := tools.AgentInput{
+		Description:      description,
+		Prompt:           launch.Prompt,
+		IsolateWorkspace: launch.Isolate,
+	}
+	if strings.TrimSpace(launch.WorkspaceDir) != "" {
+		agentInput.WorkspaceDir = &launch.WorkspaceDir
+	}
+	if strings.TrimSpace(launch.SubagentType) != "" {
+		agentInput.SubagentType = &launch.SubagentType
+	}
+	if strings.TrimSpace(launch.Name) != "" {
+		agentInput.Name = &launch.Name
+	}
+	if responsibility := teamLaunchResponsibility(launch); responsibility != "" {
+		agentInput.Responsibility = &responsibility
+	}
+	if privacy := strings.TrimSpace(launch.Privacy); privacy != "" {
+		agentInput.Privacy = &privacy
+	}
+	if mergePolicy := teamLaunchMergePolicy(launch); mergePolicy != "" {
+		agentInput.MergePolicy = &mergePolicy
+	}
+	agentInput.RequiredCapabilities = append([]string(nil), launch.RequiredCapabilities...)
+	agentInput.PreferredCapabilities = append([]string(nil), launch.PreferredCapabilities...)
+	if strings.TrimSpace(launch.Model) != "" {
+		agentInput.Model = &launch.Model
+	}
+	if strings.TrimSpace(launch.Provider) != "" {
+		agentInput.Provider = &launch.Provider
+	}
+	if strings.TrimSpace(launch.BaseURL) != "" {
+		agentInput.BaseURL = &launch.BaseURL
+	}
+	if strings.TrimSpace(launch.OpenAIAPI) != "" {
+		agentInput.OpenAIAPI = &launch.OpenAIAPI
+	}
+	if strings.TrimSpace(launch.APIKeyEnv) != "" {
+		agentInput.APIKeyEnv = &launch.APIKeyEnv
+	}
+	if strings.TrimSpace(launch.Auth) != "" {
+		agentInput.Auth = &launch.Auth
+	}
+	if strings.TrimSpace(launch.OAuthProvider) != "" {
+		agentInput.OAuthProvider = &launch.OAuthProvider
+	}
+	if strings.TrimSpace(launch.OAuthTokenEnv) != "" {
+		agentInput.OAuthTokenEnv = &launch.OAuthTokenEnv
+	}
+	if strings.TrimSpace(launch.OAuthTokenPath) != "" {
+		agentInput.OAuthTokenPath = &launch.OAuthTokenPath
+	}
+	routeDecision, routeWarnings := resolveTeamAgentRoute(launch)
+	warnings = append(warnings, routeWarnings...)
+	if routeDecision != nil {
+		logger.Default().Debug("team_create route selected",
+			"task_id", launch.TaskID,
+			"lane_name", launch.Name,
+			"responsibility", string(routeDecision.Responsibility),
+			"privacy", string(routeDecision.Privacy),
+			"model_entry_id", routeDecision.ModelEntryID,
+			"provider", routeDecision.Provider,
+			"model", routeDecision.Model,
+			"selected_by", routeDecision.SelectedBy,
+			"fallback_chain", routeDecision.FallbackChain,
+		)
+		applyTeamRouteToAgentInput(&agentInput, *routeDecision)
+	}
+	logger.Default().Debug("team_create launching agent lane",
+		"task_id", launch.TaskID,
+		"description", description,
+		"name", launch.Name,
+		"workspace_dir", launch.WorkspaceDir,
+		"isolate_workspace", launch.Isolate != nil && *launch.Isolate,
+		"responsibility", optionalStringValue(agentInput.Responsibility),
+		"privacy", optionalStringValue(agentInput.Privacy),
+		"model", optionalStringValue(agentInput.Model),
+		"provider", optionalStringValue(agentInput.Provider),
+		"model_entry_id", optionalStringValue(agentInput.ModelEntryID),
+	)
+	agent, err := tools.ExecuteAgent(agentInput)
+	if err != nil {
+		return nil, nil, warnings, err
+	}
+	logger.Default().Debug("team_create agent lane launched", "task_id", launch.TaskID, "agent_id", agent.AgentID, "name", agent.Name, "manifest_file", agent.ManifestFile, "workspace_dir", agent.WorkspaceDir, "workspace_mode", agent.WorkspaceMode)
+	return agent, teamAgentSummary(launch, agent), warnings, nil
+}
+
+func teamAgentSummary(launch teamAgentLaunch, agent *tools.AgentOutput) map[string]interface{} {
+	return teamAgentSummaryFromManifest(launch.TaskID, agent)
+}
+
+func teamAgentSummariesFromManifests(agentIDs, taskIDs []string) []map[string]interface{} {
+	agents := make([]map[string]interface{}, 0, len(agentIDs))
+	for i, agentID := range agentIDs {
+		agent, err := tools.LoadAgentManifest(agentID)
+		if err != nil {
+			continue
+		}
+		taskID := ""
+		if i < len(taskIDs) {
+			taskID = taskIDs[i]
+		}
+		agents = append(agents, teamAgentSummaryFromManifest(taskID, agent))
+	}
+	return agents
+}
+
+func teamAgentSummaryFromManifest(taskID string, agent *tools.AgentOutput) map[string]interface{} {
+	return map[string]interface{}{
+		"task_id":                taskID,
+		"agent_id":               agent.AgentID,
+		"name":                   agent.Name,
+		"status":                 agent.Status,
+		"current_activity":       agent.CurrentActivity,
+		"model":                  agent.Model,
+		"provider":               agent.Provider,
+		"base_url":               agent.BaseURL,
+		"merge_policy":           agent.MergePolicy,
+		"responsibility":         agent.Responsibility,
+		"privacy":                agent.Privacy,
+		"model_entry_id":         agent.ModelEntryID,
+		"selected_by":            agent.SelectedBy,
+		"selection_reason":       agent.SelectionReason,
+		"required_capabilities":  agent.RequiredCapabilities,
+		"preferred_capabilities": agent.PreferredCapabilities,
+		"capabilities":           agent.Capabilities,
+		"fallback_chain":         agent.FallbackChain,
+		"workspace_dir":          agent.WorkspaceDir,
+		"workspace_mode":         agent.WorkspaceMode,
+		"workspace_repo":         agent.WorkspaceRepo,
+		"workspace_branch":       agent.WorkspaceBranch,
+		"workspace_managed":      agent.WorkspaceManaged,
+		"workspace_note":         agent.WorkspaceNote,
+		"output_file":            agent.OutputFile,
+		"manifest_file":          agent.ManifestFile,
+	}
+}
+
+func waitForTeamWorkflowLaunchProgress(registry *TeamRegistry, teamID string, planned int, timeout time.Duration) Team {
+	deadline := time.Now().Add(timeout)
+	var latest Team
+	for {
+		if team, ok := registry.Get(teamID); ok {
+			latest = team
+			if planned <= 0 || len(team.AgentIDs) >= planned {
+				return team
+			}
+		}
+		if time.Now().After(deadline) {
+			return latest
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func planTeamWorkflow(launches []teamAgentLaunch) teamWorkflowPlan {
+	plan := teamWorkflowPlan{Mode: "parallel"}
+	if len(launches) == 0 {
+		return plan
+	}
+	hasExplicit := false
+	hasBuild := false
+	for _, launch := range launches {
+		if launch.WorkflowPhase != nil {
+			hasExplicit = true
+		}
+		switch modelrouting.NormalizeResponsibility(teamLaunchResponsibility(launch)) {
+		case modelrouting.ResponsibilityImplement, modelrouting.ResponsibilityDebug:
+			hasBuild = true
+		}
+	}
+	phaseMap := map[int]*teamWorkflowPhase{}
+	order := []int{}
+	for _, launch := range launches {
+		phase := 0
+		if launch.WorkflowPhase != nil {
+			phase = *launch.WorkflowPhase
+			if phase < 0 {
+				phase = 0
+			}
+		} else if hasBuild {
+			phase = inferredTeamWorkflowPhase(launch)
+		}
+		if _, ok := phaseMap[phase]; !ok {
+			name := teamWorkflowPhaseName(phase)
+			phaseMap[phase] = &teamWorkflowPhase{Index: phase, Name: name}
+			order = append(order, phase)
+		}
+		responsibility := teamLaunchResponsibility(launch)
+		phaseMap[phase].Launches = append(phaseMap[phase].Launches, launch)
+		phaseMap[phase].Tasks = append(phaseMap[phase].Tasks, launch.TaskID)
+		phaseMap[phase].Roles = appendUniqueStrings(phaseMap[phase].Roles, []string{responsibility})
+	}
+	sortInts(order)
+	for _, index := range order {
+		plan.Phases = append(plan.Phases, *phaseMap[index])
+	}
+	if hasExplicit || len(plan.Phases) > 1 {
+		plan.Mode = "phased"
+		plan.Sequential = len(plan.Phases) > 1
+	}
+	if !plan.Sequential {
+		plan.Mode = "parallel"
+	}
+	return plan
+}
+
+func inferredTeamWorkflowPhase(launch teamAgentLaunch) int {
+	switch modelrouting.NormalizeResponsibility(teamLaunchResponsibility(launch)) {
+	case modelrouting.ResponsibilityResearch,
+		modelrouting.ResponsibilityBusinessAnalysis,
+		modelrouting.ResponsibilityPlan,
+		modelrouting.ResponsibilityArchitecture,
+		modelrouting.ResponsibilityClassification,
+		modelrouting.ResponsibilityMultimodal:
+		return 0
+	case modelrouting.ResponsibilityImplement,
+		modelrouting.ResponsibilityDebug,
+		modelrouting.ResponsibilityDocs:
+		return 1
+	case modelrouting.ResponsibilityQA:
+		return 2
+	case modelrouting.ResponsibilityReview:
+		return 3
+	case modelrouting.ResponsibilitySummary:
+		return 4
+	default:
+		return 1
+	}
+}
+
+func teamWorkflowPhaseName(phase int) string {
+	switch phase {
+	case 0:
+		return "research and planning"
+	case 1:
+		return "implementation"
+	case 2:
+		return "qa"
+	case 3:
+		return "review"
+	case 4:
+		return "summary"
+	default:
+		return fmt.Sprintf("phase %d", phase)
+	}
+}
+
+func buildTeamWorkflowSnapshot(plan teamWorkflowPlan) map[string]interface{} {
+	phases := make([]map[string]interface{}, 0, len(plan.Phases))
+	for _, phase := range plan.Phases {
+		phases = append(phases, map[string]interface{}{
+			"index": phase.Index,
+			"name":  phase.Name,
+			"tasks": append([]string(nil), phase.Tasks...),
+			"roles": append([]string(nil), phase.Roles...),
+			"count": len(phase.Launches),
+		})
+	}
+	return map[string]interface{}{
+		"mode":       plan.Mode,
+		"sequential": plan.Sequential,
+		"phases":     phases,
 	}
 }
 
@@ -1441,6 +1642,46 @@ func firstOptionalBool(values ...interface{}) *bool {
 		}
 	}
 	return nil
+}
+
+func firstOptionalInt(values ...interface{}) *int {
+	for _, value := range values {
+		switch typed := value.(type) {
+		case int:
+			result := typed
+			return &result
+		case int64:
+			result := int(typed)
+			return &result
+		case float64:
+			result := int(typed)
+			if float64(result) == typed {
+				return &result
+			}
+		case string:
+			trimmed := strings.TrimSpace(typed)
+			if trimmed == "" {
+				continue
+			}
+			if parsed, err := strconv.Atoi(trimmed); err == nil {
+				result := parsed
+				return &result
+			}
+		}
+	}
+	return nil
+}
+
+func sortInts(values []int) {
+	for i := 1; i < len(values); i++ {
+		current := values[i]
+		j := i - 1
+		for j >= 0 && values[j] > current {
+			values[j+1] = values[j]
+			j--
+		}
+		values[j+1] = current
+	}
 }
 
 func parseRouteCapabilities(values []string) []api.ModelCapability {

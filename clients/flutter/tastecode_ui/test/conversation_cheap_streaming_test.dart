@@ -92,6 +92,45 @@ void main() {
     );
   });
 
+  testWidgets('streaming tool activity does not split assistant text',
+      (tester) async {
+    const first = 'I will inspect the workspace. ';
+    const second = 'The issue is in the conversation renderer.';
+    final tool = RuntimeTool(
+      id: 'tool-1',
+      name: 'bash',
+      input: '{"command":"rg conversation"}',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [
+          ConversationElement.text(first),
+          ConversationElement.tool(tool),
+          ConversationElement.text(second),
+        ],
+        assistantText: '$first$second',
+        selectableText: false,
+      ),
+    );
+    await tester.pump();
+
+    final assistantText = find.text('$first$second');
+    final activity = find.byKey(const ValueKey('turn-activity-summary'));
+
+    expect(assistantText, findsOneWidget);
+    expect(find.text(first), findsNothing);
+    expect(find.text(second), findsNothing);
+    expect(activity, findsOneWidget);
+    expect(
+      tester.getTopLeft(assistantText).dy,
+      lessThan(tester.getTopLeft(activity).dy),
+    );
+  });
+
   testWidgets('completed assistant rendering upgrades back to rich markdown',
       (tester) async {
     const text = '## Completed Heading\n\n- first item\n- second item';

@@ -101,6 +101,50 @@ func startTeamOrchestrator(registry *TeamRegistry, team Team, opts teamOrchestra
 	}()
 }
 
+func startTeamWorkflowOrchestrator(registry *TeamRegistry, team Team, workflow teamWorkflowPlan, opts teamOrchestratorOptions, defaults AgentDefaultRoute, initialAgentIDs []string) {
+	if registry == nil || !opts.Enabled {
+		return
+	}
+	if !workflow.Sequential || len(workflow.Phases) == 0 {
+		startTeamOrchestrator(registry, team, opts)
+		return
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = defaultTeamOrchestratorTimeout
+	}
+	started := teamOrchestratorTimestamp()
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationWaiting
+		orchestration.StartedAt = started
+		orchestration.CompletedAt = ""
+		orchestration.WorkspaceDir = strings.TrimSpace(opts.WorkspaceDir)
+		orchestration.CurrentActivity = "running team workflow"
+		orchestration.ResultFile = ""
+		orchestration.ResultSummary = ""
+		orchestration.Error = ""
+		orchestration.Verification = nil
+		appendTeamOrchestrationEvent(orchestration, "workflow_started", "running phased team workflow", map[string]any{
+			"phase_count": len(workflow.Phases),
+		})
+	})
+	if updated, ok := registry.Get(team.TeamID); ok {
+		team = updated
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	teamOrchestratorCancelMu.Lock()
+	teamOrchestratorCancels[team.TeamID] = cancel
+	teamOrchestratorCancelMu.Unlock()
+	go func() {
+		defer func() {
+			cancel()
+			teamOrchestratorCancelMu.Lock()
+			delete(teamOrchestratorCancels, team.TeamID)
+			teamOrchestratorCancelMu.Unlock()
+		}()
+		runTeamWorkflowOrchestrator(ctx, registry, team, workflow, opts, defaults, initialAgentIDs)
+	}()
+}
+
 func cancelTeamOrchestrator(teamID string) bool {
 	teamID = strings.TrimSpace(teamID)
 	if teamID == "" {
@@ -113,6 +157,104 @@ func cancelTeamOrchestrator(teamID string) bool {
 		cancel()
 	}
 	return ok
+}
+
+func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry, team Team, workflow teamWorkflowPlan, opts teamOrchestratorOptions, defaults AgentDefaultRoute, initialAgentIDs []string) {
+	ctx := parent
+	cancel := func() {}
+	if opts.Timeout > 0 {
+		ctx, cancel = context.WithTimeout(parent, opts.Timeout)
+	}
+	defer cancel()
+
+	phaseAgentIDs := map[int][]string{}
+	if len(workflow.Phases) > 0 {
+		phaseAgentIDs[workflow.Phases[0].Index] = append([]string(nil), initialAgentIDs...)
+	}
+	for i, phase := range workflow.Phases {
+		ids := append([]string(nil), phaseAgentIDs[phase.Index]...)
+		if len(ids) == 0 && len(phase.Launches) > 0 {
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("workflow phase %s launched no agents", phase.Name))
+			return
+		}
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			orchestration.Status = TeamOrchestrationWaiting
+			orchestration.CurrentActivity = fmt.Sprintf("waiting for workflow phase %d/%d: %s", i+1, len(workflow.Phases), phase.Name)
+			appendTeamOrchestrationEvent(orchestration, "workflow_phase_waiting", orchestration.CurrentActivity, map[string]any{
+				"phase":     phase.Index,
+				"name":      phase.Name,
+				"agent_ids": append([]string(nil), ids...),
+				"roles":     append([]string(nil), phase.Roles...),
+			})
+		})
+		phaseTeam := team
+		phaseTeam.AgentIDs = ids
+		agents, failed, err := waitForTeamAgentsTerminal(ctx, registry, phaseTeam)
+		if err != nil {
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("wait for workflow phase %s: %v", phase.Name, err))
+			return
+		}
+		if len(failed) > 0 {
+			agents, failed, err = recoverFailedTeamLanes(ctx, registry, phaseTeam, opts, agents, failed)
+			if err != nil {
+				markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("recover workflow phase %s: %v", phase.Name, err))
+				return
+			}
+			if len(failed) > 0 {
+				messages := failedTeamAgentMessages(failed)
+				registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+					orchestration.Status = TeamOrchestrationSkipped
+					orchestration.CompletedAt = teamOrchestratorTimestamp()
+					orchestration.CurrentActivity = "skipped after unrecovered workflow phase failure"
+					orchestration.Error = fmt.Sprintf("workflow phase %s had unrecovered failed lanes", phase.Name)
+					orchestration.Warnings = append(orchestration.Warnings, messages...)
+					appendTeamOrchestrationEvent(orchestration, "workflow_phase_failed", orchestration.Error, map[string]any{"failed_lanes": messages})
+				})
+				return
+			}
+		}
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			appendTeamOrchestrationEvent(orchestration, "workflow_phase_completed", fmt.Sprintf("workflow phase completed: %s", phase.Name), map[string]any{
+				"phase":           phase.Index,
+				"name":            phase.Name,
+				"completed_count": len(agents),
+			})
+		})
+		if updated, ok := registry.Get(team.TeamID); ok {
+			team = updated
+		}
+		if i+1 >= len(workflow.Phases) {
+			continue
+		}
+		next := workflow.Phases[i+1]
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			orchestration.Status = TeamOrchestrationWaiting
+			orchestration.CurrentActivity = fmt.Sprintf("launching workflow phase %d/%d: %s", i+2, len(workflow.Phases), next.Name)
+			appendTeamOrchestrationEvent(orchestration, "workflow_phase_launching", orchestration.CurrentActivity, map[string]any{
+				"phase": next.Index,
+				"name":  next.Name,
+				"roles": append([]string(nil), next.Roles...),
+			})
+		})
+		nextIDs, _, warnings := launchTeamAgentBatch(next.Launches, defaults)
+		if len(warnings) > 0 {
+			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+				orchestration.Warnings = append(orchestration.Warnings, warnings...)
+			})
+		}
+		if len(nextIDs) == 0 && len(next.Launches) > 0 {
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("workflow phase %s launched no agents", next.Name))
+			return
+		}
+		phaseAgentIDs[next.Index] = append([]string(nil), nextIDs...)
+		if updated, ok := registry.AppendAgentIDs(team.TeamID, nextIDs...); ok {
+			team = updated
+		}
+	}
+	if updated, ok := registry.Get(team.TeamID); ok {
+		team = updated
+	}
+	runTeamOrchestrator(ctx, registry, team, opts)
 }
 
 func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
