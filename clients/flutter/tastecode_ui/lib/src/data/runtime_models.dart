@@ -10264,7 +10264,7 @@ String workforceCompletionReport(RuntimeWorkforce workforce) {
         orchestration.verificationStatus,
       ]).replaceAll(RegExp(r'\s+'), ' ').trim();
       if (summary.isEmpty && fallbackDetail.isNotEmpty) {
-        buffer.write(' — ${previewText(fallbackDetail, max: 220)}');
+        buffer.write(' — $fallbackDetail');
       }
       buffer.writeln();
       if (summary.isNotEmpty) {
@@ -10291,7 +10291,7 @@ String workforceCompletionReport(RuntimeWorkforce workforce) {
       ]).replaceAll(RegExp(r'\s+'), ' ').trim();
       buffer.write('- $label: $status');
       if (detail.isNotEmpty) {
-        buffer.write(' — ${previewText(detail, max: 220)}');
+        buffer.write(' — $detail');
       }
       buffer.writeln();
     }

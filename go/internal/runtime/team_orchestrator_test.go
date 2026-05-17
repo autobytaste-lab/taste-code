@@ -320,7 +320,8 @@ func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
 	registry := &TeamRegistry{storeDir: storeDir}
 	team := Team{TeamID: "team-review", Name: "Review team", Status: TeamCompleted}
 	outputFile := filepath.Join(t.TempDir(), "agent-review.md")
-	if err := os.WriteFile(outputFile, []byte("handoff\n\n## Result\n\nFound issue A in routing.\n\nFound issue B in UI reporting.\n"), 0o644); err != nil {
+	longFinding := strings.TrimSpace("Full detail preserved: " + strings.Repeat("route propagation evidence ", 120))
+	if err := os.WriteFile(outputFile, []byte("handoff\n\n## Result\n\nFound issue A in routing.\n\nFound issue B in UI reporting.\n\n"+longFinding+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	agents := []*tools.AgentOutput{{
@@ -342,7 +343,9 @@ func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
 	}
 	if !strings.Contains(resultSummary, "Subagent results:") ||
 		!strings.Contains(resultSummary, "Found issue A in routing") ||
-		!strings.Contains(resultSummary, "Found issue B in UI reporting") {
+		!strings.Contains(resultSummary, "Found issue B in UI reporting") ||
+		!strings.Contains(resultSummary, longFinding) ||
+		strings.Contains(resultSummary, "...") {
 		t.Fatalf("coordination summary did not synthesize agent result:\n%s", resultSummary)
 	}
 	data, err := os.ReadFile(resultFile)
@@ -352,7 +355,8 @@ func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
 	report := string(data)
 	if !strings.Contains(report, "## Coordination Summary") ||
 		!strings.Contains(report, "## Agent Results") ||
-		!strings.Contains(report, "Found issue A in routing") {
+		!strings.Contains(report, "Found issue A in routing") ||
+		!strings.Contains(report, longFinding) {
 		t.Fatalf("report missing synthesized detail:\n%s", report)
 	}
 }
