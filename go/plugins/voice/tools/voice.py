@@ -762,43 +762,131 @@ def segments_to_vtt(segments: list | None) -> str:
     return "\n".join(lines)
 
 
+SUPPORTED_STT_FORMATS = {"txt", "json", "srt", "vtt"}
+AUDIO_EXTENSIONS = {".aac", ".aiff", ".aif", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav", ".weba", ".wma"}
+VIDEO_EXTENSIONS = {".avi", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".webm", ".wmv"}
+
+
+def stt_dependency_key(engine: str) -> str:
+    if engine in {"faster-whisper", "faster_whisper"}:
+        return "faster_whisper"
+    if engine in {"whisper", "openai-whisper", "openai_whisper"}:
+        return "openai_whisper"
+    fail(f"unsupported STT engine: {engine}; supported engines: faster-whisper, whisper")
+
+
+def missing_dependency_details(deps: dict, names: list[str]) -> list[dict]:
+    missing = []
+    for name in names:
+        info = deps.get(name, {})
+        if not info.get("available"):
+            missing.append({
+                "name": name,
+                "install": info.get("install") or INSTALL_HINTS.get(name, "Install the missing dependency and retry."),
+                "type": "command" if name in DEPENDENCY_COMMANDS else "python-module",
+            })
+    return missing
+
+
+def actionable_missing_message(missing: list[dict], context: str) -> str:
+    bits = [f"{item['name']} ({item.get('install') or 'install and retry'})" for item in missing]
+    return f"{context} requires missing dependencies: " + "; ".join(bits)
+
+
+def normalize_stt_format(input_data: dict) -> str:
+    fmt = first_text(input_data.get("format"), "srt").lower().lstrip(".")
+    if fmt not in SUPPORTED_STT_FORMATS:
+        fail("format for stt/transcribe must be one of: txt, json, srt, vtt")
+    return fmt
+
+
+def prepare_stt_source(input_data: dict, source: Path, deps: dict, dry_or_validate: bool) -> tuple[Path, dict | None, list[dict]]:
+    suffix = source.suffix.lower()
+    is_audio_or_video = suffix in AUDIO_EXTENSIONS or suffix in VIDEO_EXTENSIONS
+    if not is_audio_or_video:
+        fail(f"input_path must be a local audio or video file for stt/transcribe; got extension {suffix or '(none)'}")
+    missing = missing_dependency_details(deps, ["ffmpeg"])
+    if missing:
+        return source, None, missing
+    if suffix in VIDEO_EXTENSIONS:
+        paths = planning_paths(input_data)
+        extracted = paths["voice"] / "cache" / f"{source.stem}-audio.wav"
+        if dry_or_validate:
+            return extracted, {"engine": "ffmpeg", "input_path": str(source), "output_path": str(extracted), "planned": True}, []
+        artifact = ffmpeg_extract_audio(input_data, source, extracted)
+        return extracted, artifact, []
+    return source, None, []
+
+
 def stt(input_data: dict) -> None:
     source = resolve_existing_input(input_data)
     engine = first_text(input_data.get("engine"), input_data.get("stt_engine"), "faster-whisper").lower()
-    fmt = first_text(input_data.get("format"), "srt").lower()
+    fmt = normalize_stt_format(input_data)
     output = output_path_for(input_data, f"{source.stem}.{fmt}")
-    dry_run = bool(input_data.get("dry_run"))
+    dry_run = truthy(input_data.get("dry_run"))
+    validate = truthy(input_data.get("validate"))
+    dry_or_validate = dry_run or validate
     deps = dependency_status()
     language = first_text(input_data.get("language"), input_data.get("source_language"), "auto")
     model_size = first_text(input_data.get("model_size"), "base")
+    dependency_key = stt_dependency_key(engine)
+    working_source, extraction, missing = prepare_stt_source(input_data, source, deps, dry_or_validate)
+    missing.extend(missing_dependency_details(deps, [dependency_key]))
+
+    plan_extra = {
+        "input_path": str(source),
+        "working_input_path": str(working_source),
+        "output_path": str(output),
+        "format": fmt,
+        "engine": engine,
+        "language": language,
+        "model_size": model_size,
+        "missing_dependencies": missing,
+        "extraction": extraction,
+    }
+    if dry_or_validate:
+        plan_extra["reason"] = "validate requested" if validate else "dry_run requested"
+        dry_plan_action(input_data, "speech-to-text", "Transcribe local audio/video to text/subtitles", plan_extra)
+        return
+    if missing:
+        fail(actionable_missing_message(missing, "stt/transcribe"))
+
     text = ""
     segments = []
-
-    if engine in {"faster-whisper", "faster_whisper"} and deps["faster_whisper"]["available"] and not dry_run:
+    if dependency_key == "faster_whisper":
         from faster_whisper import WhisperModel  # type: ignore
         compute = first_text(input_data.get("compute_type"), "auto")
         model = WhisperModel(model_size, compute_type=compute)
         lang_arg = None if language == "auto" else language
-        segs, info = model.transcribe(str(source), language=lang_arg)
+        segs, info = model.transcribe(str(working_source), language=lang_arg)
         for seg in segs:
             item = {"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip()}
             segments.append(item)
         text = "\n".join(seg["text"] for seg in segments)
-        write_text_format(output, text, fmt, segments)
-        record_artifact(input_data, "stt", {"engine": "faster-whisper", "input_path": str(source), "output_path": str(output), "language": getattr(info, "language", language)})
-        ok({"action": "stt", "engine": "faster-whisper", "input_path": str(source), "output_path": str(output), "format": fmt, "segments": len(segments), "dry_run": False})
-    elif engine in {"whisper", "openai-whisper", "openai_whisper"} and deps["openai_whisper"]["available"] and not dry_run:
+        engine_name = "faster-whisper"
+        detected_language = getattr(info, "language", language)
+    else:
         import whisper  # type: ignore
         model = whisper.load_model(model_size)
         kwargs = {} if language == "auto" else {"language": language}
-        result = model.transcribe(str(source), **kwargs)
+        result = model.transcribe(str(working_source), **kwargs)
         text = result.get("text", "")
         segments = result.get("segments", []) or []
-        write_text_format(output, text, fmt, segments)
-        record_artifact(input_data, "stt", {"engine": "whisper", "input_path": str(source), "output_path": str(output), "language": result.get("language", language)})
-        ok({"action": "stt", "engine": "whisper", "input_path": str(source), "output_path": str(output), "format": fmt, "segments": len(segments), "dry_run": False})
-    else:
-        dry_plan_action(input_data, "speech-to-text", "Transcribe speech to text/subtitles", {"input_path": str(source), "output_path": str(output), "engine": engine, "reason": "dry_run requested or STT dependency unavailable"})
+        engine_name = "whisper"
+        detected_language = result.get("language", language)
+
+    write_text_format(output, text, fmt, segments)
+    record_artifact(input_data, "stt", {
+        "engine": engine_name,
+        "input_path": str(source),
+        "working_input_path": str(working_source),
+        "output_path": str(output),
+        "format": fmt,
+        "language": detected_language,
+        "segments": len(segments),
+        "extraction": extraction,
+    })
+    ok({"action": "stt", "engine": engine_name, "input_path": str(source), "working_input_path": str(working_source), "output_path": str(output), "format": fmt, "segments": len(segments), "dry_run": False})
 
 
 def translate(input_data: dict) -> None:

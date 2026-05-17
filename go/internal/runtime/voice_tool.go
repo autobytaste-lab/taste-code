@@ -60,6 +60,7 @@ func voiceToolInputSchema() map[string]interface{} {
 			"stems":                       map[string]interface{}{"type": "string", "description": "Requested audio stems, such as vocals,accompaniment."},
 			"format":                      map[string]interface{}{"type": "string", "description": "Output format, such as mp3, wav, srt, vtt, txt, json."},
 			"dry_run":                     map[string]interface{}{"type": "boolean", "description": "Validate and plan commands without running heavy external tools."},
+			"validate":                    map[string]interface{}{"type": "boolean", "description": "Alias for planning-only validation; checks inputs, formats, and dependencies without heavy model execution."},
 			"workspace":                   map[string]interface{}{"type": "string", "description": "Optional project workspace override. Defaults to active TasteCode workspace."},
 			"cwd":                         map[string]interface{}{"type": "string", "description": "Alias for workspace."},
 			"planning_dir":                map[string]interface{}{"type": "string", "description": "Planning directory path. Defaults to .planning."},
