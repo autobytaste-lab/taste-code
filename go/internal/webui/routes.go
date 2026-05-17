@@ -128,6 +128,7 @@ func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ui/errors", s.handleUIErrors)
 	mux.HandleFunc("/api/turn", s.handleTurn)
 	mux.HandleFunc("/api/turn/stop", s.handleTurnStop)
+	mux.HandleFunc("/api/voice/transcribe", s.handleVoiceTranscribe)
 	mux.HandleFunc("/api/workforce", s.handleWorkforce)
 	mux.HandleFunc("/api/workforce/events", s.handleWorkforceEvents)
 	mux.HandleFunc("/api/ask/", s.handleAsk)

@@ -255,6 +255,9 @@ func waitAutonomousTeam(parent context.Context, teamID string, timeout time.Dura
 			var team map[string]interface{}
 			if json.Unmarshal([]byte(raw), &team) == nil {
 				status := stringValue(team["status"])
+				if teamOrchestrationActive(team) {
+					status = TeamRunning.String()
+				}
 				if status == TeamCompleted.String() || status == TeamFailed.String() || status == TeamDeleted.String() {
 					return team, nil
 				}
@@ -265,6 +268,22 @@ func waitAutonomousTeam(parent context.Context, teamID string, timeout time.Dura
 			return nil, ctx.Err()
 		case <-ticker.C:
 		}
+	}
+}
+
+func teamOrchestrationActive(team map[string]interface{}) bool {
+	if team == nil {
+		return false
+	}
+	orchestration, _ := team["orchestration"].(map[string]interface{})
+	if orchestration == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(stringValue(orchestration["status"]))) {
+	case "waiting", "merging", "verifying", "synthesizing":
+		return true
+	default:
+		return false
 	}
 }
 

@@ -308,6 +308,134 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
   }
 
+  Future<void> _toggleVoiceRecording() async {
+    if (_voiceTranscribing || !mounted) {
+      return;
+    }
+    if (_voiceRecording) {
+      await _stopVoiceRecordingAndTranscribe();
+      return;
+    }
+    await _startVoiceRecording();
+  }
+
+  Future<void> _startVoiceRecording() async {
+    if (kIsWeb) {
+      _setHomeState(() {
+        _status = 'voice recording unavailable';
+        _messages.add(ChatMessage.assistant(
+          'Live microphone recording is not available in the web UI yet. Run the desktop app to use voice input.',
+        ));
+      });
+      return;
+    }
+    try {
+      final allowed = await _voiceRecorder.hasPermission();
+      if (!allowed) {
+        if (!mounted) {
+          return;
+        }
+        _setHomeState(() {
+          _status = 'microphone permission denied';
+          _messages.add(ChatMessage.assistant(
+            'Microphone permission is required to record speech for TasteCode voice input.',
+          ));
+        });
+        return;
+      }
+      final root = await _ensureUploadRoot();
+      final path =
+          '${root.path}/tastecode_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await _voiceRecorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 128000,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+        path: path,
+      );
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _voiceRecording = true;
+        _status = 'recording voice — tap mic to stop';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _voiceRecording = false;
+        _voiceTranscribing = false;
+        _status = 'voice recording failed';
+        _messages.add(ChatMessage.assistant('Voice recording failed: $error'));
+      });
+    }
+  }
+
+  Future<void> _stopVoiceRecordingAndTranscribe() async {
+    String? path;
+    try {
+      _setHomeState(() {
+        _voiceRecording = false;
+        _voiceTranscribing = true;
+        _status = 'stopping voice recording';
+      });
+      path = await _voiceRecorder.stop();
+      if (path == null || path.trim().isEmpty) {
+        if (!mounted) {
+          return;
+        }
+        _setHomeState(() {
+          _voiceTranscribing = false;
+          _status = 'no voice recording captured';
+        });
+        return;
+      }
+      _setHomeState(() {
+        _status = 'transcribing voice';
+      });
+      final file = XFile(path);
+      final transcription = await _api.transcribeVoiceFile(file);
+      if (!mounted) {
+        return;
+      }
+      final transcript = transcription.text.trim();
+      _setHomeState(() {
+        _voiceTranscribing = false;
+        if (transcript.isEmpty) {
+          _status = 'no speech detected';
+          _messages.add(ChatMessage.assistant(
+            'No speech was detected in the microphone recording.',
+          ));
+          return;
+        }
+        final existing = _inputController.text.trim();
+        _inputController.text =
+            existing.isEmpty ? transcript : '$existing\n$transcript';
+        _inputController.selection = TextSelection.collapsed(
+          offset: _inputController.text.length,
+        );
+        _status = 'voice transcribed';
+      });
+      _focusNode.requestFocus();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _voiceRecording = false;
+        _voiceTranscribing = false;
+        _status = 'voice transcription failed';
+        _messages.add(ChatMessage.assistant(
+          'Voice transcription failed. Start /Users/dev/autobytaste/taste-code/go/plugins/voice/services/whisper_mlx/run.sh and try again.\n\n$error',
+        ));
+      });
+    }
+  }
+
   Future<void> _addAttachmentFiles(Iterable<XFile> files) async {
     await _addAttachmentPaths(files.map((file) => file.path));
   }

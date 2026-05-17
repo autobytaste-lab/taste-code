@@ -647,11 +647,9 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 	}
 
 	// Track usage
-	if chunk.Usage != nil && (chunk.Usage.PromptTokens > 0 || chunk.Usage.CompletionTokens > 0) {
-		p.state.usage = &types.TokenUsage{
-			InputTokens:  uint32(chunk.Usage.PromptTokens),
-			OutputTokens: uint32(chunk.Usage.CompletionTokens),
-		}
+	if openAIUsageHasTokens(chunk.Usage) {
+		usage := openAIUsageToTokenUsage(chunk.Usage)
+		p.state.usage = &usage
 	}
 
 	for _, choice := range chunk.Choices {
@@ -734,7 +732,7 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 	}
 
 	// Emit usage if present in chunk (OpenAI sends it per-chunk with stream_options)
-	if chunk.Usage != nil && chunk.Usage.CompletionTokens > 0 {
+	if openAIUsageHasTokens(chunk.Usage) {
 		events <- types.NewUsageEvent(*p.state.usage)
 	}
 }
@@ -820,14 +818,11 @@ func parseChatCompletionResponse(body string, maxTokens int) ([]types.AssistantE
 	stopReason := normalizeFinishReason(choice.FinishReason)
 	var usage types.TokenUsage
 	if resp.Usage != nil {
-		usage = types.TokenUsage{
-			InputTokens:  uint32(resp.Usage.PromptTokens),
-			OutputTokens: uint32(resp.Usage.CompletionTokens),
-		}
+		usage = openAIUsageToTokenUsage(resp.Usage)
 	}
 
 	events = append(events, types.AssistantEvent{Type: "message_delta", StopReason: stopReason})
-	events = append(events, types.AssistantEvent{Type: "usage", TokenUsage: usage})
+	events = append(events, types.NewUsageEvent(usage))
 	events = append(events, types.AssistantEvent{Type: "message_stop"})
 
 	return events, nil
@@ -960,9 +955,14 @@ type responseToolFunction struct {
 }
 
 type openAiUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens        int                    `json:"prompt_tokens"`
+	CompletionTokens    int                    `json:"completion_tokens"`
+	TotalTokens         int                    `json:"total_tokens"`
+	PromptTokensDetails openAiPromptTokenStats `json:"prompt_tokens_details,omitempty"`
+}
+
+type openAiPromptTokenStats struct {
+	CachedTokens int `json:"cached_tokens,omitempty"`
 }
 
 type chatCompletionChunk struct {
@@ -992,6 +992,40 @@ type deltaToolCall struct {
 type deltaFunction struct {
 	Name      string `json:"name,omitempty"`
 	Arguments string `json:"arguments,omitempty"`
+}
+
+func openAIUsageToTokenUsage(usage *openAiUsage) types.TokenUsage {
+	if usage == nil {
+		return types.TokenUsage{}
+	}
+	cacheRead := usage.PromptTokensDetails.CachedTokens
+	if cacheRead < 0 {
+		cacheRead = 0
+	}
+	inputTokens := usage.PromptTokens - cacheRead
+	if inputTokens < 0 {
+		inputTokens = 0
+	}
+	totalTokens := usage.TotalTokens
+	if totalTokens <= 0 {
+		totalTokens = inputTokens + cacheRead + usage.CompletionTokens
+	}
+	return types.TokenUsage{
+		InputTokens:    uint32FromNonNegativeInt(inputTokens),
+		OutputTokens:   uint32FromNonNegativeInt(usage.CompletionTokens),
+		CacheReadInput: uint32FromNonNegativeInt(cacheRead),
+		TotalTokens:    uint32FromNonNegativeInt(totalTokens),
+	}
+}
+
+func openAIUsageHasTokens(usage *openAiUsage) bool {
+	if usage == nil {
+		return false
+	}
+	return usage.PromptTokens > 0 ||
+		usage.CompletionTokens > 0 ||
+		usage.TotalTokens > 0 ||
+		usage.PromptTokensDetails.CachedTokens > 0
 }
 
 // --- Jitter counter for retry decorrelation ---

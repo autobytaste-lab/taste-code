@@ -105,9 +105,6 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         _ensureAssistantForChat(entry.key).appendText(entry.value);
         shouldScrollActive = true;
       }
-      for (final entry in activeEntries) {
-        _applyActiveAssistantTextToSummary(entry.key, entry.value);
-      }
       if (activeEntries.isNotEmpty) {
         _chatPerformanceProbe.recordStreamTextFlush(
           _chatPerformanceSnapshotFor(activeEntries.last.key),

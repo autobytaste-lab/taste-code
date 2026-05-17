@@ -138,6 +138,66 @@ func TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault(t *testing
 	}
 }
 
+func TestClientExplicitConfigBaseURLOverridesGlobalOpenAIBaseURLEnv(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:1234/v1")
+	provider := "codex"
+	model := "gpt-5.5"
+	baseURL := CodexBackendBaseURL()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         &baseURL,
+			Auth:            "oauth",
+			OAuthProvider:   "codex",
+		},
+	}
+
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if got := client.BaseURL(); got != CodexBackendBaseURL() {
+		t.Fatalf("BaseURL = %q, want configured Codex backend; OPENAI_BASE_URL must not win", got)
+	}
+	if !client.usesOpenAICodexBackend() {
+		t.Fatalf("client should use Codex backend, got baseURL %q", client.BaseURL())
+	}
+}
+
+func TestClientNamedProviderBaseURLOverridesGlobalOpenAIBaseURLEnv(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:1234/v1")
+	provider := "codex"
+	model := "gpt-5.5"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"codex": {
+					Type:          "codex",
+					BaseURL:       CodexBackendBaseURL(),
+					Auth:          "oauth",
+					OAuthProvider: "codex",
+				},
+			},
+		},
+	}
+
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if got := client.BaseURL(); got != CodexBackendBaseURL() {
+		t.Fatalf("BaseURL = %q, want named provider Codex backend; OPENAI_BASE_URL must not win", got)
+	}
+	if !client.usesOpenAICodexBackend() {
+		t.Fatalf("client should use Codex backend, got baseURL %q", client.BaseURL())
+	}
+}
+
 func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
 	client := newSharedHTTPClient()
 	if client.Timeout != 0 {
@@ -519,7 +579,7 @@ func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testi
 		fmt.Fprint(w, "event: response.function_call_arguments.done\n")
 		fmt.Fprint(w, "data: {\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_read\",\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"README.md\\\"}\"}\n\n")
 		fmt.Fprint(w, "event: response.completed\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":7,\"output_tokens\":3,\"total_tokens\":10}}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":7,\"input_tokens_details\":{\"cached_tokens\":5},\"output_tokens\":3,\"total_tokens\":10}}}\n\n")
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
@@ -569,8 +629,8 @@ func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testi
 	if toolUse == nil || toolUse.ToolUseID != "call_read" || toolUse.ToolName != "read_file" || toolUse.ToolInput != `{"path":"README.md"}` {
 		t.Fatalf("tool use = %#v, want read_file call", toolUse)
 	}
-	if usage == nil || usage.InputTokens != 7 || usage.OutputTokens != 3 {
-		t.Fatalf("usage = %#v, want 7/3", usage)
+	if usage == nil || usage.InputTokens != 2 || usage.CacheReadInput != 5 || usage.OutputTokens != 3 || usage.TotalTokens != 10 {
+		t.Fatalf("usage = %#v, want input=2 cache_read=5 output=3 total=10", usage)
 	}
 }
 
@@ -988,6 +1048,9 @@ func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	if req["instructions"] != "You are helpful." || req["temperature"] != temp || req["tool_choice"] != "auto" {
 		t.Fatalf("unexpected optional fields in body: %#v", req)
 	}
+	if key, ok := req["prompt_cache_key"].(string); !ok || key == "" {
+		t.Fatalf("prompt_cache_key = %#v, want non-empty string", req["prompt_cache_key"])
+	}
 	if _, ok := req["input"].([]interface{}); !ok {
 		t.Fatalf("input = %#v, want Responses input array", req["input"])
 	}
@@ -1000,6 +1063,71 @@ func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	requireStringSet(t, params["required"], []string{"location", "unit"})
 	if params["additionalProperties"] != false {
 		t.Fatalf("parameters.additionalProperties = %v, want false", params["additionalProperties"])
+	}
+}
+
+func TestBuildOpenAIResponsesPromptCacheKeyIgnoresNewestUserInput(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
+	opts := SendOptions{
+		SystemPrompt: "stable instructions\n" + systemPromptDynamicBoundary + "\nbranch status changes often",
+		MaxTokens:    64,
+	}
+
+	firstBody, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("first user request"),
+	}, opts, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest first error: %v", err)
+	}
+	secondBody, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("second user request"),
+	}, opts, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest second error: %v", err)
+	}
+
+	first := map[string]interface{}{}
+	second := map[string]interface{}{}
+	if err := json.Unmarshal(firstBody, &first); err != nil {
+		t.Fatalf("failed to unmarshal first request: %v", err)
+	}
+	if err := json.Unmarshal(secondBody, &second); err != nil {
+		t.Fatalf("failed to unmarshal second request: %v", err)
+	}
+	if first["prompt_cache_key"] == "" || first["prompt_cache_key"] != second["prompt_cache_key"] {
+		t.Fatalf("prompt_cache_key changed with newest user input: first=%#v second=%#v", first["prompt_cache_key"], second["prompt_cache_key"])
+	}
+
+	changedDynamicOpts := opts
+	changedDynamicOpts.SystemPrompt = "stable instructions\n" + systemPromptDynamicBoundary + "\ndifferent volatile task context"
+	dynamicBody, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("second user request"),
+	}, changedDynamicOpts, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest dynamic error: %v", err)
+	}
+	dynamic := map[string]interface{}{}
+	if err := json.Unmarshal(dynamicBody, &dynamic); err != nil {
+		t.Fatalf("failed to unmarshal dynamic request: %v", err)
+	}
+	if first["prompt_cache_key"] != dynamic["prompt_cache_key"] {
+		t.Fatalf("prompt_cache_key changed with dynamic suffix: first=%#v dynamic=%#v", first["prompt_cache_key"], dynamic["prompt_cache_key"])
+	}
+
+	changedStableOpts := opts
+	changedStableOpts.SystemPrompt = "different stable instructions\n" + systemPromptDynamicBoundary + "\nbranch status changes often"
+	thirdBody, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
+		types.NewUserText("second user request"),
+	}, changedStableOpts, "gpt-4.1", 64, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest third error: %v", err)
+	}
+	third := map[string]interface{}{}
+	if err := json.Unmarshal(thirdBody, &third); err != nil {
+		t.Fatalf("failed to unmarshal third request: %v", err)
+	}
+	if first["prompt_cache_key"] == third["prompt_cache_key"] {
+		t.Fatalf("prompt_cache_key did not change with stable prefix: key=%#v", first["prompt_cache_key"])
 	}
 }
 
@@ -1387,6 +1515,9 @@ func TestBuildRequestOpenAI(t *testing.T) {
 	}
 	if _, ok := userMsg["blocks"]; ok {
 		t.Fatalf("OpenAI wire message must not include internal blocks field: %+v", userMsg)
+	}
+	if key, ok := req["prompt_cache_key"].(string); !ok || key == "" {
+		t.Fatalf("prompt_cache_key = %#v, want non-empty string", req["prompt_cache_key"])
 	}
 }
 
@@ -2305,7 +2436,7 @@ func TestClientCapabilitiesFromConfigOverride(t *testing.T) {
 	}
 }
 
-func TestClientOpenAIBaseURLEnvOverridesConfig(t *testing.T) {
+func TestClientOpenAIBaseURLConfigOverridesEnv(t *testing.T) {
 	configURL := "https://settings.example.com/v1"
 	envURL := "http://localhost:12345/v1"
 	model := "gpt-4o"
@@ -2323,8 +2454,30 @@ func TestClientOpenAIBaseURLEnvOverridesConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient error: %v", err)
 	}
-	if client.BaseURL() != envURL {
-		t.Fatalf("base URL = %q, want OPENAI_BASE_URL %q", client.BaseURL(), envURL)
+	if client.BaseURL() != configURL {
+		t.Fatalf("base URL = %q, want configured baseURL %q", client.BaseURL(), configURL)
+	}
+}
+
+func TestClientAPIKeyConfigOverridesEnv(t *testing.T) {
+	model := "gpt-4o"
+	configKey := "sk-settings"
+	t.Setenv("OPENAI_API_KEY", "sk-env")
+
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: ptrString("openai"),
+			APIKey:          configKey,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if got := client.providerAPIKey(); got != configKey {
+		t.Fatalf("provider API key = %q, want configured settings key", got)
 	}
 }
 

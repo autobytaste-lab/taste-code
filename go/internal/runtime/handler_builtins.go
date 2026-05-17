@@ -529,6 +529,7 @@ type taskPacketRouteInput struct {
 	Cwd                   string
 	Responsibility        string
 	Privacy               string
+	MergePolicy           string
 	Complexity            string
 	Model                 string
 	Provider              string
@@ -591,8 +592,15 @@ type teamAgentLaunch struct {
 	Model                 string
 	Provider              string
 	BaseURL               string
+	OpenAIAPI             string
+	APIKeyEnv             string
+	Auth                  string
+	OAuthProvider         string
+	OAuthTokenEnv         string
+	OAuthTokenPath        string
 	Responsibility        string
 	Privacy               string
+	MergePolicy           string
 	Complexity            string
 	RequiredCapabilities  []string
 	PreferredCapabilities []string
@@ -605,9 +613,15 @@ type teamAgentLaunch struct {
 
 // handleTeamCreateBuiltin handles team creation.
 func handleTeamCreateBuiltin(input string) (string, error) {
+	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{})
+}
+
+func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRoute) (string, error) {
 	var params struct {
 		Name        string        `json:"name"`
 		Tasks       []interface{} `json:"tasks"`
+		Agents      []interface{} `json:"agents"`
+		Lanes       []interface{} `json:"lanes"`
 		PlanningDir string        `json:"planning_dir"`
 		Cwd         string        `json:"cwd"`
 		Phase       string        `json:"phase"`
@@ -616,117 +630,47 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("invalid team_create input: %w", err)
 	}
 	params.Name = strings.TrimSpace(params.Name)
-	logger.Default().Debug("team_create requested", "name", params.Name, "raw_task_count", len(params.Tasks))
+	rawItems := make([]interface{}, 0, len(params.Tasks)+len(params.Agents)+len(params.Lanes))
+	rawItems = append(rawItems, params.Tasks...)
+	rawItems = append(rawItems, params.Agents...)
+	rawItems = append(rawItems, params.Lanes...)
+	logger.Default().Debug("team_create requested", "name", params.Name, "raw_task_count", len(params.Tasks), "raw_agent_count", len(params.Agents), "raw_lane_count", len(params.Lanes), "raw_item_count", len(rawItems))
 
-	taskIDs := make([]string, 0, len(params.Tasks))
-	launches := make([]teamAgentLaunch, 0, len(params.Tasks))
+	taskIDs := make([]string, 0, len(rawItems))
+	launches := make([]teamAgentLaunch, 0, len(rawItems))
 	warnings := []string{}
-	for _, task := range params.Tasks {
+	for _, task := range rawItems {
 		taskMap, ok := task.(map[string]interface{})
 		if !ok {
 			continue
 		}
-		if taskID, ok := taskMap["task_id"].(string); ok && taskID != "" {
-			subagentType, _ := taskMap["subagent_type"].(string)
-			name, _ := taskMap["name"].(string)
-			model, _ := taskMap["model"].(string)
-			provider, _ := taskMap["provider"].(string)
-			baseURL := stringValue(taskMap["base_url"])
-			if strings.TrimSpace(baseURL) == "" {
-				baseURL = stringValue(taskMap["baseURL"])
-			}
-			responsibility, _ := taskMap["responsibility"].(string)
-			privacy, _ := taskMap["privacy"].(string)
-			complexity, _ := taskMap["complexity"].(string)
-			requiredCapabilities := parseRawStringList(taskMap["required_capabilities"])
-			preferredCapabilities := parseRawStringList(taskMap["preferred_capabilities"])
-			hasImageInput, _ := taskMap["has_image_input"].(bool)
-			outputKind, _ := taskMap["output_kind"].(string)
-			toolUsing := optionalBool(taskMap["tool_using"])
-			workspaceDir, _ := taskMap["workspace_dir"].(string)
-			isolate := true
-			if raw, ok := taskMap["isolate_workspace"].(bool); ok {
-				isolate = raw
-			}
+		if taskID := teamCreateTaskID(taskMap); taskID != "" {
 			taskIDs = append(taskIDs, taskID)
 			if existing := defaultTaskRegistry.Get(taskID); existing != nil {
 				description := ""
 				if existing.Description != nil {
 					description = *existing.Description
 				}
-				launches = append(launches, teamAgentLaunch{
-					TaskID:                taskID,
-					Prompt:                existing.Prompt,
-					Description:           description,
-					SubagentType:          subagentType,
-					Name:                  name,
-					Model:                 model,
-					Provider:              provider,
-					BaseURL:               baseURL,
-					Responsibility:        responsibility,
-					Privacy:               privacy,
-					Complexity:            complexity,
-					RequiredCapabilities:  requiredCapabilities,
-					PreferredCapabilities: preferredCapabilities,
-					HasImageInput:         hasImageInput,
-					OutputKind:            outputKind,
-					ToolUsing:             toolUsing,
-					Isolate:               &isolate,
-					WorkspaceDir:          workspaceDir,
-				})
+				launch := teamAgentLaunchFromMap(taskMap, params.Cwd, existing.Prompt, description)
+				launch.TaskID = taskID
+				launches = append(launches, launch)
+			} else if launch := teamAgentLaunchFromMap(taskMap, params.Cwd, "", ""); strings.TrimSpace(launch.Prompt) != "" {
+				launch.TaskID = taskID
+				launches = append(launches, launch)
+				warnings = append(warnings, fmt.Sprintf("task %s is not in the local task registry; launching from provided lane prompt", taskID))
 			} else {
 				warnings = append(warnings, fmt.Sprintf("task %s is not in the local task registry; skipped agent launch", taskID))
 			}
 			continue
 		}
-		prompt, _ := taskMap["prompt"].(string)
-		if prompt == "" {
+		launch := teamAgentLaunchFromMap(taskMap, params.Cwd, "", "")
+		if strings.TrimSpace(launch.Prompt) == "" {
 			continue
 		}
-		description, _ := taskMap["description"].(string)
-		subagentType, _ := taskMap["subagent_type"].(string)
-		name, _ := taskMap["name"].(string)
-		model, _ := taskMap["model"].(string)
-		provider, _ := taskMap["provider"].(string)
-		baseURL := stringValue(taskMap["base_url"])
-		if strings.TrimSpace(baseURL) == "" {
-			baseURL = stringValue(taskMap["baseURL"])
-		}
-		responsibility, _ := taskMap["responsibility"].(string)
-		privacy, _ := taskMap["privacy"].(string)
-		complexity, _ := taskMap["complexity"].(string)
-		requiredCapabilities := parseRawStringList(taskMap["required_capabilities"])
-		preferredCapabilities := parseRawStringList(taskMap["preferred_capabilities"])
-		hasImageInput, _ := taskMap["has_image_input"].(bool)
-		outputKind, _ := taskMap["output_kind"].(string)
-		toolUsing := optionalBool(taskMap["tool_using"])
-		workspaceDir, _ := taskMap["workspace_dir"].(string)
-		isolate := true
-		if raw, ok := taskMap["isolate_workspace"].(bool); ok {
-			isolate = raw
-		}
-		created := defaultTaskRegistry.Create(prompt, description)
+		created := defaultTaskRegistry.Create(launch.Prompt, launch.Description)
 		taskIDs = append(taskIDs, created.TaskID)
-		launches = append(launches, teamAgentLaunch{
-			TaskID:                created.TaskID,
-			Prompt:                prompt,
-			Description:           description,
-			SubagentType:          subagentType,
-			Name:                  name,
-			Model:                 model,
-			Provider:              provider,
-			BaseURL:               baseURL,
-			Responsibility:        responsibility,
-			Privacy:               privacy,
-			Complexity:            complexity,
-			RequiredCapabilities:  requiredCapabilities,
-			PreferredCapabilities: preferredCapabilities,
-			HasImageInput:         hasImageInput,
-			OutputKind:            outputKind,
-			ToolUsing:             toolUsing,
-			Isolate:               &isolate,
-			WorkspaceDir:          workspaceDir,
-		})
+		launch.TaskID = created.TaskID
+		launches = append(launches, launch)
 	}
 	if len(taskIDs) == 0 {
 		planningLaunches, planningWarnings, err := buildPlanningTeamLaunches(params.Cwd, params.PlanningDir, params.Phase)
@@ -772,7 +716,7 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	logger.Default().Debug("team_create launching agents", "name", params.Name, "task_count", len(taskIDs), "launch_count", len(launches), "warning_count", len(warnings))
 	for _, launch := range launches {
 		var inheritanceWarnings []string
-		launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch)
+		launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch, defaults)
 		warnings = append(warnings, inheritanceWarnings...)
 		description := strings.TrimSpace(launch.Description)
 		if description == "" {
@@ -798,6 +742,9 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		if privacy := strings.TrimSpace(launch.Privacy); privacy != "" {
 			agentInput.Privacy = &privacy
 		}
+		if mergePolicy := teamLaunchMergePolicy(launch); mergePolicy != "" {
+			agentInput.MergePolicy = &mergePolicy
+		}
 		agentInput.RequiredCapabilities = append([]string(nil), launch.RequiredCapabilities...)
 		agentInput.PreferredCapabilities = append([]string(nil), launch.PreferredCapabilities...)
 		if strings.TrimSpace(launch.Model) != "" {
@@ -808,6 +755,24 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 		if strings.TrimSpace(launch.BaseURL) != "" {
 			agentInput.BaseURL = &launch.BaseURL
+		}
+		if strings.TrimSpace(launch.OpenAIAPI) != "" {
+			agentInput.OpenAIAPI = &launch.OpenAIAPI
+		}
+		if strings.TrimSpace(launch.APIKeyEnv) != "" {
+			agentInput.APIKeyEnv = &launch.APIKeyEnv
+		}
+		if strings.TrimSpace(launch.Auth) != "" {
+			agentInput.Auth = &launch.Auth
+		}
+		if strings.TrimSpace(launch.OAuthProvider) != "" {
+			agentInput.OAuthProvider = &launch.OAuthProvider
+		}
+		if strings.TrimSpace(launch.OAuthTokenEnv) != "" {
+			agentInput.OAuthTokenEnv = &launch.OAuthTokenEnv
+		}
+		if strings.TrimSpace(launch.OAuthTokenPath) != "" {
+			agentInput.OAuthTokenPath = &launch.OAuthTokenPath
 		}
 		routeDecision, routeWarnings := resolveTeamAgentRoute(launch)
 		warnings = append(warnings, routeWarnings...)
@@ -854,6 +819,7 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 			"model":                  agent.Model,
 			"provider":               agent.Provider,
 			"base_url":               agent.BaseURL,
+			"merge_policy":           agent.MergePolicy,
 			"responsibility":         agent.Responsibility,
 			"privacy":                agent.Privacy,
 			"model_entry_id":         agent.ModelEntryID,
@@ -875,6 +841,13 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	}
 
 	team := defaultTeamRegistry.Create(params.Name, taskIDs, agentIDs)
+	startTeamOrchestrator(defaultTeamRegistry, team, teamOrchestratorOptions{
+		WorkspaceDir: resolvedTeamWorkspaceDir(params.Cwd, launches),
+		Enabled:      true,
+	})
+	if updated, ok := defaultTeamRegistry.Get(team.TeamID); ok {
+		team = updated
+	}
 	logger.Default().Debug("team_create completed", "team_id", team.TeamID, "name", team.Name, "task_count", len(taskIDs), "agent_count", len(agentIDs), "warnings", warnings)
 	for _, taskID := range taskIDs {
 		if err := defaultTaskRegistry.AssignTeam(taskID, team.TeamID); err != nil {
@@ -883,16 +856,17 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 	}
 	result, _ := toJSON(map[string]interface{}{
-		"team_id":     team.TeamID,
-		"name":        team.Name,
-		"task_count":  len(team.TaskIDs),
-		"task_ids":    team.TaskIDs,
-		"agent_count": len(agentIDs),
-		"agent_ids":   agentIDs,
-		"agents":      agents,
-		"status":      team.Status.String(),
-		"created_at":  team.CreatedAt,
-		"warnings":    warnings,
+		"team_id":       team.TeamID,
+		"name":          team.Name,
+		"task_count":    len(team.TaskIDs),
+		"task_ids":      team.TaskIDs,
+		"agent_count":   len(agentIDs),
+		"agent_ids":     agentIDs,
+		"agents":        agents,
+		"status":        team.Status.String(),
+		"orchestration": buildTeamOrchestrationSnapshot(team.Orchestration),
+		"created_at":    team.CreatedAt,
+		"warnings":      warnings,
 	})
 	return result, nil
 }
@@ -929,6 +903,94 @@ func buildPlanningTeamLaunches(cwd, planningDir, phaseFilter string) ([]teamAgen
 		})
 	}
 	return launches, nil, nil
+}
+
+func resolvedTeamWorkspaceDir(cwd string, launches []teamAgentLaunch) string {
+	if workspace := strings.TrimSpace(cwd); workspace != "" {
+		if abs, err := filepath.Abs(workspace); err == nil {
+			return abs
+		}
+		return workspace
+	}
+	for _, launch := range launches {
+		if workspace := strings.TrimSpace(launch.WorkspaceDir); workspace != "" {
+			if abs, err := filepath.Abs(workspace); err == nil {
+				return abs
+			}
+			return workspace
+		}
+	}
+	if workspace, err := os.Getwd(); err == nil {
+		return workspace
+	}
+	return ""
+}
+
+func teamCreateTaskID(taskMap map[string]interface{}) string {
+	return firstNonEmpty(
+		stringValue(taskMap["task_id"]),
+		stringValue(taskMap["taskId"]),
+		stringValue(taskMap["id"]),
+	)
+}
+
+func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, existingPrompt, existingDescription string) teamAgentLaunch {
+	prompt := firstNonEmpty(
+		existingPrompt,
+		stringValue(taskMap["prompt"]),
+		stringValue(taskMap["instructions"]),
+		stringValue(taskMap["instruction"]),
+		stringValue(taskMap["goal"]),
+		stringValue(taskMap["objective"]),
+		stringValue(taskMap["task"]),
+		stringValue(taskMap["description"]),
+	)
+	description := firstNonEmpty(
+		existingDescription,
+		stringValue(taskMap["description"]),
+		stringValue(taskMap["title"]),
+		stringValue(taskMap["name"]),
+		prompt,
+	)
+	workspaceDir := firstNonEmpty(
+		stringValue(taskMap["workspace_dir"]),
+		stringValue(taskMap["workspaceDir"]),
+		stringValue(taskMap["cwd"]),
+		fallbackWorkspace,
+	)
+	baseURL := firstNonEmpty(stringValue(taskMap["base_url"]), stringValue(taskMap["baseURL"]))
+	isolate := true
+	if raw, ok := taskMap["isolate_workspace"].(bool); ok {
+		isolate = raw
+	} else if raw, ok := taskMap["isolateWorkspace"].(bool); ok {
+		isolate = raw
+	}
+	return teamAgentLaunch{
+		Prompt:                prompt,
+		Description:           description,
+		SubagentType:          firstNonEmpty(stringValue(taskMap["subagent_type"]), stringValue(taskMap["subagentType"]), stringValue(taskMap["type"])),
+		Name:                  firstNonEmpty(stringValue(taskMap["name"]), stringValue(taskMap["agent_name"]), stringValue(taskMap["agentName"])),
+		Model:                 stringValue(taskMap["model"]),
+		Provider:              stringValue(taskMap["provider"]),
+		BaseURL:               baseURL,
+		OpenAIAPI:             firstNonEmpty(stringValue(taskMap["openAIAPI"]), stringValue(taskMap["openaiAPI"]), stringValue(taskMap["openai_api"]), stringValue(taskMap["api"])),
+		APIKeyEnv:             firstNonEmpty(stringValue(taskMap["apiKeyEnv"]), stringValue(taskMap["api_key_env"])),
+		Auth:                  firstNonEmpty(stringValue(taskMap["auth"]), stringValue(taskMap["authMode"]), stringValue(taskMap["auth_mode"])),
+		OAuthProvider:         firstNonEmpty(stringValue(taskMap["oauthProvider"]), stringValue(taskMap["oauth_provider"])),
+		OAuthTokenEnv:         firstNonEmpty(stringValue(taskMap["oauthTokenEnv"]), stringValue(taskMap["oauth_token_env"])),
+		OAuthTokenPath:        firstNonEmpty(stringValue(taskMap["oauthTokenPath"]), stringValue(taskMap["oauth_token_path"])),
+		Responsibility:        firstNonEmpty(stringValue(taskMap["responsibility"]), stringValue(taskMap["role"])),
+		Privacy:               stringValue(taskMap["privacy"]),
+		MergePolicy:           firstNonEmpty(stringValue(taskMap["merge_policy"]), stringValue(taskMap["mergePolicy"])),
+		Complexity:            stringValue(taskMap["complexity"]),
+		RequiredCapabilities:  parseRawStringList(taskMap["required_capabilities"]),
+		PreferredCapabilities: parseRawStringList(taskMap["preferred_capabilities"]),
+		HasImageInput:         boolValue(taskMap["has_image_input"]) || boolValue(taskMap["hasImageInput"]),
+		OutputKind:            firstNonEmpty(stringValue(taskMap["output_kind"]), stringValue(taskMap["outputKind"])),
+		ToolUsing:             firstOptionalBool(taskMap["tool_using"], taskMap["toolUsing"]),
+		Isolate:               &isolate,
+		WorkspaceDir:          workspaceDir,
+	}
 }
 
 type planningRoadmapPhase struct {
@@ -1104,8 +1166,58 @@ func teamLaunchResponsibility(launch teamAgentLaunch) string {
 	}))
 }
 
-func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch) (teamAgentLaunch, []string) {
+func teamLaunchMergePolicy(launch teamAgentLaunch) string {
+	if policy := normalizeTeamMergePolicy(launch.MergePolicy); policy != "" {
+		return policy
+	}
+	switch modelrouting.NormalizeResponsibility(teamLaunchResponsibility(launch)) {
+	case modelrouting.ResponsibilityResearch,
+		modelrouting.ResponsibilityBusinessAnalysis,
+		modelrouting.ResponsibilityPlan,
+		modelrouting.ResponsibilityArchitecture,
+		modelrouting.ResponsibilityQA,
+		modelrouting.ResponsibilityReview,
+		modelrouting.ResponsibilitySummary,
+		modelrouting.ResponsibilityClassification,
+		modelrouting.ResponsibilityMultimodal:
+		return "none"
+	case modelrouting.ResponsibilityImplement,
+		modelrouting.ResponsibilityDebug,
+		modelrouting.ResponsibilityDocs:
+		return "required"
+	default:
+		return "auto"
+	}
+}
+
+func normalizeTeamMergePolicy(value string) string {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	normalized = strings.ReplaceAll(normalized, "-", "_")
+	normalized = strings.ReplaceAll(normalized, " ", "_")
+	switch normalized {
+	case "none", "no_merge", "readonly", "read_only", "summary_only":
+		return "none"
+	case "auto", "automatic":
+		return "auto"
+	case "required", "require", "must_merge", "merge":
+		return "required"
+	default:
+		return ""
+	}
+}
+
+func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefaultRoute) (teamAgentLaunch, []string) {
 	if strings.TrimSpace(launch.Provider) != "" {
+		return launch, nil
+	}
+	if provider := strings.TrimSpace(defaults.Provider); provider != "" {
+		launch.Provider = provider
+		if model := strings.TrimSpace(defaults.Model); model != "" {
+			launch.Model = model
+		}
+		if baseURL := strings.TrimSpace(defaults.BaseURL); baseURL != "" {
+			launch.BaseURL = baseURL
+		}
 		return launch, nil
 	}
 	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
@@ -1116,35 +1228,68 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch) (teamAgentLaunch, 
 		}
 		workspaceDir = cwd
 	}
-	settingsPath := filepath.Join(workspaceDir, ".tastecode", "settings.json")
-	settingsData, err := os.ReadFile(settingsPath)
+	cfg, err := config.LoadFromDir(workspaceDir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return launch, nil
-		}
-		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: read workspace settings: %v", launch.TaskID, err)}
+		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: load config: %v", launch.TaskID, err)}
 	}
-	var settings struct {
-		DefaultProvider   *string `json:"defaultProvider"`
-		AgentModelRouting struct {
-			Enabled bool `json:"enabled"`
-		} `json:"agentModelRouting"`
-	}
-	if err := json.Unmarshal(settingsData, &settings); err != nil {
-		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: parse workspace settings: %v", launch.TaskID, err)}
-	}
-	if settings.AgentModelRouting.Enabled {
+	if cfg.FeatureConfig.AgentModelRouting.Enabled {
 		return launch, nil
 	}
-	if settings.DefaultProvider == nil {
-		return launch, nil
-	}
-	provider := strings.TrimSpace(*settings.DefaultProvider)
+	provider := teamExplicitDefaultProvider(cfg)
 	if provider == "" {
 		return launch, nil
 	}
 	launch.Provider = provider
+	launch.OpenAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
+	launch.APIKeyEnv = strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv)
+	launch.Auth = strings.TrimSpace(cfg.FeatureConfig.Auth)
+	launch.OAuthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
+	launch.OAuthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
+	launch.OAuthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
 	return launch, nil
+}
+
+func teamExplicitDefaultProvider(cfg *config.RuntimeConfig) string {
+	if cfg == nil {
+		return ""
+	}
+	for i := len(cfg.LoadedEntries) - 1; i >= 0; i-- {
+		entry := cfg.LoadedEntries[i]
+		data, err := os.ReadFile(entry.Path)
+		if err != nil || strings.TrimSpace(string(data)) == "" {
+			continue
+		}
+		var doc map[string]interface{}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			continue
+		}
+		raw, ok := doc["defaultProvider"].(string)
+		if !ok {
+			continue
+		}
+		provider := strings.TrimSpace(raw)
+		if provider == "" || teamSettingsDocumentIsGeneratedDefault(doc) {
+			continue
+		}
+		return provider
+	}
+	return ""
+}
+
+func teamSettingsDocumentIsGeneratedDefault(doc map[string]interface{}) bool {
+	var defaults map[string]interface{}
+	if err := json.Unmarshal([]byte(config.DefaultSettingsJSON), &defaults); err != nil {
+		return false
+	}
+	docData, err := json.Marshal(doc)
+	if err != nil {
+		return false
+	}
+	defaultData, err := json.Marshal(defaults)
+	if err != nil {
+		return false
+	}
+	return string(docData) == string(defaultData)
 }
 
 func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
@@ -1215,6 +1360,24 @@ func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.R
 	if modelEntryID := strings.TrimSpace(decision.ModelEntryID); modelEntryID != "" {
 		input.ModelEntryID = &modelEntryID
 	}
+	if openAIAPI := strings.TrimSpace(decision.OpenAIAPI); openAIAPI != "" {
+		input.OpenAIAPI = &openAIAPI
+	}
+	if apiKeyEnv := strings.TrimSpace(decision.APIKeyEnv); apiKeyEnv != "" {
+		input.APIKeyEnv = &apiKeyEnv
+	}
+	if auth := strings.TrimSpace(decision.Auth); auth != "" {
+		input.Auth = &auth
+	}
+	if oauthProvider := strings.TrimSpace(decision.OAuthProvider); oauthProvider != "" {
+		input.OAuthProvider = &oauthProvider
+	}
+	if oauthTokenEnv := strings.TrimSpace(decision.OAuthTokenEnv); oauthTokenEnv != "" {
+		input.OAuthTokenEnv = &oauthTokenEnv
+	}
+	if oauthTokenPath := strings.TrimSpace(decision.OAuthTokenPath); oauthTokenPath != "" {
+		input.OAuthTokenPath = &oauthTokenPath
+	}
 	if selectedBy := strings.TrimSpace(decision.SelectedBy); selectedBy != "" {
 		input.SelectedBy = &selectedBy
 	}
@@ -1260,6 +1423,22 @@ func parseRawStringList(value interface{}) []string {
 func optionalBool(value interface{}) *bool {
 	if typed, ok := value.(bool); ok {
 		return &typed
+	}
+	return nil
+}
+
+func boolValue(value interface{}) bool {
+	if typed, ok := value.(bool); ok {
+		return typed
+	}
+	return false
+}
+
+func firstOptionalBool(values ...interface{}) *bool {
+	for _, value := range values {
+		if typed, ok := value.(bool); ok {
+			return &typed
+		}
 	}
 	return nil
 }
@@ -1351,7 +1530,8 @@ func handleTeamListBuiltin() (string, error) {
 // handleTeamDeleteBuiltin handles team deletion.
 func handleTeamDeleteBuiltin(input string) (string, error) {
 	var params struct {
-		TeamID string `json:"team_id"`
+		TeamID           string `json:"team_id"`
+		DeleteAgentFiles bool   `json:"delete_agent_files"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TeamID == "" {
 		return "", fmt.Errorf("team_delete requires team_id")
@@ -1361,18 +1541,83 @@ func handleTeamDeleteBuiltin(input string) (string, error) {
 		return "", err
 	}
 	logger.Default().Debug("team_delete requested", "team_id", team.TeamID, "name", team.Name, "agent_count", len(team.AgentIDs))
+	orchestratorCancelled := cancelTeamOrchestrator(team.TeamID)
+	cancelledAgents := tools.CancelAgents(team.AgentIDs)
 	cleanupWarnings := cleanupTeamManagedWorktrees(team)
+	if params.DeleteAgentFiles {
+		cleanupWarnings = append(cleanupWarnings, cleanupTeamAgentFiles(team)...)
+	}
 	if len(cleanupWarnings) > 0 {
 		logger.Default().Debug("team_delete cleanup warnings", "team_id", team.TeamID, "warnings", cleanupWarnings)
 	}
 	result, _ := toJSON(map[string]interface{}{
-		"team_id":  team.TeamID,
-		"name":     team.Name,
-		"status":   "deleted",
-		"message":  "Team deleted",
-		"warnings": cleanupWarnings,
+		"team_id":                team.TeamID,
+		"name":                   team.Name,
+		"status":                 "deleted",
+		"message":                "Team deleted",
+		"orchestrator_cancelled": orchestratorCancelled,
+		"cancelled_agent_count":  cancelledAgents,
+		"agent_files_deleted":    params.DeleteAgentFiles,
+		"warnings":               cleanupWarnings,
 	})
 	return result, nil
+}
+
+func handleTeamOrchestrateBuiltin(input string) (string, error) {
+	var params struct {
+		TeamID       string `json:"team_id"`
+		WorkspaceDir string `json:"workspace_dir"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || strings.TrimSpace(params.TeamID) == "" {
+		return "", fmt.Errorf("team_orchestrate requires team_id")
+	}
+	team, ok := defaultTeamRegistry.Get(params.TeamID)
+	if !ok {
+		return "", fmt.Errorf("team not found: %s", params.TeamID)
+	}
+	if team.Orchestration != nil && team.Orchestration.Status.IsActive() {
+		return toJSON(buildTeamStatusSnapshot(team))
+	}
+	workspaceDir := strings.TrimSpace(params.WorkspaceDir)
+	if workspaceDir == "" && team.Orchestration != nil {
+		workspaceDir = strings.TrimSpace(team.Orchestration.WorkspaceDir)
+	}
+	if workspaceDir == "" {
+		workspaceDir = resolvedTeamWorkspaceDir("", nil)
+	}
+	startTeamOrchestrator(defaultTeamRegistry, team, teamOrchestratorOptions{
+		WorkspaceDir: workspaceDir,
+		Enabled:      true,
+	})
+	if updated, ok := defaultTeamRegistry.Get(team.TeamID); ok {
+		team = updated
+	}
+	return toJSON(buildTeamStatusSnapshot(team))
+}
+
+func handleTeamCleanupBuiltin(input string) (string, error) {
+	var params struct {
+		TeamID           string `json:"team_id"`
+		DeleteAgentFiles bool   `json:"delete_agent_files"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || strings.TrimSpace(params.TeamID) == "" {
+		return "", fmt.Errorf("team_cleanup requires team_id")
+	}
+	team, ok := defaultTeamRegistry.Get(params.TeamID)
+	if !ok {
+		return "", fmt.Errorf("team not found: %s", params.TeamID)
+	}
+	warnings := cleanupTeamManagedWorktrees(team)
+	if params.DeleteAgentFiles {
+		warnings = append(warnings, cleanupTeamAgentFiles(team)...)
+	}
+	return toJSON(map[string]any{
+		"team_id":             team.TeamID,
+		"name":                team.Name,
+		"status":              team.Status.String(),
+		"agent_files_deleted": params.DeleteAgentFiles,
+		"warnings":            warnings,
+	})
 }
 
 // handleCronCreateBuiltin handles cron job creation.

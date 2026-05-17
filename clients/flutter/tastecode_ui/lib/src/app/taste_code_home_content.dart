@@ -61,6 +61,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.hydrating,
     required this.messages,
     required this.revision,
+    this.activeWorkforce,
+    this.activeWorkforceRunning = false,
     required this.scrollController,
     required this.workspacePath,
     required this.runtimeBaseUrl,
@@ -77,6 +79,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final bool hydrating;
   final List<ChatMessage> messages;
   final ValueListenable<int> revision;
+  final RuntimeWorkforce? activeWorkforce;
+  final bool activeWorkforceRunning;
   final ScrollController scrollController;
   final String workspacePath;
   final String runtimeBaseUrl;
@@ -117,68 +121,90 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       child: ValueListenableBuilder<int>(
         valueListenable: revision,
         builder: (context, _, __) {
-          return ListView.builder(
-            controller: scrollController,
-            padding: EdgeInsets.fromLTRB(
-              isMobileLayout(context) ? 14 : 24,
-              isMobileLayout(context) ? 16 : 26,
-              isMobileLayout(context) ? 14 : 24,
-              isMobileLayout(context) ? 12 : 18,
-            ),
-            itemCount: messages.length,
-            itemBuilder: (context, index) {
-              final message = messages[index];
-              final stableRow = message.turnDone ||
-                  index < messages.length - 1 ||
-                  message.role == MessageRole.user;
-              final row = _ConversationEntrance(
-                key: ValueKey(
-                  '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
+          final monitor = activeWorkforce;
+          final showFixedMonitor = monitor != null &&
+              !monitor.isEmpty &&
+              (activeWorkforceRunning || monitor.hasActiveAgents);
+          return Column(
+            children: [
+              if (showFixedMonitor)
+                _WorkforceMonitorPanel(
+                  workforce: monitor,
+                  active: activeWorkforceRunning || monitor.hasActiveAgents,
+                  fixed: true,
+                  onStopTurn: onStopTurn,
                 ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 850),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _MessageView(
-                          message: message,
-                          messageIndex: index,
-                          performanceProbe: performanceProbe,
-                          onAnswerAsk: onAnswerAsk,
-                          onStopTurn: onStopTurn,
-                          workspacePath: workspacePath,
-                          runtimeBaseUrl: runtimeBaseUrl,
-                          onShowArtifactInReview: (path) => onRightPanelCommand(
-                            RightPanelCommand.openArtifact(path: path),
-                          ),
-                          onOpenBrowserTarget: (target) => onRightPanelCommand(
-                            isHttpUrl(target)
-                                ? RightPanelCommand.openUrl(url: target)
-                                : RightPanelCommand.openArtifact(
-                                    path: target,
-                                    preferredSurface: 'browser',
-                                  ),
-                          ),
-                          onOpenArtifact: onOpenArtifact,
-                          turnChangeControls:
-                              turnChangeControlsForMessage(message),
-                          isLatestAssistant:
-                              message.role == MessageRole.assistant &&
-                                  index == messages.length - 1,
-                          deferLatestAssistantRichContent:
-                              deferLatestAssistantRichContent,
-                        ),
-                      ],
-                    ),
+              Expanded(
+                child: ListView.builder(
+                  controller: scrollController,
+                  padding: EdgeInsets.fromLTRB(
+                    isMobileLayout(context) ? 14 : 24,
+                    showFixedMonitor ? 6 : (isMobileLayout(context) ? 16 : 26),
+                    isMobileLayout(context) ? 14 : 24,
+                    isMobileLayout(context) ? 12 : 18,
                   ),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final message = messages[index];
+                    final isLatestAssistant =
+                        message.role == MessageRole.assistant &&
+                            index == messages.length - 1;
+                    final stableRow = message.turnDone ||
+                        index < messages.length - 1 ||
+                        message.role == MessageRole.user;
+                    final row = _ConversationEntrance(
+                      key: ValueKey(
+                        '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 850),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _MessageView(
+                                message: message,
+                                messageIndex: index,
+                                performanceProbe: performanceProbe,
+                                onAnswerAsk: onAnswerAsk,
+                                onStopTurn: onStopTurn,
+                                workspacePath: workspacePath,
+                                runtimeBaseUrl: runtimeBaseUrl,
+                                onShowArtifactInReview: (path) =>
+                                    onRightPanelCommand(
+                                  RightPanelCommand.openArtifact(path: path),
+                                ),
+                                onOpenBrowserTarget: (target) =>
+                                    onRightPanelCommand(
+                                  isHttpUrl(target)
+                                      ? RightPanelCommand.openUrl(url: target)
+                                      : RightPanelCommand.openArtifact(
+                                          path: target,
+                                          preferredSurface: 'browser',
+                                        ),
+                                ),
+                                onOpenArtifact: onOpenArtifact,
+                                turnChangeControls:
+                                    turnChangeControlsForMessage(message),
+                                isLatestAssistant: isLatestAssistant,
+                                deferLatestAssistantRichContent:
+                                    deferLatestAssistantRichContent,
+                                suppressInlineWorkforce:
+                                    showFixedMonitor && isLatestAssistant,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                    if (!stableRow) {
+                      return row;
+                    }
+                    return RepaintBoundary(child: row);
+                  },
                 ),
-              );
-              if (!stableRow) {
-                return row;
-              }
-              return RepaintBoundary(child: row);
-            },
+              ),
+            ],
           );
         },
       ),

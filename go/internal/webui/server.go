@@ -44,7 +44,7 @@ var webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*t
 }
 
 // ChatSubmit runs one turn against a chat-scoped runtime.
-type ChatSubmit func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+type ChatSubmit func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 
 // ChatModelRoute identifies the provider/model route locked to a web chat.
 type ChatModelRoute struct {
@@ -77,6 +77,7 @@ type Config struct {
 	ContextUsed             uint32
 	ContextMax              uint32
 	WorkforceStatus         func() *tui.BubbleREPLWorkforceEvent
+	WorkforceTeamCompleted  func(workspaceRoot string, team tui.BubbleREPLTeamStatus)
 	SuperpowerStatus        func() runtimepkg.SuperpowerPublicStatus
 	SetSuperpower           func(runtimepkg.SuperpowerState)
 	SuperpowerStatusForChat func(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus
@@ -313,8 +314,9 @@ func newServer(cfg Config) *Server {
 		pushRelay:        noopPushRelay{},
 		pushStatus:       pushStatus{Enabled: true},
 		bundledServices:  newBundledServiceManager(),
+		chatSummaryCache: make(map[chatSummaryCacheKey]cachedChatSummary),
 	}
-	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace)
+	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace, cfg.WorkforceTeamCompleted)
 	server.superpowerHub = newSuperpowerPubSub()
 	server.rotatePairingLocked(time.Now())
 	return server
@@ -358,6 +360,9 @@ type Server struct {
 	superpowerHub *superpowerPubSub
 
 	bundledServices *bundledServiceManager
+
+	chatSummaryMu    sync.Mutex
+	chatSummaryCache map[chatSummaryCacheKey]cachedChatSummary
 }
 
 type pendingAsk struct {

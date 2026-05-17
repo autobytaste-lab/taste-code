@@ -830,7 +830,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	if len(transientMessages) > 0 {
 		providerMessages = append(append([]types.ConversationMessage(nil), sessionMessages...), transientMessages...)
 	}
-	messages, contextCompacted := messagesForProviderContext(providerMessages)
+	messages, contextCompacted := projectMessagesForProviderContext(providerMessages, r.providerWindowCompactionThreshold(), r.apiClient.EstimateTokens)
 	if contextCompacted {
 		originalTokens := r.apiClient.EstimateTokens(r.session.Messages)
 		projectedTokens := r.apiClient.EstimateTokens(messages)
@@ -2136,7 +2136,7 @@ func (r *ConversationRuntime) ProviderContextEstimatedTokens() int {
 	if r == nil || r.session == nil {
 		return 0
 	}
-	messages, _ := messagesForProviderContext(r.session.Messages)
+	messages, _ := projectMessagesForProviderContext(r.session.Messages, r.providerWindowCompactionThreshold(), r.apiClient.EstimateTokens)
 	return r.apiClient.EstimateTokens(messages)
 }
 
@@ -2199,6 +2199,7 @@ func (r *ConversationRuntime) IntoSession() *session.Session {
 }
 
 func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string, taskQuery string) string {
+	systemPrompt = ensureSystemPromptDynamicBoundary(systemPrompt)
 	if r == nil || r.promptContextProvider == nil {
 		return appendHostEnvironmentContext(systemPrompt)
 	}
@@ -2225,6 +2226,17 @@ func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string, taskQuer
 		}
 	}
 	return appendHostEnvironmentContext(enriched)
+}
+
+func ensureSystemPromptDynamicBoundary(systemPrompt string) string {
+	if strings.Contains(systemPrompt, SYSTEM_PROMPT_DYNAMIC_BOUNDARY) {
+		return systemPrompt
+	}
+	systemPrompt = strings.TrimRight(systemPrompt, "\n")
+	if strings.TrimSpace(systemPrompt) == "" {
+		return SYSTEM_PROMPT_DYNAMIC_BOUNDARY
+	}
+	return systemPrompt + "\n\n" + SYSTEM_PROMPT_DYNAMIC_BOUNDARY
 }
 
 func latestUserText(messages []types.ConversationMessage) string {

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -120,6 +121,175 @@ func TestTeamRegistryPersistsTeamsAcrossRegistryInstances(t *testing.T) {
 	}
 }
 
+func TestTeamRegistryPersistsOrchestrationState(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	registry := NewTeamRegistry()
+	team := registry.Create("coordinated team", []string{"task-a"}, []string{"agent-a"})
+	if _, ok := registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationWaiting
+		orchestration.CurrentActivity = "waiting for agents"
+		orchestration.WorkspaceDir = "/tmp/workspace"
+	}); !ok {
+		t.Fatalf("expected orchestration update to succeed")
+	}
+
+	reloaded := NewTeamRegistry()
+	got, ok := reloaded.Get(team.TeamID)
+	if !ok {
+		t.Fatalf("reloaded registry should include team %s", team.TeamID)
+	}
+	if got.Orchestration == nil || got.Orchestration.Status != TeamOrchestrationWaiting || got.Orchestration.CurrentActivity != "waiting for agents" {
+		t.Fatalf("unexpected reloaded orchestration: %+v", got.Orchestration)
+	}
+}
+
+func TestTeamGetKeepsStatusRunningWhileOrchestrationActive(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-a", "completed", nil)
+	team := defaultTeamRegistry.Create("coordinated team", []string{"task-a"}, []string{"agent-a"})
+	defaultTeamRegistry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationMerging
+		orchestration.CurrentActivity = "merging managed worktrees"
+	})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != TeamRunning.String() {
+		t.Fatalf("team_get status = %q, want running while orchestration is active; output=%s", got.Status, raw)
+	}
+	if got.Orchestration == nil || got.Orchestration.Status != TeamOrchestrationMerging.String() {
+		t.Fatalf("team_get should expose orchestration snapshot: %+v output=%s", got.Orchestration, raw)
+	}
+}
+
+func TestTeamGetKeepsCompletedStatusWhenCoordinationFailsAfterAgentsComplete(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-a", "completed", nil)
+	writeAgentManifestForTeamTest(t, "agent-b", "completed", nil)
+	team := defaultTeamRegistry.Create("coordination failed", []string{"task-a", "task-b"}, []string{"agent-a", "agent-b"})
+	defaultTeamRegistry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationFailed
+		orchestration.CurrentActivity = "coordination failed"
+		orchestration.Error = "post-merge verification failed"
+	})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != TeamCompleted.String() {
+		t.Fatalf("team_get status = %q, want completed when all agents completed but coordination failed; output=%s", got.Status, raw)
+	}
+	if got.Orchestration == nil || got.Orchestration.Status != TeamOrchestrationFailed.String() || got.Orchestration.Error == "" {
+		t.Fatalf("team_get should keep failed coordination details: %+v output=%s", got.Orchestration, raw)
+	}
+}
+
+func TestTeamDeleteCancelsRunningAgents(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	started := make(chan string, 1)
+	cancelled := make(chan string, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		started <- job.Manifest.AgentID
+		<-job.Context.Done()
+		cancelled <- job.Manifest.AgentID
+		return job.Context.Err()
+	})
+	defer restore()
+
+	raw, err := handleTeamCreateBuiltin(`{"name":"cancel team","tasks":[{"prompt":"wait for cancellation","isolate_workspace":false}]}`)
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var created struct {
+		TeamID string `json:"team_id"`
+	}
+	if err := json.Unmarshal([]byte(raw), &created); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, raw)
+	}
+	var agentID string
+	select {
+	case agentID = <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for agent start")
+	}
+
+	deletedRaw, err := handleTeamDeleteBuiltin(fmt.Sprintf(`{"team_id":%q}`, created.TeamID))
+	if err != nil {
+		t.Fatalf("team_delete failed: %v", err)
+	}
+	var deleted struct {
+		CancelledAgentCount int `json:"cancelled_agent_count"`
+	}
+	if err := json.Unmarshal([]byte(deletedRaw), &deleted); err != nil {
+		t.Fatalf("team_delete output should decode: %v; output=%s", err, deletedRaw)
+	}
+	if deleted.CancelledAgentCount != 1 {
+		t.Fatalf("cancelled_agent_count = %d, want 1; output=%s", deleted.CancelledAgentCount, deletedRaw)
+	}
+	select {
+	case got := <-cancelled:
+		if got != agentID {
+			t.Fatalf("cancelled agent = %q, want %q", got, agentID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for agent cancellation")
+	}
+}
+
+func TestTeamCleanupDeletesAgentFilesWhenRequested(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	agentID := "agent-cleanup"
+	writeAgentManifestForTeamTest(t, agentID, "completed", nil)
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{
+		manifestPath,
+		manifestPath + ".md",
+		filepath.Join(filepath.Dir(manifestPath), agentID+".session.jsonl"),
+		filepath.Join(filepath.Dir(manifestPath), agentID+".conversation.json"),
+	}
+	for _, path := range paths[1:] {
+		if err := os.WriteFile(path, []byte("cleanup me"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	team := defaultTeamRegistry.Create("cleanup", []string{"task-a"}, []string{agentID})
+
+	raw, err := handleTeamCleanupBuiltin(fmt.Sprintf(`{"team_id":%q,"delete_agent_files":true}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_cleanup failed: %v", err)
+	}
+	if !strings.Contains(raw, `"agent_files_deleted":true`) {
+		t.Fatalf("team_cleanup should report agent file deletion: %s", raw)
+	}
+	for _, path := range paths {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be deleted, stat err=%v", path, err)
+		}
+	}
+	if _, ok := defaultTeamRegistry.Get(team.TeamID); !ok {
+		t.Fatalf("team_cleanup should not delete the team record")
+	}
+}
+
 func TestTeamGetIncludesAgentConversationPreview(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -192,6 +362,41 @@ func TestTeamGetIncludesLiveAgentConversationPreviewBeforeSessionSave(t *testing
 	}
 	if got.Agents[0].Conversation[1].Role != "assistant" || !strings.Contains(got.Agents[0].Conversation[1].Text, "status files") {
 		t.Fatalf("unexpected live conversation preview: %+v", got.Agents[0].Conversation)
+	}
+}
+
+func TestTeamGetIncludesAgentResultSummary(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	agentID := "agent-result"
+	writeAgentManifestForTeamTest(t, agentID, "completed", nil)
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := tools.LoadAgentManifestFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.LaneEvents = append(manifest.LaneEvents, tools.LaneEvent{
+		Name: "finished",
+		Data: map[string]interface{}{"detail": "Implemented the team report and ran targeted verification."},
+	})
+	if err := tools.SaveAgentManifest(manifest); err != nil {
+		t.Fatal(err)
+	}
+	team := defaultTeamRegistry.Create("result", []string{"task-a"}, []string{agentID})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 || !strings.Contains(got.Agents[0].ResultSummary, "team report") {
+		t.Fatalf("team_get should include agent result summary: %+v output=%s", got.Agents, raw)
 	}
 }
 
@@ -387,6 +592,58 @@ func TestTeamListReturnsAggregatedTeamSnapshots(t *testing.T) {
 	}
 }
 
+func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
+	resetTeamCreateTestRegistries(t)
+	workspaceDir := t.TempDir()
+	writeTeamProviderSettings(t, workspaceDir, "openai")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	exec := NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceDir, nil, nil, nil, AgentDefaultRoute{
+		Provider: "anthropic",
+		Model:    "claude-sonnet-4-20250514",
+		BaseURL:  "https://chat.example.test/v1",
+	})
+	raw, err := exec.Execute(context.Background(), "team_create", fmt.Sprintf(`{
+		"name":"chat composer provider team",
+		"tasks":[{
+			"name":"blank-lane",
+			"prompt":"inspect chat composer provider inheritance",
+			"workspace_dir":%q,
+			"isolate_workspace":false
+		}]
+	}`, workspaceDir))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	if !strings.Contains(raw, `"provider":"anthropic"`) {
+		t.Fatalf("team_create output should include chat composer provider anthropic: %s", raw)
+	}
+	if !strings.Contains(raw, `"model":"claude-sonnet-4-20250514"`) {
+		t.Fatalf("team_create output should include chat composer model: %s", raw)
+	}
+	select {
+	case manifest := <-seen:
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+		if manifest.Provider == nil || *manifest.Provider != "anthropic" {
+			t.Fatalf("manifest provider = %v, want anthropic", manifest.Provider)
+		}
+		if manifest.Model == nil || *manifest.Model != "claude-sonnet-4-20250514" {
+			t.Fatalf("manifest model = %v, want chat composer model", manifest.Model)
+		}
+		if manifest.BaseURL == nil || *manifest.BaseURL != "https://chat.example.test/v1" {
+			t.Fatalf("manifest baseURL = %v, want chat composer base URL", manifest.BaseURL)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for team lane launch")
+	}
+}
+
 func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
 	workspaceDir := t.TempDir()
@@ -422,6 +679,60 @@ func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 		}
 		if manifest.Model != nil && *manifest.Model == "configured-model-should-not-inherit" {
 			t.Fatalf("provider inheritance must not copy configured default model, got %q", *manifest.Model)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for team lane launch")
+	}
+}
+
+func TestTeamCreateBlankLaneInheritsGlobalCodexDefaultProvider(t *testing.T) {
+	resetTeamCreateTestRegistries(t)
+	workspaceDir := t.TempDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsDir := filepath.Join(home, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(`{"defaultProvider":"codex","model":"gpt-5.5","auth":"oauth","oauthProvider":"codex","openAIAPI":"responses"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	raw, err := handleTeamCreateBuiltin(fmt.Sprintf(`{
+		"name":"global codex provider team",
+		"tasks":[{
+			"name":"blank-lane",
+			"prompt":"inspect global codex provider inheritance",
+			"workspace_dir":%q,
+			"isolate_workspace":false
+		}]
+	}`, workspaceDir))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	if !strings.Contains(raw, `"provider":"codex"`) {
+		t.Fatalf("team_create output should include inherited provider codex: %s", raw)
+	}
+	select {
+	case manifest := <-seen:
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+		if manifest.Provider == nil || *manifest.Provider != "codex" {
+			t.Fatalf("manifest provider = %v, want codex", manifest.Provider)
+		}
+		if manifest.Auth == nil || *manifest.Auth != "oauth" {
+			t.Fatalf("manifest auth = %v, want oauth", manifest.Auth)
+		}
+		if manifest.OAuthProvider == nil || *manifest.OAuthProvider != "codex" {
+			t.Fatalf("manifest oauthProvider = %v, want codex", manifest.OAuthProvider)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for team lane launch")

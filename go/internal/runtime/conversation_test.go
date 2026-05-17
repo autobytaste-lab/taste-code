@@ -43,6 +43,35 @@ func newConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	return client
 }
 
+func newConversationTestClientWithCompactWindow(t *testing.T, baseURL string, compactWindow uint32) *api.Client {
+	t.Helper()
+
+	model := "claude-sonnet-4-20250514"
+	provider := config.ProviderAnthropic.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					Provider:             provider,
+					ContextWindow:        200_000,
+					CompactContextWindow: compactWindow,
+				},
+			},
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	return client
+}
+
 func newLocalResponsesConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -63,6 +92,30 @@ func newLocalResponsesConversationTestClient(t *testing.T, baseURL string) *api.
 					OpenAIAPI: "responses",
 				},
 			},
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	return client
+}
+
+func newOpenAIResponsesConversationTestClient(t *testing.T, baseURL string) *api.Client {
+	t.Helper()
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	model := "gpt-4.1"
+	provider := config.ProviderOpenAI.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+			OpenAIAPI:       "responses",
 		},
 	}
 
@@ -520,6 +573,35 @@ func TestEnrichedSystemPromptIncludesTaskContext(t *testing.T) {
 	}
 }
 
+func TestEnrichedSystemPromptPlacesVolatileContextAfterDynamicBoundary(t *testing.T) {
+	provider := staticPromptContextProvider{
+		branch:      "feature/cache",
+		status:      " M volatile.go",
+		info:        "Root directory: /repo\nRecent volatile workspace context.",
+		taskContext: "Knowledge graph task context for: update cache\nGraph suggested reads:\n- volatile.go",
+	}
+	rt := New(session.New(), nil, WithPromptContextProvider(provider))
+
+	got := rt.enrichedSystemPrompt("stable base instructions", "update cache")
+	boundary := strings.Index(got, SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
+	if boundary < 0 {
+		t.Fatalf("system prompt missing dynamic boundary:\n%s", got)
+	}
+	for _, stable := range []string{"stable base instructions"} {
+		if idx := strings.Index(got, stable); idx < 0 || idx > boundary {
+			t.Fatalf("stable section %q should be before dynamic boundary; idx=%d boundary=%d\n%s", stable, idx, boundary, got)
+		}
+	}
+	for _, dynamic := range []string{"## Context", "Current git branch: feature/cache", "Working directory status:", "## Task Context", "Knowledge graph task context", "## Host Environment"} {
+		if idx := strings.Index(got, dynamic); idx < boundary {
+			t.Fatalf("dynamic section %q should be after dynamic boundary; idx=%d boundary=%d\n%s", dynamic, idx, boundary, got)
+		}
+	}
+	if strings.Count(got, SYSTEM_PROMPT_DYNAMIC_BOUNDARY) != 1 {
+		t.Fatalf("system prompt should contain one dynamic boundary:\n%s", got)
+	}
+}
+
 func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
@@ -751,6 +833,67 @@ func TestRunTurnAutoContinuesLocalProgressOnlyAssistant(t *testing.T) {
 	}
 	if got := sess.Messages[len(sess.Messages)-1].TextContent(); got != "Done after reading." {
 		t.Fatalf("final assistant text = %q", got)
+	}
+}
+
+func TestRunTurnRecordsOpenAIResponsesCacheUsageTelemetryWithoutPromptContent(t *testing.T) {
+	const userPrompt = "sensitive user prompt should not appear in llm usage telemetry"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
+		}
+		writeSSE(t, w,
+			`{"type":"response.output_text.delta","delta":"cached usage ok"}`,
+			`{"type":"response.completed","response":{"usage":{"input_tokens":11,"input_tokens_details":{"cached_tokens":7},"output_tokens":5,"total_tokens":16}}}`,
+			`[DONE]`,
+		)
+	}))
+	defer server.Close()
+
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-cache-usage", sink)
+	rt := New(
+		session.New(),
+		newOpenAIResponsesConversationTestClient(t, server.URL+"/v1"),
+		WithSessionTracer(tracer),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), userPrompt)
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if summary.Usage.InputTokens != 4 || summary.Usage.CacheReadInput != 7 || summary.Usage.OutputTokens != 5 || summary.Usage.TotalTokens != 16 {
+		t.Fatalf("summary usage = %#v, want input=4 cache_read=7 output=5 total=16", summary.Usage)
+	}
+
+	var usageRecord *SessionTraceRecord
+	for _, event := range sink.Events() {
+		if event.SessionTraceRecord != nil && event.SessionTraceRecord.Name == "llm_usage" {
+			record := *event.SessionTraceRecord
+			usageRecord = &record
+			break
+		}
+	}
+	if usageRecord == nil {
+		t.Fatal("missing llm_usage telemetry record")
+	}
+	wantAttrs := map[string]interface{}{
+		"input_tokens":            uint32(4),
+		"cache_read_input_tokens": uint32(7),
+		"output_tokens":           uint32(5),
+		"total_tokens":            uint32(16),
+		"provider":                "openai",
+		"model":                   "gpt-4.1",
+	}
+	for key, want := range wantAttrs {
+		if got := usageRecord.Attributes[key]; got != want {
+			t.Fatalf("usage attr %s = %#v, want %#v; attrs=%#v", key, got, want, usageRecord.Attributes)
+		}
+	}
+	for key, value := range usageRecord.Attributes {
+		if strings.Contains(strings.ToLower(key), "prompt") || strings.Contains(strings.ToLower(key), "message") || strings.Contains(fmt.Sprint(value), userPrompt) {
+			t.Fatalf("llm_usage telemetry leaked prompt/message content in %s=%#v", key, value)
+		}
 	}
 }
 
@@ -2018,6 +2161,194 @@ func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T)
 	if len(projected) != len(messages) || projected[0].TextContent() != "small request" || projected[1].TextContent() != "small answer" {
 		t.Fatalf("unexpected projected messages: %#v", projected)
 	}
+}
+
+func TestProjectMessagesForProviderContextReducesLongHistoryUnderBudget(t *testing.T) {
+	var messages []types.ConversationMessage
+	for i := 0; i < 18; i++ {
+		messages = append(messages,
+			types.NewUserText(fmt.Sprintf("older request %02d %s", i, strings.Repeat("context ", 80))),
+			types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("older answer %02d %s", i, strings.Repeat("details ", 80)))}),
+		)
+	}
+	messages = append(messages,
+		types.NewUserText("recent request one"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("recent answer one")}),
+		types.NewUserText("newest user request must stay verbatim"),
+	)
+	estimate := func(ms []types.ConversationMessage) int {
+		total := 0
+		for _, msg := range ms {
+			total += len(msg.TextContent()) / 4
+			for _, block := range msg.Blocks {
+				total += len(block.Output) / 4
+				total += len(block.ToolInput) / 4
+			}
+		}
+		return total
+	}
+
+	projected, changed := projectMessagesForProviderContext(messages, 650, estimate)
+	if !changed {
+		t.Fatal("projectMessagesForProviderContext changed = false, want true")
+	}
+	if got := estimate(projected); got > 650 {
+		t.Fatalf("projected estimate = %d, want <= 650", got)
+	}
+	if len(projected) >= len(messages) {
+		t.Fatalf("projected messages = %d, want fewer than %d", len(projected), len(messages))
+	}
+	if projected[0].Role != types.MessageRoleSystem || !strings.Contains(projected[0].TextContent(), "bounded summary") || !strings.Contains(projected[0].TextContent(), "older request") {
+		t.Fatalf("first projected message should be provider summary, got %#v", projected[0])
+	}
+	if got := projected[len(projected)-1].TextContent(); got != "newest user request must stay verbatim" {
+		t.Fatalf("latest user text = %q, want verbatim newest request", got)
+	}
+	if got := messages[len(messages)-1].TextContent(); got != "newest user request must stay verbatim" {
+		t.Fatal("original messages were mutated")
+	}
+}
+
+func TestProjectMessagesForProviderContextKeepsRecentToolPairTogether(t *testing.T) {
+	var messages []types.ConversationMessage
+	for i := 0; i < 12; i++ {
+		messages = append(messages, types.NewUserText(fmt.Sprintf("old task %d %s", i, strings.Repeat("history ", 40))))
+	}
+	messages = append(messages,
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_recent", "read_file", `{"path":"README.md"}`)}),
+		types.NewToolResult("toolu_recent", "read_file", "recent file output", false),
+		types.NewUserText("continue after tool"),
+	)
+	estimate := func(ms []types.ConversationMessage) int {
+		return len(ms) * 100
+	}
+
+	projected, changed := projectMessagesForProviderContext(messages, 1000, estimate)
+	if !changed {
+		t.Fatal("projectMessagesForProviderContext changed = false, want true")
+	}
+	foundUse := false
+	foundResult := false
+	for _, msg := range projected {
+		for _, block := range msg.Blocks {
+			if block.Type == "tool_use" && block.ToolUseID == "toolu_recent" {
+				foundUse = true
+			}
+			if block.Type == "tool_result" && block.ToolUseID == "toolu_recent" {
+				foundResult = true
+			}
+		}
+	}
+	if !foundUse || !foundResult {
+		t.Fatalf("recent tool pair not preserved together: foundUse=%v foundResult=%v projected=%#v", foundUse, foundResult, projected)
+	}
+	for i, msg := range projected {
+		if i > 0 && startsWithToolResult(msg) && !messageHasToolUse(projected[i-1]) {
+			t.Fatalf("projected message %d starts with orphan tool result: %#v", i, msg)
+		}
+	}
+}
+
+func TestSendStreamMessageUsesProjectedSummaryTailPayload(t *testing.T) {
+	requestBody := make(chan map[string]interface{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		requestBody <- body
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"projected ok"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	veryOldBody := strings.Repeat("unique very old transcript detail that must not be sent verbatim ", 260)
+	oldBody := strings.Repeat("very old transcript detail that should not be sent verbatim ", 260)
+	for i := 0; i < 22; i++ {
+		body := oldBody
+		if i < 5 {
+			body = veryOldBody
+		}
+		_ = sess.PushUserText(fmt.Sprintf("old request %02d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %02d %s", i, body))}))
+	}
+	latestUserText := "latest user request stays verbatim"
+	_ = sess.PushUserText("recent request one")
+	_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("recent answer one")}))
+	_ = sess.PushUserText(latestUserText)
+
+	rt := New(sess, newConversationTestClientWithCompactWindow(t, server.URL, 8_000))
+	rt.maxTokens = 256
+
+	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false)
+	if err != nil {
+		t.Fatalf("sendStreamMessage: %v", err)
+	}
+	for range events {
+	}
+
+	var body map[string]interface{}
+	select {
+	case body = <-requestBody:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive provider request")
+	}
+
+	messages, ok := body["messages"].([]interface{})
+	if !ok {
+		t.Fatalf("messages = %#v, want array", body["messages"])
+	}
+	if len(messages) >= len(sess.Messages) {
+		t.Fatalf("provider messages = %d, want fewer than session messages %d", len(messages), len(sess.Messages))
+	}
+	if len(sess.Messages) != 47 {
+		t.Fatalf("session message count mutated to %d, want 47", len(sess.Messages))
+	}
+	first := messages[0].(map[string]interface{})
+	if first["role"] != "system" {
+		t.Fatalf("first provider message role = %#v, want system summary", first["role"])
+	}
+	wireText := providerRequestMessagesText(messages)
+	if !strings.Contains(wireText, "bounded summary") {
+		t.Fatalf("provider payload missing bounded summary marker: %q", wireText[:min(len(wireText), 500)])
+	}
+	if !strings.Contains(wireText, latestUserText) {
+		t.Fatalf("provider payload missing latest user text")
+	}
+	if strings.Contains(wireText, veryOldBody) {
+		t.Fatalf("provider payload included old transcript verbatim")
+	}
+}
+
+func providerRequestMessagesText(messages []interface{}) string {
+	var out strings.Builder
+	for _, raw := range messages {
+		msg, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		switch content := msg["content"].(type) {
+		case string:
+			out.WriteString(content)
+			out.WriteByte('\n')
+		case []interface{}:
+			for _, rawBlock := range content {
+				block, ok := rawBlock.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				if text, _ := block["text"].(string); text != "" {
+					out.WriteString(text)
+					out.WriteByte('\n')
+				}
+			}
+		}
+	}
+	return out.String()
 }
 
 func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {

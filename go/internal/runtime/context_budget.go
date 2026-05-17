@@ -13,9 +13,20 @@ const (
 	searchToolResultContextBudgetTokens  = 6_000
 	fileToolResultContextBudgetTokens    = 12_000
 	defaultTextContextBudgetTokens       = 16_000
+	defaultProviderContextTailMessages   = 8
 	minToolResultHeadChars               = 2_000
 	minToolResultTailChars               = 1_000
 )
+
+func projectMessagesForProviderContext(messages []types.ConversationMessage, maxTokens int, estimate func([]types.ConversationMessage) int) ([]types.ConversationMessage, bool) {
+	projected, changed := messagesForProviderContext(messages)
+	if len(projected) == 0 || maxTokens <= 0 || estimate == nil || estimate(projected) <= maxTokens {
+		return projected, changed
+	}
+
+	reduced, reducedChanged := reduceProviderContextToSummaryTail(projected, maxTokens, estimate)
+	return reduced, changed || reducedChanged
+}
 
 func compactToolResultMessageForContext(msg types.ConversationMessage) (types.ConversationMessage, bool) {
 	if msg.Role != types.MessageRoleTool {
@@ -105,6 +116,81 @@ func messagesForProviderContext(messages []types.ConversationMessage) ([]types.C
 		}
 	}
 	return messages, false
+}
+
+func reduceProviderContextToSummaryTail(messages []types.ConversationMessage, maxTokens int, estimate func([]types.ConversationMessage) int) ([]types.ConversationMessage, bool) {
+	if len(messages) <= 1 || maxTokens <= 0 || estimate == nil || estimate(messages) <= maxTokens {
+		return messages, false
+	}
+
+	tailStart := providerContextTailStart(messages, defaultProviderContextTailMessages)
+	if tailStart <= 0 || tailStart >= len(messages) {
+		return messages, false
+	}
+
+	older := messages[:tailStart]
+	tail := append([]types.ConversationMessage(nil), messages[tailStart:]...)
+	reduced := providerContextSummaryPlusTail(older, tail)
+	if estimate(reduced) <= maxTokens {
+		return reduced, true
+	}
+
+	for len(tail) > 1 && estimate(reduced) > maxTokens {
+		tail = dropProviderContextTailHead(tail)
+		reduced = providerContextSummaryPlusTail(older, tail)
+	}
+	return reduced, true
+}
+
+func providerContextTailStart(messages []types.ConversationMessage, tailMessages int) int {
+	if tailMessages <= 0 {
+		tailMessages = defaultProviderContextTailMessages
+	}
+	start := len(messages) - tailMessages
+	if start < 0 {
+		start = 0
+	}
+	for start > 0 && startsWithToolResult(messages[start]) {
+		start--
+		if messageHasToolUse(messages[start]) {
+			break
+		}
+	}
+	return start
+}
+
+func providerContextSummaryPlusTail(older, tail []types.ConversationMessage) []types.ConversationMessage {
+	summary := CompressSummaryText(FormatCompactSummary(summarizeMessages(older)))
+	text := strings.TrimSpace("This provider request is using a bounded summary for older conversation messages. The full local transcript remains stored outside this request.\n\nSummary:\n" + summary)
+	if len(tail) > 0 {
+		text += "\n\nRecent messages are preserved verbatim below."
+	}
+	reduced := make([]types.ConversationMessage, 0, 1+len(tail))
+	reduced = append(reduced, types.NewSystem([]types.ContentBlock{types.NewTextBlock(text)}))
+	reduced = append(reduced, tail...)
+	return reduced
+}
+
+func dropProviderContextTailHead(tail []types.ConversationMessage) []types.ConversationMessage {
+	if len(tail) <= 1 {
+		return tail
+	}
+	drop := 1
+	if messageHasToolUse(tail[0]) && len(tail) > 2 && startsWithToolResult(tail[1]) {
+		drop = 2
+	}
+	next := append([]types.ConversationMessage(nil), tail[drop:]...)
+	for len(next) > 1 && startsWithToolResult(next[0]) {
+		next = next[1:]
+	}
+	if len(next) == 0 {
+		return tail[len(tail)-1:]
+	}
+	return next
+}
+
+func startsWithToolResult(msg types.ConversationMessage) bool {
+	return len(msg.Blocks) > 0 && msg.Blocks[0].Type == "tool_result"
 }
 
 func compactMessageForProviderContext(msg types.ConversationMessage) (types.ConversationMessage, bool) {

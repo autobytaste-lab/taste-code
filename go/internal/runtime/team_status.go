@@ -25,10 +25,17 @@ type teamAgentSnapshot struct {
 	ManifestFile     string                       `json:"manifest_file,omitempty"`
 	Responsibility   *string                      `json:"responsibility,omitempty"`
 	Privacy          *string                      `json:"privacy,omitempty"`
+	MergePolicy      *string                      `json:"merge_policy,omitempty"`
 	ModelEntryID     *string                      `json:"model_entry_id,omitempty"`
 	Model            *string                      `json:"model,omitempty"`
 	Provider         *string                      `json:"provider,omitempty"`
 	BaseURL          *string                      `json:"base_url,omitempty"`
+	OpenAIAPI        *string                      `json:"openAIAPI,omitempty"`
+	APIKeyEnv        *string                      `json:"apiKeyEnv,omitempty"`
+	Auth             *string                      `json:"auth,omitempty"`
+	OAuthProvider    *string                      `json:"oauthProvider,omitempty"`
+	OAuthTokenEnv    *string                      `json:"oauthTokenEnv,omitempty"`
+	OAuthTokenPath   *string                      `json:"oauthTokenPath,omitempty"`
 	SelectedBy       *string                      `json:"selected_by,omitempty"`
 	SelectionReason  *string                      `json:"selection_reason,omitempty"`
 	FallbackChain    []string                     `json:"fallback_chain,omitempty"`
@@ -45,7 +52,10 @@ type teamAgentSnapshot struct {
 	DerivedState     string                       `json:"derived_state,omitempty"`
 	Error            *string                      `json:"error,omitempty"`
 	CurrentBlocker   *tools.LaneEventBlocker      `json:"current_blocker,omitempty"`
+	ResultSummary    string                       `json:"result_summary,omitempty"`
+	ResultDetail     string                       `json:"result_detail,omitempty"`
 	Conversation     []teamAgentConversationLine  `json:"conversation,omitempty"`
+	FullConversation []teamAgentConversationLine  `json:"full_conversation,omitempty"`
 }
 
 type teamStatusSummary struct {
@@ -56,19 +66,38 @@ type teamStatusSummary struct {
 	Unknown   int `json:"unknown"`
 }
 
+type teamOrchestrationSnapshot struct {
+	Status           string                   `json:"status,omitempty"`
+	StartedAt        string                   `json:"started_at,omitempty"`
+	CompletedAt      string                   `json:"completed_at,omitempty"`
+	WorkspaceDir     string                   `json:"workspace_dir,omitempty"`
+	CurrentActivity  string                   `json:"current_activity,omitempty"`
+	ResultFile       string                   `json:"result_file,omitempty"`
+	ResultSummary    string                   `json:"result_summary,omitempty"`
+	MergedBranches   []string                 `json:"merged_branches,omitempty"`
+	SkippedBranches  []string                 `json:"skipped_branches,omitempty"`
+	Verification     *TeamVerificationResult  `json:"verification,omitempty"`
+	Error            string                   `json:"error,omitempty"`
+	Warnings         []string                 `json:"warnings,omitempty"`
+	RecoveryAttempts []TeamRecoveryAttempt    `json:"recovery_attempts,omitempty"`
+	TaskCoverage     []TeamTaskCoverage       `json:"task_coverage,omitempty"`
+	Events           []TeamOrchestrationEvent `json:"events,omitempty"`
+}
+
 type teamStatusSnapshot struct {
-	TeamID     string              `json:"team_id"`
-	Name       string              `json:"name"`
-	Status     string              `json:"status"`
-	TaskCount  int                 `json:"task_count"`
-	TaskIDs    []string            `json:"task_ids"`
-	AgentCount int                 `json:"agent_count"`
-	AgentIDs   []string            `json:"agent_ids"`
-	Agents     []teamAgentSnapshot `json:"agents"`
-	Summary    teamStatusSummary   `json:"summary"`
-	CreatedAt  uint64              `json:"created_at"`
-	UpdatedAt  uint64              `json:"updated_at"`
-	Warnings   []string            `json:"warnings,omitempty"`
+	TeamID        string                     `json:"team_id"`
+	Name          string                     `json:"name"`
+	Status        string                     `json:"status"`
+	TaskCount     int                        `json:"task_count"`
+	TaskIDs       []string                   `json:"task_ids"`
+	AgentCount    int                        `json:"agent_count"`
+	AgentIDs      []string                   `json:"agent_ids"`
+	Agents        []teamAgentSnapshot        `json:"agents"`
+	Summary       teamStatusSummary          `json:"summary"`
+	Orchestration *teamOrchestrationSnapshot `json:"orchestration,omitempty"`
+	CreatedAt     uint64                     `json:"created_at"`
+	UpdatedAt     uint64                     `json:"updated_at"`
+	Warnings      []string                   `json:"warnings,omitempty"`
 }
 
 func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
@@ -115,6 +144,9 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			summary.Unknown++
 		}
 		conversation := loadAgentConversationPreview(agent)
+		fullConversation := loadAgentFullConversation(agent)
+		resultSummary := loadAgentResultSummary(agent)
+		resultDetail := loadAgentFullResultDetail(agent)
 		logger.Default().Debug("team_status agent snapshot",
 			"team_id", team.TeamID,
 			"agent_id", agent.AgentID,
@@ -128,6 +160,9 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			"workspace_dir", agent.WorkspaceDir,
 			"workspace_mode", agent.WorkspaceMode,
 			"conversation_lines", len(conversation),
+			"full_conversation_lines", len(fullConversation),
+			"result_summary_chars", len(resultSummary),
+			"result_detail_chars", len(resultDetail),
 			"has_error", agent.Error != nil && strings.TrimSpace(*agent.Error) != "",
 			"has_blocker", agent.CurrentBlocker != nil,
 		)
@@ -139,10 +174,17 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			ManifestFile:     agent.ManifestFile,
 			Responsibility:   agent.Responsibility,
 			Privacy:          agent.Privacy,
+			MergePolicy:      agent.MergePolicy,
 			ModelEntryID:     agent.ModelEntryID,
 			Model:            agent.Model,
 			Provider:         agent.Provider,
 			BaseURL:          agent.BaseURL,
+			OpenAIAPI:        agent.OpenAIAPI,
+			APIKeyEnv:        agent.APIKeyEnv,
+			Auth:             agent.Auth,
+			OAuthProvider:    agent.OAuthProvider,
+			OAuthTokenEnv:    agent.OAuthTokenEnv,
+			OAuthTokenPath:   agent.OAuthTokenPath,
 			SelectedBy:       agent.SelectedBy,
 			SelectionReason:  agent.SelectionReason,
 			FallbackChain:    append([]string(nil), agent.FallbackChain...),
@@ -159,11 +201,15 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			DerivedState:     agent.DerivedState,
 			Error:            agent.Error,
 			CurrentBlocker:   agent.CurrentBlocker,
+			ResultSummary:    resultSummary,
+			ResultDetail:     resultDetail,
 			Conversation:     conversation,
+			FullConversation: fullConversation,
 		})
 	}
 
-	status := aggregateTeamStatus(team.Status, summary)
+	orchestration := buildTeamOrchestrationSnapshot(team.Orchestration)
+	status := aggregateTeamStatusWithOrchestration(team.Status, summary, team.Orchestration)
 	logger.Default().Debug("team_status snapshot built",
 		"team_id", team.TeamID,
 		"stored_status", team.Status.String(),
@@ -176,19 +222,86 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 		"warning_count", len(warnings),
 	)
 	return teamStatusSnapshot{
-		TeamID:     team.TeamID,
-		Name:       team.Name,
-		Status:     status.String(),
-		TaskCount:  len(team.TaskIDs),
-		TaskIDs:    append([]string(nil), team.TaskIDs...),
-		AgentCount: len(team.AgentIDs),
-		AgentIDs:   append([]string(nil), team.AgentIDs...),
-		Agents:     agents,
-		Summary:    summary,
-		CreatedAt:  team.CreatedAt,
-		UpdatedAt:  team.UpdatedAt,
-		Warnings:   warnings,
+		TeamID:        team.TeamID,
+		Name:          team.Name,
+		Status:        status.String(),
+		TaskCount:     len(team.TaskIDs),
+		TaskIDs:       append([]string(nil), team.TaskIDs...),
+		AgentCount:    len(team.AgentIDs),
+		AgentIDs:      append([]string(nil), team.AgentIDs...),
+		Agents:        agents,
+		Summary:       summary,
+		Orchestration: orchestration,
+		CreatedAt:     team.CreatedAt,
+		UpdatedAt:     team.UpdatedAt,
+		Warnings:      warnings,
 	}
+}
+
+func buildTeamOrchestrationSnapshot(orchestration *TeamOrchestration) *teamOrchestrationSnapshot {
+	if orchestration == nil {
+		return nil
+	}
+	snapshot := &teamOrchestrationSnapshot{
+		Status:           orchestration.Status.String(),
+		StartedAt:        orchestration.StartedAt,
+		CompletedAt:      orchestration.CompletedAt,
+		WorkspaceDir:     orchestration.WorkspaceDir,
+		CurrentActivity:  orchestration.CurrentActivity,
+		ResultFile:       orchestration.ResultFile,
+		ResultSummary:    orchestration.ResultSummary,
+		MergedBranches:   append([]string(nil), orchestration.MergedBranches...),
+		SkippedBranches:  append([]string(nil), orchestration.SkippedBranches...),
+		Error:            orchestration.Error,
+		Warnings:         append([]string(nil), orchestration.Warnings...),
+		RecoveryAttempts: append([]TeamRecoveryAttempt(nil), orchestration.RecoveryAttempts...),
+		TaskCoverage:     append([]TeamTaskCoverage(nil), orchestration.TaskCoverage...),
+		Events:           append([]TeamOrchestrationEvent(nil), orchestration.Events...),
+	}
+	if orchestration.Verification != nil {
+		verification := *orchestration.Verification
+		snapshot.Verification = &verification
+	}
+	return snapshot
+}
+
+func loadAgentResultSummary(agent *tools.AgentOutput) string {
+	return compactAgentConversationText(loadAgentFullResultDetail(agent))
+}
+
+func loadAgentFullResultDetail(agent *tools.AgentOutput) string {
+	if agent == nil {
+		return ""
+	}
+	for i := len(agent.LaneEvents) - 1; i >= 0; i-- {
+		event := agent.LaneEvents[i]
+		if !strings.EqualFold(strings.TrimSpace(event.Name), "finished") || event.Data == nil {
+			continue
+		}
+		if detail, ok := event.Data["detail"].(string); ok && strings.TrimSpace(detail) != "" {
+			return strings.TrimSpace(detail)
+		}
+	}
+	outputFile := strings.TrimSpace(agent.OutputFile)
+	if outputFile == "" {
+		return ""
+	}
+	data, err := os.ReadFile(outputFile)
+	if err != nil {
+		logger.Default().Debug("team_status agent result unavailable",
+			"agent_id", agent.AgentID,
+			"output_file", outputFile,
+			"error", err.Error(),
+		)
+		return ""
+	}
+	text := string(data)
+	marker := "## Result"
+	idx := strings.LastIndex(text, marker)
+	if idx >= 0 {
+		text = text[idx+len(marker):]
+	}
+	return strings.TrimSpace(strings.TrimLeft(text, "#\r\n \t"))
 }
 
 func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversationLine {
@@ -247,7 +360,38 @@ func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversat
 	return lines
 }
 
+func loadAgentFullConversation(agent *tools.AgentOutput) []teamAgentConversationLine {
+	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
+		return nil
+	}
+	sessionPath := filepath.Join(filepath.Dir(agent.ManifestFile), agent.AgentID+".session.jsonl")
+	agentSession, err := session.LoadFromPath(sessionPath)
+	if err != nil || agentSession == nil {
+		return loadAgentLiveConversation(agent, false)
+	}
+	lines := make([]teamAgentConversationLine, 0, len(agentSession.Messages))
+	for _, msg := range agentSession.Messages {
+		text := strings.TrimSpace(msg.TextContent())
+		if text == "" {
+			continue
+		}
+		role := strings.TrimSpace(string(msg.Role))
+		if role == "" {
+			role = "message"
+		}
+		lines = append(lines, teamAgentConversationLine{Role: role, Text: text})
+	}
+	if len(lines) == 0 {
+		return loadAgentLiveConversation(agent, false)
+	}
+	return lines
+}
+
 func loadAgentLiveConversationPreview(agent *tools.AgentOutput) []teamAgentConversationLine {
+	return loadAgentLiveConversation(agent, true)
+}
+
+func loadAgentLiveConversation(agent *tools.AgentOutput, preview bool) []teamAgentConversationLine {
 	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
 		return nil
 	}
@@ -271,10 +415,12 @@ func loadAgentLiveConversationPreview(agent *tools.AgentOutput) []teamAgentConve
 		return nil
 	}
 	lines := make([]teamAgentConversationLine, 0, len(raw))
-	const maxLines = 6
 	start := 0
-	if len(raw) > maxLines {
-		start = len(raw) - maxLines
+	if preview {
+		const maxLines = 6
+		if len(raw) > maxLines {
+			start = len(raw) - maxLines
+		}
 	}
 	for _, line := range raw[start:] {
 		role := strings.TrimSpace(line.Role)
@@ -285,13 +431,17 @@ func loadAgentLiveConversationPreview(agent *tools.AgentOutput) []teamAgentConve
 		if role == "" {
 			role = "message"
 		}
-		lines = append(lines, teamAgentConversationLine{Role: role, Text: compactAgentConversationText(text)})
+		if preview {
+			text = compactAgentConversationText(text)
+		}
+		lines = append(lines, teamAgentConversationLine{Role: role, Text: text})
 	}
 	logger.Default().Debug("team_status conversation loaded from live preview",
 		"agent_id", agent.AgentID,
 		"path", path,
 		"raw_lines", len(raw),
-		"preview_lines", len(lines),
+		"preview", preview,
+		"lines", len(lines),
 	)
 	return lines
 }
@@ -329,6 +479,26 @@ func aggregateTeamStatus(current TeamStatus, summary teamStatusSummary) TeamStat
 		return TeamFailed
 	}
 	return TeamRunning
+}
+
+func aggregateTeamStatusWithOrchestration(current TeamStatus, summary teamStatusSummary, orchestration *TeamOrchestration) TeamStatus {
+	status := aggregateTeamStatus(current, summary)
+	if orchestration == nil {
+		return status
+	}
+	if orchestration.Status.IsActive() {
+		return TeamRunning
+	}
+	if orchestration.Status == TeamOrchestrationFailed {
+		if status == TeamCompleted {
+			return TeamCompleted
+		}
+		return TeamFailed
+	}
+	if orchestration.Status == TeamOrchestrationCompleted && len(orchestration.RecoveryAttempts) > 0 {
+		return TeamCompleted
+	}
+	return status
 }
 
 func normalizeTeamAgentStatus(status string) string {

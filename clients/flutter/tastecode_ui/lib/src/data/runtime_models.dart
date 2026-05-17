@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:math' as math;
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -199,6 +200,7 @@ class ChatConversation {
   ChatModelRoute modelRoute;
   bool busy = false;
   bool stopRequested = false;
+  bool inactiveStreamTextCompacted = false;
   bool superpowerBootstrapped = false;
   bool contextOverLimitNoticeShown = false;
   String activeInput = '';
@@ -247,6 +249,35 @@ class ChatConversation {
         !superpowerBootstrapped &&
         !busy;
   }
+}
+
+bool shouldRetainInactiveAssistantDetail(
+  ChatConversation chat, {
+  required bool active,
+}) {
+  if (active) {
+    return true;
+  }
+  if (chat.queuedInputs.isNotEmpty) {
+    return true;
+  }
+  if (chat.status.trim().toLowerCase().contains('waiting')) {
+    return true;
+  }
+  if (chat.activeAssistant?.asks.isNotEmpty == true) {
+    return true;
+  }
+  return false;
+}
+
+RuntimeTool runtimeToolForInactiveSummary(
+  ChatConversation chat,
+  RuntimeTool tool, {
+  required bool active,
+}) {
+  return shouldRetainInactiveAssistantDetail(chat, active: active)
+      ? tool
+      : tool.summaryOnly();
 }
 
 String composeSkillPrompt({
@@ -363,6 +394,12 @@ bool _projectHistoryItemIsBetter(
   ProjectChatHistoryItem candidate,
   ProjectChatHistoryItem existing,
 ) {
+  if (candidate.running != existing.running) {
+    return candidate.running;
+  }
+  if (candidate.active != existing.active) {
+    return candidate.active;
+  }
   final byCreated = candidate.createdAt.compareTo(existing.createdAt);
   if (byCreated != 0) {
     return byCreated > 0;
@@ -370,9 +407,6 @@ bool _projectHistoryItemIsBetter(
   final byActivity = candidate.updatedAt.compareTo(existing.updatedAt);
   if (byActivity != 0) {
     return byActivity > 0;
-  }
-  if (candidate.running != existing.running) {
-    return candidate.running;
   }
   if (candidate.messageCount != existing.messageCount) {
     return candidate.messageCount > existing.messageCount;
@@ -983,6 +1017,10 @@ String finalAssistantOutputToInsert(
   if (existing == output) {
     return '';
   }
+  if (output.startsWith(existing)) {
+    final suffix = output.substring(existing.length);
+    return assistant.usesLMStudioConversationDisplay ? suffix.trim() : suffix;
+  }
   if (!assistant.usesLMStudioConversationDisplay) {
     return '';
   }
@@ -1123,7 +1161,7 @@ class ChatAttachment {
 
   String get stableKey => isPlugin
       ? 'plugin:${firstNonEmpty([pluginId.trim(), name.trim()])}'
-      : '${kind}:${path.trim().isEmpty ? name.trim() : path.trim()}';
+      : '$kind:${path.trim().isEmpty ? name.trim() : path.trim()}';
 
   Map<String, dynamic> toJson() {
     if (isPlugin) {
@@ -1269,12 +1307,14 @@ String composePromptWithAttachments(
   if (trimmed.isNotEmpty) {
     buffer.writeln(trimmed);
   }
-  if (attachments.isNotEmpty) {
+  final fileAttachments =
+      attachments.where((attachment) => !attachment.isPlugin).toList();
+  if (fileAttachments.isNotEmpty) {
     if (buffer.isNotEmpty) {
       buffer.writeln();
     }
     buffer.writeln('Attached files:');
-    for (final attachment in attachments) {
+    for (final attachment in fileAttachments) {
       buffer.writeln(
         '- uploaded ${attachment.kind} "${attachment.name}": ${attachment.path}',
       );
@@ -1837,6 +1877,26 @@ class RuntimeAuthExchangeResult {
   final RuntimeAuthIdentity identity;
 }
 
+class VoiceTranscription {
+  const VoiceTranscription({
+    required this.text,
+    this.language = '',
+    this.model = '',
+  });
+
+  factory VoiceTranscription.fromJson(Map<String, dynamic> json) {
+    return VoiceTranscription(
+      text: _string(json['text']).trim(),
+      language: _string(json['language']).trim(),
+      model: _string(json['model']).trim(),
+    );
+  }
+
+  final String text;
+  final String language;
+  final String model;
+}
+
 class TasteCodeApi {
   TasteCodeApi({
     required String baseUrl,
@@ -2005,6 +2065,32 @@ class TasteCodeApi {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return RuntimeWorkspaceList.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<VoiceTranscription> transcribeVoiceFile(
+    XFile file, {
+    String language = 'auto',
+  }) async {
+    final request = http.MultipartRequest(
+      'POST',
+      _uri('/api/voice/transcribe'),
+    );
+    request.fields['language'] =
+        language.trim().isEmpty ? 'auto' : language.trim();
+    final bytes = await file.readAsBytes();
+    request.files.add(http.MultipartFile.fromBytes(
+      'file',
+      bytes,
+      filename: file.name.isEmpty ? 'speech.webm' : file.name,
+    ));
+    final streamed = await _client.send(request).timeout(
+          const Duration(minutes: 3),
+        );
+    final response = await http.Response.fromStream(streamed);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return VoiceTranscription.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
   Future<RuntimeSession> fetchSession() async {
@@ -3126,6 +3212,7 @@ class TasteCodeApi {
     String? chatId,
     String? workspaceRoot,
     ChatModelRoute modelRoute = ChatModelRoute.empty,
+    List<ChatAttachment> attachments = const [],
     bool resume = false,
     int afterSeq = 0,
   }) async* {
@@ -3133,6 +3220,11 @@ class TasteCodeApi {
       'input': input,
       'dangerouslyDisableSandbox': true,
     };
+    if (attachments.isNotEmpty) {
+      body['attachments'] = [
+        for (final attachment in attachments) attachment.toJson(),
+      ];
+    }
     if (modelRoute.isNotEmpty) {
       body['modelRoute'] = modelRoute.toJson();
     }
@@ -5622,6 +5714,7 @@ class ConversationDetail {
   ConversationDetail({
     required this.chat,
     String? hydratedThrough,
+    this.hydratedThroughSeq = 0,
     DateTime? lastAccessedAt,
   })  : hydratedThrough = hydratedThrough ?? DateTime.now().toIso8601String(),
         lastAccessedAt = lastAccessedAt ?? DateTime.now();
@@ -5637,18 +5730,21 @@ class ConversationDetail {
         workspacePath: workspacePath,
         context: context,
       ),
-      hydratedThrough: hydratedThrough,
+      hydratedThrough: hydratedThrough ?? conversation.loadedThrough,
+      hydratedThroughSeq: conversation.loadedThroughSeq,
     );
   }
 
   final ChatConversation chat;
   final String hydratedThrough;
+  final int hydratedThroughSeq;
   final DateTime lastAccessedAt;
 
   ConversationDetail markAccessed() {
     return ConversationDetail(
       chat: chat,
       hydratedThrough: hydratedThrough,
+      hydratedThroughSeq: hydratedThroughSeq,
       lastAccessedAt: DateTime.now(),
     );
   }
@@ -5666,12 +5762,21 @@ class ConversationStore {
   final _details = <String, ConversationDetail>{};
   String activeChatId = '';
   int _detailEvictionCount = 0;
+  int _inactiveStreamTextCharsReceived = 0;
+  int _inactiveStreamTextCharsRetained = 0;
+  final _protectedDetailIds = <String>{};
 
   int get cachedSummaryCount => summaries.length;
 
   int get hydratedDetailCount => _details.length;
 
   int get detailEvictionCount => _detailEvictionCount;
+
+  int get inactiveStreamTextCharsReceived => _inactiveStreamTextCharsReceived;
+
+  int get inactiveStreamTextCharsRetained => _inactiveStreamTextCharsRetained;
+
+  Set<String> get protectedDetailIds => Set.unmodifiable(_protectedDetailIds);
 
   ConversationDetail? detailFor(String chatId) => _details[chatId];
 
@@ -5718,12 +5823,22 @@ class ConversationStore {
   void enforceCachePressure({
     required String activeChatId,
     required bool highPressure,
+    Set<String> protectedChatIds = const {},
   }) {
+    setProtectedDetails(protectedChatIds);
     if (!highPressure) {
       return;
     }
     this.activeChatId = activeChatId;
     _compactInactiveDetailsIfNeeded();
+  }
+
+  void setProtectedDetails(Set<String> chatIds) {
+    _protectedDetailIds
+      ..clear()
+      ..addAll(chatIds.map((chatId) => chatId.trim()).where(
+            (chatId) => chatId.isNotEmpty,
+          ));
   }
 
   void applyBackgroundText(
@@ -5744,6 +5859,17 @@ class ConversationStore {
           active: active ?? chatId == activeChatId,
           hydrated: hydrated ?? _details.containsKey(chatId),
         );
+  }
+
+  void recordInactiveStreamTextRetention({
+    required int receivedChars,
+    required int retainedChars,
+  }) {
+    if (receivedChars <= 0 && retainedChars <= 0) {
+      return;
+    }
+    _inactiveStreamTextCharsReceived += receivedChars < 0 ? 0 : receivedChars;
+    _inactiveStreamTextCharsRetained += retainedChars < 0 ? 0 : retainedChars;
   }
 
   void compact(String chatId) {
@@ -5773,6 +5899,9 @@ class ConversationStore {
     summaries.clear();
     activeChatId = '';
     _detailEvictionCount = 0;
+    _inactiveStreamTextCharsReceived = 0;
+    _inactiveStreamTextCharsRetained = 0;
+    _protectedDetailIds.clear();
   }
 
   void _markInactiveSummaries() {
@@ -5784,25 +5913,25 @@ class ConversationStore {
   }
 
   void _compactInactiveDetailsIfNeeded() {
-    final inactive = _details.values
+    final evictableInactive = _details.values
         .where((detail) =>
             detail.chat.id != activeChatId &&
             !_isProtectedDetail(detail.chat.id))
         .toList()
       ..sort((a, b) => _compareEvictionPriority(a, b));
-    final inactiveCount = _details.values
-        .where((detail) => detail.chat.id != activeChatId)
-        .length;
-    final excess = inactiveCount - cachePolicy.maxHydratedInactive;
+    final excess = evictableInactive.length - cachePolicy.maxHydratedInactive;
     if (excess <= 0) {
       return;
     }
-    for (final detail in inactive.take(excess)) {
+    for (final detail in evictableInactive.take(excess)) {
       compact(detail.chat.id);
     }
   }
 
   bool _isProtectedDetail(String chatId) {
+    if (_protectedDetailIds.contains(chatId)) {
+      return true;
+    }
     final detail = _details[chatId];
     final chat = detail?.chat;
     final summary = summaries[chatId];
@@ -5823,6 +5952,11 @@ class ConversationStore {
   }
 
   int _compareEvictionPriority(ConversationDetail a, ConversationDetail b) {
+    final byCompletion = _evictionCompletionRank(a.chat)
+        .compareTo(_evictionCompletionRank(b.chat));
+    if (byCompletion != 0) {
+      return byCompletion;
+    }
     final bySize =
         _retainedTextChars(b.chat).compareTo(_retainedTextChars(a.chat));
     if (bySize != 0) {
@@ -5837,6 +5971,10 @@ class ConversationStore {
       total += message.text.length + message.reasoningText.length;
     }
     return total;
+  }
+
+  int _evictionCompletionRank(ChatConversation chat) {
+    return isTerminalConversationStatus(chat.status) ? 0 : 1;
   }
 
   bool _isWaitingStatus(String status) {
@@ -5983,6 +6121,7 @@ class ProjectChatConversation {
     this.activeSkills = const [],
     this.modelRoute = ChatModelRoute.empty,
     this.loadedThrough = '',
+    this.loadedThroughSeq = 0,
   });
 
   factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
@@ -6013,6 +6152,8 @@ class ProjectChatConversation {
           .toList(),
       modelRoute: ChatModelRoute.fromJson(json),
       loadedThrough: _string(json['loadedThrough']),
+      loadedThroughSeq:
+          _int(json['loadedThroughSeq'] ?? json['loaded_through_seq']),
     );
   }
 
@@ -6022,6 +6163,7 @@ class ProjectChatConversation {
   final List<ActiveSkillRef> activeSkills;
   final ChatModelRoute modelRoute;
   final String loadedThrough;
+  final int loadedThroughSeq;
 
   ChatConversation toChatConversation({
     RuntimeContext? context,
@@ -8803,7 +8945,7 @@ class RuntimeTool {
       imageUrls: _stringList(json['imageUrls']).isNotEmpty
           ? _stringList(json['imageUrls'])
           : _stringList(json['image_urls']),
-      isError: _bool(json['isError']),
+      isError: _bool(json['isError'] ?? json['is_error']),
       running: _bool(json['running']),
     );
   }
@@ -8852,6 +8994,17 @@ class RuntimeTool {
       imageUrls: imageUrls ?? this.imageUrls,
       isError: isError ?? this.isError,
       running: running ?? this.running,
+    );
+  }
+
+  RuntimeTool summaryOnly() {
+    return RuntimeTool(
+      id: id,
+      name: name,
+      input: '',
+      output: '',
+      isError: isError,
+      running: running,
     );
   }
 }
@@ -9520,6 +9673,9 @@ class RuntimeWorkforce {
 
   bool get hasActiveAgents {
     for (final team in teams) {
+      if (team.orchestration.isActive) {
+        return true;
+      }
       if (isActiveWorkforceStatus(team.status)) {
         return true;
       }
@@ -9619,6 +9775,7 @@ class RuntimeWorkforceTeam {
     required this.taskCount,
     required this.agentCount,
     required this.summary,
+    required this.orchestration,
     required this.agents,
   });
 
@@ -9635,17 +9792,26 @@ class RuntimeWorkforceTeam {
       json['AgentCount'] ?? json['agentCount'] ?? json['agent_count'],
       fallback: agents.length,
     );
+    final orchestration = RuntimeWorkforceOrchestration.fromJson(
+        _jsonMap(json['Orchestration'] ?? json['orchestration']));
+    var status =
+        normalizeWorkforceStatus(_string(json['Status'] ?? json['status']));
+    if (orchestration.isActive) {
+      status = 'running';
+    } else if (orchestration.isFailed && status != 'completed') {
+      status = 'failed';
+    }
     return RuntimeWorkforceTeam(
       teamId: _string(
           json['TeamID'] ?? json['teamId'] ?? json['team_id'] ?? json['id']),
       name: _string(json['Name'] ?? json['name']),
-      status:
-          normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
+      status: status,
       taskCount:
           _int(json['TaskCount'] ?? json['taskCount'] ?? json['task_count']),
       agentCount: agentCount <= 0 ? agents.length : agentCount,
       summary: RuntimeWorkforceSummary.fromJson(
           _jsonMap(json['Summary'] ?? json['summary'])),
+      orchestration: orchestration,
       agents: agents,
     );
   }
@@ -9656,6 +9822,7 @@ class RuntimeWorkforceTeam {
   final int taskCount;
   final int agentCount;
   final RuntimeWorkforceSummary summary;
+  final RuntimeWorkforceOrchestration orchestration;
   final List<RuntimeWorkforceAgent> agents;
 
   RuntimeWorkforceTeam copyWith({
@@ -9665,6 +9832,7 @@ class RuntimeWorkforceTeam {
     int? taskCount,
     int? agentCount,
     RuntimeWorkforceSummary? summary,
+    RuntimeWorkforceOrchestration? orchestration,
     List<RuntimeWorkforceAgent>? agents,
   }) {
     return RuntimeWorkforceTeam(
@@ -9674,6 +9842,7 @@ class RuntimeWorkforceTeam {
       taskCount: taskCount ?? this.taskCount,
       agentCount: agentCount ?? this.agentCount,
       summary: summary ?? this.summary,
+      orchestration: orchestration ?? this.orchestration,
       agents: agents ?? this.agents,
     );
   }
@@ -9689,6 +9858,99 @@ class RuntimeWorkforceTeam {
   }
 
   int get totalAgents => agentCount <= 0 ? agents.length : agentCount;
+}
+
+class RuntimeWorkforceOrchestration {
+  RuntimeWorkforceOrchestration({
+    required this.status,
+    required this.activity,
+    required this.resultSummary,
+    required this.resultFile,
+    required this.error,
+    required this.verificationStatus,
+    required this.mergedCount,
+    required this.skippedCount,
+  });
+
+  factory RuntimeWorkforceOrchestration.fromJson(Map<String, dynamic> json) {
+    final verification = _jsonMap(json['Verification'] ?? json['verification']);
+    return RuntimeWorkforceOrchestration(
+      status:
+          normalizeWorkforceStatus(_string(json['Status'] ?? json['status'])),
+      activity: _string(json['CurrentActivity'] ??
+          json['currentActivity'] ??
+          json['current_activity'] ??
+          json['activity']),
+      resultSummary: _string(json['ResultSummary'] ??
+          json['resultSummary'] ??
+          json['result_summary'] ??
+          json['summary']),
+      resultFile: _string(
+          json['ResultFile'] ?? json['resultFile'] ?? json['result_file']),
+      error: _string(json['Error'] ?? json['error']),
+      verificationStatus: normalizeWorkforceStatus(
+          _string(verification['Status'] ?? verification['status'])),
+      mergedCount: _list(json['MergedBranches'] ??
+              json['mergedBranches'] ??
+              json['merged_branches'])
+          .length,
+      skippedCount: _list(json['SkippedBranches'] ??
+              json['skippedBranches'] ??
+              json['skipped_branches'])
+          .length,
+    );
+  }
+
+  final String status;
+  final String activity;
+  final String resultSummary;
+  final String resultFile;
+  final String error;
+  final String verificationStatus;
+  final int mergedCount;
+  final int skippedCount;
+
+  bool get isActive {
+    return status == 'waiting' ||
+        status == 'recovering' ||
+        status == 'merging' ||
+        status == 'verifying' ||
+        status == 'synthesizing';
+  }
+
+  bool get isTerminalSuccess {
+    return status == 'completed' || status == 'done' || status == 'success';
+  }
+
+  bool get isFailed =>
+      status == 'failed' || (!isTerminalSuccess && error.trim().isNotEmpty);
+
+  bool get isEmpty {
+    return status.trim().isEmpty &&
+        activity.trim().isEmpty &&
+        resultSummary.trim().isEmpty &&
+        resultFile.trim().isEmpty &&
+        error.trim().isEmpty &&
+        verificationStatus.trim().isEmpty &&
+        mergedCount == 0 &&
+        skippedCount == 0;
+  }
+
+  String get displayText {
+    if (activity.trim().isNotEmpty) {
+      return activity.trim();
+    }
+    if (isFailed) {
+      return error.trim().isNotEmpty ? error.trim() : 'coordination failed';
+    }
+    if (resultSummary.trim().isNotEmpty) {
+      return resultSummary.trim();
+    }
+    if (status.trim().isNotEmpty) {
+      return status.trim();
+    }
+    return '';
+  }
 }
 
 class RuntimeWorkforceSummary {
@@ -9758,7 +10020,10 @@ class RuntimeWorkforceAgent {
     required this.error,
     required this.blocker,
     required this.derivedState,
+    required this.resultSummary,
+    required this.resultDetail,
     required this.conversation,
+    required this.fullConversation,
   });
 
   factory RuntimeWorkforceAgent.fromJson(Map<String, dynamic> json) {
@@ -9792,7 +10057,23 @@ class RuntimeWorkforceAgent {
       derivedState: _string(json['DerivedState'] ??
           json['derivedState'] ??
           json['derived_state']),
+      resultSummary: _string(json['ResultSummary'] ??
+          json['resultSummary'] ??
+          json['result_summary'] ??
+          json['result']),
+      resultDetail: _string(json['ResultDetail'] ??
+          json['resultDetail'] ??
+          json['result_detail'] ??
+          json['fullResult'] ??
+          json['full_result']),
       conversation: _list(json['Conversation'] ?? json['conversation'])
+          .map((item) =>
+              RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
+          .where((line) => line.text.trim().isNotEmpty)
+          .toList(),
+      fullConversation: _list(json['FullConversation'] ??
+              json['fullConversation'] ??
+              json['full_conversation'])
           .map((item) =>
               RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
           .where((line) => line.text.trim().isNotEmpty)
@@ -9811,7 +10092,26 @@ class RuntimeWorkforceAgent {
   final String error;
   final String blocker;
   final String derivedState;
+  final String resultSummary;
+  final String resultDetail;
   final List<RuntimeWorkforceConversationLine> conversation;
+  final List<RuntimeWorkforceConversationLine> fullConversation;
+
+  List<RuntimeWorkforceConversationLine> get detailConversation {
+    return fullConversation.isNotEmpty ? fullConversation : conversation;
+  }
+
+  String get detailResult {
+    return resultDetail.trim().isNotEmpty ? resultDetail : resultSummary;
+  }
+
+  bool get hasDetailActivity {
+    return detailConversation.isNotEmpty ||
+        detailResult.trim().isNotEmpty ||
+        activity.trim().isNotEmpty ||
+        error.trim().isNotEmpty ||
+        blocker.trim().isNotEmpty;
+  }
 
   String get displayName {
     for (final value in [name, responsibility, agentId]) {
@@ -9877,6 +10177,20 @@ bool isActiveWorkforceStatus(String status) {
 }
 
 String workforceBehaviorSnapshot(RuntimeWorkforce workforce) {
+  for (final team in workforce.teams) {
+    final orchestration = team.orchestration;
+    if (orchestration.isActive || orchestration.isFailed) {
+      final detail = orchestration.displayText;
+      if (detail.trim().isEmpty) {
+        continue;
+      }
+      final name = team.displayName.trim();
+      if (name.isEmpty) {
+        return previewText(detail, max: 96);
+      }
+      return '${previewText(name, max: 28)}: ${previewText(detail, max: 96)}';
+    }
+  }
   final agents = <RuntimeWorkforceAgent>[
     for (final team in workforce.teams) ...team.agents,
     ...workforce.agents,
@@ -9892,6 +10206,7 @@ String workforceBehaviorSnapshot(RuntimeWorkforce workforce) {
   );
   final detail = [
     agent.activity,
+    agent.resultSummary,
     if (agent.conversation.isNotEmpty) agent.conversation.last.text,
     agent.error,
     agent.blocker,
@@ -9907,6 +10222,81 @@ String workforceBehaviorSnapshot(RuntimeWorkforce workforce) {
     return previewText(detail, max: 96);
   }
   return '${previewText(name, max: 28)}: ${previewText(detail, max: 96)}';
+}
+
+String workforceCompletionReport(RuntimeWorkforce workforce) {
+  final agents = <RuntimeWorkforceAgent>[
+    for (final team in workforce.teams) ...team.agents,
+    ...workforce.agents,
+  ];
+  if (agents.isEmpty || workforce.hasActiveAgents) {
+    return '';
+  }
+  final failed = agents
+      .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
+      .toList(growable: false);
+  final completed = agents
+      .where((agent) => normalizeWorkforceStatus(agent.status) != 'failed')
+      .toList(growable: false);
+  final buffer = StringBuffer()
+    ..writeln()
+    ..writeln('## Team agent report')
+    ..writeln()
+    ..writeln(
+      failed.isEmpty
+          ? 'All ${agents.length} team agent${agents.length == 1 ? '' : 's'} completed.'
+          : '${completed.length}/${agents.length} team agents completed; ${failed.length} failed.',
+    );
+  for (final team in workforce.teams) {
+    final name = team.displayName.trim();
+    final status = team.status.trim();
+    if (name.isNotEmpty) {
+      buffer.writeln('- Team: $name${status.isEmpty ? '' : ' ($status)'}');
+    }
+    final orchestration = team.orchestration;
+    if (!orchestration.isEmpty) {
+      buffer.write(
+          '- Coordination: ${orchestration.status.isEmpty ? 'unknown' : orchestration.status}');
+      final summary = orchestration.resultSummary.trim();
+      final fallbackDetail = firstNonEmpty([
+        orchestration.error,
+        orchestration.activity,
+        orchestration.verificationStatus,
+      ]).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (summary.isEmpty && fallbackDetail.isNotEmpty) {
+        buffer.write(' — ${previewText(fallbackDetail, max: 220)}');
+      }
+      buffer.writeln();
+      if (summary.isNotEmpty) {
+        buffer.writeln();
+        buffer.writeln(summary);
+        buffer.writeln();
+      }
+    }
+  }
+  final hasCoordinationSummary = workforce.teams
+      .any((team) => team.orchestration.resultSummary.trim().isNotEmpty);
+  if (!hasCoordinationSummary) {
+    for (final agent in agents) {
+      final label =
+          agent.displayName.trim().isEmpty ? 'agent' : agent.displayName.trim();
+      final status =
+          agent.status.trim().isEmpty ? 'unknown' : agent.status.trim();
+      final detail = firstNonEmpty([
+        agent.resultSummary,
+        agent.error,
+        agent.blocker,
+        if (agent.conversation.isNotEmpty) agent.conversation.last.text,
+        agent.activity,
+      ]).replaceAll(RegExp(r'\s+'), ' ').trim();
+      buffer.write('- $label: $status');
+      if (detail.isNotEmpty) {
+        buffer.write(' — ${previewText(detail, max: 220)}');
+      }
+      buffer.writeln();
+    }
+  }
+  return buffer.toString().trimRight();
 }
 
 String summarizeToolInput(String raw) {

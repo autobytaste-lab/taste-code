@@ -46,6 +46,7 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		s.invalidateChatSummaryCache(workspaceRoot, "")
 		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: archived, Removed: archived})
 		return
 	}
@@ -123,6 +124,7 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		s.invalidateChatSummaryCache(workspaceRoot, handle.ID)
 		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: 1, Removed: 1})
 		return
 	}

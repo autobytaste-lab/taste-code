@@ -1191,6 +1191,9 @@ func refreshAutomationStatus(state *automationState, team map[string]interface{}
 	if status := stringValue(team["status"]); status != "" {
 		state.Status = status
 	}
+	if teamOrchestrationActive(team) {
+		state.Status = TeamRunning.String()
+	}
 	if state.Status == TeamCompleted.String() && nextAutomationPhase(*state) == nil {
 		state.Status = "complete"
 	}

@@ -120,7 +120,7 @@ func TestTeamCreateRoutesAgentModelsWhenConfigured(t *testing.T) {
 	}
 	agent := teamResult.Agents[0]
 	if stringPtrValue(agent.Model) != "qwopus3.6-27b-v1-preview" ||
-		stringPtrValue(agent.Provider) != "openai" ||
+		stringPtrValue(agent.Provider) != "local-lmstudio" ||
 		stringPtrValue(agent.BaseURL) != "http://127.0.0.1:1234/v1" ||
 		stringPtrValue(agent.Responsibility) != "implement" ||
 		stringPtrValue(agent.ModelEntryID) != "local-qwopus" ||
@@ -212,7 +212,7 @@ func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 	}
 	agent := teamResult.Agents[0]
 	if stringPtrValue(agent.Model) != "gpt-5.5" ||
-		stringPtrValue(agent.Provider) != "openai" ||
+		stringPtrValue(agent.Provider) != "codex" ||
 		stringPtrValue(agent.BaseURL) != "https://chatgpt.com/backend-api/codex" ||
 		stringPtrValue(agent.ModelEntryID) != "explicit" ||
 		stringPtrValue(agent.SelectedBy) != "explicit" {

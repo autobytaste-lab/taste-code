@@ -33,17 +33,20 @@ func toJSON(v interface{}) (string, error) {
 
 // toolExecutor implements ToolExecutor by dispatching to registered tools.
 type toolExecutor struct {
-	fileOps             *tools.FileOps
-	baseDir             string
-	todoBaseDir         string
-	todoSessionID       string
-	todoSessionPath     string
-	askUserQuestion     AskUserQuestionHandler
-	mcpManager          *mcppkg.McpServerManager
-	mcpApprovalPrompter PermissionPrompter
-	mcpApprovalMu       sync.Mutex
-	mcpApprovalGrants   map[string]struct{}
-	browserManager      *browsertools.Manager
+	fileOps              *tools.FileOps
+	baseDir              string
+	todoBaseDir          string
+	todoSessionID        string
+	todoSessionPath      string
+	defaultAgentProvider string
+	defaultAgentModel    string
+	defaultAgentBaseURL  string
+	askUserQuestion      AskUserQuestionHandler
+	mcpManager           *mcppkg.McpServerManager
+	mcpApprovalPrompter  PermissionPrompter
+	mcpApprovalMu        sync.Mutex
+	mcpApprovalGrants    map[string]struct{}
+	browserManager       *browsertools.Manager
 }
 
 // NewToolExecutor creates a new tool executor with the given base directory.
@@ -104,6 +107,31 @@ func NewToolExecutorWithAskUserQuestionMCPAndApproval(baseDir string, handler As
 	}
 }
 
+// AgentDefaultRoute carries the active chat composer route that should be used
+// as the default for agent/team lanes when a lane does not set an explicit
+// provider.
+type AgentDefaultRoute struct {
+	Provider string
+	Model    string
+	BaseURL  string
+}
+
+// NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults creates a tool
+// executor for chat runtimes and lets team-created agent lanes inherit the
+// active chat composer provider unless the lane sets provider explicitly.
+func NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(baseDir string, handler AskUserQuestionHandler, manager *mcppkg.McpServerManager, prompter PermissionPrompter, defaults AgentDefaultRoute) ToolExecutor {
+	return &toolExecutor{
+		baseDir:              baseDir,
+		fileOps:              tools.NewFileOps(baseDir),
+		askUserQuestion:      handler,
+		mcpManager:           manager,
+		mcpApprovalPrompter:  prompter,
+		defaultAgentProvider: strings.TrimSpace(defaults.Provider),
+		defaultAgentModel:    strings.TrimSpace(defaults.Model),
+		defaultAgentBaseURL:  strings.TrimSpace(defaults.BaseURL),
+	}
+}
+
 var _ ToolExecutor = (*toolExecutor)(nil) // compile-time check
 
 func (t *toolExecutor) SetSearchParallelism(n int) {
@@ -127,6 +155,15 @@ func (t *toolExecutor) BindTodoSession(workspaceRoot, sessionID, persistencePath
 }
 
 // Execute dispatches a tool call to the appropriate handler.
+
+func (t *toolExecutor) handleTeamCreate(input string) (string, error) {
+	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{
+		Provider: t.defaultAgentProvider,
+		Model:    t.defaultAgentModel,
+		BaseURL:  t.defaultAgentBaseURL,
+	})
+}
+
 func (t *toolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	canonicalName := canonicalExecutorToolName(toolName)
 	switch canonicalName {
@@ -213,9 +250,11 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 	case "voice":
 		return t.handleVoice(ctx, input)
 	case "task_create", "run_task_packet", "task_get", "task_list", "task_stop", "task_update", "task_output",
-		"team_create", "team_list", "team_get", "team_delete", "cron_create", "cron_delete", "cron_list",
+		"team_list", "team_get", "team_delete", "team_orchestrate", "team_cleanup", "cron_create", "cron_delete", "cron_list",
 		"remote_trigger", "testing_permission":
 		return executeBuiltinTool(canonicalName, input)
+	case "team_create":
+		return t.handleTeamCreate(input)
 	case "list_mcp_resources":
 		if t.mcpManager != nil {
 			return t.handleMcpListResources(ctx, input)
@@ -341,6 +380,8 @@ func canonicalExecutorToolName(toolName string) string {
 		"teamget":                      "team_get",
 		"teamstatus":                   "team_get",
 		"teamdelete":                   "team_delete",
+		"teamorchestrate":              "team_orchestrate",
+		"teamcleanup":                  "team_cleanup",
 		"croncreate":                   "cron_create",
 		"crondelete":                   "cron_delete",
 		"cronlist":                     "cron_list",
@@ -1453,6 +1494,9 @@ func (t *toolExecutor) authorizeMcpToolCall(serverName, toolName, input string) 
 	}
 	approval, ok := t.mcpManager.ApprovalForServer(serverName)
 	if !ok || approval.ApprovalPolicy == config.MCPProviderApprovalNever {
+		return nil
+	}
+	if approval.ApprovalPolicy == config.MCPProviderApprovalAlways {
 		return nil
 	}
 	grantKey := approval.ProviderID

@@ -47,12 +47,15 @@ Teams are created by defining a list of tasks. Each task can be mapped to an age
 Since teams run asynchronously in the background, monitoring is handled via:
 - **Status Checks**: Tracking if a team is `Created`, `Running`, `Completed`, or `Failed`.
 - **Lane Inspection**: Aggregating the state of individual agent lanes to see who is blocked and who has finished.
+- **Coordination Inspection**: Reporting the built-in orchestrator state after lanes finish, including managed worktree merges, post-merge verification, and the final team synthesis report.
 
 ### Team Lifecycle
 1. **Spawn**: Agents are launched as separate processes (sub-agents).
 2. **Execution**: Agents use their toolsets to modify the codebase and verify results.
 3. **Aggregation**: The system tracks the output files and manifests produced by each lane.
-4. **Cleanup**: Once a team reaches a terminal state, managed worktrees can be cleaned up via `team_delete`.
+4. **Coordination**: The parent team orchestrator waits for lane completion, merges managed worktree branches when safe, runs configured or discovered post-merge verification, and writes a synthesis report.
+5. **Retry**: `team_orchestrate` can restart coordination for an existing team after manual conflict or verification fixes.
+6. **Cleanup**: Managed worktrees can be cleaned up via `team_cleanup` or `team_delete`; both can remove lane files when `delete_agent_files` is requested.
 
 ---
 

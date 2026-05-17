@@ -425,13 +425,19 @@ func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 	model := "claude-opus-4"
 	provider := "openai"
 	baseURL := "http://localhost:11434/v1"
+	openAIAPI := "responses"
+	auth := "oauth"
+	oauthProvider := "codex"
 	input := AgentInput{
-		Description: "test agent",
-		Prompt:      "do something",
-		Name:        &name,
-		Model:       &model,
-		Provider:    &provider,
-		BaseURL:     &baseURL,
+		Description:   "test agent",
+		Prompt:        "do something",
+		Name:          &name,
+		Model:         &model,
+		Provider:      &provider,
+		BaseURL:       &baseURL,
+		OpenAIAPI:     &openAIAPI,
+		Auth:          &auth,
+		OAuthProvider: &oauthProvider,
 	}
 
 	output, err := store.ExecuteAgent(input)
@@ -450,6 +456,15 @@ func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 	}
 	if output.BaseURL == nil || *output.BaseURL != baseURL {
 		t.Errorf("base_url = %v, want %q", output.BaseURL, baseURL)
+	}
+	if output.OpenAIAPI == nil || *output.OpenAIAPI != openAIAPI {
+		t.Errorf("openAIAPI = %v, want %q", output.OpenAIAPI, openAIAPI)
+	}
+	if output.Auth == nil || *output.Auth != auth {
+		t.Errorf("auth = %v, want %q", output.Auth, auth)
+	}
+	if output.OAuthProvider == nil || *output.OAuthProvider != oauthProvider {
+		t.Errorf("oauthProvider = %v, want %q", output.OAuthProvider, oauthProvider)
 	}
 
 	time.Sleep(100 * time.Millisecond)

@@ -99,6 +99,16 @@ type Registry struct {
 	Policy    RoutingPolicy
 }
 
+func ProviderConfigName(provider ProviderEndpoint) string {
+	if id := strings.TrimSpace(provider.ID); id != "" && id != "default" {
+		return id
+	}
+	if typ := strings.TrimSpace(provider.Type); typ != "" {
+		return typ
+	}
+	return provider.Provider.String()
+}
+
 type ResponsibilityInput struct {
 	Responsibility string
 	SubagentType   string

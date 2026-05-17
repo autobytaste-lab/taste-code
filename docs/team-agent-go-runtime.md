@@ -1,6 +1,9 @@
 # Team Agent Implementation in the Go Runtime
 
-This document explains how the Go runtime implements team agents: how the tool API is exposed, how a `team_create` call becomes multiple agent lanes, where state is persisted, how status is aggregated, and what remains to extend for fuller autonomous execution.
+This document explains how the Go runtime implements team agents: how the tool
+API is exposed, how a `team_create` call becomes multiple agent lanes, where
+state is persisted, how status is aggregated, and how the built-in coordinator
+integrates lane results after agents finish.
 
 For a higher-level product and contributor overview, see [`docs/team-agent.md`](./team-agent.md).
 
@@ -12,7 +15,9 @@ A team is a runtime-managed group of parallel sub-agent lanes. Each lane is back
 - route each lane to an appropriate model/provider,
 - track per-lane status and conversation previews,
 - aggregate lane status into a team status,
-- delete the team and clean up managed worktrees.
+- coordinate completed lanes through merge, verification, and synthesis,
+- retry coordination or clean up managed worktrees explicitly,
+- delete the team, cancel active lanes, and clean up managed worktrees.
 
 The implementation is intentionally split between two layers:
 
@@ -23,23 +28,27 @@ The implementation is intentionally split between two layers:
 
 | File | Role |
 | --- | --- |
-| `go/internal/runtime/mvp_tool_specs.go` | Declares JSON schemas and permissions for `team_create`, `team_list`, `team_get`, and `team_delete`. |
+| `go/internal/runtime/mvp_tool_specs.go` | Declares JSON schemas and permissions for the team tools. |
 | `go/internal/runtime/tool_registry.go` | Dispatches builtin tool calls to team handlers. |
-| `go/internal/runtime/handler_builtins.go` | Implements `handleTeamCreateBuiltin`, `handleTeamListBuiltin`, `handleTeamGetBuiltin`, `handleTeamDeleteBuiltin`, planning-roadmap helpers, and route application helpers. |
+| `go/internal/runtime/handler_builtins.go` | Implements create/list/get/delete/orchestrate/cleanup handlers, planning-roadmap helpers, and route application helpers. |
 | `go/internal/runtime/team_cron_registry.go` | Defines `Team`, `TeamStatus`, and `TeamRegistry`; persists team manifests under `~/.tastecode/teams`. |
 | `go/internal/runtime/team_status.go` | Builds status snapshots by loading agent manifests and conversation previews. |
+| `go/internal/runtime/team_orchestrator.go` | Coordinates completed lanes through managed worktree merges, post-merge verification, and synthesis. |
 | `go/internal/runtime/team_cleanup.go` | Removes managed git worktrees and branches during team cleanup. |
 | `go/internal/runtime/agent_routing.go` | Resolves model/provider routing for an agent input in a workspace. |
 | `go/internal/tools/agent.go` | Defines `AgentInput`, `AgentOutput`, `AgentStore`, agent manifest persistence, goroutine launch, and workspace isolation. |
 
 ## Public Tool Surface
 
-The runtime exposes four team tools through `mvp_tool_specs.go` and dispatches them in `tool_registry.go`:
+The runtime exposes six team tools through `mvp_tool_specs.go` and dispatches
+them in `tool_registry.go`:
 
 - `team_create`: danger-full permission. Creates task records and launches agent lanes. If `tasks` is empty, it can derive lanes from `.planning/ROADMAP.md`.
 - `team_list`: read-only permission. Lists all teams with aggregate status.
 - `team_get`: read-only permission. Returns one team snapshot including lane metadata and conversation previews.
-- `team_delete`: danger-full permission. Deletes the team, removes its persisted manifest, and cleans up managed worktrees.
+- `team_orchestrate`: danger-full permission. Starts or retries the built-in coordinator for an existing team.
+- `team_cleanup`: danger-full permission. Cleans managed worktrees and, when requested, lane files without deleting the team record.
+- `team_delete`: danger-full permission. Cancels active lanes, stops orchestration, deletes the team, and cleans up managed worktrees.
 
 The `team_create` schema accepts either inline task prompts or existing task IDs. Each task can include routing/workspace hints such as:
 
@@ -53,10 +62,18 @@ The `team_create` schema accepts either inline task prompts or existing task IDs
 - `model`
 - `provider`
 - `base_url` / `baseURL`
+- `merge_policy` / `mergePolicy`
 - `required_capabilities`
 - `preferred_capabilities`
 - `isolate_workspace`
 - `workspace_dir`
+
+`merge_policy` is explicit coordinator intent. Use `none` for review, research,
+planning, architecture, QA, and summary lanes that should only feed the final
+synthesis; use `auto` for optional write lanes where no diff should skip
+cleanly; use `required` for lanes whose branch must merge for the team to
+complete correctly. Older manifests without this field still fall back to the
+runtime's read-only classification.
 
 ## Creation Flow
 
@@ -216,10 +233,19 @@ A `Team` contains:
 - `task_ids`
 - `agent_ids`
 - `status`
+- optional `orchestration` metadata, including coordinator status, current
+  activity, merged/skipped branches, verification result, result file, and
+  result summary, warnings, and lifecycle events
 - `created_at`
 - `updated_at`
 
 `NewTeamRegistry` loads persisted team JSON files at startup, so team metadata survives process restarts.
+
+The team orchestrator writes its deterministic synthesis report to:
+
+```text
+~/.tastecode/teams/<team-id>-orchestration.md
+```
 
 ### Agent manifests
 
@@ -247,10 +273,19 @@ For each `agent_id` on the team, it:
 The aggregate team state is computed by `aggregateTeamStatus`:
 
 - if the team is deleted, keep `deleted`,
-- if any lane failed, team is `failed`,
+- if any required lane failed and was not covered by recovery, team is `failed`,
+- if orchestration completed with recovery attempts, the team can report
+  `completed` even though the original failed lane remains in the audit trail,
 - if all lanes completed, team is `completed`,
 - if any lane is running/completed or the stored status is created/running, team is `running`,
 - if only unknown statuses remain, team is `failed`.
+
+`aggregateTeamStatusWithOrchestration` keeps the team `running` while the
+team-level coordinator is waiting, recovering, merging, verifying, or
+synthesizing. If orchestration fails after all required lane work is complete,
+the team remains `completed` and the failed coordination metadata stays on
+`orchestration` for retry through `team_orchestrate`. If required lane work is
+still uncovered, the team reports `failed`.
 
 Conversation previews are loaded from either:
 
@@ -271,38 +306,66 @@ Team states are defined by `TeamStatus`:
 
 Agent lane statuses come from `AgentOutput.Status`, currently initialized as `running` and eventually persisted as `completed` or `failed` by `persistAgentTerminalStatus`.
 
+Team orchestration statuses are:
+
+- `pending`
+- `waiting`
+- `recovering`
+- `merging`
+- `verifying`
+- `synthesizing`
+- `completed`
+- `skipped`
+- `failed`
+
+The built-in orchestrator is the parent team runtime. It is not counted as an
+agent lane. When a required lane fails, it records a `recovery_attempts` entry,
+spawns a backup agent for the same failed task, and marks `task_coverage` as
+covered only when the backup completes. It merges completed managed worktree
+branches according to each lane's `merge_policy`: `none` skips merge and feeds
+only synthesis, `auto` first checks branch diff and skips no-op branches, and
+`required` must merge successfully. If no branch is merged, post-merge
+verification is skipped and the coordinator goes directly to synthesis.
+Review-only teams therefore synthesize results even when the parent workspace is
+dirty, while write-intent merges still reject dirty worktrees or dirty parent
+repositories. Conflicts or verification failures are recorded in the team
+orchestration metadata.
+
 ## Deletion Flow
 
 `team_delete`:
 
 1. Looks up the team in `defaultTeamRegistry`.
 2. Deletes/removes the persisted team manifest.
-3. Attempts to clean up managed worktrees for each agent.
-4. Returns the deleted team metadata plus cleanup warnings.
+3. Cancels the active team orchestrator, if any.
+4. Cancels active agent goroutines for the team's lane IDs.
+5. Attempts to clean up managed worktrees for each agent.
+6. Deletes lane output, manifest, session, and conversation files only when
+   `delete_agent_files` is true.
+7. Returns the deleted team metadata plus cancellation counts and cleanup
+   warnings.
 
-Deleting the team does not delete agent manifests by default. This preserves lane audit data unless explicit agent cleanup is added later.
+`team_cleanup` runs the same managed worktree and optional lane-file cleanup
+without deleting the team record. Deleting a team does not delete agent
+manifests by default, preserving lane audit data.
 
 ## Extension Points
 
-The main extension point for real team-agent execution is `AgentJobRunner` in `tools/agent.go`.
+The main extension points are:
 
-To implement full Go runtime sub-agent execution, replace `runAgentStore` with logic that:
+1. `AgentJobRunner` in `tools/agent.go`, which receives a cancellable
+   `job.Context` and writes lane summaries through `job.Result`.
+2. `team_orchestrate`, which retries the parent coordinator after manual
+   conflict or verification fixes.
+3. `teamAgent.postMergeCommands` in `.tastecode/settings.json`, which overrides
+   discovered post-merge verification with explicit shell commands joined by
+   `&&`.
+4. `team_cleanup` and `team_delete.delete_agent_files`, which control whether
+   lane audit artifacts are retained or removed.
 
-1. Builds a conversation runtime using `job.SystemPrompt` and `job.Prompt`.
-2. Uses `job.AllowedTools` to enforce the subagent tool allowlist.
-3. Runs model turns through the selected provider/model from `job.Manifest`.
-4. Streams or periodically writes conversation previews to `<agent-id>.conversation.json`.
-5. Writes durable session data to `<agent-id>.session.jsonl`.
-6. Sets `job.Result` to a concise final summary.
-7. Returns an error when the lane fails, allowing `persistAgentTerminalStatus` to classify blockers.
-
-Related future improvements:
-
-- Add cancellation/stop support for running goroutines during `team_delete`.
-- Persist richer per-team execution history.
-- Add explicit team status transitions when all lanes finish instead of deriving state only at read time.
-- Add a team-level result synthesis step after all lanes complete.
-- Add stronger cleanup for agent manifests/output files when requested.
+Related future improvements include richer per-team execution history and more
+explicit status transitions, while keeping the current registry, manifest,
+routing, worktree isolation, and UI status contracts stable.
 
 ## Minimal Example
 
@@ -316,12 +379,14 @@ A minimal `team_create` request:
       "name": "inspect-runtime",
       "prompt": "Inspect the Go runtime team implementation and summarize the key files.",
       "responsibility": "research",
+      "merge_policy": "none",
       "isolate_workspace": true
     },
     {
       "name": "write-docs",
       "prompt": "Write developer documentation for how team agents work in the Go runtime.",
       "responsibility": "docs",
+      "merge_policy": "required",
       "isolate_workspace": true
     }
   ]

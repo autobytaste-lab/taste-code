@@ -91,7 +91,7 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 	if providerValue != "" {
 		if provider, ok := reg.Providers[providerValue]; ok {
 			providerID = provider.ID
-			providerDisplay = provider.Provider.String()
+			providerDisplay = ProviderConfigName(provider)
 			providerAuth = provider
 			if baseURL == "" {
 				baseURL = provider.BaseURL
@@ -102,7 +102,7 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 		if def, ok := reg.Models[reg.DefaultID]; ok {
 			if provider, ok := reg.Providers[def.ProviderID]; ok {
 				providerID = provider.ID
-				providerDisplay = provider.Provider.String()
+				providerDisplay = ProviderConfigName(provider)
 				providerAuth = provider
 				if baseURL == "" {
 					baseURL = provider.BaseURL
@@ -218,7 +218,7 @@ func decisionForEntry(reg Registry, entry ModelEntry, responsibility AgentRespon
 	return RouteDecision{
 		ModelEntryID:           entry.ID,
 		ProviderID:             provider.ID,
-		Provider:               provider.Provider.String(),
+		Provider:               ProviderConfigName(provider),
 		Model:                  entry.Model,
 		BaseURL:                provider.BaseURL,
 		OpenAIAPI:              provider.OpenAIAPI,

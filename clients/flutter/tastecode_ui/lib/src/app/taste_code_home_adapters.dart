@@ -375,12 +375,15 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       queuedInputs: _queuedInputs,
       activeSkills: List.unmodifiable(_activeChat.activeSkills),
       dropActive: !mobileLayout && _attachmentDropActive,
+      voiceRecording: _voiceRecording,
+      voiceTranscribing: _voiceTranscribing,
       mobileLayout: mobileLayout,
       padding: padding,
       uiMode: _uiMode,
       onSelectUIMode: _setUIMode,
       onInsertQuickPrompt: _insertPrompt,
       onPickAttachments: _pickAttachments,
+      onPickVoiceAudio: _toggleVoiceRecording,
       onFilesDropped: (files) => unawaited(_addAttachmentFiles(files)),
       onRemoveAttachment: _removeAttachment,
       onRemoveQueuedInput: _removeQueuedInput,
@@ -408,11 +411,15 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
 
   Widget _buildConversation() {
     final performanceDecision = _evaluateChatPerformance(_activeChat);
+    final activeWorkforce = _activeChat.activeAssistant?.workforce;
     return _TasteCodeConversationSurface(
       hydrationError: _chatHydrationErrors[_activeChatId],
       hydrating: _hydratingChatIds.contains(_activeChatId),
       messages: _messages,
       revision: _activeConversationRevision,
+      activeWorkforce: activeWorkforce,
+      activeWorkforceRunning:
+          _activeChat.busy || (activeWorkforce?.hasActiveAgents ?? false),
       scrollController: _scrollController,
       workspacePath: _activeChat.workspacePath,
       runtimeBaseUrl: _api.baseUrl,

@@ -230,16 +230,25 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 	}
 	history := make([]chatHistoryDTO, 0, len(summaries))
 	for _, summary := range summaries {
-		loaded, loadErr := repo.Load(ctx, persist.SessionRef{ID: summary.ID})
-		if loadErr != nil {
+		if item, ok := s.cachedChatHistoryDTO(workspaceRoot, summary); ok {
+			history = append(history, item)
 			continue
 		}
-		item, ok := chatHistoryDTOFromSession(summary, loaded.Session)
+		item, ok := chatHistoryDTOFromSummary(summary)
 		if !ok {
-			continue
+			loaded, loadErr := repo.Load(ctx, persist.SessionRef{ID: summary.ID})
+			if loadErr != nil {
+				continue
+			}
+			item, ok = chatHistoryDTOFromSession(summary, loaded.Session)
+			if !ok {
+				continue
+			}
 		}
+		s.storeCachedChatHistoryDTO(workspaceRoot, summary, item)
 		history = append(history, item)
 	}
+	s.retainChatSummaryCache(workspaceRoot, summaries)
 	sort.SliceStable(history, func(i, j int) bool {
 		left := strings.TrimSpace(history[i].CreatedAt)
 		right := strings.TrimSpace(history[j].CreatedAt)
@@ -249,6 +258,186 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 		return history[i].ChatID > history[j].ChatID
 	})
 	return history, nil
+}
+
+type chatSummaryCacheKey struct {
+	workspaceRoot string
+	sessionID     string
+}
+
+type cachedChatSummary struct {
+	summary     chatHistoryDTO
+	fingerprint string
+	updatedAt   time.Time
+}
+
+func (s *Server) cachedChatHistoryDTO(workspaceRoot string, summary persist.SessionSummary) (chatHistoryDTO, bool) {
+	if s == nil {
+		return chatHistoryDTO{}, false
+	}
+	key := chatSummaryCacheKeyFor(workspaceRoot, summary.ID)
+	if key.workspaceRoot == "" || key.sessionID == "" {
+		return chatHistoryDTO{}, false
+	}
+	fingerprint := chatSummaryCacheFingerprint(summary)
+	s.chatSummaryMu.Lock()
+	defer s.chatSummaryMu.Unlock()
+	cached, ok := s.chatSummaryCache[key]
+	if !ok || cached.fingerprint != fingerprint {
+		return chatHistoryDTO{}, false
+	}
+	return cached.summary, true
+}
+
+func (s *Server) storeCachedChatHistoryDTO(workspaceRoot string, summary persist.SessionSummary, dto chatHistoryDTO) {
+	if s == nil {
+		return
+	}
+	key := chatSummaryCacheKeyFor(workspaceRoot, summary.ID)
+	if key.workspaceRoot == "" || key.sessionID == "" {
+		return
+	}
+	s.chatSummaryMu.Lock()
+	defer s.chatSummaryMu.Unlock()
+	if s.chatSummaryCache == nil {
+		s.chatSummaryCache = make(map[chatSummaryCacheKey]cachedChatSummary)
+	}
+	s.chatSummaryCache[key] = cachedChatSummary{
+		summary:     dto,
+		fingerprint: chatSummaryCacheFingerprint(summary),
+		updatedAt:   time.Now(),
+	}
+}
+
+func (s *Server) retainChatSummaryCache(workspaceRoot string, summaries []persist.SessionSummary) {
+	if s == nil {
+		return
+	}
+	workspaceRoot = cleanChatSummaryWorkspaceRoot(workspaceRoot)
+	if workspaceRoot == "" {
+		return
+	}
+	keep := make(map[string]struct{}, len(summaries))
+	for _, summary := range summaries {
+		id := strings.TrimSpace(summary.ID)
+		if id != "" {
+			keep[id] = struct{}{}
+		}
+	}
+	s.chatSummaryMu.Lock()
+	defer s.chatSummaryMu.Unlock()
+	for key := range s.chatSummaryCache {
+		if key.workspaceRoot != workspaceRoot {
+			continue
+		}
+		if _, ok := keep[key.sessionID]; !ok {
+			delete(s.chatSummaryCache, key)
+		}
+	}
+}
+
+func (s *Server) invalidateChatSummaryCache(workspaceRoot string, sessionID string) {
+	if s == nil {
+		return
+	}
+	workspaceRoot = cleanChatSummaryWorkspaceRoot(workspaceRoot)
+	sessionID = strings.TrimSpace(sessionID)
+	s.chatSummaryMu.Lock()
+	defer s.chatSummaryMu.Unlock()
+	for key := range s.chatSummaryCache {
+		if workspaceRoot != "" && key.workspaceRoot != workspaceRoot {
+			continue
+		}
+		if sessionID != "" && key.sessionID != sessionID {
+			continue
+		}
+		delete(s.chatSummaryCache, key)
+	}
+}
+
+func chatSummaryCacheKeyFor(workspaceRoot string, sessionID string) chatSummaryCacheKey {
+	return chatSummaryCacheKey{
+		workspaceRoot: cleanChatSummaryWorkspaceRoot(workspaceRoot),
+		sessionID:     strings.TrimSpace(sessionID),
+	}
+}
+
+func cleanChatSummaryWorkspaceRoot(workspaceRoot string) string {
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	if workspaceRoot == "" {
+		return ""
+	}
+	return filepath.Clean(workspaceRoot)
+}
+
+func chatSummaryCacheFingerprint(summary persist.SessionSummary) string {
+	parent := ""
+	if summary.ParentSessionID != nil {
+		parent = *summary.ParentSessionID
+	}
+	branch := ""
+	if summary.BranchName != nil {
+		branch = *summary.BranchName
+	}
+	return strings.Join([]string{
+		strings.TrimSpace(summary.ID),
+		cleanChatSummaryWorkspaceRoot(summary.WorkspaceRoot),
+		strconv.FormatUint(summary.CreatedAtMS, 10),
+		strconv.FormatUint(summary.UpdatedAtMS, 10),
+		strconv.FormatUint(summary.ModifiedEpochMillis, 10),
+		strconv.Itoa(summary.MessageCount),
+		strconv.Itoa(summary.UserMessageCount),
+		strconv.Itoa(summary.AssistantMessageCount),
+		strings.TrimSpace(summary.Title),
+		strings.TrimSpace(summary.Preview),
+		parent,
+		branch,
+		strconv.FormatBool(summary.Active),
+		strings.TrimSpace(summary.Status),
+	}, "\x00")
+}
+
+func chatHistoryDTOFromSummary(summary persist.SessionSummary) (chatHistoryDTO, bool) {
+	title := chatHistorySummaryTitle(summary.Title, summary.ID)
+	preview := strings.TrimSpace(summary.Preview)
+	if title == "" && preview != "" {
+		title = compactHistoryText(preview, 72)
+	}
+	if title == "" {
+		return chatHistoryDTO{}, false
+	}
+	createdAt := ""
+	if summary.CreatedAtMS > 0 {
+		createdAt = timestampMSRFC3339(summary.CreatedAtMS)
+	}
+	updatedAt := ""
+	if summary.UpdatedAtMS > 0 {
+		updatedAt = timestampMSRFC3339(summary.UpdatedAtMS)
+	}
+	if updatedAt == "" && summary.ModifiedEpochMillis > 0 {
+		updatedAt = time.UnixMilli(int64(summary.ModifiedEpochMillis)).Format(time.RFC3339)
+	}
+	if createdAt == "" {
+		createdAt = updatedAt
+	}
+	status := strings.TrimSpace(summary.Status)
+	if status == "" {
+		status = "saved"
+	}
+	return chatHistoryDTO{
+		ChatID:         summary.ID,
+		Title:          title,
+		Preview:        preview,
+		CreatedAt:      createdAt,
+		Updated:        updatedAt,
+		TurnCount:      summary.UserMessageCount,
+		UserCount:      summary.UserMessageCount,
+		AssistantCount: summary.AssistantMessageCount,
+		MessageCount:   summary.MessageCount,
+		Active:         summary.Active,
+		Running:        summary.Active,
+		Status:         status,
+	}, true
 }
 
 func (s *Server) activeChatHistorySessionID(workspaceRoot string) string {
@@ -395,6 +584,7 @@ func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 		if archiveErr := repo.Archive(context.Background(), handle); archiveErr != nil {
 			return archived, archiveErr
 		}
+		s.invalidateChatSummaryCache(workspaceRoot, summary.ID)
 		archived++
 	}
 	return archived, nil
@@ -489,15 +679,56 @@ func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 			continue
 		}
 		text := strings.TrimSpace(message.TextContent())
-		if text == "" {
+		attachments := chatAttachmentsFromMessage(message)
+		if text == "" && len(attachments) == 0 {
 			continue
 		}
 		messages = append(messages, chatMessageDTO{
-			Role: role,
-			Text: text,
+			Role:        role,
+			Text:        text,
+			Attachments: attachments,
 		})
 	}
 	return messages
+}
+
+func chatAttachmentsFromMessage(message types.ConversationMessage) []ChatAttachment {
+	attachments := make([]ChatAttachment, 0)
+	for _, block := range message.Blocks {
+		switch block.Type {
+		case "image", "file":
+			path := strings.TrimSpace(block.Path)
+			if path == "" {
+				continue
+			}
+			name := strings.TrimSpace(block.FileName)
+			if name == "" {
+				name = filepath.Base(path)
+			}
+			attachments = append(attachments, ChatAttachment{
+				Type:    block.Type,
+				Path:    path,
+				Name:    name,
+				IsImage: block.Type == "image",
+			})
+		case "plugin":
+			id := strings.TrimSpace(block.ID)
+			if id == "" {
+				continue
+			}
+			attachments = append(attachments, ChatAttachment{
+				Type:        "plugin",
+				ID:          id,
+				Name:        strings.TrimSpace(block.Name),
+				Version:     strings.TrimSpace(block.Version),
+				Kind:        strings.TrimSpace(block.Kind),
+				Description: strings.TrimSpace(block.Description),
+				Icon:        strings.TrimSpace(block.Icon),
+				Enabled:     block.Enabled,
+			})
+		}
+	}
+	return attachments
 }
 
 func timestampAnyToRFC3339(value interface{}) string {

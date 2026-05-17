@@ -304,8 +304,9 @@ class ChatPerformanceGovernor {
         eventKind == ChatPerformanceEventKind.tool ||
         eventKind == ChatPerformanceEventKind.ask ||
         eventKind == ChatPerformanceEventKind.compaction;
-    final delay =
-        terminal ? Duration.zero : _boundedDelay(policyDecision.streamFlushDelay);
+    final delay = terminal
+        ? Duration.zero
+        : _boundedDelay(policyDecision.streamFlushDelay);
     final scrollAction = !chatActive || !userNearBottom
         ? ChatPerformanceScrollAction.none
         : terminal
@@ -390,6 +391,11 @@ class ChatPerformanceCounters {
     this.policyDecisions = 0,
     this.cheapStreamingRenderActivations = 0,
     this.detailEvictions = 0,
+    this.inactiveStreamTextCharsReceived = 0,
+    this.inactiveStreamTextCharsRetained = 0,
+    this.hydrationBufferedEvents = 0,
+    this.hydrationReplayedEvents = 0,
+    this.hydrationSkippedEvents = 0,
   });
 
   final int homeBuilds;
@@ -412,6 +418,11 @@ class ChatPerformanceCounters {
   final int policyDecisions;
   final int cheapStreamingRenderActivations;
   final int detailEvictions;
+  final int inactiveStreamTextCharsReceived;
+  final int inactiveStreamTextCharsRetained;
+  final int hydrationBufferedEvents;
+  final int hydrationReplayedEvents;
+  final int hydrationSkippedEvents;
 
   ChatPerformanceCounters copyWith({
     int? homeBuilds,
@@ -434,6 +445,11 @@ class ChatPerformanceCounters {
     int? policyDecisions,
     int? cheapStreamingRenderActivations,
     int? detailEvictions,
+    int? inactiveStreamTextCharsReceived,
+    int? inactiveStreamTextCharsRetained,
+    int? hydrationBufferedEvents,
+    int? hydrationReplayedEvents,
+    int? hydrationSkippedEvents,
   }) {
     return ChatPerformanceCounters(
       homeBuilds: homeBuilds ?? this.homeBuilds,
@@ -465,6 +481,16 @@ class ChatPerformanceCounters {
       cheapStreamingRenderActivations: cheapStreamingRenderActivations ??
           this.cheapStreamingRenderActivations,
       detailEvictions: detailEvictions ?? this.detailEvictions,
+      inactiveStreamTextCharsReceived: inactiveStreamTextCharsReceived ??
+          this.inactiveStreamTextCharsReceived,
+      inactiveStreamTextCharsRetained: inactiveStreamTextCharsRetained ??
+          this.inactiveStreamTextCharsRetained,
+      hydrationBufferedEvents:
+          hydrationBufferedEvents ?? this.hydrationBufferedEvents,
+      hydrationReplayedEvents:
+          hydrationReplayedEvents ?? this.hydrationReplayedEvents,
+      hydrationSkippedEvents:
+          hydrationSkippedEvents ?? this.hydrationSkippedEvents,
     );
   }
 
@@ -490,6 +516,11 @@ class ChatPerformanceCounters {
       'policyDecisions': policyDecisions,
       'cheapStreamingRenderActivations': cheapStreamingRenderActivations,
       'detailEvictions': detailEvictions,
+      'inactiveStreamTextCharsReceived': inactiveStreamTextCharsReceived,
+      'inactiveStreamTextCharsRetained': inactiveStreamTextCharsRetained,
+      'hydrationBufferedEvents': hydrationBufferedEvents,
+      'hydrationReplayedEvents': hydrationReplayedEvents,
+      'hydrationSkippedEvents': hydrationSkippedEvents,
     };
   }
 }
@@ -765,6 +796,67 @@ class ChatPerformanceProbe {
     _logCounterIfDue(
       'detailEviction evicted=$evictedCount retained=$retainedCount',
       counters.detailEvictions,
+    );
+  }
+
+  void recordInactiveStreamTextRetention({
+    required int receivedChars,
+    required int retainedChars,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    final safeReceived = receivedChars < 0 ? 0 : receivedChars;
+    final safeRetained = retainedChars < 0 ? 0 : retainedChars;
+    counters = counters.copyWith(
+      inactiveStreamTextCharsReceived:
+          counters.inactiveStreamTextCharsReceived + safeReceived,
+      inactiveStreamTextCharsRetained:
+          counters.inactiveStreamTextCharsRetained + safeRetained,
+    );
+    _logCounterIfDue(
+      'inactiveStreamTextRetention received=$safeReceived retained=$safeRetained',
+      counters.inactiveStreamTextCharsReceived,
+    );
+  }
+
+  void recordHydrationBufferedEvent({
+    required String chatId,
+    required String eventType,
+    required int seq,
+    required int bufferedCount,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters = counters.copyWith(
+      hydrationBufferedEvents: counters.hydrationBufferedEvents + 1,
+    );
+    _logCounterIfDue(
+      'hydrationBufferedEvent chatId=$chatId type=$eventType '
+      'seq=$seq buffered=$bufferedCount',
+      counters.hydrationBufferedEvents,
+    );
+  }
+
+  void recordHydrationReplay({
+    required String chatId,
+    required int loadedThroughSeq,
+    required int bufferedCount,
+    required int replayedCount,
+    required int skippedCount,
+  }) {
+    if (!enabled) {
+      return;
+    }
+    counters = counters.copyWith(
+      hydrationReplayedEvents: counters.hydrationReplayedEvents + replayedCount,
+      hydrationSkippedEvents: counters.hydrationSkippedEvents + skippedCount,
+    );
+    _logCounterIfDue(
+      'hydrationReplay chatId=$chatId loadedThroughSeq=$loadedThroughSeq '
+      'buffered=$bufferedCount replayed=$replayedCount skipped=$skippedCount',
+      counters.hydrationReplayedEvents + counters.hydrationSkippedEvents,
     );
   }
 

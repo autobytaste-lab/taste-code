@@ -4,6 +4,117 @@ part of '../tastecode_ui.dart';
 extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   bool _chatIsActive(ChatConversation chat) => chat.id == _activeChatId;
 
+  bool _shouldBufferHydrationEvent(ChatConversation chat, RuntimeEvent event) {
+    return _hydratingChatIds.contains(chat.id);
+  }
+
+  void _bufferHydrationEvent(ChatConversation chat, RuntimeEvent event) {
+    final events = _hydrationBufferedEvents.putIfAbsent(
+      chat.id,
+      () => <RuntimeEvent>[],
+    );
+    if (event.seq > 0 && events.any((existing) => existing.seq == event.seq)) {
+      return;
+    }
+    events.add(event);
+    _chatPerformanceProbe.recordHydrationBufferedEvent(
+      chatId: chat.id,
+      eventType: event.type,
+      seq: event.seq,
+      bufferedCount: events.length,
+    );
+  }
+
+  void _applyHydratingEventToSummary(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    if (event.type == 'text') {
+      _applyBackgroundTextToSummary(chat, event.text);
+      return;
+    }
+    final current = _summaryForChat(chat);
+    final status = _hydratingSummaryStatusFor(chat, event);
+    _conversationStore.upsertSummary(
+      current.copyWith(
+        status: status,
+        running: _hydratingEventKeepsRunning(chat, event),
+        waiting: event.type == 'ask' || chat.status == 'waiting',
+        active: _chatIsActive(chat),
+        hydrated: _conversationStore.detailFor(chat.id) != null,
+        updatedAt: DateTime.now(),
+      ),
+    );
+    _notifyConversationSummariesChanged();
+  }
+
+  String _hydratingSummaryStatusFor(ChatConversation chat, RuntimeEvent event) {
+    switch (event.type) {
+      case 'queued':
+        return 'queued behind active turn';
+      case 'start':
+        return 'running';
+      case 'reasoning':
+        return 'reasoning';
+      case 'tool':
+        return 'using tools';
+      case 'ask':
+        return 'waiting';
+      case 'done':
+        return 'ready';
+      case 'error':
+        return 'error';
+      case 'compaction':
+        return 'compacting context; continuing';
+      default:
+        return chat.status.trim().isEmpty
+            ? currentHydrationStatus
+            : chat.status;
+    }
+  }
+
+  bool _hydratingEventKeepsRunning(ChatConversation chat, RuntimeEvent event) {
+    switch (event.type) {
+      case 'done':
+      case 'error':
+      case 'stopped':
+        return false;
+      default:
+        return chat.hasLiveWork || chat.busy || event.type != 'heartbeat';
+    }
+  }
+
+  String get currentHydrationStatus => 'loading chat';
+
+  void _replayBufferedHydrationEvents(
+    ChatConversation chat, {
+    required int loadedThroughSeq,
+  }) {
+    final events = _hydrationBufferedEvents.remove(chat.id);
+    if (events == null || events.isEmpty) {
+      return;
+    }
+    events.sort((left, right) => left.seq.compareTo(right.seq));
+    var replayed = 0;
+    var skipped = 0;
+    for (final event in events) {
+      final seq = event.seq;
+      if (seq > 0 && seq <= loadedThroughSeq) {
+        skipped += 1;
+        continue;
+      }
+      replayed += 1;
+      _applyEventToChat(chat, event);
+    }
+    _chatPerformanceProbe.recordHydrationReplay(
+      chatId: chat.id,
+      loadedThroughSeq: loadedThroughSeq,
+      bufferedCount: events.length,
+      replayedCount: replayed,
+      skippedCount: skipped,
+    );
+  }
+
   void _applyBackgroundTextToSummary(ChatConversation chat, String text) {
     if (_conversationStore.summaryFor(chat.id) == null) {
       _upsertSummaryForChat(chat);
@@ -50,12 +161,54 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
 
   void _appendInactiveAssistantText(ChatConversation chat, String text) {
     final hadSummary = _conversationStore.summaryFor(chat.id) != null;
-    _ensureAssistantForChat(chat).appendText(text);
+    final retainText = _shouldRetainInactiveAssistantDetail(chat);
+    if (retainText) {
+      _ensureAssistantForChat(chat).appendText(text);
+    } else {
+      chat.inactiveStreamTextCompacted = true;
+    }
+    final retainedChars = retainText ? text.length : 0;
+    _conversationStore.recordInactiveStreamTextRetention(
+      receivedChars: text.length,
+      retainedChars: retainedChars,
+    );
+    _chatPerformanceProbe.recordInactiveStreamTextRetention(
+      receivedChars: text.length,
+      retainedChars: retainedChars,
+    );
     if (!hadSummary) {
-      _upsertSummaryForChat(chat, notify: true);
-      return;
+      _upsertSummaryForChat(chat);
     }
     _applyBackgroundTextToSummary(chat, text);
+  }
+
+  bool _shouldRetainInactiveAssistantDetail(ChatConversation chat) {
+    return shouldRetainInactiveAssistantDetail(
+      chat,
+      active: _chatIsActive(chat),
+    );
+  }
+
+  RuntimeTool _inactiveToolForSummary(ChatConversation chat, RuntimeTool tool) {
+    return runtimeToolForInactiveSummary(
+      chat,
+      tool,
+      active: _chatIsActive(chat),
+    );
+  }
+
+  void _applyFinalAssistantOutput(
+    ChatConversation chat,
+    ChatMessage assistant,
+    String output,
+  ) {
+    final outputToInsert = finalAssistantOutputToInsert(assistant, output);
+    if (outputToInsert.trim().isNotEmpty) {
+      assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
+    }
+    if (chat.inactiveStreamTextCompacted && output.trim().isNotEmpty) {
+      chat.inactiveStreamTextCompacted = false;
+    }
   }
 
   void _upsertSummaryForChat(ChatConversation chat, {bool notify = false}) {
@@ -163,11 +316,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       case 'reasoning':
         final reasoning = event.reasoning;
         if (reasoning.isNotEmpty) {
-          final assistant = _ensureAssistantForChat(chat);
-          if (assistant.usesLMStudioConversationDisplay) {
-            _finishRunningToolsForChat(chat);
+          if (_shouldRetainInactiveAssistantDetail(chat)) {
+            final assistant = _ensureAssistantForChat(chat);
+            if (assistant.usesLMStudioConversationDisplay) {
+              _finishRunningToolsForChat(chat);
+            }
+            assistant.appendReasoning(reasoning);
           }
-          assistant.appendReasoning(reasoning);
         }
         summary = withStatus(
           'reasoning',
@@ -178,8 +333,11 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       case 'tool':
         final tool = event.tool;
         if (tool != null) {
-          _ensureAssistantForChat(chat).upsertTool(tool);
-          _upsertToolFeedForChat(chat, tool);
+          final summaryTool = _inactiveToolForSummary(chat, tool);
+          if (_shouldRetainInactiveAssistantDetail(chat)) {
+            _ensureAssistantForChat(chat).upsertTool(summaryTool);
+          }
+          _upsertToolFeedForChat(chat, summaryTool);
         }
         final toolCount = math.max(summary.toolCount, chat.toolFeed.length);
         final hasRunningTool = chat.toolFeed.any((item) => item.running) ||
@@ -221,7 +379,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       case 'compaction':
         final compaction = event.compaction;
         var notice = '';
-        if (compaction != null) {
+        if (compaction != null && _shouldRetainInactiveAssistantDetail(chat)) {
           notice = _appendCompactionNoticeToChat(chat, compaction);
         }
         summary = withStatus(
@@ -244,7 +402,9 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             chat: chat,
             workforce: scopedWorkforce,
           )) {
-            _ensureAssistantForChat(chat).workforce = scopedWorkforce;
+            if (_shouldRetainInactiveAssistantDetail(chat)) {
+              _ensureAssistantForChat(chat).workforce = scopedWorkforce;
+            }
             _updateChatWorkforceStatus(chat, scopedWorkforce);
           }
         }
@@ -269,8 +429,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       case 'ui_error_summary':
         final errorSummary = event.uiErrors;
         if (errorSummary != null) {
-          _ensureAssistantForChat(chat)
-              .appendText(formatRuntimeUIErrorSummary(errorSummary));
+          if (_shouldRetainInactiveAssistantDetail(chat)) {
+            _ensureAssistantForChat(chat)
+                .appendText(formatRuntimeUIErrorSummary(errorSummary));
+          }
           chat.status = 'ui errors captured';
         }
         summary = withStatus('ui errors captured', running: chat.hasLiveWork);
@@ -340,13 +502,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       )
           ? superpowerBackendCompatibilityMessage()
           : result.output;
-      final outputToInsert = finalAssistantOutputToInsert(assistant, output);
-      if (outputToInsert.trim().isNotEmpty) {
-        assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
-      }
+      _applyFinalAssistantOutput(chat, assistant, output);
       for (final tool in result.tools) {
-        assistant.upsertTool(tool);
-        _upsertToolFeedForChat(chat, tool);
+        final summaryTool = _inactiveToolForSummary(chat, tool);
+        if (_shouldRetainInactiveAssistantDetail(chat)) {
+          assistant.upsertTool(summaryTool);
+        }
+        _upsertToolFeedForChat(chat, summaryTool);
       }
       assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
       chat.context = result.context;
@@ -363,10 +525,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     final assistant = _ensureAssistantForChat(chat);
     final result = event.result;
     final resultOutput = result?.output ?? '';
-    final outputToInsert =
-        finalAssistantOutputToInsert(assistant, resultOutput);
-    if (outputToInsert.trim().isNotEmpty) {
-      assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
+    _applyFinalAssistantOutput(chat, assistant, resultOutput);
+    for (final tool in result?.tools ?? const <RuntimeTool>[]) {
+      final summaryTool = _inactiveToolForSummary(chat, tool);
+      if (_shouldRetainInactiveAssistantDetail(chat)) {
+        assistant.upsertTool(summaryTool);
+      }
+      _upsertToolFeedForChat(chat, summaryTool);
     }
     assistant.appendText('\nError: ${event.error}');
     _markTurnDoneForChat(chat);
@@ -405,6 +570,11 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   }
 
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
+    if (_shouldBufferHydrationEvent(chat, event)) {
+      _bufferHydrationEvent(chat, event);
+      _applyHydratingEventToSummary(chat, event);
+      return;
+    }
     if (event.type == 'text') {
       _queueAssistantText(chat, event.text);
       return;
@@ -588,11 +758,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         case 'error':
           final assistant = _ensureAssistantForChat(chat);
           final resultOutput = event.result?.output ?? '';
-          final outputToInsert =
-              finalAssistantOutputToInsert(assistant, resultOutput);
-          if (outputToInsert.trim().isNotEmpty) {
-            assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
-          }
+          _applyFinalAssistantOutput(chat, assistant, resultOutput);
           assistant.appendText('\nError: ${event.error}');
           _markTurnDoneForChat(chat);
           assistant.turnSummary = event.result?.turnSummary ??
@@ -615,13 +781,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             )
                 ? superpowerBackendCompatibilityMessage()
                 : result.output;
-            final outputToInsert = finalAssistantOutputToInsert(
-              assistant,
-              output,
-            );
-            if (outputToInsert.trim().isNotEmpty) {
-              assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
-            }
+            _applyFinalAssistantOutput(chat, assistant, output);
             for (final tool in result.tools) {
               assistant.upsertTool(tool);
               _upsertToolFeedForChat(chat, tool);

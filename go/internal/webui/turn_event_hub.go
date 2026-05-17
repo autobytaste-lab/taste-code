@@ -110,3 +110,12 @@ func (h *turnEventHub) Closed() bool {
 	defer h.mu.Unlock()
 	return h.closed
 }
+
+func (h *turnEventHub) LastSeq() int64 {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.nextSeq
+}

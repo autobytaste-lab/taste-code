@@ -1914,12 +1914,15 @@ class _Composer extends StatelessWidget {
     required this.queuedInputs,
     this.activeSkills = const [],
     required this.dropActive,
+    required this.voiceRecording,
+    required this.voiceTranscribing,
     required this.mobileLayout,
     required this.uiMode,
     this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
     required this.onSelectUIMode,
     required this.onInsertQuickPrompt,
     required this.onPickAttachments,
+    required this.onPickVoiceAudio,
     required this.onFilesDropped,
     required this.onRemoveAttachment,
     required this.onRemoveQueuedInput,
@@ -1952,12 +1955,15 @@ class _Composer extends StatelessWidget {
   final List<QueuedChatInput> queuedInputs;
   final List<ActiveSkillRef> activeSkills;
   final bool dropActive;
+  final bool voiceRecording;
+  final bool voiceTranscribing;
   final bool mobileLayout;
   final TasteCodeUIMode uiMode;
   final EdgeInsetsGeometry padding;
   final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final ValueChanged<String> onInsertQuickPrompt;
   final VoidCallback onPickAttachments;
+  final VoidCallback onPickVoiceAudio;
   final ValueChanged<List<XFile>> onFilesDropped;
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
@@ -2053,6 +2059,9 @@ class _Composer extends StatelessWidget {
                         uiMode: uiMode,
                         contextWindow: contextWindow,
                         onPickAttachments: onPickAttachments,
+                        onPickVoiceAudio: onPickVoiceAudio,
+                        voiceRecording: voiceRecording,
+                        voiceTranscribing: voiceTranscribing,
                         onSelectPermissionMode: onSelectPermissionMode,
                         onSelectUIMode: onSelectUIMode,
                         onStopTurn: onStopTurn,
@@ -2155,6 +2164,23 @@ class _Composer extends StatelessWidget {
                         icon: Icons.add,
                         selected: attachments.isNotEmpty,
                         onTap: onPickAttachments,
+                      ),
+                      const SizedBox(width: 6),
+                      _MobileComposerIconButton(
+                        tooltip: voiceTranscribing
+                            ? 'Transcribing voice audio'
+                            : voiceRecording
+                                ? 'Stop voice recording'
+                                : 'Record voice input',
+                        icon: voiceTranscribing
+                            ? Icons.graphic_eq
+                            : voiceRecording
+                                ? Icons.stop_circle_outlined
+                                : Icons.mic_none_outlined,
+                        selected: voiceRecording || voiceTranscribing,
+                        selectedColor: tcYellow,
+                        selectedBackground: const Color(0x22f0d35a),
+                        onTap: voiceTranscribing ? null : onPickVoiceAudio,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -2425,7 +2451,7 @@ class _MobileComposerIconButton extends StatelessWidget {
 
   final String tooltip;
   final IconData icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool selected;
   final Color selectedColor;
   final Color selectedBackground;
@@ -2500,6 +2526,9 @@ class _ComposerFooter extends StatelessWidget {
     required this.uiMode,
     required this.contextWindow,
     required this.onPickAttachments,
+    required this.onPickVoiceAudio,
+    required this.voiceRecording,
+    required this.voiceTranscribing,
     required this.onSelectPermissionMode,
     required this.onSelectUIMode,
     required this.onStopTurn,
@@ -2512,6 +2541,9 @@ class _ComposerFooter extends StatelessWidget {
   final TasteCodeUIMode uiMode;
   final RuntimeContext? contextWindow;
   final VoidCallback onPickAttachments;
+  final VoidCallback onPickVoiceAudio;
+  final bool voiceRecording;
+  final bool voiceTranscribing;
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final VoidCallback onStopTurn;
@@ -2523,6 +2555,7 @@ class _ComposerFooter extends StatelessWidget {
       alignment: WrapAlignment.start,
       children: [
         _attachButton(),
+        _voiceButton(),
         _WorkflowModeMenu(
           value: uiMode,
           onSelected: onSelectUIMode,
@@ -2604,6 +2637,44 @@ class _ComposerFooter extends StatelessWidget {
           child: const Icon(
             Icons.attach_file,
             color: tcMuted,
+            size: 18,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _voiceButton() {
+    return Tooltip(
+      message: voiceTranscribing
+          ? 'Transcribing voice audio'
+          : voiceRecording
+              ? 'Stop recording and transcribe with MLX Whisper'
+              : 'Record voice input with the microphone',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: voiceTranscribing ? null : onPickVoiceAudio,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: voiceRecording || voiceTranscribing
+                ? const Color(0x22f0d35a)
+                : const Color(0x10ffffff),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: voiceRecording || voiceTranscribing
+                  ? const Color(0x77f0d35a)
+                  : const Color(0x223b4352),
+            ),
+          ),
+          child: Icon(
+            voiceTranscribing
+                ? Icons.graphic_eq
+                : voiceRecording
+                    ? Icons.stop_circle_outlined
+                    : Icons.mic_none_outlined,
+            color: voiceRecording || voiceTranscribing ? tcYellow : tcMuted,
             size: 18,
           ),
         ),

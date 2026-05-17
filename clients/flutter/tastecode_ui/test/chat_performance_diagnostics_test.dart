@@ -472,6 +472,11 @@ void main() {
   });
 
   group('ConversationStore diagnostics', () {
+    test('desktop and mobile cache policies use expected defaults', () {
+      expect(ConversationDetailCachePolicy.forDesktop().maxHydratedInactive, 3);
+      expect(ConversationDetailCachePolicy.forMobile().maxHydratedInactive, 1);
+    });
+
     test('conversationSummaryVisibleFieldsChanged detects visible changes', () {
       final chat = ChatConversation(id: 'chat-summary', title: 'Summary')
         ..status = 'running';
@@ -507,6 +512,31 @@ void main() {
       expect(store.hydratedDetailCount, 1);
     });
 
+    test('tracks inactive stream text summarized outside full details', () {
+      final store = ConversationStore();
+
+      store.applyBackgroundText(
+        'background',
+        'first hidden chunk',
+        running: true,
+        status: 'running',
+        hydrated: false,
+      );
+      store.recordInactiveStreamTextRetention(
+        receivedChars: 'first hidden chunk'.length,
+        retainedChars: 0,
+      );
+
+      expect(store.summaryFor('background')?.preview, 'first hidden chunk');
+      expect(store.summaryFor('background')?.running, isTrue);
+      expect(
+        store.inactiveStreamTextCharsReceived,
+        'first hidden chunk'.length,
+      );
+      expect(store.inactiveStreamTextCharsRetained, 0);
+      expect(store.detailFor('background'), isNull);
+    });
+
     test(
         'evicts inactive completed large details first while preserving summaries',
         () {
@@ -539,6 +569,35 @@ void main() {
       expect(store.detailEvictionCount, 1);
     });
 
+    test('prefers completed inactive details before incomplete details', () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+      );
+      final active = ChatConversation(id: 'active', title: 'Active');
+      final incompleteLarge =
+          ChatConversation(id: 'incomplete-large', title: 'Incomplete')
+            ..status = 'thinking'
+            ..messages.add(ChatMessage.user('x' * 300000));
+      final completedSmall =
+          ChatConversation(id: 'completed-small', title: 'Completed')
+            ..status = 'ready'
+            ..messages.add(ChatMessage.user('done'));
+
+      store.activateHydrated(active);
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: incompleteLarge,
+        lastAccessedAt: DateTime(2026, 1, 1),
+      ));
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: completedSmall,
+        lastAccessedAt: DateTime(2026, 1, 2),
+      ));
+
+      expect(store.detailFor('completed-small'), isNull);
+      expect(store.detailFor('incomplete-large'), isNotNull);
+    });
+
     test('does not evict running queued or waiting inactive chats', () {
       final store = ConversationStore(
         cachePolicy:
@@ -568,6 +627,43 @@ void main() {
       expect(store.detailFor('queued'), isNotNull);
       expect(store.detailFor('waiting'), isNotNull);
       expect(store.detailEvictionCount, 0);
+    });
+
+    test('excludes protected hydrating chats from inactive cache budget', () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 1),
+      );
+      final active = ChatConversation(id: 'active', title: 'Active');
+      final hydrating = ChatConversation(id: 'hydrating', title: 'Hydrating')
+        ..status = 'ready';
+      final retained = ChatConversation(id: 'retained', title: 'Retained')
+        ..status = 'ready'
+        ..messages.add(ChatMessage.user('small'));
+      final evicted = ChatConversation(id: 'evicted', title: 'Evicted')
+        ..status = 'ready'
+        ..messages.add(ChatMessage.user('x' * 1000));
+
+      store.activateHydrated(active);
+      store.setProtectedDetails({'hydrating'});
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: hydrating,
+        lastAccessedAt: DateTime(2026, 1, 1),
+      ));
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: retained,
+        lastAccessedAt: DateTime(2026, 1, 3),
+      ));
+      store.cacheHydratedDetail(ConversationDetail(
+        chat: evicted,
+        lastAccessedAt: DateTime(2026, 1, 2),
+      ));
+
+      expect(store.detailFor('hydrating'), isNotNull);
+      expect(store.detailFor('retained'), isNotNull);
+      expect(store.detailFor('evicted'), isNull);
+      expect(store.hydratedDetailCount, 3);
+      expect(store.protectedDetailIds, contains('hydrating'));
     });
 
     test('enforceCachePressure evicts inactive details only under pressure',
@@ -623,6 +719,23 @@ void main() {
         const ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
       );
       probe.recordScrollToBottom(immediate: true, scheduledAlready: false);
+      probe.recordInactiveStreamTextRetention(
+        receivedChars: 24,
+        retainedChars: 0,
+      );
+      probe.recordHydrationBufferedEvent(
+        chatId: 'chat-1',
+        eventType: 'text',
+        seq: 4,
+        bufferedCount: 1,
+      );
+      probe.recordHydrationReplay(
+        chatId: 'chat-1',
+        loadedThroughSeq: 3,
+        bufferedCount: 1,
+        replayedCount: 1,
+        skippedCount: 0,
+      );
       probe.emitCheckpoint(
         'manual',
         const ChatPerformanceSnapshot.empty(activeChatId: 'chat-1'),
@@ -631,6 +744,7 @@ void main() {
       expect(probe.counters.homeBuilds, 0);
       expect(probe.counters.conversationSurfaceBuilds, 0);
       expect(probe.counters.messageBuilds, 0);
+      expect(probe.counters.inactiveStreamTextCharsReceived, 0);
       expect(probe.lastSnapshot, isNull);
       expect(logs, isEmpty);
     });
@@ -652,6 +766,10 @@ void main() {
       probe.recordStreamTextFlush(snapshot);
       probe.recordScrollToBottom(immediate: false, scheduledAlready: false);
       probe.recordScrollToBottom(immediate: true, scheduledAlready: true);
+      probe.recordInactiveStreamTextRetention(
+        receivedChars: 30,
+        retainedChars: 0,
+      );
       probe.emitCheckpoint('manual', snapshot);
 
       expect(probe.counters.homeBuilds, 1);
@@ -661,14 +779,20 @@ void main() {
       expect(probe.counters.streamTextFlushes, 1);
       expect(probe.counters.scrollToBottomRequests, 2);
       expect(probe.counters.skippedScrollToBottomRequests, 1);
+      expect(probe.counters.inactiveStreamTextCharsReceived, 30);
+      expect(probe.counters.inactiveStreamTextCharsRetained, 0);
+      expect(probe.counters.hydrationBufferedEvents, 0);
+      expect(probe.counters.hydrationReplayedEvents, 0);
+      expect(probe.counters.hydrationSkippedEvents, 0);
       expect(probe.lastSnapshot, snapshot);
-      expect(logs, hasLength(8));
+      expect(logs, hasLength(9));
       expect(logs.join('\n'), contains('homeBuild'));
       expect(logs.join('\n'), contains('conversationSurfaceBuild'));
       expect(logs.join('\n'), contains('messageBuild role=assistant index=1'));
       expect(logs.join('\n'), contains('activeConversationRevision'));
       expect(logs.join('\n'), contains('streamTextFlush'));
       expect(logs.join('\n'), contains('scrollToBottom'));
+      expect(logs.join('\n'), contains('inactiveStreamTextRetention'));
       expect(logs.join('\n'), contains('checkpoint:manual'));
       expect(logs.join('\n'), isNot(contains('secret')));
     });
@@ -739,6 +863,43 @@ void main() {
       expect(logs.join('\\n'), contains('chatEvent active=true type=text'));
       expect(logs.join('\\n'), contains('historyHydration'));
       expect(logs.join('\\n'), isNot(contains('secret')));
+    });
+
+    test('records hydration buffer and replay boundaries without content', () {
+      final logs = <String>[];
+      final probe = ChatPerformanceProbe(
+        enabled: true,
+        logSink: logs.add,
+        logEvery: 1,
+      );
+
+      probe.recordHydrationBufferedEvent(
+        chatId: 'chat-1',
+        eventType: 'text',
+        seq: 10,
+        bufferedCount: 1,
+      );
+      probe.recordHydrationBufferedEvent(
+        chatId: 'chat-1',
+        eventType: 'done',
+        seq: 11,
+        bufferedCount: 2,
+      );
+      probe.recordHydrationReplay(
+        chatId: 'chat-1',
+        loadedThroughSeq: 10,
+        bufferedCount: 2,
+        replayedCount: 1,
+        skippedCount: 1,
+      );
+
+      expect(probe.counters.hydrationBufferedEvents, 2);
+      expect(probe.counters.hydrationReplayedEvents, 1);
+      expect(probe.counters.hydrationSkippedEvents, 1);
+      expect(logs.join('\n'), contains('hydrationBufferedEvent'));
+      expect(logs.join('\n'), contains('hydrationReplay'));
+      expect(logs.join('\n'), contains('loadedThroughSeq=10'));
+      expect(logs.join('\n'), isNot(contains('secret')));
     });
 
     test('records policy decisions without content', () {

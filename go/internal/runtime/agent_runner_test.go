@@ -7,10 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
@@ -104,6 +107,90 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	}
 	if manifest.CurrentActivity != "writing result" && manifest.CurrentActivity != "completed" {
 		t.Fatalf("agent manifest should expose live activity, got %q", manifest.CurrentActivity)
+	}
+}
+
+func TestAgentRunAttemptsPreferManifestCodexRouteMetadata(t *testing.T) {
+	provider := "codex"
+	model := "gpt-5.5"
+	openAIAPI := "responses"
+	auth := "oauth"
+	oauthProvider := "codex"
+	cfgProvider := "anthropic"
+	cfgAuth := "api_key"
+	cfg := &config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{
+		DefaultProvider: &cfgProvider,
+		Auth:            cfgAuth,
+	}}
+
+	attempts := agentRunAttempts(cfg, tools.AgentOutput{
+		AgentID:       "agent-codex",
+		Provider:      &provider,
+		Model:         &model,
+		OpenAIAPI:     &openAIAPI,
+		Auth:          &auth,
+		OAuthProvider: &oauthProvider,
+	})
+	if len(attempts) == 0 {
+		t.Fatal("expected at least one agent run attempt")
+	}
+	first := attempts[0]
+	if first.Provider != "codex" || first.Model != "gpt-5.5" || first.OpenAIAPI != "responses" || first.Auth != "oauth" || first.OAuthProvider != "codex" {
+		t.Fatalf("attempt did not preserve manifest codex route: %+v", first)
+	}
+	attemptCfg := applyAgentRunAttempt(cfg, first)
+	client, err := api.NewClient(attemptCfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.BaseURL() != api.CodexBackendBaseURL() {
+		t.Fatalf("client should use Codex backend, baseURL=%q provider=%s", client.BaseURL(), client.Provider())
+	}
+}
+
+func TestAgentRunAttemptsRepairGenericOpenAIProviderFromModelEntry(t *testing.T) {
+	manifestProvider := "openai"
+	model := "gpt-5.5"
+	modelEntryID := "codex-gpt-5.5"
+	enabled := true
+	cfgProvider := "codex"
+	cfgModel := "gpt-5.5"
+	cfgBaseURL := api.CodexBackendBaseURL()
+	cfg := &config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{
+		DefaultProvider: &cfgProvider,
+		Model:           &cfgModel,
+		BaseURL:         &cfgBaseURL,
+		Providers: map[string]config.ProviderEndpointConfig{
+			"codex": {
+				Type:          "codex",
+				BaseURL:       cfgBaseURL,
+				OpenAIAPI:     "responses",
+				Auth:          "oauth",
+				OAuthProvider: "codex",
+				Enabled:       &enabled,
+			},
+		},
+		Models: map[string]config.ModelRegistryEntryConfig{
+			"codex-gpt-5.5": {
+				Provider: "codex",
+				Model:    "gpt-5.5",
+				Enabled:  &enabled,
+			},
+		},
+	}}
+
+	attempts := agentRunAttempts(cfg, tools.AgentOutput{
+		AgentID:      "agent-old-codex",
+		Provider:     &manifestProvider,
+		Model:        &model,
+		ModelEntryID: &modelEntryID,
+	})
+	if len(attempts) == 0 {
+		t.Fatal("expected at least one agent run attempt")
+	}
+	first := attempts[0]
+	if first.Provider != "codex" || first.OpenAIAPI != "responses" || first.Auth != "oauth" || first.OAuthProvider != "codex" {
+		t.Fatalf("attempt did not repair generic OpenAI route from model entry: %+v", first)
 	}
 }
 
@@ -433,5 +520,24 @@ func TestAgentRunTrackerBlocksFallbackAfterMutatingTool(t *testing.T) {
 	tracker.markTool("write_file")
 	if tracker.canFallback() {
 		t.Fatal("mutating tool should block fallback")
+	}
+}
+
+func TestRuntimeBackedAgentRunnerUsesDefaultUnlimitedIterations(t *testing.T) {
+	_, currentFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve current test file")
+	}
+	runnerPath := filepath.Join(filepath.Dir(currentFile), "agent_runner.go")
+	data, err := os.ReadFile(runnerPath)
+	if err != nil {
+		t.Fatalf("read agent_runner.go: %v", err)
+	}
+	source := string(data)
+	if strings.Contains(source, "WithMaxIterations(8)") {
+		t.Fatal("runtime-backed subagents must not be capped at eight assistant/tool iterations")
+	}
+	if strings.Contains(source, "WithMaxIterations(") {
+		t.Fatalf("runtime-backed subagents should inherit ConversationRuntime's default unlimited iteration budget; found explicit override in agent_runner.go")
 	}
 }
