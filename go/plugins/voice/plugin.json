@@ -218,6 +218,10 @@
             "type": "boolean",
             "description": "When true, validate and plan commands without running heavy external tools."
           },
+          "validate": {
+            "type": "boolean",
+            "description": "Alias for planning-only validation; checks inputs, formats, and dependencies without heavy model execution."
+          },
           "workspace": {
             "type": "string",
             "description": "Optional project workspace override. Defaults to active TasteCode workspace."
