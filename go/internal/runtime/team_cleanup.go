@@ -1,14 +1,18 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
+
+const teamCleanupGitTimeout = 30 * time.Second
 
 func cleanupTeamManagedWorktrees(team Team) []string {
 	warnings := []string{}
@@ -81,17 +85,23 @@ func cleanupManagedAgentWorktree(agent *tools.AgentOutput) []string {
 	}
 
 	if _, err := os.Stat(agent.WorkspaceDir); err == nil {
-		cmd := exec.Command("git", "worktree", "remove", "--force", agent.WorkspaceDir)
+		ctx, cancel := context.WithTimeout(context.Background(), teamCleanupGitTimeout)
+		cmd := exec.CommandContext(ctx, "git", "worktree", "remove", "--force", agent.WorkspaceDir)
 		cmd.Dir = repo
-		if output, err := cmd.CombinedOutput(); err != nil {
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("remove worktree %s failed: %v: %s", agent.WorkspaceDir, err, strings.TrimSpace(string(output))))
 		}
 	}
 
 	if strings.TrimSpace(agent.WorkspaceBranch) != "" {
-		cmd := exec.Command("git", "branch", "-D", agent.WorkspaceBranch)
+		ctx, cancel := context.WithTimeout(context.Background(), teamCleanupGitTimeout)
+		cmd := exec.CommandContext(ctx, "git", "branch", "-D", agent.WorkspaceBranch)
 		cmd.Dir = repo
-		if output, err := cmd.CombinedOutput(); err != nil {
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
 			text := strings.TrimSpace(string(output))
 			if !strings.Contains(text, "not found") && !strings.Contains(text, "branch not found") {
 				warnings = append(warnings, fmt.Sprintf("delete branch %s failed: %v: %s", agent.WorkspaceBranch, err, text))
