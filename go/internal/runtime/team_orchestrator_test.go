@@ -283,6 +283,22 @@ func TestTeamOrchestratorSpawnsBackupAgentForFailedLane(t *testing.T) {
 	}
 }
 
+func TestMergeTeamAgentPolicyDefaultsToAuto(t *testing.T) {
+	if got := teamAgentMergePolicy(nil); got != "auto" {
+		t.Fatalf("nil agent merge policy = %q, want auto", got)
+	}
+	responsibility := "review"
+	agent := &tools.AgentOutput{
+		AgentID:        "agent-review-default",
+		Name:           "review",
+		Description:    "Review code and summarize risks.",
+		Responsibility: &responsibility,
+	}
+	if got := teamAgentMergePolicy(agent); got != "auto" {
+		t.Fatalf("omitted merge policy should default to auto even for review lanes, got %q", got)
+	}
+}
+
 func TestMergeTeamAgentWorktreesSkipsReadOnlyLaneWhenParentDirty(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

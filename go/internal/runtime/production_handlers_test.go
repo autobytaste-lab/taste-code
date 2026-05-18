@@ -359,8 +359,8 @@ func TestTeamCreateLaunchesDirectAgentDefinitions(t *testing.T) {
 		if agent.Name == "" || agent.Status != "running" {
 			t.Fatalf("unexpected direct agent metadata: %+v output=%s", agent, teamJSON)
 		}
-		if agent.MergePolicy == nil || *agent.MergePolicy == "" {
-			t.Fatalf("direct agent should include merge policy: %+v output=%s", agent, teamJSON)
+		if agent.MergePolicy == nil || *agent.MergePolicy != "auto" {
+			t.Fatalf("direct agent should default merge policy to auto: %+v output=%s", agent, teamJSON)
 		}
 	}
 }

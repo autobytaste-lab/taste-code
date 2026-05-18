@@ -1371,24 +1371,7 @@ func teamLaunchMergePolicy(launch teamAgentLaunch) string {
 	if policy := normalizeTeamMergePolicy(launch.MergePolicy); policy != "" {
 		return policy
 	}
-	switch modelrouting.NormalizeResponsibility(teamLaunchResponsibility(launch)) {
-	case modelrouting.ResponsibilityResearch,
-		modelrouting.ResponsibilityBusinessAnalysis,
-		modelrouting.ResponsibilityPlan,
-		modelrouting.ResponsibilityArchitecture,
-		modelrouting.ResponsibilityQA,
-		modelrouting.ResponsibilityReview,
-		modelrouting.ResponsibilitySummary,
-		modelrouting.ResponsibilityClassification,
-		modelrouting.ResponsibilityMultimodal:
-		return "none"
-	case modelrouting.ResponsibilityImplement,
-		modelrouting.ResponsibilityDebug,
-		modelrouting.ResponsibilityDocs:
-		return "required"
-	default:
-		return "auto"
-	}
+	return "auto"
 }
 
 func normalizeTeamMergePolicy(value string) string {
