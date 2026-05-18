@@ -2818,11 +2818,13 @@ class _SettingsInlineMessage extends StatelessWidget {
     required this.icon,
     required this.text,
     required this.color,
+    this.copyable = false,
   });
 
   final IconData icon;
   final String text;
   final Color color;
+  final bool copyable;
 
   @override
   Widget build(BuildContext context) {
@@ -2832,11 +2834,30 @@ class _SettingsInlineMessage extends StatelessWidget {
         Icon(icon, size: 14, color: color),
         const SizedBox(width: 7),
         Expanded(
-          child: Text(
+          child: SelectableText(
             text,
             style: TextStyle(color: color, fontSize: 12, height: 1.35),
           ),
         ),
+        if (copyable) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'Copy error',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: text));
+                if (context.mounted) {
+                  showTasteCodeToast(context, 'Error copied');
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Icon(Icons.copy, size: 13, color: color),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

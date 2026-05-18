@@ -9,8 +9,9 @@ import (
 
 const (
 	// DefaultVMLXBaseURL is vMLX's documented OpenAI-compatible API base URL.
-	DefaultVMLXBaseURL = "http://localhost:8000/v1"
-	DefaultVMLXModel   = "local"
+	DefaultVMLXBaseURL       = "http://localhost:8000/v1"
+	DefaultVMLXModel         = "local"
+	DefaultVMLXClientVersion = "tastecode-go"
 )
 
 func shouldPreferVMLXAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpointConfig) bool {

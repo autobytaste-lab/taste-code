@@ -346,11 +346,12 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 		})
 		verification = runTeamPostMergeVerification(ctx, opts.WorkspaceDir)
 		if verification.Status == "failed" || verification.Status == "timeout" {
+			warning := fmt.Sprintf("post-merge verification %s: %s", verification.Status, verification.Error)
 			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
 				orchestration.Verification = verification
+				orchestration.Warnings = append(orchestration.Warnings, warning)
+				appendTeamOrchestrationEvent(orchestration, "verification_warning", warning, map[string]any{"status": verification.Status})
 			})
-			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("post-merge verification %s: %s", verification.Status, verification.Error))
-			return
 		}
 	}
 	markTeamCoverageVerification(registry, team.TeamID, verification)

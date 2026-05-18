@@ -347,7 +347,7 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 			if shouldRunDoctorLive(input, output) {
 				return runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
 			}
-			if shouldSuppressGSDStaticTUIOutput(input, m.SupportsInteractivePrompts) {
+			if shouldSuppressGSDStaticTUIOutput(input, output, m.SupportsInteractivePrompts) {
 				return tui.BubbleREPLSubmitResult{
 					ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),
 					Provider:      replTUIProviderInfo(m.Config, client),

@@ -2465,7 +2465,7 @@ func gsdPayloadFromText(input string) (string, error) {
 			}
 		}
 		return marshalPluginPayload(payload)
-	case "start", "run-auto", "autonomous":
+	case "start", "run-auto", "autonomous", "mode":
 		payload := map[string]interface{}{"action": "autonomous_start"}
 		applyGSDArgs(payload, fields[1:], "objective")
 		return marshalPluginPayload(payload)

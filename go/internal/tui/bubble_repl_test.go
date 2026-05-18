@@ -121,6 +121,62 @@ func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 40
+	model.busy = true
+	model.history = append(model.history,
+		bubbleEntry{Role: "user", Content: "inspect files"},
+		bubbleEntry{Role: "assistant", Content: "I will inspect the files and ", Streaming: true},
+	)
+	model.turnSummaryIndex = 1
+
+	next, _ := model.Update(bubbleStreamToolMsg{
+		Tool: BubbleREPLToolBlock{
+			ToolUseID: "tool-1",
+			Name:      "read_file",
+			Input:     `{"path":"go/internal/tui/bubble_repl.go"}`,
+			Running:   true,
+		},
+		Duration: time.Millisecond,
+	})
+	model = next.(bubbleREPLModel)
+
+	if model.hasStreamingAssistant() {
+		t.Fatal("tool display should close the visible assistant block before rendering tool status")
+	}
+
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: "summarize the issue."})
+	model = next.(bubbleREPLModel)
+
+	var assistantEntries []bubbleEntry
+	for _, entry := range model.history {
+		if entry.Role == "assistant" {
+			assistantEntries = append(assistantEntries, entry)
+		}
+	}
+	if len(assistantEntries) != 2 {
+		t.Fatalf("assistant stream should start a new entry after tool display, got %d entries: %#v", len(assistantEntries), model.history)
+	}
+	if got := assistantEntries[0].Content; got != "I will inspect the files and " {
+		t.Fatalf("first assistant content = %q", got)
+	}
+	if got := assistantEntries[1].Content; got != "summarize the issue." {
+		t.Fatalf("second assistant content = %q", got)
+	}
+
+	view := stripANSI(model.View())
+	firstAssistant := strings.Index(view, "I will inspect the files and")
+	tools := strings.Index(view, "Tools running")
+	secondAssistant := strings.Index(view, "summarize the issue.")
+	if firstAssistant < 0 || tools < 0 || secondAssistant < 0 || !(firstAssistant < tools && tools < secondAssistant) {
+		t.Fatalf("view should render assistant -> tools -> assistant order:\n%s", view)
+	}
+}
+
 func TestBubbleREPLQueuesInputWhileBusyAndStartsNextTurn(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "done " + input}, nil
@@ -1556,7 +1612,7 @@ func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 	}, Silent: true})
 	model = next.(bubbleREPLModel)
 
-	view := model.View()
+	view := model.liveWorkforceView()
 	for _, want := range []string{
 		"Team progress",
 		"team ship feature",
@@ -1576,6 +1632,135 @@ func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 		if !strings.Contains(view, want) {
 			t.Fatalf("live workforce progress missing %q:\n%s", want, view)
 		}
+	}
+
+	panel := model.teamAgentsTabView(model.rightPanelWidth(), model.height)
+	for _, want := range []string{
+		"Team progress",
+		"Monitor · Team Agents",
+		"teams 1 active 1/1",
+		"team ship feature",
+		"researcher",
+		"ok completed",
+		"builder",
+		"running",
+		"now: using bash",
+		"reviewer",
+		"x failed",
+	} {
+		if !strings.Contains(panel, want) {
+			t.Fatalf("team agents right panel missing %q:\n%s", want, panel)
+		}
+	}
+
+	layout := model.View()
+	if strings.Contains(layout, "[######!!!!!!------]") {
+		t.Fatalf("right-panel layout should not duplicate legacy inline workforce progress:\n%s", layout)
+	}
+}
+
+func TestBubbleREPLManualRefreshPollsTeamAgentsPanel(t *testing.T) {
+	polled := false
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		WorkforceStatus: func() *BubbleREPLWorkforceEvent {
+			polled = true
+			return &BubbleREPLWorkforceEvent{
+				Source: "team_list",
+				Teams: []BubbleREPLTeamStatus{{
+					TeamID:     "team_refresh",
+					Name:       "refresh team",
+					Status:     "running",
+					AgentCount: 1,
+					Agents: []BubbleREPLAgentStatus{{
+						AgentID:  "agent_refresh",
+						Name:     "worker",
+						Status:   "running",
+						Activity: "refreshed",
+					}},
+				}},
+			}
+		},
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 40
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_list",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID:     "team_seed",
+			Name:       "seed team",
+			Status:     "running",
+			AgentCount: 1,
+		}},
+	}, Silent: true})
+	model = next.(bubbleREPLModel)
+
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("ctrl+r should schedule a workforce refresh when the Team Agents panel is visible")
+	}
+	if polled {
+		t.Fatal("ctrl+r should schedule, not synchronously run, the provider")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+	if !polled {
+		t.Fatal("manual refresh command did not call workforce provider")
+	}
+	view := stripANSI(model.View())
+	if !strings.Contains(view, "refresh team") || !strings.Contains(view, "refreshed") {
+		t.Fatalf("manual refresh should merge updated team-agent state:\n%s", view)
+	}
+}
+
+func TestBubbleREPLManualRefreshIgnoredWithoutTeamAgentsPanel(t *testing.T) {
+	polled := false
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		WorkforceStatus: func() *BubbleREPLWorkforceEvent {
+			polled = true
+			return &BubbleREPLWorkforceEvent{}
+		},
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 80
+	model.height = 24
+
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	model = next.(bubbleREPLModel)
+	if cmd != nil {
+		t.Fatal("ctrl+r should not poll when the Team Agents panel is not visible")
+	}
+	if polled {
+		t.Fatal("ctrl+r should not call provider without a visible Team Agents panel")
+	}
+	if strings.Contains(stripANSI(model.footer()), "ctrl+r refresh teams") {
+		t.Fatalf("footer should not advertise refresh without visible panel:\n%s", stripANSI(model.footer()))
+	}
+}
+
+func TestBubbleREPLTeamAgentsFooterShowsManualRefreshHint(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
+		WorkforceStatus: func() *BubbleREPLWorkforceEvent { return &BubbleREPLWorkforceEvent{} },
+	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 40
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_list",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID: "team_hint",
+			Name:   "hint team",
+			Status: "running",
+		}},
+	}, Silent: true})
+	model = next.(bubbleREPLModel)
+
+	footer := stripANSI(model.footer())
+	if !strings.Contains(footer, "ctrl+r refresh teams") {
+		t.Fatalf("footer should advertise team-agent refresh when panel is visible:\n%s", footer)
 	}
 }
 

@@ -37,6 +37,7 @@ type Client struct {
 	oauthTokenEnv          string
 	oauthTokenPath         string
 	localOpenAICompatible  bool
+	vmlxAPI                bool
 	model                  string
 	effectiveContextWindow uint32
 	capabilities           map[string]ModelCapabilityRegistration
@@ -101,6 +102,7 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		oauthTokenEnv:          authSettings.oauthTokenEnv,
 		oauthTokenPath:         authSettings.oauthTokenPath,
 		localOpenAICompatible:  authSettings.localOpenAICompatible,
+		vmlxAPI:                preferVMLX || authSettings.vmlxAPI,
 		model:                  model,
 		effectiveContextWindow: effectiveContextWindow,
 		capabilities:           modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
@@ -235,6 +237,7 @@ type clientAuthSettings struct {
 	oauthTokenEnv         string
 	oauthTokenPath        string
 	localOpenAICompatible bool
+	vmlxAPI               bool
 }
 
 func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *config.ProviderEndpointConfig) {
@@ -342,6 +345,7 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 	}
 	if valueLooksVMLX(endpointType) {
 		s.localOpenAICompatible = true
+		s.vmlxAPI = true
 		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
 			s.openAIAPI = "chat_completions"
 		}
@@ -387,6 +391,7 @@ func (s *clientAuthSettings) inferVMLXFromAlias(value string) {
 		return
 	}
 	s.localOpenAICompatible = true
+	s.vmlxAPI = true
 	if strings.TrimSpace(s.openAIAPI) == "" {
 		s.openAIAPI = "chat_completions"
 	}

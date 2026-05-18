@@ -116,6 +116,17 @@ class _McpProviderCard extends StatelessWidget {
                       _McpProviderCardTitle(provider: provider),
                       const SizedBox(height: 4),
                       _McpProviderCardSubtitle(provider: provider),
+                      const SizedBox(height: 7),
+                      _McpProviderCardMeta(
+                        provider: provider,
+                        toolText: _mcpProviderToolSummary(provider),
+                        promptText: provider.promptCount == 1
+                            ? '1 prompt'
+                            : '${provider.promptCount} prompts',
+                        resourceText: provider.resourceCount == 1
+                            ? '1 resource'
+                            : '${provider.resourceCount} resources',
+                      ),
                     ],
                   ),
                 ),
@@ -146,31 +157,49 @@ class _McpProviderCardTitle extends StatelessWidget {
     final runtimeName = provider.runtimeName.trim();
     final showRuntimeName = runtimeName.isNotEmpty &&
         runtimeName.toLowerCase() != provider.displayName.trim().toLowerCase();
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: provider.displayName),
-          if (showRuntimeName) ...[
-            const TextSpan(
-              text: '  ·  ',
-              style: TextStyle(color: tcMuted),
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            provider.displayName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: tcText,
+              fontSize: 13,
+              fontWeight: tcAppFontWeight,
+              height: 1.1,
+              letterSpacing: 0,
             ),
-            TextSpan(
-              text: runtimeName,
-              style: const TextStyle(color: Color(0xffababab)),
+          ),
+        ),
+        if (showRuntimeName) ...[
+          const Text(
+            '  ·  ',
+            style: TextStyle(
+              color: tcMuted,
+              fontSize: 13,
+              fontWeight: tcAppFontWeight,
+              height: 1.1,
+              letterSpacing: 0,
             ),
-          ],
+          ),
+          Flexible(
+            child: Text(
+              runtimeName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xffababab),
+                fontSize: 13,
+                fontWeight: tcAppFontWeight,
+                height: 1.1,
+                letterSpacing: 0,
+              ),
+            ),
+          ),
         ],
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: tcText,
-        fontSize: 13,
-        fontWeight: tcAppFontWeight,
-        height: 1.1,
-        letterSpacing: 0,
-      ),
+      ],
     );
   }
 }
@@ -285,25 +314,13 @@ class _McpProviderActions extends StatelessWidget {
         ),
         Tooltip(
           message: provider.active ? 'Disable provider' : 'Enable provider',
-          child: InkResponse(
-            radius: 22,
-            onTap: canToggle ? onToggle : null,
-            child: provider.active
-                ? const SizedBox(
-                    width: 32,
-                    height: 32,
-                    child:
-                        Icon(Icons.check, color: Color(0xff777777), size: 18),
-                  )
-                : Container(
-                    width: 32,
-                    height: 32,
-                    decoration: const BoxDecoration(
-                      color: Color(0xff242424),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.add, color: tcText, size: 20),
-                  ),
+          child: Switch(
+            value: provider.active,
+            onChanged: canToggle ? (_) => onToggle() : null,
+            activeThumbColor: tcGreen,
+            activeTrackColor: tcGreen.withValues(alpha: 0.28),
+            inactiveThumbColor: tcMuted,
+            inactiveTrackColor: const Color(0xff303030),
           ),
         ),
       ],

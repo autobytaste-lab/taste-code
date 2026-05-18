@@ -35,6 +35,7 @@ class _ProviderManagerPage extends StatelessWidget {
                 icon: Icons.error_outline,
                 text: 'Settings JSON parse error: $parseError',
                 color: tcRed,
+                copyable: true,
               ),
             ),
           Expanded(
@@ -1564,6 +1565,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 icon: Icons.error_outline,
                 text: _localError!,
                 color: tcRed,
+                copyable: true,
               ),
             )
           else
