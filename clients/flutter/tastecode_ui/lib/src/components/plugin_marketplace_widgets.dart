@@ -1886,6 +1886,205 @@ class _PluginDetailPill extends StatelessWidget {
   }
 }
 
+class _McpProviderHeroBanner extends StatelessWidget {
+  const _McpProviderHeroBanner({
+    required this.compact,
+    required this.customBusy,
+    required this.marketplaceBusy,
+    required this.onAddCustom,
+    required this.onOpenMarketplace,
+  });
+
+  final bool compact;
+  final bool customBusy;
+  final bool marketplaceBusy;
+  final VoidCallback? onAddCustom;
+  final VoidCallback? onOpenMarketplace;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        _McpProviderHeroButton(
+          icon: Icons.storefront_outlined,
+          label: marketplaceBusy ? 'Loading' : 'Marketplace',
+          busy: marketplaceBusy,
+          onTap: onOpenMarketplace,
+        ),
+        _McpProviderHeroButton(
+          icon: Icons.add_link,
+          label: customBusy ? 'Adding' : 'Custom remote',
+          busy: customBusy,
+          onTap: onAddCustom,
+        ),
+      ],
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: SizedBox(
+        height: compact ? 168 : 182,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const CustomPaint(painter: _PluginAbstractBannerPainter()),
+            Container(color: const Color(0x33101016)),
+            Align(
+              alignment: Alignment.center,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xee17171d),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0x555c5c68)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x66000000),
+                            blurRadius: 18,
+                            offset: Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.hub_outlined,
+                            color: Color(0xffffa9a1),
+                            size: 20,
+                          ),
+                          SizedBox(width: 7),
+                          Flexible(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: 'MCP Providers ',
+                                    style: TextStyle(
+                                      color: Color(0xffffa9a1),
+                                      fontWeight: tcAppStrongFontWeight,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text:
+                                        'install remote tools, docs, search, data, and workflow servers',
+                                  ),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: tcText,
+                                fontSize: 13,
+                                height: 1.1,
+                                fontWeight: tcAppFontWeight,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    actions,
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              right: 24,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List.generate(5, (index) {
+                    return Container(
+                      width: 7,
+                      height: 7,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      decoration: BoxDecoration(
+                        color: index == 0
+                            ? const Color(0xff050505)
+                            : const Color(0x55111118),
+                        shape: BoxShape.circle,
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _McpProviderHeroButton extends StatelessWidget {
+  const _McpProviderHeroButton({
+    required this.icon,
+    required this.label,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: busy ? null : onTap,
+        child: SizedBox(
+          height: 34,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (busy)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  Icon(icon, color: const Color(0xff242424), size: 16),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Color(0xff242424),
+                    fontSize: 12,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PluginHeroBanner extends StatelessWidget {
   const _PluginHeroBanner({
     required this.plugin,

@@ -230,8 +230,12 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _markTurnDoneForChat(ChatConversation chat, {DateTime? at}) {
-    chat.activeAssistant?.markTurnDone(at);
+    final assistant = chat.activeAssistant;
+    assistant?.markTurnDone(at);
     _finishRunningToolsForChat(chat);
+    if (assistant != null && identical(chat.activeAssistant, assistant)) {
+      chat.activeAssistant = null;
+    }
   }
 
   void _scrollToBottomIfActive(

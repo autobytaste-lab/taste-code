@@ -312,6 +312,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				WebChatManager:    webChatManager,
 				RuntimeStore:      webRuntimeStore,
 				MCPManager:        mcpManager,
+				PluginManager:     pluginManager,
 				GatewayRepository: webGatewayRepo,
 				GatewayAuth:       webGatewayAuth,
 				TailnetNode:       tailnetNode,

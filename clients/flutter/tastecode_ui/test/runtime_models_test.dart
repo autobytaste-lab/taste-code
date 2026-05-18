@@ -34,6 +34,51 @@ void main() {
     );
   }
 
+  group('project chat history latest activity', () {
+    test('local chat summary preview and updatedAt use latest message', () {
+      final created = DateTime.utc(2026, 5, 1);
+      final latest = DateTime.utc(2026, 5, 18);
+      final chat = ChatConversation(
+        id: 'local-latest',
+        title: 'Local latest',
+        createdAt: created,
+      )
+        ..messages.add(ChatMessage.user('first prompt', startedAt: created))
+        ..messages.add(ChatMessage.assistant(
+          'latest response',
+          startedAt: latest,
+        ));
+
+      final item = ProjectChatHistoryItem.fromChat(chat, active: true);
+      final summary = ConversationSummary.fromChat(chat, active: true);
+
+      expect(item.preview, 'latest response');
+      expect(item.updatedAt, latest);
+      expect(summary.preview, 'latest response');
+      expect(summary.updatedAt, latest);
+    });
+
+    test('history sorting prefers latest activity over creation time', () {
+      final olderCreatedNewerActivity = historyItem(
+        'older-created-newer-activity',
+        createdAt: DateTime.utc(2026, 5, 1),
+        updatedAt: DateTime.utc(2026, 5, 18),
+      );
+      final newerCreatedOlderActivity = historyItem(
+        'newer-created-older-activity',
+        createdAt: DateTime.utc(2026, 5, 17),
+        updatedAt: DateTime.utc(2026, 5, 17),
+      );
+
+      final sorted = sortProjectChatHistoryByCreatedDesc([
+        newerCreatedOlderActivity,
+        olderCreatedNewerActivity,
+      ]);
+
+      expect(sorted.first.chatId, 'older-created-newer-activity');
+    });
+  });
+
   group('chat attachments', () {
     test('parses legacy file attachment JSON', () {
       final attachment = ChatAttachment.fromJson({
@@ -186,6 +231,57 @@ Selected browser element context:
       );
 
       expect(visibleQueuedInputText(queued), 'Plain user request');
+    });
+  });
+
+  group('assistant turn text separation', () {
+    test('background running chats retain assistant text detail', () {
+      final chat = ChatConversation(id: 'chat-running', title: 'Running');
+      final assistant = ChatMessage.assistant('', turnDone: false);
+      chat.messages.add(ChatMessage.user('Run this in the background'));
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+      chat.busy = true;
+      chat.status = 'running';
+
+      expect(shouldRetainInactiveAssistantDetail(chat, active: false), isTrue);
+    });
+
+    test('appendText inserts a newline between separated assistant text blocks',
+        () {
+      final assistant = ChatMessage.assistant('');
+      assistant.appendText('First answer');
+      assistant.upsertTool(RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: '',
+        output: '',
+        isError: false,
+        running: false,
+      ));
+
+      assistant.appendText('Second answer');
+
+      expect(assistant.text, 'First answer\nSecond answer');
+      expect(
+          assistant.displayElements
+              .where((element) => element.kind == ConversationElementKind.text)
+              .map((element) => element.text),
+          ['First answer', 'Second answer']);
+      expect(assistant.copyText, 'First answer\n\nSecond answer');
+    });
+
+    test('appendText keeps token streaming chunks in the same text block', () {
+      final assistant = ChatMessage.assistant('');
+
+      assistant.appendText('Hello');
+      assistant.appendText(', world');
+
+      expect(assistant.text, 'Hello, world');
+      expect(
+          assistant.displayElements
+              .where((element) => element.kind == ConversationElementKind.text),
+          hasLength(1));
     });
   });
 

@@ -1,95 +1,100 @@
 # Codebase Architecture
 
-Live refreshed: 2026-05-12T00:00Z  
+Live refreshed: 2026-05-18T16:05Z  
 Workspace: `/Users/dev/autobytaste/taste-code`
 
 ## Architectural Shape
 
-TasteCode is a Go-centered agent runtime with several frontends and integration surfaces sharing the same core conversation/runtime/tool/provider contracts.
+TasteCode is a Go-centered agent runtime with multiple frontends and integration surfaces sharing core conversation, provider, session, tool, plugin, and gateway contracts.
 
 ```text
-/Users/dev/autobytaste/taste-code/go/cmd/tastecode/main.go
-  ├─ CLI command parser (`go/internal/cli`)
-  ├─ slash commands (`go/internal/commands`)
-  ├─ Bubble Tea TUI (`go/internal/tui`)
-  ├─ local Web UI/API (`go/internal/webui`) ──> Flutter client
-  ├─ runtime auth + remote access (`go/internal/gateway`, Tailscale, pairing)
-  ├─ project gateway (`go/internal/gateway`)
-  └─ prompt/repl/web setup
-        │
-        v
+go/cmd/tastecode/main.go
+  └─ go/internal/tastecodeapp.Main(os.Args)
+       ├─ CLI/app command dispatch (`go/internal/cli`, `tastecodeapp/*`)
+       ├─ interactive REPL + Bubble Tea TUI (`go/internal/tui`)
+       ├─ local Web UI/API (`go/internal/webui`) ──> Flutter macOS/iOS clients
+       ├─ GSD/live workflow prompts (`go/internal/tastecodeapp/gsd_live.go`, plugins)
+       ├─ project/runtime gateway (`go/internal/gateway`)
+       ├─ tailnet/public/pairing runtime access (`go/internal/tailnet`, `webui`)
+       └─ provider/session/config/bootstrap wiring
+             │
+             v
 go/internal/runtime.ConversationRuntime
   ├─ provider clients/routing (`go/internal/api`, `runtime/modelrouting`)
-  ├─ sessions/context/todos (`go/internal/session`, `prompt`, `compact`)
+  ├─ session/context/todos (`go/internal/session`, `prompt`, `compact`)
   ├─ built-in tools (`go/internal/tools`, `runtime/tool_executor.go`)
   ├─ plugin tools (`go/internal/plugin`, `go/plugins/*`)
-  ├─ MCP (`go/internal/mcp`)
+  ├─ MCP and MCP provider marketplace (`go/internal/mcp`, `mcpprovider`, `pluginmcp`)
   ├─ knowledge graph (`go/internal/knowledgegraph`, `runtime/knowledge_graph_tools.go`)
-  ├─ tasks/teams/workers/autonomous automation (`go/internal/runtime/*agent*`, `*team*`, `automation*`)
+  ├─ tasks/teams/workers/autonomous automation (`runtime/*agent*`, `*team*`, `automation*`)
   └─ policy/telemetry/tracing/remote/gateway integrations
 ```
 
 ## Main Runtime Flow
 
-1. `go/cmd/tastecode/main.go::main` parses args and dispatches actions such as gateway, monitor, doctor, skills, auth, ACPX, chat, session/config/init, REPL/web, slash commands, and prompt mode.
-2. `runReplFrontend` is the large composition root for interactive runtime setup. It wires config, providers, sessions, permissions, plugins, MCP, tools, prompt context, and UI/web callbacks.
-3. `go/internal/api` resolves provider settings, base URLs, API keys/OAuth tokens, model details, SSE/wire formats, and mock/provider test boundaries.
-4. `go/internal/runtime/conversation.go::ConversationRuntime.RunTurn` appends user input, builds tool definitions/system prompt, streams provider events, executes tools, emits callbacks, handles retries/compaction/tool-pair validity, and mutates session state.
-5. `go/internal/runtime/tool_executor.go::toolExecutor.Execute` dispatches built-ins, plugin tools, MCP tools, browser/macOS/video/voice/GSD helpers, knowledge graph operations, tasks/teams/cron/workers, model routing diagnostics, and remote triggers.
-6. Frontends render the same runtime events: Bubble Tea TUI, local Web UI/API, project gateway, and Flutter client models.
+1. `go/cmd/tastecode/main.go::main` is intentionally tiny and delegates all app behavior to `go/internal/tastecodeapp.Main`.
+2. `go/internal/tastecodeapp` is the composition layer for CLI command dispatch, REPL/web startup, prompt mode, doctor, ACPX, slash/live workflows, and plugin/runtime setup.
+3. `go/internal/api` resolves provider settings, model routing, base URLs, API keys/OAuth tokens, SSE/request formats, and mock/provider test boundaries.
+4. `go/internal/runtime.ConversationRuntime` builds prompts/tool definitions, streams provider events, executes tools, mutates session state, handles compaction/retries/tool-call validity, and emits frontend callbacks.
+5. `go/internal/runtime/tool_executor.go` centralizes tool dispatch to shell/file/search/web/LSP/MCP/plugins/GSD/video/voice/browser/macOS/knowledge-graph/tasks/teams/workers/cron/model-route/remote helpers.
+6. Frontends render the same runtime concepts: Bubble Tea TUI, local Web API, project gateway, and Flutter clients.
 
-## Graph-Ranked Hubs
+## Graph-Ranked Hubs After Refresh
 
-Fresh knowledge graph hub evidence:
+Fresh knowledge graph hub evidence (`built_at=2026-05-18T15:59:14Z`):
 
-- Package `runtime` — highest hub, total degree 799.
-- Package `api` — total degree 717.
-- `go/cmd/tastecode/main.go::runReplFrontend` — total degree 710; large composition/root orchestration risk.
-- Package `tui` — total degree 539.
-- Packages `commands`, `mcp`, `main`, `webui`, `cli`, `session`, `tools`, `knowledgegraph`, `types`, `gateway`, and `config` are high-coupling integration points.
-- `go/internal/commands/slash_commands.go::renderGSDPluginOutput` and `renderVideoPluginOutput` are plugin rendering hubs.
-- `go/internal/tui/bubble_repl.go::bubbleREPLModel.Update` is a central TUI update loop.
+- Package `runtime` — highest hub, total degree 1,350.
+- Package `webui` — total degree 806.
+- Package `api` — total degree 556.
+- Package `tastecodeapp` — total degree 533.
+- Package `tui` — total degree 513.
+- Package `commands` — total degree 402.
+- `go/internal/commands/slash_commands.go::renderGSDPluginOutput` — total degree 320; plugin rendering hub.
+- Package `mcp` — total degree 316.
+- Other high-degree packages include `config`, `cli`, `tools`, `session`, and `gateway`.
+
+Graph caveat: graph communities also include `.tastecode` browser profiles and plugin-builder/service checkouts, so generated/local paths can distort hub results.
 
 ## Provider And Model Routing Architecture
 
-- Provider families are represented in config/API/routing code and docs: Anthropic, OpenAI/OpenAI-compatible, Codex/ChatGPT OAuth Responses-style backend, xAI, DashScope, and local OpenAI-compatible endpoints.
-- Route selection has model registry diagnostics via runtime tools such as model registry status and route preview.
-- OAuth/token paths include Codex auth files (`CODEX_HOME/auth.json`, `~/.codex/auth.json`, `~/.config/codex/auth.json`) and environment tokens such as `OPENAI_AUTH_TOKEN`.
+- Provider families represented in config/API/routing/docs include Anthropic, OpenAI/OpenAI-compatible, Codex/ChatGPT OAuth style backends, xAI, DashScope, and local OpenAI-compatible endpoints.
+- `runtime/modelrouting` plus runtime tools expose model registry status and route previews for agents/teams/workers.
+- OAuth/token sources include Codex auth files (`CODEX_HOME/auth.json`, `~/.codex/auth.json`, `~/.config/codex/auth.json`) and environment tokens such as `OPENAI_AUTH_TOKEN`.
 
 ## Tool, Plugin, And Workflow Architecture
 
-- Tool execution is centralized; permission/sandbox checks are part of runtime/tool boundaries rather than scattered in frontends.
-- Bundled plugin manifests under `go/plugins/*/plugin.json` expose tools to the runtime with JSON schemas and workspace permissions.
-- GSD is both a plugin and a live workflow trigger: first-pass codebase mapping is deterministic in `go/plugins/gsd/tools/gsd.py`, while `go/cmd/tastecode/main.go::buildGSDCodebaseMapLivePrompt` instructs the assistant to perform live exploration after `/gsd explore`.
-- Superpower/video/voice plugins follow the same manifest/tool-driver pattern.
+- Tool execution is centralized in runtime so permission, sandbox, diagnostics, result compaction, and session/tool-call pairing behavior stay consistent.
+- Bundled plugin manifests under `go/plugins/*/plugin.json` expose tools with JSON schemas, permissions, and commands.
+- GSD has two layers:
+  - Deterministic Python scanning in `go/plugins/gsd/tools/gsd.py` (`scan_codebase`, `codebase_map_docs`, `explore_codebase_action`).
+  - Live assistant mapping prompts in `go/internal/tastecodeapp/gsd_live.go` that require actual code exploration and evidence-backed `.planning/codebase` refreshes.
+- Superpower/video/voice/office/firecrawl/github/higgsfield/text-to-cad/espressif plugins follow the manifest + driver/assets pattern.
 
 ## Web, Flutter, And Mobile Boundary
 
-- Web API routes live in `go/internal/webui/server.go`; Flutter uses the local API base from `TASTECODE_API_BASE` and attaches either a pairing token or a signed-in runtime auth token for protected remote/public requests.
-- Runtime transport is HTTP + SSE + WebSocket. Chat turns stream typed events over `/api/turn`; terminals use `/api/terminals/{id}/ws`; tool calls and results are normalized into Flutter `RuntimeTool`/conversation elements before rendering.
-- Pairing/mobile/public URL docs reference `TASTECODE_PUBLIC_BASE_URL`, `TASTECODE_CLOUDFLARE_URL`, and `TASTECODE_REQUIRE_PAIRING_AUTH` for remote/mobile access. Tailscale routes now sit beside Cloudflare/public URL routes as a first-class remote runtime access path.
-- Flutter is organized as a part-library rooted at `clients/flutter/tastecode_ui/lib/src/tastecode_ui.dart`; large surface areas are split into focused parts under `src/app`, `src/components`, and `src/data` while sharing private constants/helpers through the root library.
-- The right sidebar is a typed Flutter boundary over runtime/plugin metadata. Generic panel orchestration and mode selection remain in `components/review_panel.dart`, while plugin-specific dashboard rendering is isolated in `components/plugin_sidebar_panel.dart` with `PluginSidebarHeader`, `PluginWorkflowPanel`, compact primary actions, and collapsible `Inputs`/`Status`/`Advanced` sections. Plugin action execution still flows through the existing `PluginRightSidebarTabItem`/`PluginRightSidebarActionItem` metadata and prompt generation rather than introducing a new plugin API.
-- Chat-history sidebar state is local-first and merges active local chats with saved project history in `runtime_models.dart`; active/running local chats are treated as authoritative over matching persisted fork snapshots to avoid duplicate rows while a turn is still streaming.
-- Flutter model and widget tests are concentrated in `clients/flutter/tastecode_ui/test/*` and are the contract safety net for API JSON shape and UI boundary changes. Recent client architecture includes runtime auth DTOs, gateway status DTOs, Tailscale metadata, terminal-style tool result presentation with ANSI-aware spans, chat-history merge behavior, and plugin right-sidebar dashboard structure.
+- `go/internal/webui/server.go::Serve` starts the HTTP runtime API, optional public tunnel, optional tailnet listener, runtime SQLite store, and `NewHandler` route stack.
+- `NewHandler` creates a default terminal, starts bundled services, and returns `withRuntimeAPICORS(server.withPairingAuth(server.routes()))`.
+- Runtime transport includes HTTP, SSE-style turn streams, and WebSocket terminal sessions.
+- Flutter desktop reads runtime API base via `TASTECODE_API_BASE`; iOS/mobile can use pairing/auth and public/tailnet runtime access paths.
+- Flutter desktop is organized around `src/tastecode_ui.dart`, `src/app/taste_code_home*.dart`, typed `src/data/*` runtime models, and component-level right-sidebar/plugin/MCP/terminal/chat widgets.
+- Flutter iOS has separate app/features/data trees and owns mobile pairing/chat/right-panel flows.
 
 ## Runtime Auth, Remote Access, And Gateway Architecture
 
-- `go/internal/gateway` is now both a project-oriented API boundary and the persistence/auth domain for runtime users, external identities, paired devices, runtime auth sessions, projects, workers, Superpower state, and audit events.
-- `gateway.AuthService` owns owner bootstrap, short-lived pairing sessions, paired-device credentials, external identity upsert, `tcsess_` runtime session creation/validation, and logout/revocation. Providers include `tailscale`, `google`, `apple`, `github`, `pairing`, and `dev`; implemented runtime UI flows currently expose Tailscale and development login endpoints.
-- `go/internal/webui/server.go` mounts auth and remote routes before the ordinary runtime routes: `/api/auth/providers`, `/api/auth/me`, `/api/auth/logout`, `/api/auth/tailscale/login`, `/api/auth/dev/login`, `/api/gateway/status`, `/api/gateway/projects/...`, and `/api/tailscale/...` status/device/user/key/policy/settings routes.
-- Protected API access accepts either the legacy mobile pairing bearer token or a validated runtime auth session token; pairing, health, gateway status, and auth endpoints remain open enough to bootstrap login/pairing.
-- Gateway storage has a SQLite implementation with schema-managed tables for owners/devices/projects/workers/sessions/audit/Superpower state plus `runtime_users`, `runtime_identities`, and `runtime_auth_sessions`.
-- Gateway has independent tests for auth, audit, projects, repository, runtime, sandbox, superpower, tools, SQLite, server auth, and workers, which indicates it is a significant integration boundary rather than a thin proxy.
+- `go/internal/gateway` is the persistence/auth domain for runtime users, external identities, paired devices, auth sessions, projects, workers, Superpower state, and audit events.
+- Web UI exposes auth and remote routes for Tailscale/dev login, runtime auth session status/logout, pairing, gateway status/projects, and Tailscale admin/status paths.
+- Protected runtime API access accepts legacy mobile pairing bearer tokens or validated runtime auth session tokens; bootstrap endpoints remain open enough for pairing/login.
+- Storage uses SQLite (`modernc.org/sqlite`) and may use PostgreSQL (`pgx`) for gateway/storage surfaces depending on deployment/config.
 
 ## Local State Architecture
 
-- Runtime state is local-first under `.tastecode/`: settings, graph DB, sessions, diagnostics, automation, agents, todos, browser profiles, gateway SQLite data, pairing/runtime auth sessions, and remote-access metadata.
-- Planning state is under `.planning/`: roadmap, codebase map, video/voice/improvement plans.
-- Knowledge graph storage uses SQLite via `modernc.org/sqlite`; graph APIs are exposed as assistant tools and tested in `go/internal/runtime/knowledge_graph_tools_test.go`.
+- `.tastecode/` stores settings, graph DB, sessions, diagnostics, automation, agents, todos, browser profiles, gateway/runtime SQLite data, pairing/runtime auth sessions, generated plugin-builder/service checkouts, and remote-access metadata.
+- `.planning/` stores roadmap, codebase map, improvement/video/voice planning artifacts.
+- Knowledge graph storage is SQLite-backed and exposed through assistant/runtime tools.
 
 ## Architectural Risks
 
-- `go/cmd/tastecode/main.go` is very large (graph reports 6,391 lines) and contains many responsibilities.
-- `go/internal/webui/server.go` is also very large and combines routing, handlers, auth/pairing, Tailscale/public access, terminal, provider, and embedded frontend behavior.
-- Generated/local files in `.tastecode`, `go/.tastecode`, `.dart_tool`, and build outputs can pollute scans if not excluded.
+- High-coupling hubs (`runtime`, `webui`, `tastecodeapp`, `api`, `tui`, `commands`, `mcp`, `gateway`) require focused tests and careful blast-radius analysis.
+- `webui` combines routing, auth, pairing, Tailscale, terminal, providers, plugins/MCP, workforce, bundled services, and frontend API DTOs.
+- Tool/plugin additions must preserve permission/sandbox/diagnostics/session semantics.
+- Generated/local paths can pollute scans; future planning should filter them aggressively.

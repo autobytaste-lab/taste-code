@@ -131,6 +131,43 @@ void main() {
     );
   });
 
+  testWidgets(
+      'streaming assistant line before tool call remains visible when incomplete',
+      (tester) async {
+    const text = 'I will inspect the workspace';
+    final tool = RuntimeTool(
+      id: 'tool-incomplete',
+      name: 'bash',
+      input: '{"command":"pwd"}',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [
+          ConversationElement.text(text),
+          ConversationElement.tool(tool),
+        ],
+        assistantText: text,
+        selectableText: false,
+      ),
+    );
+    await tester.pump();
+
+    final assistantLine = find.text(text);
+    final activity = find.byKey(const ValueKey('turn-activity-summary'));
+
+    expect(assistantLine, findsOneWidget);
+    expect(activity, findsOneWidget);
+    expect(find.text('Thinking'), findsNothing);
+    expect(
+      tester.getTopLeft(assistantLine).dy,
+      lessThan(tester.getTopLeft(activity).dy),
+    );
+  });
+
   testWidgets('completed assistant rendering upgrades back to rich markdown',
       (tester) async {
     const text = '## Completed Heading\n\n- first item\n- second item';

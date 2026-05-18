@@ -15,6 +15,7 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
@@ -94,6 +95,7 @@ type Config struct {
 	LogSessionForChat       func(chatID string, workspaceRoot string) (string, error)
 	RuntimeStore            *runtimepkg.RuntimeSQLiteStore
 	MCPManager              *mcppkg.McpServerManager
+	PluginManager           *pluginpkg.PluginManager
 	ProviderChoices         func() []ProviderChoice
 	ProviderModels          func(context.Context) ([]string, error)
 	SwitchProvider          func(ProviderSwitchRequest) (ProviderSwitchResult, error)
