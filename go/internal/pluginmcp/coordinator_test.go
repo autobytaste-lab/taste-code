@@ -2,7 +2,9 @@ package pluginmcp
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -22,10 +24,15 @@ type fakeMcpRuntime struct {
 	removed []string
 	called  []string
 	report  *mcppkg.McpToolDiscoveryReport
+	addErr  error
+	callErr error
 }
 
 func (r *fakeMcpRuntime) AddManagedServerConfig(cfg mcppkg.ServerConfig) error {
 	r.added = append(r.added, cfg)
+	if r.addErr != nil {
+		return r.addErr
+	}
 	return nil
 }
 
@@ -43,6 +50,9 @@ func (r *fakeMcpRuntime) DiscoverToolsBestEffort(ctx context.Context) *mcppkg.Mc
 
 func (r *fakeMcpRuntime) CallTool(ctx context.Context, qualifiedName string, args map[string]interface{}) (*mcppkg.McpToolCallResult, error) {
 	r.called = append(r.called, qualifiedName)
+	if r.callErr != nil {
+		return nil, r.callErr
+	}
 	return &mcppkg.McpToolCallResult{Content: []mcppkg.McpToolCallContent{{Type: "text", Text: "ok"}}}, nil
 }
 
@@ -216,5 +226,58 @@ func TestCoordinatorDisableRemovesPluginServers(t *testing.T) {
 	coordinator.DisablePlugin(context.Background(), "demo@external")
 	if len(runtime.removed) != 1 || runtime.removed[0] != "demo_external__github" {
 		t.Fatalf("expected removal, got %+v", runtime.removed)
+	}
+}
+
+func TestCoordinatorRedactsSecretsFromStartupErrors(t *testing.T) {
+	runtime := &fakeMcpRuntime{addErr: errors.New("spawn failed: TOKEN=ghp_supersecret123 and Authorization: Bearer sk-testsecret123456")}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "demo@external", Name: "demo"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"github": {Transport: "stdio", Command: "node"},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	server := status.Servers[0]
+	if server.State != StateFailed {
+		t.Fatalf("expected failed server, got %+v", server)
+	}
+	assertNoCredentialLeak(t, server.Error)
+}
+
+func TestCoordinatorRedactsSecretsFromSmokeTestErrors(t *testing.T) {
+	runtime := &fakeMcpRuntime{callErr: errors.New("tool failed with api_key=ghp_supersecret123 and bearer sk-testsecret123456")}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "demo@external", Name: "demo"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"github": {
+				Transport:  "stdio",
+				Command:    "node",
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	server := status.Servers[0]
+	if server.State != StateFailed || len(server.SmokeTests) != 1 {
+		t.Fatalf("expected failed smoke test, got %+v", server)
+	}
+	assertNoCredentialLeak(t, server.Error)
+	assertNoCredentialLeak(t, server.SmokeTests[0].Error)
+}
+
+func assertNoCredentialLeak(t *testing.T, value string) {
+	t.Helper()
+	for _, secret := range []string{"ghp_supersecret123", "sk-testsecret123456"} {
+		if strings.Contains(value, secret) {
+			t.Fatalf("credential leaked in %q", value)
+		}
+	}
+	if !strings.Contains(value, "<redacted>") {
+		t.Fatalf("expected redacted marker in %q", value)
 	}
 }

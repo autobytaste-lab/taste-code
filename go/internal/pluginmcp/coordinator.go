@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -276,10 +277,42 @@ func countTools(report *mcppkg.McpToolDiscoveryReport, runtimeName string) int {
 
 func sanitize(value string) string {
 	value = strings.TrimSpace(value)
+	if value == "" {
+		return value
+	}
+	value = redactCredentialLikeText(value)
 	if len(value) > 500 {
 		return value[:500] + "…"
 	}
 	return value
+}
+
+func redactCredentialLikeText(value string) string {
+	redacted := value
+	patterns := []string{
+		`gh[pousr]_[A-Za-z0-9_]+`,
+		`github_pat_[A-Za-z0-9_]+`,
+		`sk-[A-Za-z0-9_-]{12,}`,
+		`xox[baprs]-[A-Za-z0-9-]+`,
+		`(?i)Bearer\s+[A-Za-z0-9._\-+/=]+`,
+		`(?i)(api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,}\]"]+`,
+	}
+	for _, pattern := range patterns {
+		re := regexp.MustCompile(pattern)
+		redacted = re.ReplaceAllStringFunc(redacted, func(match string) string {
+			lower := strings.ToLower(match)
+			for _, sep := range []string{":", "="} {
+				if idx := strings.Index(match, sep); idx > 0 && (strings.Contains(lower[:idx], "key") || strings.Contains(lower[:idx], "token") || strings.Contains(lower[:idx], "secret") || strings.Contains(lower[:idx], "password")) {
+					return strings.TrimSpace(match[:idx+1]) + " <redacted>"
+				}
+			}
+			if strings.HasPrefix(lower, "bearer ") {
+				return "Bearer <redacted>"
+			}
+			return "<redacted>"
+		})
+	}
+	return redacted
 }
 
 func resolvePluginMcpCommand(pluginRoot, command string) string {
