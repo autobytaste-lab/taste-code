@@ -175,6 +175,34 @@ func (pm *PluginManager) List() []Plugin {
 	return result
 }
 
+// SetRegisteredPluginActive updates the in-memory active state for an already
+// discovered plugin. This keeps live tool/MCP lookups in sync with settings
+// changes made while the runtime is running.
+func (pm *PluginManager) SetRegisteredPluginActive(id string, active bool) bool {
+	if pm == nil {
+		return false
+	}
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	p, ok := pm.plugins[id]
+	if !ok {
+		return false
+	}
+	rp, ok := p.(*RegisteredPlugin)
+	if !ok {
+		return false
+	}
+	rp.Active = active
+	if active {
+		if rp.State == "" || rp.State == PluginStateStopped || rp.State == PluginStateShuttingDown {
+			rp.markState(PluginStateValidated, "")
+		}
+	} else {
+		rp.markState(PluginStateStopped, "")
+	}
+	return true
+}
+
 // DiscoverConfigured loads plugins from install, bundled, and external roots.
 func (pm *PluginManager) DiscoverConfigured() ([]*RegisteredPlugin, []PluginLoadFailure) {
 	if pm == nil || pm.config == nil {

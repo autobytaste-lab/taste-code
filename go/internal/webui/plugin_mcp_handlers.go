@@ -472,6 +472,8 @@ func (s *Server) handleMCPProviderEnabledAction(w http.ResponseWriter, r *http.R
 			return
 		}
 		s.cfg.PluginConfig.SetPluginState(provider.PluginID, req.Enabled)
+		s.setLivePluginState(provider.PluginID, req.Enabled)
+		s.applyBundledServicePluginState(r.Context(), provider.PluginID, req.Enabled)
 	}
 	if err := s.applyMCPProviderRuntimeState(provider, req.Enabled); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -623,6 +625,7 @@ func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.cfg.PluginConfig.SetPluginState(pluginID, true)
+	s.setLivePluginState(pluginID, true)
 	s.applyBundledServicePluginState(r.Context(), pluginID, true)
 	writeJSON(w, http.StatusCreated, pluginMCPGuideResponse{
 		PluginID:     pluginID,
@@ -687,6 +690,7 @@ func (s *Server) handlePluginEnabledAction(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.cfg.PluginConfig.SetPluginState(id, req.Enabled)
+	s.setLivePluginState(id, req.Enabled)
 	s.applyBundledServicePluginState(r.Context(), id, req.Enabled)
 	writeJSON(w, http.StatusOK, s.pluginsResponse())
 }
@@ -1488,6 +1492,9 @@ func (s *Server) pluginMCPGuideBundleDir(bundleName string) string {
 }
 
 func (s *Server) pluginManager() (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
+	if s != nil && s.cfg.PluginManager != nil {
+		return s.cfg.PluginManager, nil
+	}
 	configHome := webUIConfigHome(s.cfg.ConfigHome)
 	managerConfig := pluginpkg.NewManagerConfig(configHome)
 	managerConfig.EnabledPlugins = copyPluginEnabledMap(s.cfg.PluginConfig.EnabledPlugins)
@@ -1657,6 +1664,13 @@ func (s *Server) startEnabledBundledServices(ctx context.Context) {
 		}
 		s.applyBundledServicePluginState(ctx, pluginID, true)
 	}
+}
+
+func (s *Server) setLivePluginState(pluginID string, enabled bool) {
+	if s == nil || s.cfg.PluginManager == nil {
+		return
+	}
+	s.cfg.PluginManager.SetRegisteredPluginActive(pluginID, enabled)
 }
 
 func (s *Server) applyBundledServicePluginState(ctx context.Context, pluginID string, enabled bool) {

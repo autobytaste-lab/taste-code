@@ -236,6 +236,17 @@ class ChatConversation {
     return 'No messages yet';
   }
 
+  DateTime get updatedAt {
+    for (final message in messages.reversed) {
+      final completedAt = message.completedAt;
+      if (completedAt != null) {
+        return completedAt;
+      }
+      return message.startedAt;
+    }
+    return createdAt;
+  }
+
   bool get hasLiveWork => busy || queuedInputs.isNotEmpty;
 
   bool get canStop => busy && activeTurnSubscription != null;
@@ -256,6 +267,9 @@ bool shouldRetainInactiveAssistantDetail(
   required bool active,
 }) {
   if (active) {
+    return true;
+  }
+  if (chat.busy || chat.activeAssistant != null) {
     return true;
   }
   if (chat.queuedInputs.isNotEmpty) {
@@ -400,13 +414,13 @@ bool _projectHistoryItemIsBetter(
   if (candidate.active != existing.active) {
     return candidate.active;
   }
-  final byCreated = candidate.createdAt.compareTo(existing.createdAt);
-  if (byCreated != 0) {
-    return byCreated > 0;
-  }
   final byActivity = candidate.updatedAt.compareTo(existing.updatedAt);
   if (byActivity != 0) {
     return byActivity > 0;
+  }
+  final byCreated = candidate.createdAt.compareTo(existing.createdAt);
+  if (byCreated != 0) {
+    return byCreated > 0;
   }
   if (candidate.messageCount != existing.messageCount) {
     return candidate.messageCount > existing.messageCount;
@@ -438,13 +452,13 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
-    final byCreated = b.createdAt.compareTo(a.createdAt);
-    if (byCreated != 0) {
-      return byCreated;
-    }
     final byActivity = b.updatedAt.compareTo(a.updatedAt);
     if (byActivity != 0) {
       return byActivity;
+    }
+    final byCreated = b.createdAt.compareTo(a.createdAt);
+    if (byCreated != 0) {
+      return byCreated;
     }
     final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
     if (byLocal != 0) {
@@ -799,9 +813,17 @@ class ChatMessage {
     if (value.isEmpty) {
       return;
     }
+    final target = elements.isEmpty ? null : elements.last;
+    final needsTurnBreak = target != null &&
+        target.kind != ConversationElementKind.text &&
+        text.trim().isNotEmpty &&
+        !text.endsWith('\n') &&
+        !value.startsWith('\n');
+    if (needsTurnBreak) {
+      _textBuffer.write('\n');
+    }
     _textBuffer.write(value);
     _textCache = null;
-    final target = elements.isEmpty ? null : elements.last;
     if (target != null && target.kind == ConversationElementKind.text) {
       target.appendText(value);
       _markRenderDirty();
@@ -5644,6 +5666,7 @@ class ConversationSummary {
       modelRoute: chat.modelRoute,
       hydrated: active,
       createdAt: chat.createdAt,
+      updatedAt: chat.updatedAt,
     );
   }
 
@@ -6094,7 +6117,7 @@ class ProjectChatHistoryItem {
       status: chat.status,
       modelRoute: chat.modelRoute,
       createdAt: chat.createdAt,
-      updatedAt: chat.createdAt,
+      updatedAt: chat.updatedAt,
     );
   }
 
@@ -7956,26 +7979,47 @@ String pluginSidebarAssistantWorkflowPrompt({
       ..writeln('User-provided context: none')
       ..writeln();
   }
+  final hasMcpServers = plugin.mcp.hasServers;
   buffer
     ..writeln('Instructions:')
     ..writeln(
-      '1. Use the configured MCP server for live $pluginName state when the workflow needs live repository data.',
-    )
-    ..writeln(
-      '2. Discover available MCP tools before attempting live $pluginName operations.',
-    )
-    ..writeln(
-      '3. Ask only for missing blockers, such as repository, issue, pull request, or release context.',
-    )
-    ..writeln(
-      '4. Do not post comments, apply labels, merge, close, create releases, or change repository settings unless the user explicitly approves that mutation in this conversation.',
-    )
-    ..writeln(
-      '5. If the $pluginName MCP server is unavailable, explain the recovery steps clearly and avoid exposing raw plugin workflow JSON.',
-    )
-    ..writeln(
-      '6. Present the result as a concise assistant response for the user, not as a plugin tool transcript.',
+      '1. Use the ${tool.isEmpty ? pluginName : tool} plugin tool with action `${actionName.isEmpty ? action.id : actionName}` when the workflow needs plugin execution.',
     );
+  if (hasMcpServers) {
+    buffer
+      ..writeln(
+        '2. Use the configured MCP server only when the workflow needs live external state.',
+      )
+      ..writeln(
+        '3. Discover available MCP tools before attempting live $pluginName operations.',
+      )
+      ..writeln(
+        '4. Ask only for missing blockers, such as required context, credentials, dependencies, or approval for mutations.',
+      )
+      ..writeln(
+        '5. Do not perform destructive, publishing, deployment, or external-state-changing operations unless the user explicitly approves that mutation in this conversation.',
+      )
+      ..writeln(
+        '6. If the $pluginName plugin or MCP server is unavailable, explain the recovery steps clearly and avoid exposing raw plugin workflow JSON.',
+      )
+      ..writeln(
+        '7. Present the result as a concise assistant response for the user, not as a plugin tool transcript.',
+      );
+  } else {
+    buffer
+      ..writeln(
+        '2. Ask only for missing blockers, such as required context, credentials, dependencies, or approval for mutations.',
+      )
+      ..writeln(
+        '3. Do not perform destructive, publishing, deployment, or external-state-changing operations unless the user explicitly approves that mutation in this conversation.',
+      )
+      ..writeln(
+        '4. If the $pluginName plugin is unavailable, explain the recovery steps clearly and avoid exposing raw plugin workflow JSON.',
+      )
+      ..writeln(
+        '5. Present the result as a concise assistant response for the user, not as a plugin tool transcript.',
+      );
+  }
   return buffer.toString().trimRight();
 }
 

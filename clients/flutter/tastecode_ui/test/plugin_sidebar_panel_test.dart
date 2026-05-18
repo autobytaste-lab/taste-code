@@ -240,6 +240,134 @@ void main() {
       expect(find.text('2/2 ready'), findsOneWidget);
     });
 
+    test('parses Superpower plugin tab and actions as a workflow panel', () {
+      final plugin = PluginSummaryItem.fromJson({
+        'id': 'superpower@bundled',
+        'name': 'superpower',
+        'version': '5.1.0',
+        'description': 'Superpowers software-development skills.',
+        'kind': 'bundled',
+        'enabled': true,
+        'state': 'ready',
+        'lastError': '',
+        'toolCount': 1,
+        'root': '/tmp/superpower',
+        'ui': {
+          'rightSidebarTabs': [
+            {
+              'id': 'superpower',
+              'title': 'Superpower',
+              'icon': 'bolt',
+              'description': 'Load Superpowers skills and workflows.',
+              'renderer': 'workflowPanel',
+              'tool': 'superpower',
+              'inputLabel': 'Requirement',
+              'inputHint': 'Example: make sign-in easier for customers',
+              'defaultOpen': true,
+              'actions': [
+                {
+                  'id': 'transformer',
+                  'label': 'Transformer',
+                  'action': 'transformer',
+                  'primary': true,
+                },
+                {
+                  'id': 'bootstrap',
+                  'label': 'Bootstrap',
+                  'action': 'bootstrap',
+                },
+                {
+                  'id': 'guide',
+                  'label': 'Guide',
+                  'action': 'guide',
+                },
+                {
+                  'id': 'status',
+                  'label': 'Status',
+                  'action': 'status',
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      expect(plugin.hasRightSidebarTabs, isTrue);
+      final tab = plugin.ui.rightSidebarTabs.single;
+
+      expect(tab.id, 'superpower');
+      expect(tab.title, 'Superpower');
+      expect(tab.tool, 'superpower');
+      expect(tab.inputLabel, 'Requirement');
+      expect(tab.defaultOpen, isTrue);
+      expect(tab.actions.map((action) => action.id), [
+        'transformer',
+        'bootstrap',
+        'guide',
+        'status',
+      ]);
+      expect(tab.actions.first.primary, isTrue);
+      expect(isDedicatedSuperpowerPluginTab(plugin, tab), isTrue);
+      expect(pluginRightSidebarTabs([plugin]), isEmpty);
+      expect(
+        pluginRightSidebarActionExecution(
+          tab,
+          tab.actions.first,
+        ),
+        pluginActionExecutionAssistantWorkflow,
+      );
+    });
+
+    test('Superpower workflow prompt uses plugin tool rather than MCP guidance',
+        () {
+      final plugin = PluginSummaryItem.fromJson({
+        'id': 'superpower@bundled',
+        'name': 'superpower',
+        'version': '5.1.0',
+        'description': 'Superpowers software-development skills.',
+        'kind': 'bundled',
+        'enabled': true,
+        'state': 'ready',
+        'lastError': '',
+        'toolCount': 1,
+        'root': '/tmp/superpower',
+        'ui': {
+          'rightSidebarTabs': [
+            {
+              'id': 'superpower',
+              'title': 'Superpower',
+              'renderer': 'workflowPanel',
+              'tool': 'superpower',
+              'actions': [
+                {
+                  'id': 'transformer',
+                  'label': 'Transformer',
+                  'action': 'transformer',
+                  'primary': true,
+                },
+              ],
+            },
+          ],
+        },
+      });
+      final tab = plugin.ui.rightSidebarTabs.single;
+      final action = tab.actions.single;
+
+      final prompt = pluginSidebarAssistantWorkflowPrompt(
+        plugin: plugin,
+        tab: tab,
+        action: action,
+        input: 'verify plugin tabs',
+      );
+
+      expect(prompt, contains('- Tool: superpower'));
+      expect(prompt, contains('- Action: transformer'));
+      expect(prompt, contains('Use the superpower plugin tool'));
+      expect(prompt, contains('verify plugin tabs'));
+      expect(prompt, isNot(contains('Discover available MCP tools')));
+      expect(prompt, isNot(contains('repository data')));
+    });
+
     testWidgets('header truncates long plugin and tab labels', (tester) async {
       final plugin = _pluginFixture(
         id: 'very-long-plugin-id',

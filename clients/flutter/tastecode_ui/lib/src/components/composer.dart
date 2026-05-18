@@ -167,11 +167,12 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
   @override
   Widget build(BuildContext context) {
     final planningFiles = gsdPlanningFileStatuses(widget.projectRoot);
+    final compact = widget.compact;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(compact ? 14 : 24),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(compact ? 18 : 24),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -193,15 +194,17 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
           ],
           _GSDPlanningStatusStrip(
             files: planningFiles,
+            compact: compact,
             onReviewRoadmap: () => _run(gsdProductBuilderPrompt('roadmap')),
             onCheckProgress: () => _run(gsdProductBuilderPrompt('progress')),
           ),
-          const SizedBox(height: 22),
+          SizedBox(height: compact ? 16 : 22),
           _GSDModeTabs(
             mode: _mode,
+            compact: compact,
             onChanged: _setMode,
           ),
-          const SizedBox(height: 18),
+          SizedBox(height: compact ? 14 : 18),
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
             child: KeyedSubtree(
@@ -219,6 +222,7 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
       case GsdProductBuilderMode.home:
         return _GSDHomePanel(
           workspacePath: widget.workspacePath,
+          compact: widget.compact,
           onSelect: _setMode,
           onRunPrompt: _run,
           onInsertPrompt: _insert,
@@ -451,10 +455,12 @@ class _GSDModeTabs extends StatelessWidget {
   const _GSDModeTabs({
     required this.mode,
     required this.onChanged,
+    this.compact = false,
   });
 
   final GsdProductBuilderMode mode;
   final ValueChanged<GsdProductBuilderMode> onChanged;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -475,6 +481,7 @@ class _GSDModeTabs extends StatelessWidget {
               selected: mode == tab.$1,
               icon: tab.$2,
               label: tab.$3,
+              compact: compact,
               onTap: () => onChanged(tab.$1),
             ),
             const SizedBox(width: 8),
@@ -491,12 +498,14 @@ class _GSDModeTab extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.compact = false,
   });
 
   final bool selected;
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -505,7 +514,10 @@ class _GSDModeTab extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 12,
+          vertical: compact ? 7 : 8,
+        ),
         decoration: BoxDecoration(
           color: selected ? const Color(0x1ff0d35a) : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
@@ -539,12 +551,14 @@ class _GSDHomePanel extends StatelessWidget {
     required this.onSelect,
     required this.onRunPrompt,
     required this.onInsertPrompt,
+    this.compact = false,
   });
 
   final String workspacePath;
   final ValueChanged<GsdProductBuilderMode> onSelect;
   final ValueChanged<String> onRunPrompt;
   final ValueChanged<String> onInsertPrompt;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -584,18 +598,26 @@ class _GSDHomePanel extends StatelessWidget {
               'Start from an idea, an existing project, or a website reference.',
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            for (final action in actions)
-              _GSDActionCard(
-                icon: action.$1,
-                title: action.$2,
-                description: action.$3,
-                onTap: () => onSelect(action.$4),
-              ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final fullWidthCards = compact || constraints.maxWidth < 430;
+            final cardWidth = fullWidthCards ? constraints.maxWidth : 392.0;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final action in actions)
+                  _GSDActionCard(
+                    icon: action.$1,
+                    title: action.$2,
+                    description: action.$3,
+                    width: cardWidth,
+                    dense: compact,
+                    onTap: () => onSelect(action.$4),
+                  ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 18),
         _GSDRoadmapPreview(
@@ -753,75 +775,102 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
     required this.files,
     required this.onReviewRoadmap,
     required this.onCheckProgress,
+    this.compact = false,
   });
 
   final List<GsdPlanningFileStatus> files;
   final VoidCallback onReviewRoadmap;
   final VoidCallback onCheckProgress;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final found = files.where((file) => file.exists).length;
     final hasRoadmap =
         files.any((file) => file.name == 'ROADMAP.md' && file.exists);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0x0f0b0e14),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0x223b4352)),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            found > 0
-                ? Icons.folder_copy_outlined
-                : Icons.create_new_folder_outlined,
-            color: found > 0 ? tcGreen : tcMuted,
-            size: 18,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  found > 0
-                      ? '$found/${files.length} planning files found'
-                      : 'No product roadmap found in this workspace yet.',
-                  style: const TextStyle(color: tcText, fontSize: 12),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  found > 0
-                      ? files
-                          .where((file) => file.exists)
-                          .map((file) => file.path)
-                          .join(' · ')
-                      : 'Create a plan or explore the project to initialize .planning.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: tcMuted, fontSize: 11),
-                ),
-              ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stackActions = compact || constraints.maxWidth < 380;
+        final summary = Row(
+          children: [
+            Icon(
+              found > 0
+                  ? Icons.folder_copy_outlined
+                  : Icons.create_new_folder_outlined,
+              color: found > 0 ? tcGreen : tcMuted,
+              size: 18,
             ),
-          ),
-          const SizedBox(width: 12),
-          if (hasRoadmap)
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    found > 0
+                        ? '$found/${files.length} planning files found'
+                        : 'No product roadmap found yet',
+                    style: const TextStyle(color: tcText, fontSize: 12),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    found > 0
+                        ? files
+                            .where((file) => file.exists)
+                            .map((file) => file.path)
+                            .join(' · ')
+                        : 'Create a plan or explore this workspace.',
+                    maxLines: stackActions ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: tcMuted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+        final actions = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (hasRoadmap)
+              _GSDInlineButton(
+                label: 'Review',
+                icon: Icons.fact_check_outlined,
+                onTap: onReviewRoadmap,
+              ),
             _GSDInlineButton(
-              label: 'Review',
-              icon: Icons.fact_check_outlined,
-              onTap: onReviewRoadmap,
+              label: 'Progress',
+              icon: Icons.timeline_outlined,
+              onTap: onCheckProgress,
             ),
-          const SizedBox(width: 8),
-          _GSDInlineButton(
-            label: 'Progress',
-            icon: Icons.timeline_outlined,
-            onTap: onCheckProgress,
+          ],
+        );
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0x0f0b0e14),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0x223b4352)),
           ),
-        ],
-      ),
+          child: stackActions
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    summary,
+                    const SizedBox(height: 10),
+                    actions,
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: summary),
+                    const SizedBox(width: 12),
+                    actions,
+                  ],
+                ),
+        );
+      },
     );
   }
 }
@@ -873,7 +922,7 @@ class _GSDCommandPanel extends StatelessWidget {
               _GSDCommandChip(
                 label: command.$1,
                 command: command.$2,
-                onInsertPrompt: onRunPrompt,
+                onRunPrompt: onRunPrompt,
               ),
           ],
         ),
@@ -949,7 +998,7 @@ class _GSDAdvancedCommandPanel extends StatelessWidget {
               _GSDCommandChip(
                 label: command.$1,
                 command: command.$2,
-                onInsertPrompt: onRunPrompt,
+                onRunPrompt: onRunPrompt,
               ),
           ],
         ),
@@ -1571,12 +1620,16 @@ class _GSDActionCard extends StatelessWidget {
     required this.title,
     required this.description,
     required this.onTap,
+    this.width = 392,
+    this.dense = false,
   });
 
   final IconData icon;
   final String title;
   final String description;
   final VoidCallback onTap;
+  final double width;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -1584,8 +1637,8 @@ class _GSDActionCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       child: Container(
-        width: 392,
-        padding: const EdgeInsets.all(16),
+        width: width,
+        padding: EdgeInsets.all(dense ? 13 : 16),
         decoration: BoxDecoration(
           color: const Color(0x11242b3a),
           borderRadius: BorderRadius.circular(16),
@@ -1594,8 +1647,8 @@ class _GSDActionCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 20, color: tcYellow),
-            const SizedBox(width: 12),
+            Icon(icon, size: dense ? 18 : 20, color: tcYellow),
+            SizedBox(width: dense ? 10 : 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1629,23 +1682,23 @@ class _GSDCommandChip extends StatelessWidget {
   const _GSDCommandChip({
     required this.label,
     required this.command,
-    required this.onInsertPrompt,
+    required this.onRunPrompt,
   });
 
   final String label;
   final String command;
-  final ValueChanged<String> onInsertPrompt;
+  final ValueChanged<String> onRunPrompt;
 
   @override
   Widget build(BuildContext context) {
     return ActionChip(
       avatar: const Icon(Icons.terminal, size: 15, color: tcYellow),
       label: Text(label),
-      tooltip: command,
+      tooltip: 'Run $command',
       backgroundColor: const Color(0x11242b3a),
       side: const BorderSide(color: Color(0x263b4352)),
       labelStyle: const TextStyle(color: tcText, fontSize: 12),
-      onPressed: () => onInsertPrompt(command),
+      onPressed: () => onRunPrompt(command),
     );
   }
 }

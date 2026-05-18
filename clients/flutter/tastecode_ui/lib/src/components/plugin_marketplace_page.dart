@@ -1430,51 +1430,40 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'MCP Providers',
-                style: TextStyle(
-                  color: tcText,
-                  fontSize: compact ? 16 : 18,
-                  fontWeight: tcAppFontWeight,
-                  letterSpacing: 0,
-                ),
-              ),
+        Center(
+          child: Text(
+            'Connect TasteCode to your tools',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: tcText,
+              fontSize: compact ? 16 : 18,
+              fontWeight: tcAppFontWeight,
+              letterSpacing: 0,
+              height: 1.08,
             ),
-            _PluginTopButton(
-              icon: Icons.add_link,
-              label: _busyId == '__mcp_custom_install__'
-                  ? 'Adding'
-                  : 'Custom remote',
-              busy: _busyId == '__mcp_custom_install__',
-              onTap: _busyId == null
-                  ? () => unawaited(_openMcpCustomRemoteDialog())
-                  : null,
-            ),
-            const SizedBox(width: 8),
-            _PluginTopButton(
-              icon: Icons.storefront_outlined,
-              label: _busyId == '__mcp_catalog__'
-                  ? 'Loading'
-                  : _busyId == '__mcp_install__'
-                      ? 'Installing'
-                      : 'Marketplace',
-              busy:
-                  _busyId == '__mcp_catalog__' || _busyId == '__mcp_install__',
-              onTap: _busyId == null
-                  ? () => unawaited(_openMcpMarketplaceDialog())
-                  : null,
-            ),
-          ],
+          ),
         ),
-        SizedBox(height: compact ? 14 : 18),
-        if (_mcpDoctor != null) ...[
-          _McpProviderReadinessBanner(doctor: _mcpDoctor!),
-          const SizedBox(height: 14),
-        ],
+        SizedBox(height: compact ? 16 : 22),
         _buildMcpProviderSearch(compact: compact),
+        SizedBox(height: compact ? 16 : 22),
+        _McpProviderHeroBanner(
+          compact: compact,
+          customBusy: _busyId == '__mcp_custom_install__',
+          marketplaceBusy:
+              _busyId == '__mcp_catalog__' || _busyId == '__mcp_install__',
+          onAddCustom: _busyId == null
+              ? () => unawaited(_openMcpCustomRemoteDialog())
+              : null,
+          onOpenMarketplace: _busyId == null
+              ? () => unawaited(_openMcpMarketplaceDialog())
+              : null,
+        ),
+        SizedBox(height: compact ? 18 : 24),
+        const _PluginSectionHeader(label: 'Featured'),
+        if (_mcpDoctor != null) ...[
+          const SizedBox(height: 14),
+          _McpProviderReadinessBanner(doctor: _mcpDoctor!),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 14),
           _PluginErrorBanner(message: _error!),
@@ -1501,13 +1490,11 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         else
           _McpProviderList(
             providers: providers,
-            doctor: _mcpDoctor,
             busyId: _busyId,
             compact: compact,
             onOpen: (provider) =>
                 setState(() => _selectedMcpProviderId = provider.id),
             onToggle: (provider) => unawaited(_toggleMcpProvider(provider)),
-            onRetry: (provider) => unawaited(_retryMcpProvider(provider)),
           ),
       ],
     );

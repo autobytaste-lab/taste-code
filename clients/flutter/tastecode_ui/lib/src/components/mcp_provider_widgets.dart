@@ -3,21 +3,17 @@ part of '../tastecode_ui.dart';
 class _McpProviderList extends StatelessWidget {
   const _McpProviderList({
     required this.providers,
-    required this.doctor,
     required this.busyId,
     required this.compact,
     required this.onOpen,
     required this.onToggle,
-    required this.onRetry,
   });
 
   final List<McpProviderItem> providers;
-  final McpDoctorResponse? doctor;
   final String? busyId;
   final bool compact;
   final ValueChanged<McpProviderItem> onOpen;
   final ValueChanged<McpProviderItem> onToggle;
-  final ValueChanged<McpProviderItem> onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -27,12 +23,9 @@ class _McpProviderList extends StatelessWidget {
           for (final provider in providers)
             _McpProviderCard(
               provider: provider,
-              diagnostic: doctor?.diagnosticFor(provider),
               busyId: busyId,
-              compact: true,
               onOpen: () => onOpen(provider),
               onToggle: () => onToggle(provider),
-              onRetry: () => onRetry(provider),
             ),
         ],
       );
@@ -48,12 +41,9 @@ class _McpProviderList extends StatelessWidget {
           for (final provider in items)
             _McpProviderCard(
               provider: provider,
-              diagnostic: doctor?.diagnosticFor(provider),
               busyId: busyId,
-              compact: false,
               onOpen: () => onOpen(provider),
               onToggle: () => onToggle(provider),
-              onRetry: () => onRetry(provider),
             ),
         ],
       );
@@ -73,27 +63,19 @@ class _McpProviderList extends StatelessWidget {
 class _McpProviderCard extends StatelessWidget {
   const _McpProviderCard({
     required this.provider,
-    required this.diagnostic,
     required this.busyId,
-    required this.compact,
     required this.onOpen,
     required this.onToggle,
-    required this.onRetry,
   });
 
   final McpProviderItem provider;
-  final McpReadinessDiagnostic? diagnostic;
   final String? busyId;
-  final bool compact;
   final VoidCallback onOpen;
   final VoidCallback onToggle;
-  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    final busy = busyId == 'mcp-provider:${provider.id}' ||
-        busyId == 'mcp-provider-retry:${provider.id}';
-    final canToggle = !busy;
+    final busy = busyId == 'mcp-provider:${provider.id}';
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -104,7 +86,6 @@ class _McpProviderCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 _McpProviderStatusIcon(provider: provider, size: 38),
                 const SizedBox(width: 10),
@@ -116,27 +97,14 @@ class _McpProviderCard extends StatelessWidget {
                       _McpProviderCardTitle(provider: provider),
                       const SizedBox(height: 4),
                       _McpProviderCardSubtitle(provider: provider),
-                      const SizedBox(height: 7),
-                      _McpProviderCardMeta(
-                        provider: provider,
-                        toolText: _mcpProviderToolSummary(provider),
-                        promptText: provider.promptCount == 1
-                            ? '1 prompt'
-                            : '${provider.promptCount} prompts',
-                        resourceText: provider.resourceCount == 1
-                            ? '1 resource'
-                            : '${provider.resourceCount} resources',
-                      ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                _McpProviderActions(
-                  provider: provider,
+                _PluginInstallControl(
+                  enabled: provider.active,
                   busy: busy,
-                  canToggle: canToggle,
-                  onToggle: onToggle,
-                  onRetry: onRetry,
+                  onTap: onToggle,
                 ),
               ],
             ),
@@ -154,52 +122,17 @@ class _McpProviderCardTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final runtimeName = provider.runtimeName.trim();
-    final showRuntimeName = runtimeName.isNotEmpty &&
-        runtimeName.toLowerCase() != provider.displayName.trim().toLowerCase();
-    return Row(
-      children: [
-        Flexible(
-          child: Text(
-            provider.displayName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: tcText,
-              fontSize: 13,
-              fontWeight: tcAppFontWeight,
-              height: 1.1,
-              letterSpacing: 0,
-            ),
-          ),
-        ),
-        if (showRuntimeName) ...[
-          const Text(
-            '  ·  ',
-            style: TextStyle(
-              color: tcMuted,
-              fontSize: 13,
-              fontWeight: tcAppFontWeight,
-              height: 1.1,
-              letterSpacing: 0,
-            ),
-          ),
-          Flexible(
-            child: Text(
-              runtimeName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xffababab),
-                fontSize: 13,
-                fontWeight: tcAppFontWeight,
-                height: 1.1,
-                letterSpacing: 0,
-              ),
-            ),
-          ),
-        ],
-      ],
+    return Text(
+      provider.displayName,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: tcText,
+        fontSize: 13,
+        fontWeight: tcAppFontWeight,
+        height: 1.1,
+        letterSpacing: 0,
+      ),
     );
   }
 }
@@ -211,20 +144,15 @@ class _McpProviderCardSubtitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final error = provider.lastError.trim();
     final description = provider.description.trim();
-    final subtitle = error.isNotEmpty
-        ? error
-        : description.isNotEmpty
-            ? description
-            : 'No description provided';
-    final color = error.isNotEmpty ? tcRed : const Color(0xffababab);
+    final subtitle =
+        description.isNotEmpty ? description : 'No description provided';
     return Text(
       subtitle,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: color,
+      style: const TextStyle(
+        color: Color(0xffababab),
         fontSize: 12,
         fontWeight: tcAppFontWeight,
         height: 1.16,
@@ -262,67 +190,6 @@ class _McpProviderCardMeta extends StatelessWidget {
         _McpProviderPill(label: toolText),
         if (provider.promptCount > 0) _McpProviderPill(label: promptText),
         if (provider.resourceCount > 0) _McpProviderPill(label: resourceText),
-      ],
-    );
-  }
-}
-
-class _McpProviderActions extends StatelessWidget {
-  const _McpProviderActions({
-    required this.provider,
-    required this.busy,
-    required this.canToggle,
-    required this.onToggle,
-    required this.onRetry,
-  });
-
-  final McpProviderItem provider;
-  final bool busy;
-  final bool canToggle;
-  final VoidCallback onToggle;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    if (busy) {
-      return const SizedBox(
-        width: 32,
-        height: 32,
-        child: Center(
-          child: SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Tooltip(
-          message: 'Retry provider',
-          child: InkResponse(
-            radius: 20,
-            onTap: onRetry,
-            child: const SizedBox(
-              width: 30,
-              height: 30,
-              child: Icon(Icons.refresh, color: Color(0xff777777), size: 17),
-            ),
-          ),
-        ),
-        Tooltip(
-          message: provider.active ? 'Disable provider' : 'Enable provider',
-          child: Switch(
-            value: provider.active,
-            onChanged: canToggle ? (_) => onToggle() : null,
-            activeThumbColor: tcGreen,
-            activeTrackColor: tcGreen.withValues(alpha: 0.28),
-            inactiveThumbColor: tcMuted,
-            inactiveTrackColor: const Color(0xff303030),
-          ),
-        ),
       ],
     );
   }

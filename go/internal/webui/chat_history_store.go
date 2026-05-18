@@ -45,8 +45,8 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 			if createdAt == "" {
 				createdAt = timestampAnyToRFC3339(row["created_at_ms"])
 			}
-			if updatedAt == "" {
-				updatedAt = timestampAnyToRFC3339(row["updated_at_ms"])
+			if value := timestampAnyToRFC3339(row["updated_at_ms"]); value != "" {
+				updatedAt = value
 			}
 		}
 		if rowType != "message" {
@@ -75,9 +75,6 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 			if text != "" {
 				preview = compactHistoryText(text, 140)
 			}
-		}
-		if userCount+assistantCount >= 400 {
-			break
 		}
 	}
 	if title == "" {
@@ -250,10 +247,15 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 	}
 	s.retainChatSummaryCache(workspaceRoot, summaries)
 	sort.SliceStable(history, func(i, j int) bool {
-		left := strings.TrimSpace(history[i].CreatedAt)
-		right := strings.TrimSpace(history[j].CreatedAt)
-		if left != right {
-			return left > right
+		leftUpdated := history[i].updatedTime()
+		rightUpdated := history[j].updatedTime()
+		if !leftUpdated.Equal(rightUpdated) {
+			return leftUpdated.After(rightUpdated)
+		}
+		leftCreated := history[i].createdTime()
+		rightCreated := history[j].createdTime()
+		if !leftCreated.Equal(rightCreated) {
+			return leftCreated.After(rightCreated)
 		}
 		return history[i].ChatID > history[j].ChatID
 	})
@@ -448,6 +450,42 @@ func (s *Server) activeChatHistorySessionID(workspaceRoot string) string {
 		return id
 	}
 	return sessionIDFromPath(strings.TrimSpace(s.cfg.AutosavePath))
+}
+
+func (dto chatHistoryDTO) updatedTime() time.Time {
+	if parsed, ok := parseHistoryTimestamp(dto.Updated); ok {
+		return parsed
+	}
+	if parsed, ok := parseHistoryTimestamp(dto.CreatedAt); ok {
+		return parsed
+	}
+	return time.Time{}
+}
+
+func (dto chatHistoryDTO) createdTime() time.Time {
+	if parsed, ok := parseHistoryTimestamp(dto.CreatedAt); ok {
+		return parsed
+	}
+	if parsed, ok := parseHistoryTimestamp(dto.Updated); ok {
+		return parsed
+	}
+	return time.Time{}
+}
+
+func parseHistoryTimestamp(value string) (time.Time, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err == nil {
+		return parsed, true
+	}
+	parsed, err = time.Parse(time.RFC3339, value)
+	if err == nil {
+		return parsed, true
+	}
+	return time.Time{}, false
 }
 
 func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.Session) (chatHistoryDTO, bool) {

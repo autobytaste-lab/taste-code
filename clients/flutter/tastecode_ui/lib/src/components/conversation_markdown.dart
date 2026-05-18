@@ -177,19 +177,13 @@ List<Widget> _buildConversationElementWidgets(
           }
         }
         if (coalesceLiveAssistantText) {
-          if (assistantVisibleStreamingText(text).trim().isEmpty &&
-              !_hasLaterConversationText(elements, index) &&
-              _hasLaterRenderableElement(
-                elements,
-                index,
-                suppressAssistantText: suppressAssistantText,
-              )) {
-            deferredStreamingPlaceholder = true;
-            continue;
-          }
           deferredStreamingPlaceholder = false;
           if (pendingStreamingText.isEmpty) {
             pendingStreamingTextBlockIndex = blockIndex;
+          } else if (!RegExp(r'\s$')
+                  .hasMatch(pendingStreamingText.toString()) &&
+              !RegExp(r'^\s').hasMatch(text)) {
+            pendingStreamingText.write('\n');
           }
           pendingStreamingText.write(text);
           continue;
