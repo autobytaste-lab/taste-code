@@ -978,16 +978,17 @@ func runAgentStore(_ *AgentStore, job *AgentJob) error {
 }
 
 // runAgentJob is the entry point for an agent goroutine. It calls runAgentStore and handles panics.
-func runAgentJob(s *AgentStore, job *AgentJob) error {
+func runAgentJob(s *AgentStore, job *AgentJob) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			errMsg := fmt.Sprintf("sub-agent panicked: %v", r)
 			agentLaneLog(&job.Manifest, "agent runner panicked", "panic", fmt.Sprintf("%v", r))
 			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
+			err = fmt.Errorf("%s", errMsg)
 		}
 	}()
 
-	err := currentAgentJobRunner()(s, job)
+	err = currentAgentJobRunner()(s, job)
 	if err != nil {
 		agentLaneLog(&job.Manifest, "agent runner returned error", "error", err.Error())
 	}
