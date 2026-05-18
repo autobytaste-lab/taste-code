@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -163,6 +164,7 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 		oauthProvider:  authSettings.oauthProvider,
 		oauthTokenEnv:  authSettings.oauthTokenEnv,
 		oauthTokenPath: authSettings.oauthTokenPath,
+		vmlxAPI:        authSettings.vmlxAPI,
 	}
 	return client.ProviderModels(ctx)
 }
@@ -172,6 +174,9 @@ func (c *Client) providerModelsEndpoint() string {
 	if c.usesLMStudioAPI() {
 		return lmStudioModelsEndpoint(base)
 	}
+	if c.usesVMLXAPI() {
+		return vmlxModelsEndpoint(base)
+	}
 	if c.provider == config.ProviderAnthropic {
 		if strings.HasSuffix(base, "/v1") {
 			return base + "/models"
@@ -179,6 +184,32 @@ func (c *Client) providerModelsEndpoint() string {
 		return base + "/v1/models"
 	}
 	return base + "/models"
+}
+
+func (c *Client) usesVMLXAPI() bool {
+	return c != nil && c.provider == config.ProviderOpenAI && c.vmlxAPI
+}
+
+func vmlxModelsEndpoint(baseURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = DefaultVMLXBaseURL
+	}
+	endpoint := base + "/models"
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		separator := "?"
+		if strings.Contains(endpoint, "?") {
+			separator = "&"
+		}
+		return endpoint + separator + "client_version=" + url.QueryEscape(DefaultVMLXClientVersion)
+	}
+	query := parsed.Query()
+	if strings.TrimSpace(query.Get("client_version")) == "" {
+		query.Set("client_version", DefaultVMLXClientVersion)
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
 }
 
 func (c *Client) applyProviderModelListHeaders(req *http.Request) {

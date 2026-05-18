@@ -1077,6 +1077,7 @@ func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 		`/gsd workstreams github auth`:                                    {`"action": "run"`, `"name": "workstreams"`, `"args": "github auth"`},
 		`/gsd roadmap`:                                                    {`"action": "roadmap_analyze"`},
 		`/gsd workflow autonomous`:                                        {`"action": "run"`, `"name": "autonomous"`},
+		`/gsd mode`:                                                       {`"action": "autonomous_start"`},
 	}
 	for input, wants := range tests {
 		t.Run(input, func(t *testing.T) {

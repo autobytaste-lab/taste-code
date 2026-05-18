@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
@@ -239,6 +240,7 @@ type bubbleREPLModel struct {
 	workforceTeams     map[string]BubbleREPLTeamStatus
 	workforceAgents    map[string]BubbleREPLAgentStatus
 	lastWorkforcePoll  time.Time
+	rightPanelTab      bubbleRightPanelTab
 	superpowerStatus   *runtimepkg.SuperpowerPublicStatus
 	scroll             int
 	followTail         bool
@@ -250,6 +252,12 @@ type bubbleREPLModel struct {
 	errText            string
 	quitting           bool
 }
+
+type bubbleRightPanelTab int
+
+const (
+	bubbleRightPanelTabTeamAgents bubbleRightPanelTab = iota
+)
 
 type bubbleQueuedInput struct {
 	ID        int
@@ -595,6 +603,13 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyCtrlO:
 			m.showToolOutput = !m.showToolOutput
 			m.clampScroll()
+			return m, nil
+		case tea.KeyCtrlR:
+			if m.shouldShowRightPanel() && m.cfg.WorkforceStatus != nil {
+				m.copyNotice = "refreshing team agents"
+				m.lastWorkforcePoll = time.Now()
+				return m, bubbleWorkforcePollCmd(m.cfg.WorkforceStatus)
+			}
 			return m, nil
 		case tea.KeyCtrlD:
 			if len(m.queuedInputs) > 0 {
@@ -1257,6 +1272,13 @@ func bubbleWorkforcePollCmd(provider func() *BubbleREPLWorkforceEvent) tea.Cmd {
 }
 
 func (m bubbleREPLModel) View() string {
+	if m.shouldShowRightPanel() {
+		return m.rightPanelLayoutView()
+	}
+	return fitViewport(appStyle.Render(m.mainColumnView(false)), m.width, m.height)
+}
+
+func (m bubbleREPLModel) mainColumnView(panelActive bool) string {
 	var b strings.Builder
 	b.WriteString(appStyle.Render(m.header()))
 	b.WriteString("\n")
@@ -1265,13 +1287,132 @@ func (m bubbleREPLModel) View() string {
 		b.WriteString("\n")
 		b.WriteString(appStyle.Render(status))
 	}
-	if workforce := m.liveWorkforceView(); workforce != "" {
-		b.WriteString("\n")
-		b.WriteString(appStyle.Render(workforce))
+	if !panelActive {
+		if workforce := m.liveWorkforceView(); workforce != "" {
+			b.WriteString("\n")
+			b.WriteString(appStyle.Render(workforce))
+		}
 	}
 	b.WriteString("\n")
 	b.WriteString(appStyle.Render(m.footer()))
-	return fitViewport(appStyle.Render(b.String()), m.width, m.height)
+	return b.String()
+}
+
+func (m bubbleREPLModel) rightPanelLayoutView() string {
+	panelWidth := m.rightPanelWidth()
+	gutterWidth := 1
+	mainWidth := m.width - panelWidth - gutterWidth
+	if mainWidth < 60 {
+		return fitViewport(appStyle.Render(m.mainColumnView(false)), m.width, m.height)
+	}
+	main := m
+	main.width = mainWidth
+	panel := m.rightPanelView(panelWidth, m.height)
+	joined := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		fitViewport(appStyle.Render(main.mainColumnView(true)), mainWidth, m.height),
+		strings.Repeat(" ", gutterWidth),
+		fitViewport(panel, panelWidth, m.height),
+	)
+	return fitViewport(joined, m.width, m.height)
+}
+
+func (m bubbleREPLModel) shouldShowRightPanel() bool {
+	if m.width < 110 || m.height < 16 {
+		return false
+	}
+	return m.hasWorkforceState()
+}
+
+func (m bubbleREPLModel) hasWorkforceState() bool {
+	return len(m.workforceTeams) > 0 || len(m.workforceAgents) > 0
+}
+
+func (m bubbleREPLModel) rightPanelWidth() int {
+	width := m.width / 3
+	if width < 32 {
+		width = 32
+	}
+	if width > 48 {
+		width = 48
+	}
+	return width
+}
+
+func (m bubbleREPLModel) rightPanelView(width, height int) string {
+	switch m.rightPanelTab {
+	case bubbleRightPanelTabTeamAgents:
+		fallthrough
+	default:
+		return m.teamAgentsTabView(width, height)
+	}
+}
+
+func (m bubbleREPLModel) teamAgentsTabView(width, height int) string {
+	if width < 20 {
+		width = 20
+	}
+	innerWidth := max(1, width-2)
+	lineBudget := max(1, height-2)
+	teams := m.sortedWorkforceTeams()
+	agents := m.sortedStandaloneWorkforceAgents()
+	activeTeams, activeAgents := m.activeWorkforceCounts()
+	var lines []string
+	appendLine := func(line string) bool {
+		if len(lines) >= lineBudget {
+			return false
+		}
+		lines = append(lines, fitLine(line, innerWidth))
+		return true
+	}
+	appendLine(workforceHeaderStyle.Render("Team progress"))
+	appendLine(workforceHeaderStyle.Render("Monitor · Team Agents"))
+	summary := fmt.Sprintf("teams %d", len(teams))
+	if activeTeams > 0 || activeAgents > 0 {
+		summary = fmt.Sprintf("teams %d active %d/%d", len(teams), activeTeams, activeAgents)
+	}
+	appendLine(workforceStatusStyle.Render(summary))
+	if len(teams) == 0 && len(agents) == 0 {
+		appendLine(mutedStyle.Render("No active team agents."))
+		return panelBoxStyle(width).Render(strings.Join(lines, "\n"))
+	}
+	hidden := 0
+	for _, team := range teams {
+		team = normalizeWorkforceTeam(team)
+		if !appendLine("  " + formatLiveWorkforceTeamLine(team, innerWidth-2)) {
+			hidden++
+			break
+		}
+		for _, agent := range team.Agents {
+			agent = normalizeWorkforceAgent(agent)
+			if !appendLine("    " + formatLiveWorkforceAgentLineWithFrame(agent, m.frame)) {
+				hidden++
+				break
+			}
+			if agent.Activity != "" && !appendLine(workforceAgentStyle.Render("      now: "+agent.Activity)) {
+				hidden++
+				break
+			}
+		}
+	}
+	if len(agents) > 0 && len(lines) < lineBudget {
+		appendLine(workforceStatusStyle.Render("  standalone"))
+		for _, agent := range agents {
+			agent = normalizeWorkforceAgent(agent)
+			if !appendLine("    " + formatLiveWorkforceAgentLineWithFrame(agent, m.frame)) {
+				hidden++
+				break
+			}
+		}
+	}
+	if hidden > 0 && len(lines) > 0 {
+		lines[len(lines)-1] = workforceAgentStyle.Render(fitLine(fmt.Sprintf("... %d hidden by panel size", hidden), innerWidth))
+	}
+	return panelBoxStyle(width).Render(strings.Join(lines, "\n"))
+}
+
+func panelBoxStyle(width int) lipgloss.Style {
+	return lipgloss.NewStyle().Width(max(1, width-2)).Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#9EA1A8")).Padding(0, 1)
 }
 
 func (m bubbleREPLModel) header() string {
@@ -1499,7 +1640,11 @@ func (m bubbleREPLModel) footer() string {
 	if superpowerStatus := m.superpowerFooterLine(); superpowerStatus != "" {
 		lines = append(lines, wrapFooterLine("  "+superpowerStatusStyle.Render("Superpower: "+superpowerStatus), m.width)...)
 	}
-	lines = append(lines, wrapFooterLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details · pgup/pgdn input history · mouse scroll"), m.width)...)
+	footerHelp := "  ·  ctrl+o details · pgup/pgdn input history · mouse scroll"
+	if m.shouldShowRightPanel() && m.cfg.WorkforceStatus != nil {
+		footerHelp = "  ·  ctrl+r refresh teams · ctrl+o details · pgup/pgdn input history · mouse scroll"
+	}
+	lines = append(lines, wrapFooterLine("  "+session+help+mutedStyle.Render(footerHelp), m.width)...)
 	return strings.Join(lines, "\n")
 }
 
@@ -1846,13 +1991,10 @@ func contextProgressBar(used, maxTokens uint32, width int) string {
 }
 
 func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
-	idx := m.streamingAssistantIndex()
-	if idx < 0 && m.lastHistoryRole() == "tool" && isAssistantContinuationDelta(delta) {
-		idx = m.latestAssistantBeforeTrailingToolsIndex()
-		if idx >= 0 {
-			m.history[idx].Streaming = true
-		}
+	if m.lastHistoryRole() == "tool" {
+		m.currentToolLoop = 0
 	}
+	idx := m.streamingAssistantIndex()
 	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1
@@ -2498,8 +2640,12 @@ func isAssistantContinuationDelta(delta string) bool {
 	if delta == "" {
 		return false
 	}
-	first, _ := utf8.DecodeRuneInString(delta)
-	return first == ' ' || first == '\t' || first == '\n' || first == '\r'
+	trimmed := strings.TrimLeft(delta, " \t\r\n")
+	if trimmed == "" {
+		return true
+	}
+	first, _ := utf8.DecodeRuneInString(trimmed)
+	return first == 0 || !unicode.IsUpper(first)
 }
 
 func (m bubbleREPLModel) latestAssistantBeforeTrailingToolsIndex() int {

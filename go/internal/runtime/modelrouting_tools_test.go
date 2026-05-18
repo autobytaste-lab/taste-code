@@ -33,6 +33,25 @@ func TestModelRoutingPreviewTools(t *testing.T) {
 			ID    string `json:"id"`
 			Model string `json:"model"`
 		} `json:"models"`
+		ProviderManagers struct {
+			MainAgent struct {
+				Provider       string `json:"provider"`
+				Model          string `json:"model"`
+				ModelEntryID   string `json:"model_entry_id"`
+				RoutingEnabled bool   `json:"routing_enabled"`
+				SelectedBy     string `json:"selected_by"`
+			} `json:"main_agent"`
+			SubAgents struct {
+				RoutingEnabled bool `json:"routing_enabled"`
+				Routes         map[string][]struct {
+					ModelEntryID string `json:"model_entry_id"`
+					Provider     string `json:"provider"`
+					Model        string `json:"model"`
+					Enabled      bool   `json:"enabled"`
+				} `json:"responsibility_routes"`
+				SelectedBy string `json:"selected_by"`
+			} `json:"sub_agents"`
+		} `json:"provider_managers"`
 	}
 	if err := json.Unmarshal([]byte(statusJSON), &status); err != nil {
 		t.Fatalf("status JSON should decode: %v; output=%s", err, statusJSON)
@@ -42,6 +61,21 @@ func TestModelRoutingPreviewTools(t *testing.T) {
 	}
 	if !statusHasProvider(status.Providers, "local-lmstudio") || !statusHasModel(status.Models, "local-qwopus") {
 		t.Fatalf("status should include configured provider/model: %+v output=%s", status, statusJSON)
+	}
+	if status.ProviderManagers.MainAgent.Provider != "openai" ||
+		status.ProviderManagers.MainAgent.Model != "gpt-4o" ||
+		status.ProviderManagers.MainAgent.SelectedBy != "configured_default" ||
+		status.ProviderManagers.MainAgent.RoutingEnabled {
+		t.Fatalf("main agent provider manager should expose configured default: %+v output=%s", status.ProviderManagers.MainAgent, statusJSON)
+	}
+	implementRoutes := status.ProviderManagers.SubAgents.Routes["implement"]
+	if !status.ProviderManagers.SubAgents.RoutingEnabled ||
+		status.ProviderManagers.SubAgents.SelectedBy != "model_router" ||
+		len(implementRoutes) == 0 ||
+		implementRoutes[0].ModelEntryID != "local-qwopus" ||
+		implementRoutes[0].Provider != "local-lmstudio" ||
+		!implementRoutes[0].Enabled {
+		t.Fatalf("sub-agent provider manager should expose responsibility routes: %+v output=%s", status.ProviderManagers.SubAgents, statusJSON)
 	}
 
 	previewJSON, err := handleModelRoutePreviewBuiltin(`{"cwd":"` + workspace + `","responsibility":"plan","tool_using":true,"prompt":"plan the work"}`)
@@ -540,6 +574,53 @@ func TestModelRegistryStatusHealthCheckUsesCache(t *testing.T) {
 	}
 	if !statusProviderHealthCached(t, second, "local-health", true) {
 		t.Fatalf("second health result should be cached: %s", second)
+	}
+}
+
+func TestModelRegistryStatusHealthCheckPreservesNamedProviderConnectivity(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		if r.URL.Path != "/api/v1/models" {
+			http.Error(w, "wrong endpoint", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"data":[{"id":"local-model"}]}`))
+	}))
+	defer server.Close()
+
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider": "openai",
+		"model": "local-model",
+		"providers": {
+			"native-lmstudio-health": {"type":"lmstudio","baseURL":"` + server.URL + `","enabled":true}
+		},
+		"models": {
+			"native-lmstudio-model": {"provider":"native-lmstudio-health","model":"local-model","capabilities":["tool_call"],"responsibilities":["implement"],"enabled":true}
+		},
+		"agentModelRouting": {"enabled": true, "healthCacheTTLSeconds": 1}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := handleModelRegistryStatusBuiltin(`{"cwd":"` + workspace + `","check_health":true,"health_timeout_ms":1000}`)
+	if err != nil {
+		t.Fatalf("model_registry_status health failed: %v", err)
+	}
+	if gotPath != "/api/v1/models" {
+		t.Fatalf("health path = %q, want /api/v1/models; output=%s", gotPath, raw)
+	}
+	if !statusProviderHealthCached(t, raw, "native-lmstudio-health", false) {
+		t.Fatalf("LM Studio health should be ok and uncached: %s", raw)
 	}
 }
 

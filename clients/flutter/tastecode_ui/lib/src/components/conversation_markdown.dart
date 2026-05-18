@@ -116,6 +116,7 @@ List<Widget> _buildConversationElementWidgets(
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
         deferRichContent: deferRichContent,
+        showIncompleteStreamingText: coalesceLiveAssistantText,
       ),
       'text',
     );
@@ -176,6 +177,16 @@ List<Widget> _buildConversationElementWidgets(
           }
         }
         if (coalesceLiveAssistantText) {
+          if (assistantVisibleStreamingText(text).trim().isEmpty &&
+              !_hasLaterConversationText(elements, index) &&
+              _hasLaterRenderableElement(
+                elements,
+                index,
+                suppressAssistantText: suppressAssistantText,
+              )) {
+            deferredStreamingPlaceholder = true;
+            continue;
+          }
           deferredStreamingPlaceholder = false;
           if (pendingStreamingText.isEmpty) {
             pendingStreamingTextBlockIndex = blockIndex;
@@ -277,6 +288,20 @@ bool _hasLaterConversationAction(
   int index,
 ) =>
     conversationElementHasActionAfter(elements, index);
+
+bool _hasLaterConversationText(
+  List<ConversationElement> elements,
+  int index,
+) {
+  for (var i = index + 1; i < elements.length; i++) {
+    final element = elements[i];
+    if (element.kind == ConversationElementKind.text &&
+        element.text.trim().isNotEmpty) {
+      return true;
+    }
+  }
+  return false;
+}
 
 bool _hasLaterRenderableElement(
   List<ConversationElement> elements,
@@ -398,6 +423,7 @@ class _AssistantTextBlock extends StatelessWidget {
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
     this.deferRichContent = false,
+    this.showIncompleteStreamingText = false,
   });
 
   final String text;
@@ -410,6 +436,7 @@ class _AssistantTextBlock extends StatelessWidget {
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
   final bool deferRichContent;
+  final bool showIncompleteStreamingText;
 
   static const _style = TextStyle(
     color: tcConversationText,
@@ -420,11 +447,15 @@ class _AssistantTextBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final boundaryVisibleText =
+        selectable ? text : assistantVisibleStreamingText(text);
     final renderText = deferRichContent
         ? text
         : selectable
             ? text
-            : assistantVisibleStreamingText(text);
+            : boundaryVisibleText.trim().isEmpty && showIncompleteStreamingText
+                ? text
+                : boundaryVisibleText;
     if (renderText.trim().isEmpty) {
       if (!selectable && text.trim().isNotEmpty) {
         return const RepaintBoundary(child: _AssistantStreamingPlaceholder());
@@ -1551,7 +1582,131 @@ bool _assistantTextLooksMarkdown(String text) {
 }
 
 String assistantVisibleStreamingText(String text) {
-  return text.trim().isEmpty ? '' : text;
+  if (text.trim().isEmpty) {
+    return '';
+  }
+  final lines = _assistantMarkdownLines(text);
+  var visibleEnd = 0;
+  var index = 0;
+
+  bool hasLineAfter(int lineIndex) => lineIndex + 1 < lines.length;
+
+  while (index < lines.length) {
+    final line = lines[index];
+    if (line.content.trim().isEmpty) {
+      if (visibleEnd >= line.start) {
+        visibleEnd = line.end;
+      }
+      index += 1;
+      continue;
+    }
+
+    final fenceMarker = _assistantFenceMarker(line.content);
+    if (fenceMarker.isNotEmpty) {
+      var cursor = index + 1;
+      var closedAt = -1;
+      while (cursor < lines.length) {
+        if (_assistantFenceMarker(lines[cursor].content) == fenceMarker) {
+          closedAt = cursor;
+          break;
+        }
+        cursor += 1;
+      }
+      if (closedAt < 0) {
+        break;
+      }
+      visibleEnd = lines[closedAt].end;
+      index = closedAt + 1;
+      continue;
+    }
+
+    if (_assistantIsHeading(line.content) ||
+        _assistantIsThematicBreak(line.content)) {
+      if (line.terminator.isEmpty && hasLineAfter(index)) {
+        break;
+      }
+      visibleEnd = line.end;
+      index += 1;
+      continue;
+    }
+
+    if (_assistantIsListLine(line.content) ||
+        _assistantIsBlockquoteLine(line.content)) {
+      final isBlockquote = _assistantIsBlockquoteLine(line.content);
+      var cursor = index;
+      while (cursor < lines.length) {
+        final current = lines[cursor].content;
+        if (current.trim().isEmpty) {
+          break;
+        }
+        if (isBlockquote
+            ? !_assistantIsBlockquoteLine(current)
+            : !_assistantIsListLine(current)) {
+          break;
+        }
+        cursor += 1;
+      }
+      if (cursor < lines.length && lines[cursor].content.trim().isEmpty) {
+        visibleEnd = lines[cursor].end;
+        index = cursor + 1;
+        continue;
+      }
+      break;
+    }
+
+    if (_assistantIsTableLine(line.content)) {
+      var cursor = index;
+      var hasSeparator = false;
+      while (cursor < lines.length &&
+          lines[cursor].content.trim().isNotEmpty &&
+          _assistantIsTableLine(lines[cursor].content)) {
+        if (cursor > index &&
+            _assistantIsTableSeparator(lines[cursor].content)) {
+          hasSeparator = true;
+        }
+        cursor += 1;
+      }
+      if (hasSeparator &&
+          cursor < lines.length &&
+          lines[cursor].content.trim().isEmpty) {
+        visibleEnd = lines[cursor].end;
+        index = cursor + 1;
+        continue;
+      }
+      break;
+    }
+
+    final paragraphStart = line.start;
+    var paragraphEnd = line.end;
+    var cursor = index + 1;
+    while (cursor < lines.length) {
+      final current = lines[cursor];
+      if (current.content.trim().isEmpty ||
+          _assistantFenceMarker(current.content).isNotEmpty ||
+          _assistantIsHeading(current.content) ||
+          _assistantIsThematicBreak(current.content) ||
+          _assistantIsListLine(current.content) ||
+          _assistantIsBlockquoteLine(current.content) ||
+          _assistantIsTableLine(current.content)) {
+        break;
+      }
+      paragraphEnd = current.end;
+      cursor += 1;
+    }
+    final sentenceEnd = _assistantLastCompleteSentenceEnd(
+      text,
+      start: paragraphStart,
+      end: paragraphEnd,
+    );
+    if (sentenceEnd > 0) {
+      visibleEnd = sentenceEnd;
+      index = cursor;
+      continue;
+    }
+    break;
+  }
+
+  return visibleEnd <= 0 ? '' : text.substring(0, visibleEnd);
 }
 
 int _assistantLastCompleteSentenceEnd(

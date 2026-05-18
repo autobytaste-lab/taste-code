@@ -904,6 +904,28 @@ func TestResolveAskUserQuestionAnswerMapsNumericOption(t *testing.T) {
 	}
 }
 
+func TestNormalizeGSDModeShortcut(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+		ok    bool
+	}{
+		{input: "mode gsd", want: "/gsd start", ok: true},
+		{input: "gsd mode", want: "/gsd start", ok: true},
+		{input: "  MODE   GSD  ", want: "/gsd start", ok: true},
+		{input: "mode default", ok: false},
+		{input: "mode gsd now", ok: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got, ok := normalizeGSDModeShortcut(tt.input)
+			if ok != tt.ok || got != tt.want {
+				t.Fatalf("normalizeGSDModeShortcut(%q) = %q, %t; want %q, %t", tt.input, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
 func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	output := `GSD autonomous start
   Run             gsd-1
@@ -929,17 +951,22 @@ func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	}
 }
 
-func TestSuppressGSDStaticTUIOutputOnlyForInteractiveGSDCommands(t *testing.T) {
-	if !shouldSuppressGSDStaticTUIOutput("/gsd status", true) {
-		t.Fatal("interactive /gsd command should suppress static TUI output")
+func TestSuppressGSDStaticTUIOutputOnlyForInteractiveGSDPrompts(t *testing.T) {
+	interactivePrompt := `GSD new project
+  Mode            interactive discovery
+  Ask             Who should use this first?
+  Recommended answers
+    - 1. Solo developers`
+	if !shouldSuppressGSDStaticTUIOutput("/gsd", interactivePrompt, true) {
+		t.Fatal("interactive /gsd discovery prompt should suppress duplicate static output")
 	}
-	if !shouldSuppressGSDStaticTUIOutput("/gsd", true) {
-		t.Fatal("interactive bare /gsd command should suppress static TUI output")
+	if shouldSuppressGSDStaticTUIOutput("/gsd status", "GSD status\n  Status          ready", true) {
+		t.Fatal("interactive /gsd status should render static output")
 	}
-	if shouldSuppressGSDStaticTUIOutput("/help", true) {
+	if shouldSuppressGSDStaticTUIOutput("/help", interactivePrompt, true) {
 		t.Fatal("non-GSD slash command should still render static output")
 	}
-	if shouldSuppressGSDStaticTUIOutput("/gsd status", false) {
+	if shouldSuppressGSDStaticTUIOutput("/gsd", interactivePrompt, false) {
 		t.Fatal("legacy repl should keep static /gsd output")
 	}
 }

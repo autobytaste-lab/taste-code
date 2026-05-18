@@ -1773,14 +1773,14 @@ double newChatWelcomeFontSize({
   required double width,
   required String text,
 }) {
-  var size = 22.0;
+  var size = 26.0;
   if (width < 560) {
-    size = 21.0;
+    size = 22.0;
   }
   if (width < 420 || text.length > 48) {
     size = 20.0;
   }
-  if (width < 340 || text.length > 64) {
+  if (width < 300 || text.length > 64) {
     size = 18.0;
   }
   return size;

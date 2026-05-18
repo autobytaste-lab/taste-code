@@ -45,8 +45,8 @@ func isSuperpowerSlashCommand(input string) bool {
 	}
 	return fields[0] == "/superpower" || fields[0] == "/superpowers"
 }
-func shouldSuppressGSDStaticTUIOutput(input string, interactive bool) bool {
-	return interactive && isGSDSlashCommand(input)
+func shouldSuppressGSDStaticTUIOutput(input string, output string, interactive bool) bool {
+	return interactive && isGSDSlashCommand(input) && gsdOutputHasInteractivePrompt(output)
 }
 func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEffort, theme, baseCommit string, allowBroadCwd bool) {
 	fmt.Println(formatConnectedLine(model, provider))

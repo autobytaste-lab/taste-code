@@ -182,10 +182,18 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     });
   }
 
+  Future<McpDoctorResponse?> _fetchMcpDoctorBestEffort() async {
+    try {
+      return await widget.onFetchMcpDoctor();
+    } catch (_) {
+      return _mcpDoctor;
+    }
+  }
+
   Future<void> _refreshMcpProvidersQuietly() async {
     try {
       final response = await widget.onFetchMcpProviders();
-      final doctor = await widget.onFetchMcpDoctor();
+      final doctor = await _fetchMcpDoctorBestEffort();
       if (!mounted ||
           _tab != _PluginMarketplaceTab.mcpProviders ||
           _busyId != null) {
@@ -308,7 +316,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     });
     try {
       final response = await widget.onFetchMcpProviders();
-      final doctor = await widget.onFetchMcpDoctor();
+      final doctor = await _fetchMcpDoctorBestEffort();
       if (!mounted) {
         return;
       }

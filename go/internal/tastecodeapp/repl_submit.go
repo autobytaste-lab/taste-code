@@ -53,6 +53,9 @@ func newReplSubmitHandler(options replSubmitOptions) func(context.Context, strin
 		emitEstimatedContextWindow := func(extraChars int) {
 			emitEstimatedTUIContextWindow(emit, *options.Runtime, client.Model(), extraChars)
 		}
+		if alias, ok := normalizeGSDModeShortcut(input); ok {
+			input = alias
+		}
 		if strings.HasPrefix(input, "/") {
 			emitEstimatedContextWindow(len(input))
 			if output, handled := handleReplSlashCommand(input, options.Store, options.Session, options.Handle, options.SessionRepository, options.SessionHandle, options.Runtime, client, options.CommandRegistry, *options.Mode, options.AllowedTools, options.ReasoningEffort, runtimeMaxIterations(&options.Config.FeatureConfig), runtimeAutoCompactionThreshold(&options.Config.FeatureConfig), runtimeParallelismConfig(&options.Config.FeatureConfig), options.ProcessMonitor, options.Monitor, options.AskHandler, options.PermissionPrompter, options.MCPManager, options.PluginTools, options.PluginToolProvider, options.HookConfigs, func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
@@ -105,7 +108,7 @@ func newReplSubmitHandler(options replSubmitOptions) func(context.Context, strin
 				if shouldRunDoctorLive(input, output) {
 					return options.RunAssistantTurn(ctx, buildDoctorLivePrompt(input, output), emit)
 				}
-				if shouldSuppressGSDStaticTUIOutput(input, options.SupportsInteractivePrompts) {
+				if shouldSuppressGSDStaticTUIOutput(input, output, options.SupportsInteractivePrompts) {
 					return tui.BubbleREPLSubmitResult{
 						ContextWindow: estimatedTUIContextWindow(*options.Runtime, client.Model(), len(input)+len(output)),
 						Provider:      replTUIProviderInfo(options.Config, client),
@@ -135,6 +138,22 @@ func newReplSubmitHandler(options replSubmitOptions) func(context.Context, strin
 		}
 		return options.RunAssistantTurn(ctx, input, emit)
 	}
+}
+
+func normalizeGSDModeShortcut(input string) (string, bool) {
+	fields := strings.Fields(strings.TrimSpace(input))
+	if len(fields) != 2 {
+		return "", false
+	}
+	first := strings.ToLower(fields[0])
+	second := strings.ToLower(fields[1])
+	if first == "mode" && second == "gsd" {
+		return "/gsd start", true
+	}
+	if first == "gsd" && second == "mode" {
+		return "/gsd start", true
+	}
+	return "", false
 }
 
 func currentSubmitSession(sessionRef **session.Session) *session.Session {

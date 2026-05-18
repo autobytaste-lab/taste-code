@@ -323,11 +323,10 @@ class _TerminalTopBar extends StatelessWidget {
       child: Row(
         children: [
           const SizedBox(width: 8),
+          const _TerminalTopBarLabel(),
+          const SizedBox(width: 8),
           if (!hasTerminals)
-            const Text(
-              'Terminal',
-              style: TextStyle(color: tcMuted, fontSize: 11),
-            )
+            const Spacer()
           else
             Expanded(
               child: SingleChildScrollView(
@@ -382,6 +381,18 @@ class _TerminalTopBar extends StatelessWidget {
           const SizedBox(width: 6),
         ],
       ),
+    );
+  }
+}
+
+class _TerminalTopBarLabel extends StatelessWidget {
+  const _TerminalTopBarLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Text(
+      'Terminal',
+      style: TextStyle(color: tcMuted, fontSize: 11),
     );
   }
 }

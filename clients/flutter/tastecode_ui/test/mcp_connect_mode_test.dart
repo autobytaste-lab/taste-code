@@ -10,7 +10,7 @@ void main() {
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.pluginMcp),
-      TasteCodeUIMode.mcpConnect,
+      TasteCodeUIMode.design,
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.mcpConnect),

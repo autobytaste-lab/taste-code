@@ -578,6 +578,105 @@ func TestTeamOrchestratorVerifiesAfterAllWorktreesMerged(t *testing.T) {
 	}
 }
 
+func TestTeamOrchestratorCompletesWhenPostMergeVerificationFails(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	repo := t.TempDir()
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(output))
+		}
+	}
+	runGit(repo, "init")
+	runGit(repo, "config", "user.email", "team-verify-fail@example.com")
+	runGit(repo, "config", "user.name", "Team Verify Fail")
+	settingsDir := filepath.Join(repo, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"teamAgent":{"postMergeCommands":["test -f missing-verification-file.txt"]}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(repo, "add", ".")
+	runGit(repo, "commit", "-m", "initial")
+
+	agentStore := filepath.Join(home, ".tastecode", "agents")
+	if err := os.MkdirAll(agentStore, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agentID := "agent-verification-warning"
+	worktree := filepath.Join(t.TempDir(), agentID)
+	branch := "tastecode/" + agentID
+	runGit(repo, "worktree", "add", "-b", branch, worktree, "HEAD")
+	if err := os.WriteFile(filepath.Join(worktree, "feature.txt"), []byte("agent change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifest := &tools.AgentOutput{
+		AgentID:          agentID,
+		Name:             agentID,
+		Description:      "implement feature with verification warning",
+		Status:           "completed",
+		WorkspaceDir:     worktree,
+		WorkspaceRepo:    repo,
+		WorkspaceBranch:  branch,
+		WorkspaceManaged: true,
+		WorkspaceMode:    "git_worktree",
+		OutputFile:       filepath.Join(agentStore, agentID+".md"),
+		ManifestFile:     filepath.Join(agentStore, agentID+".json"),
+		CurrentActivity:  "completed",
+	}
+	if err := os.WriteFile(manifest.OutputFile, []byte("## Result\n\nImplemented feature.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := tools.SaveAgentManifest(manifest); err != nil {
+		t.Fatalf("save manifest: %v", err)
+	}
+
+	registry := NewTeamRegistry()
+	team := registry.Create("verify warning", []string{"task-one"}, []string{agentID})
+	runTeamOrchestrator(context.Background(), registry, team, teamOrchestratorOptions{
+		WorkspaceDir: repo,
+		Timeout:      10 * time.Second,
+		Enabled:      true,
+	})
+	updated, ok := registry.Get(team.TeamID)
+	if !ok || updated.Orchestration == nil {
+		t.Fatalf("missing updated orchestration: ok=%v team=%+v", ok, updated)
+	}
+	if updated.Orchestration.Status != TeamOrchestrationCompleted {
+		t.Fatalf("orchestration status = %s error=%q warnings=%+v", updated.Orchestration.Status, updated.Orchestration.Error, updated.Orchestration.Warnings)
+	}
+	if updated.Orchestration.CurrentActivity != "coordination complete" || updated.Orchestration.Error != "" {
+		t.Fatalf("coordination should complete cleanly with warning, got activity=%q error=%q", updated.Orchestration.CurrentActivity, updated.Orchestration.Error)
+	}
+	if updated.Orchestration.Verification == nil || updated.Orchestration.Verification.Status != "failed" {
+		t.Fatalf("failed verification should be preserved, got %+v", updated.Orchestration.Verification)
+	}
+	if len(updated.Orchestration.Warnings) == 0 || !strings.Contains(strings.Join(updated.Orchestration.Warnings, "\n"), "post-merge verification failed") {
+		t.Fatalf("expected verification warning, got %+v", updated.Orchestration.Warnings)
+	}
+	warningEvent := false
+	for _, event := range updated.Orchestration.Events {
+		if event.Name == "verification_warning" {
+			warningEvent = true
+			break
+		}
+	}
+	if !warningEvent {
+		t.Fatalf("expected verification_warning event, got %+v", updated.Orchestration.Events)
+	}
+}
+
 func TestConfiguredTeamPostMergeCommandWinsOverDiscovery(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")

@@ -77,13 +77,14 @@ func handleModelRegistryStatusBuiltin(input string) (string, error) {
 		})
 	}
 	return toJSON(map[string]interface{}{
-		"cwd":         cwd,
-		"enabled":     reg.Policy.Enabled,
-		"default_id":  reg.DefaultID,
-		"policy":      routingPolicyOutput(reg.Policy),
-		"providers":   providers,
-		"models":      models,
-		"diagnostics": diagnosticsOutput(diagnostics),
+		"cwd":               cwd,
+		"enabled":           reg.Policy.Enabled,
+		"default_id":        reg.DefaultID,
+		"policy":            routingPolicyOutput(reg.Policy),
+		"provider_managers": providerManagersOutput(cfg, reg),
+		"providers":         providers,
+		"models":            models,
+		"diagnostics":       diagnosticsOutput(diagnostics),
 	})
 }
 
@@ -205,6 +206,132 @@ func routingPolicyOutput(policy modelrouting.RoutingPolicy) map[string]interface
 		"health_cache_ttl_seconds": policy.HealthCacheTTLSeconds,
 		"responsibilities":         responsibilities,
 	}
+}
+
+func providerManagersOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
+	main := mainProviderManagerOutput(cfg, reg)
+	sub := subAgentProviderManagerOutput(cfg, reg)
+	return map[string]interface{}{
+		"main_agent": main,
+		"sub_agents": sub,
+	}
+}
+
+func mainProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
+	provider := ""
+	model := ""
+	baseURL := ""
+	if cfg != nil {
+		provider = stringPtrTrim(cfg.FeatureConfig.DefaultProvider)
+		model = stringPtrTrim(cfg.FeatureConfig.Model)
+		baseURL = stringPtrTrim(cfg.FeatureConfig.BaseURL)
+	}
+	defaultID := strings.TrimSpace(reg.DefaultID)
+	if defaultID == "" {
+		defaultID = "default"
+	}
+	modelEntryID := ""
+	selectedBy := "configured_default"
+	if entry, ok := reg.Models[defaultID]; ok {
+		modelEntryID = entry.ID
+		if model == "" {
+			model = entry.Model
+		}
+		if provider == "" {
+			if endpoint, ok := reg.Providers[entry.ProviderID]; ok {
+				provider = modelrouting.ProviderConfigName(endpoint)
+			}
+		}
+		if baseURL == "" {
+			if endpoint, ok := reg.Providers[entry.ProviderID]; ok {
+				baseURL = endpoint.BaseURL
+			}
+		}
+	} else if _, ok := reg.Providers["default"]; ok {
+		modelEntryID = defaultID
+	}
+	if provider == "" {
+		if endpoint, ok := reg.Providers["default"]; ok {
+			provider = modelrouting.ProviderConfigName(endpoint)
+			if baseURL == "" {
+				baseURL = endpoint.BaseURL
+			}
+		}
+	}
+	return map[string]interface{}{
+		"scope":           "main_agent",
+		"provider":        provider,
+		"model":           model,
+		"base_url":        baseURL,
+		"model_entry_id":  modelEntryID,
+		"selected_by":     selectedBy,
+		"routing_enabled": false,
+		"source":          "runtime_config",
+	}
+}
+
+func subAgentProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
+	policy := reg.Policy
+	defaultsProvider := ""
+	defaultsModel := ""
+	defaultsBaseURL := ""
+	if cfg != nil {
+		defaultsProvider = stringPtrTrim(cfg.FeatureConfig.DefaultProvider)
+		defaultsModel = stringPtrTrim(cfg.FeatureConfig.Model)
+		defaultsBaseURL = stringPtrTrim(cfg.FeatureConfig.BaseURL)
+	}
+	return map[string]interface{}{
+		"scope":                 "sub_agents",
+		"routing_enabled":       policy.Enabled,
+		"selected_by":           subAgentProviderManagerSelectedBy(policy),
+		"default_provider":      defaultsProvider,
+		"default_model":         defaultsModel,
+		"default_base_url":      defaultsBaseURL,
+		"responsibility_routes": responsibilityRoutesOutput(policy, reg),
+		"fallback_policy":       policy.FallbackPolicy,
+		"max_fallbacks":         policy.MaxFallbacks,
+		"source":                "agentModelRouting",
+	}
+}
+
+func subAgentProviderManagerSelectedBy(policy modelrouting.RoutingPolicy) string {
+	if policy.Enabled {
+		return "model_router"
+	}
+	return "configured_default"
+}
+
+func responsibilityRoutesOutput(policy modelrouting.RoutingPolicy, reg modelrouting.Registry) map[string][]map[string]interface{} {
+	routes := map[string][]map[string]interface{}{}
+	responsibilities := make([]string, 0, len(policy.Responsibilities))
+	for responsibility := range policy.Responsibilities {
+		responsibilities = append(responsibilities, string(responsibility))
+	}
+	sort.Strings(responsibilities)
+	for _, responsibility := range responsibilities {
+		modelIDs := policy.Responsibilities[modelrouting.AgentResponsibility(responsibility)]
+		for _, modelID := range modelIDs {
+			modelID = strings.TrimSpace(modelID)
+			if modelID == "" {
+				continue
+			}
+			route := map[string]interface{}{
+				"model_entry_id": modelID,
+			}
+			if entry, ok := reg.Models[modelID]; ok {
+				route["model"] = entry.Model
+				route["provider_id"] = entry.ProviderID
+				if provider, ok := reg.Providers[entry.ProviderID]; ok {
+					route["provider"] = modelrouting.ProviderConfigName(provider)
+					route["base_url"] = provider.BaseURL
+					route["local"] = provider.Local
+					route["enabled"] = entry.Enabled && provider.Enabled
+				}
+			}
+			routes[responsibility] = append(routes[responsibility], route)
+		}
+	}
+	return routes
 }
 
 func diagnosticsOutput(diagnostics modelrouting.Diagnostics) []map[string]string {

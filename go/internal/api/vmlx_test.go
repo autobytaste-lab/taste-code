@@ -84,9 +84,11 @@ func TestClientVMLXDefaultsToChatCompletionsWithoutAuth(t *testing.T) {
 func TestFetchProviderModelsForVMLXEndpoint(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	var gotPath string
+	var gotClientVersion string
 	var gotAuth string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
+		gotClientVersion = r.URL.Query().Get("client_version")
 		gotAuth = r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"data":[{"id":"local"},{"id":"mlx-community/Qwen3-8B-4bit"}]}`)
@@ -103,10 +105,54 @@ func TestFetchProviderModelsForVMLXEndpoint(t *testing.T) {
 	if gotPath != "/v1/models" {
 		t.Fatalf("models path = %q, want /v1/models", gotPath)
 	}
+	if gotClientVersion != DefaultVMLXClientVersion {
+		t.Fatalf("client_version = %q, want %q", gotClientVersion, DefaultVMLXClientVersion)
+	}
 	if gotAuth != "" {
 		t.Fatalf("Authorization = %q, want no auth header", gotAuth)
 	}
 	if len(models) != 2 || models[0] != "local" || models[1] != "mlx-community/Qwen3-8B-4bit" {
 		t.Fatalf("models = %#v", models)
+	}
+}
+
+func TestCheckHealthForVMLXIncludesClientVersion(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	var gotPath string
+	var gotClientVersion string
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotClientVersion = r.URL.Query().Get("client_version")
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"local"}]}`)
+	}))
+	defer server.Close()
+
+	provider := "vmlx"
+	baseURL := server.URL + "/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatalf("CheckHealth error: %v", err)
+	}
+	if gotPath != "/v1/models" {
+		t.Fatalf("models path = %q, want /v1/models", gotPath)
+	}
+	if gotClientVersion != DefaultVMLXClientVersion {
+		t.Fatalf("client_version = %q, want %q", gotClientVersion, DefaultVMLXClientVersion)
+	}
+	if gotAuth != "" {
+		t.Fatalf("Authorization = %q, want no auth header", gotAuth)
 	}
 }

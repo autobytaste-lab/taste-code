@@ -115,4 +115,55 @@ void main() {
     expect(copyText, contains('FINAL ASSISTANT MESSAGE remains visible'));
     expect(copyText, isNot(contains('RAW_TOOL_RESULT')));
   });
+
+  test('streaming assistant continuation after tool starts new text element',
+      () {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('I will inspect the files and ');
+    message.upsertTool(_tool(running: true, output: ''));
+    message.appendText('summarize the issue.');
+
+    final textElements = message.displayElements
+        .where((element) => element.kind == ConversationElementKind.text)
+        .toList();
+
+    expect(textElements, hasLength(2));
+    expect(textElements.first.text, 'I will inspect the files and ');
+    expect(textElements.last.text, 'summarize the issue.');
+    expect(formatChatMessageCopyText(message),
+        'I will inspect the files and \n\nsummarize the issue.');
+  });
+
+  test('new assistant sentence after tool remains a separate text element', () {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('I inspected the files.');
+    message.upsertTool(_tool(running: true, output: ''));
+    message.appendText('Next I will summarize the issue.');
+
+    final textElements = message.displayElements
+        .where((element) => element.kind == ConversationElementKind.text)
+        .toList();
+
+    expect(textElements, hasLength(2));
+    expect(textElements.first.text, 'I inspected the files.');
+    expect(textElements.last.text, 'Next I will summarize the issue.');
+  });
+
+  testWidgets('streaming assistant after tool renders in display order',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('I will inspect the files and ');
+    message.upsertTool(_tool(running: true, output: ''));
+    message.appendText('summarize the issue.');
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(
+      find.textContaining('I will inspect the files and '),
+      findsOneWidget,
+    );
+    expect(find.textContaining('summarize the issue.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+  });
 }

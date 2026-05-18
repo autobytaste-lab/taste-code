@@ -602,6 +602,22 @@ class ConversationElement {
   }
 }
 
+bool _isAssistantContinuationText(String value) {
+  if (value.isEmpty) {
+    return false;
+  }
+  final trimmed = value.trimLeft();
+  if (trimmed.isEmpty) {
+    return true;
+  }
+  final firstRune = trimmed.runes.first;
+  final first = String.fromCharCode(firstRune);
+  final upper = first.toUpperCase();
+  final lower = first.toLowerCase();
+  final isCasedLetter = upper != lower;
+  return !isCasedLetter || first != upper;
+}
+
 class ChatMessage {
   ChatMessage.user(
     String text, {
@@ -785,14 +801,30 @@ class ChatMessage {
     }
     _textBuffer.write(value);
     _textCache = null;
-    final last = elements.isEmpty ? null : elements.last;
-    if (last != null && last.kind == ConversationElementKind.text) {
-      last.appendText(value);
+    final target = elements.isEmpty ? null : elements.last;
+    if (target != null && target.kind == ConversationElementKind.text) {
+      target.appendText(value);
       _markRenderDirty();
       return;
     }
     elements.add(ConversationElement.text(value));
     _markRenderDirty();
+  }
+
+  ConversationElement? _latestTextElementBeforeTrailingActions() {
+    for (var index = elements.length - 1; index >= 0; index -= 1) {
+      final element = elements[index];
+      switch (element.kind) {
+        case ConversationElementKind.tool:
+        case ConversationElementKind.ask:
+          continue;
+        case ConversationElementKind.text:
+          return element;
+        case ConversationElementKind.reasoning:
+          return null;
+      }
+    }
+    return null;
   }
 
   void appendReasoning(String value) {
@@ -5730,7 +5762,10 @@ class ConversationDetail {
         workspacePath: workspacePath,
         context: context,
       ),
-      hydratedThrough: hydratedThrough ?? conversation.loadedThrough,
+      hydratedThrough: hydratedThrough ??
+          (conversation.loadedThrough.trim().isEmpty
+              ? null
+              : conversation.loadedThrough),
       hydratedThroughSeq: conversation.loadedThroughSeq,
     );
   }

@@ -44,7 +44,7 @@ func cachedModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.
 	if timeoutMS <= 0 {
 		timeoutMS = 2000
 	}
-	cacheKey := strings.Join([]string{provider.ID, provider.Provider.String(), provider.BaseURL, provider.OpenAIAPI}, "\x00")
+	cacheKey := strings.Join([]string{provider.ID, provider.Type, provider.Provider.String(), provider.BaseURL, provider.OpenAIAPI}, "\x00")
 	now := time.Now()
 	modelProviderHealthCache.Lock()
 	if cached, ok := modelProviderHealthCache.values[cacheKey]; ok && now.Before(cached.expiresAt) {
@@ -85,7 +85,10 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 	if strings.TrimSpace(model) == "" {
 		model = "health-check"
 	}
-	providerName := provider.Provider.String()
+	providerName := modelrouting.ProviderConfigName(provider)
+	if providerName == "" {
+		providerName = provider.Provider.String()
+	}
 	baseURL := strings.TrimSpace(provider.BaseURL)
 	if cfg == nil {
 		cfg = &config.RuntimeConfig{}
@@ -103,6 +106,23 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 	feature.OAuthProvider = strings.TrimSpace(provider.OAuthProvider)
 	feature.OAuthTokenEnv = strings.TrimSpace(provider.OAuthTokenEnv)
 	feature.OAuthTokenPath = strings.TrimSpace(provider.OAuthTokenPath)
+	if providerName != "" && providerName != provider.Provider.String() {
+		if feature.Providers == nil {
+			feature.Providers = map[string]config.ProviderEndpointConfig{}
+		}
+		if _, ok := feature.Providers[providerName]; !ok {
+			feature.Providers[providerName] = config.ProviderEndpointConfig{
+				Type:           strings.TrimSpace(provider.Type),
+				BaseURL:        baseURL,
+				OpenAIAPI:      strings.TrimSpace(provider.OpenAIAPI),
+				APIKeyEnv:      strings.TrimSpace(provider.APIKeyEnv),
+				Auth:           strings.TrimSpace(provider.Auth),
+				OAuthProvider:  strings.TrimSpace(provider.OAuthProvider),
+				OAuthTokenEnv:  strings.TrimSpace(provider.OAuthTokenEnv),
+				OAuthTokenPath: strings.TrimSpace(provider.OAuthTokenPath),
+			}
+		}
+	}
 	if feature.HTTPClient.TimeoutMS <= 0 || timeout > 0 {
 		feature.HTTPClient.TimeoutMS = int(timeout / time.Millisecond)
 	}
