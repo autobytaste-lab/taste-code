@@ -46,9 +46,9 @@ type McpResourceInfo struct {
 
 // McpToolInfo holds metadata about an MCP tool exposed by a server.
 type McpToolInfo struct {
-	Name         string                 `json:"name"`
-	Description  string                 `json:"description,omitempty"`
-	InputSchema  map[string]interface{} `json:"inputSchema,omitempty"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description,omitempty"`
+	InputSchema map[string]interface{} `json:"inputSchema,omitempty"`
 }
 
 // McpServerState tracks the state of an MCP server connection.
@@ -204,9 +204,9 @@ func (b *McpBridge) StatusReport() ([]byte, error) {
 	report := make(map[string]interface{})
 	for name, s := range b.servers {
 		serverData := map[string]interface{}{
-			"status":       s.Status.String(),
-			"registeredAt": s.RegisteredAt,
-			"toolCount":    len(s.Tools),
+			"status":        s.Status.String(),
+			"registeredAt":  s.RegisteredAt,
+			"toolCount":     len(s.Tools),
 			"resourceCount": len(s.Resources),
 		}
 		if s.ServerInfo != "" {

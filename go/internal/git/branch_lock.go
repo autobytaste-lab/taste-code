@@ -8,8 +8,8 @@ import (
 
 // BranchLockIntent describes a lane's intent to lock a branch.
 type BranchLockIntent struct {
-	LaneID    string // The lane requesting the lock
-	Prefix    string // Branch prefix (e.g., "claude/lane-a")
+	LaneID     string // The lane requesting the lock
+	Prefix     string // Branch prefix (e.g., "claude/lane-a")
 	BranchName string // Full branch name
 }
 
@@ -25,11 +25,11 @@ func DetectBranchLockCollisions(intents []BranchLockIntent) ([]BranchLockCollisi
 			// Collisions occur when two lanes target the same branch prefix
 			if a.Prefix == b.Prefix && a.LaneID != b.LaneID {
 				collisions = append(collisions, BranchLockCollision{
-					LaneA:    a.LaneID,
-					LaneB:    b.LaneID,
-					Prefix:   a.Prefix,
-					BranchA:  a.BranchName,
-					BranchB:  b.BranchName,
+					LaneA:   a.LaneID,
+					LaneB:   b.LaneID,
+					Prefix:  a.Prefix,
+					BranchA: a.BranchName,
+					BranchB: b.BranchName,
 				})
 			}
 		}
@@ -40,11 +40,11 @@ func DetectBranchLockCollisions(intents []BranchLockIntent) ([]BranchLockCollisi
 
 // BranchLockCollision represents a detected conflict between two lanes.
 type BranchLockCollision struct {
-	LaneA    string // First lane ID
-	LaneB    string // Second lane ID
-	Prefix   string // Shared branch prefix
-	BranchA  string // Full branch name for lane A
-	BranchB  string // Full branch name for lane B
+	LaneA   string // First lane ID
+	LaneB   string // Second lane ID
+	Prefix  string // Shared branch prefix
+	BranchA string // Full branch name for lane A
+	BranchB string // Full branch name for lane B
 }
 
 // String returns a human-readable description of the collision.

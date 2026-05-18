@@ -26,11 +26,11 @@ type TriggerCondition struct {
 
 // RecoveryStep is a single step in a recovery procedure.
 type RecoveryStep struct {
-	Name        string          `json:"name"`
-	Action      string          `json:"action"`  // "retry", "fallback", "rollback", "notify"
-	Payload     json.RawMessage `json:"payload,omitempty"`
-	Timeout     time.Duration   `json:"timeout,omitempty"`
-	RetryCount  int             `json:"retry_count,omitempty"`
+	Name       string          `json:"name"`
+	Action     string          `json:"action"` // "retry", "fallback", "rollback", "notify"
+	Payload    json.RawMessage `json:"payload,omitempty"`
+	Timeout    time.Duration   `json:"timeout,omitempty"`
+	RetryCount int             `json:"retry_count,omitempty"`
 }
 
 // RecipeEngine manages and executes recovery recipes.
@@ -43,12 +43,12 @@ type RecipeEngine struct {
 
 // RecoveryEvent records a single recovery attempt.
 type RecoveryEvent struct {
-	RecipeName string    `json:"recipe_name"`
-	Status     string    `json:"status"` // "success", "failed", "timeout"
-	Error      string    `json:"error,omitempty"`
-	StartedAt  time.Time `json:"started_at"`
-	EndedAt    time.Time `json:"ended_at,omitempty"`
-	StepsExecuted int     `json:"steps_executed"`
+	RecipeName    string    `json:"recipe_name"`
+	Status        string    `json:"status"` // "success", "failed", "timeout"
+	Error         string    `json:"error,omitempty"`
+	StartedAt     time.Time `json:"started_at"`
+	EndedAt       time.Time `json:"ended_at,omitempty"`
+	StepsExecuted int       `json:"steps_executed"`
 }
 
 // NewRecipeEngine creates a new recovery engine with built-in recipes.
@@ -113,7 +113,7 @@ func (e *RecipeEngine) Execute(recipeName string, errorMsg string) (*RecoveryEve
 	}
 
 	ctx := &RecoveryContext{
-		ErrorMsg: errorMsg,
+		ErrorMsg:  errorMsg,
 		StartTime: event.StartedAt,
 		Timeout:   recipe.Trigger.Timeout,
 		done:      make(chan struct{}),

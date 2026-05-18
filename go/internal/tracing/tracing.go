@@ -25,26 +25,26 @@ const (
 
 // TelemetryEvent represents a single telemetry record.
 type TelemetryEvent struct {
-	Type        EventType            `json:"type"`
-	Timestamp   time.Time            `json:"timestamp"`
-	SessionID   string               `json:"session_id,omitempty"`
-	Provider    string               `json:"provider,omitempty"`
-	Model       string               `json:"model,omitempty"`
-	DurationMs  int64                `json:"duration_ms,omitempty"`
-	InputTokens int                  `json:"input_tokens,omitempty"`
-	OutputTokens int                 `json:"output_tokens,omitempty"`
-	ErrorMsg    string               `json:"error_msg,omitempty"`
-	Details     map[string]interface{} `json:"details,omitempty"`
+	Type         EventType              `json:"type"`
+	Timestamp    time.Time              `json:"timestamp"`
+	SessionID    string                 `json:"session_id,omitempty"`
+	Provider     string                 `json:"provider,omitempty"`
+	Model        string                 `json:"model,omitempty"`
+	DurationMs   int64                  `json:"duration_ms,omitempty"`
+	InputTokens  int                    `json:"input_tokens,omitempty"`
+	OutputTokens int                    `json:"output_tokens,omitempty"`
+	ErrorMsg     string                 `json:"error_msg,omitempty"`
+	Details      map[string]interface{} `json:"details,omitempty"`
 }
 
 // TelemetrySession tracks per-session telemetry.
 type TelemetrySession struct {
-	ID        string            `json:"id"`
-	StartAt   time.Time         `json:"start_at"`
-	EndAt     *time.Time        `json:"end_at,omitempty"`
-	Events    []TelemetryEvent  `json:"events"`
-	Model     string            `json:"model"`
-	Provider  string            `json:"provider"`
+	ID       string           `json:"id"`
+	StartAt  time.Time        `json:"start_at"`
+	EndAt    *time.Time       `json:"end_at,omitempty"`
+	Events   []TelemetryEvent `json:"events"`
+	Model    string           `json:"model"`
+	Provider string           `json:"provider"`
 }
 
 func (s *TelemetrySession) AddEvent(event TelemetryEvent) {
@@ -220,10 +220,10 @@ func (t *SessionTracer) GetSession() *TelemetrySession {
 
 // TelemetryManager manages multiple session tracers.
 type TelemetryManager struct {
-	mu       sync.Mutex
-	tracers  map[string]*SessionTracer
-	logDir   string
-	enabled  bool
+	mu      sync.Mutex
+	tracers map[string]*SessionTracer
+	logDir  string
+	enabled bool
 }
 
 func NewTelemetryManager(logDir string, enabled bool) *TelemetryManager {

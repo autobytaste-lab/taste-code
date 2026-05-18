@@ -33,11 +33,11 @@ type BranchState struct {
 
 // GitStatus represents the working directory status.
 type GitStatus struct {
-	Branch   string            `json:"branch"`
-	Modified []FileChange      `json:"modified,omitempty"`
-	Added    []FileChange      `json:"added,omitempty"`
-	Deleted  []FileChange      `json:"deleted,omitempty"`
-	Untracked []string         `json:"untracked,omitempty"`
+	Branch    string       `json:"branch"`
+	Modified  []FileChange `json:"modified,omitempty"`
+	Added     []FileChange `json:"added,omitempty"`
+	Deleted   []FileChange `json:"deleted,omitempty"`
+	Untracked []string     `json:"untracked,omitempty"`
 }
 
 // FileChange represents a single file modification.
@@ -48,10 +48,10 @@ type FileChange struct {
 
 // PRInfo holds information about a pull request.
 type PRInfo struct {
-	Number    int    `json:"number"`
-	Title     string `json:"title"`
-	URL       string `json:"url"`
-	State     string `json:"state"` // "open", "closed", "merged"
+	Number     int    `json:"number"`
+	Title      string `json:"title"`
+	URL        string `json:"url"`
+	State      string `json:"state"` // "open", "closed", "merged"
 	BaseBranch string `json:"base_branch"`
 	HeadBranch string `json:"head_branch"`
 }

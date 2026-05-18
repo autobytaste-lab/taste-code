@@ -4,5 +4,5 @@
 //
 // # File layout
 //
-//   oauth.go  — Provider, Token structs; Initiate / ExchangeToken / VerifyCode: full PKCE flow
+//	oauth.go  — Provider, Token structs; Initiate / ExchangeToken / VerifyCode: full PKCE flow
 package oauth

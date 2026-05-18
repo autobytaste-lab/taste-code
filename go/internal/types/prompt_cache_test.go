@@ -39,22 +39,22 @@ func TestPathBuilderSanitizesSessionIdentifier(t *testing.T) {
 func TestRequestFingerprintDrivesUnexpectedBreakDetection(t *testing.T) {
 	// Same hashes (same request), but cache read tokens drop significantly
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -72,22 +72,22 @@ func TestRequestFingerprintDrivesUnexpectedBreakDetection(t *testing.T) {
 func TestChangedPromptMarksBreakAsExpected(t *testing.T) {
 	// Different messages hash → expected break
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           500, // changed!
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         500, // changed!
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -114,10 +114,10 @@ func TestCompletionCacheRoundTripPersistsRecentResponse(t *testing.T) {
 	requestHash := "v1-0000000000000001"
 	responseJSON := `{"id":"msg_test","content":[{"type":"text","text":"cached"}]}`
 	usage := TokenUsage{
-		InputTokens:     10,
-		OutputTokens:    42,
-		CacheReadInput:  12,
-		CacheCreation:   5,
+		InputTokens:    10,
+		OutputTokens:   42,
+		CacheReadInput: 12,
+		CacheCreation:  5,
 	}
 
 	// Lookup before recording — should miss
@@ -301,9 +301,9 @@ func TestHashSerializable(t *testing.T) {
 func TestDetectCacheBreakNoPrevious(t *testing.T) {
 	config := NewPromptCacheConfig("test")
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		CacheReadInputTokens:   5000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		CacheReadInputTokens: 5000,
 	}
 	event := detectCacheBreak(&config, nil, current)
 	if event != nil {
@@ -314,22 +314,22 @@ func TestDetectCacheBreakNoPrevious(t *testing.T) {
 func TestDetectCacheBreakSmallTokenDrop(t *testing.T) {
 	// Token drop below threshold → no break
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   5000, // only 1000 drop, below threshold of 2000
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 5000, // only 1000 drop, below threshold of 2000
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -340,18 +340,18 @@ func TestDetectCacheBreakSmallTokenDrop(t *testing.T) {
 
 func TestDetectCacheBreakFingerprintVersionChange(t *testing.T) {
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     2, // version changed
-		ModelHash:              100,
-		SystemHash:             200,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   2, // version changed
+		ModelHash:            100,
+		SystemHash:           200,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -368,22 +368,22 @@ func TestDetectCacheBreakFingerprintVersionChange(t *testing.T) {
 
 func TestDetectCacheBreakModelChange(t *testing.T) {
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              200, // model changed
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            200, // model changed
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -400,22 +400,22 @@ func TestDetectCacheBreakModelChange(t *testing.T) {
 
 func TestDetectCacheBreakSystemChange(t *testing.T) {
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             300, // system changed
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           300, // system changed
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -429,22 +429,22 @@ func TestDetectCacheBreakSystemChange(t *testing.T) {
 
 func TestDetectCacheBreakToolsChange(t *testing.T) {
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              400, // tools changed
-		MessagesHash:           400,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            400, // tools changed
+		MessagesHash:         400,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -458,22 +458,22 @@ func TestDetectCacheBreakToolsChange(t *testing.T) {
 
 func TestDetectCacheBreakTTLExpiry(t *testing.T) {
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     0, // long ago
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   0, // long ago
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     301, // 301 seconds later, beyond 300s TTL
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   301, // 301 seconds later, beyond 300s TTL
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -499,10 +499,10 @@ func TestRecordUsageWithoutResponse(t *testing.T) {
 	cache := NewPromptCache("usage-only-session")
 	requestHash := "v1-0000000000000004"
 	usage := TokenUsage{
-		InputTokens:     10,
-		OutputTokens:    42,
-		CacheReadInput:  12,
-		CacheCreation:   5,
+		InputTokens:    10,
+		OutputTokens:   42,
+		CacheReadInput: 12,
+		CacheCreation:  5,
 	}
 
 	record := cache.RecordUsage(requestHash, usage)
@@ -550,22 +550,22 @@ func TestApplyUsageToStats(t *testing.T) {
 
 func TestCacheBreakTokenDropCalculation(t *testing.T) {
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)
@@ -585,22 +585,22 @@ func TestCacheBreakTokenDropCalculation(t *testing.T) {
 
 func TestMultipleCacheBreakReasons(t *testing.T) {
 	previous := &TrackedPromptState{
-		ObservedAtUnixSecs:     1000,
-		FingerprintVersion:     1,
-		ModelHash:              100,
-		SystemHash:             200,
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   6000,
+		ObservedAtUnixSecs:   1000,
+		FingerprintVersion:   1,
+		ModelHash:            100,
+		SystemHash:           200,
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 6000,
 	}
 	current := &TrackedPromptState{
-		ObservedAtUnixSecs:     1001,
-		FingerprintVersion:     1,
-		ModelHash:              200, // changed
-		SystemHash:             300, // changed
-		ToolsHash:              300,
-		MessagesHash:           400,
-		CacheReadInputTokens:   1000,
+		ObservedAtUnixSecs:   1001,
+		FingerprintVersion:   1,
+		ModelHash:            200, // changed
+		SystemHash:           300, // changed
+		ToolsHash:            300,
+		MessagesHash:         400,
+		CacheReadInputTokens: 1000,
 	}
 	config := NewPromptCacheConfig("test")
 	event := detectCacheBreak(&config, previous, current)

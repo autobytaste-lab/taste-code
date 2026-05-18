@@ -385,6 +385,7 @@ func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 				return
 			}
 			var teamResult struct {
+				TeamID string `json:"team_id"`
 				Agents []struct {
 					Responsibility *string `json:"responsibility"`
 					ModelEntryID   *string `json:"model_entry_id"`
@@ -423,6 +424,10 @@ func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 					return
 				}
 			}
+			if err := waitForRuntimeTeamOrchestrationTerminalByRegistry(defaultTeamRegistry, teamResult.TeamID, 5*time.Second); err != nil {
+				errs <- err
+				return
+			}
 		}(i)
 	}
 	wg.Wait()
@@ -453,6 +458,33 @@ func waitRuntimeAgentManifestStatus(manifestFile string, want string) error {
 				return fmt.Errorf("agent manifest %s did not load before timeout: %w", manifestFile, err)
 			}
 			return fmt.Errorf("agent manifest %s status did not become %q", manifestFile, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func waitForRuntimeTeamOrchestrationTerminal(t *testing.T, teamID string) {
+	t.Helper()
+	if err := waitForRuntimeTeamOrchestrationTerminalByRegistry(defaultTeamRegistry, teamID, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitForRuntimeTeamOrchestrationTerminalByRegistry(registry *TeamRegistry, teamID string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		team, ok := registry.Get(teamID)
+		if ok && team.Orchestration != nil && team.Orchestration.Status.IsTerminal() {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			if !ok {
+				return fmt.Errorf("team %s not found before orchestration timeout", teamID)
+			}
+			if team.Orchestration == nil {
+				return fmt.Errorf("team %s orchestration did not start before timeout", teamID)
+			}
+			return fmt.Errorf("team %s orchestration did not reach terminal state, last status=%s", teamID, team.Orchestration.Status)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

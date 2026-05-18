@@ -12,12 +12,12 @@ import (
 type JsonType int
 
 const (
-	JsonNull    JsonType = iota // null
-	JsonBool                    // true/false
-	JsonNumber                  // integer or float
-	JsonString                  // string
-	JsonArray                   // array
-	JsonObject                  // object
+	JsonNull   JsonType = iota // null
+	JsonBool                   // true/false
+	JsonNumber                 // integer or float
+	JsonString                 // string
+	JsonArray                  // array
+	JsonObject                 // object
 )
 
 func (t JsonType) String() string {
