@@ -852,15 +852,12 @@ func mergeTeamAgentWorktrees(ctx context.Context, workspaceDir string, agents []
 
 func teamAgentMergePolicy(agent *tools.AgentOutput) string {
 	if agent == nil {
-		return "required"
+		return "auto"
 	}
 	if policy := normalizeTeamMergePolicy(optionalStringValue(agent.MergePolicy)); policy != "" {
 		return policy
 	}
-	if isReadOnlyTeamAgent(agent) {
-		return "none"
-	}
-	return "required"
+	return "auto"
 }
 
 func isReadOnlyTeamAgent(agent *tools.AgentOutput) bool {
