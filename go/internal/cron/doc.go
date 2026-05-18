@@ -4,5 +4,5 @@
 //
 // # File layout
 //
-//   registry.go  — Schedule struct, CronRegistry with ticker-driven scheduling and handler dispatch
+//	registry.go  — Schedule struct, CronRegistry with ticker-driven scheduling and handler dispatch
 package cron

@@ -4,6 +4,6 @@
 //
 // # File layout
 //
-//   proxy.go             — RemoteProxy: HTTP forwarding with error tracking and status reporting
-//   session_context.go   — DefaultRemoteBaseURL, NoProxyHosts, UpstreamProxyEnvKeys: remote config constants and proxy helpers
+//	proxy.go             — RemoteProxy: HTTP forwarding with error tracking and status reporting
+//	session_context.go   — DefaultRemoteBaseURL, NoProxyHosts, UpstreamProxyEnvKeys: remote config constants and proxy helpers
 package remote

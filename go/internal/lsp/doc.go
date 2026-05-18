@@ -4,5 +4,5 @@
 //
 // # File layout
 //
-//   client.go  — LspAction enum, Client: launches a language-server subprocess and sends JSON-RPC requests
+//	client.go  — LspAction enum, Client: launches a language-server subprocess and sends JSON-RPC requests
 package lsp

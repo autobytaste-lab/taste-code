@@ -93,18 +93,18 @@ func makeHTTPRequest(t *testing.T, baseURL, rawBody string) (int, string) {
 // --- Scenario Constants ---
 
 const (
-	scenarioStreamingText                  = "streaming_text"
-	scenarioReadFileRoundtrip              = "read_file_roundtrip"
-	scenarioGrepChunkAssembly              = "grep_chunk_assembly"
-	scenarioWriteFileAllowed               = "write_file_allowed"
-	scenarioWriteFileDenied                = "write_file_denied"
-	scenarioMultiToolTurnRoundtrip         = "multi_tool_turn_roundtrip"
-	scenarioBashStdoutRoundtrip            = "bash_stdout_roundtrip"
-	scenarioBashPermissionPromptApproved   = "bash_permission_prompt_approved"
-	scenarioBashPermissionPromptDenied     = "bash_permission_prompt_denied"
-	scenarioPluginToolRoundtrip            = "plugin_tool_roundtrip"
-	scenarioAutoCompactTriggered           = "auto_compact_triggered"
-	scenarioTokenCostReporting             = "token_cost_reporting"
+	scenarioStreamingText                = "streaming_text"
+	scenarioReadFileRoundtrip            = "read_file_roundtrip"
+	scenarioGrepChunkAssembly            = "grep_chunk_assembly"
+	scenarioWriteFileAllowed             = "write_file_allowed"
+	scenarioWriteFileDenied              = "write_file_denied"
+	scenarioMultiToolTurnRoundtrip       = "multi_tool_turn_roundtrip"
+	scenarioBashStdoutRoundtrip          = "bash_stdout_roundtrip"
+	scenarioBashPermissionPromptApproved = "bash_permission_prompt_approved"
+	scenarioBashPermissionPromptDenied   = "bash_permission_prompt_denied"
+	scenarioPluginToolRoundtrip          = "plugin_tool_roundtrip"
+	scenarioAutoCompactTriggered         = "auto_compact_triggered"
+	scenarioTokenCostReporting           = "token_cost_reporting"
 )
 
 // --- Unit Tests for MockService ---

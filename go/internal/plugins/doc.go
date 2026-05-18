@@ -4,5 +4,5 @@
 //
 // # File layout
 //
-//   plugin.go  — HookType enum: the set of lifecycle hook points plugins may subscribe to
+//	plugin.go  — HookType enum: the set of lifecycle hook points plugins may subscribe to
 package plugins

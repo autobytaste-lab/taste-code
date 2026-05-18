@@ -41,20 +41,20 @@ type Decision struct {
 type Rule struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	Pattern     string `json:"pattern"`      // glob or regex pattern to match
-	Action      Action `json:"action"`       // which action type this applies to
-	Effect      bool   `json:"effect"`       // true = allow, false = deny
+	Pattern     string `json:"pattern"` // glob or regex pattern to match
+	Action      Action `json:"action"`  // which action type this applies to
+	Effect      bool   `json:"effect"`  // true = allow, false = deny
 }
 
 // PolicyEngine enforces access control and lane governance rules.
 type PolicyEngine struct {
-	mu         sync.RWMutex
-	mode       Mode
-	rules      []Rule
-	blockedCmds []string
+	mu           sync.RWMutex
+	mode         Mode
+	rules        []Rule
+	blockedCmds  []string
 	allowedPaths []string
 	maxToolCalls int
-	hooks      []func(Decision)
+	hooks        []func(Decision)
 }
 
 // NewPolicyEngine creates a new policy engine with the given mode.

@@ -9,9 +9,9 @@ import (
 
 // ServerManager manages multiple MCP server connections.
 type ServerManager struct {
-	mu       sync.Mutex
-	servers  map[string]*ClientProtocol
-	configs  []ServerConfig
+	mu      sync.Mutex
+	servers map[string]*ClientProtocol
+	configs []ServerConfig
 }
 
 // NewServerManager creates a new manager for multiple MCP servers.

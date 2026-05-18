@@ -12,10 +12,10 @@ import (
 
 // Event represents a telemetry event.
 type Event struct {
-	ID        string    `json:"id"`
-	Type      string    `json:"type"`
-	Timestamp time.Time `json:"timestamp"`
-	SessionID string    `json:"session_id,omitempty"`
+	ID        string                 `json:"id"`
+	Type      string                 `json:"type"`
+	Timestamp time.Time              `json:"timestamp"`
+	SessionID string                 `json:"session_id,omitempty"`
 	Data      map[string]interface{} `json:"data,omitempty"`
 }
 

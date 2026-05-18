@@ -48,8 +48,8 @@ type HookResult struct {
 
 // HookRegistry manages plugin hook points and callbacks.
 type HookRegistry struct {
-	hooks    map[HookType][]HookCallback
-	mu       sync.RWMutex
+	hooks map[HookType][]HookCallback
+	mu    sync.RWMutex
 }
 
 // NewHookRegistry creates a new hook registry.
@@ -98,9 +98,9 @@ func (hr *HookRegistry) Fire(ctx HookContext) HookResult {
 
 // PluginManager manages the lifecycle of all registered plugins.
 type PluginManager struct {
-	plugins  map[string]Plugin
-	hooks    *HookRegistry
-	mu       sync.RWMutex
+	plugins map[string]Plugin
+	hooks   *HookRegistry
+	mu      sync.RWMutex
 }
 
 // NewPluginManager creates a new plugin manager with an empty hook registry.

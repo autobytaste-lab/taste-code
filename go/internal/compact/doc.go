@@ -5,5 +5,5 @@
 //
 // # File layout
 //
-//   threshold.go  — ThresholdConfig: small/medium/large token thresholds and dynamic fallback logic
+//	threshold.go  — ThresholdConfig: small/medium/large token thresholds and dynamic fallback logic
 package compact

@@ -20,7 +20,7 @@ const (
 // StaleBranchInfo holds detailed information about a stale or diverged branch.
 type StaleBranchInfo struct {
 	BranchName    string
-	BaseBranch    string            // base branch name (e.g., origin/main)
+	BaseBranch    string // base branch name (e.g., origin/main)
 	Freshness     BranchFreshness
 	CommitsBehind int               // commits behind base branch
 	CommitsAhead  int               // commits ahead of base branch (only for Diverged)
@@ -35,11 +35,11 @@ type StaleBranchInfo struct {
 type StaleBranchPolicy int
 
 const (
-	StalePolicyNone    StaleBranchPolicy = iota // No action
-	StalePolicyWarnOnly                         // Warn but allow proceeding
-	StalePolicyBlock                            // Block operations on stale branch
-	StalePolicyAutoRebase                       // Auto-rebase onto base branch
-	StalePolicyAutoMergeForward                 // Auto-merge base into current branch
+	StalePolicyNone             StaleBranchPolicy = iota // No action
+	StalePolicyWarnOnly                                  // Warn but allow proceeding
+	StalePolicyBlock                                     // Block operations on stale branch
+	StalePolicyAutoRebase                                // Auto-rebase onto base branch
+	StalePolicyAutoMergeForward                          // Auto-merge base into current branch
 )
 
 // StaleBranchAction represents the action to take based on policy evaluation.

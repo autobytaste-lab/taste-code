@@ -12,14 +12,14 @@ import (
 )
 
 const (
-	defaultCompletionTTL    = 5 * time.Minute
-	defaultPromptTTL        = 5 * time.Minute
-	defaultBreakMinDrop     = 2000
-	maxSanitizedLength      = 80
-	requestFingerprintV     = 1
+	defaultCompletionTTL     = 5 * time.Minute
+	defaultPromptTTL         = 5 * time.Minute
+	defaultBreakMinDrop      = 2000
+	maxSanitizedLength       = 80
+	requestFingerprintV      = 1
 	requestFingerprintPrefix = "v1"
-	fnvOffsetBasis          = uint64(0xcbf29ce484222325)
-	fnvPrime                = uint64(0x100000001b3)
+	fnvOffsetBasis           = uint64(0xcbf29ce484222325)
+	fnvPrime                 = uint64(0x100000001b3)
 )
 
 // PromptCacheConfig holds configuration for the prompt cache.
