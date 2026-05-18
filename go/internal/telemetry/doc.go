@@ -4,5 +4,5 @@
 //
 // # File layout
 //
-//   collector.go  — Event struct, TelemetryCollector: in-memory event buffer with configurable batching and flush intervals
+//	collector.go  — Event struct, TelemetryCollector: in-memory event buffer with configurable batching and flush intervals
 package telemetry

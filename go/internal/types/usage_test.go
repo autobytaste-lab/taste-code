@@ -29,11 +29,11 @@ func TestCumulativeUsage_Add_ZeroTotal(t *testing.T) {
 func TestCumulativeUsage_Add_CacheTokens(t *testing.T) {
 	c := CumulativeUsage{}
 	c.Add(TokenUsage{
-		InputTokens:      100,
-		OutputTokens:     50,
-		CacheReadInput:   20,
-		CacheCreation:    10,
-		TotalTokens:      180,
+		InputTokens:    100,
+		OutputTokens:   50,
+		CacheReadInput: 20,
+		CacheCreation:  10,
+		TotalTokens:    180,
 	})
 	if c.CacheReadInput != 20 || c.CacheCreation != 10 {
 		t.Errorf("cache tokens not accumulated: %+v", c)
@@ -54,12 +54,12 @@ func TestCumulativeUsage_IsZero(t *testing.T) {
 
 func TestCumulativeUsage_JSONRoundTrip(t *testing.T) {
 	c := CumulativeUsage{
-		InputTokens:      500,
-		OutputTokens:     250,
-		CacheReadInput:   100,
-		CacheCreation:    50,
-		TotalTokens:      900,
-		TurnCount:        3,
+		InputTokens:    500,
+		OutputTokens:   250,
+		CacheReadInput: 100,
+		CacheCreation:  50,
+		TotalTokens:    900,
+		TurnCount:      3,
 	}
 
 	data, err := json.Marshal(c)
@@ -78,10 +78,10 @@ func TestCumulativeUsage_JSONRoundTrip(t *testing.T) {
 
 func TestCumulativeUsage_JSONRoundTrip_NoCache(t *testing.T) {
 	c := CumulativeUsage{
-		InputTokens:   100,
-		OutputTokens:  50,
-		TotalTokens:   150,
-		TurnCount:     1,
+		InputTokens:  100,
+		OutputTokens: 50,
+		TotalTokens:  150,
+		TurnCount:    1,
 	}
 
 	data, err := json.Marshal(c)
@@ -100,11 +100,11 @@ func TestCumulativeUsage_JSONRoundTrip_NoCache(t *testing.T) {
 
 func TestTokenUsage_JSONRoundTrip(t *testing.T) {
 	u := TokenUsage{
-		InputTokens:      200,
-		OutputTokens:     100,
-		CacheReadInput:   50,
-		CacheCreation:    25,
-		TotalTokens:      375,
+		InputTokens:    200,
+		OutputTokens:   100,
+		CacheReadInput: 50,
+		CacheCreation:  25,
+		TotalTokens:    375,
 	}
 
 	data, err := json.Marshal(u)

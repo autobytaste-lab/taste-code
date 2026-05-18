@@ -54,18 +54,24 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	if wantLanes > 5 {
 		wantLanes = 5
 	}
-	if len(got.Lanes) != wantLanes {
-		t.Fatalf("expected %d default cowork lanes, got %d: %s", wantLanes, len(got.Lanes), raw)
+	team := waitForTeamWorkflowLaunchProgress(defaultTeamRegistry, got.TeamID, wantLanes, 5*time.Second)
+	if len(team.AgentIDs) != wantLanes {
+		t.Fatalf("expected %d default cowork lanes, got %d: %s", wantLanes, len(team.AgentIDs), raw)
 	}
 	if len(defaultTaskRegistry.List(nil)) != wantLanes {
 		t.Fatalf("expected %d task registry entries", wantLanes)
 	}
-	if team, ok := defaultTeamRegistry.Get(got.TeamID); !ok || len(team.AgentIDs) != wantLanes {
-		t.Fatalf("team registry missing agent lanes: ok=%v team=%+v", ok, team)
+	if registered, ok := defaultTeamRegistry.Get(got.TeamID); !ok || len(registered.AgentIDs) != wantLanes {
+		t.Fatalf("team registry missing agent lanes: ok=%v team=%+v", ok, registered)
 	}
-	for _, lane := range got.Lanes {
-		waitForRuntimeAgentManifestStatus(t, lane.ManifestFile, "completed")
+	for _, agentID := range team.AgentIDs {
+		manifest, err := tools.LoadAgentManifest(agentID)
+		if err != nil {
+			t.Fatalf("load agent manifest %s: %v", agentID, err)
+		}
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
 	}
+	waitForRuntimeTeamOrchestrationTerminal(t, got.TeamID)
 }
 
 func TestAutonomousCustomLanesAndStatus(t *testing.T) {
@@ -107,6 +113,7 @@ func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	for _, lane := range started.Lanes {
 		waitForRuntimeAgentManifestStatus(t, lane.ManifestFile, "completed")
 	}
+	waitForRuntimeTeamOrchestrationTerminal(t, started.TeamID)
 }
 
 func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {

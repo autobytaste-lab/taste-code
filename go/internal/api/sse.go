@@ -3,20 +3,20 @@ package api
 
 // SSEEvent represents a single event from an Anthropic SSE stream.
 type SSEEvent struct {
-	Type         string          `json:"type"`
-	ID           string          `json:"id,omitempty"`
-	ContentBlock *ContentBlock   `json:"content_block,omitempty"`
-	Delta        *SSEDelta       `json:"delta,omitempty"`
-	Usage        *SSEUsage       `json:"usage,omitempty"`
+	Type         string        `json:"type"`
+	ID           string        `json:"id,omitempty"`
+	ContentBlock *ContentBlock `json:"content_block,omitempty"`
+	Delta        *SSEDelta     `json:"delta,omitempty"`
+	Usage        *SSEUsage     `json:"usage,omitempty"`
 }
 
 // ContentBlock represents a content block from an Anthropic SSE event.
 type ContentBlock struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Name   string `json:"name,omitempty"`
-	Input  any    `json:"input,omitempty"`
-	Index  int    `json:"index,omitempty"`
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	Name  string `json:"name,omitempty"`
+	Input any    `json:"input,omitempty"`
+	Index int    `json:"index,omitempty"`
 }
 
 // SSEDelta represents a delta from an Anthropic SSE event.

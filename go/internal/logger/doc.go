@@ -4,5 +4,5 @@
 //
 // # File layout
 //
-//   logger.go  — Config, Logger: initialization from env vars (TASTECODE_LOG_*), JSONL write, session-scoped sub-loggers
+//	logger.go  — Config, Logger: initialization from env vars (TASTECODE_LOG_*), JSONL write, session-scoped sub-loggers
 package logger

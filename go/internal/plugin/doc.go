@@ -5,7 +5,7 @@
 //
 // # File layout
 //
-//   plugin.go            — Plugin struct: metadata (name, version, hooks), hook registration
-//   manager.go           — LifecycleHook enum, Manager: discovers plugins from disk, fires hooks at lifecycle points
-//   test_isolation.go    — EnvLock / testCounter: ensures parallel plugin tests don't clobber shared state
+//	plugin.go            — Plugin struct: metadata (name, version, hooks), hook registration
+//	manager.go           — LifecycleHook enum, Manager: discovers plugins from disk, fires hooks at lifecycle points
+//	test_isolation.go    — EnvLock / testCounter: ensures parallel plugin tests don't clobber shared state
 package plugin

@@ -11,28 +11,28 @@ import (
 
 // Config holds all application configuration settings.
 type Config struct {
-	Model      string            `json:"model"`
-	Provider   string            `json:"provider"`
-	APIKey     string            `json:"api_key,omitempty"`
-	BaseURL    string            `json:"base_url,omitempty"`
-	MaxTokens  int               `json:"max_tokens"`
-	Temperature float64          `json:"temperature"`
-	Theme      string            `json:"theme"`       // "dark", "light", "auto"
-	Lang       string            `json:"lang"`        // language for responses
-	Tools      ToolConfig        `json:"tools"`
-	MCP        MCPConfig         `json:"mcp"`
-	Git        GitConfig         `json:"git"`
-	Policy     PolicyConfig      `json:"policy"`
-	Plugins    []string          `json:"plugins"`
-	Custom     map[string]interface{} `json:"custom,omitempty"`
+	Model       string                 `json:"model"`
+	Provider    string                 `json:"provider"`
+	APIKey      string                 `json:"api_key,omitempty"`
+	BaseURL     string                 `json:"base_url,omitempty"`
+	MaxTokens   int                    `json:"max_tokens"`
+	Temperature float64                `json:"temperature"`
+	Theme       string                 `json:"theme"` // "dark", "light", "auto"
+	Lang        string                 `json:"lang"`  // language for responses
+	Tools       ToolConfig             `json:"tools"`
+	MCP         MCPConfig              `json:"mcp"`
+	Git         GitConfig              `json:"git"`
+	Policy      PolicyConfig           `json:"policy"`
+	Plugins     []string               `json:"plugins"`
+	Custom      map[string]interface{} `json:"custom,omitempty"`
 }
 
 // ToolConfig holds tool-specific settings.
 type ToolConfig struct {
-	BashEnabled   bool `json:"bash_enabled"`
-	FileOpsEnabled bool `json:"file_ops_enabled"`
-	WebFetchEnabled bool `json:"web_fetch_enabled"`
-	SandboxMode   string // "off", "sandboxed", "strict"
+	BashEnabled     bool   `json:"bash_enabled"`
+	FileOpsEnabled  bool   `json:"file_ops_enabled"`
+	WebFetchEnabled bool   `json:"web_fetch_enabled"`
+	SandboxMode     string // "off", "sandboxed", "strict"
 }
 
 // MCPConfig holds MCP server configuration.
@@ -45,10 +45,10 @@ type MCPConfig struct {
 
 // MCPServerConfig defines a single MCP server.
 type MCPServerConfig struct {
-	Name     string            `json:"name"`
-	Command  string            `json:"command"`
-	Args     []string          `json:"args,omitempty"`
-	Env      map[string]string `json:"env,omitempty"`
+	Name    string            `json:"name"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
 }
 
 // GitConfig holds git workflow settings.
@@ -61,25 +61,25 @@ type GitConfig struct {
 
 // PolicyConfig holds policy engine settings.
 type PolicyConfig struct {
-	Mode            string // "enforce", "audit", "off"
-	MaxToolCalls    int    `json:"max_tool_calls_per_turn"`
+	Mode            string   // "enforce", "audit", "off"
+	MaxToolCalls    int      `json:"max_tool_calls_per_turn"`
 	BlockedCommands []string `json:"blocked_commands,omitempty"`
 	AllowedPaths    []string `json:"allowed_paths,omitempty"`
 }
 
 // Manager handles loading, saving, and accessing configuration.
 type Manager struct {
-	mu      sync.RWMutex
-	config  *Config
-	path    string
-	dirty   bool
-	hooks   []func(*Config)
+	mu     sync.RWMutex
+	config *Config
+	path   string
+	dirty  bool
+	hooks  []func(*Config)
 }
 
 // NewManager creates a config manager that loads from the given path.
 func NewManager(path string) (*Manager, error) {
 	m := &Manager{
-		path: path,
+		path:   path,
 		config: defaultConfig(),
 	}
 
@@ -255,8 +255,8 @@ func defaultConfig() *Config {
 			PRAutoCreate: false,
 		},
 		Policy: PolicyConfig{
-			Mode:           "enforce",
-			MaxToolCalls:   10,
+			Mode:            "enforce",
+			MaxToolCalls:    10,
 			BlockedCommands: []string{"rm -rf /", "sudo", "mkfs"},
 		},
 	}

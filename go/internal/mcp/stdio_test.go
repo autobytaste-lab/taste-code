@@ -2030,11 +2030,6 @@ func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
 }
 
 func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
-	helper := filepath.Join(t.TempDir(), "headers-helper.sh")
-	if err := os.WriteFile(helper, []byte("#!/bin/sh\nprintf '{\"X-Dynamic-Token\":\"from-helper\"}'\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-
 	var sawDynamicHeader bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Dynamic-Token") == "from-helper" {
@@ -2068,7 +2063,7 @@ func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
 		Name:          "remote",
 		Transport:     "http",
 		URL:           server.URL,
-		HeadersHelper: helper,
+		HeadersHelper: `printf '{"X-Dynamic-Token":"from-helper"}'`,
 	}}, 1000, 1000)
 
 	if _, err := manager.DiscoverTools(context.Background()); err != nil {
