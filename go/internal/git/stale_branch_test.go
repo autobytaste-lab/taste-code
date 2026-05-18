@@ -6,9 +6,9 @@ import (
 
 func TestStaleBranchInfo_DaysBehind(t *testing.T) {
 	tests := []struct {
-		name      string
-		commits   int
-		wantDays  int
+		name     string
+		commits  int
+		wantDays int
 	}{
 		{"zero commits", 0, 0},
 		{"one commit", 1, 1},
@@ -32,33 +32,33 @@ func TestStaleBranchInfo_DaysBehind(t *testing.T) {
 
 func TestIsStaleWithinThreshold(t *testing.T) {
 	tests := []struct {
-		name     string
-		info     *StaleBranchInfo
+		name      string
+		info      *StaleBranchInfo
 		threshold int
-		want     bool // expected return value of IsStaleWithinThreshold
+		want      bool // expected return value of IsStaleWithinThreshold
 	}{
 		{
 			name: "nil info",
 			info: nil, threshold: 3, want: false,
 		},
 		{
-			name: "fresh branch",
-			info: &StaleBranchInfo{Freshness: FreshnessFresh},
+			name:      "fresh branch",
+			info:      &StaleBranchInfo{Freshness: FreshnessFresh},
 			threshold: 3, want: false,
 		},
 		{
-			name: "stale but within threshold (1 day < 3)",
-			info: &StaleBranchInfo{Freshness: FreshnessStale, CommitsBehind: 2},
+			name:      "stale but within threshold (1 day < 3)",
+			info:      &StaleBranchInfo{Freshness: FreshnessStale, CommitsBehind: 2},
 			threshold: 3, want: true,
 		},
 		{
-			name: "stale and exceeds threshold (days >= threshold)",
-			info: &StaleBranchInfo{Freshness: FreshnessStale, CommitsBehind: 16}, // 20/5=4 days > 3
+			name:      "stale and exceeds threshold (days >= threshold)",
+			info:      &StaleBranchInfo{Freshness: FreshnessStale, CommitsBehind: 16}, // 20/5=4 days > 3
 			threshold: 3, want: false,
 		},
 		{
-			name: "exactly at threshold boundary",
-			info: &StaleBranchInfo{Freshness: FreshnessStale, CommitsBehind: 11}, // 15/5=3 days = 3
+			name:      "exactly at threshold boundary",
+			info:      &StaleBranchInfo{Freshness: FreshnessStale, CommitsBehind: 11}, // 15/5=3 days = 3
 			threshold: 3, want: false,
 		},
 	}
@@ -75,13 +75,13 @@ func TestIsStaleWithinThreshold(t *testing.T) {
 
 func TestStaleBranchInfo_Structure(t *testing.T) {
 	info := &StaleBranchInfo{
-		Freshness:   FreshnessStale,
+		Freshness:     FreshnessStale,
 		CommitsBehind: 7,
-		BaseBranch:  "origin/main",
-		BaseCommit:  "abc123",
-		LocalCommit: "def456",
-		Policy:      StalePolicyAutoMergeForward,
-		Message:     "branch is behind",
+		BaseBranch:    "origin/main",
+		BaseCommit:    "abc123",
+		LocalCommit:   "def456",
+		Policy:        StalePolicyAutoMergeForward,
+		Message:       "branch is behind",
 	}
 
 	if !info.IsStale() {
@@ -97,7 +97,7 @@ func TestStaleBranchInfo_Structure(t *testing.T) {
 
 func TestStaleBranchInfo_Diverged(t *testing.T) {
 	info := &StaleBranchInfo{
-		Freshness:   FreshnessDiverged,
+		Freshness:     FreshnessDiverged,
 		CommitsBehind: 3,
 		CommitsAhead:  5,
 		MissingFixes:  []string{"fix: main hotfix"},
@@ -200,9 +200,9 @@ func TestApplyPolicy_DivergedBranch(t *testing.T) {
 
 func TestFormatMissingFixes(t *testing.T) {
 	tests := []struct {
-		name string
+		name  string
 		fixes []string
-		want string
+		want  string
 	}{
 		{"empty", []string{}, "(none)"},
 		{"single", []string{"fix: timeout"}, "fix: timeout"},
@@ -261,7 +261,6 @@ func TestDetectStaleBranch_NoUpstream(t *testing.T) {
 		t.Errorf("default policy should be None when no upstream, got %v", info.Policy)
 	}
 }
-
 
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsHelper(s, substr))

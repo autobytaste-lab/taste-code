@@ -5,6 +5,6 @@
 //
 // # File layout
 //
-//   engine.go            — Mode, Action enums; Engine: checks whether a given action is permitted under the active policy
-//   recovery_recipes.go  — FailureScenario, RecoveryStep, EscalationPolicy: declarative recovery procedures for known failures
+//	engine.go            — Mode, Action enums; Engine: checks whether a given action is permitted under the active policy
+//	recovery_recipes.go  — FailureScenario, RecoveryStep, EscalationPolicy: declarative recovery procedures for known failures
 package policy

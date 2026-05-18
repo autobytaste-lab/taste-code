@@ -15,9 +15,9 @@ type CommitEntry struct {
 // Context holds Git-aware information gathered at startup for injection into the system prompt.
 // Mirrors rust/crates/runtime/src/git_context.rs::GitContext.
 type Context struct {
-	Branch        string           // Current branch name (empty if not in a git repo)
-	RecentCommits []CommitEntry    // Last 5 commits
-	StagedFiles   []string         // Files currently staged for commit
+	Branch        string        // Current branch name (empty if not in a git repo)
+	RecentCommits []CommitEntry // Last 5 commits
+	StagedFiles   []string      // Files currently staged for commit
 }
 
 const maxRecentCommits = 5

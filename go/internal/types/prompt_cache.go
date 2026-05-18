@@ -13,20 +13,20 @@ import (
 
 // Prompt cache constants.
 const (
-	defaultCompletionTTL     = 5 * time.Minute
-	defaultPromptTTL         = 5 * time.Minute
-	defaultCacheBreakMinDrop uint32 = 2000
-	maxSanitizedLength       = 80
+	defaultCompletionTTL             = 5 * time.Minute
+	defaultPromptTTL                 = 5 * time.Minute
+	defaultCacheBreakMinDrop  uint32 = 2000
+	maxSanitizedLength               = 80
 	requestFingerprintVersion uint32 = 1
-	requestFingerprintPrefix        = "v1"
+	requestFingerprintPrefix         = "v1"
 )
 
 // PromptCacheConfig holds configuration for the prompt cache.
 type PromptCacheConfig struct {
-	SessionID          string
-	CompletionTTL      time.Duration
-	PromptTTL          time.Duration
-	CacheBreakMinDrop  uint32
+	SessionID         string
+	CompletionTTL     time.Duration
+	PromptTTL         time.Duration
+	CacheBreakMinDrop uint32
 }
 
 func NewPromptCacheConfig(sessionID string) PromptCacheConfig {
@@ -40,11 +40,11 @@ func NewPromptCacheConfig(sessionID string) PromptCacheConfig {
 
 // PromptCachePaths holds filesystem paths for cache storage.
 type PromptCachePaths struct {
-	Root              string `json:"root"`
-	SessionDir        string `json:"session_dir"`
-	CompletionDir     string `json:"completion_dir"`
-	SessionStatePath  string `json:"session_state_path"`
-	StatsPath         string `json:"stats_path"`
+	Root             string `json:"root"`
+	SessionDir       string `json:"session_dir"`
+	CompletionDir    string `json:"completion_dir"`
+	SessionStatePath string `json:"session_state_path"`
+	StatsPath        string `json:"stats_path"`
 }
 
 func ForSessionPaths(sessionID string) PromptCachePaths {
@@ -67,29 +67,29 @@ func (p *PromptCachePaths) CompletionEntryPath(requestHash string) string {
 
 // PromptCacheStats tracks cache statistics.
 type PromptCacheStats struct {
-	TrackedRequests              uint64 `json:"tracked_requests"`
-	CompletionCacheHits          uint64 `json:"completion_cache_hits"`
-	CompletionCacheMisses        uint64 `json:"completion_cache_misses"`
-	CompletionCacheWrites        uint64 `json:"completion_cache_writes"`
-	ExpectedInvalidations        uint64 `json:"expected_invalidations"`
-	UnexpectedCacheBreaks        uint64 `json:"unexpected_cache_breaks"`
-	TotalCacheCreationInputTokens uint64 `json:"total_cache_creation_input_tokens"`
-	TotalCacheReadInputTokens    uint64 `json:"total_cache_read_input_tokens"`
-	LastCacheCreationInputTokens *uint32 `json:"last_cache_creation_input_tokens,omitempty"`
-	LastCacheReadInputTokens     *uint32 `json:"last_cache_read_input_tokens,omitempty"`
-	LastRequestHash              *string `json:"last_request_hash,omitempty"`
-	LastCompletionCacheKey       *string `json:"last_completion_cache_key,omitempty"`
-	LastBreakReason              *string `json:"last_break_reason,omitempty"`
-	LastCacheSource              *string `json:"last_cache_source,omitempty"`
+	TrackedRequests               uint64  `json:"tracked_requests"`
+	CompletionCacheHits           uint64  `json:"completion_cache_hits"`
+	CompletionCacheMisses         uint64  `json:"completion_cache_misses"`
+	CompletionCacheWrites         uint64  `json:"completion_cache_writes"`
+	ExpectedInvalidations         uint64  `json:"expected_invalidations"`
+	UnexpectedCacheBreaks         uint64  `json:"unexpected_cache_breaks"`
+	TotalCacheCreationInputTokens uint64  `json:"total_cache_creation_input_tokens"`
+	TotalCacheReadInputTokens     uint64  `json:"total_cache_read_input_tokens"`
+	LastCacheCreationInputTokens  *uint32 `json:"last_cache_creation_input_tokens,omitempty"`
+	LastCacheReadInputTokens      *uint32 `json:"last_cache_read_input_tokens,omitempty"`
+	LastRequestHash               *string `json:"last_request_hash,omitempty"`
+	LastCompletionCacheKey        *string `json:"last_completion_cache_key,omitempty"`
+	LastBreakReason               *string `json:"last_break_reason,omitempty"`
+	LastCacheSource               *string `json:"last_cache_source,omitempty"`
 }
 
 // CacheBreakEvent records when the prompt cache breaks.
 type CacheBreakEvent struct {
-	Unexpected                  bool    `json:"unexpected"`
-	Reason                      string  `json:"reason"`
+	Unexpected                   bool   `json:"unexpected"`
+	Reason                       string `json:"reason"`
 	PreviousCacheReadInputTokens uint32 `json:"previous_cache_read_input_tokens"`
 	CurrentCacheReadInputTokens  uint32 `json:"current_cache_read_input_tokens"`
-	TokenDrop                   uint32  `json:"token_drop"`
+	TokenDrop                    uint32 `json:"token_drop"`
 }
 
 // PromptCacheRecord is the result of recording usage.
@@ -100,28 +100,28 @@ type PromptCacheRecord struct {
 
 // TrackedPromptState tracks state for cache break detection.
 type TrackedPromptState struct {
-	ObservedAtUnixSecs     uint64 `json:"observed_at_unix_secs"`
-	FingerprintVersion     uint32 `json:"fingerprint_version"`
-	ModelHash              uint64 `json:"model_hash"`
-	SystemHash             uint64 `json:"system_hash"`
-	ToolsHash              uint64 `json:"tools_hash"`
-	MessagesHash           uint64 `json:"messages_hash"`
-	CacheReadInputTokens   uint32 `json:"cache_read_input_tokens"`
+	ObservedAtUnixSecs   uint64 `json:"observed_at_unix_secs"`
+	FingerprintVersion   uint32 `json:"fingerprint_version"`
+	ModelHash            uint64 `json:"model_hash"`
+	SystemHash           uint64 `json:"system_hash"`
+	ToolsHash            uint64 `json:"tools_hash"`
+	MessagesHash         uint64 `json:"messages_hash"`
+	CacheReadInputTokens uint32 `json:"cache_read_input_tokens"`
 }
 
 // CompletionCacheEntry is a cached API response.
 type CompletionCacheEntry struct {
-	CachedAtUnixSecs    uint64 `json:"cached_at_unix_secs"`
-	FingerprintVersion  uint32 `json:"fingerprint_version"`
-	Response            string `json:"response"` // JSON-serialized MessageResponse
+	CachedAtUnixSecs   uint64 `json:"cached_at_unix_secs"`
+	FingerprintVersion uint32 `json:"fingerprint_version"`
+	Response           string `json:"response"` // JSON-serialized MessageResponse
 }
 
 // PromptCache is a file-based prompt cache with completion caching and break detection.
 type PromptCache struct {
-	mu      sync.Mutex
-	config  PromptCacheConfig
-	paths   PromptCachePaths
-	stats   PromptCacheStats
+	mu       sync.Mutex
+	config   PromptCacheConfig
+	paths    PromptCachePaths
+	stats    PromptCacheStats
 	previous *TrackedPromptState
 }
 
@@ -136,9 +136,9 @@ func WithConfig(config PromptCacheConfig) *PromptCache {
 		stats = &PromptCacheStats{}
 	}
 	return &PromptCache{
-		config:  config,
-		paths:   paths,
-		stats:   *stats,
+		config:   config,
+		paths:    paths,
+		stats:    *stats,
 		previous: nil,
 	}
 }
@@ -292,11 +292,11 @@ func detectCacheBreak(config *PromptCacheConfig, previous *TrackedPromptState, c
 			previous.FingerprintVersion, current.FingerprintVersion)
 		tokenDrop := prevCacheRead(previous) - current.CacheReadInputTokens
 		return &CacheBreakEvent{
-			Unexpected:                 false,
-			Reason:                     reason,
+			Unexpected:                   false,
+			Reason:                       reason,
 			PreviousCacheReadInputTokens: prevCacheRead(previous),
 			CurrentCacheReadInputTokens:  current.CacheReadInputTokens,
-			TokenDrop:                   tokenDrop,
+			TokenDrop:                    tokenDrop,
 		}
 	}
 
@@ -371,9 +371,9 @@ func persistState(pc *PromptCache) {
 func writeCompletionEntry(paths *PromptCachePaths, requestHash string, responseJSON string) {
 	os.MkdirAll(paths.CompletionDir, 0755)
 	entry := CompletionCacheEntry{
-		CachedAtUnixSecs:    uint64(time.Now().Unix()),
-		FingerprintVersion:  requestFingerprintVersion,
-		Response:            responseJSON,
+		CachedAtUnixSecs:   uint64(time.Now().Unix()),
+		FingerprintVersion: requestFingerprintVersion,
+		Response:           responseJSON,
 	}
 	writeJSON(paths.CompletionEntryPath(requestHash), entry)
 }

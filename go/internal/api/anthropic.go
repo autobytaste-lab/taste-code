@@ -28,15 +28,15 @@ const (
 // anthropicRequestIDHeader and altAnthropicRequestIDHeader are local copies
 // since the ones in openai_compat.go are not exported.
 const (
-	anthropicRequestIDHeader         = "request-id"
-	altAnthropicRequestIDHeader      = "x-request-id"
+	anthropicRequestIDHeader    = "request-id"
+	altAnthropicRequestIDHeader = "x-request-id"
 )
 
 // AuthSource represents how we authenticate with the Anthropic API.
 type AuthSource struct {
-	kind         authSourceKind
-	apiKey       string
-	bearerToken  string
+	kind        authSourceKind
+	apiKey      string
+	bearerToken string
 }
 
 type authSourceKind int
@@ -249,14 +249,14 @@ func refreshToken(cfg *OAuthConfig, refreshToken string, scopes []string) (*OAut
 // --- Retry Logic with Jittered Backoff ---
 
 type retryConfig struct {
-	maxRetries    uint32
+	maxRetries     uint32
 	initialBackoff time.Duration
 	maxBackoff     time.Duration
 }
 
 func defaultRetryConfig() *retryConfig {
 	return &retryConfig{
-		maxRetries:    defaultMaxRetries,
+		maxRetries:     defaultMaxRetries,
 		initialBackoff: defaultInitialBackoff,
 		maxBackoff:     defaultMaxBackoff,
 	}
@@ -387,9 +387,9 @@ func (t *SessionTracer) RecordAnalytics(eventType string, action string, propert
 	defer t.mu.Unlock()
 
 	event := map[string]interface{}{
-		"type":     eventType,
-		"action":   action,
-		"session":  t.sessionID,
+		"type":       eventType,
+		"action":     action,
+		"session":    t.sessionID,
 		"properties": properties,
 	}
 	data, _ := json.Marshal(event)
@@ -412,22 +412,22 @@ func (t *SessionTracer) RecordHTTPRequestStarted(attempt uint32, method string, 
 // RecordHTTPRequestSucceeded records a successful HTTP request.
 func (t *SessionTracer) RecordHTTPRequestSucceeded(attempt uint32, method string, path string, statusCode uint16, requestID string) {
 	t.RecordAnalytics("http", "request_succeeded", map[string]interface{}{
-		"attempt":    attempt,
-		"method":     method,
-		"path":       path,
+		"attempt":     attempt,
+		"method":      method,
+		"path":        path,
 		"status_code": statusCode,
-		"request_id": requestID,
+		"request_id":  requestID,
 	})
 }
 
 // RecordHTTPRequestFailed records a failed HTTP request.
 func (t *SessionTracer) RecordHTTPRequestFailed(attempt uint32, method string, path string, errorMessage string, retryable bool) {
 	t.RecordAnalytics("http", "request_failed", map[string]interface{}{
-		"attempt":    attempt,
-		"method":     method,
-		"path":       path,
-		"error":      errorMessage,
-		"retryable":  retryable,
+		"attempt":   attempt,
+		"method":    method,
+		"path":      path,
+		"error":     errorMessage,
+		"retryable": retryable,
 	})
 }
 
@@ -506,13 +506,13 @@ func (p *AnthropicRequestProfile) RenderJSONBody(body map[string]interface{}) ma
 
 // AnthropicClient is a dedicated client for the Anthropic API with full feature support.
 type AnthropicClient struct {
-	httpClient          *http.Client
-	auth                *AuthSource
-	baseURL             string
-	retryConfig         *retryConfig
-	requestProfile      *AnthropicRequestProfile
-	sessionTracer       *SessionTracer
-	promptCacheEnabled  bool
+	httpClient            *http.Client
+	auth                  *AuthSource
+	baseURL               string
+	retryConfig           *retryConfig
+	requestProfile        *AnthropicRequestProfile
+	sessionTracer         *SessionTracer
+	promptCacheEnabled    bool
 	lastPromptCacheRecord map[string]interface{}
 }
 
@@ -521,11 +521,11 @@ type AnthropicClientOption func(*AnthropicClient)
 
 func newAnthropicClient(auth *AuthSource, opts ...AnthropicClientOption) *AnthropicClient {
 	c := &AnthropicClient{
-		httpClient:          BuildHTTPClientOrDefault(),
-		auth:                auth,
-		baseURL:             anthropicDefaultBaseURL,
-		retryConfig:         defaultRetryConfig(),
-		requestProfile:      &AnthropicRequestProfile{},
+		httpClient:            BuildHTTPClientOrDefault(),
+		auth:                  auth,
+		baseURL:               anthropicDefaultBaseURL,
+		retryConfig:           defaultRetryConfig(),
+		requestProfile:        &AnthropicRequestProfile{},
 		lastPromptCacheRecord: make(map[string]interface{}),
 	}
 	for _, opt := range opts {
@@ -712,8 +712,8 @@ func (c *AnthropicClient) RecordUsageAnalytics(requestID string, totalTokens int
 		return
 	}
 	c.sessionTracer.RecordAnalytics("api", "message_usage", map[string]interface{}{
-		"request_id":        requestID,
-		"total_tokens":      totalTokens,
+		"request_id":         requestID,
+		"total_tokens":       totalTokens,
 		"estimated_cost_usd": fmt.Sprintf("$%.4f", costUSD),
 	})
 }
@@ -757,7 +757,6 @@ func (c *AnthropicClient) recordFailure(attempt uint32, err error) {
 		)
 	}
 }
-
 
 func isRetryableError(err error) bool {
 	if err == nil {

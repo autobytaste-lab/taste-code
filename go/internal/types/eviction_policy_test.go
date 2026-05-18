@@ -26,8 +26,6 @@ func TestNewEvictionPolicy(t *testing.T) {
 	}
 }
 
-
-
 func TestWithMaxEntries(t *testing.T) {
 	p := NewEvictionPolicy().WithMaxEntries(100)
 	if p.MaxEntries == nil || *p.MaxEntries != 100 {

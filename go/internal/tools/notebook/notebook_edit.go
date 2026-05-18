@@ -100,8 +100,8 @@ func ExecuteNotebookEdit(input NotebookEditInput) (*NotebookEditOutput, error) {
 			}
 			targetIndex = &idx
 		}
-	// Insert without cell_id appends at the end; no index needed.
-default:
+		// Insert without cell_id appends at the end; no index needed.
+	default:
 		return nil, fmt.Errorf("unknown edit_mode: %s", editMode)
 	}
 

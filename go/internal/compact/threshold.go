@@ -54,9 +54,9 @@ func (c *ThresholdConfig) Equal(other *ThresholdConfig) bool {
 type SessionSize int
 
 const (
-	SessionSizeSmall   SessionSize = 0
-	SessionSizeMedium  SessionSize = 1
-	SessionSizeLarge   SessionSize = 2
+	SessionSizeSmall  SessionSize = 0
+	SessionSizeMedium SessionSize = 1
+	SessionSizeLarge  SessionSize = 2
 )
 
 // SessionSizeFromString converts a string to a SessionSize, defaulting to Medium for unknown values.
@@ -85,9 +85,9 @@ func (d *DynamicThreshold) Reason() string { return d.reason }
 
 // ThresholdConfigWithCodebase holds the configurable thresholds for codebase-aware dynamic calculation.
 type ThresholdConfigWithCodebase struct {
-	BaseMultiplier   float64 `json:"base_multiplier"`    // e.g., 3.0 means threshold = 3 × codebase_tokens
-	MinThreshold     uint32  `json:"min_threshold"`      // never go below this value
-	MaxThreshold     uint32  `json:"max_threshold"`      // never exceed this value
+	BaseMultiplier float64 `json:"base_multiplier"` // e.g., 3.0 means threshold = 3 × codebase_tokens
+	MinThreshold   uint32  `json:"min_threshold"`   // never go below this value
+	MaxThreshold   uint32  `json:"max_threshold"`   // never exceed this value
 }
 
 // DefaultThresholdConfigWithCodebase returns the default configuration for codebase-aware thresholds.
@@ -117,7 +117,9 @@ type DynamicThresholdFromCodebase struct {
 }
 
 // AutoCompactionInputTokens returns the auto-compaction input token threshold.
-func (d *DynamicThresholdFromCodebase) AutoCompactionInputTokens() uint32 { return d.autoCompactionInputTokens }
+func (d *DynamicThresholdFromCodebase) AutoCompactionInputTokens() uint32 {
+	return d.autoCompactionInputTokens
+}
 
 // SessionMaxTokens returns the estimated session max tokens (1.5× compaction threshold).
 func (d *DynamicThresholdFromCodebase) SessionMaxTokens() uint32 { return d.sessionMaxTokens }

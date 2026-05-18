@@ -351,9 +351,9 @@ func TestStripBetaBodyFields(t *testing.T) {
 		{
 			name: "remove betas",
 			input: map[string]interface{}{
-				"betas":       []string{"test"},
-				"model":       "claude-3-opus",
-				"max_tokens":  1024,
+				"betas":      []string{"test"},
+				"model":      "claude-3-opus",
+				"max_tokens": 1024,
 			},
 			expected: map[string]interface{}{
 				"model":      "claude-3-opus",
@@ -373,19 +373,19 @@ func TestStripBetaBodyFields(t *testing.T) {
 		{
 			name: "convert stop array to stop_sequences",
 			input: map[string]interface{}{
-				"stop": []interface{}{"\n\nHuman:", "\n\nAssistant:"},
-				"model":  "claude-3-opus",
+				"stop":  []interface{}{"\n\nHuman:", "\n\nAssistant:"},
+				"model": "claude-3-opus",
 			},
 			expected: map[string]interface{}{
-				"model":         "claude-3-opus",
+				"model":          "claude-3-opus",
 				"stop_sequences": []interface{}{"\n\nHuman:", "\n\nAssistant:"},
 			},
 		},
 		{
 			name: "remove stop scalar",
 			input: map[string]interface{}{
-				"stop":    "\n\nHuman:",
-				"model":   "claude-3-opus",
+				"stop":  "\n\nHuman:",
+				"model": "claude-3-opus",
 			},
 			expected: map[string]interface{}{
 				"model": "claude-3-opus",
@@ -543,7 +543,7 @@ func TestAnthropicRequestProfile(t *testing.T) {
 	// WithExtraBodyParam
 	profile.WithExtraBodyParam("custom_param", "value")
 	body := profile.RenderJSONBody(map[string]interface{}{
-		"model":    "claude-3-opus",
+		"model":      "claude-3-opus",
 		"max_tokens": 1024,
 	})
 	if _, ok := body["betas"]; !ok {
@@ -558,8 +558,8 @@ func TestAnthropicRequestProfile(t *testing.T) {
 
 func TestModelTokenLimit(t *testing.T) {
 	tests := []struct {
-		model  string
-		limit  int
+		model string
+		limit int
 	}{
 		{"claude-opus-4", 200000},
 		{"claude-sonnet-4", 200000},
@@ -607,15 +607,15 @@ func TestParseAnthropicError(t *testing.T) {
 		expected string
 	}{
 		{
-			name: "structured error",
-			status: 400,
-			body: `{"error": {"type": "invalid_request_error", "message": "bad request"}}`,
+			name:     "structured error",
+			status:   400,
+			body:     `{"error": {"type": "invalid_request_error", "message": "bad request"}}`,
 			expected: "Anthropic API error (400) [invalid_request_error]: bad request",
 		},
 		{
-			name: "unstructured error",
-			status: 500,
-			body: `Internal Server Error`,
+			name:     "unstructured error",
+			status:   500,
+			body:     `Internal Server Error`,
 			expected: "Anthropic API error (500): Internal Server Error",
 		},
 	}
@@ -637,9 +637,9 @@ func TestParseAnthropicError(t *testing.T) {
 
 func TestIsRetryableError(t *testing.T) {
 	tests := []struct {
-		name  string
-		err   error
-		want  bool
+		name string
+		err  error
+		want bool
 	}{
 		{"nil", nil, false},
 		{"timeout", os.ErrDeadlineExceeded, true}, // contains "deadline" not "timeout" but let's check actual behavior
@@ -670,8 +670,8 @@ func TestIsRetryableError(t *testing.T) {
 
 type netError struct{ msg string }
 
-func (e *netError) Error() string   { return e.msg }
-func (e *netError) Unwrap() error   { return nil }
+func (e *netError) Error() string { return e.msg }
+func (e *netError) Unwrap() error { return nil }
 
 // --- AnthropicClient integration tests with mock server ---
 
@@ -838,5 +838,5 @@ func TestEnvNonEmpty(t *testing.T) {
 
 // --- Helper functions ---
 
-func ptrUint64(v uint64) *uint64  { return &v }
+func ptrUint64(v uint64) *uint64 { return &v }
 func ptrString(v string) *string { return &v }
