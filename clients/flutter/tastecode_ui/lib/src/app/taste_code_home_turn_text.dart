@@ -273,33 +273,16 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _scrollToBottom({bool immediate = false}) {
-    final scheduledAlready = _scrollToBottomScheduled ||
-        _scrollToBottomThrottleTimer?.isActive == true;
     _chatPerformanceProbe.recordScrollToBottom(
       immediate: immediate,
-      scheduledAlready: scheduledAlready,
-      throttled: scheduledAlready,
+      scheduledAlready: false,
+      throttled: false,
     );
-    if (!_scrollController.hasClients) {
-      return;
-    }
-    if (immediate && !_isScrollNearBottom()) {
-      return;
-    }
-    _pendingScrollToBottomImmediate =
-        _pendingScrollToBottomImmediate || immediate;
-    final now = DateTime.now();
-    final last = _lastScrollToBottomAt;
-    final elapsed = last == null ? null : now.difference(last);
-    const minInterval = Duration(milliseconds: 160);
-    if (elapsed == null || elapsed >= minInterval) {
-      _performScrollToBottom();
-      return;
-    }
-    _scrollToBottomThrottleTimer ??= Timer(minInterval - elapsed, () {
-      _scrollToBottomThrottleTimer = null;
-      _performScrollToBottom();
-    });
+
+    // Do not automatically move the chat viewport when messages, streaming
+    // output, hydration, or background updates arrive. Keeping this method as
+    // the central no-op preserves existing call sites while allowing users to
+    // control the conversation scroll position manually.
   }
 
   bool _isScrollNearBottom() {
@@ -309,34 +292,5 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     final position = _scrollController.position;
     final distanceFromBottom = position.maxScrollExtent - position.pixels;
     return distanceFromBottom <= 220;
-  }
-
-  void _performScrollToBottom() {
-    if (_scrollToBottomScheduled) {
-      return;
-    }
-    _scrollToBottomScheduled = true;
-    final immediate = _pendingScrollToBottomImmediate;
-    _pendingScrollToBottomImmediate = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollToBottomScheduled = false;
-      if (!mounted) {
-        return;
-      }
-      if (!_scrollController.hasClients) {
-        return;
-      }
-      _lastScrollToBottomAt = DateTime.now();
-      final target = _scrollController.position.maxScrollExtent;
-      if (immediate) {
-        _scrollController.jumpTo(target);
-        return;
-      }
-      _scrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
-    });
   }
 }

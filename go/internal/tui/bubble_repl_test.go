@@ -328,6 +328,51 @@ func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 120
+	model.height = 40
+
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("inspect")})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: "I'll inspect the file"})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
+		ToolUseID: "tool-1",
+		Name:      "read_file",
+		Input:     `{"path":"README.md"}`,
+		Output:    "README contents",
+	}})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleStreamDeltaMsg{Text: " and then explain the result."})
+	model = next.(bubbleREPLModel)
+	next, _ = model.Update(bubbleSubmitDoneMsg{Result: BubbleREPLSubmitResult{
+		Output: "I'll inspect the file and then explain the result.",
+	}, Duration: time.Second})
+	model = next.(bubbleREPLModel)
+
+	var assistantEntries []bubbleEntry
+	for _, entry := range model.history {
+		if entry.Role == "assistant" {
+			assistantEntries = append(assistantEntries, entry)
+		}
+	}
+	if len(assistantEntries) != 1 {
+		t.Fatalf("assistant entries = %d, want 1: %#v", len(assistantEntries), model.history)
+	}
+	if assistantEntries[0].Content != "I'll inspect the file and then explain the result." {
+		t.Fatalf("assistant content = %q", assistantEntries[0].Content)
+	}
+	plain := stripANSI(model.View())
+	if !strings.Contains(plain, "● I'll inspect the file and then explain the result.") {
+		t.Fatalf("view should show complete assistant sentence before tool section:\n%s", plain)
+	}
+}
+
 func TestPixelRobotTigerLogoMatchesReferenceFootprint(t *testing.T) {
 	logo := pixelRobotTigerLogo()
 	lines := strings.Split(logo, "\n")

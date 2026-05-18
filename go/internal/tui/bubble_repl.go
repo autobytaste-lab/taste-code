@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
@@ -1846,6 +1847,12 @@ func contextProgressBar(used, maxTokens uint32, width int) string {
 
 func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 	idx := m.streamingAssistantIndex()
+	if idx < 0 && m.lastHistoryRole() == "tool" && isAssistantContinuationDelta(delta) {
+		idx = m.latestAssistantBeforeTrailingToolsIndex()
+		if idx >= 0 {
+			m.history[idx].Streaming = true
+		}
+	}
 	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1
@@ -2485,6 +2492,32 @@ func (m bubbleREPLModel) streamingAssistantIndex() int {
 func (m bubbleREPLModel) streamingAssistantContentEmpty() bool {
 	idx := m.streamingAssistantIndex()
 	return idx >= 0 && strings.TrimSpace(m.history[idx].Content) == ""
+}
+
+func isAssistantContinuationDelta(delta string) bool {
+	if delta == "" {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(delta)
+	return first == ' ' || first == '\t' || first == '\n' || first == '\r'
+}
+
+func (m bubbleREPLModel) latestAssistantBeforeTrailingToolsIndex() int {
+	for i := len(m.history) - 1; i >= 0; i-- {
+		switch m.history[i].Role {
+		case "tool":
+			continue
+		case "assistant":
+			return i
+		case "user":
+			return -1
+		default:
+			if strings.TrimSpace(m.history[i].Role) != "" {
+				return -1
+			}
+		}
+	}
+	return -1
 }
 
 func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
