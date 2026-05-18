@@ -646,3 +646,53 @@ func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
 		t.Fatalf("report missing synthesized detail:\n%s", report)
 	}
 }
+
+func TestStartTeamOrchestratorCancelsPreviousRunForSameTeam(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	team := defaultTeamRegistry.Create("duplicate coordination", []string{"task-a"}, []string{"agent-a"})
+
+	started := make(chan context.Context, 2)
+	releaseSecond := make(chan struct{})
+	restore := InstallTeamOrchestratorForTest(func(ctx context.Context, _ *TeamRegistry, _ Team, _ teamOrchestratorOptions) {
+		started <- ctx
+		select {
+		case <-ctx.Done():
+		case <-releaseSecond:
+		}
+	})
+	defer restore()
+
+	startTeamOrchestrator(defaultTeamRegistry, team, teamOrchestratorOptions{Enabled: true, Timeout: time.Second})
+	var first context.Context
+	select {
+	case first = <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for first orchestrator")
+	}
+
+	startTeamOrchestrator(defaultTeamRegistry, team, teamOrchestratorOptions{Enabled: true, Timeout: time.Second})
+	var second context.Context
+	select {
+	case second = <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for second orchestrator")
+	}
+	if first == second {
+		t.Fatalf("expected distinct orchestrator contexts")
+	}
+	select {
+	case <-first.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatalf("first orchestrator was not canceled when replacement started")
+	}
+	if !cancelTeamOrchestrator(team.TeamID) {
+		t.Fatalf("expected current orchestrator to be registered")
+	}
+	select {
+	case <-second.Done():
+	case <-time.After(2 * time.Second):
+		close(releaseSecond)
+		t.Fatalf("second orchestrator was not canceled")
+	}
+}

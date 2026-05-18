@@ -38,8 +38,14 @@ var (
 	teamOrchestratorMu       sync.RWMutex
 	defaultTeamOrchestrate   TeamOrchestratorRunner = runTeamOrchestrator
 	teamOrchestratorCancelMu sync.Mutex
-	teamOrchestratorCancels  = map[string]context.CancelFunc{}
+	teamOrchestratorCancels  = map[string]teamOrchestratorCancelEntry{}
+	teamOrchestratorSeq      uint64
 )
+
+type teamOrchestratorCancelEntry struct {
+	cancel context.CancelFunc
+	seq    uint64
+}
 
 func InstallTeamOrchestratorForTest(runner TeamOrchestratorRunner) func() {
 	teamOrchestratorMu.Lock()
@@ -87,15 +93,11 @@ func startTeamOrchestrator(registry *TeamRegistry, team Team, opts teamOrchestra
 		team = updated
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	teamOrchestratorCancelMu.Lock()
-	teamOrchestratorCancels[team.TeamID] = cancel
-	teamOrchestratorCancelMu.Unlock()
+	seq := registerTeamOrchestratorCancel(team.TeamID, cancel)
 	go func() {
 		defer func() {
 			cancel()
-			teamOrchestratorCancelMu.Lock()
-			delete(teamOrchestratorCancels, team.TeamID)
-			teamOrchestratorCancelMu.Unlock()
+			unregisterTeamOrchestratorCancel(team.TeamID, seq)
 		}()
 		currentTeamOrchestratorRunner()(ctx, registry, team, opts)
 	}()
@@ -131,18 +133,34 @@ func startTeamWorkflowOrchestrator(registry *TeamRegistry, team Team, workflow t
 		team = updated
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	teamOrchestratorCancelMu.Lock()
-	teamOrchestratorCancels[team.TeamID] = cancel
-	teamOrchestratorCancelMu.Unlock()
+	seq := registerTeamOrchestratorCancel(team.TeamID, cancel)
 	go func() {
 		defer func() {
 			cancel()
-			teamOrchestratorCancelMu.Lock()
-			delete(teamOrchestratorCancels, team.TeamID)
-			teamOrchestratorCancelMu.Unlock()
+			unregisterTeamOrchestratorCancel(team.TeamID, seq)
 		}()
 		runTeamWorkflowOrchestrator(ctx, registry, team, workflow, opts, defaults, initialAgentIDs)
 	}()
+}
+
+func registerTeamOrchestratorCancel(teamID string, cancel context.CancelFunc) uint64 {
+	teamOrchestratorCancelMu.Lock()
+	defer teamOrchestratorCancelMu.Unlock()
+	teamOrchestratorSeq++
+	seq := teamOrchestratorSeq
+	if previous, ok := teamOrchestratorCancels[teamID]; ok && previous.cancel != nil {
+		previous.cancel()
+	}
+	teamOrchestratorCancels[teamID] = teamOrchestratorCancelEntry{cancel: cancel, seq: seq}
+	return seq
+}
+
+func unregisterTeamOrchestratorCancel(teamID string, seq uint64) {
+	teamOrchestratorCancelMu.Lock()
+	defer teamOrchestratorCancelMu.Unlock()
+	if current, ok := teamOrchestratorCancels[teamID]; ok && current.seq == seq {
+		delete(teamOrchestratorCancels, teamID)
+	}
 }
 
 func cancelTeamOrchestrator(teamID string) bool {
@@ -151,10 +169,10 @@ func cancelTeamOrchestrator(teamID string) bool {
 		return false
 	}
 	teamOrchestratorCancelMu.Lock()
-	cancel, ok := teamOrchestratorCancels[teamID]
+	entry, ok := teamOrchestratorCancels[teamID]
 	teamOrchestratorCancelMu.Unlock()
-	if ok && cancel != nil {
-		cancel()
+	if ok && entry.cancel != nil {
+		entry.cancel()
 	}
 	return ok
 }
