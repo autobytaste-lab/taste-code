@@ -104,6 +104,7 @@ part 'components/sidebar_history.dart';
 part 'components/sidebar_projects.dart';
 part 'components/sidebar_settings.dart';
 part 'components/mcp_provider_widgets.dart';
+part 'components/mcp_marketplace_models.dart';
 part 'components/plugin_marketplace_page.dart';
 part 'components/plugin_marketplace_widgets.dart';
 part 'components/provider_settings_panel.dart';
