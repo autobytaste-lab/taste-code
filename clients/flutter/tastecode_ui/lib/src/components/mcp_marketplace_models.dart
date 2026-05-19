@@ -60,29 +60,20 @@ BeginnerMcpSetupType beginnerMcpSetupTypeFor(
   McpMarketplaceTemplate template,
 ) {
   final haystack = beginnerMcpTemplateHaystack(template);
-  final envRequiresSecret = template.env.entries.any(
-    (entry) =>
-        beginnerMcpLooksLikeSecretKey(entry.key) ||
-        beginnerMcpLooksLikeSecretReference(entry.value),
-  );
-  final headersRequireSecret = template.headers.entries.any(
-    (entry) =>
-        beginnerMcpLooksLikeSecretKey(entry.key) ||
-        beginnerMcpLooksLikeSecretReference(entry.value),
-  );
-  final looksOAuth = containsAny(haystack, const [
-    'oauth',
-    'sign in',
-    'signin',
-    'login',
-    'githubcopilot',
-    'github',
-  ]);
-
-  if (looksOAuth && !envRequiresSecret) {
+  final hasSecretEnv = template.env.keys.any(beginnerMcpLooksLikeSecretKey) ||
+      template.env.values.any(beginnerMcpLooksLikeSecretReference) ||
+      template.headers.keys.any(beginnerMcpLooksLikeSecretKey) ||
+      template.headers.values.any(beginnerMcpLooksLikeSecretReference);
+  final hasOAuth = haystack.contains('oauth') ||
+      haystack.contains('sign in') ||
+      haystack.contains('login') ||
+      haystack.contains('githubcopilot.com/mcp');
+  if (hasOAuth) {
     return beginnerMcpSignInSetup;
   }
-  if (envRequiresSecret || headersRequireSecret) {
+  if (hasSecretEnv ||
+      haystack.contains('api key') ||
+      haystack.contains('token')) {
     return beginnerMcpPasteKeySetup;
   }
   if (template.command.trim().isNotEmpty ||
@@ -95,139 +86,92 @@ BeginnerMcpSetupType beginnerMcpSetupTypeFor(
 List<BeginnerMcpMarketplaceSection> beginnerMcpMarketplaceSections(
   List<McpMarketplaceTemplate> templates,
 ) {
-  final grouped = <String, List<McpMarketplaceTemplate>>{};
+  final buckets = <String, List<McpMarketplaceTemplate>>{
+    'Manage code': [],
+    'Search the web': [],
+    'Deploy apps': [],
+    'Read documents': [],
+    'Work with data': [],
+    'Automation': [],
+  };
   for (final template in templates) {
-    final category = beginnerMcpCategoryFor(template);
-    grouped
-        .putIfAbsent(category, () => <McpMarketplaceTemplate>[])
-        .add(template);
+    buckets[beginnerMcpCategoryFor(template)]!.add(template);
   }
-
-  final sections = <BeginnerMcpMarketplaceSection>[];
-  for (final label in _beginnerMcpCategoryOrder) {
-    final categoryTemplates = grouped.remove(label);
-    if (categoryTemplates == null || categoryTemplates.isEmpty) {
-      continue;
-    }
-    categoryTemplates.sort(compareMcpTemplates);
-    sections.add(
-      BeginnerMcpMarketplaceSection(
-        label: label,
-        description: beginnerMcpCategoryDescription(label),
-        templates: List.unmodifiable(categoryTemplates),
-      ),
-    );
-  }
-
-  final remainingLabels = grouped.keys.toList()..sort();
-  for (final label in remainingLabels) {
-    final categoryTemplates = grouped[label]!..sort(compareMcpTemplates);
-    sections.add(
-      BeginnerMcpMarketplaceSection(
-        label: label,
-        description: beginnerMcpCategoryDescription(label),
-        templates: List.unmodifiable(categoryTemplates),
-      ),
-    );
-  }
-  return List.unmodifiable(sections);
+  return [
+    for (final entry in buckets.entries)
+      if (entry.value.isNotEmpty)
+        BeginnerMcpMarketplaceSection(
+          label: entry.key,
+          description: beginnerMcpCategoryDescription(entry.key),
+          templates: List.unmodifiable(entry.value..sort(compareMcpTemplates)),
+        ),
+  ];
 }
 
 McpProviderItem? beginnerMcpInstalledProviderFor(
   McpMarketplaceTemplate template,
   List<McpProviderItem> providers,
 ) {
-  final templateKey = _beginnerMcpToken(template.key);
-  final templateName =
-      _beginnerMcpToken(beginnerMcpTemplateDisplayName(template));
-  if (templateKey.isEmpty && templateName.isEmpty) {
-    return null;
-  }
-
+  final key = template.key.trim().toLowerCase();
+  final name = template.name.trim().toLowerCase();
   for (final provider in providers) {
-    final fields = [
-      provider.id,
-      provider.displayName,
-      provider.declaredName,
-      provider.runtimeName,
-      provider.pluginName,
-    ].map(_beginnerMcpToken).where((value) => value.isNotEmpty);
-    for (final field in fields) {
-      if (_beginnerMcpTokenMatches(field, templateKey) ||
-          _beginnerMcpTokenMatches(field, templateName)) {
-        return provider;
-      }
+    final id = provider.id.trim().toLowerCase();
+    final runtime = provider.runtimeName.trim().toLowerCase();
+    final display = provider.displayName.trim().toLowerCase();
+    if (key.isNotEmpty &&
+        (id == key ||
+            id.endsWith(':$key') ||
+            runtime == key ||
+            display == key)) {
+      return provider;
+    }
+    if (name.isNotEmpty && (display == name || runtime == name)) {
+      return provider;
     }
   }
   return null;
 }
 
 String beginnerMcpPlainError(Object error) {
-  final text = error.toString().trim();
-  final normalized = text.toLowerCase();
-  if (containsAny(normalized, const [
-    'template_missing_parameters',
-    'missing token',
-    'missing secret',
-    'missing api key',
-    'missing key',
-  ])) {
+  final message = error.toString().toLowerCase();
+  if (message.contains('missing') ||
+      message.contains('secret') ||
+      message.contains('credential') ||
+      message.contains('api key') ||
+      message.contains('token')) {
     return 'This provider needs a key before it can connect.';
   }
-  if (containsAny(normalized, const [
-    'oauth',
-    'sign-in',
-    'sign in',
-    'signin',
-    'expired',
-    'authorization',
-  ])) {
+  if (message.contains('oauth') ||
+      message.contains('sign-in') ||
+      message.contains('sign in') ||
+      message.contains('expired')) {
     return 'Sign-in did not finish. Please try again.';
   }
-  if (containsAny(normalized, const [
-    'dial tcp',
-    'unreachable',
-    'connection refused',
-    'connection reset',
-    'timeout',
-    'timed out',
-    'network is unreachable',
-  ])) {
+  if (message.contains('unreachable') ||
+      message.contains('timeout') ||
+      message.contains('dial tcp') ||
+      message.contains('connection refused')) {
     return 'TasteCode could not reach this provider.';
   }
-  if (containsAny(normalized, const [
-    'spawn',
-    'command not found',
-    'executable file not found',
-    'enoent',
-  ])) {
+  if (message.contains('command') ||
+      message.contains('spawn') ||
+      message.contains('npx') ||
+      message.contains('stdio')) {
     return 'This provider could not start on your computer.';
   }
-  return text.isEmpty ? 'Something went wrong. Please try again.' : text;
+  return 'Could not connect this provider. Please try again.';
 }
 
 String beginnerMcpTemplateDisplayName(McpMarketplaceTemplate template) {
   final name = template.name.trim();
-  if (name.isNotEmpty) {
-    return name;
-  }
-  final key = template.key.trim();
-  if (key.isEmpty) {
-    return 'MCP provider';
-  }
-  return key
-      .split(RegExp(r'[-_\s]+'))
-      .where((part) => part.isNotEmpty)
-      .map((part) => part[0].toUpperCase() + part.substring(1))
-      .join(' ');
+  return name.isNotEmpty ? name : template.key.trim();
 }
 
 String beginnerMcpTemplateDescription(McpMarketplaceTemplate template) {
   final description = template.description.trim();
-  if (description.isNotEmpty) {
-    return description;
-  }
-  return 'Connect ${beginnerMcpTemplateDisplayName(template)} to TasteCode.';
+  return description.isNotEmpty
+      ? description
+      : 'Connect TasteCode to ${beginnerMcpTemplateDisplayName(template)}.';
 }
 
 String beginnerMcpCategoryFor(McpMarketplaceTemplate template) {
@@ -235,47 +179,71 @@ String beginnerMcpCategoryFor(McpMarketplaceTemplate template) {
   if (containsAny(haystack, const [
     'github',
     'gitlab',
-    'bitbucket',
-    'issue',
-    'pull request',
     'repository',
     'repo',
+    'pull request',
+    'issue',
     'code',
   ])) {
     return 'Manage code';
   }
   if (containsAny(haystack, const [
-    'firecrawl',
+    'web',
     'search',
     'crawl',
     'browser',
-    'web',
+    'firecrawl',
+    'scrape',
   ])) {
     return 'Search the web';
   }
   if (containsAny(haystack, const [
-    'railway',
     'deploy',
-    'deployment',
-    'hosting',
+    'railway',
     'vercel',
     'netlify',
+    'hosting',
+    'cloud',
   ])) {
     return 'Deploy apps';
   }
-  return 'More providers';
+  if (containsAny(haystack, const [
+    'docs',
+    'document',
+    'drive',
+    'notion',
+    'file',
+    'pdf',
+  ])) {
+    return 'Read documents';
+  }
+  if (containsAny(haystack, const [
+    'data',
+    'database',
+    'postgres',
+    'sqlite',
+    'supabase',
+    'sheet',
+  ])) {
+    return 'Work with data';
+  }
+  return 'Automation';
 }
 
-String beginnerMcpCategoryDescription(String category) {
-  switch (category) {
+String beginnerMcpCategoryDescription(String label) {
+  switch (label) {
     case 'Manage code':
-      return 'Work with repositories, issues, pull requests, and code hosting.';
+      return 'Connect repositories, issues, and pull requests.';
     case 'Search the web':
-      return 'Find, search, and crawl web content from your conversations.';
+      return 'Let TasteCode search, crawl, and read web pages.';
     case 'Deploy apps':
-      return 'Ship, host, and manage applications from TasteCode.';
+      return 'Connect deployment and hosting tools.';
+    case 'Read documents':
+      return 'Connect docs, files, and knowledge sources.';
+    case 'Work with data':
+      return 'Connect databases, sheets, and data tools.';
     default:
-      return 'Connect more tools and services to TasteCode.';
+      return 'Connect automation tools and services.';
   }
 }
 
@@ -286,76 +254,40 @@ String beginnerMcpTemplateHaystack(McpMarketplaceTemplate template) {
     template.description,
     template.transport,
     template.command,
-    template.args.join(' '),
-    template.env.keys.join(' '),
-    template.env.values.join(' '),
     template.url,
-    template.headers.keys.join(' '),
-    template.headers.values.join(' '),
     template.homepage,
     template.sourceUrl,
+    ...template.env.keys,
+    ...template.env.values,
+    ...template.headers.keys,
+    ...template.headers.values,
   ].join(' ').toLowerCase();
 }
 
-bool beginnerMcpLooksLikeSecretKey(String value) {
-  final normalized = value.trim().toLowerCase();
-  if (normalized.isEmpty) {
-    return false;
-  }
-  return containsAny(normalized, const [
-    'api_key',
-    'apikey',
-    'access_key',
-    'secret',
-    'token',
-    'pat',
-    'bearer',
-  ]);
+bool beginnerMcpLooksLikeSecretKey(String key) {
+  final normalized = key.toLowerCase();
+  return normalized.contains('token') ||
+      normalized.contains('key') ||
+      normalized.contains('secret');
 }
 
 bool beginnerMcpLooksLikeSecretReference(String value) {
-  final normalized = value.trim().toLowerCase();
-  return normalized.contains(r'${');
+  final normalized = value.toLowerCase();
+  return normalized.contains(r'${') ||
+      normalized.contains('bearer') ||
+      normalized.contains('token') ||
+      normalized.contains('key');
 }
 
-bool containsAny(String text, Iterable<String> needles) {
-  final normalized = text.toLowerCase();
-  return needles.any((needle) => normalized.contains(needle.toLowerCase()));
+bool containsAny(String haystack, List<String> needles) {
+  return needles.any(haystack.contains);
 }
 
-int compareMcpTemplates(McpMarketplaceTemplate a, McpMarketplaceTemplate b) {
-  final categoryComparison = _beginnerMcpCategoryRank(
-    beginnerMcpCategoryFor(a),
-  ).compareTo(_beginnerMcpCategoryRank(beginnerMcpCategoryFor(b)));
-  if (categoryComparison != 0) {
-    return categoryComparison;
-  }
+int compareMcpTemplates(
+  McpMarketplaceTemplate a,
+  McpMarketplaceTemplate b,
+) {
   return beginnerMcpTemplateDisplayName(
     a,
   ).toLowerCase().compareTo(beginnerMcpTemplateDisplayName(b).toLowerCase());
-}
-
-const _beginnerMcpCategoryOrder = [
-  'Manage code',
-  'Search the web',
-  'Deploy apps',
-  'More providers',
-];
-
-int _beginnerMcpCategoryRank(String label) {
-  final index = _beginnerMcpCategoryOrder.indexOf(label);
-  return index == -1 ? _beginnerMcpCategoryOrder.length : index;
-}
-
-String _beginnerMcpToken(String value) =>
-    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
-
-bool _beginnerMcpTokenMatches(String field, String templateToken) {
-  if (field.isEmpty || templateToken.isEmpty) {
-    return false;
-  }
-  return field == templateToken ||
-      field == 'marketplace$templateToken' ||
-      field.contains(templateToken) ||
-      templateToken.contains(field);
 }
