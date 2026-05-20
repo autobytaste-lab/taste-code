@@ -597,7 +597,15 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       chatActive: true,
       userNearBottom: _isScrollNearBottom(),
     );
-    if (decision.flushPendingTextNow) {
+    final shouldFlushPendingTextForEvent = event.type == 'tool' ||
+        event.type == 'ask' ||
+        event.type == 'reasoning' ||
+        event.type == 'done' ||
+        event.type == 'error' ||
+        event.type == 'compaction' ||
+        event.type == 'ui_error_summary' ||
+        event.type == 'ui_command';
+    if (shouldFlushPendingTextForEvent || decision.flushPendingTextNow) {
       _flushPendingAssistantTextForTerminal(chat);
     }
     if (event.type == 'ui_command') {

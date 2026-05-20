@@ -92,7 +92,7 @@ void main() {
     );
   });
 
-  testWidgets('streaming tool activity does not split assistant text',
+  testWidgets('streaming tool activity splits assistant text by turn phase',
       (tester) async {
     const first = 'I will inspect the workspace. ';
     const second = 'The issue is in the conversation renderer.';
@@ -118,16 +118,21 @@ void main() {
     );
     await tester.pump();
 
-    final assistantText = find.text('$first$second');
+    final firstAssistantText = find.text(first);
+    final secondAssistantText = find.text(second);
     final activity = find.byKey(const ValueKey('turn-activity-summary'));
 
-    expect(assistantText, findsOneWidget);
-    expect(find.text(first), findsNothing);
-    expect(find.text(second), findsNothing);
+    expect(find.text('$first$second'), findsNothing);
+    expect(firstAssistantText, findsOneWidget);
+    expect(secondAssistantText, findsOneWidget);
     expect(activity, findsOneWidget);
     expect(
-      tester.getTopLeft(assistantText).dy,
+      tester.getTopLeft(firstAssistantText).dy,
       lessThan(tester.getTopLeft(activity).dy),
+    );
+    expect(
+      tester.getTopLeft(activity).dy,
+      lessThan(tester.getTopLeft(secondAssistantText).dy),
     );
   });
 
@@ -166,6 +171,27 @@ void main() {
       tester.getTopLeft(assistantLine).dy,
       lessThan(tester.getTopLeft(activity).dy),
     );
+  });
+
+  testWidgets('streaming assistant keeps period-only sentence inline',
+      (tester) async {
+    const expected = 'Fixed an error.';
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [
+          ConversationElement.text('Fixed an error'),
+          ConversationElement.text('.'),
+        ],
+        assistantText: expected,
+        selectableText: false,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text(expected), findsOneWidget);
+    expect(find.text('Fixed an error\n.'), findsNothing);
+    expect(find.text('.'), findsNothing);
   });
 
   testWidgets('completed assistant rendering upgrades back to rich markdown',

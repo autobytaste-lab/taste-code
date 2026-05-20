@@ -452,6 +452,10 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
+    final byLiveState = _liveChatSortRank(a).compareTo(_liveChatSortRank(b));
+    if (byLiveState != 0) {
+      return byLiveState;
+    }
     final byActivity = b.updatedAt.compareTo(a.updatedAt);
     if (byActivity != 0) {
       return byActivity;
@@ -467,6 +471,16 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
     return b.chatId.compareTo(a.chatId);
   });
   return sorted;
+}
+
+int _liveChatSortRank(ProjectChatHistoryItem item) {
+  if (item.active && item.running) {
+    return 0;
+  }
+  if (item.running) {
+    return 1;
+  }
+  return 2;
 }
 
 int _localChatSortRank(ProjectChatHistoryItem item) {
@@ -2524,6 +2538,50 @@ class TasteCodeApi {
     }
     final body = _jsonMap(jsonDecode(response.body));
     return SkillDoctorResult.fromJson(_jsonMap(body['doctor']));
+  }
+
+  Future<SkillMarketplaceCatalog> fetchSkillMarketplaceCatalog({
+    required String repository,
+    String ref = '',
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/skills/marketplace/catalog', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'repository': repository,
+        if (ref.trim().isNotEmpty) 'ref': ref.trim(),
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return SkillMarketplaceCatalog.fromJson(_jsonMap(body['catalog']));
+  }
+
+  Future<SkillMarketplaceInstallResult> installSkillMarketplaceSkills({
+    required String repository,
+    required List<String> skills,
+    String ref = '',
+    bool force = false,
+    String? cwd,
+  }) async {
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/skills/marketplace/install', cwd)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'repository': repository,
+        'skills': skills,
+        if (ref.trim().isNotEmpty) 'ref': ref.trim(),
+        if (force) 'force': true,
+      }),
+    );
+    if (response.statusCode != 201) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    return SkillMarketplaceInstallResult.fromJson(_jsonMap(body['result']));
   }
 
   Future<List<PluginSummaryItem>> setPluginEnabled(
@@ -6510,6 +6568,133 @@ class SkillDoctorCheck {
   final String status;
   final String message;
   final String detail;
+}
+
+class SkillMarketplaceCatalog {
+  const SkillMarketplaceCatalog({
+    required this.repository,
+    required this.ref,
+    required this.source,
+    this.bundles = const [],
+    this.skills = const [],
+    this.warnings = const [],
+  });
+
+  factory SkillMarketplaceCatalog.fromJson(Map<String, dynamic> json) {
+    return SkillMarketplaceCatalog(
+      repository: _string(json['repository']),
+      ref: _string(json['ref']),
+      source: _string(json['source']),
+      bundles: _list(json['bundles'])
+          .map((item) => SkillMarketplaceBundle.fromJson(_jsonMap(item)))
+          .toList(),
+      skills: _list(json['skills'])
+          .map((item) => SkillMarketplaceEntry.fromJson(_jsonMap(item)))
+          .toList(),
+      warnings: _stringList(json['warnings']),
+    );
+  }
+
+  final String repository;
+  final String ref;
+  final String source;
+  final List<SkillMarketplaceBundle> bundles;
+  final List<SkillMarketplaceEntry> skills;
+  final List<String> warnings;
+}
+
+class SkillMarketplaceBundle {
+  const SkillMarketplaceBundle({
+    required this.name,
+    this.description = '',
+    this.source = '',
+    this.strict = false,
+    this.skills = const [],
+  });
+
+  factory SkillMarketplaceBundle.fromJson(Map<String, dynamic> json) {
+    return SkillMarketplaceBundle(
+      name: _string(json['name']),
+      description: _string(json['description']),
+      source: _string(json['source']),
+      strict: _bool(json['strict']),
+      skills: _stringList(json['skills']),
+    );
+  }
+
+  final String name;
+  final String description;
+  final String source;
+  final bool strict;
+  final List<String> skills;
+}
+
+class SkillMarketplaceEntry {
+  const SkillMarketplaceEntry({
+    required this.id,
+    required this.name,
+    required this.slug,
+    required this.repository,
+    required this.ref,
+    required this.path,
+    this.description = '',
+    this.bundle = '',
+    this.license = '',
+    this.hasScripts = false,
+    this.hasAssets = false,
+    this.warnings = const [],
+  });
+
+  factory SkillMarketplaceEntry.fromJson(Map<String, dynamic> json) {
+    return SkillMarketplaceEntry(
+      id: _string(json['id']),
+      name: _string(json['name']),
+      slug: _string(json['slug']),
+      description: _string(json['description']),
+      repository: _string(json['repository']),
+      ref: _string(json['ref']),
+      path: _string(json['path']),
+      bundle: _string(json['bundle']),
+      license: _string(json['license']),
+      hasScripts: _bool(json['hasScripts'] ?? json['has_scripts']),
+      hasAssets: _bool(json['hasAssets'] ?? json['has_assets']),
+      warnings: _stringList(json['warnings']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String slug;
+  final String description;
+  final String repository;
+  final String ref;
+  final String path;
+  final String bundle;
+  final String license;
+  final bool hasScripts;
+  final bool hasAssets;
+  final List<String> warnings;
+
+  String get displayName => name.trim().isEmpty ? slug : name;
+}
+
+class SkillMarketplaceInstallResult {
+  const SkillMarketplaceInstallResult({
+    this.installed = const [],
+    this.warnings = const [],
+  });
+
+  factory SkillMarketplaceInstallResult.fromJson(Map<String, dynamic> json) {
+    return SkillMarketplaceInstallResult(
+      installed: _list(json['installed'])
+          .map((item) => SkillCatalogEntry.fromJson(_jsonMap(item)))
+          .toList(),
+      warnings: _stringList(json['warnings']),
+    );
+  }
+
+  final List<SkillCatalogEntry> installed;
+  final List<String> warnings;
 }
 
 class McpAuthDiagnostic {

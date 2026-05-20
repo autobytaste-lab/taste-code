@@ -26,6 +26,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
 
   bool get _superpowerTabAvailable =>
       _uiMode == TasteCodeUIMode.superpower ||
+      _uiMode == TasteCodeUIMode.featureManager ||
       _uiMode == TasteCodeUIMode.pluginMcp ||
       _projectSuperpower.active;
 
@@ -36,6 +37,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         TasteCodeUIMode.design => 'design mode',
         TasteCodeUIMode.gsd => 'gsd mode',
         TasteCodeUIMode.superpower => 'superpower mode',
+        TasteCodeUIMode.featureManager => 'feature manager skill mode',
         TasteCodeUIMode.pluginMcp => 'plugin mcp skill mode',
         TasteCodeUIMode.mcpConnect => 'mcp connect mode',
         TasteCodeUIMode.defaultMode => 'default mode',
@@ -45,6 +47,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         _gsdTabOpen = true;
         _reviewMode = ReviewPanelMode.gsd;
       } else if (mode == TasteCodeUIMode.superpower ||
+          mode == TasteCodeUIMode.featureManager ||
           mode == TasteCodeUIMode.pluginMcp) {
         _rightPanelVisible = true;
         _superpowerTabOpen = true;
@@ -52,6 +55,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       }
     });
     if (mode == TasteCodeUIMode.superpower ||
+        mode == TasteCodeUIMode.featureManager ||
         mode == TasteCodeUIMode.pluginMcp) {
       unawaited(_loadProjectSuperpower());
     }

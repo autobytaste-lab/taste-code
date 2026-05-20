@@ -43,6 +43,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     }
     final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
     final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
+    final featureManagerMode = _uiMode == TasteCodeUIMode.featureManager;
     final mcpConnectMode = _uiMode == TasteCodeUIMode.mcpConnect;
     final explicitSuperpowerPrompt = isSuperpowerSlashPrompt(typedInput);
     final projectSuperpowerActive = _projectSuperpower.active;
@@ -58,6 +59,11 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       input: typedInput,
       hasAttachments: attachments.isNotEmpty,
     );
+    final injectFeatureManager = shouldInjectFeatureManagerPrompt(
+      featureManagerMode: featureManagerMode,
+      input: typedInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
     final modeInput = superpowerMode
         ? superpowerModePromptForInput(
             typedInput,
@@ -68,14 +74,21 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
                 typedInput,
                 injectBuilder: injectPluginMcpBuilder,
               )
-            : mcpConnectMode
-                ? mcpConnectModePromptForInput(typedInput)
-                : typedInput;
+            : featureManagerMode
+                ? featureManagerModePromptForInput(
+                    typedInput,
+                    injectFeatureManager: injectFeatureManager,
+                  )
+                : mcpConnectMode
+                    ? mcpConnectModePromptForInput(typedInput)
+                    : typedInput;
     final rawInput = composePromptWithAttachments(modeInput, attachments);
     if (injectBrainstorming ||
         injectPluginMcpBuilder ||
+        injectFeatureManager ||
         explicitSuperpowerPrompt ||
-        ((superpowerMode || pluginMcpMode) && projectSuperpowerActive)) {
+        ((superpowerMode || pluginMcpMode || featureManagerMode) &&
+            projectSuperpowerActive)) {
       chat.superpowerBootstrapped = true;
     }
     await _queueInputForActiveChat(
@@ -90,9 +103,14 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
                   typedInput,
                   injectedBuilder: injectPluginMcpBuilder,
                 )
-              : mcpConnectMode
-                  ? mcpConnectModeDisplayText(typedInput)
-                  : typedInput,
+              : featureManagerMode
+                  ? featureManagerModeDisplayText(
+                      typedInput,
+                      injectedFeatureManager: injectFeatureManager,
+                    )
+                  : mcpConnectMode
+                      ? mcpConnectModeDisplayText(typedInput)
+                      : typedInput,
       attachments: attachments,
     );
   }

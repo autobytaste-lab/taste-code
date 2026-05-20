@@ -2,6 +2,7 @@ part of '../tastecode_ui.dart';
 
 class McpMarketplaceConnectDialog extends StatefulWidget {
   const McpMarketplaceConnectDialog({
+    super.key,
     required this.template,
     required this.onConnect,
   });
@@ -166,7 +167,7 @@ class McpMarketplaceConnectDialogState
 }
 
 class McpMarketplaceSetupBadge extends StatelessWidget {
-  const McpMarketplaceSetupBadge({required this.setupType});
+  const McpMarketplaceSetupBadge({super.key, required this.setupType});
 
   final BeginnerMcpSetupType setupType;
 

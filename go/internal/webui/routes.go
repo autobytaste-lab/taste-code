@@ -88,6 +88,8 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 func (s *Server) registerSkillRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/skills", s.handleSkills)
 	mux.HandleFunc("/api/skills/doctor", s.handleSkillsDoctor)
+	mux.HandleFunc("/api/skills/marketplace/catalog", s.handleSkillsMarketplaceCatalog)
+	mux.HandleFunc("/api/skills/marketplace/install", s.handleSkillsMarketplaceInstall)
 	mux.HandleFunc("/api/skills/", s.handleSkillAction)
 }
 

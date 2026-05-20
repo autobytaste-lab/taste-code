@@ -1,6 +1,6 @@
 const defaultApiBaseUrl = String.fromEnvironment(
   'TASTECODE_API_BASE',
-  defaultValue: 'http://192.168.100.214:8765',
+  defaultValue: 'http://127.0.0.1:8765',
 );
 
 const pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
