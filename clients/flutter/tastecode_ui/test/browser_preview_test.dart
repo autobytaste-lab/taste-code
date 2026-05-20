@@ -568,6 +568,34 @@ Search results:
       expect(context.hasMinimumSendContext, isTrue);
     });
 
+    test('parses Flutter web surface and semantics context', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:58022/',
+        'selector': 'flt-glass-pane',
+        'tagName': 'flt-glass-pane',
+        'flutterContext': {
+          'detected': true,
+          'renderer': 'canvaskit',
+          'semanticLabel': 'Increment counter',
+          'semanticRole': 'button',
+          'semanticValue': '0',
+          'semanticHint': 'Double tap to activate',
+          'surfaceSelector': 'flt-glass-pane',
+          'surfaceDescription': 'flt-glass-pane',
+          'nearestSemanticsPath': [
+            'flt-semantics role=button label="Increment counter"',
+          ],
+        },
+      });
+
+      expect(context.flutterContext.hasContext, isTrue);
+      expect(context.flutterContext.detected, isTrue);
+      expect(context.flutterContext.renderer, 'canvaskit');
+      expect(context.flutterContext.semanticLabel, 'Increment counter');
+      expect(context.flutterContext.semanticRole, 'button');
+      expect(context.hasMinimumSendContext, isTrue);
+    });
+
     test('uses selection point as minimum send context', () {
       final context = BrowserElementContext.fromJson({
         'url': 'http://localhost:5173/',
@@ -603,6 +631,10 @@ Search results:
       expect(browserElementInspectionScript, contains('shadowRoot'));
       expect(browserElementInspectionScript, contains('selectionPoint'));
       expect(browserElementInspectionScript, contains('hitTargetPath'));
+      expect(browserElementInspectionScript, contains('flutterContext'));
+      expect(browserElementInspectionScript, contains('closestFlutterSurface'));
+      expect(browserElementInspectionScript,
+          contains('nearestFlutterSemanticsPath'));
     });
 
     test('keeps selector fallback for page-level Flutter targets', () {
@@ -635,6 +667,56 @@ Search results:
       expect(message, contains('- Confidence: unavailable'));
       expect(
           message, contains('No Flutter Inspector target matched this page.'));
+    });
+
+    test('formats Flutter web surface context from browser inspection', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:58022/',
+        'selector': 'flt-glass-pane',
+        'text': '',
+        'tagName': 'flt-glass-pane',
+        'selectionPoint': {
+          'available': true,
+          'viewportX': 320,
+          'viewportY': 240,
+          'elementX': 320,
+          'elementY': 240,
+          'eventType': 'pointerdown',
+        },
+        'flutterContext': {
+          'detected': true,
+          'renderer': 'html',
+          'semanticLabel': 'Increment counter',
+          'semanticRole': 'button',
+          'surfaceSelector': 'flutter-view > flt-glass-pane',
+          'surfaceDescription': 'flt-glass-pane',
+          'nearestSemanticsPath': [
+            'flt-semantics role=button label="Increment counter"',
+          ],
+        },
+      });
+
+      final message = formatBrowserElementChatPrompt(
+        userRequest: 'Make this button bigger.',
+        context: context,
+      );
+
+      expect(message, contains('- Flutter web surface: detected'));
+      expect(message, contains('- Flutter renderer: html'));
+      expect(
+          message,
+          contains(
+              '- Flutter surface selector: flutter-view > flt-glass-pane'));
+      expect(
+          message,
+          contains(
+              '- Flutter semantics: label="Increment counter"; role=button'));
+      expect(message,
+          contains('flt-semantics role=button label="Increment counter"'));
+      expect(
+          message,
+          contains(
+              'use the selected point, Flutter context, and hit-test path'));
     });
 
     test('formats exact Flutter inspector source context', () {

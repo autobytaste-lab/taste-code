@@ -264,6 +264,37 @@ String beginnerMcpTemplateHaystack(McpMarketplaceTemplate template) {
   ].join(' ').toLowerCase();
 }
 
+String beginnerMcpTemplateIconAsset(McpMarketplaceTemplate template) {
+  final haystack = beginnerMcpTemplateHaystack(template);
+  for (final entry in beginnerMcpIconAssetMatchers.entries) {
+    if (entry.key.any(haystack.contains)) {
+      return 'assets/mcp_marketplace_icons/${entry.value}.svg';
+    }
+  }
+  return '';
+}
+
+const Map<List<String>, String> beginnerMcpIconAssetMatchers = {
+  ['github', 'githubcopilot']: 'github',
+  ['gitlab']: 'gitlab',
+  ['vercel']: 'vercel',
+  ['netlify']: 'netlify',
+  ['railway']: 'railway',
+  ['supabase']: 'supabase',
+  ['notion']: 'notion',
+  ['google drive', 'googledrive', 'drive.google']: 'googledrive',
+  ['chrome', 'browser']: 'googlechrome',
+  ['atlassian']: 'atlassian',
+  ['jira']: 'jira',
+  ['confluence']: 'confluence',
+  ['figma']: 'figma',
+  ['postgres', 'postgresql']: 'postgresql',
+  ['sqlite']: 'sqlite',
+  ['cloudflare']: 'cloudflare',
+  ['docker']: 'docker',
+  ['stripe']: 'stripe',
+};
+
 bool beginnerMcpLooksLikeSecretKey(String key) {
   final normalized = key.toLowerCase();
   return normalized.contains('token') ||

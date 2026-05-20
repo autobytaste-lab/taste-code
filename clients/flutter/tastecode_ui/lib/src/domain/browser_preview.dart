@@ -339,6 +339,7 @@ class BrowserElementContext {
     required this.computedStyles,
     this.selectionPoint = BrowserSelectionPoint.empty,
     this.hitTargetPath = const [],
+    this.flutterContext = BrowserFlutterElementContext.empty,
     this.sourceFile = '',
     this.sourceLine = 0,
     this.sourceColumn = 0,
@@ -369,6 +370,8 @@ class BrowserElementContext {
       selectionPoint:
           BrowserSelectionPoint.fromJson(_jsonMap(json['selectionPoint'])),
       hitTargetPath: _stringList(json['hitTargetPath']),
+      flutterContext: BrowserFlutterElementContext.fromJson(
+          _jsonMap(json['flutterContext'])),
       sourceFile: _string(json['sourceFile']),
       sourceLine: _int(json['sourceLine']),
       sourceColumn: _int(json['sourceColumn']),
@@ -390,6 +393,7 @@ class BrowserElementContext {
   final Map<String, String> computedStyles;
   final BrowserSelectionPoint selectionPoint;
   final List<String> hitTargetPath;
+  final BrowserFlutterElementContext flutterContext;
   final String sourceFile;
   final int sourceLine;
   final int sourceColumn;
@@ -400,7 +404,8 @@ class BrowserElementContext {
       selector.trim().isNotEmpty ||
       text.trim().isNotEmpty ||
       selectionPoint.available ||
-      hitTargetPath.isNotEmpty;
+      hitTargetPath.isNotEmpty ||
+      flutterContext.hasContext;
 
   bool get isPartial =>
       selector.trim().isEmpty ||
@@ -424,6 +429,66 @@ class BrowserElementContext {
     }
     return buffer.toString();
   }
+}
+
+class BrowserFlutterElementContext {
+  const BrowserFlutterElementContext({
+    required this.detected,
+    required this.renderer,
+    required this.semanticLabel,
+    required this.semanticRole,
+    required this.semanticValue,
+    required this.semanticHint,
+    required this.surfaceSelector,
+    required this.surfaceDescription,
+    required this.nearestSemanticsPath,
+  });
+
+  static const empty = BrowserFlutterElementContext(
+    detected: false,
+    renderer: '',
+    semanticLabel: '',
+    semanticRole: '',
+    semanticValue: '',
+    semanticHint: '',
+    surfaceSelector: '',
+    surfaceDescription: '',
+    nearestSemanticsPath: [],
+  );
+
+  factory BrowserFlutterElementContext.fromJson(Map<String, dynamic> json) {
+    if (json.isEmpty) {
+      return BrowserFlutterElementContext.empty;
+    }
+    return BrowserFlutterElementContext(
+      detected: _bool(json['detected']),
+      renderer: _string(json['renderer']),
+      semanticLabel: _string(json['semanticLabel']),
+      semanticRole: _string(json['semanticRole']),
+      semanticValue: _string(json['semanticValue']),
+      semanticHint: _string(json['semanticHint']),
+      surfaceSelector: _string(json['surfaceSelector']),
+      surfaceDescription: _string(json['surfaceDescription']),
+      nearestSemanticsPath: _stringList(json['nearestSemanticsPath']),
+    );
+  }
+
+  final bool detected;
+  final String renderer;
+  final String semanticLabel;
+  final String semanticRole;
+  final String semanticValue;
+  final String semanticHint;
+  final String surfaceSelector;
+  final String surfaceDescription;
+  final List<String> nearestSemanticsPath;
+
+  bool get hasContext =>
+      detected ||
+      semanticLabel.trim().isNotEmpty ||
+      semanticRole.trim().isNotEmpty ||
+      surfaceSelector.trim().isNotEmpty ||
+      nearestSemanticsPath.isNotEmpty;
 }
 
 class BrowserSelectionPoint {
@@ -701,7 +766,7 @@ String formatBrowserElementChatPrompt({
       );
     if (_browserElementIsRenderedSurface(context)) {
       buffer.writeln(
-        '- Selection note: DOM target is a rendered Flutter surface; use the selected point and hit-test path as the precise user target.',
+        '- Selection note: DOM target is a rendered Flutter surface; use the selected point, Flutter context, and hit-test path as the precise user target.',
       );
     }
   }
@@ -709,6 +774,41 @@ String formatBrowserElementChatPrompt({
     buffer.writeln(
       '- Hit test path: ${context.hitTargetPath.take(8).join(' -> ')}',
     );
+  }
+  final flutterContext = context.flutterContext;
+  if (flutterContext.hasContext) {
+    buffer
+      ..writeln(
+          '- Flutter web surface: ${flutterContext.detected ? 'detected' : 'possible'}')
+      ..writeln(
+        '- Flutter renderer: ${flutterContext.renderer.trim().isEmpty ? 'unknown' : flutterContext.renderer.trim()}',
+      );
+    if (flutterContext.surfaceSelector.trim().isNotEmpty) {
+      buffer.writeln(
+          '- Flutter surface selector: ${flutterContext.surfaceSelector.trim()}');
+    }
+    if (flutterContext.surfaceDescription.trim().isNotEmpty) {
+      buffer.writeln(
+          '- Flutter surface: ${flutterContext.surfaceDescription.trim()}');
+    }
+    final semanticParts = <String>[
+      if (flutterContext.semanticLabel.trim().isNotEmpty)
+        'label="${flutterContext.semanticLabel.trim()}"',
+      if (flutterContext.semanticRole.trim().isNotEmpty)
+        'role=${flutterContext.semanticRole.trim()}',
+      if (flutterContext.semanticValue.trim().isNotEmpty)
+        'value="${flutterContext.semanticValue.trim()}"',
+      if (flutterContext.semanticHint.trim().isNotEmpty)
+        'hint="${flutterContext.semanticHint.trim()}"',
+    ];
+    if (semanticParts.isNotEmpty) {
+      buffer.writeln('- Flutter semantics: ${semanticParts.join('; ')}');
+    }
+    if (flutterContext.nearestSemanticsPath.isNotEmpty) {
+      buffer.writeln(
+        '- Flutter semantics path: ${flutterContext.nearestSemanticsPath.take(8).join(' -> ')}',
+      );
+    }
   }
   if (context.isPartial) {
     buffer.writeln(
@@ -747,10 +847,13 @@ String formatBrowserElementChatPrompt({
 bool _browserElementIsRenderedSurface(BrowserElementContext context) {
   final tag = context.tagName.toLowerCase();
   final selector = context.selector.toLowerCase();
-  return tag == 'canvas' ||
+  return context.flutterContext.hasContext ||
+      tag == 'canvas' ||
       tag.startsWith('flt-') ||
       selector.contains('flt-glass-pane') ||
-      selector.contains('flt-scene-host');
+      selector.contains('flt-scene-host') ||
+      selector.contains('flt-semantics') ||
+      selector.contains('flutter-view');
 }
 
 String formatBrowserElementChatDisplayText({
@@ -763,6 +866,8 @@ String formatBrowserElementChatDisplayText({
 
 String _browserElementDisplayName(BrowserElementContext context) {
   final semantic = _firstNonEmpty([
+    context.flutterContext.semanticLabel,
+    context.flutterContext.semanticValue,
     context.attributes['aria-label'],
     context.attributes['title'],
     context.attributes['alt'],
@@ -1009,8 +1114,10 @@ const browserElementInspectionScript = r'''
     const role = element.getAttribute && element.getAttribute('role');
     const aria = element.getAttribute && (
       element.getAttribute('aria-label') ||
+      element.getAttribute('aria-roledescription') ||
       element.getAttribute('title') ||
       element.getAttribute('alt') ||
+      element.getAttribute('data-semantics-label') ||
       element.getAttribute('data-testid') ||
       element.getAttribute('data-test-id')
     );
@@ -1019,6 +1126,93 @@ const browserElementInspectionScript = r'''
     if (aria) details.push('label="' + compactText(aria, 80) + '"');
     if (text && text !== aria) details.push('text="' + text + '"');
     return details.length ? label + ' [' + details.join(', ') + ']' : label;
+  }
+  function isFlutterElement(element) {
+    if (!element || !element.tagName) return false;
+    const tag = element.tagName.toLowerCase();
+    const id = String(element.id || '').toLowerCase();
+    const cls = element.className && typeof element.className === 'string' ? element.className.toLowerCase() : '';
+    return tag.indexOf('flt-') === 0 ||
+      tag === 'flutter-view' ||
+      tag === 'canvas' ||
+      id.indexOf('flt-') >= 0 ||
+      cls.indexOf('flt-') >= 0 ||
+      cls.indexOf('flutter') >= 0 ||
+      !!(element.getAttribute && (
+        element.getAttribute('flt-semantics-identifier') ||
+        element.getAttribute('data-semantics-label')
+      ));
+  }
+  function closestFlutterSurface(element) {
+    let current = element;
+    while (current && current.nodeType === Node.ELEMENT_NODE) {
+      if (isFlutterElement(current)) return current;
+      current = current.parentElement || (current.getRootNode && current.getRootNode().host) || null;
+    }
+    return document.querySelector('flutter-view, flt-glass-pane, flt-scene-host, flt-semantics-host, canvas');
+  }
+  function flutterRendererFor(surface) {
+    if (!surface) return '';
+    const tag = (surface.tagName || '').toLowerCase();
+    if (tag === 'canvas' || document.querySelector('flt-canvas, canvas')) return 'canvas';
+    if (document.querySelector('flt-semantics-host, flt-semantics, flutter-view, flt-glass-pane')) return 'html';
+    return tag.indexOf('flt-') === 0 || tag === 'flutter-view' ? 'html' : '';
+  }
+  function semanticValue(element, names) {
+    if (!element || !element.getAttribute) return '';
+    for (const name of names) {
+      const value = element.getAttribute(name);
+      if (value) return compactText(value, 160);
+    }
+    return '';
+  }
+  function nearestFlutterSemanticsPath(element, event) {
+    const result = [];
+    const seen = new Set();
+    function push(node) {
+      const candidate = normalizeElement(node);
+      if (!candidate || seen.has(candidate)) return;
+      const role = semanticValue(candidate, ['role', 'aria-role']);
+      const label = semanticValue(candidate, ['aria-label', 'data-semantics-label', 'aria-roledescription', 'title']);
+      const identifier = semanticValue(candidate, ['flt-semantics-identifier', 'data-semantics-identifier']);
+      const tag = (candidate.tagName || '').toLowerCase();
+      if (label || role || identifier || tag.indexOf('flt-semantics') === 0) {
+        seen.add(candidate);
+        const parts = [];
+        if (tag) parts.push(tag);
+        if (role) parts.push('role=' + role);
+        if (label) parts.push('label="' + label + '"');
+        if (identifier) parts.push('id=' + identifier);
+        result.push(parts.join(' '));
+      }
+    }
+    push(element);
+    let current = element && element.parentElement;
+    while (current && result.length < 8) { push(current); current = current.parentElement; }
+    if (event && typeof event.composedPath === 'function') {
+      for (const node of event.composedPath()) { if (result.length >= 8) break; push(node); }
+    }
+    return result.slice(0, 8);
+  }
+  function flutterContextFor(element, event) {
+    const surface = closestFlutterSurface(element);
+    const semanticElement = element && element.getAttribute ? element : null;
+    const semanticLabel = semanticValue(semanticElement, ['aria-label', 'data-semantics-label', 'title', 'alt']);
+    const semanticRole = semanticValue(semanticElement, ['role', 'aria-roledescription']);
+    const semanticValueText = semanticValue(semanticElement, ['aria-valuetext', 'aria-value', 'value']);
+    const semanticHint = semanticValue(semanticElement, ['aria-description', 'data-semantics-hint']);
+    const path = nearestFlutterSemanticsPath(element, event);
+    return {
+      detected: !!surface || isFlutterElement(element),
+      renderer: flutterRendererFor(surface),
+      semanticLabel: semanticLabel,
+      semanticRole: semanticRole,
+      semanticValue: semanticValueText,
+      semanticHint: semanticHint,
+      surfaceSelector: surface ? selectorFor(surface) : '',
+      surfaceDescription: surface ? describeElement(surface) : '',
+      nearestSemanticsPath: path
+    };
   }
   function selectionPointFor(element, event) {
     const point = pointerPoint(event);
@@ -1069,6 +1263,7 @@ const browserElementInspectionScript = r'''
       computedStyles: styleSubset(element),
       selectionPoint: selectionPointFor(element, event),
       hitTargetPath: hitTargetPathFor(event, element),
+      flutterContext: flutterContextFor(element, event),
       sourceFile: '', sourceLine: 0, sourceColumn: 0, componentName: '', sourceMapConfidence: ''
     };
   }

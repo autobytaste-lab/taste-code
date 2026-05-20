@@ -77,6 +77,70 @@ void main() {
 
       expect(sorted.first.chatId, 'older-created-newer-activity');
     });
+
+    test('history sorting keeps active running chat first', () {
+      final activeRunning = historyItem(
+        'active-running',
+        active: true,
+        running: true,
+        updatedAt: DateTime.utc(2026, 5, 10),
+      );
+      final otherRunning = historyItem(
+        'other-running',
+        running: true,
+        updatedAt: DateTime.utc(2026, 5, 11),
+      );
+      final newestSaved = historyItem(
+        'newest-saved',
+        updatedAt: DateTime.utc(2026, 5, 18),
+      );
+
+      final sorted = sortProjectChatHistoryByCreatedDesc([
+        newestSaved,
+        otherRunning,
+        activeRunning,
+      ]);
+
+      expect(sorted.map((item) => item.chatId), [
+        'active-running',
+        'other-running',
+        'newest-saved',
+      ]);
+    });
+
+    test('merged history keeps live local running chat above saved snapshots',
+        () {
+      final liveLocal = historyItem(
+        'local-1',
+        title: 'Build the release',
+        active: true,
+        running: true,
+        updatedAt: DateTime.utc(2026, 5, 10),
+        userCount: 1,
+        assistantCount: 0,
+      );
+      final persistedMirror = historyItem(
+        'server-1',
+        title: 'Build the release',
+        updatedAt: DateTime.utc(2026, 5, 18),
+        userCount: 1,
+        assistantCount: 1,
+      );
+      final newestSaved = historyItem(
+        'newest-saved',
+        updatedAt: DateTime.utc(2026, 5, 19),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [liveLocal],
+        saved: [newestSaved, persistedMirror],
+      );
+
+      expect(merged.map((item) => item.chatId), [
+        'local-1',
+        'newest-saved',
+      ]);
+    });
   });
 
   group('chat attachments', () {
@@ -915,7 +979,8 @@ Selected browser element context:
     expect(merged[1].title, 'newer duplicate');
   });
 
-  test('project chat history sorts latest created datetime first', () {
+  test('project chat history sorts latest activity before created datetime',
+      () {
     final olderCreatedRecentlyUpdated = historyItem(
       'chat-recent-activity',
       title: 'recent activity',
@@ -946,7 +1011,7 @@ Selected browser element context:
 
     expect(
       merged.map((item) => item.chatId),
-      ['chat-newer-created', 'chat-middle-created', 'chat-recent-activity'],
+      ['chat-recent-activity', 'chat-newer-created', 'chat-middle-created'],
     );
   });
 
@@ -2137,6 +2202,55 @@ Selected browser element context:
     expect(preview.template.key, 'docs');
     expect(deepLinkClient.method, 'POST');
     expect(deepLinkClient.path, '/api/mcp/providers/install-deeplink');
+  });
+
+  test('TasteCodeApi MCP custom provider install route serializes settings',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 201,
+      responseBody: jsonEncode({
+        'providerId': 'mcp:manual:internal-tools',
+        'serverKey': 'internal-tools',
+        'displayName': 'Internal Tools',
+        'providers': {'providers': []},
+        'installed': true,
+        'activationStatus': 'disabled',
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://runtime.test', client: client);
+
+    final response = await api.installMcpProviderCustom(
+      const McpProviderInstallCustomRequest(
+        serverKey: ' internal-tools ',
+        displayName: ' Internal Tools ',
+        description: ' Team MCP ',
+        url: ' https://example.com/mcp ',
+        transport: 'sse',
+        headers: {'X-Team': 'platform'},
+        headersHelper: 'node ./headers.js',
+        bearerToken: 'secret-token',
+        enabled: false,
+        approvalPolicy: 'on-request',
+      ),
+    );
+
+    expect(response.providerId, 'mcp:manual:internal-tools');
+    expect(response.installed, isTrue);
+    expect(response.activationStatus, 'disabled');
+    expect(client.method, 'POST');
+    expect(client.path, '/api/mcp/providers/install-custom');
+    expect(client.body, {
+      'serverKey': 'internal-tools',
+      'url': 'https://example.com/mcp',
+      'displayName': 'Internal Tools',
+      'description': 'Team MCP',
+      'transport': 'sse',
+      'headers': {'X-Team': 'platform'},
+      'headersHelper': 'node ./headers.js',
+      'bearerToken': 'secret-token',
+      'enabled': false,
+      'approvalPolicy': 'on-request',
+    });
   });
 
   test('TasteCodeApi MCP marketplace catalog route parses templates', () async {

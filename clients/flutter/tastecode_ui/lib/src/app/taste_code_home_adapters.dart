@@ -87,6 +87,28 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       mcpInstallDeepLink: _pendingMcpInstallDeepLink,
       onConsumeMcpInstallDeepLink: _consumeMcpInstallDeepLink,
       onRefreshSkills: _loadSkills,
+      onFetchSkillMarketplaceCatalog: ({
+        required repository,
+        ref = '',
+      }) =>
+          _api.fetchSkillMarketplaceCatalog(
+        repository: repository,
+        ref: ref,
+        cwd: _activeWorkspacePath,
+      ),
+      onInstallSkillMarketplaceSkills: ({
+        required repository,
+        required skills,
+        ref = '',
+        force = false,
+      }) =>
+          _api.installSkillMarketplaceSkills(
+        repository: repository,
+        skills: skills,
+        ref: ref,
+        force: force,
+        cwd: _activeWorkspacePath,
+      ),
       onSelectSkill: _selectSkill,
       onCreateSkill: _createSkill,
       onSaveSkill: _saveSkill,
@@ -376,7 +398,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       todos: _activeTodoPopupTodos,
       attachments: _pendingAttachments,
       queuedInputs: _queuedInputs,
+      skills: List.unmodifiable(_skills),
       activeSkills: List.unmodifiable(_activeChat.activeSkills),
+      skillsLoading: _skillsLoading,
       dropActive: !mobileLayout && _attachmentDropActive,
       voiceRecording: _voiceRecording,
       voiceTranscribing: _voiceTranscribing,
@@ -387,6 +411,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onInsertQuickPrompt: _insertPrompt,
       onPickAttachments: _pickAttachments,
       onPickVoiceAudio: _toggleVoiceRecording,
+      onOpenPlugins: _openPluginsPage,
+      onRefreshSkills: _loadSkills,
+      onAddSkillToChat: (skill) => unawaited(_addSkillToCurrentChat(skill)),
       onFilesDropped: (files) => unawaited(_addAttachmentFiles(files)),
       onRemoveAttachment: _removeAttachment,
       onRemoveQueuedInput: _removeQueuedInput,

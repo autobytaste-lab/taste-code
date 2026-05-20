@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -109,7 +110,7 @@ func (s Service) List() ([]CatalogEntry, error) {
 	for _, item := range items {
 		entries = append(entries, s.entryFromSkill(item))
 	}
-	entries = append(entries, s.bundledSuperpowerEntries()...)
+	entries = append(entries, s.bundledSkillEntries()...)
 	return dedupeCatalogEntries(entries), nil
 }
 
@@ -205,26 +206,117 @@ func (s Service) allSkills() ([]Skill, error) {
 	if err != nil {
 		return nil, err
 	}
-	items = append(items, s.bundledSuperpowerSkills()...)
+	items = append(items, s.bundledSkills()...)
 	return items, nil
 }
 
-func (s Service) bundledSuperpowerSkills() []Skill {
-	root := filepath.Join(s.manager.cwd, "assets", "skills")
-	items, err := listRoot(Root{
-		Path:    root,
-		Origin:  "bundled superpowers",
-		Format:  "skill",
-		Project: false,
-	})
-	if err != nil {
-		return nil
+func (s Service) bundledSkills() []Skill {
+	var out []Skill
+	for _, root := range s.bundledSkillRoots() {
+		items, err := listRoot(root)
+		if err != nil {
+			continue
+		}
+		out = append(out, items...)
 	}
-	return items
+	return out
 }
 
-func (s Service) bundledSuperpowerEntries() []CatalogEntry {
-	items := s.bundledSuperpowerSkills()
+func (s Service) bundledSkillRoots() []Root {
+	var roots []Root
+	seenBases := map[string]struct{}{}
+	for _, base := range s.bundledSkillBaseDirs() {
+		base = filepath.Clean(base)
+		if _, ok := seenBases[base]; ok {
+			continue
+		}
+		seenBases[base] = struct{}{}
+		pushRoot(&roots, filepath.Join(base, "assets", "skills"), "bundled superpower", "skill", false)
+		pluginsRoot := filepath.Join(base, "plugins")
+		entries, err := os.ReadDir(pluginsRoot)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			pluginName := strings.TrimSpace(entry.Name())
+			pushRoot(&roots, filepath.Join(pluginsRoot, pluginName, "assets", "skills"), "bundled "+pluginName, "skill", false)
+		}
+	}
+	return roots
+}
+
+func (s Service) bundledSkillBaseDirs() []string {
+	candidates := []string{s.manager.cwd}
+	if executable, err := os.Executable(); err == nil {
+		dir := filepath.Dir(executable)
+		candidates = append(candidates,
+			dir,
+			filepath.Join(dir, ".."),
+			filepath.Join(dir, "..", "Resources"),
+			filepath.Join(dir, "..", "Resources", "go"),
+		)
+	}
+	if _, file, _, ok := runtime.Caller(0); ok {
+		// Source checkout layout: go/internal/skills/runtime_service.go.
+		candidates = append(candidates, filepath.Join(filepath.Dir(file), "..", ".."))
+	}
+	if current, err := os.Getwd(); err == nil {
+		candidates = append(candidates, current)
+	}
+
+	var bases []string
+	seen := map[string]struct{}{}
+	for _, candidate := range candidates {
+		for _, base := range bundledSkillBaseVariants(candidate) {
+			if _, ok := hasBundledSkillAssets(base); !ok {
+				continue
+			}
+			clean := filepath.Clean(base)
+			if _, ok := seen[clean]; ok {
+				continue
+			}
+			seen[clean] = struct{}{}
+			bases = append(bases, clean)
+		}
+	}
+	return bases
+}
+
+func bundledSkillBaseVariants(candidate string) []string {
+	if strings.TrimSpace(candidate) == "" {
+		return nil
+	}
+	candidate = filepath.Clean(candidate)
+	variants := []string{candidate}
+	// Repository checkout layout keeps bundled skills under the go module.
+	variants = append(variants, filepath.Join(candidate, "go"))
+	for cursor := candidate; cursor != "." && cursor != string(os.PathSeparator); cursor = filepath.Dir(cursor) {
+		variants = append(variants, filepath.Join(cursor, "go"))
+		next := filepath.Dir(cursor)
+		if next == cursor {
+			break
+		}
+	}
+	return variants
+}
+
+func hasBundledSkillAssets(base string) (string, bool) {
+	for _, path := range []string{
+		filepath.Join(base, "assets", "skills"),
+		filepath.Join(base, "plugins"),
+	} {
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			return filepath.Clean(base), true
+		}
+	}
+	return "", false
+}
+
+func (s Service) bundledSkillEntries() []CatalogEntry {
+	items := s.bundledSkills()
 	entries := make([]CatalogEntry, 0, len(items))
 	for _, item := range items {
 		entry := s.entryFromSkill(item)
@@ -254,8 +346,8 @@ func (s Service) entryFromSkill(item Skill) CatalogEntry {
 	editable := s.isTasteCodeProjectSkillPath(item.Path)
 	readOnly := !editable
 	id := source + ":" + item.Slug
-	if source == "bundled" && strings.Contains(filepath.ToSlash(item.Path), "/assets/skills/") {
-		id = "bundled:superpower:" + item.Slug
+	if source == "bundled" {
+		id = "bundled:" + bundledSkillProvider(item) + ":" + item.Slug
 	} else if source != "project" {
 		id = source + ":" + item.Slug + ":" + shortPathID(item.Path)
 	}
@@ -281,13 +373,28 @@ func skillSource(item Skill) string {
 		return "project"
 	case item.Project:
 		return "compatibility"
+	case strings.HasPrefix(origin, "bundled ") || strings.Contains(origin, "superpower") || strings.Contains(path, "/assets/skills/"):
+		return "bundled"
 	case strings.Contains(origin, "plugin"):
 		return "plugin"
-	case strings.Contains(origin, "superpower") || strings.Contains(path, "/assets/skills/"):
-		return "bundled"
 	default:
 		return "user"
 	}
+}
+
+func bundledSkillProvider(item Skill) string {
+	origin := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(item.Origin), "bundled "))
+	if origin != "" && origin != strings.ToLower(strings.TrimSpace(item.Origin)) {
+		return slugify(origin)
+	}
+	parts := strings.Split(filepath.ToSlash(item.Path), "/plugins/")
+	if len(parts) > 1 {
+		pluginPart := strings.SplitN(parts[1], "/", 2)[0]
+		if pluginPart != "" {
+			return slugify(pluginPart)
+		}
+	}
+	return "superpower"
 }
 
 func shortPathID(path string) string {

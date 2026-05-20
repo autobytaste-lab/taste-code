@@ -9,7 +9,12 @@ Future<void> bootstrapTasteCodeApp() async {
     final preferences = await SharedPreferences.getInstance();
     final pairedUrl = preferences.getString(pairedRuntimeUrlKey) ?? '';
     final pairedToken = preferences.getString(pairedRuntimeTokenKey) ?? '';
-    final baseUrl = pairedUrl.trim().isEmpty ? defaultApiBaseUrl : pairedUrl;
+    final bundledUrl = pairedUrl.trim().isEmpty
+        ? await _startBundledRuntimeIfAvailable()
+        : null;
+    final baseUrl = pairedUrl.trim().isEmpty
+        ? (bundledUrl ?? defaultApiBaseUrl)
+        : pairedUrl;
     final api = TasteCodeApi(
       baseUrl: baseUrl,
       pairingToken: pairedToken.trim().isEmpty ? null : pairedToken,

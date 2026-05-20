@@ -46,10 +46,11 @@ List<Widget> _buildConversationElementWidgets(
   final pendingStreamingText = StringBuffer();
   var pendingStreamingTextBlockIndex = -1;
   final coalesceLiveAssistantText = !selectableText && !suppressAssistantText;
+  var lastContentBlockKind = '';
 
-  void addGap() {
+  void addGap({double height = 12}) {
     if (widgets.isNotEmpty) {
-      widgets.add(const SizedBox(height: 12));
+      widgets.add(SizedBox(height: height));
     }
   }
 
@@ -58,6 +59,7 @@ List<Widget> _buildConversationElementWidgets(
       key: ValueKey('conversation-block-${blockIndex++}-$keySuffix'),
       child: child,
     ));
+    lastContentBlockKind = keySuffix;
   }
 
   void addToolActivity(
@@ -78,7 +80,7 @@ List<Widget> _buildConversationElementWidgets(
       toolBuffer.clear();
       return;
     }
-    addGap();
+    addGap(height: lastContentBlockKind == 'text' ? 1 : 12);
     addAnimatedBlock(
       _TurnActivitySummary(
         display: display,
@@ -178,12 +180,9 @@ List<Widget> _buildConversationElementWidgets(
         }
         if (coalesceLiveAssistantText) {
           deferredStreamingPlaceholder = false;
+          flushTools();
           if (pendingStreamingText.isEmpty) {
             pendingStreamingTextBlockIndex = blockIndex;
-          } else if (!RegExp(r'\s$')
-                  .hasMatch(pendingStreamingText.toString()) &&
-              !RegExp(r'^\s').hasMatch(text)) {
-            pendingStreamingText.write('\n');
           }
           pendingStreamingText.write(text);
           continue;
@@ -229,6 +228,7 @@ List<Widget> _buildConversationElementWidgets(
         );
         break;
       case ConversationElementKind.tool:
+        flushPendingStreamingText();
         final tool = element.tool;
         if (tool != null) {
           toolBuffer.add(tool);

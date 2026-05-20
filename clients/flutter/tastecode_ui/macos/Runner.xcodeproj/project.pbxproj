@@ -240,6 +240,7 @@
 				33CC10EB2044A3C60003C045 /* Resources */,
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
+				TC0D3B001BUNDLE000RUNTIME /* Bundle TasteCode Runtime */,
 				8908A8B4F325359BD3D509C8 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
@@ -340,6 +341,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "echo \"$PRODUCT_NAME.app\" > \"$PROJECT_DIR\"/Flutter/ephemeral/.app_filename && \"$FLUTTER_ROOT\"/packages/flutter_tools/bin/macos_assemble.sh embed\n";
+		};
+		TC0D3B001BUNDLE000RUNTIME /* Bundle TasteCode Runtime */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle TasteCode Runtime";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/../Resources/tastecode-runtime/tastecode",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nRUNTIME_SRC=\"$PROJECT_DIR/Runner/Resources/tastecode-runtime/tastecode\"\nRUNTIME_DST_DIR=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/tastecode-runtime\"\nif [ ! -f \"$RUNTIME_SRC\" ]; then\n  echo \"warning: TasteCode runtime binary not found at $RUNTIME_SRC; build scripts/build_macos_desktop_release.sh for an installable all-in-one app.\"\n  exit 0\nfi\nmkdir -p \"$RUNTIME_DST_DIR\"\ncp \"$RUNTIME_SRC\" \"$RUNTIME_DST_DIR/tastecode\"\nchmod +x \"$RUNTIME_DST_DIR/tastecode\"\nif [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ] && [ \"${CODE_SIGNING_ALLOWED:-NO}\" != \"NO\" ]; then\n  /usr/bin/codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --preserve-metadata=identifier,entitlements,flags \"$RUNTIME_DST_DIR/tastecode\"\nfi\n";
 		};
 		33CC111E2044C6BF0003C045 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;

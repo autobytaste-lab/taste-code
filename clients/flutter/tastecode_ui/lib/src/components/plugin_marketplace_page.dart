@@ -44,6 +44,8 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.onConsumeMcpInstallDeepLink,
     required this.onReturnToChat,
     required this.onRefreshSkills,
+    required this.onFetchSkillMarketplaceCatalog,
+    required this.onInstallSkillMarketplaceSkills,
     required this.onSelectSkill,
     required this.onCreateSkill,
     required this.onSaveSkill,
@@ -95,6 +97,16 @@ class _PluginMarketplacePage extends StatefulWidget {
   final VoidCallback onConsumeMcpInstallDeepLink;
   final VoidCallback onReturnToChat;
   final Future<void> Function() onRefreshSkills;
+  final Future<SkillMarketplaceCatalog> Function({
+    required String repository,
+    String ref,
+  }) onFetchSkillMarketplaceCatalog;
+  final Future<SkillMarketplaceInstallResult> Function({
+    required String repository,
+    required List<String> skills,
+    String ref,
+    bool force,
+  }) onInstallSkillMarketplaceSkills;
   final Future<void> Function(SkillCatalogEntry skill) onSelectSkill;
   final Future<void> Function(String name, String markdown) onCreateSkill;
   final Future<void> Function(String id, String markdown) onSaveSkill;
@@ -109,6 +121,10 @@ class _PluginMarketplacePage extends StatefulWidget {
 
 class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   final _searchController = TextEditingController();
+  final _skillMarketplaceRepositoryController = TextEditingController(
+    text: 'anthropics/anthropic-cookbook',
+  );
+  final _skillMarketplaceRefController = TextEditingController();
   late List<PluginSummaryItem> _plugins;
   List<McpProviderItem> _mcpProviders = const [];
   McpDoctorResponse? _mcpDoctor;
@@ -126,6 +142,10 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   Timer? _mcpProviderStatusTimer;
   String _queuedMcpInstallDeepLink = '';
   String _activeMcpInstallDeepLink = '';
+  SkillMarketplaceCatalog? _skillMarketplaceCatalog;
+  final Set<String> _selectedMarketplaceSkillPaths = <String>{};
+  bool _skillMarketplaceBusy = false;
+  String _skillMarketplaceError = '';
 
   @override
   void initState() {
@@ -162,11 +182,47 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     _searchController
       ..removeListener(_handleSearchChanged)
       ..dispose();
+    _skillMarketplaceRepositoryController.dispose();
+    _skillMarketplaceRefController.dispose();
     super.dispose();
   }
 
   void _handleSearchChanged() {
     setState(() {});
+  }
+
+  void _selectTab(_PluginMarketplaceTab tab) {
+    if (_tab == tab) {
+      return;
+    }
+    setState(() {
+      _tab = tab;
+      _selectedPluginId = '';
+      _selectedMcpProviderId = '';
+    });
+    if (tab == _PluginMarketplaceTab.mcpProviders) {
+      if (!_mcpProvidersLoaded) {
+        unawaited(_refreshMcpProviders());
+      }
+      if (!_mcpCatalogLoaded) {
+        unawaited(_loadMcpMarketplaceCatalogForView());
+      }
+    } else if (tab == _PluginMarketplaceTab.skills) {
+      if (!widget.skillsLoading && widget.skills.isEmpty) {
+        unawaited(widget.onRefreshSkills());
+      }
+    }
+  }
+
+  Future<void> _loadMcpMarketplaceCatalogForView() async {
+    try {
+      await _loadMcpMarketplaceCatalog();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.toString());
+    }
   }
 
   void _startMcpProviderStatusPolling() {
@@ -442,6 +498,126 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         });
       }
     }
+  }
+
+  Future<void> _openBeginnerMcpConnectDialog(
+    McpMarketplaceTemplate template,
+  ) async {
+    if (_busyId != null) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => McpMarketplaceConnectDialog(
+        template: template,
+        onConnect: _connectBeginnerMcpProvider,
+      ),
+    );
+  }
+
+  Future<String?> _connectBeginnerMcpProvider(
+    BeginnerMcpConnectInput input,
+  ) async {
+    if (_busyId != null) {
+      return 'TasteCode is already connecting another provider. Please try again.';
+    }
+    final template = input.template;
+    setState(() {
+      _busyId = 'mcp-marketplace-connect:${template.key}';
+      _error = null;
+    });
+    try {
+      final request = McpProviderInstallTemplateRequest(
+        template: template,
+        secretEnv: _secretEnvForBeginnerConnect(input),
+        enabled: true,
+      );
+      final result = await widget.onInstallMcpProviderTemplate(request);
+      final doctor = await _loadMcpDoctorQuietly();
+      if (!mounted) {
+        return null;
+      }
+      setState(() {
+        _mcpProviders = result.providers.providers;
+        if (doctor != null) {
+          _mcpDoctor = doctor;
+        }
+        _mcpProvidersLoaded = true;
+        _selectedMcpProviderId = '';
+        _tab = _PluginMarketplaceTab.mcpProviders;
+        _clearMissingSelectedMcpProvider();
+      });
+      return null;
+    } catch (error) {
+      return beginnerMcpPlainError(error);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Map<String, String> _secretEnvForBeginnerConnect(
+    BeginnerMcpConnectInput input,
+  ) {
+    final secret = input.secretValue.trim();
+    if (secret.isEmpty) {
+      return const {};
+    }
+    final secretKey = input.template.env.keys.firstWhere(
+      beginnerMcpLooksLikeSecretKey,
+      orElse: () => '',
+    );
+    if (secretKey.trim().isEmpty) {
+      return const {};
+    }
+    return {secretKey: secret};
+  }
+
+  void _openMcpAdvancedMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: tcSurface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.storefront_outlined, color: tcText),
+              title: const Text(
+                'Browse raw marketplace',
+                style: TextStyle(color: tcText),
+              ),
+              subtitle: const Text(
+                'Open the existing template installer.',
+                style: TextStyle(color: tcMuted),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_openMcpMarketplaceDialog());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.link, color: tcText),
+              title: const Text(
+                'Add custom MCP provider',
+                style: TextStyle(color: tcText),
+              ),
+              subtitle: const Text(
+                'Use a URL, server key, headers, or advanced settings.',
+                style: TextStyle(color: tcMuted),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_openMcpCustomRemoteDialog());
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openMcpCustomRemoteDialog() async {
@@ -1258,35 +1434,19 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           _PluginTabButton(
             label: 'Plugins',
             selected: _tab == _PluginMarketplaceTab.plugins,
-            onTap: () => setState(() => _tab = _PluginMarketplaceTab.plugins),
+            onTap: () => _selectTab(_PluginMarketplaceTab.plugins),
           ),
           const SizedBox(width: 4),
           _PluginTabButton(
             label: 'MCP Providers',
             selected: _tab == _PluginMarketplaceTab.mcpProviders,
-            onTap: () {
-              setState(() {
-                _tab = _PluginMarketplaceTab.mcpProviders;
-                _selectedPluginId = '';
-              });
-              if (!_mcpProvidersLoaded) {
-                unawaited(_refreshMcpProviders());
-              }
-            },
+            onTap: () => _selectTab(_PluginMarketplaceTab.mcpProviders),
           ),
           const SizedBox(width: 4),
           _PluginTabButton(
             label: 'Skills',
             selected: _tab == _PluginMarketplaceTab.skills,
-            onTap: () {
-              setState(() {
-                _tab = _PluginMarketplaceTab.skills;
-                _selectedPluginId = '';
-              });
-              if (!widget.skillsLoading && widget.skills.isEmpty) {
-                unawaited(widget.onRefreshSkills());
-              }
-            },
+            onTap: () => _selectTab(_PluginMarketplaceTab.skills),
           ),
           const Spacer(),
           _PluginTopButton(
@@ -1405,119 +1565,178 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   }
 
   Widget _buildSkillsContent({required bool compact}) {
-    return SkillsManagerPage(
-      skills: List.unmodifiable(widget.skills),
-      selectedSkill: widget.selectedSkill,
-      loading: widget.skillsLoading,
-      saving: widget.skillsSaving,
-      error: widget.skillsError,
-      onRefresh: widget.onRefreshSkills,
-      onSelectSkill: widget.onSelectSkill,
-      onCreateSkill: widget.onCreateSkill,
-      onSaveSkill: widget.onSaveSkill,
-      onDeleteSkill: widget.onDeleteSkill,
-      onCopySkill: widget.onCopySkill,
-      onRunSkill: widget.onRunSkill,
-      onAddSkillToChat: widget.onAddSkillToChat,
-    );
-  }
-
-  Widget _buildMcpProvidersContent({
-    required bool compact,
-    required List<McpProviderItem> providers,
-  }) {
-    final loading = _busyId == '__mcp_providers__' && !_mcpProvidersLoaded;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(
-          child: Text(
-            'Connect TasteCode to your tools',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: tcText,
-              fontSize: compact ? 16 : 18,
-              fontWeight: tcAppFontWeight,
-              letterSpacing: 0,
-              height: 1.08,
-            ),
-          ),
-        ),
-        SizedBox(height: compact ? 16 : 22),
-        _buildMcpProviderSearch(compact: compact),
-        SizedBox(height: compact ? 16 : 22),
-        _McpProviderHeroBanner(
-          compact: compact,
-          customBusy: _busyId == '__mcp_custom_install__',
-          marketplaceBusy:
-              _busyId == '__mcp_catalog__' || _busyId == '__mcp_install__',
-          onAddCustom: _busyId == null
-              ? () => unawaited(_openMcpCustomRemoteDialog())
-              : null,
-          onOpenMarketplace: _busyId == null
-              ? () => unawaited(_openMcpMarketplaceDialog())
-              : null,
-        ),
-        SizedBox(height: compact ? 18 : 24),
-        const _PluginSectionHeader(label: 'Featured'),
-        if (_mcpDoctor != null) ...[
-          const SizedBox(height: 14),
-          _McpProviderReadinessBanner(doctor: _mcpDoctor!),
-        ],
-        if (_error != null) ...[
-          const SizedBox(height: 14),
-          _PluginErrorBanner(message: _error!),
-        ],
+        _buildSkillMarketplaceImporter(compact: compact),
         const SizedBox(height: 16),
-        if (loading)
-          const Center(
-            child: SizedBox(
-              width: 26,
-              height: 26,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          )
-        else if (!_mcpProvidersLoaded)
-          Center(
-            child: _PluginTopButton(
-              icon: Icons.refresh,
-              label: 'Load providers',
-              onTap: () => unawaited(_refreshMcpProviders()),
-            ),
-          )
-        else if (providers.isEmpty)
-          const _PluginEmptyState(label: 'No MCP providers found.')
-        else
-          _McpProviderList(
-            providers: providers,
-            busyId: _busyId,
-            compact: compact,
-            onOpen: (provider) =>
-                setState(() => _selectedMcpProviderId = provider.id),
-            onToggle: (provider) => unawaited(_toggleMcpProvider(provider)),
-          ),
+        SkillsManagerPage(
+          skills: List.unmodifiable(widget.skills),
+          selectedSkill: widget.selectedSkill,
+          loading: widget.skillsLoading,
+          saving: widget.skillsSaving,
+          error: widget.skillsError,
+          onRefresh: widget.onRefreshSkills,
+          onSelectSkill: widget.onSelectSkill,
+          onCreateSkill: widget.onCreateSkill,
+          onSaveSkill: widget.onSaveSkill,
+          onDeleteSkill: widget.onDeleteSkill,
+          onCopySkill: widget.onCopySkill,
+          onRunSkill: widget.onRunSkill,
+          onAddSkillToChat: widget.onAddSkillToChat,
+        ),
       ],
     );
   }
 
-  Widget _buildMcpProviderSearch({required bool compact}) {
-    return SizedBox(
-      height: 34,
-      child: TextField(
-        controller: _searchController,
-        style: const TextStyle(color: tcText, fontSize: 13),
-        cursorColor: tcText,
-        decoration: InputDecoration(
-          hintText: 'Search MCP providers',
-          hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
-          prefixIcon: const Icon(
-            Icons.search,
-            color: Color(0xff9a9a9a),
-            size: 17,
+  Widget _buildSkillMarketplaceImporter({required bool compact}) {
+    final catalog = _skillMarketplaceCatalog;
+    final selectedCount = _selectedMarketplaceSkillPaths.length;
+    final canInstall =
+        catalog != null && selectedCount > 0 && !_skillMarketplaceBusy;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tcSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tcLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.download_for_offline_outlined,
+                  color: tcMuted, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Import Agent Skills from GitHub',
+                  style: TextStyle(
+                    color: tcText,
+                    fontWeight: tcAppFontWeight,
+                    fontSize: compact ? 13 : 14,
+                  ),
+                ),
+              ),
+              if (_skillMarketplaceBusy)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
           ),
+          const SizedBox(height: 10),
+          const Text(
+            'Scan a repository with SKILL.md folders or a .claude-plugin/marketplace.json manifest, then copy selected skills into this project.',
+            style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          if (compact)
+            Column(
+              children: [
+                _skillMarketplaceTextField(
+                  controller: _skillMarketplaceRepositoryController,
+                  hint: 'owner/repo or local path',
+                ),
+                const SizedBox(height: 8),
+                _skillMarketplaceTextField(
+                  controller: _skillMarketplaceRefController,
+                  hint: 'branch/ref (optional)',
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: _skillMarketplaceTextField(
+                    controller: _skillMarketplaceRepositoryController,
+                    hint: 'owner/repo or local path',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _skillMarketplaceTextField(
+                    controller: _skillMarketplaceRefController,
+                    hint: 'ref',
+                  ),
+                ),
+              ],
+            ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _skillMarketplaceBusy
+                    ? null
+                    : () => unawaited(_scanSkillMarketplace()),
+                icon: const Icon(Icons.search, size: 16),
+                label: const Text('Scan skills'),
+              ),
+              OutlinedButton.icon(
+                onPressed: canInstall
+                    ? () => unawaited(_installSelectedMarketplaceSkills())
+                    : null,
+                icon: const Icon(Icons.add, size: 16),
+                label: Text(selectedCount == 0
+                    ? 'Install selected'
+                    : 'Install $selectedCount selected'),
+              ),
+            ],
+          ),
+          if (_skillMarketplaceError.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _PluginErrorBanner(message: _skillMarketplaceError),
+          ],
+          if (catalog != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              '${catalog.skills.length} skill${catalog.skills.length == 1 ? '' : 's'} found from ${catalog.repository}@${catalog.ref}',
+              style: const TextStyle(color: tcMuted, fontSize: 12),
+            ),
+            if (catalog.warnings.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                catalog.warnings.join('\n'),
+                style: const TextStyle(color: tcYellow, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 8),
+            ...catalog.skills.take(8).map(_buildMarketplaceSkillTile),
+            if (catalog.skills.length > 8)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  'Showing the first 8. Use backend catalog API for full list until pagination lands.',
+                  style: TextStyle(color: tcMuted, fontSize: 11),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _skillMarketplaceTextField({
+    required TextEditingController controller,
+    required String hint,
+  }) {
+    return SizedBox(
+      height: 36,
+      child: TextField(
+        controller: controller,
+        style: const TextStyle(color: tcText, fontSize: 13),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: tcMuted),
           filled: true,
-          fillColor: tcSurface,
-          contentPadding: const EdgeInsets.symmetric(vertical: 0),
+          fillColor: tcConversationBackground,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
             borderSide: const BorderSide(color: tcLine),
@@ -1532,6 +1751,135 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildMarketplaceSkillTile(SkillMarketplaceEntry skill) {
+    final selected = _selectedMarketplaceSkillPaths.contains(skill.path);
+    final subtitle = [
+      if (skill.bundle.trim().isNotEmpty) skill.bundle,
+      skill.path,
+      if (skill.hasScripts) 'contains scripts',
+    ].join(' • ');
+    return CheckboxListTile(
+      value: selected,
+      onChanged: _skillMarketplaceBusy
+          ? null
+          : (value) {
+              setState(() {
+                if (value == true) {
+                  _selectedMarketplaceSkillPaths.add(skill.path);
+                } else {
+                  _selectedMarketplaceSkillPaths.remove(skill.path);
+                }
+              });
+            },
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      activeColor: tcBlue,
+      checkColor: tcText,
+      title: Text(
+        skill.displayName,
+        style: const TextStyle(color: tcText, fontSize: 13),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(color: tcMuted, fontSize: 11),
+      ),
+      controlAffinity: ListTileControlAffinity.leading,
+    );
+  }
+
+  Future<void> _scanSkillMarketplace() async {
+    final repository = _skillMarketplaceRepositoryController.text.trim();
+    if (repository.isEmpty) {
+      setState(() =>
+          _skillMarketplaceError = 'Enter a GitHub repository or local path.');
+      return;
+    }
+    setState(() {
+      _skillMarketplaceBusy = true;
+      _skillMarketplaceError = '';
+      _selectedMarketplaceSkillPaths.clear();
+    });
+    try {
+      final catalog = await widget.onFetchSkillMarketplaceCatalog(
+        repository: repository,
+        ref: _skillMarketplaceRefController.text.trim(),
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() => _skillMarketplaceCatalog = catalog);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _skillMarketplaceError = error.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _skillMarketplaceBusy = false);
+      }
+    }
+  }
+
+  Future<void> _installSelectedMarketplaceSkills() async {
+    final catalog = _skillMarketplaceCatalog;
+    if (catalog == null || _selectedMarketplaceSkillPaths.isEmpty) {
+      return;
+    }
+    setState(() {
+      _skillMarketplaceBusy = true;
+      _skillMarketplaceError = '';
+    });
+    try {
+      final result = await widget.onInstallSkillMarketplaceSkills(
+        repository: _skillMarketplaceRepositoryController.text.trim(),
+        ref: _skillMarketplaceRefController.text.trim(),
+        skills: _selectedMarketplaceSkillPaths.toList(),
+      );
+      await widget.onRefreshSkills();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _selectedMarketplaceSkillPaths.clear());
+      showTasteCodeToast(
+        context,
+        'Installed ${result.installed.length} skill${result.installed.length == 1 ? '' : 's'}',
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() => _skillMarketplaceError = error.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _skillMarketplaceBusy = false);
+      }
+    }
+  }
+
+  Widget _buildMcpProvidersContent({
+    required bool compact,
+    required List<McpProviderItem> providers,
+  }) {
+    final loading = _busyId == '__mcp_providers__' && !_mcpProvidersLoaded;
+    return McpMarketplaceBeginnerView(
+      compact: compact,
+      templates: _mcpCatalogTemplates,
+      providers: providers,
+      busyId: _busyId,
+      loading: loading || _busyId == '__mcp_catalog__',
+      error: _error ?? '',
+      onConnect: (template) =>
+          unawaited(_openBeginnerMcpConnectDialog(template)),
+      onAdvanced: _busyId == null ? _openMcpAdvancedMenu : () {},
+      onLoadMarketplace: () {
+        if (_busyId == null) {
+          unawaited(_loadMcpMarketplaceCatalogForView());
+          if (!_mcpProvidersLoaded) {
+            unawaited(_refreshMcpProviders());
+          }
+        }
+      },
     );
   }
 

@@ -7,6 +7,7 @@ enum TasteCodeUIMode {
   defaultMode,
   gsd,
   superpower,
+  featureManager,
   pluginMcp,
   mcpConnect,
 }
@@ -83,6 +84,8 @@ String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
       return 'Design';
     case TasteCodeUIMode.superpower:
       return 'Superpower';
+    case TasteCodeUIMode.featureManager:
+      return 'Feature Manager';
     case TasteCodeUIMode.pluginMcp:
       return 'Plugin MCP';
     case TasteCodeUIMode.mcpConnect:
@@ -104,6 +107,8 @@ IconData tasteCodeUIModeIcon(TasteCodeUIMode mode) {
       return Icons.design_services_outlined;
     case TasteCodeUIMode.superpower:
       return Icons.bolt_outlined;
+    case TasteCodeUIMode.featureManager:
+      return Icons.featured_play_list_outlined;
     case TasteCodeUIMode.pluginMcp:
       return Icons.extension_outlined;
     case TasteCodeUIMode.mcpConnect:
@@ -124,6 +129,8 @@ TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
     case TasteCodeUIMode.gsd:
       return TasteCodeUIMode.superpower;
     case TasteCodeUIMode.superpower:
+      return TasteCodeUIMode.featureManager;
+    case TasteCodeUIMode.featureManager:
       return TasteCodeUIMode.pluginMcp;
     case TasteCodeUIMode.pluginMcp:
       return TasteCodeUIMode.design;
@@ -133,6 +140,7 @@ TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
 }
 
 const String pluginMcpBuilderSkillName = 'tastecode-plugin-mcp-builder';
+const String featureManagerSkillName = 'tastecode-feature-manager';
 
 String superpowerBootstrapPrompt([String context = '']) {
   final trimmed = context.trim();
@@ -154,6 +162,10 @@ String superpowerRunPrompt(String skill, [String context = '']) {
 
 String pluginMcpBuilderPrompt([String context = '']) {
   return superpowerRunPrompt(pluginMcpBuilderSkillName, context);
+}
+
+String featureManagerPrompt([String context = '']) {
+  return superpowerRunPrompt(featureManagerSkillName, context);
 }
 
 bool isSuperpowerSlashPrompt(String input) {
@@ -244,6 +256,45 @@ String pluginMcpModeDisplayText(
     return trimmed;
   }
   return 'plugin mcp: "$trimmed"';
+}
+
+bool shouldInjectFeatureManagerPrompt({
+  required bool featureManagerMode,
+  required String input,
+  required bool hasAttachments,
+}) {
+  final trimmed = input.trim();
+  return featureManagerMode &&
+      !isSuperpowerSlashPrompt(trimmed) &&
+      (trimmed.isNotEmpty || hasAttachments);
+}
+
+String featureManagerModePromptForInput(
+  String input, {
+  required bool injectFeatureManager,
+}) {
+  final trimmed = input.trim();
+  if (isSuperpowerSlashPrompt(trimmed)) {
+    return trimmed;
+  }
+  if (injectFeatureManager) {
+    return featureManagerPrompt(trimmed);
+  }
+  return trimmed;
+}
+
+String featureManagerModeDisplayText(
+  String input, {
+  required bool injectedFeatureManager,
+}) {
+  final trimmed = input.trim();
+  if (trimmed.isEmpty || isSuperpowerSlashPrompt(trimmed)) {
+    return trimmed;
+  }
+  if (!injectedFeatureManager) {
+    return trimmed;
+  }
+  return 'feature manager: "$trimmed"';
 }
 
 bool isMcpSlashPrompt(String input) {

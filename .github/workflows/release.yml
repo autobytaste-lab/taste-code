@@ -54,3 +54,35 @@ jobs:
         with:
           files: go/dist/${{ matrix.artifact_name }}
           fail_on_unmatched_files: true
+
+  build-macos-desktop:
+    name: build-macos-desktop-app
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build installable macOS desktop app
+        run: ./scripts/build_macos_desktop_release.sh
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TasteCode-macos-arm64-app
+          path: dist/macos/TasteCode-macos-arm64.zip
+
+      - name: Upload release asset
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/macos/TasteCode-macos-arm64.zip
+          fail_on_unmatched_files: true

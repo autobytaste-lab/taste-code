@@ -56,6 +56,10 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
         _diff = diff;
         _gitStatus = gitStatus;
       });
+      _activateLatestProjectChatFromHistory(
+        workspacePath,
+        chatHistory,
+      );
     } catch (error) {
       if (!mounted) {
         return;

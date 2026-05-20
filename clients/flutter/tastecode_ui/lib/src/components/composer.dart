@@ -41,6 +41,299 @@ class _ComposerQuickActions extends StatelessWidget {
   }
 }
 
+class _SlashCommandGuideEntry {
+  const _SlashCommandGuideEntry({
+    required this.command,
+    required this.description,
+    this.example,
+    this.icon = Icons.terminal_outlined,
+  });
+
+  final String command;
+  final String description;
+  final String? example;
+  final IconData icon;
+}
+
+const _slashCommandGuideEntries = [
+  _SlashCommandGuideEntry(
+    command: '/help',
+    description: 'Show all available slash commands.',
+    icon: Icons.help_outline,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/status',
+    description:
+        'Show the current session, model, provider, and workspace status.',
+    icon: Icons.info_outline,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/model',
+    description: 'Show or switch the active model.',
+    example: '/model gpt-4.1',
+    icon: Icons.memory_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/provider',
+    description: 'List or switch the active provider.',
+    example: '/provider local',
+    icon: Icons.hub_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/permissions',
+    description: 'Show or switch permission mode.',
+    example: '/permissions workspace-write',
+    icon: Icons.lock_open_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/mcp',
+    description: 'Inspect configured MCP servers and tools.',
+    icon: Icons.extension_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/gsd',
+    description: 'Plan, roadmap, and run GSD product-building workflows.',
+    example: '/gsd status',
+    icon: Icons.route_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/superpower',
+    description: 'Use bundled Superpowers software-development skills.',
+    example: '/superpower bootstrap',
+    icon: Icons.bolt_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/plugin',
+    description: 'Manage plugins and marketplace integrations.',
+    icon: Icons.widgets_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/diff',
+    description: 'Show the current git diff.',
+    icon: Icons.difference_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/review',
+    description: 'Review code changes for quality and bugs.',
+    icon: Icons.rate_review_outlined,
+  ),
+  _SlashCommandGuideEntry(
+    command: '/commit',
+    description: 'Generate a commit message and create a git commit.',
+    icon: Icons.commit_outlined,
+  ),
+];
+
+String? _slashCommandGuideQuery(TextEditingValue value) {
+  final text = value.text;
+  final selection = value.selection;
+  if (!selection.isValid || !selection.isCollapsed) {
+    return null;
+  }
+  final cursor = selection.baseOffset;
+  if (cursor < 0 || cursor > text.length) {
+    return null;
+  }
+  final beforeCursor = text.substring(0, cursor);
+  final lineStart = beforeCursor.lastIndexOf('\n') + 1;
+  final linePrefix = beforeCursor.substring(lineStart);
+  if (!linePrefix.startsWith('/')) {
+    return null;
+  }
+  if (linePrefix.contains(RegExp(r'\s'))) {
+    return null;
+  }
+  return linePrefix.substring(1).toLowerCase();
+}
+
+List<_SlashCommandGuideEntry> _filteredSlashCommandGuideEntries(String query) {
+  final normalized = query.trim().toLowerCase();
+  if (normalized.isEmpty) {
+    return _slashCommandGuideEntries.take(8).toList(growable: false);
+  }
+  final matches = _slashCommandGuideEntries.where((entry) {
+    final command = entry.command.toLowerCase();
+    final description = entry.description.toLowerCase();
+    final example = entry.example?.toLowerCase() ?? '';
+    return command.contains(normalized) ||
+        description.contains(normalized) ||
+        example.contains(normalized);
+  }).toList(growable: false);
+  return matches.take(8).toList(growable: false);
+}
+
+class _SlashCommandGuidePopup extends StatelessWidget {
+  const _SlashCommandGuidePopup({
+    required this.query,
+    required this.mobileLayout,
+    required this.onSelectCommand,
+  });
+
+  final String query;
+  final bool mobileLayout;
+  final ValueChanged<String> onSelectCommand;
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = _filteredSlashCommandGuideEntries(query);
+    if (entries.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      width: double.infinity,
+      constraints: BoxConstraints(maxHeight: mobileLayout ? 245 : 310),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tcSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0x443b4352)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 18,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.keyboard_command_key, size: 15, color: tcYellow),
+              SizedBox(width: 7),
+              Text(
+                'Slash commands',
+                style: TextStyle(
+                  color: tcText,
+                  fontSize: 12,
+                  fontWeight: tcAppStrongFontWeight,
+                ),
+              ),
+              Spacer(),
+              Text(
+                'click to insert',
+                style: TextStyle(
+                  color: tcMuted,
+                  fontSize: 11,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final entry in entries)
+                    _SlashCommandGuideRow(
+                      entry: entry,
+                      compact: mobileLayout,
+                      onTap: () =>
+                          onSelectCommand(entry.example ?? entry.command),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SlashCommandGuideRow extends StatelessWidget {
+  const _SlashCommandGuideRow({
+    required this.entry,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final _SlashCommandGuideEntry entry;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: compact ? 7 : 8,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: const Color(0x18f0d35a),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0x33f0d35a)),
+              ),
+              child: Icon(entry.icon, size: 14, color: tcYellow),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          entry.command,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: tcText,
+                            fontSize: 12,
+                            fontWeight: tcAppStrongFontWeight,
+                          ),
+                        ),
+                      ),
+                      if (entry.example != null) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            entry.example!,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: tcBlue,
+                              fontSize: 11,
+                              fontWeight: tcAppFontWeight,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    entry.description,
+                    maxLines: compact ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: tcMuted,
+                      fontSize: 11,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ComposerContextProgress extends StatelessWidget {
   const _ComposerContextProgress({required this.contextWindow});
 
@@ -1966,7 +2259,9 @@ class _Composer extends StatelessWidget {
     required this.todos,
     required this.attachments,
     required this.queuedInputs,
+    required this.skills,
     this.activeSkills = const [],
+    required this.skillsLoading,
     required this.dropActive,
     required this.voiceRecording,
     required this.voiceTranscribing,
@@ -1977,6 +2272,9 @@ class _Composer extends StatelessWidget {
     required this.onInsertQuickPrompt,
     required this.onPickAttachments,
     required this.onPickVoiceAudio,
+    required this.onOpenPlugins,
+    required this.onRefreshSkills,
+    required this.onAddSkillToChat,
     required this.onFilesDropped,
     required this.onRemoveAttachment,
     required this.onRemoveQueuedInput,
@@ -2008,7 +2306,9 @@ class _Composer extends StatelessWidget {
   final List<TodoListItem> todos;
   final List<ChatAttachment> attachments;
   final List<QueuedChatInput> queuedInputs;
+  final List<SkillCatalogEntry> skills;
   final List<ActiveSkillRef> activeSkills;
+  final bool skillsLoading;
   final bool dropActive;
   final bool voiceRecording;
   final bool voiceTranscribing;
@@ -2019,6 +2319,9 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onInsertQuickPrompt;
   final VoidCallback onPickAttachments;
   final VoidCallback onPickVoiceAudio;
+  final VoidCallback onOpenPlugins;
+  final Future<void> Function() onRefreshSkills;
+  final ValueChanged<SkillCatalogEntry> onAddSkillToChat;
   final ValueChanged<List<XFile>> onFilesDropped;
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
@@ -2064,6 +2367,23 @@ class _Composer extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
               ],
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) {
+                  final query = _slashCommandGuideQuery(value);
+                  if (query == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _SlashCommandGuidePopup(
+                      query: query,
+                      mobileLayout: false,
+                      onSelectCommand: _insertSlashCommand,
+                    ),
+                  );
+                },
+              ),
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: tcSurface,
@@ -2113,8 +2433,14 @@ class _Composer extends StatelessWidget {
                         permissionMode: permissionMode,
                         uiMode: uiMode,
                         contextWindow: contextWindow,
+                        skills: skills,
+                        activeSkills: activeSkills,
+                        skillsLoading: skillsLoading,
                         onPickAttachments: onPickAttachments,
                         onPickVoiceAudio: onPickVoiceAudio,
+                        onOpenPlugins: onOpenPlugins,
+                        onRefreshSkills: onRefreshSkills,
+                        onAddSkillToChat: onAddSkillToChat,
                         voiceRecording: voiceRecording,
                         voiceTranscribing: voiceTranscribing,
                         onSelectPermissionMode: onSelectPermissionMode,
@@ -2158,6 +2484,15 @@ class _Composer extends StatelessWidget {
     );
   }
 
+  void _insertSlashCommand(String command) {
+    final normalized = command.trimRight();
+    controller.value = TextEditingValue(
+      text: normalized,
+      selection: TextSelection.collapsed(offset: normalized.length),
+    );
+    focusNode.requestFocus();
+  }
+
   Widget _buildMobileComposer(BuildContext context, Color composerBorder) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final hasContextProgress = (contextWindow?.max ?? 0) > 0;
@@ -2185,6 +2520,23 @@ class _Composer extends StatelessWidget {
             _TodoPopup(todos: todos),
             const SizedBox(height: 6),
           ],
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              final query = _slashCommandGuideQuery(value);
+              if (query == null) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _SlashCommandGuidePopup(
+                  query: query,
+                  mobileLayout: true,
+                  onSelectCommand: _insertSlashCommand,
+                ),
+              );
+            },
+          ),
           DecoratedBox(
             decoration: BoxDecoration(
               color: tcSurface,
@@ -2213,13 +2565,16 @@ class _Composer extends StatelessWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      _MobileComposerIconButton(
-                        tooltip: busy
-                            ? 'Attach to next queued message'
-                            : 'Attach image or file',
-                        icon: Icons.add,
-                        selected: attachments.isNotEmpty,
-                        onTap: onPickAttachments,
+                      _MobileAttachSkillMenu(
+                        busy: busy,
+                        attachments: attachments,
+                        skills: skills,
+                        activeSkills: activeSkills,
+                        loading: skillsLoading,
+                        onPickAttachments: onPickAttachments,
+                        onOpenPlugins: onOpenPlugins,
+                        onRefreshSkills: onRefreshSkills,
+                        onAddSkill: onAddSkillToChat,
                       ),
                       const SizedBox(width: 6),
                       _MobileComposerIconButton(
@@ -2354,14 +2709,18 @@ class _ComposerTextInput extends StatelessWidget {
   Widget build(BuildContext context) {
     final superpowerMode = uiMode == TasteCodeUIMode.superpower;
     final pluginMcpMode = uiMode == TasteCodeUIMode.pluginMcp;
+    final featureManagerMode = uiMode == TasteCodeUIMode.featureManager;
     final mcpConnectMode = uiMode == TasteCodeUIMode.mcpConnect;
-    final skillPrefixMode = superpowerMode || pluginMcpMode || mcpConnectMode;
+    final skillPrefixMode =
+        superpowerMode || pluginMcpMode || featureManagerMode || mcpConnectMode;
     final skillPrefixColor = _workflowModeColor(uiMode);
     final skillPrefixLabel = superpowerMode
         ? 'superpower:'
         : mcpConnectMode
             ? 'mcp connect:'
-            : 'skill:';
+            : featureManagerMode
+                ? 'feature manager:'
+                : 'skill:';
     final inputStyle = DefaultTextStyle.of(context).style.copyWith(
           color: tcText,
           fontSize: mobileLayout ? 15 : null,
@@ -2417,11 +2776,13 @@ class _ComposerTextInput extends StatelessWidget {
                       ? 'Describe what Superpower should help with'
                       : pluginMcpMode
                           ? 'Describe the plugin or MCP integration'
-                          : mcpConnectMode
-                              ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
-                              : mobileLayout
-                                  ? 'Ask TasteCode'
-                                  : 'Ask for follow-up changes or drop files',
+                          : featureManagerMode
+                              ? 'Describe the feature, acceptance criteria, or release scope'
+                              : mcpConnectMode
+                                  ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
+                                  : mobileLayout
+                                      ? 'Ask TasteCode'
+                                      : 'Ask for follow-up changes or drop files',
                   hintStyle: const TextStyle(color: tcMuted),
                   border: InputBorder.none,
                   isDense: true,
@@ -2491,6 +2852,200 @@ class _MobileQuickActionScroller extends StatelessWidget {
             const SizedBox(width: 6),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _MobileAttachSkillMenu extends StatelessWidget {
+  const _MobileAttachSkillMenu({
+    required this.busy,
+    required this.attachments,
+    required this.skills,
+    required this.activeSkills,
+    required this.loading,
+    required this.onPickAttachments,
+    required this.onOpenPlugins,
+    required this.onRefreshSkills,
+    required this.onAddSkill,
+  });
+
+  final bool busy;
+  final List<ChatAttachment> attachments;
+  final List<SkillCatalogEntry> skills;
+  final List<ActiveSkillRef> activeSkills;
+  final bool loading;
+  final VoidCallback onPickAttachments;
+  final VoidCallback onOpenPlugins;
+  final Future<void> Function() onRefreshSkills;
+  final ValueChanged<SkillCatalogEntry> onAddSkill;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeIds = activeSkills.map((skill) => skill.id).toSet();
+    final availableSkills = skills
+        .where((skill) =>
+            skill.id.trim().isNotEmpty && !activeIds.contains(skill.id))
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
+    final selectedColor = activeSkills.isNotEmpty ? tcYellow : tcBlue;
+    return PopupMenuButton<_SkillPickerAction>(
+      tooltip: busy
+          ? 'Attach files, plugins, or skills to the next queued message'
+          : 'Attach files, plugins, or skills',
+      color: tcSurface,
+      onOpened: () {
+        if (!loading && skills.isEmpty) {
+          unawaited(onRefreshSkills());
+        }
+      },
+      onSelected: (action) {
+        switch (action.kind) {
+          case _SkillPickerActionKind.attachFile:
+            onPickAttachments();
+          case _SkillPickerActionKind.openMarketplace:
+            onOpenPlugins();
+          case _SkillPickerActionKind.refreshSkills:
+            unawaited(onRefreshSkills());
+          case _SkillPickerActionKind.addSkill:
+            final skill = action.skill;
+            if (skill != null) {
+              onAddSkill(skill);
+            }
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.attachFile(),
+          child: Row(
+            children: [
+              const Icon(Icons.attach_file, color: tcBlue, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  busy
+                      ? 'Attach image or file to queued message'
+                      : 'Attach image or file',
+                  style: const TextStyle(
+                    color: tcText,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<_SkillPickerAction>(
+          value: _SkillPickerAction.openMarketplace(),
+          child: Row(
+            children: [
+              Icon(Icons.extension_outlined,
+                  color: Color(0xff7dd3fc), size: 18),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Browse plugins & skills',
+                  style: TextStyle(
+                    color: tcText,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.refreshSkills(),
+          child: Row(
+            children: [
+              Icon(
+                loading ? Icons.sync : Icons.refresh,
+                color: tcMuted,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                loading ? 'Loading skills…' : 'Refresh skill list',
+                style: const TextStyle(
+                  color: tcText,
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        if (availableSkills.isEmpty)
+          PopupMenuItem<_SkillPickerAction>(
+            enabled: false,
+            child: Text(
+              loading
+                  ? 'Loading available skills…'
+                  : activeSkills.isEmpty
+                      ? 'No skills found yet'
+                      : 'All loaded skills are already active',
+              style: const TextStyle(color: tcMuted, fontSize: 12),
+            ),
+          )
+        else
+          for (final skill in availableSkills.take(12))
+            PopupMenuItem<_SkillPickerAction>(
+              value: _SkillPickerAction.addSkill(skill),
+              child: Row(
+                children: [
+                  const Icon(Icons.school_outlined, color: tcYellow, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          skill.name.trim().isEmpty ? skill.slug : skill.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: tcText,
+                            fontSize: 13,
+                            fontWeight: tcAppFontWeight,
+                          ),
+                        ),
+                        Text(
+                          skill.sourceLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: tcMuted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+      child: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: selected
+              ? Color.alphaBlend(
+                  selectedColor.withValues(alpha: 0.14), tcSurface)
+              : const Color(0x10ffffff),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? selectedColor.withValues(alpha: 0.45) : tcLine,
+          ),
+        ),
+        child: Icon(
+          activeSkills.isNotEmpty ? Icons.extension_outlined : Icons.add,
+          color: selected ? selectedColor : tcMuted,
+          size: 20,
+        ),
       ),
     );
   }
@@ -2582,8 +3137,14 @@ class _ComposerFooter extends StatelessWidget {
     required this.permissionMode,
     required this.uiMode,
     required this.contextWindow,
+    required this.skills,
+    required this.activeSkills,
+    required this.skillsLoading,
     required this.onPickAttachments,
     required this.onPickVoiceAudio,
+    required this.onOpenPlugins,
+    required this.onRefreshSkills,
+    required this.onAddSkillToChat,
     required this.voiceRecording,
     required this.voiceTranscribing,
     required this.onSelectPermissionMode,
@@ -2597,8 +3158,14 @@ class _ComposerFooter extends StatelessWidget {
   final String permissionMode;
   final TasteCodeUIMode uiMode;
   final RuntimeContext? contextWindow;
+  final List<SkillCatalogEntry> skills;
+  final List<ActiveSkillRef> activeSkills;
+  final bool skillsLoading;
   final VoidCallback onPickAttachments;
   final VoidCallback onPickVoiceAudio;
+  final VoidCallback onOpenPlugins;
+  final Future<void> Function() onRefreshSkills;
+  final ValueChanged<SkillCatalogEntry> onAddSkillToChat;
   final bool voiceRecording;
   final bool voiceTranscribing;
   final ValueChanged<String> onSelectPermissionMode;
@@ -2613,6 +3180,14 @@ class _ComposerFooter extends StatelessWidget {
       children: [
         _attachButton(),
         _voiceButton(),
+        _SkillPickerMenu(
+          skills: skills,
+          activeSkills: activeSkills,
+          loading: skillsLoading,
+          onOpenPlugins: onOpenPlugins,
+          onRefreshSkills: onRefreshSkills,
+          onAddSkill: onAddSkillToChat,
+        ),
         _WorkflowModeMenu(
           value: uiMode,
           onSelected: onSelectUIMode,
@@ -2894,6 +3469,194 @@ class _ComposerFooterGroup extends StatelessWidget {
   }
 }
 
+class _SkillPickerMenu extends StatelessWidget {
+  const _SkillPickerMenu({
+    required this.skills,
+    required this.activeSkills,
+    required this.loading,
+    required this.onOpenPlugins,
+    required this.onRefreshSkills,
+    required this.onAddSkill,
+  });
+
+  final List<SkillCatalogEntry> skills;
+  final List<ActiveSkillRef> activeSkills;
+  final bool loading;
+  final VoidCallback onOpenPlugins;
+  final Future<void> Function() onRefreshSkills;
+  final ValueChanged<SkillCatalogEntry> onAddSkill;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeIds = activeSkills.map((skill) => skill.id).toSet();
+    final availableSkills = skills
+        .where((skill) =>
+            skill.id.trim().isNotEmpty && !activeIds.contains(skill.id))
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final activeCount = activeSkills.length;
+    final color = activeCount > 0 ? tcYellow : const Color(0xff7dd3fc);
+    return PopupMenuButton<_SkillPickerAction>(
+      tooltip: 'Select plugins or skills',
+      color: tcSurface,
+      onOpened: () {
+        if (!loading && skills.isEmpty) {
+          unawaited(onRefreshSkills());
+        }
+      },
+      onSelected: (action) {
+        switch (action.kind) {
+          case _SkillPickerActionKind.attachFile:
+            break;
+          case _SkillPickerActionKind.openMarketplace:
+            onOpenPlugins();
+          case _SkillPickerActionKind.refreshSkills:
+            unawaited(onRefreshSkills());
+          case _SkillPickerActionKind.addSkill:
+            final skill = action.skill;
+            if (skill != null) {
+              onAddSkill(skill);
+            }
+        }
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem<_SkillPickerAction>(
+          value: _SkillPickerAction.openMarketplace(),
+          child: Row(
+            children: [
+              Icon(Icons.extension_outlined,
+                  color: Color(0xff7dd3fc), size: 18),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Browse plugins & skills',
+                  style: TextStyle(
+                    color: tcText,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.refreshSkills(),
+          child: Row(
+            children: [
+              Icon(
+                loading ? Icons.sync : Icons.refresh,
+                color: tcMuted,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                loading ? 'Loading skills…' : 'Refresh skill list',
+                style: const TextStyle(
+                  color: tcText,
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        if (availableSkills.isEmpty)
+          PopupMenuItem<_SkillPickerAction>(
+            enabled: false,
+            child: Text(
+              loading
+                  ? 'Loading available skills…'
+                  : activeSkills.isEmpty
+                      ? 'No skills found yet'
+                      : 'All loaded skills are already active',
+              style: const TextStyle(color: tcMuted, fontSize: 12),
+            ),
+          )
+        else
+          for (final skill in availableSkills.take(12))
+            PopupMenuItem<_SkillPickerAction>(
+              value: _SkillPickerAction.addSkill(skill),
+              child: Row(
+                children: [
+                  const Icon(Icons.school_outlined, color: tcYellow, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          skill.name.trim().isEmpty ? skill.slug : skill.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: tcText,
+                            fontSize: 13,
+                            fontWeight: tcAppFontWeight,
+                          ),
+                        ),
+                        Text(
+                          skill.sourceLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: tcMuted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.extension_outlined, color: color, size: 16),
+          const SizedBox(width: 5),
+          Text(
+            activeCount == 0 ? 'Plugins & skills' : 'Skills ($activeCount)',
+            style: TextStyle(
+              color: color,
+              fontWeight: tcAppFontWeight,
+              fontSize: 12,
+            ),
+          ),
+          Icon(Icons.expand_more, color: color, size: 16),
+        ],
+      ),
+    );
+  }
+}
+
+enum _SkillPickerActionKind {
+  attachFile,
+  openMarketplace,
+  refreshSkills,
+  addSkill
+}
+
+class _SkillPickerAction {
+  const _SkillPickerAction.attachFile()
+      : kind = _SkillPickerActionKind.attachFile,
+        skill = null;
+
+  const _SkillPickerAction.openMarketplace()
+      : kind = _SkillPickerActionKind.openMarketplace,
+        skill = null;
+
+  const _SkillPickerAction.refreshSkills()
+      : kind = _SkillPickerActionKind.refreshSkills,
+        skill = null;
+
+  const _SkillPickerAction.addSkill(this.skill)
+      : kind = _SkillPickerActionKind.addSkill;
+
+  final _SkillPickerActionKind kind;
+  final SkillCatalogEntry? skill;
+}
+
 class _WorkflowModeMenu extends StatelessWidget {
   const _WorkflowModeMenu({
     required this.value,
@@ -2986,6 +3749,8 @@ Color _workflowModeColor(TasteCodeUIMode mode) {
       return const Color(0xff8fd3ff);
     case TasteCodeUIMode.superpower:
       return const Color(0xfff0d35a);
+    case TasteCodeUIMode.featureManager:
+      return const Color(0xffc084fc);
     case TasteCodeUIMode.pluginMcp:
       return const Color(0xff7dd3fc);
     case TasteCodeUIMode.mcpConnect:
@@ -3003,6 +3768,8 @@ String _workflowModeDescription(TasteCodeUIMode mode) {
       return 'Design-first workspace and visual planning.';
     case TasteCodeUIMode.superpower:
       return 'Guided Superpower workflow with milestones.';
+    case TasteCodeUIMode.featureManager:
+      return 'Feature manager skill for specs, acceptance criteria, tests, and rollout notes.';
     case TasteCodeUIMode.pluginMcp:
       return 'Load the Plugin MCP Builder skill.';
     case TasteCodeUIMode.mcpConnect:

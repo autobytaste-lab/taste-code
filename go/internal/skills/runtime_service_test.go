@@ -205,3 +205,72 @@ func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
 	}
 	t.Fatalf("writing-plans not found in entries: %#v", entries)
 }
+
+func TestServiceListIncludesBundledPluginSkills(t *testing.T) {
+	root := t.TempDir()
+	skills := map[string]string{
+		filepath.Join(root, "plugins", "officeskills", "assets", "skills", "documents", "SKILL.md"):    "---\nname: documents\ndescription: Work with DOCX files\n---\n\n# Documents\n",
+		filepath.Join(root, "plugins", "officeskills", "assets", "skills", "spreadsheets", "SKILL.md"): "---\nname: spreadsheets\ndescription: Work with spreadsheets\n---\n\n# Spreadsheets\n",
+	}
+	for path, contents := range skills {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	svc := NewService(root)
+	entries, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]CatalogEntry{}
+	for _, entry := range entries {
+		found[entry.ID] = entry
+	}
+	for _, id := range []string{"bundled:officeskills:documents", "bundled:officeskills:spreadsheets"} {
+		entry, ok := found[id]
+		if !ok {
+			t.Fatalf("%s not found in entries: %#v", id, entries)
+		}
+		if entry.Source != "bundled" || entry.Origin != "bundled officeskills" || !entry.ReadOnly || entry.Editable {
+			t.Fatalf("entry %s = %#v", id, entry)
+		}
+		detail, err := svc.Get(id)
+		if err != nil {
+			t.Fatalf("Get(%s): %v", id, err)
+		}
+		if detail.ID != id || !strings.Contains(detail.Markdown, "# ") {
+			t.Fatalf("detail %s = %#v", id, detail)
+		}
+	}
+}
+
+func TestServiceListIncludesCheckoutBundledSkillsFromAnyWorkspace(t *testing.T) {
+	svc := NewService(t.TempDir())
+	entries, err := svc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]CatalogEntry{}
+	for _, entry := range entries {
+		found[entry.ID] = entry
+	}
+	for _, id := range []string{
+		"bundled:officeskills:documents",
+		"bundled:officeskills:spreadsheets",
+		"bundled:officeskills:presentations",
+		"bundled:officeskills:gmail",
+		"bundled:superpower:writing-plans",
+	} {
+		entry, ok := found[id]
+		if !ok {
+			t.Fatalf("%s not found in bundled entries", id)
+		}
+		if entry.Source != "bundled" || !entry.ReadOnly || entry.Editable {
+			t.Fatalf("entry %s = %#v", id, entry)
+		}
+	}
+}

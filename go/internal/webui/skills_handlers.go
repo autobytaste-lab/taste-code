@@ -25,6 +25,14 @@ type skillsDoctorResponse struct {
 	Doctor skillspkg.DoctorResult `json:"doctor"`
 }
 
+type skillsMarketplaceCatalogResponse struct {
+	Catalog skillspkg.MarketplaceCatalog `json:"catalog"`
+}
+
+type skillsMarketplaceInstallResponse struct {
+	Result skillspkg.MarketplaceInstallResult `json:"result"`
+}
+
 func (s *Server) handleSkills(w http.ResponseWriter, r *http.Request) {
 	svc := skillspkg.NewService(s.requestWorkspaceRoot(r))
 	switch r.Method {
@@ -60,6 +68,42 @@ func (s *Server) handleSkillsDoctor(w http.ResponseWriter, r *http.Request) {
 	}
 	doctor := skillspkg.NewManager(s.requestWorkspaceRoot(r)).Doctor()
 	writeJSON(w, http.StatusOK, skillsDoctorResponse{Doctor: doctor})
+}
+
+func (s *Server) handleSkillsMarketplaceCatalog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req skillspkg.MarketplaceCatalogRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	catalog, err := skillspkg.NewMarketplaceService(s.requestWorkspaceRoot(r)).Catalog(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, skillsMarketplaceCatalogResponse{Catalog: catalog})
+}
+
+func (s *Server) handleSkillsMarketplaceInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req skillspkg.MarketplaceInstallRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	result, err := skillspkg.NewMarketplaceService(s.requestWorkspaceRoot(r)).Install(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, skillsMarketplaceInstallResponse{Result: result})
 }
 
 func (s *Server) handleSkillAction(w http.ResponseWriter, r *http.Request) {
