@@ -116,6 +116,16 @@ void main() {
     expect(prompt, contains('Active skills in stack order'));
   });
 
+  test('home startup does not inject prior workforce report into empty chat',
+      () {
+    final source =
+        io.File('lib/src/app/taste_code_home_conversation_state.dart')
+            .readAsStringSync();
+
+    expect(source, isNot(contains('Restored recent workforce activity.')));
+    expect(source, isNot(contains('chat.messages.add(assistant);')));
+  });
+
   test('ChatConversation reusable empty chat excludes skill scoped chats', () {
     final chat = ChatConversation(id: 'local-1', title: 'API Reviewer')
       ..activeSkills = const [
@@ -259,7 +269,7 @@ void main() {
     final source = io.File('lib/src/components/provider_settings_panel.dart')
         .readAsStringSync();
 
-    expect(source, contains("'Provider'"));
+    expect(source, contains("'Providers'"));
     expect(source, contains("'Agent Brains'"));
     expect(source, contains('class _BrainTabButton'));
   });
