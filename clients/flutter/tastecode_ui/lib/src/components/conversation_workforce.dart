@@ -1626,21 +1626,56 @@ _FriendlyWorkforceSummary _friendlyWorkforceSummary(
     );
   }
 
-  final working = agents
+  var working = agents
       .where((agent) => agent.status == _FriendlyAgentStatus.working)
       .length;
-  final waiting = agents
+  var waiting = agents
       .where((agent) => agent.status == _FriendlyAgentStatus.waiting)
       .length;
-  final done =
+  var done =
       agents.where((agent) => agent.status == _FriendlyAgentStatus.done).length;
-  final needsHelp = agents
+  var needsHelp = agents
       .where((agent) => agent.status == _FriendlyAgentStatus.needsHelp)
       .length;
-  final unknown = agents
+  var unknown = agents
       .where((agent) => agent.status == _FriendlyAgentStatus.unknown)
       .length;
   final total = math.max(workforce.totalAgents, agents.length);
+  if (agents.isEmpty) {
+    working = 0;
+    waiting = 0;
+    done = 0;
+    needsHelp = 0;
+    unknown = 0;
+    for (final team in workforce.teams) {
+      working += team.summary.running;
+      done += team.summary.completed;
+      needsHelp += team.summary.failed;
+      unknown += team.summary.unknown;
+    }
+    for (final agent in workforce.agents) {
+      switch (_friendlyAgentStatus(
+        agent.status,
+        hasIssue: _agentIssueText(agent).isNotEmpty,
+        teamActive: active,
+      )) {
+        case _FriendlyAgentStatus.working:
+          working++;
+        case _FriendlyAgentStatus.waiting:
+          waiting++;
+        case _FriendlyAgentStatus.done:
+          done++;
+        case _FriendlyAgentStatus.needsHelp:
+          needsHelp++;
+        case _FriendlyAgentStatus.unknown:
+          unknown++;
+      }
+    }
+    if (active && working == 0 && total > 0) {
+      working = 1;
+      unknown = math.max(0, unknown - 1);
+    }
+  }
   final headline = needsHelp > 0
       ? 'Team needs attention'
       : total > 0 && done >= total && working == 0 && waiting == 0 && !active
@@ -1788,10 +1823,6 @@ String _friendlyWorkforceCountText({
   required bool hasAgentDetails,
 }) {
   final parts = <String>['$total agent${total == 1 ? '' : 's'}'];
-  if (!hasAgentDetails && total > 0) {
-    parts.add('status details loading');
-    return parts.join(' · ');
-  }
   if (needsHelp > 0) {
     parts.add('$needsHelp needs help');
   }
@@ -1813,6 +1844,9 @@ String _friendlyWorkforceCountText({
   }
   if (unknown > 0) {
     parts.add('$unknown unknown');
+  }
+  if (!hasAgentDetails && total > 0) {
+    parts.add('status details loading');
   }
   return parts.join(' · ');
 }
