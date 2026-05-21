@@ -741,7 +741,7 @@ class _SkillLogoMark extends StatelessWidget {
           editable
               ? Icons.psychology_alt_outlined
               : Icons.auto_awesome_outlined,
-          color: editable ? tcBlue : tcMuted,
+          color: editable ? context.tcPalette.text : context.tcPalette.muted,
           size: size * 0.56,
         ),
       ),
@@ -850,7 +850,7 @@ class _SkillDialogTextField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: tcBlue),
+          borderSide: BorderSide(color: context.tcPalette.text),
         ),
       ),
     );

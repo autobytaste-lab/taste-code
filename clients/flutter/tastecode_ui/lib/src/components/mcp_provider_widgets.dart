@@ -1074,14 +1074,18 @@ class _McpProviderApprovalControl extends StatelessWidget {
                     selected: value == option,
                     onSelected: (_) => onChanged(option),
                     labelStyle: TextStyle(
-                      color: value == option ? tcAppBackground : tcText,
+                      color: value == option
+                          ? context.tcPalette.text
+                          : context.tcPalette.text,
                       fontSize: 11,
                       fontWeight: tcAppFontWeight,
                     ),
-                    selectedColor: tcBlue,
+                    selectedColor: context.tcPalette.selectedFill,
                     backgroundColor: context.tcPalette.softGrey,
                     side: BorderSide(
-                      color: value == option ? tcBlue : tcLine,
+                      color: value == option
+                          ? context.tcPalette.selectedBorder
+                          : context.tcPalette.line,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),

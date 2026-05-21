@@ -314,7 +314,7 @@ Future<void> showRightSidebarTabGuide<T>(
       backgroundColor: context.tcPalette.surface,
       title: Row(
         children: [
-          Icon(tab.icon, color: tcBlue, size: 20),
+          Icon(tab.icon, color: context.tcPalette.text, size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -392,7 +392,7 @@ class _RightSidebarUseCaseHeader<T> extends StatelessWidget {
       height: 22,
       child: Row(
         children: [
-          Icon(tab.icon, size: 12, color: tcBlue),
+          Icon(tab.icon, size: 12, color: context.tcPalette.text),
           const SizedBox(width: 5),
           Expanded(
             child: Text(
@@ -496,7 +496,8 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
               actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               title: Row(
                 children: [
-                  const Icon(Icons.tab_outlined, color: tcBlue, size: 20),
+                  Icon(Icons.tab_outlined,
+                      color: context.tcPalette.text, size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -708,7 +709,7 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final accent = palette.darkPanels ? tcBlue : palette.blue;
+    final accent = palette.darkPanels ? tcBlue : palette.text;
     final iconColor = tab.selected ? accent : palette.muted;
     final rowColor =
         tab.selected ? palette.selectedFill : palette.sidebarBackground;

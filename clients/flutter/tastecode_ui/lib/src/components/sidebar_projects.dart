@@ -244,8 +244,8 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
                 labelStyle: TextStyle(color: context.tcPalette.muted),
                 enabledBorder: OutlineInputBorder(
                     borderSide: BorderSide(color: context.tcPalette.line)),
-                focusedBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: tcYellow)),
+                focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: context.tcPalette.text)),
               ),
               onSubmitted: (_) => _submit(),
             ),
@@ -288,8 +288,8 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
                 labelStyle: TextStyle(color: context.tcPalette.muted),
                 enabledBorder: OutlineInputBorder(
                     borderSide: BorderSide(color: context.tcPalette.line)),
-                focusedBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: tcYellow)),
+                focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: context.tcPalette.text)),
               ),
               onSubmitted: (_) => _submit(),
             ),

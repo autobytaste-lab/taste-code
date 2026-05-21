@@ -142,7 +142,7 @@ class _SidebarSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final accent = palette.darkPanels ? palette.yellow : palette.blue;
+    final accent = palette.darkPanels ? palette.yellow : palette.text;
     final fill = palette.darkPanels ? const Color(0xff11151f) : Colors.white;
     final borderColor = palette.line;
     return TextField(

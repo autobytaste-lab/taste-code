@@ -183,7 +183,7 @@ class _PluginGuideTextField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: tcBlue),
+          borderSide: BorderSide(color: context.tcPalette.text),
         ),
       ),
     );
@@ -655,7 +655,7 @@ InputDecoration _customMcpInputDecoration(BuildContext context, String label) {
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: tcBlue),
+      borderSide: BorderSide(color: context.tcPalette.text),
     ),
   );
 }
@@ -1167,7 +1167,8 @@ class _PluginDetailHeader extends StatelessWidget {
                       color: plugin.enabled ? tcGreen : tcMuted,
                     ),
                     if (plugin.kind.trim().isNotEmpty)
-                      _PluginDetailPill(label: plugin.kind, color: tcBlue),
+                      _PluginDetailPill(
+                          label: plugin.kind, color: context.tcPalette.text),
                     _PluginDetailPill(
                       label: '${plugin.toolCount} tools',
                       color: context.tcPalette.muted,
@@ -3112,7 +3113,7 @@ _PluginLogoStyle _pluginLogoStyle(PluginSummaryItem? plugin) {
     return const _PluginLogoStyle(
       icon: Icons.bolt,
       background: Color(0xff202124),
-      foreground: tcYellow,
+      foreground: Color(0xff111111),
       border: Color(0xff34363a),
     );
   }
@@ -3128,7 +3129,7 @@ _PluginLogoStyle _pluginLogoStyle(PluginSummaryItem? plugin) {
     return const _PluginLogoStyle(
       icon: Icons.videocam_outlined,
       background: Color(0xff1f2533),
-      foreground: tcBlue,
+      foreground: Color(0xff111111),
       border: Color(0xff313b52),
     );
   }
@@ -3136,7 +3137,7 @@ _PluginLogoStyle _pluginLogoStyle(PluginSummaryItem? plugin) {
     return const _PluginLogoStyle(
       icon: Icons.route_outlined,
       background: Color(0xff28251a),
-      foreground: tcYellow,
+      foreground: Color(0xff111111),
       border: Color(0xff4d4320),
     );
   }

@@ -13,7 +13,8 @@ class PluginSidebarHeader extends StatelessWidget {
       height: 30,
       child: Row(
         children: [
-          Icon(pluginSidebarIcon(item.tab.icon), size: 14, color: tcBlue),
+          Icon(pluginSidebarIcon(item.tab.icon),
+              size: 14, color: context.tcPalette.text),
           const SizedBox(width: 6),
           Expanded(
             flex: 3,
@@ -222,7 +223,7 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: tcBlue),
+                    borderSide: BorderSide(color: context.tcPalette.text),
                   ),
                 ),
                 onChanged: (_) => setState(() {}),
@@ -304,7 +305,7 @@ class _PluginMcpClientConnectPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.hub_outlined, size: 16, color: tcBlue),
+              Icon(Icons.hub_outlined, size: 16, color: context.tcPalette.text),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

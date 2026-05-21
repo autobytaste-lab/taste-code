@@ -503,8 +503,8 @@ class _ReviewPanel extends StatelessWidget {
                     else if (effectiveMode == ReviewPanelMode.gsd)
                       Row(
                         children: [
-                          const Icon(Icons.route_outlined,
-                              size: 14, color: tcYellow),
+                          Icon(Icons.route_outlined,
+                              size: 14, color: context.tcPalette.text),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -536,8 +536,8 @@ class _ReviewPanel extends StatelessWidget {
                     else if (effectiveMode == ReviewPanelMode.files)
                       Row(
                         children: [
-                          const Icon(Icons.folder_open_outlined,
-                              size: 14, color: tcBlue),
+                          Icon(Icons.folder_open_outlined,
+                              size: 14, color: context.tcPalette.text),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -571,8 +571,8 @@ class _ReviewPanel extends StatelessWidget {
                     else if (effectiveMode == ReviewPanelMode.settings)
                       Row(
                         children: [
-                          const Icon(Icons.settings_outlined,
-                              size: 14, color: tcBlue),
+                          Icon(Icons.settings_outlined,
+                              size: 14, color: context.tcPalette.text),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -606,7 +606,8 @@ class _ReviewPanel extends StatelessWidget {
                     else if (effectiveMode == ReviewPanelMode.superpower)
                       Row(
                         children: [
-                          const Icon(Icons.bolt, size: 14, color: tcBlue),
+                          Icon(Icons.bolt,
+                              size: 14, color: context.tcPalette.text),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -1037,7 +1038,7 @@ class _WorkspaceFileNode extends StatelessWidget {
                         : Icons.folder_outlined)
                     : _workspaceFileIcon(entry.name),
                 size: 16,
-                color: entry.isDir ? tcYellow : palette.muted,
+                color: entry.isDir ? palette.text : palette.muted,
               ),
               const SizedBox(width: 7),
               Expanded(
@@ -1523,7 +1524,9 @@ class _ReviewDiffScopeSelector extends StatelessWidget {
                       ? Icons.history_toggle_off
                       : Icons.account_tree_outlined,
                   size: 16,
-                  color: scope == value ? tcYellow : tcMuted,
+                  color: scope == value
+                      ? context.tcPalette.text
+                      : context.tcPalette.muted,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1697,7 +1700,7 @@ class _TodoProgressCard extends StatelessWidget {
               _SummaryPill(
                 label: 'active',
                 value: '${progress.inProgress}',
-                color: tcYellow,
+                color: context.tcPalette.text,
               ),
               _SummaryPill(
                 label: 'pending',
@@ -1824,7 +1827,7 @@ class _BrowserLauncherHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.web_asset_outlined, size: 14, color: tcBlue),
+        Icon(Icons.web_asset_outlined, size: 14, color: context.tcPalette.text),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -1906,7 +1909,8 @@ class _BrowserLauncherViewState extends State<_BrowserLauncherView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.web_asset_outlined, size: 30, color: tcBlue),
+          Icon(Icons.web_asset_outlined,
+              size: 30, color: context.tcPalette.text),
           const SizedBox(height: 10),
           Text(
             'Open Browser',
@@ -1980,7 +1984,7 @@ class _BrowserPanelHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.web_asset_outlined, size: 14, color: tcBlue),
+        Icon(Icons.web_asset_outlined, size: 14, color: context.tcPalette.text),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -2056,7 +2060,8 @@ class _BrowserPreviewToolbar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.web_asset_outlined, size: 13, color: tcBlue),
+          Icon(Icons.web_asset_outlined,
+              size: 13, color: context.tcPalette.text),
           const SizedBox(width: 6),
           Expanded(
             child: TextField(
@@ -2105,7 +2110,7 @@ class _BrowserPreviewToolbar extends StatelessWidget {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: tcBlue),
+                  borderSide: BorderSide(color: context.tcPalette.text),
                 ),
               ),
             ),
@@ -2221,7 +2226,7 @@ class _BrowserInspectorDetailsCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: context.tcPalette.surface.withValues(alpha: 0.94),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: tcBlue.withValues(alpha: 0.55)),
+            border: Border.all(color: context.tcPalette.selectedBorder),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x88000000),
@@ -2238,8 +2243,8 @@ class _BrowserInspectorDetailsCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.account_tree_outlined,
-                        size: 14, color: tcBlue),
+                    Icon(Icons.account_tree_outlined,
+                        size: 14, color: context.tcPalette.text),
                     const SizedBox(width: 6),
                     Text(
                       'Inspector',
@@ -2319,7 +2324,7 @@ class _BrowserElementPromptCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: buildContext.tcPalette.surface,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: tcYellow.withValues(alpha: 0.75)),
+            border: Border.all(color: buildContext.tcPalette.selectedBorder),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x99000000),
@@ -2832,9 +2837,9 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
                     onTapDown: _handleWebInspectTap,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: tcBlue.withValues(alpha: 0.05),
+                        color: context.tcPalette.selectedFill,
                         border:
-                            Border.all(color: tcBlue.withValues(alpha: 0.35)),
+                            Border.all(color: context.tcPalette.selectedBorder),
                       ),
                       child: Align(
                         alignment: Alignment.topCenter,
@@ -2891,7 +2896,8 @@ class _MarkdownArtifactHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.description_outlined, size: 16, color: tcBlue),
+        Icon(Icons.description_outlined,
+            size: 16, color: context.tcPalette.text),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
@@ -3194,12 +3200,13 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
         children: [
           Row(
             children: [
-              const Icon(Icons.account_tree_outlined, size: 16, color: tcBlue),
+              Icon(Icons.account_tree_outlined,
+                  size: 16, color: context.tcPalette.text),
               const SizedBox(width: 8),
-              const Text(
+              Text(
                 'Mermaid diagram',
                 style: TextStyle(
-                  color: tcBlue,
+                  color: context.tcPalette.text,
                   fontSize: 12,
                   fontWeight: tcConversationFontWeight,
                 ),
@@ -3443,16 +3450,16 @@ class _MermaidDiagramFullscreenState extends State<_MermaidDiagramFullscreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.account_tree_outlined,
                     size: 17,
-                    color: tcBlue,
+                    color: context.tcPalette.text,
                   ),
                   const SizedBox(width: 8),
-                  const Text(
+                  Text(
                     'Mermaid diagram',
                     style: TextStyle(
-                      color: tcBlue,
+                      color: context.tcPalette.text,
                       fontSize: 13,
                       fontWeight: tcConversationFontWeight,
                     ),
@@ -4117,7 +4124,7 @@ class _FlowchartEdgePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final linePaint = Paint()
-      ..color = tcYellow.withValues(alpha: 0.82)
+      ..color = const Color(0xff4b5563).withValues(alpha: 0.82)
       ..strokeWidth = 1.6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -4449,7 +4456,7 @@ class _SequenceDiagramPainter extends CustomPainter {
     }
 
     final messagePaint = Paint()
-      ..color = tcYellow.withValues(alpha: 0.86)
+      ..color = const Color(0xff4b5563).withValues(alpha: 0.86)
       ..strokeWidth = 1.6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
@@ -4833,7 +4840,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
           if (baselineWarning.isNotEmpty)
             _ReviewDiffNotice(
               message: baselineWarning,
-              color: tcYellow,
+              color: context.tcPalette.text,
               icon: Icons.warning_amber_outlined,
             ),
           if (baselineLabel.isNotEmpty)
@@ -4858,7 +4865,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
           if (baselineWarning.isNotEmpty)
             _ReviewDiffNotice(
               message: baselineWarning,
-              color: tcYellow,
+              color: context.tcPalette.text,
               icon: Icons.warning_amber_outlined,
             ),
           if (baselineLabel.isNotEmpty)
@@ -5040,7 +5047,7 @@ class _SelectedArtifactNotice extends StatelessWidget {
           Icon(
             matched ? Icons.visibility_outlined : Icons.info_outline,
             size: 15,
-            color: matched ? tcBlue : tcMuted,
+            color: matched ? context.tcPalette.text : context.tcPalette.muted,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -5049,7 +5056,8 @@ class _SelectedArtifactNotice extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: matched ? tcBlue : tcMuted,
+                color:
+                    matched ? context.tcPalette.text : context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -5114,7 +5122,9 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: widget.selected ? tcBlue : tcText,
+                            color: widget.selected
+                                ? context.tcPalette.text
+                                : context.tcPalette.text,
                             fontSize: 13,
                             fontWeight: tcAppFontWeight,
                           ),
@@ -5420,7 +5430,8 @@ class _DiffFileCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: selected ? tcBlue : tcText,
+                color:
+                    selected ? context.tcPalette.text : context.tcPalette.text,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -5721,7 +5732,7 @@ Color _diffCodeTokenColor(String token) {
     return const Color(0xff7f8792);
   }
   if (RegExp(r'^\d').hasMatch(token)) {
-    return tcBlue;
+    return const Color(0xff4b5563);
   }
   if (RegExp(r'^[A-Z]').hasMatch(token)) {
     return const Color(0xffb875ff);

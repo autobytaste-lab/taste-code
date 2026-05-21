@@ -94,9 +94,9 @@ class _SettingsCategoryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final background =
-        selected ? tcYellow.withValues(alpha: 0.14) : Colors.transparent;
+        selected ? context.tcPalette.selectedFill : Colors.transparent;
     final borderColor =
-        selected ? tcYellow.withValues(alpha: 0.45) : Colors.transparent;
+        selected ? context.tcPalette.selectedBorder : Colors.transparent;
     final foreground =
         selected ? context.tcPalette.text : context.tcPalette.muted;
     return Material(
@@ -1406,7 +1406,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   if (type == _SettingsValueType.boolean)
                     SwitchListTile(
                       value: boolValue,
-                      activeThumbColor: tcYellow,
+                      activeThumbColor: context.tcPalette.text,
                       onChanged: (value) {
                         setLocalState(() {
                           boolValue = value;
@@ -1526,7 +1526,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(
-                      color: tcBlue.withValues(alpha: 0.10),
+                      color: context.tcPalette.selectedFill,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
@@ -1534,7 +1534,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           ? Icons.vpn_lock_outlined
                           : Icons.tune_outlined,
                       size: 16,
-                      color: tcBlue,
+                      color: context.tcPalette.text,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1784,7 +1784,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           Switch(
             key: key,
             value: value,
-            activeThumbColor: tcYellow,
+            activeThumbColor: context.tcPalette.text,
             onChanged: onChanged,
           ),
         ],
@@ -1868,7 +1868,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           trailing: Switch(
             key: const ValueKey('settings-inline-toggle-show-provider-model'),
             value: _showProviderAndModel,
-            activeThumbColor: tcYellow,
+            activeThumbColor: context.tcPalette.text,
             onChanged: _saving || _structuredSettingsDisabled
                 ? null
                 : (value) {
@@ -1948,7 +1948,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           subtitle: 'Run team agents in isolated worktrees when available.',
           trailing: Switch(
             value: _teamIsolateWorkspace,
-            activeThumbColor: tcYellow,
+            activeThumbColor: context.tcPalette.text,
             onChanged: _saving || _structuredSettingsDisabled
                 ? null
                 : (value) {
@@ -2077,7 +2077,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           subtitle: 'Send runtime monitor snapshots when enabled.',
           trailing: Switch(
             value: _monitorEnabled,
-            activeThumbColor: tcYellow,
+            activeThumbColor: context.tcPalette.text,
             onChanged: _saving || _structuredSettingsDisabled
                 ? null
                 : (value) {
@@ -2149,7 +2149,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               : 'Private tailnet access is disabled.',
           trailing: Switch(
             value: _tailscaleEnabled,
-            activeThumbColor: tcYellow,
+            activeThumbColor: context.tcPalette.text,
             onChanged: _saving || _structuredSettingsDisabled
                 ? null
                 : (value) {
@@ -2517,7 +2517,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         children: [
           Row(
             children: [
-              const Icon(Icons.storage_outlined, color: tcBlue, size: 18),
+              Icon(Icons.storage_outlined,
+                  color: context.tcPalette.text, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -2856,7 +2857,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title:
               Text('Enabled', style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleEnabled,
-          activeThumbColor: tcYellow,
+          activeThumbColor: context.tcPalette.text,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -2874,7 +2875,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Ephemeral node',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleEphemeral,
-          activeThumbColor: tcYellow,
+          activeThumbColor: context.tcPalette.text,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -2885,7 +2886,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Serve runtime API',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleServeRuntimeAPI,
-          activeThumbColor: tcYellow,
+          activeThumbColor: context.tcPalette.text,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -2896,7 +2897,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Serve monitor',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleServeMonitor,
-          activeThumbColor: tcYellow,
+          activeThumbColor: context.tcPalette.text,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -2907,7 +2908,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Public Funnel',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleAllowFunnel,
-          activeThumbColor: tcYellow,
+          activeThumbColor: context.tcPalette.text,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -2919,7 +2920,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Admin API',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleAdminEnabled,
-          activeThumbColor: tcYellow,
+          activeThumbColor: context.tcPalette.text,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -3407,8 +3408,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           enabledBorder: OutlineInputBorder(
             borderSide: BorderSide(color: context.tcPalette.line),
           ),
-          focusedBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: tcBlue),
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: context.tcPalette.text),
           ),
         ),
         onChanged: (_) => setState(() {}),
@@ -3714,7 +3715,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       child: SwitchListTile(
         dense: true,
         value: value,
-        activeThumbColor: tcYellow,
+        activeThumbColor: context.tcPalette.text,
         onChanged: (next) {
           setState(() {
             _setValueAtPath(path, next);

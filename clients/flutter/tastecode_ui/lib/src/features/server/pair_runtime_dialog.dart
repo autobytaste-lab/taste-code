@@ -180,8 +180,8 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
               const SizedBox(height: 8),
               SelectableText(
                 pairing.code,
-                style: const TextStyle(
-                  color: tcYellow,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 30,
                   letterSpacing: 0,
                   fontWeight: tcAppStrongFontWeight,

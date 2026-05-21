@@ -1970,8 +1970,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           enabledBorder: OutlineInputBorder(
             borderSide: BorderSide(color: context.tcPalette.line),
           ),
-          focusedBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: tcBlue),
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: context.tcPalette.text),
           ),
         ),
       ),

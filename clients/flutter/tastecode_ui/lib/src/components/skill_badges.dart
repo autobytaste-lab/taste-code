@@ -28,7 +28,7 @@ class SkillStackBadges extends StatelessWidget {
           InputChip(
             label: Text('@${skills[index].name}'),
             avatar: CircleAvatar(
-              backgroundColor: tcYellow,
+              backgroundColor: context.tcPalette.text,
               child: Text(
                 '${index + 1}',
                 style: const TextStyle(
