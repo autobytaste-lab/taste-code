@@ -32,6 +32,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   late final ConversationStore _conversationStore;
   final _conversationSummariesRevision = ValueNotifier<int>(0);
   final _activeConversationRevision = ValueNotifier<int>(0);
+  final _activeTurnRevision = ValueNotifier<int>(0);
   late final ChatPerformanceProbe _chatPerformanceProbe;
   final ChatPerformanceGovernor _chatPerformanceGovernor =
       const ChatPerformanceGovernor();
@@ -238,6 +239,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     unawaited(_voiceRecorder.dispose());
     _conversationSummariesRevision.dispose();
     _activeConversationRevision.dispose();
+    _activeTurnRevision.dispose();
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();

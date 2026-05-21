@@ -56,6 +56,13 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     _activeConversationRevision.value += 1;
   }
 
+  void _notifyActiveTurnChanged(ChatConversation chat) {
+    if (!mounted || !_chatIsActive(chat)) {
+      return;
+    }
+    _activeTurnRevision.value += 1;
+  }
+
   ChatConversation _ensureLocalChat({required bool activate}) {
     final workspacePath = _workspacePath;
     final reusable = findReusableEmptyChatForWorkspace(_chats, workspacePath);
