@@ -949,6 +949,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: InkWell(
+        key: ValueKey('provider-manager-provider-${provider.id}'),
         borderRadius: BorderRadius.circular(8),
         onTap: () => _selectProvider(provider.id),
         child: AnimatedContainer(
@@ -1060,6 +1061,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           Divider(height: 1, color: tcLine.withValues(alpha: 0.58)),
           Expanded(
             child: ListView(
+              key: const ValueKey('provider-manager-model-list-scroll'),
               padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
               children: [
                 _buildProviderForm(provider, providerSecret, models),

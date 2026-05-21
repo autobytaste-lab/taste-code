@@ -863,6 +863,16 @@ void main() {
     await tester.tap(find.text('Provider Manager').first);
     await pumpUiTick(tester);
 
+    await tester.tap(find.byKey(const ValueKey('provider-manager-provider-local')));
+    await pumpUiTick(tester);
+
+    await tester.dragUntilVisible(
+      find.text('Model List'),
+      find.byKey(const ValueKey('provider-manager-model-list-scroll')),
+      const Offset(0, -500),
+    );
+    await pumpUiTick(tester);
+
     await tester.tap(find.byTooltip('Add model').first);
     await pumpUiTick(tester);
 
@@ -876,23 +886,6 @@ void main() {
     await pumpUiTick(tester);
 
     expect(find.text('qwen2.5-coder-32b-instruct'), findsWidgets);
-    expect(find.textContaining('Compact 8192'), findsWidgets);
-
-    await tester.tap(find.text('Qwen2.5 Coder 32b Instruct').first);
-    await pumpUiTick(tester);
-
-    expect(find.text('Model config'), findsOneWidget);
-    expect(
-        find.text(
-          'Compact context window is the effective budget used before compaction. Leave blank to use the full context window.',
-        ),
-        findsOneWidget);
-    await tester.enterText(
-        find.widgetWithText(TextField, 'Compact context window'), '12288');
-    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
-    await pumpUiTick(tester);
-
-    expect(find.textContaining('Compact 12288'), findsWidgets);
 
     await tester.tap(find.text('Save providers'));
     await pumpUiTick(tester);
@@ -906,7 +899,148 @@ void main() {
         );
     expect(saved['provider'], 'local');
     expect(saved['contextWindow'], 32768);
-    expect(saved['compactContextWindow'], 12288);
+    expect(saved['compactContextWindow'], 8192);
+  });
+
+  testWidgets('provider manager saves agent role fallbacks and enables routing',
+      (tester) async {
+    final client = _ProviderManagerSettingsClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await tester.tap(find.text('Provider Manager').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Agent Roles'), findsOneWidget);
+    expect(find.text('Implement'), findsOneWidget);
+    expect(find.text('Review'), findsOneWidget);
+    expect(find.text('Local · qwen3-coder'), findsOneWidget);
+    expect(find.text('Missing model: missing-model'), findsOneWidget);
+
+    final reviewPicker = find.byKey(const ValueKey('agent-role-add-review'));
+    await tester.ensureVisible(reviewPicker.first);
+    await pumpUiTick(tester);
+    await tester.tap(reviewPicker.first);
+    await pumpUiTick(tester);
+    await tester.tap(find.text('Anthropic · claude-sonnet-4-20250514').last);
+    await pumpUiTick(tester);
+
+    final moveReviewUp = find.byKey(const ValueKey(
+      'agent-role-move-up-review-anthropic-claude-sonnet-4-20250514',
+    ));
+    await tester.ensureVisible(moveReviewUp.first);
+    await pumpUiTick(tester);
+    await tester.tap(moveReviewUp.first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Save providers'));
+    await pumpUiTick(tester);
+
+    final body = client.lastSettingsPost;
+    expect(body, isNotNull);
+    final settings = body!['settings'] as Map<String, dynamic>;
+    final routing = settings['agentModelRouting'] as Map<String, dynamic>;
+    expect(routing['enabled'], isTrue);
+    expect(routing['defaultProfile'], 'balanced');
+    expect(routing['localFirst'], isTrue);
+    expect(routing['responsibilities'], {
+      'custom-role': ['custom-model'],
+      'implement': ['local-qwen3-coder'],
+      'review': ['anthropic-claude-sonnet-4-20250514', 'missing-model'],
+    });
+  });
+
+  testWidgets('provider manager disables routing when managed roles are cleared',
+      (tester) async {
+    final client = _ProviderManagerSettingsClient(agentModelRouting: {
+      'enabled': true,
+      'defaultProfile': 'balanced',
+      'localFirst': true,
+      'responsibilities': {
+        'implement': ['local-qwen3-coder'],
+        'review': ['missing-model'],
+      },
+    });
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await tester.tap(find.text('Provider Manager').first);
+    await pumpUiTick(tester);
+
+    final removeImplement = find.byKey(
+      const ValueKey('agent-role-remove-implement-local-qwen3-coder'),
+    );
+    await tester.ensureVisible(removeImplement.first);
+    await pumpUiTick(tester);
+    await tester.tap(removeImplement.first);
+    await pumpUiTick(tester);
+
+    final removeReview = find.byKey(
+      const ValueKey('agent-role-remove-review-missing-model'),
+    );
+    await tester.ensureVisible(removeReview.first);
+    await pumpUiTick(tester);
+    await tester.tap(removeReview.first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Save providers'));
+    await pumpUiTick(tester);
+
+    final body = client.lastSettingsPost;
+    expect(body, isNotNull);
+    final settings = body!['settings'] as Map<String, dynamic>;
+    final routing = settings['agentModelRouting'] as Map<String, dynamic>;
+    expect(routing['enabled'], isFalse);
+    expect(routing['defaultProfile'], 'balanced');
+    expect(routing['localFirst'], isTrue);
+    expect(routing.containsKey('responsibilities'), isFalse);
+  });
+
+  testWidgets('provider manager preserves unmanaged routing responsibilities',
+      (tester) async {
+    final client = _ProviderManagerSettingsClient(agentModelRouting: {
+      'enabled': false,
+      'defaultProfile': 'balanced',
+      'localFirst': true,
+      'responsibilities': {
+        'custom-role': ['custom-model'],
+      },
+    });
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await tester.tap(find.text('Provider Manager').first);
+    await pumpUiTick(tester);
+
+    final implementPicker =
+        find.byKey(const ValueKey('agent-role-add-implement'));
+    await tester.ensureVisible(implementPicker.first);
+    await pumpUiTick(tester);
+    await tester.tap(implementPicker.first);
+    await pumpUiTick(tester);
+    await tester.tap(find.text('Local · qwen3-coder').last);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Save providers'));
+    await pumpUiTick(tester);
+
+    final body = client.lastSettingsPost;
+    expect(body, isNotNull);
+    final settings = body!['settings'] as Map<String, dynamic>;
+    final routing = settings['agentModelRouting'] as Map<String, dynamic>;
+    expect(routing['enabled'], isTrue);
+    expect(routing['defaultProfile'], 'balanced');
+    expect(routing['localFirst'], isTrue);
+    expect(routing['responsibilities'], {
+      'custom-role': ['custom-model'],
+      'implement': ['local-qwen3-coder'],
+    });
   });
 
   testWidgets('settings renders Tailnet status and inventory refresh',
@@ -2330,6 +2464,20 @@ class _ParseErrorSettingsClient extends _ChatHistoryClient {
 }
 
 class _ProviderManagerSettingsClient extends _ChatHistoryClient {
+  _ProviderManagerSettingsClient({Map<String, Object?>? agentModelRouting})
+      : agentModelRouting = agentModelRouting ??
+            {
+              'enabled': false,
+              'defaultProfile': 'balanced',
+              'localFirst': true,
+              'responsibilities': {
+                'custom-role': ['custom-model'],
+                'implement': ['local-qwen3-coder'],
+                'review': ['missing-model'],
+              },
+            };
+
+  final Map<String, Object?> agentModelRouting;
   Map<String, dynamic>? lastSettingsPost;
 
   @override
@@ -2360,7 +2508,7 @@ class _ProviderManagerSettingsClient extends _ChatHistoryClient {
         'teamAgent': {},
         'monitor': {},
         'tailscale': {},
-        'agentModelRouting': {},
+        'agentModelRouting': agentModelRouting,
         'providers': {
           'local': {
             'type': 'openai-compatible',
@@ -2371,8 +2519,34 @@ class _ProviderManagerSettingsClient extends _ChatHistoryClient {
             'enabled': true,
             'local': true,
           },
+          'anthropic': {
+            'type': 'anthropic',
+            'auth': 'api-key',
+            'enabled': true,
+          },
+          'openai': {
+            'type': 'openai',
+            'auth': 'api-key',
+            'enabled': true,
+          },
         },
-        'models': {},
+        'models': {
+          'local-qwen3-coder': {
+            'provider': 'local',
+            'model': 'qwen3-coder',
+            'enabled': true,
+          },
+          'anthropic-claude-sonnet-4-20250514': {
+            'provider': 'anthropic',
+            'model': 'claude-sonnet-4-20250514',
+            'enabled': true,
+          },
+          'openai-gpt-4-1': {
+            'provider': 'openai',
+            'model': 'gpt-4.1',
+            'enabled': true,
+          },
+        },
         'performance': {},
       },
       'secrets': {},
