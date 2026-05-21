@@ -883,7 +883,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xff1f1f1f),
+        backgroundColor: context.tcPalette.surface,
         title: Text(
           secret.prompt.trim().isNotEmpty ? secret.prompt.trim() : secret.key,
           style: TextStyle(color: context.tcPalette.text),
@@ -1484,7 +1484,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               color: context.tcPalette.softGrey,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: Color(0xff393939)),
+                side: BorderSide(color: context.tcPalette.line),
               ),
               onSelected: (value) {
                 if (value == 'mcp') {
@@ -1593,7 +1593,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           backgroundColor: context.tcPalette.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: Color(0xff393939)),
+            side: BorderSide(color: context.tcPalette.line),
           ),
           title: Text(
             'Create Project Skill',

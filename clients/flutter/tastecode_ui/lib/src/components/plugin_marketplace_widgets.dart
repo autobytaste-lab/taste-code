@@ -1122,8 +1122,8 @@ class _PluginDetailHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0x403b4352))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.tcPalette.line)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1298,9 +1298,9 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xff151923),
+        color: context.tcPalette.panelSoft,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x663b4352)),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1444,7 +1444,7 @@ class _PluginMcpOAuthButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8),
-            side: const BorderSide(color: Color(0x663b4352)),
+            side: BorderSide(color: context.tcPalette.line),
           ),
           textStyle: const TextStyle(
             fontSize: 12,
@@ -1628,7 +1628,7 @@ class _PluginDetailSection extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0x663b4352)),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1666,9 +1666,9 @@ class _PluginIncludeRow extends StatelessWidget {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: const Color(0xff151923),
+              color: context.tcPalette.panelSoft,
               shape: BoxShape.circle,
-              border: Border.all(color: const Color(0x663b4352)),
+              border: Border.all(color: context.tcPalette.line),
             ),
             child: Icon(item.icon, color: context.tcPalette.muted, size: 17),
           ),
@@ -1792,9 +1792,9 @@ class _PluginDetailStep extends StatelessWidget {
             height: 18,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: const Color(0xff191d26),
+              color: context.tcPalette.panelSoft,
               borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: const Color(0x663b4352)),
+              border: Border.all(color: context.tcPalette.line),
             ),
             child: Text(
               '$number',
@@ -2004,7 +2004,7 @@ class _McpProviderHeroBanner extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: context.tcPalette.text,
+                                color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 13,
                                 height: 1.1,
                                 fontWeight: tcAppFontWeight,
@@ -2542,6 +2542,7 @@ class _PluginErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final errorText = message.trim();
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -2550,11 +2551,51 @@ class _PluginErrorBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0x55ff6b8a)),
       ),
-      child: Text(
-        message,
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: tcRed, fontSize: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              errorText,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: tcRed, fontSize: 12),
+            ),
+          ),
+          if (errorText.isNotEmpty) ...[
+            const SizedBox(width: 10),
+            Tooltip(
+              message: 'Copy error',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: errorText));
+                  if (context.mounted) {
+                    showTasteCodeToast(context, 'Copied error to clipboard');
+                  }
+                },
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.copy, color: tcRed, size: 14),
+                      SizedBox(width: 4),
+                      Text(
+                        'Copy',
+                        style: TextStyle(
+                          color: tcRed,
+                          fontSize: 11,
+                          fontWeight: tcAppFontWeight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

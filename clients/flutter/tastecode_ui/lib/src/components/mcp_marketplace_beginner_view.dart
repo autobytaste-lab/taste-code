@@ -199,17 +199,29 @@ class _McpMarketplaceHero extends StatelessWidget {
       padding: EdgeInsets.all(compact ? 14 : 18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tcLine.withValues(alpha: 0.72)),
-        gradient: const LinearGradient(
+        border: Border.all(color: context.tcPalette.line),
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xff101a2d), Color(0xff080b12), Color(0xff111827)],
+          colors: context.tcPalette.darkPanels
+              ? const [
+                  Color(0xff101a2d),
+                  Color(0xff080b12),
+                  Color(0xff111827),
+                ]
+              : [
+                  context.tcPalette.panelSoft,
+                  context.tcPalette.surface,
+                  context.tcPalette.selectedFill,
+                ],
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x66000000),
+            color: Colors.black.withValues(
+              alpha: context.tcPalette.darkPanels ? 0.40 : 0.08,
+            ),
             blurRadius: 18,
-            offset: Offset(0, 10),
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -311,7 +323,7 @@ class _McpMarketplaceHeroStat extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.tcPalette.surface.withValues(alpha: 0.76),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tcLine.withValues(alpha: 0.7)),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -538,12 +550,12 @@ class McpMarketplaceBeginnerCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: connected
                 ? tcGreen.withValues(alpha: 0.06)
-                : tcSidebarBackground,
+                : context.tcPalette.panelSoft,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: connected
                   ? tcGreen.withValues(alpha: 0.75)
-                  : tcLine.withValues(alpha: 0.82),
+                  : context.tcPalette.line,
             ),
           ),
           child: Column(
@@ -716,12 +728,13 @@ class _McpMarketplaceProviderIcon extends StatelessWidget {
       width: 38,
       height: 38,
       decoration: BoxDecoration(
-        color: hasAsset ? tcSurface : color.withValues(alpha: 0.12),
+        color: hasAsset
+            ? context.tcPalette.surface
+            : color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: hasAsset
-              ? tcLine.withValues(alpha: 0.82)
-              : color.withValues(alpha: 0.28),
+          color:
+              hasAsset ? context.tcPalette.line : color.withValues(alpha: 0.28),
         ),
       ),
       child: Center(
