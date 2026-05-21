@@ -7,7 +7,7 @@ RuntimeTool _tool({
   String name = 'bash',
   bool running = false,
   bool isError = false,
-  String output = 'RAW_TOOL_RESULT remains available in tool details',
+  String output = 'RAW_TOOL_RESULT should stay hidden',
 }) {
   return RuntimeTool(
     id: id,
@@ -20,43 +20,38 @@ RuntimeTool _tool({
 }
 
 ChatMessage _completedToolMessage({
-  String finalText = 'FINAL ASSISTANT MESSAGE remains visible',
+  String finalText = 'FINAL ASSISTANT OUTPUT should be clear',
 }) {
   final message = ChatMessage.assistant('', turnDone: false);
-  message.appendText('FULL ASSISTANT MESSAGE remains visible');
-  message.upsertTool(_tool());
+  message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
+  message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
   message.appendText(finalText);
   message.markTurnDone();
   return message;
 }
 
 void main() {
-  testWidgets('completed assistant tool turn keeps conversation visible', (
-    tester,
-  ) async {
+  testWidgets(
+      'completed assistant tool turn clears old activity when final output is visible',
+      (tester) async {
     final message = _completedToolMessage();
 
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(
-      find.textContaining('FULL ASSISTANT MESSAGE remains visible'),
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
       findsOneWidget,
     );
     expect(
-      find.textContaining('FINAL ASSISTANT MESSAGE remains visible'),
-      findsOneWidget,
+      find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
+      findsNothing,
     );
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
     expect(
       find.byKey(const ValueKey('turn-activity-assistant-summary')),
       findsNothing,
     );
-    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
-
-    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
-    await tester.pumpAndSettle();
-
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
     expect(
       find.textContaining('RAW_TOOL_RESULT', findRichText: true),
@@ -78,9 +73,9 @@ void main() {
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(find.textContaining('Detailed final answer'), findsOneWidget);
     expect(find.textContaining(tail), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
   });
 
   testWidgets('running assistant tool turn keeps live mixed rendering',
@@ -143,12 +138,27 @@ void main() {
         findsNothing);
   });
 
+  testWidgets('completed assistant tool turn without final text keeps summary',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(_tool());
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+        findsNothing);
+  });
+
   test('completed tool turn copy text keeps assistant conversation text', () {
     final message = _completedToolMessage();
     final copyText = formatChatMessageCopyText(message);
 
-    expect(copyText, contains('FULL ASSISTANT MESSAGE remains visible'));
-    expect(copyText, contains('FINAL ASSISTANT MESSAGE remains visible'));
+    expect(copyText, contains('OLD ASSISTANT ACTIVITY CONTEXT'));
+    expect(copyText, contains('FINAL ASSISTANT OUTPUT should be clear'));
     expect(copyText, isNot(contains('RAW_TOOL_RESULT')));
   });
 

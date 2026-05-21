@@ -92,6 +92,12 @@ class _MessageView extends StatelessWidget {
         message.turnSummary = turnSummary;
       }
     }
+    final completedFinalOutputElements =
+        _completedFinalOutputElementsAfterLastTool(displayElements);
+    final clearOldActivityForFinalOutput = !isUser &&
+        message.turnDone &&
+        hasToolActivity &&
+        completedFinalOutputElements.isNotEmpty;
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
       final userTextImageLinks = message.attachments.isEmpty
@@ -177,19 +183,23 @@ class _MessageView extends StatelessWidget {
         ),
       );
     }
-    final fileOnlyActivity = shouldRenderStandaloneTurnSummary(
-            summary: turnSummary,
-            hasToolActivity: hasToolActivity,
-            toolLoopCount: toolLoopCount)
+    final fileOnlyActivity = !clearOldActivityForFinalOutput &&
+            shouldRenderStandaloneTurnSummary(
+                summary: turnSummary,
+                hasToolActivity: hasToolActivity,
+                toolLoopCount: toolLoopCount)
         ? buildTurnActivitySummaryDisplay(
             tools: const [],
             summary: turnSummary,
           )
         : null;
-    final renderedElementWidgets = displayElements.isEmpty
+    final visibleDisplayElements = clearOldActivityForFinalOutput
+        ? completedFinalOutputElements
+        : displayElements;
+    final renderedElementWidgets = visibleDisplayElements.isEmpty
         ? <Widget>[]
         : _buildConversationElementWidgets(
-            displayElements,
+            visibleDisplayElements,
             messageRevealKey: message,
             onAnswerAsk: onAnswerAsk,
             onStopTurn: onStopTurn,
@@ -202,13 +212,15 @@ class _MessageView extends StatelessWidget {
             isLatestAssistant: isLatestAssistant,
             assistantText: message.text,
             assistantSummaryText: copyText,
-            turnSummary: hasToolActivity ? turnSummary : null,
+            turnSummary: clearOldActivityForFinalOutput || !hasToolActivity
+                ? null
+                : turnSummary,
             turnChangeControls: turnChangeControls,
             dedupeRepeatedText: message.usesLMStudioConversationDisplay,
             suppressAssistantText: false,
             renderReasoningBlocks: message.usesLMStudioConversationDisplay,
             showAssistantTextInTurnSummary: false,
-            allowExpandedToolDetails: true,
+            allowExpandedToolDetails: !clearOldActivityForFinalOutput,
             deferRichContent: isLatestAssistant &&
                 !message.turnDone &&
                 deferLatestAssistantRichContent,
@@ -282,6 +294,27 @@ class _MessageView extends StatelessWidget {
       ),
     );
   }
+}
+
+List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
+  List<ConversationElement> elements,
+) {
+  var lastToolIndex = -1;
+  for (var index = 0; index < elements.length; index++) {
+    final element = elements[index];
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      lastToolIndex = index;
+    }
+  }
+  if (lastToolIndex < 0) {
+    return const <ConversationElement>[];
+  }
+  return elements
+      .skip(lastToolIndex + 1)
+      .where((element) =>
+          element.kind == ConversationElementKind.text &&
+          element.text.trim().isNotEmpty)
+      .toList(growable: false);
 }
 
 class _MessageTimestampOnHover extends StatefulWidget {

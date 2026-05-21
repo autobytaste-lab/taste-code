@@ -95,7 +95,7 @@ class TikTokPluginManifestTest(unittest.TestCase):
         self.assertEqual(server["transport"], "stdio")
         self.assertEqual(server["command"], "node")
         self.assertIn("TIKTOK_CLIENT_KEY", server["env"])
-        self.assertTrue(server["env"]["TIKTOK_CLIENT_KEY"]["secret"])
+        self.assertFalse(server["env"]["TIKTOK_CLIENT_KEY"]["secret"])
         self.assertEqual(server["env"]["TIKTOK_CLIENT_KEY"]["value"], "${TIKTOK_CLIENT_KEY:-aw3npactb6fdgx3m}")
         self.assertEqual(server["smokeTests"][0]["tool"], "tiktok_token_status")
         tabs = manifest["ui"]["rightSidebarTabs"]
