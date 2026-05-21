@@ -1690,14 +1690,56 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
-        _settingsDisplayRow(
-          'Settings scope',
-          _settingsScope == _settingsScopeUser ? 'User' : 'Project',
-          icon: Icons.account_tree_outlined,
+        _SettingsControlCard(
+          icon: Icons.folder_open_outlined,
+          title: 'Settings scope',
+          subtitle: 'Choose whether edits target user or project settings.',
+          trailing: DropdownButton<String>(
+            value: _settingsScope,
+            dropdownColor: context.tcPalette.elevatedPanel,
+            underline: const SizedBox.shrink(),
+            items: const [
+              DropdownMenuItem(value: _settingsScopeUser, child: Text('User')),
+              DropdownMenuItem(
+                  value: _settingsScopeProject, child: Text('Project')),
+            ],
+            onChanged: _saving
+                ? null
+                : (value) {
+                    if (value == null) return;
+                    setState(() => _settingsScope = value);
+                  },
+          ),
         ),
-        _settingsDisplayRow('Settings path', path, icon: Icons.folder_outlined),
-        _settingsDisplayRow('Permission', widget.permissionMode,
-            icon: Icons.lock_outline),
+        _SettingsControlCard(
+          icon: Icons.rule_folder_outlined,
+          title: 'Settings path',
+          subtitle: path.trim().isEmpty ? 'Using default settings path.' : path,
+          trailing: Icon(Icons.info_outline,
+              color: context.tcPalette.muted, size: 18),
+        ),
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced profile settings',
+          subtitle: 'Scope and path details',
+          children: [
+            Text(
+              'Raw scope and path details',
+              style: TextStyle(
+                color: context.tcPalette.text,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _settingsInfoRow('Scope', _settingsScope),
+            const SizedBox(height: 6),
+            _settingsInfoRow(
+              'Path',
+              path.trim().isEmpty ? 'Default' : path,
+            ),
+            const SizedBox(height: 6),
+            _settingsInfoRow('Permission', widget.permissionMode),
+          ],
+        ),
       ],
     );
   }
@@ -1706,27 +1748,35 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
-        _settingsSwitchRow(
-          label: 'Status updates',
-          description: 'Show compact runtime status.',
-          value: true,
-          onChanged: null,
+        _SettingsControlCard(
+          icon: Icons.visibility_outlined,
+          title: 'Provider controls',
+          subtitle: 'Show provider and model controls in the composer.',
+          trailing: Switch(
+            key: const ValueKey('settings-inline-toggle-show-provider-model'),
+            value: _showProviderAndModel,
+            activeThumbColor: tcYellow,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    setState(() {
+                      _showProviderAndModel = value;
+                      _inlineSaveState = _SettingsInlineSaveState.saved;
+                      _inlineSaveLabel = 'Saved';
+                    });
+                    widget.onShowProviderAndModelChanged(value);
+                  },
+          ),
         ),
-        _settingsSwitchRow(
-          key: const ValueKey('settings-inline-toggle-show-provider-model'),
-          label: 'Provider controls',
-          description: 'Show provider and model below chat.',
-          value: _showProviderAndModel,
-          onChanged: _saving
-              ? null
-              : (value) {
-                  setState(() {
-                    _showProviderAndModel = value;
-                    _inlineSaveState = _SettingsInlineSaveState.saved;
-                    _inlineSaveLabel = 'Saved';
-                  });
-                  widget.onShowProviderAndModelChanged(value);
-                },
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced notification settings',
+          subtitle: 'Lower-level display preferences',
+          children: [
+            Text(
+              'No additional notification settings are currently exposed.',
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+            ),
+          ],
         ),
       ],
     );
@@ -1740,12 +1790,34 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
-        _settingsDisplayRow('Permission mode', widget.permissionMode,
-            icon: Icons.verified_user_outlined),
-        _settingsDisplayRow('Cloud use', _teamPrivacy,
-            icon: Icons.cloud_outlined),
-        _settingsDisplayRow('Secrets', '$configuredSecrets configured',
-            icon: Icons.key_outlined),
+        _SettingsControlCard(
+          icon: Icons.verified_user_outlined,
+          title: 'Permission mode',
+          subtitle: permissionModeLabel(widget.permissionMode),
+          trailing: Icon(Icons.lock_outline,
+              color: context.tcPalette.muted, size: 18),
+        ),
+        _SettingsControlCard(
+          icon: Icons.cloud_outlined,
+          title: 'Cloud use',
+          subtitle: 'Team agents default to $_teamPrivacy.',
+          trailing: Icon(Icons.policy_outlined,
+              color: context.tcPalette.muted, size: 18),
+        ),
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced security settings',
+          subtitle: 'Secrets and raw permission fields',
+          children: [
+            Text(
+              'Secrets are never displayed directly. Use provider and remote-access advanced sections to edit secret-backed configuration.',
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            _settingsInfoRow('Secrets', '$configuredSecrets configured'),
+            const SizedBox(height: 6),
+            _settingsInfoRow('Raw permission mode', widget.permissionMode),
+          ],
+        ),
       ],
     );
   }
@@ -1757,51 +1829,82 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
-        _settingsTextField('Lane count', _teamLaneCountController,
-            keyboardType: TextInputType.number),
-        _settingsSwitchRow(
-          label: 'Isolate workspace',
-          description: 'Give each lane its own workspace.',
-          value: _teamIsolateWorkspace,
-          onChanged: _saving || _structuredSettingsDisabled
-              ? null
-              : (value) => setState(() {
-                    _teamIsolateWorkspace = value;
-                  }),
-        ),
-        DropdownButtonFormField<String>(
-          dropdownColor: context.tcPalette.surface,
-          initialValue: _teamPrivacy,
-          decoration: InputDecoration(
-            labelText: 'Privacy',
-            labelStyle: TextStyle(color: context.tcPalette.muted),
+        _SettingsControlCard(
+          icon: Icons.workspaces_outline,
+          title: 'Isolate workspace',
+          subtitle: 'Run team agents in isolated worktrees when available.',
+          trailing: Switch(
+            value: _teamIsolateWorkspace,
+            activeThumbColor: tcYellow,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    final previous = _teamIsolateWorkspace;
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _teamIsolateWorkspace = value,
+                      revert: () => _teamIsolateWorkspace = previous,
+                    ));
+                  },
           ),
-          items: const [
-            DropdownMenuItem(value: 'local_only', child: Text('local_only')),
-            DropdownMenuItem(value: 'allow_cloud', child: Text('allow_cloud')),
-            DropdownMenuItem(
-                value: 'cloud_preferred', child: Text('cloud_preferred')),
-          ],
-          onChanged: _saving || _structuredSettingsDisabled
-              ? null
-              : (value) {
-                  if (value == null) return;
-                  setState(() {
-                    _teamPrivacy = value;
-                  });
-                },
         ),
-        const SizedBox(height: 8),
-        _settingsTextField('Timeout seconds', _teamTimeoutController,
-            keyboardType: TextInputType.number),
-        _settingsTextField('Default provider', _teamProviderController),
-        _settingsTextField('Default model', _teamModelController),
-        _settingsTextField('Default base URL', _teamBaseUrlController),
-        _settingsTextField(
-            'Default responsibility', _teamResponsibilityController),
-        _settingsTextField('Default complexity', _teamComplexityController),
-        const SizedBox(height: 8),
-        _buildStructuredSaveButton(),
+        _SettingsControlCard(
+          icon: Icons.privacy_tip_outlined,
+          title: 'Agent privacy',
+          subtitle: 'Default privacy routing for team agents.',
+          trailing: DropdownButton<String>(
+            value: _teamPrivacy,
+            dropdownColor: context.tcPalette.elevatedPanel,
+            underline: const SizedBox.shrink(),
+            items: const [
+              DropdownMenuItem(value: 'local_only', child: Text('Local only')),
+              DropdownMenuItem(
+                  value: 'allow_cloud', child: Text('Allow cloud')),
+              DropdownMenuItem(
+                value: 'cloud_preferred',
+                child: Text('Cloud preferred'),
+              ),
+            ],
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    if (value == null) return;
+                    final previous = _teamPrivacy;
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _teamPrivacy = value,
+                      revert: () => _teamPrivacy = previous,
+                    ));
+                  },
+          ),
+        ),
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced agent settings',
+          subtitle:
+              'Lane count, timeout, provider, model, and routing defaults',
+          hasError: (_error ?? '').contains('Team agent'),
+          children: [
+            _settingsTextField('Lane count', _teamLaneCountController,
+                keyboardType: TextInputType.number),
+            _settingsTextField('Timeout seconds', _teamTimeoutController,
+                keyboardType: TextInputType.number),
+            _settingsTextField('Default Provider', _teamProviderController),
+            _settingsTextField('Default Model', _teamModelController),
+            _settingsTextField('Default Base URL', _teamBaseUrlController),
+            _settingsTextField(
+                'Default Responsibility', _teamResponsibilityController),
+            _settingsTextField('Default Complexity', _teamComplexityController),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                onPressed: _saving || _structuredSettingsDisabled
+                    ? null
+                    : _saveStructuredSettings,
+                icon: const Icon(Icons.save_outlined, size: 16),
+                label: Text(_saving ? 'Saving…' : 'Apply agent settings'),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }

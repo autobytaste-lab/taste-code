@@ -789,7 +789,7 @@ git commit -m "feat: auto save safe settings toggles"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/sidebar_settings.dart`
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Update category-switching tests for common controls and Advanced disclosure**
+- [x] **Step 1: Update category-switching tests for common controls and Advanced disclosure**
 
 In `settings profile notifications and security sections switch content`, replace the body expectations with these assertions:
 
@@ -828,7 +828,7 @@ expect(find.text('Default Provider'), findsOneWidget);
 expect(find.text('Lane count'), findsOneWidget);
 ```
 
-- [ ] **Step 2: Run the affected settings tests and verify they fail**
+- [x] **Step 2: Run the affected settings tests and verify they fail**
 
 Run:
 
@@ -840,7 +840,7 @@ flutter test test/widget_test.dart --plain-name "settings technical sections rem
 
 Expected: FAIL because the category bodies still expose the old section structure.
 
-- [ ] **Step 3: Refactor `_buildProfileSettings()`**
+- [x] **Step 3: Refactor `_buildProfileSettings()`**
 
 Change `_buildProfileSettings()` so the returned body is a scrollable column with common controls first and an advanced disclosure. Use this structure and adapt existing scope/path controls into the indicated places:
 
@@ -895,7 +895,7 @@ Change `_buildProfileSettings()` so the returned body is a scrollable column wit
 
 If the existing profile builder contains additional current controls, move common read-only summaries before the Advanced disclosure and raw/tree controls inside the disclosure.
 
-- [ ] **Step 4: Refactor `_buildNotificationSettings()` and `_buildSecuritySettings()`**
+- [x] **Step 4: Refactor `_buildNotificationSettings()` and `_buildSecuritySettings()`**
 
 For `_buildNotificationSettings()`, ensure it has this shape:
 
@@ -974,7 +974,7 @@ For `_buildSecuritySettings()`, preserve the current permission/cloud/secrets co
   }
 ```
 
-- [ ] **Step 5: Refactor `_buildAgentsSettings()`**
+- [x] **Step 5: Refactor `_buildAgentsSettings()`**
 
 Make isolate-workspace and privacy common controls. Move lane count, timeout, provider/model/base URL/responsibility/complexity fields into Advanced with the local Save button.
 
@@ -1053,7 +1053,7 @@ Use this structure and reuse the existing text-field controllers:
   }
 ```
 
-- [ ] **Step 6: Run the affected tests and verify they pass**
+- [x] **Step 6: Run the affected tests and verify they pass**
 
 Run:
 
@@ -1066,7 +1066,7 @@ flutter test test/widget_test.dart --plain-name "settings safe toggles show inli
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit Task 4**
+- [x] **Step 7: Commit Task 4**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
