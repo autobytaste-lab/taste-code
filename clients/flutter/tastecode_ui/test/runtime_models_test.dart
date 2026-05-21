@@ -7423,6 +7423,40 @@ diff --git a/README.md b/README.md
     expect(settings.restartRequired, isTrue);
   });
 
+  test('WorkspaceSettingsBody preserves ordered agent model routing responsibilities', () {
+    final body = WorkspaceSettingsBody.fromJson({
+      'teamAgent': {},
+      'monitor': {},
+      'tailscale': {},
+      'agentModelRouting': {
+        'enabled': true,
+        'defaultProfile': 'balanced',
+        'responsibilities': {
+          'implement': ['anthropic-sonnet', 'openai-gpt-4-1'],
+          'review': ['openai-gpt-4-1', 'local-qwen'],
+        },
+      },
+      'providers': {},
+      'models': {},
+      'performance': {},
+    });
+
+    final routing = body.agentModelRouting;
+    expect(routing['enabled'], isTrue);
+    expect(routing['defaultProfile'], 'balanced');
+    expect(
+      (routing['responsibilities'] as Map)['implement'],
+      ['anthropic-sonnet', 'openai-gpt-4-1'],
+    );
+    expect(
+      (body.toJson()['agentModelRouting'] as Map)['responsibilities'],
+      {
+        'implement': ['anthropic-sonnet', 'openai-gpt-4-1'],
+        'review': ['openai-gpt-4-1', 'local-qwen'],
+      },
+    );
+  });
+
   test('WorkspaceSettingsPatch serializes structured settings only', () {
     final patch = WorkspaceSettingsPatch(
       settings: WorkspaceSettingsBody(
@@ -7459,6 +7493,44 @@ diff --git a/README.md b/README.md
     expect(
         patch.toJson()['settings']['models']['gpt-5']['compactContextWindow'],
         64000);
+  });
+
+  test('WorkspaceSettingsPatch serializes agent routing fields without pruning unrelated keys', () {
+    final patch = WorkspaceSettingsPatch(
+      settings: WorkspaceSettingsBody(
+        teamAgent: TeamAgentSettings.defaults(),
+        monitor: MonitorSettingsView.defaults(),
+        tailscale: TailscaleSettingsView.defaults(),
+        agentModelRouting: const {
+          'enabled': true,
+          'defaultProfile': 'balanced',
+          'localFirst': true,
+          'fallbackPolicy': 'ordered',
+          'maxFallbacks': 3,
+          'healthCacheTTLSeconds': 30,
+          'responsibilities': {
+            'implement': ['anthropic-sonnet', 'openai-gpt-4-1'],
+            'custom-role': ['local-qwen'],
+          },
+        },
+        providers: const {},
+        models: const {},
+        performance: const {},
+      ),
+    );
+
+    final settings = patch.toJson()['settings'] as Map<String, dynamic>;
+    final routing = settings['agentModelRouting'] as Map<String, dynamic>;
+    expect(routing['enabled'], isTrue);
+    expect(routing['defaultProfile'], 'balanced');
+    expect(routing['localFirst'], isTrue);
+    expect(routing['fallbackPolicy'], 'ordered');
+    expect(routing['maxFallbacks'], 3);
+    expect(routing['healthCacheTTLSeconds'], 30);
+    expect(routing['responsibilities'], {
+      'implement': ['anthropic-sonnet', 'openai-gpt-4-1'],
+      'custom-role': ['local-qwen'],
+    });
   });
 
   test('Tailnet runtime and admin read models parse JSON', () {
