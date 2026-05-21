@@ -415,6 +415,22 @@ class BrowserElementContext {
       rect.isEmpty;
 
   String get elementLabel {
+    if (flutterContext.hasContext) {
+      final semanticParts = <String>[
+        if (flutterContext.semanticRole.trim().isNotEmpty)
+          flutterContext.semanticRole.trim(),
+        if (flutterContext.semanticLabel.trim().isNotEmpty)
+          '"${flutterContext.semanticLabel.trim()}"',
+        if (flutterContext.semanticValue.trim().isNotEmpty)
+          'value="${flutterContext.semanticValue.trim()}"',
+      ];
+      if (semanticParts.isNotEmpty) {
+        return 'Flutter ${semanticParts.join(' ')}';
+      }
+      if (flutterContext.nearestSemanticsPath.isNotEmpty) {
+        return 'Flutter ${flutterContext.nearestSemanticsPath.first}';
+      }
+    }
     final buffer = StringBuffer(
       tagName.trim().isEmpty ? 'element' : tagName.trim(),
     );
@@ -737,6 +753,7 @@ String formatBrowserElementChatPrompt({
       .take(16)
       .map((entry) => '${entry.key}: ${entry.value}')
       .join('; ');
+  final diagnosticsSummary = browserInspectorDiagnosticsSummary(context);
   final buffer = StringBuffer()
     ..writeln('Update the selected browser preview element:')
     ..writeln()
@@ -754,6 +771,12 @@ String formatBrowserElementChatPrompt({
       '- Bounds: ${context.rect.summary} in viewport ${context.viewport.summary}',
     )
     ..writeln('- Key styles: ${styles.isEmpty ? 'unavailable' : styles}');
+  if (diagnosticsSummary.isNotEmpty) {
+    buffer
+      ..writeln()
+      ..writeln('DevTools-style inspector summary:')
+      ..writeln(diagnosticsSummary);
+  }
   if (context.selectionPoint.available) {
     final point = context.selectionPoint;
     final eventType = point.eventType.trim().isEmpty
@@ -842,6 +865,66 @@ String formatBrowserElementChatPrompt({
       ..writeln(trace.widgetTreeSnippet.trim());
   }
   return buffer.toString().trimRight();
+}
+
+String browserInspectorDiagnosticsSummary(BrowserElementContext context) {
+  final lines = <String>[];
+  final selected = _browserElementDisplayName(context);
+  if (selected.isNotEmpty) {
+    lines.add('- Selected node: $selected');
+  }
+  if (context.flutterContext.hasContext) {
+    final flutter = context.flutterContext;
+    final type = flutter.semanticRole.trim().isEmpty
+        ? 'Flutter surface'
+        : 'Flutter ${flutter.semanticRole.trim()}';
+    final label = flutter.semanticLabel.trim().isEmpty
+        ? flutter.surfaceDescription.trim()
+        : flutter.semanticLabel.trim();
+    lines.add(
+      '- Widget/semantics: ${label.isEmpty ? type : '$type — $label'}',
+    );
+    if (flutter.nearestSemanticsPath.isNotEmpty) {
+      lines.add(
+        '- Widget tree: ${flutter.nearestSemanticsPath.take(6).join(' ← ')}',
+      );
+    }
+  } else if (context.hitTargetPath.isNotEmpty) {
+    lines.add('- DOM tree: ${context.hitTargetPath.take(6).join(' ← ')}');
+  }
+  final layout = <String>[];
+  if (!context.rect.isEmpty) {
+    layout.add('bounds ${context.rect.summary}');
+  }
+  final display = context.computedStyles['display']?.trim() ?? '';
+  final position = context.computedStyles['position']?.trim() ?? '';
+  if (display.isNotEmpty) {
+    layout.add('display $display');
+  }
+  if (position.isNotEmpty) {
+    layout.add('position $position');
+  }
+  if (layout.isNotEmpty) {
+    lines.add('- Layout: ${layout.join('; ')}');
+  }
+  final attrs = <String>[];
+  for (final key in const [
+    'role',
+    'aria-label',
+    'data-testid',
+    'data-test-id',
+    'title',
+    'alt',
+  ]) {
+    final value = context.attributes[key]?.trim() ?? '';
+    if (value.isNotEmpty) {
+      attrs.add('$key=$value');
+    }
+  }
+  if (attrs.isNotEmpty) {
+    lines.add('- Properties: ${attrs.take(6).join('; ')}');
+  }
+  return lines.join('\n');
 }
 
 bool _browserElementIsRenderedSurface(BrowserElementContext context) {
@@ -1277,18 +1360,32 @@ const browserElementInspectionScript = r'''
     return null;
   }
   function elementFromPointDeep(point) {
-    if (!point) return null;
-    let root = document;
-    let element = null;
+    const elements = elementsFromPointDeep(point);
+    return elements.length ? elements[0] : null;
+  }
+  function elementsFromPointDeep(point) {
+    if (!point) return [];
+    const result = [];
     const seen = new Set();
-    while (root && typeof root.elementFromPoint === 'function') {
-      const next = root.elementFromPoint(point.x, point.y);
-      if (!next || next === element || seen.has(next)) break;
-      element = next;
-      seen.add(element);
-      root = element.shadowRoot || null;
+    function add(element) {
+      const normalized = normalizeElement(element);
+      if (!normalized || seen.has(normalized)) return;
+      seen.add(normalized);
+      result.push(normalized);
     }
-    return element;
+    function collect(root) {
+      if (!root || typeof root.elementsFromPoint !== 'function') return;
+      const stack = root.elementsFromPoint(point.x, point.y) || [];
+      for (const element of stack) {
+        add(element);
+        if (element && element.shadowRoot) collect(element.shadowRoot);
+      }
+    }
+    collect(document);
+    if (!result.length && typeof document.elementFromPoint === 'function') {
+      add(document.elementFromPoint(point.x, point.y));
+    }
+    return result;
   }
   function elementFromComposedPath(event) {
     if (typeof event.composedPath !== 'function') return null;
@@ -1304,16 +1401,109 @@ const browserElementInspectionScript = r'''
     }
     return null;
   }
+  function elementsFromComposedPath(event) {
+    if (!event || typeof event.composedPath !== 'function') return [];
+    const result = [];
+    const seen = new Set();
+    for (const node of event.composedPath()) {
+      const element = normalizeElement(node);
+      if (!element || seen.has(element)) continue;
+      seen.add(element);
+      result.push(element);
+    }
+    return result;
+  }
   function normalizeElement(node) {
     if (!node) return null;
     if (node.nodeType === Node.TEXT_NODE) node = node.parentElement;
     if (!node || node.nodeType !== Node.ELEMENT_NODE) return null;
     return node;
   }
+  function isPageShellElement(element) {
+    if (!element || !element.tagName) return true;
+    const tag = element.tagName.toLowerCase();
+    return tag === 'html' || tag === 'body' || tag === 'head' || tag === 'script' || tag === 'style' || tag === 'meta' || tag === 'link';
+  }
+  function hasSemanticSignal(element) {
+    if (!element || !element.getAttribute) return false;
+    return !!(
+      element.getAttribute('aria-label') ||
+      element.getAttribute('aria-roledescription') ||
+      element.getAttribute('aria-valuetext') ||
+      element.getAttribute('aria-description') ||
+      element.getAttribute('data-semantics-label') ||
+      element.getAttribute('flt-semantics-identifier') ||
+      element.getAttribute('data-semantics-identifier') ||
+      element.getAttribute('role') ||
+      element.getAttribute('title') ||
+      element.getAttribute('alt') ||
+      element.getAttribute('data-testid') ||
+      element.getAttribute('data-test-id')
+    );
+  }
+  function isInteractiveElement(element) {
+    if (!element || !element.tagName) return false;
+    const tag = element.tagName.toLowerCase();
+    const role = element.getAttribute && String(element.getAttribute('role') || '').toLowerCase();
+    return ['a','button','input','select','textarea','summary','option'].indexOf(tag) >= 0 ||
+      ['button','link','checkbox','radio','switch','tab','menuitem','textbox','slider','combobox'].indexOf(role) >= 0 ||
+      !!(element.getAttribute && element.getAttribute('onclick'));
+  }
+  function isBroadFlutterSurface(element) {
+    if (!element || !element.tagName) return false;
+    const tag = element.tagName.toLowerCase();
+    const surfaceTag = tag === 'flutter-view' || tag === 'flt-glass-pane' || tag === 'flt-scene-host' || tag === 'flt-semantics-host' || tag === 'canvas';
+    if (!surfaceTag) return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width >= window.innerWidth * 0.5 && rect.height >= window.innerHeight * 0.5;
+  }
+  function inspectionCandidateScore(element, point) {
+    if (!element || isPageShellElement(element)) return -100000;
+    let score = 0;
+    const tag = (element.tagName || '').toLowerCase();
+    if (hasSemanticSignal(element)) score += 1000;
+    if (tag.indexOf('flt-semantics') === 0) score += 900;
+    if (isInteractiveElement(element)) score += 500;
+    if (isFlutterElement(element)) score += 120;
+    if (tag === 'canvas') score += 40;
+    const text = compactText(element.innerText || element.textContent || '', 120);
+    if (text) score += 80;
+    if (isBroadFlutterSurface(element) && !hasSemanticSignal(element)) score -= 700;
+    const rect = element.getBoundingClientRect();
+    const area = Math.max(1, rect.width * rect.height);
+    const viewportArea = Math.max(1, window.innerWidth * window.innerHeight);
+    if (area >= viewportArea * 0.85 && !hasSemanticSignal(element)) score -= 250;
+    if (point && rect.width > 0 && rect.height > 0 && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) score += 20;
+    return score;
+  }
+  function bestInspectionCandidate(event) {
+    const point = pointerPoint(event);
+    const candidates = [];
+    const seen = new Set();
+    function add(element) {
+      const normalized = normalizeElement(element);
+      if (!normalized || seen.has(normalized)) return;
+      seen.add(normalized);
+      candidates.push(normalized);
+    }
+    // Match Flutter DevTools inspector semantics: the selected widget is the
+    // object under the pointer, not the first DOM node that received/bubbled
+    // the event. This matters for Flutter web, where flt-glass-pane,
+    // flutter-view, and canvas nodes can cover the real semantics target.
+    for (const element of elementsFromPointDeep(point)) add(element);
+    for (const element of elementsFromComposedPath(event)) add(element);
+    add(event && event.target);
+    if (!candidates.length) return null;
+    let best = candidates[0];
+    let bestScore = inspectionCandidateScore(best, point);
+    for (const candidate of candidates.slice(1)) {
+      const score = inspectionCandidateScore(candidate, point);
+      if (score > bestScore) { best = candidate; bestScore = score; }
+    }
+    return best;
+  }
   function targetForEvent(event) {
-    const pathElement = elementFromComposedPath(event);
-    const pointElement = elementFromPointDeep(pointerPoint(event));
-    return normalizeElement(pathElement || pointElement || event.target);
+    return bestInspectionCandidate(event);
   }
   function onMove(event) {
     if (!enabled) return;

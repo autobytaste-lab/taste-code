@@ -99,10 +99,10 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
         _query.trim().isEmpty ||
         _filteredSkills.any((skill) => skill.id == selected.id);
     return Material(
-      color: tcConversationBackground,
+      color: context.tcPalette.conversationBackground,
       child: Container(
         decoration: BoxDecoration(
-          color: tcConversationBackground,
+          color: context.tcPalette.conversationBackground,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: const Color(0x403b4352)),
         ),
@@ -154,11 +154,11 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
         children: [
           const _SkillLogoMark(size: 30),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
               'Skills',
               style: TextStyle(
-                color: tcText,
+                color: context.tcPalette.text,
                 fontSize: 16,
                 height: 1.15,
                 fontWeight: tcAppFontWeight,
@@ -195,8 +195,8 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
             child: TextField(
               controller: _searchController,
               onChanged: (value) => setState(() => _query = value),
-              style: const TextStyle(color: tcText, fontSize: 13),
-              cursorColor: tcText,
+              style: TextStyle(color: context.tcPalette.text, fontSize: 13),
+              cursorColor: context.tcPalette.text,
               decoration: InputDecoration(
                 hintText: 'Search skills',
                 hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
@@ -206,19 +206,19 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
                   size: 17,
                 ),
                 filled: true,
-                fillColor: tcSurface,
+                fillColor: context.tcPalette.surface,
                 contentPadding: const EdgeInsets.symmetric(vertical: 0),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: tcLine),
+                  borderSide: BorderSide(color: context.tcPalette.line),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: tcLine),
+                  borderSide: BorderSide(color: context.tcPalette.line),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: tcMuted),
+                  borderSide: BorderSide(color: context.tcPalette.muted),
                 ),
               ),
             ),
@@ -267,8 +267,8 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
               maxLines: null,
               minLines: null,
               keyboardType: TextInputType.multiline,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontFamily: 'monospace',
                 fontSize: 12,
                 height: 1.35,
@@ -276,9 +276,10 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
               decoration: InputDecoration(
                 alignLabelWithHint: true,
                 labelText: 'SKILL.md',
-                labelStyle: const TextStyle(color: tcMuted, fontSize: 12),
+                labelStyle:
+                    TextStyle(color: context.tcPalette.muted, fontSize: 12),
                 filled: true,
-                fillColor: tcSurface,
+                fillColor: context.tcPalette.surface,
                 contentPadding: const EdgeInsets.all(12),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -290,7 +291,7 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: tcMuted),
+                  borderSide: BorderSide(color: context.tcPalette.muted),
                 ),
               ),
             ),
@@ -305,10 +306,10 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 const SizedBox(width: 8),
-                const Text(
+                Text(
                   'Saving…',
                   style: TextStyle(
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -359,12 +360,13 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: tcSurface,
+          backgroundColor: context.tcPalette.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: const BorderSide(color: Color(0xff393939)),
           ),
-          title: const Text('New Skill', style: TextStyle(color: tcText)),
+          title: Text('New Skill',
+              style: TextStyle(color: context.tcPalette.text)),
           content: SizedBox(
             width: 520,
             child: Column(
@@ -413,12 +415,13 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: tcSurface,
+          backgroundColor: context.tcPalette.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: const BorderSide(color: Color(0xff393939)),
           ),
-          title: const Text('Copy to Project', style: TextStyle(color: tcText)),
+          title: Text('Copy to Project',
+              style: TextStyle(color: context.tcPalette.text)),
           content: _SkillDialogTextField(
             controller: controller,
             label: 'Project skill name',
@@ -448,18 +451,18 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: tcSurface,
+          backgroundColor: context.tcPalette.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: const BorderSide(color: Color(0xff393939)),
           ),
           title: Text(
             'Delete ${skill.name}?',
-            style: const TextStyle(color: tcText),
+            style: TextStyle(color: context.tcPalette.text),
           ),
-          content: const Text(
+          content: Text(
             'This removes the managed project skill.',
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           ),
           actions: [
             TextButton(
@@ -522,8 +525,8 @@ class _SkillListRow extends StatelessWidget {
                       skill.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: tcText,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
                         fontSize: 13,
                         height: 1.1,
                         fontWeight: tcAppFontWeight,
@@ -547,7 +550,7 @@ class _SkillListRow extends StatelessWidget {
               const SizedBox(width: 8),
               Icon(
                 skill.editable ? Icons.edit_outlined : Icons.lock_outline,
-                color: tcMuted,
+                color: context.tcPalette.muted,
                 size: 15,
               ),
             ],
@@ -591,8 +594,8 @@ class _SkillDetailHeader extends StatelessWidget {
                   skill.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 16,
                     height: 1.15,
                     fontWeight: tcAppFontWeight,
@@ -605,8 +608,8 @@ class _SkillDetailHeader extends StatelessWidget {
                       : skill.description.trim(),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     height: 1.3,
                     fontWeight: tcAppFontWeight,
@@ -671,9 +674,11 @@ class _SkillTopButton extends StatelessWidget {
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: disabled ? tcSurface.withValues(alpha: 0.52) : tcSurface,
+        color: disabled
+            ? context.tcPalette.surface.withValues(alpha: 0.52)
+            : tcSurface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -754,16 +759,17 @@ class _SkillChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: tcMuted.withValues(alpha: 0.1),
+        color: context.tcPalette.muted.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tcMuted.withValues(alpha: 0.24)),
+        border:
+            Border.all(color: context.tcPalette.muted.withValues(alpha: 0.24)),
       ),
       child: Text(
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: tcMuted,
+        style: TextStyle(
+          color: context.tcPalette.muted,
           fontSize: 10,
           height: 1.1,
           fontWeight: tcAppFontWeight,
@@ -827,20 +833,20 @@ class _SkillDialogTextField extends StatelessWidget {
     return TextField(
       controller: controller,
       maxLines: maxLines,
-      style: const TextStyle(color: tcText, fontSize: 13),
+      style: TextStyle(color: context.tcPalette.text, fontSize: 13),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(color: tcMuted),
+        labelStyle: TextStyle(color: context.tcPalette.muted),
         isDense: true,
         filled: true,
-        fillColor: tcSidebarBackground,
+        fillColor: context.tcPalette.sidebarBackground,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: tcLine),
+          borderSide: BorderSide(color: context.tcPalette.line),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: tcLine),
+          borderSide: BorderSide(color: context.tcPalette.line),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),

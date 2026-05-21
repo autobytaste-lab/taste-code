@@ -18,6 +18,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 const (
@@ -586,6 +587,19 @@ func markRuntimeAgentFailed(manifest *tools.AgentOutput, cause error) {
 		"blocker_class", blocker.Class,
 		"error", message,
 	)
+	_, _ = workledger.Append(workledger.Event{
+		Type:          "lane.failed",
+		WorkspaceRoot: manifest.WorkspaceDir,
+		AgentID:       manifest.AgentID,
+		Status:        "failed",
+		Message:       message,
+		Data: map[string]any{
+			"name":           manifest.Name,
+			"blocker_class":  blocker.Class,
+			"workspace_mode": manifest.WorkspaceMode,
+			"manifest_file":  manifest.ManifestFile,
+		},
+	})
 }
 
 type agentRunAttempt struct {

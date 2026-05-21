@@ -566,6 +566,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onFetchTailnetPolicyPreview,
     required this.onFetchSessionPersistence,
     required this.onRunSessionPersistenceAction,
+    required this.onValidateRawSettings,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     required this.onShowProviderAndModelChanged,
@@ -584,6 +585,8 @@ class _SettingsDialog extends StatefulWidget {
   final Future<SessionPersistenceStatus> Function() onFetchSessionPersistence;
   final Future<SessionPersistenceActionResult> Function(String)
       onRunSessionPersistenceAction;
+  final Future<RuntimeSettingsValidationResult> Function(String, String)
+      onValidateRawSettings;
   final Future<void> Function(String, String) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final ValueChanged<bool> onShowProviderAndModelChanged;
@@ -596,6 +599,7 @@ class _SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<_SettingsDialog> {
   final Map<String, TextEditingController> _fieldControllers = {};
+  final _rawSettingsController = TextEditingController();
   final _settingsScrollController = ScrollController();
   final _teamLaneCountController = TextEditingController();
   final _teamTimeoutController = TextEditingController();
@@ -645,6 +649,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _sessionPersistenceRunning = false;
   String? _tailnetError;
   String? _sessionPersistenceError;
+  String? _rawValidationMessage;
+  bool _rawValidationOK = false;
   String? _error;
   _SettingsInlineSaveState _inlineSaveState = _SettingsInlineSaveState.idle;
   String _inlineSaveLabel = 'Saved';
@@ -657,6 +663,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   String get _settingsPath => _settingsPaths[_settingsScope] ?? '';
+
+  void _syncRawSettingsControllerFromForm() {
+    final raw = const JsonEncoder.withIndent('  ').convert(_settingsForm);
+    _rawSettingsController.text = '$raw\n';
+  }
 
   @override
   void initState() {
@@ -685,6 +696,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   void dispose() {
     _settingsScrollController.dispose();
+    _rawSettingsController.dispose();
     _teamLaneCountController.dispose();
     _teamTimeoutController.dispose();
     _teamProviderController.dispose();
@@ -733,6 +745,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         _settingsScope != _settingsScopeProject) {
       _settingsScope = _settingsScopeUser;
     }
+    _syncRawSettingsControllerFromForm();
+    _rawValidationMessage = null;
+    _rawValidationOK = false;
     final workspace =
         settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
     final team = workspace.teamAgent;
@@ -1007,6 +1022,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Future<void> _saveProviderSettings(
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
+    Map<String, dynamic> agentModelRouting,
   ) async {
     final current =
         widget.settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
@@ -1014,7 +1030,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       teamAgent: current.teamAgent,
       monitor: current.monitor,
       tailscale: current.tailscale,
-      agentModelRouting: current.agentModelRouting,
+      agentModelRouting: agentModelRouting,
       providers: providers,
       models: models,
       performance: current.performance,
@@ -1038,10 +1054,92 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
+  String? _rawSettingsValidationError(String rawJson) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(rawJson);
+    } catch (error) {
+      return 'Settings JSON parse error: $error';
+    }
+    if (decoded is! Map) {
+      return 'Settings JSON must be a JSON object.';
+    }
+    return null;
+  }
+
+  Future<RuntimeSettingsValidationResult?> _validateRawSettingsJSON({
+    required bool showSuccess,
+  }) async {
+    final rawJson = _rawSettingsController.text;
+    final localError = _rawSettingsValidationError(rawJson);
+    if (localError != null) {
+      setState(() {
+        _rawValidationOK = false;
+        _rawValidationMessage = localError;
+        _error = localError;
+      });
+      return null;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+      _rawValidationMessage = 'Validating settings JSON…';
+      _rawValidationOK = false;
+    });
+    try {
+      final result = await widget.onValidateRawSettings(
+        _settingsScope,
+        rawJson,
+      );
+      if (!mounted) return result;
+      setState(() {
+        _rawValidationOK = result.ok;
+        _rawValidationMessage = result.ok
+            ? (showSuccess ? 'Settings JSON is valid.' : null)
+            : result.summary;
+        _error = result.ok ? null : result.summary;
+      });
+      return result;
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _rawValidationOK = false;
+          _rawValidationMessage = error.toString();
+          _error = error.toString();
+        });
+      }
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+        });
+      }
+    }
+  }
+
   Future<void> _saveSettingsForm() async {
-    final collected = _collectSettingsForm();
-    if (collected == null) return;
-    final formatted = const JsonEncoder.withIndent('  ').convert(collected);
+    final rawJson = _rawSettingsController.text;
+    final validation = await _validateRawSettingsJSON(showSuccess: false);
+    if (!mounted || validation == null || !validation.ok) {
+      return;
+    }
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(rawJson);
+      if (decoded is! Map) {
+        throw const FormatException('settings must be a JSON object');
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.toString();
+          _rawValidationOK = false;
+          _rawValidationMessage = error.toString();
+        });
+      }
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -1049,20 +1147,29 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       _inlineSaveLabel = 'Saving…';
     });
     try {
+      final formatted = const JsonEncoder.withIndent('  ').convert(decoded);
       await widget.onSaveRawSettings(_settingsScope, '$formatted\n');
       if (mounted) {
+        _disposeFieldControllers();
         setState(() {
+          _settingsForm =
+              _normalizeSettingsValue(decoded) as Map<String, dynamic>;
+          _rawSettingsController.text = '$formatted\n';
+          _rawValidationOK = true;
+          _rawValidationMessage = 'Settings JSON is valid.';
           _inlineSaveState = _SettingsInlineSaveState.saved;
           _inlineSaveLabel = 'Saved';
         });
       }
       if (mounted && !widget.embedded) Navigator.of(context).pop();
     } catch (error) {
-      setState(() {
-        _error = error.toString();
-        _inlineSaveState = _SettingsInlineSaveState.error;
-        _inlineSaveLabel = 'Save failed';
-      });
+      if (mounted) {
+        setState(() {
+          _error = error.toString();
+          _inlineSaveState = _SettingsInlineSaveState.error;
+          _inlineSaveLabel = 'Save failed';
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -1707,7 +1814,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 ? null
                 : (value) {
                     if (value == null) return;
-                    setState(() => _settingsScope = value);
+                    setState(() {
+                      _settingsScope = value;
+                      _syncRawSettingsControllerFromForm();
+                      _rawValidationMessage = null;
+                      _rawValidationOK = false;
+                      _error = null;
+                    });
                   },
           ),
         ),
@@ -2078,42 +2191,111 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget _buildAdvancedSettings() {
+    final validationMessage = _rawValidationMessage?.trim() ?? '';
     return ListView(
       primary: false,
       children: [
-        _SettingsControlCard(
+        const _SettingsControlCard(
           icon: Icons.warning_amber_outlined,
           title: 'Raw settings editor',
           subtitle:
-              'Expert controls and parse-error recovery. Changes require explicit save.',
-          trailing: const Icon(Icons.data_object_outlined, size: 18),
+              'Edit the complete JSON document. TasteCode validates before saving.',
+          trailing: Icon(Icons.data_object_outlined, size: 18),
         ),
-        Text(
-          'Advanced JSON',
-          style: TextStyle(
-            color: context.tcPalette.text,
-            fontSize: 13,
-            fontWeight: tcAppFontWeight,
-          ),
-        ),
-        const SizedBox(height: 8),
-        for (final entry in _settingsForm.entries)
-          _buildSettingsValue(
-            entry.key,
-            entry.value,
-            [entry.key],
-            depth: 0,
-            removable: false,
-          ),
-        const SizedBox(height: 4),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed:
-                _saving ? null : () => _showAddObjectFieldDialog(const []),
-            icon: const Icon(Icons.add, size: 15),
-            label: const Text('Add setting'),
-            style: TextButton.styleFrom(foregroundColor: tcBlue),
+        _SettingsSection(
+          title: 'Raw JSON',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_settingsPath.trim().isNotEmpty) ...[
+                _settingsInfoRow('Target', _settingsPath),
+                const SizedBox(height: 10),
+              ],
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xff101010),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: context.tcPalette.line),
+                ),
+                child: TextField(
+                  key: const ValueKey('advanced-settings-raw-json-editor'),
+                  controller: _rawSettingsController,
+                  enabled: !_saving,
+                  minLines: 16,
+                  maxLines: 28,
+                  keyboardType: TextInputType.multiline,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 12,
+                    height: 1.35,
+                    fontFamily: 'monospace',
+                  ),
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.all(12),
+                    hintText: '{\n  "permissionMode": "default"\n}',
+                    hintStyle: TextStyle(color: context.tcPalette.muted),
+                  ),
+                  onChanged: (_) {
+                    if (_rawValidationMessage != null || _error != null) {
+                      setState(() {
+                        _rawValidationMessage = null;
+                        _rawValidationOK = false;
+                        _error = null;
+                      });
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    key: const ValueKey('advanced-settings-save-raw-json'),
+                    onPressed: _saving ? null : _saveSettingsForm,
+                    icon: Icon(
+                        _saving ? Icons.hourglass_empty : Icons.save_outlined,
+                        size: 16),
+                    label: Text(_saving ? 'Saving…' : 'Validate & save'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('advanced-settings-validate-raw-json'),
+                    onPressed: _saving
+                        ? null
+                        : () => _validateRawSettingsJSON(showSuccess: true),
+                    icon: const Icon(Icons.fact_check_outlined, size: 16),
+                    label: const Text('Validate'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () {
+                            setState(() {
+                              _syncRawSettingsControllerFromForm();
+                              _rawValidationMessage = null;
+                              _rawValidationOK = false;
+                              _error = null;
+                            });
+                          },
+                    icon: const Icon(Icons.restore_page_outlined, size: 16),
+                    label: const Text('Reset editor'),
+                  ),
+                ],
+              ),
+              if (validationMessage.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _SettingsInlineMessage(
+                  icon: _rawValidationOK
+                      ? Icons.check_circle_outline
+                      : Icons.error_outline,
+                  text: validationMessage,
+                  color: _rawValidationOK ? tcGreen : tcRed,
+                  copyable: !_rawValidationOK,
+                ),
+              ],
+            ],
           ),
         ),
       ],

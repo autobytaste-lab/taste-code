@@ -11,6 +11,7 @@ class _TasteCodeHomeShellState {
     required this.superpower,
     required this.serverOnline,
     required this.serverStatusDetail,
+    required this.darkPanelsMode,
     required this.showPluginsPage,
     required this.showNewChatLanding,
     required this.mobileLayout,
@@ -43,6 +44,7 @@ class _TasteCodeHomeShellState {
   final RuntimeSuperpowerStatus? superpower;
   final bool serverOnline;
   final String serverStatusDetail;
+  final bool darkPanelsMode;
   final bool showPluginsPage;
   final bool showNewChatLanding;
   final bool mobileLayout;
@@ -77,6 +79,7 @@ class _TasteCodeHomeShellActions {
     required this.onRunGitAction,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
+    required this.onTogglePaletteMode,
     required this.onOpenServerControl,
     required this.onPairRuntime,
     required this.onLeftSidebarDrag,
@@ -102,6 +105,7 @@ class _TasteCodeHomeShellActions {
   final ValueChanged<RuntimeGitAction> onRunGitAction;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
+  final VoidCallback onTogglePaletteMode;
   final VoidCallback onOpenServerControl;
   final VoidCallback onPairRuntime;
   final ValueChanged<double> onLeftSidebarDrag;
@@ -145,8 +149,10 @@ class _TasteCodeHomeShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Scaffold(
       key: state.scaffoldKey,
+      backgroundColor: palette.appBackground,
       drawerEnableOpenDragGesture: state.mobileLayout,
       endDrawerEnableOpenDragGesture: state.mobileLayout,
       drawer: state.mobileLayout ? mobileProjectDrawer : null,
@@ -163,6 +169,7 @@ class _TasteCodeHomeShell extends StatelessWidget {
               superpower: state.superpower,
               serverOnline: state.serverOnline,
               serverStatusDetail: state.serverStatusDetail,
+              darkPanelsMode: state.darkPanelsMode,
               leftSidebarVisible:
                   state.mobileLayout || state.leftSidebarVisible,
               rightPanelVisible: state.mobileLayout || state.rightPanelVisible,
@@ -178,6 +185,7 @@ class _TasteCodeHomeShell extends StatelessWidget {
               onRunGitAction: actions.onRunGitAction,
               onToggleTerminal: actions.onToggleTerminal,
               onToggleDeveloperLogs: actions.onToggleDeveloperLogs,
+              onTogglePaletteMode: actions.onTogglePaletteMode,
               onOpenServerControl: actions.onOpenServerControl,
               onPairRuntime: actions.onPairRuntime,
             ),

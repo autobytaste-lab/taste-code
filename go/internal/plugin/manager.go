@@ -320,6 +320,7 @@ func (pm *PluginManager) EnabledMCPServerConfigs() []mcp.ServerConfig {
 		sort.Strings(names)
 		for _, name := range names {
 			cfg := MCPServerConfigFromPluginSpec(PluginMcpRuntimeServerName(rp.Metadata.ID, name), rp.McpServers[name])
+			resolvePluginRelativeMCPServerConfig(&cfg, rp.Metadata.Root)
 			cfg.ProviderID = rp.Metadata.ID + ":" + name
 			cfg.DisplayName = pluginProviderDisplayName(rp.Metadata.Name, name)
 			configs = append(configs, cfg)
@@ -353,6 +354,52 @@ func MCPServerConfigFromPluginSpec(name string, spec PluginMcpServerSpec) mcp.Se
 		HeadersHelper: strings.TrimSpace(spec.HeadersHelper),
 		OAuth:         spec.OAuth,
 	}
+}
+
+func resolvePluginRelativeMCPServerConfig(cfg *mcp.ServerConfig, pluginRoot string) {
+	if cfg == nil || strings.TrimSpace(pluginRoot) == "" {
+		return
+	}
+	cfg.Command = resolvePluginRelativePathEntry(pluginRoot, cfg.Command)
+	cfg.HeadersHelper = resolvePluginRelativeShellCommand(pluginRoot, cfg.HeadersHelper)
+}
+
+func resolvePluginRelativePathEntry(pluginRoot, entry string) string {
+	entry = strings.TrimSpace(entry)
+	if entry == "" || isLiteralPluginCommand(entry) {
+		return entry
+	}
+	if filepath.IsAbs(entry) {
+		return entry
+	}
+	return filepath.Join(pluginRoot, entry)
+}
+
+func resolvePluginRelativeShellCommand(pluginRoot, command string) string {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return ""
+	}
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return command
+	}
+	resolved := resolvePluginRelativePathEntry(pluginRoot, fields[0])
+	if resolved == fields[0] {
+		return command
+	}
+	fields[0] = shellQuote(resolved)
+	return strings.Join(fields, " ")
+}
+
+func shellQuote(value string) string {
+	if value == "" {
+		return "''"
+	}
+	if !strings.ContainsAny(value, " \t\n'\"\\$`!&|;()<>*?[]{}") {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 func mcpStringValuesFromSecretSpecs(values map[string]PluginMcpSecretSpec) map[string]string {
@@ -1194,6 +1241,11 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 		}
 	}
 
+	displayName := strings.TrimSpace(manifest.DisplayName)
+	if displayName == "" {
+		displayName = manifest.Name
+	}
+
 	tools := make([]*PluginTool, 0, len(manifest.Tools))
 	for _, tm := range manifest.Tools {
 		cmd := resolveEntry(dir, tm.Command)
@@ -1213,7 +1265,7 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 	p := &RegisteredPlugin{
 		Metadata: PluginMetadata{
 			ID:             id,
-			Name:           manifest.Name,
+			Name:           displayName,
 			Version:        manifest.Version,
 			Description:    manifest.Description,
 			Kind:           kind,

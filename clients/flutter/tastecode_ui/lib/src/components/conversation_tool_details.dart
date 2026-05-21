@@ -149,7 +149,7 @@ List<TextSpan> _shellTranscriptSpans(String text) {
     } else if (cleanLine == 'No output yet…' || cleanLine == 'No output') {
       spans.add(TextSpan(
         text: cleanLine,
-        style: TextStyle(color: tcMuted.withValues(alpha: 0.78)),
+        style: TextStyle(color: tcTerminalText.withValues(alpha: 0.62)),
       ));
     } else {
       spans.addAll(ansiTextSpans(line, fallbackColor: tcTerminalText));
@@ -279,7 +279,8 @@ class _ToolCodeChangesPreview extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: const Color(0x303b4352)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.72)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -288,13 +289,13 @@ class _ToolCodeChangesPreview extends StatelessWidget {
             children: [
               const Icon(Icons.difference_outlined, size: 14, color: tcYellow),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Code changes',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: tcText,
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     fontWeight: tcAppStrongFontWeight,
                   ),
@@ -302,7 +303,7 @@ class _ToolCodeChangesPreview extends StatelessWidget {
               ),
               Text(
                 '${diffFiles.length} ${diffFiles.length == 1 ? 'file' : 'files'}',
-                style: const TextStyle(color: tcMuted, fontSize: 11),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
               ),
               const SizedBox(width: 8),
               Text(
@@ -333,7 +334,7 @@ class _ToolCodeChangesPreview extends StatelessWidget {
             const SizedBox(height: 7),
             Text(
               '+${diffFiles.length - displayedFiles.length} more changed ${diffFiles.length - displayedFiles.length == 1 ? 'file' : 'files'}',
-              style: const TextStyle(color: tcMuted, fontSize: 11),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
             ),
           ],
         ],
@@ -360,8 +361,8 @@ class _ToolDiffFilePreview extends StatelessWidget {
                 file.path,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 12,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -393,7 +394,7 @@ class _ToolDiffFilePreview extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             '${file.lines.length - lines.length} more diff ${file.lines.length - lines.length == 1 ? 'line' : 'lines'}',
-            style: const TextStyle(color: tcMuted, fontSize: 11),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
           ),
         ],
       ],

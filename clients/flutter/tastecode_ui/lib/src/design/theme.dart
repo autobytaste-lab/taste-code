@@ -2,40 +2,57 @@ import 'package:flutter/material.dart';
 
 import 'tokens.dart';
 
-ThemeData tasteCodeTheme() {
+ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
+  final baseTextTheme = palette.brightness == Brightness.dark
+      ? ThemeData.dark().textTheme
+      : ThemeData.light().textTheme;
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: palette.brightness,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: tcYellow,
-      brightness: Brightness.dark,
-      primary: tcYellow,
-      surface: tcSurface,
+      seedColor: palette.darkPanels ? palette.yellow : palette.blue,
+      brightness: palette.brightness,
+      primary: palette.darkPanels ? palette.yellow : palette.blue,
+      surface: palette.surface,
     ),
-    scaffoldBackgroundColor: tcAppBackground,
-    dividerColor: tcLine,
-    fontFamily: 'monospace',
-    textTheme: tasteCodeTextTheme(ThemeData.dark().textTheme),
+    scaffoldBackgroundColor: palette.appBackground,
+    dividerColor: palette.line,
+    fontFamily: palette.fontFamily,
+    textTheme: tasteCodeTextTheme(baseTextTheme, palette),
+    iconTheme: IconThemeData(color: palette.muted, size: 19, weight: 200),
+    extensions: [TasteCodeLegacyTokenTheme(palette: palette)],
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
+        foregroundColor: palette.text,
         textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        backgroundColor: palette.darkPanels ? palette.yellow : palette.blue,
+        foregroundColor:
+            palette.darkPanels ? palette.appBackground : palette.text,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        foregroundColor: palette.text,
+        side: BorderSide(color: palette.line),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),
     ),
   );
 }
 
-TextTheme tasteCodeTextTheme(TextTheme base) {
-  final colored = base.apply(bodyColor: tcText, displayColor: tcText);
+TextTheme tasteCodeTextTheme(
+  TextTheme base, [
+  TasteCodePalette palette = tasteCodeLightPalette,
+]) {
+  final colored =
+      base.apply(bodyColor: palette.text, displayColor: palette.text);
   TextStyle? regular(TextStyle? style, double size) {
     return style?.copyWith(fontWeight: tcAppFontWeight, fontSize: size);
   }

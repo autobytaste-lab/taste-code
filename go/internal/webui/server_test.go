@@ -1467,6 +1467,121 @@ func TestFileEndpointRejectsSymlinkOutsideWorkspace(t *testing.T) {
 	}
 }
 
+func TestFileOpenEndpointOpensWorkspaceFileFromJSONWorkspaceRoot(t *testing.T) {
+	dir := t.TempDir()
+	nested := filepath.Join(dir, "lib")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatalf("mkdir nested: %v", err)
+	}
+	path := filepath.Join(nested, "main.dart")
+	if err := os.WriteFile(path, []byte("void main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	var openedPath, openedApp string
+	var openedIsDir bool
+	previousOpen := openWorkspacePathCommand
+	openWorkspacePathCommand = func(path string, app string, isDir bool) error {
+		openedPath = path
+		openedApp = app
+		openedIsDir = isDir
+		return nil
+	}
+	defer func() { openWorkspacePathCommand = previousOpen }()
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	body := strings.NewReader(`{"path":"lib/main.dart","app":"default","workspaceRoot":` + strconv.Quote(dir) + `}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/file/open", body)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	wantPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatalf("eval path: %v", err)
+	}
+	if openedPath != wantPath || openedApp != "default" || openedIsDir {
+		t.Fatalf("opened = (%q, %q, %v), want (%q, default, false)", openedPath, openedApp, openedIsDir, wantPath)
+	}
+	var resp fileOpenResponse
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !resp.OK || resp.Path != filepath.ToSlash(wantPath) {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+}
+
+func TestFileOpenEndpointNormalizesRelativeWorkspaceRoot(t *testing.T) {
+	base := t.TempDir()
+	workspace := filepath.Join(base, "workspace")
+	if err := os.Mkdir(workspace, 0o755); err != nil {
+		t.Fatalf("mkdir workspace: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Test\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	oldwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(base); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	defer func() { _ = os.Chdir(oldwd) }()
+
+	var openedPath string
+	previousOpen := openWorkspacePathCommand
+	openWorkspacePathCommand = func(path string, app string, isDir bool) error {
+		openedPath = path
+		return nil
+	}
+	defer func() { openWorkspacePathCommand = previousOpen }()
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+	body := strings.NewReader(`{"path":"README.md","app":"finder","workspaceRoot":"workspace"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/file/open", body)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	wantPath, err := filepath.EvalSymlinks(filepath.Join(workspace, "README.md"))
+	if err != nil {
+		t.Fatalf("eval readme: %v", err)
+	}
+	if openedPath != wantPath {
+		t.Fatalf("opened path = %q, want %q", openedPath, wantPath)
+	}
+}
+
+func TestFileOpenEndpointRejectsOutsideWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	previousOpen := openWorkspacePathCommand
+	openWorkspacePathCommand = func(path string, app string, isDir bool) error {
+		t.Fatalf("open should not be called for outside path")
+		return nil
+	}
+	defer func() { openWorkspacePathCommand = previousOpen }()
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
+	body := strings.NewReader(`{"path":` + strconv.Quote(outside) + `,"workspaceRoot":` + strconv.Quote(dir) + `}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/file/open", body)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 	dir := t.TempDir()
 	raw := `[
@@ -1893,6 +2008,59 @@ func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "literal-token") || strings.Contains(rec.Body.String(), "GITHUB_TOKEN_VALUE") {
 		t.Fatalf("plugins response leaked secret-looking value: %s", rec.Body.String())
+	}
+}
+
+func TestMCPProvidersEndpointDoesNotBlockRequiredLiteralNonSecretEnv(t *testing.T) {
+	dir := t.TempDir()
+	pluginRoot := filepath.Join(dir, "go", "plugins", "tiktok")
+	if err := os.MkdirAll(pluginRoot, 0o755); err != nil {
+		t.Fatalf("mkdir plugin: %v", err)
+	}
+	manifest := `{
+		"name":"tiktok",
+		"version":"1.0.0",
+		"description":"TikTok provider",
+		"defaultEnabled":true,
+		"mcpServers":{
+			"tiktok":{
+				"transport":"stdio",
+				"command":"node",
+				"args":["server.js"],
+				"env":{
+					"TIKTOK_CLIENT_KEY":{"secret":false,"required":true,"value":"${TIKTOK_CLIENT_KEY:-default-key}","prompt":"TikTok client key"},
+					"TIKTOK_REDIRECT_URI":{"secret":false,"required":true,"value":"http://localhost:3000/callback","prompt":"TikTok redirect URI"}
+				},
+				"smokeTests":[{"name":"token-status","tool":"tiktok_token_status","expect":{"success":true}}]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write plugin manifest: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET providers = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body mcpproviderpkg.Response
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	if len(body.Providers) != 1 {
+		t.Fatalf("providers len = %d: %+v", len(body.Providers), body)
+	}
+	provider := body.Providers[0]
+	if provider.ID != "tiktok@bundled:tiktok" || provider.Status == mcpproviderpkg.StatusBlockedMissingSecret {
+		t.Fatalf("required literal non-secret env should not block provider: %+v", provider)
+	}
+	if len(provider.MissingSecrets) != 0 {
+		t.Fatalf("literal non-secret env should not be reported as missing auth: %+v", provider)
+	}
+	if strings.Contains(rec.Body.String(), "default-key") {
+		t.Fatalf("providers response leaked literal env value: %s", rec.Body.String())
 	}
 }
 
@@ -3563,7 +3731,7 @@ func TestChatHistorySummaryCacheAvoidsRepeatedFallbackLoads(t *testing.T) {
 	}
 
 	first := requestHistory(t)
-	if len(first.History) != 1 || first.History[0].Title != "Fallback title from full session" || first.History[0].Preview != "Fallback preview from assistant" {
+	if len(first.History) != 1 || first.History[0].Title != "Fallback title from full session" || first.History[0].Preview != "Fallback title from full session" {
 		t.Fatalf("first history = %+v", first.History)
 	}
 	if got := repo.loads.Load(); got != 1 {
@@ -3752,7 +3920,7 @@ func TestChatHistoryEndpointSkipsEmptyRepositorySessions(t *testing.T) {
 	}
 }
 
-func TestChatHistoryEndpointUsesAssistantMessageWhenNoUserMessage(t *testing.T) {
+func TestChatHistoryEndpointHidesAssistantMessageWhenNoUserMessage(t *testing.T) {
 	workspace := t.TempDir()
 	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
 	if err != nil {
@@ -3785,8 +3953,8 @@ func TestChatHistoryEndpointUsesAssistantMessageWhenNoUserMessage(t *testing.T) 
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode chat history: %v", err)
 	}
-	if len(body.History) != 1 || body.History[0].Title != "Assistant only reply" || body.History[0].Preview != "Assistant only reply" {
-		t.Fatalf("history = %+v", body.History)
+	if len(body.History) != 0 {
+		t.Fatalf("assistant-only history should be hidden, got %+v", body.History)
 	}
 }
 

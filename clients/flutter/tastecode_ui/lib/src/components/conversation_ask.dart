@@ -88,8 +88,8 @@ class _AskPromptViewState extends State<_AskPromptView> {
                 Expanded(
                   child: Text(
                     answered ? 'Answered: ${ask.answer}' : ask.question,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontWeight: tcAppFontWeight,
                       height: 1.35,
                     ),
@@ -356,12 +356,13 @@ class _QuickAskAnswerRow extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: const Color(0x303b4352)),
+                border: Border.all(
+                    color: context.tcPalette.line.withValues(alpha: 0.72)),
               ),
               child: Text(
                 answer,
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 12,
                   fontWeight: tcAppFontWeight,
                   height: 1.1,

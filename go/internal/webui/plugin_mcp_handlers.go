@@ -1452,6 +1452,9 @@ func (s *Server) pluginMCPMissingSecrets(pluginID, serverName string, spec plugi
 		if !secret.Required {
 			return
 		}
+		if !secret.Secret {
+			return
+		}
 		storageKey := pluginmcppkg.MissingSecretStorageKey(pluginID, serverName, key)
 		s.pluginMCPMu.RLock()
 		_, ok := s.pluginMCPSecrets[storageKey]

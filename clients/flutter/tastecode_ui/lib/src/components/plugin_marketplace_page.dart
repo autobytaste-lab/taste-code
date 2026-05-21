@@ -122,7 +122,7 @@ class _PluginMarketplacePage extends StatefulWidget {
 class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   final _searchController = TextEditingController();
   final _skillMarketplaceRepositoryController = TextEditingController(
-    text: 'anthropics/anthropic-cookbook',
+    text: 'tastecode/skills',
   );
   final _skillMarketplaceRefController = TextEditingController();
   late List<PluginSummaryItem> _plugins;
@@ -579,20 +579,21 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   void _openMcpAdvancedMenu() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: tcSurface,
+      backgroundColor: context.tcPalette.surface,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.storefront_outlined, color: tcText),
-              title: const Text(
+              leading: Icon(Icons.storefront_outlined,
+                  color: context.tcPalette.text),
+              title: Text(
                 'Browse raw marketplace',
-                style: TextStyle(color: tcText),
+                style: TextStyle(color: context.tcPalette.text),
               ),
-              subtitle: const Text(
+              subtitle: Text(
                 'Open the existing template installer.',
-                style: TextStyle(color: tcMuted),
+                style: TextStyle(color: context.tcPalette.muted),
               ),
               onTap: () {
                 Navigator.of(context).pop();
@@ -600,14 +601,14 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.link, color: tcText),
-              title: const Text(
+              leading: Icon(Icons.link, color: context.tcPalette.text),
+              title: Text(
                 'Add custom MCP provider',
-                style: TextStyle(color: tcText),
+                style: TextStyle(color: context.tcPalette.text),
               ),
-              subtitle: const Text(
+              subtitle: Text(
                 'Use a URL, server key, headers, or advanced settings.',
-                style: TextStyle(color: tcMuted),
+                style: TextStyle(color: context.tcPalette.muted),
               ),
               onTap: () {
                 Navigator.of(context).pop();
@@ -885,18 +886,18 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         backgroundColor: const Color(0xff1f1f1f),
         title: Text(
           secret.prompt.trim().isNotEmpty ? secret.prompt.trim() : secret.key,
-          style: const TextStyle(color: tcText),
+          style: TextStyle(color: context.tcPalette.text),
         ),
         content: TextField(
           controller: controller,
           autofocus: true,
           obscureText: true,
-          style: const TextStyle(color: tcText),
+          style: TextStyle(color: context.tcPalette.text),
           decoration: InputDecoration(
             labelText: secret.key,
-            labelStyle: const TextStyle(color: tcMuted),
-            enabledBorder: const OutlineInputBorder(
-              borderSide: BorderSide(color: tcLine),
+            labelStyle: TextStyle(color: context.tcPalette.muted),
+            enabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: context.tcPalette.line),
             ),
             focusedBorder: const OutlineInputBorder(
               borderSide: BorderSide(color: tcBlue),
@@ -1332,7 +1333,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     final selectedPlugin = _selectedPlugin();
     final loading = _busyId == '__refresh__' && _plugins.isEmpty;
     return Material(
-      color: tcConversationBackground,
+      color: context.tcPalette.conversationBackground,
       child: Column(
         children: [
           _buildTopBar(context),
@@ -1420,14 +1421,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   }
 
   Widget _buildTopBar(BuildContext context) {
-    final refreshing =
-        _busyId == '__refresh__' || _busyId == '__mcp_providers__';
+    final refreshing = _busyId == '__refresh__' ||
+        _busyId == '__mcp_providers__' ||
+        (_tab == _PluginMarketplaceTab.skills && widget.skillsLoading);
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: const BoxDecoration(
-        color: tcConversationBackground,
-        border: Border(bottom: BorderSide(color: Color(0x403b4352))),
+      decoration: BoxDecoration(
+        color: context.tcPalette.conversationBackground,
+        border: Border(bottom: BorderSide(color: context.tcPalette.line)),
       ),
       child: Row(
         children: [
@@ -1456,46 +1458,57 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             onTap: refreshing
                 ? null
                 : () => unawaited(
-                      _tab == _PluginMarketplaceTab.mcpProviders
-                          ? _refreshMcpProviders()
-                          : _refresh(),
+                      _tab == _PluginMarketplaceTab.skills
+                          ? widget.onRefreshSkills()
+                          : _tab == _PluginMarketplaceTab.mcpProviders
+                              ? _refreshMcpProviders()
+                              : _refresh(),
                     ),
           ),
           const SizedBox(width: 8),
-          PopupMenuButton<String>(
-            tooltip: 'Create plugin',
-            color: const Color(0xff242424),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: const BorderSide(color: Color(0xff393939)),
+          if (_tab == _PluginMarketplaceTab.skills)
+            _PluginTopButton(
+              icon: Icons.add,
+              label: 'New Skill',
+              onTap: widget.skillsSaving
+                  ? null
+                  : () => unawaited(_openNewSkillDialog()),
+            )
+          else
+            PopupMenuButton<String>(
+              tooltip: 'Create plugin',
+              color: context.tcPalette.softGrey,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: Color(0xff393939)),
+              ),
+              onSelected: (value) {
+                if (value == 'mcp') {
+                  unawaited(_openMcpGuideDialog());
+                } else {
+                  showTasteCodeToast(context, 'Create plugin is not wired yet');
+                }
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'mcp',
+                  child: Text('MCP server'),
+                ),
+                PopupMenuItem(
+                  value: 'local',
+                  child: Text('Local plugin'),
+                ),
+                PopupMenuItem(
+                  value: 'import',
+                  child: Text('Import folder'),
+                ),
+              ],
+              child: _PluginTopButton(
+                icon: Icons.expand_more,
+                label: _busyId == '__mcp_guide__' ? 'Creating' : 'Create',
+                busy: _busyId == '__mcp_guide__',
+              ),
             ),
-            onSelected: (value) {
-              if (value == 'mcp') {
-                unawaited(_openMcpGuideDialog());
-              } else {
-                showTasteCodeToast(context, 'Create plugin is not wired yet');
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'mcp',
-                child: Text('MCP server'),
-              ),
-              PopupMenuItem(
-                value: 'local',
-                child: Text('Local plugin'),
-              ),
-              PopupMenuItem(
-                value: 'import',
-                child: Text('Import folder'),
-              ),
-            ],
-            child: _PluginTopButton(
-              icon: Icons.expand_more,
-              label: _busyId == '__mcp_guide__' ? 'Creating' : 'Create',
-              busy: _busyId == '__mcp_guide__',
-            ),
-          ),
         ],
       ),
     );
@@ -1516,7 +1529,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             'Make TasteCode work your way',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: tcText,
+              color: context.tcPalette.text,
               fontSize: compact ? 16 : 18,
               fontWeight: tcAppFontWeight,
               letterSpacing: 0,
@@ -1564,6 +1577,67 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     );
   }
 
+  Future<void> _openNewSkillDialog() async {
+    final nameController = TextEditingController();
+    final markdownController = TextEditingController(
+      text: '# New Skill\n\nDescribe when and how to use this skill.',
+    );
+    final result = await showDialog<({String name, String markdown})>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          backgroundColor: context.tcPalette.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: Color(0xff393939)),
+          ),
+          title: Text(
+            'Create Project Skill',
+            style: TextStyle(color: context.tcPalette.text),
+          ),
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _SkillDialogTextField(
+                  controller: nameController,
+                  label: 'Skill name',
+                ),
+                const SizedBox(height: 12),
+                _SkillDialogTextField(
+                  controller: markdownController,
+                  label: 'SKILL.md markdown',
+                  maxLines: 8,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(
+                context,
+                (name: nameController.text, markdown: markdownController.text),
+              ),
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Create skill'),
+            ),
+          ],
+        );
+      },
+    );
+    nameController.dispose();
+    markdownController.dispose();
+    if (result == null || result.name.trim().isEmpty) {
+      return;
+    }
+    await widget.onCreateSkill(result.name, result.markdown);
+  }
+
   Widget _buildSkillsContent({required bool compact}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1597,23 +1671,23 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const Icon(Icons.download_for_offline_outlined,
-                  color: tcMuted, size: 18),
+              Icon(Icons.download_for_offline_outlined,
+                  color: context.tcPalette.muted, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Import Agent Skills from GitHub',
+                  'TasteCode Skills Collection',
                   style: TextStyle(
-                    color: tcText,
+                    color: context.tcPalette.text,
                     fontWeight: tcAppFontWeight,
                     fontSize: compact ? 13 : 14,
                   ),
@@ -1628,9 +1702,10 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             ],
           ),
           const SizedBox(height: 10),
-          const Text(
-            'Scan a repository with SKILL.md folders or a .claude-plugin/marketplace.json manifest, then copy selected skills into this project.',
-            style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
+          Text(
+            'Browse TasteCode-curated skills or scan any GitHub/local repository with SKILL.md folders, then copy selected skills into this project.',
+            style: TextStyle(
+                color: context.tcPalette.muted, fontSize: 12, height: 1.35),
           ),
           const SizedBox(height: 12),
           if (compact)
@@ -1638,7 +1713,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               children: [
                 _skillMarketplaceTextField(
                   controller: _skillMarketplaceRepositoryController,
-                  hint: 'owner/repo or local path',
+                  hint: 'tastecode/skills, owner/repo, or local path',
                 ),
                 const SizedBox(height: 8),
                 _skillMarketplaceTextField(
@@ -1654,7 +1729,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                   flex: 3,
                   child: _skillMarketplaceTextField(
                     controller: _skillMarketplaceRepositoryController,
-                    hint: 'owner/repo or local path',
+                    hint: 'tastecode/skills, owner/repo, or local path',
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1674,9 +1749,16 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               FilledButton.icon(
                 onPressed: _skillMarketplaceBusy
                     ? null
+                    : () => unawaited(_scanTasteCodeSkillCollection()),
+                icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                label: const Text('Browse TasteCode'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _skillMarketplaceBusy
+                    ? null
                     : () => unawaited(_scanSkillMarketplace()),
                 icon: const Icon(Icons.search, size: 16),
-                label: const Text('Scan skills'),
+                label: const Text('Scan repository'),
               ),
               OutlinedButton.icon(
                 onPressed: canInstall
@@ -1697,7 +1779,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             const SizedBox(height: 12),
             Text(
               '${catalog.skills.length} skill${catalog.skills.length == 1 ? '' : 's'} found from ${catalog.repository}@${catalog.ref}',
-              style: const TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
             if (catalog.warnings.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -1709,11 +1791,12 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             const SizedBox(height: 8),
             ...catalog.skills.take(8).map(_buildMarketplaceSkillTile),
             if (catalog.skills.length > 8)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   'Showing the first 8. Use backend catalog API for full list until pagination lands.',
-                  style: TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ),
           ],
@@ -1730,24 +1813,24 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       height: 36,
       child: TextField(
         controller: controller,
-        style: const TextStyle(color: tcText, fontSize: 13),
+        style: TextStyle(color: context.tcPalette.text, fontSize: 13),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: const TextStyle(color: tcMuted),
+          hintStyle: TextStyle(color: context.tcPalette.muted),
           filled: true,
-          fillColor: tcConversationBackground,
+          fillColor: context.tcPalette.conversationBackground,
           contentPadding: const EdgeInsets.symmetric(horizontal: 10),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: tcLine),
+            borderSide: BorderSide(color: context.tcPalette.line),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: tcLine),
+            borderSide: BorderSide(color: context.tcPalette.line),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: tcMuted),
+            borderSide: BorderSide(color: context.tcPalette.muted),
           ),
         ),
       ),
@@ -1777,17 +1860,23 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       dense: true,
       contentPadding: EdgeInsets.zero,
       activeColor: tcBlue,
-      checkColor: tcText,
+      checkColor: context.tcPalette.text,
       title: Text(
         skill.displayName,
-        style: const TextStyle(color: tcText, fontSize: 13),
+        style: TextStyle(color: context.tcPalette.text, fontSize: 13),
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(color: tcMuted, fontSize: 11),
+        style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
       ),
       controlAffinity: ListTileControlAffinity.leading,
     );
+  }
+
+  Future<void> _scanTasteCodeSkillCollection() async {
+    _skillMarketplaceRepositoryController.text = 'tastecode/skills';
+    _skillMarketplaceRefController.clear();
+    await _scanSkillMarketplace();
   }
 
   Future<void> _scanSkillMarketplace() async {
@@ -1931,8 +2020,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       height: 34,
       child: TextField(
         controller: _searchController,
-        style: const TextStyle(color: tcText, fontSize: 13),
-        cursorColor: tcText,
+        style: TextStyle(color: context.tcPalette.text, fontSize: 13),
+        cursorColor: context.tcPalette.text,
         decoration: InputDecoration(
           hintText: 'Search plugins',
           hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
@@ -1942,19 +2031,19 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             size: 17,
           ),
           filled: true,
-          fillColor: tcSurface,
+          fillColor: context.tcPalette.surface,
           contentPadding: const EdgeInsets.symmetric(vertical: 0),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: tcLine),
+            borderSide: BorderSide(color: context.tcPalette.line),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: tcLine),
+            borderSide: BorderSide(color: context.tcPalette.line),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: tcMuted),
+            borderSide: BorderSide(color: context.tcPalette.muted),
           ),
         ),
       ),
@@ -1964,7 +2053,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       children: [
         PopupMenuButton<_PluginBuilderFilter>(
           tooltip: 'Filter builders',
-          color: const Color(0xff242424),
+          color: context.tcPalette.softGrey,
           initialValue: _builder,
           onSelected: (value) => setState(() => _builder = value),
           itemBuilder: (context) => const [
@@ -1982,7 +2071,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         const SizedBox(width: 8),
         PopupMenuButton<_PluginAvailabilityFilter>(
           tooltip: 'Filter plugins',
-          color: const Color(0xff242424),
+          color: context.tcPalette.softGrey,
           initialValue: _availability,
           onSelected: (value) => setState(() => _availability = value),
           itemBuilder: (context) => const [

@@ -36,9 +36,9 @@ class _TerminalPanel extends StatelessWidget {
     final terminal = activeTerminal;
     final cwd = terminal?.cwd ?? '';
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: tcSurface,
-        border: Border(top: BorderSide(color: tcLine)),
+      decoration: BoxDecoration(
+        color: context.tcPalette.surface,
+        border: Border(top: BorderSide(color: context.tcPalette.line)),
       ),
       child: Column(
         children: [
@@ -53,7 +53,7 @@ class _TerminalPanel extends StatelessWidget {
             onClear: onClear,
             readOnly: readOnly,
           ),
-          const Divider(height: 1, color: tcLine),
+          Divider(height: 1, color: context.tcPalette.line),
           Expanded(
             child: _TerminalSplitView(
               terminals: terminals,
@@ -353,17 +353,19 @@ class _TerminalTopBar extends StatelessWidget {
               child: Text(
                 cwd,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: tcMuted, fontSize: 10.5),
+                style:
+                    TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
               ),
             ),
           ],
           const SizedBox(width: 4),
           if (readOnly)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 'Read-only output',
-                style: TextStyle(color: tcMuted, fontSize: 10.5),
+                style:
+                    TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
               ),
             )
           else ...[
@@ -390,9 +392,9 @@ class _TerminalTopBarLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Text(
+    return Text(
       'Terminal',
-      style: TextStyle(color: tcMuted, fontSize: 11),
+      style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
     );
   }
 }
@@ -548,7 +550,7 @@ class _DeveloperLogsPanelState extends State<_DeveloperLogsPanel> {
         decoration: BoxDecoration(
           color: tcTerminalBackground,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: tcLine),
+          border: Border.all(color: context.tcPalette.line),
           boxShadow: const [
             BoxShadow(
               color: Color(0x66000000),
@@ -574,7 +576,7 @@ class _DeveloperLogsPanelState extends State<_DeveloperLogsPanel> {
               onRefresh: widget.onRefresh,
               onClose: widget.onClose,
             ),
-            const Divider(height: 1, color: tcLine),
+            Divider(height: 1, color: context.tcPalette.line),
             if (widget.error.trim().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
@@ -652,10 +654,10 @@ class _DeveloperLogsTopBar extends StatelessWidget {
               const SizedBox(width: 10),
               const Icon(Icons.bug_report_outlined, size: 17, color: tcYellow),
               const SizedBox(width: 8),
-              const Text(
+              Text(
                 'Developer logs',
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -664,7 +666,7 @@ class _DeveloperLogsTopBar extends StatelessWidget {
               Text(
                 developerLogScopeLabel(
                     scope, sourceCount, visibleLogCount, totalLogCount),
-                style: const TextStyle(color: tcMuted, fontSize: 11),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
               ),
               const Spacer(),
               if (loading)
@@ -765,10 +767,10 @@ class _DeveloperLogsFilteredEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Text(
         'No logs match the selected levels.',
-        style: TextStyle(color: tcMuted, fontSize: 13),
+        style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
       ),
     );
   }
@@ -796,13 +798,13 @@ class _DeveloperLogsEmptyState extends StatelessWidget {
               : existing.isEmpty
                   ? 'No TasteCode log files found yet.'
                   : 'No log lines found in active sources.',
-          style: const TextStyle(color: tcMuted, fontSize: 13),
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
         ),
         if (unavailable) ...[
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Restart the TasteCode runtime to use the live logs endpoint.',
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           ),
         ],
         const SizedBox(height: 10),
@@ -842,7 +844,7 @@ class _DeveloperLogLineView extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xff111620),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -861,8 +863,8 @@ class _DeveloperLogLineView extends StatelessWidget {
                       entry.timestamp.isEmpty
                           ? 'time unavailable'
                           : compactLogTimestamp(entry.timestamp),
-                      style: const TextStyle(
-                        color: tcMuted,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
                         fontSize: 11,
                         fontFamily: 'monospace',
                       ),
@@ -878,8 +880,8 @@ class _DeveloperLogLineView extends StatelessWidget {
                     ),
                     Text(
                       formatDeveloperLogKind(entry.kind),
-                      style: const TextStyle(
-                        color: tcMuted,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
                         fontSize: 11,
                         fontFamily: 'monospace',
                       ),
@@ -901,8 +903,8 @@ class _DeveloperLogLineView extends StatelessWidget {
                   const SizedBox(height: 5),
                   SelectableText(
                     contextLine,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 11,
                       height: 1.35,
                     ),
@@ -919,9 +921,10 @@ class _DeveloperLogLineView extends StatelessWidget {
                       childrenPadding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
                       dense: true,
-                      title: const Text(
+                      title: Text(
                         'Raw log line',
-                        style: TextStyle(color: tcMuted, fontSize: 11),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 11),
                       ),
                       children: [
                         Align(
@@ -951,7 +954,7 @@ class _DeveloperLogLineView extends StatelessWidget {
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 28, height: 28),
               onPressed: onCopy,
-              icon: const Icon(Icons.copy, size: 14, color: tcMuted),
+              icon: Icon(Icons.copy, size: 14, color: context.tcPalette.muted),
             ),
           ),
         ],

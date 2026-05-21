@@ -905,6 +905,9 @@ func sessionPreview(sess *sessionpkg.Session) string {
 	}
 	for i := len(sess.Messages) - 1; i >= 0; i-- {
 		msg := sess.Messages[i]
+		if msg.Role != types.MessageRoleUser {
+			continue
+		}
 		if text := strings.TrimSpace(msg.TextContent()); text != "" {
 			return compactText(text, 160)
 		}

@@ -293,7 +293,7 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
     ].where((url) => url.trim().isNotEmpty).toSet().toList();
 
     return AlertDialog(
-      backgroundColor: tcSurface,
+      backgroundColor: context.tcPalette.surface,
       title: const Text('Server Control'),
       content: SizedBox(
         width: 760,
@@ -346,9 +346,10 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
               ),
               const SizedBox(height: 8),
               if (pairing == null)
-                const Text(
+                Text(
                   'Runtime pairing is unavailable until the server is online.',
-                  style: TextStyle(color: tcMuted, fontSize: 13),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 13),
                 )
               else
                 _MobilePairingPanel(
@@ -504,9 +505,9 @@ class _RuntimeAuthPanel extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: tcSoftGrey,
+        color: context.tcPalette.softGrey,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,8 +533,8 @@ class _RuntimeAuthPanel extends StatelessWidget {
                           : signedIn
                               ? displayName
                               : 'Not signed in',
-                      style: const TextStyle(
-                        color: tcText,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
                         fontSize: 13,
                         fontWeight: tcAppStrongFontWeight,
                       ),
@@ -541,7 +542,8 @@ class _RuntimeAuthPanel extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
-                      style: const TextStyle(color: tcMuted, fontSize: 12),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 12),
                     ),
                   ],
                 ),
@@ -687,16 +689,16 @@ class _MobileDiagnosticsPanel extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: tcSoftGrey,
+        color: context.tcPalette.softGrey,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Use these checks before pairing an iPhone for public runtime access and push wakeups.',
-            style: TextStyle(color: tcMuted, fontSize: 13),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
           ),
           const SizedBox(height: 10),
           ...details,
@@ -752,7 +754,8 @@ class _MobileDiagnosticRow extends StatelessWidget {
                     children: [
                       Text(
                         label,
-                        style: const TextStyle(color: tcMuted, fontSize: 12),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 12),
                       ),
                       const SizedBox(height: 2),
                       valueText,
@@ -764,7 +767,8 @@ class _MobileDiagnosticRow extends StatelessWidget {
                   width: 150,
                   child: Text(
                     label,
-                    style: const TextStyle(color: tcMuted, fontSize: 12),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 12),
                   ),
                 ),
                 Expanded(child: valueText),
@@ -794,12 +798,12 @@ class _ServerSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: tcMuted),
+        Icon(icon, size: 16, color: context.tcPalette.muted),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           ),
         ),
         if (actionLabel != null)
@@ -891,9 +895,9 @@ class _ServerMetricCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: tcSoftGrey,
+        color: context.tcPalette.softGrey,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         children: [
@@ -907,12 +911,14 @@ class _ServerMetricCard extends StatelessWidget {
                 Text(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11)),
+                    style: TextStyle(
+                        color: context.tcPalette.muted, fontSize: 11)),
                 const SizedBox(height: 3),
                 Text(value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcText, fontSize: 12)),
+                    style:
+                        TextStyle(color: context.tcPalette.text, fontSize: 12)),
               ],
             ),
           ),
@@ -952,14 +958,14 @@ class _MobilePairingPanel extends StatelessWidget {
         const SizedBox(height: 5),
         SelectableText(
           url,
-          style: const TextStyle(color: tcText, fontSize: 12),
+          style: TextStyle(color: context.tcPalette.text, fontSize: 12),
         ),
         const SizedBox(height: 3),
         Text(
           publicUrl.trim().isEmpty
               ? 'Local network pairing only. Start the tunnel command for mobile access outside LAN.'
               : 'Public mobile access is available through Cloudflare Tunnel.',
-          style: const TextStyle(color: tcMuted, fontSize: 12),
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
         ),
       ],
     );
@@ -967,21 +973,21 @@ class _MobilePairingPanel extends StatelessWidget {
       IconButton(
         tooltip: 'Copy pairing code',
         onPressed: () => onCopy(pairing.code),
-        icon: const Icon(Icons.copy, size: 16, color: tcMuted),
+        icon: Icon(Icons.copy, size: 16, color: context.tcPalette.muted),
       ),
       IconButton(
         tooltip: 'Copy URL',
         onPressed: () => onCopy(url),
-        icon: const Icon(Icons.link, size: 16, color: tcMuted),
+        icon: Icon(Icons.link, size: 16, color: context.tcPalette.muted),
       ),
     ];
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: tcSoftGrey,
+        color: context.tcPalette.softGrey,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1085,9 +1091,9 @@ class _ServerStatusStrip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: tcSoftGrey,
+        color: context.tcPalette.softGrey,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         children: [
@@ -1109,13 +1115,14 @@ class _ServerStatusStrip extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(status, style: const TextStyle(color: tcText)),
+                Text(status, style: TextStyle(color: context.tcPalette.text)),
                 const SizedBox(height: 3),
                 Text(
                   '${session?.provider ?? 'runtime'} • $apiBaseUrl',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: tcMuted, fontSize: 12),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 12),
                 ),
               ],
             ),
@@ -1147,7 +1154,7 @@ class _ServerCommandRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: tcTerminalBackground,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1159,7 +1166,7 @@ class _ServerCommandRow extends StatelessWidget {
           final copyButton = IconButton(
             tooltip: 'Copy command',
             onPressed: () => onCopy(command),
-            icon: const Icon(Icons.copy, size: 16, color: tcMuted),
+            icon: Icon(Icons.copy, size: 16, color: context.tcPalette.muted),
           );
           if (compact) {
             return Column(
@@ -1174,7 +1181,8 @@ class _ServerCommandRow extends StatelessWidget {
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: tcMuted, fontSize: 12),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 12),
                       ),
                     ),
                     copyButton,
@@ -1194,7 +1202,8 @@ class _ServerCommandRow extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: tcMuted, fontSize: 12),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 12),
                 ),
               ),
               Expanded(child: commandText),
@@ -1234,18 +1243,19 @@ class _ServerUrlRow extends StatelessWidget {
           );
           final urlText = SelectableText(
             url,
-            style: const TextStyle(color: tcText, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.text, fontSize: 12),
           );
           final actions = [
             IconButton(
               tooltip: 'Copy URL',
               onPressed: onCopy,
-              icon: const Icon(Icons.copy, size: 16, color: tcMuted),
+              icon: Icon(Icons.copy, size: 16, color: context.tcPalette.muted),
             ),
             IconButton(
               tooltip: 'Open URL',
               onPressed: onOpen,
-              icon: const Icon(Icons.open_in_browser, size: 16, color: tcMuted),
+              icon: Icon(Icons.open_in_browser,
+                  size: 16, color: context.tcPalette.muted),
             ),
           ];
           if (compact) {

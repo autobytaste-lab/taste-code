@@ -237,7 +237,7 @@ class _McpMarketplaceHero extends StatelessWidget {
                     Text(
                       'Connect TasteCode to your tools',
                       style: TextStyle(
-                        color: tcText,
+                        color: context.tcPalette.text,
                         fontSize: compact ? 18 : 22,
                         fontWeight: tcAppStrongFontWeight,
                         letterSpacing: -0.25,
@@ -245,10 +245,12 @@ class _McpMarketplaceHero extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       'MCP Providers let TasteCode connect to apps and tools you already use: code hosting, web search, deployments, docs, databases, and local tools.',
-                      style:
-                          TextStyle(color: tcMuted, fontSize: 13, height: 1.3),
+                      style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: 13,
+                          height: 1.3),
                     ),
                   ],
                 ),
@@ -306,7 +308,7 @@ class _McpMarketplaceHeroStat extends StatelessWidget {
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 11),
       decoration: BoxDecoration(
-        color: tcSurface.withValues(alpha: 0.76),
+        color: context.tcPalette.surface.withValues(alpha: 0.76),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: tcLine.withValues(alpha: 0.7)),
       ),
@@ -322,7 +324,8 @@ class _McpMarketplaceHeroStat extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 5),
-          Text(label, style: const TextStyle(color: tcMuted, fontSize: 12)),
+          Text(label,
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12)),
         ],
       ),
     );
@@ -339,18 +342,19 @@ class _McpMarketplaceSearchBar extends StatelessWidget {
     return Container(
       height: 42,
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: TextField(
         controller: controller,
-        style: const TextStyle(color: tcText, fontSize: 13),
+        style: TextStyle(color: context.tcPalette.text, fontSize: 13),
         cursorColor: tcBlue,
         decoration: InputDecoration(
           border: InputBorder.none,
           isDense: true,
-          prefixIcon: const Icon(Icons.search, color: tcMuted, size: 18),
+          prefixIcon:
+              Icon(Icons.search, color: context.tcPalette.muted, size: 18),
           suffixIcon: ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
             builder: (context, value, _) {
@@ -359,7 +363,8 @@ class _McpMarketplaceSearchBar extends StatelessWidget {
               }
               return IconButton(
                 tooltip: 'Clear search',
-                icon: const Icon(Icons.close, color: tcMuted, size: 17),
+                icon:
+                    Icon(Icons.close, color: context.tcPalette.muted, size: 17),
                 onPressed: controller.clear,
               );
             },
@@ -441,8 +446,8 @@ class McpMarketplaceCategorySection extends StatelessWidget {
             Expanded(
               child: Text(
                 section.label,
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 15,
                   fontWeight: tcAppStrongFontWeight,
                 ),
@@ -457,7 +462,8 @@ class McpMarketplaceCategorySection extends StatelessWidget {
         const SizedBox(height: 5),
         Text(
           section.description,
-          style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.3),
+          style: TextStyle(
+              color: context.tcPalette.muted, fontSize: 12, height: 1.3),
         ),
         const SizedBox(height: 10),
         if (compact)
@@ -560,8 +566,8 @@ class McpMarketplaceBeginnerCard extends StatelessWidget {
                           beginnerMcpTemplateDisplayName(template),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: tcText,
+                          style: TextStyle(
+                            color: context.tcPalette.text,
                             fontSize: 14,
                             fontWeight: tcAppStrongFontWeight,
                           ),
@@ -587,8 +593,8 @@ class McpMarketplaceBeginnerCard extends StatelessWidget {
                 beginnerMcpTemplateDescription(template),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(color: tcMuted, fontSize: 12, height: 1.32),
+                style: TextStyle(
+                    color: context.tcPalette.muted, fontSize: 12, height: 1.32),
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -759,21 +765,21 @@ class _McpMarketplaceLoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 30),
+        padding: const EdgeInsets.symmetric(vertical: 30),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
+            const SizedBox(
               width: 28,
               height: 28,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             Text(
               'Loading marketplace providers…',
-              style: TextStyle(color: tcMuted, fontSize: 13),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
             ),
           ],
         ),
@@ -798,20 +804,20 @@ class _McpMarketplaceEmptyState extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: tcMuted, size: 28),
+          Icon(icon, color: context.tcPalette.muted, size: 28),
           const SizedBox(height: 10),
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontSize: 14,
               fontWeight: tcAppStrongFontWeight,
             ),
@@ -820,7 +826,8 @@ class _McpMarketplaceEmptyState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
+            style: TextStyle(
+                color: context.tcPalette.muted, fontSize: 12, height: 1.35),
           ),
         ],
       ),

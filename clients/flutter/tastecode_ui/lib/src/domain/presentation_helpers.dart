@@ -564,7 +564,7 @@ String _turnActivityStatusLabel(TurnActivityStatus status) {
     TurnActivityStatus.none => '',
     TurnActivityStatus.running => 'running',
     TurnActivityStatus.failed => 'failed',
-    TurnActivityStatus.success => 'success',
+    TurnActivityStatus.success => '',
   };
 }
 
@@ -877,6 +877,9 @@ String toolLineStatusText(RuntimeTool tool) {
   }
   if (tool.isError) {
     return 'error';
+  }
+  if (toolLineSucceeded(tool)) {
+    return 'success';
   }
   return '';
 }
@@ -1877,9 +1880,10 @@ String toolStatusMeta(RuntimeTool tool) {
       ? _terminalToolDisplayOutputMap(tool)
       : _decodeToolMap(tool.output);
   final status = _toolStatusLabel(tool, outputMap);
+  final displayStatus = status == 'success' ? '' : status;
   final duration = _toolDurationLabel(outputMap);
   return [
-    if (status.isNotEmpty) status,
+    if (displayStatus.isNotEmpty) displayStatus,
     if (duration.isNotEmpty) duration,
   ].join(' · ');
 }
@@ -2839,12 +2843,13 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
   showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      backgroundColor: tcSurface,
+      backgroundColor: context.tcPalette.surface,
       title: Text(
         buildToolLineSummary(tool).title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: tcText, fontSize: tcToolCallFontSize),
+        style: TextStyle(
+            color: context.tcPalette.text, fontSize: tcToolCallFontSize),
       ),
       content: SizedBox(
         width: 720,
@@ -2854,7 +2859,7 @@ void showToolFullDetailDialog(BuildContext context, RuntimeTool tool) {
           decoration: BoxDecoration(
             color: const Color(0xff11151f),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: tcLine),
+            border: Border.all(color: context.tcPalette.line),
           ),
           child: SingleChildScrollView(
             child: SelectableText(
@@ -3128,7 +3133,7 @@ Future<void> showArtifactLinkMenu(
       position.dx,
       position.dy,
     ),
-    color: tcSurface,
+    color: context.tcPalette.surface,
     items: [
       if (isBrowserPreviewablePath(link.reviewPath)) ...const [
         PopupMenuItem(
@@ -3198,12 +3203,12 @@ class ArtifactMenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: tcMuted),
+        Icon(icon, size: 16, color: context.tcPalette.muted),
         const SizedBox(width: 10),
         Text(
           label,
-          style: const TextStyle(
-            color: tcText,
+          style: TextStyle(
+            color: context.tcPalette.text,
             fontSize: 13,
             fontWeight: tcAppFontWeight,
           ),
@@ -3309,12 +3314,7 @@ String formatContextTokens(int tokens) {
 
 String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
   final prefix = message.turnDone ? 'Worked' : 'Working';
-  final base = '$prefix for ${formatTurnDuration(message.elapsed(now))}';
-  final finishReason = finishReasonDisplayText(message.finishReason);
-  if (finishReason.isEmpty) {
-    return base;
-  }
-  return '$base - stop reason: $finishReason';
+  return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
 }
 
 String finishReasonDisplayText(String reason) {

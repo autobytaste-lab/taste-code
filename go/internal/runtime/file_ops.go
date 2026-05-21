@@ -195,16 +195,26 @@ func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 	startIdx := 0
 	if offset != nil {
 		startIdx = *offset
+		if startIdx < 0 {
+			startIdx = 0
+		}
 		if startIdx > len(lines) {
 			startIdx = len(lines)
 		}
 	}
 	endIdx := len(lines)
-	if limit != nil && *limit > 0 {
-		endIdx = startIdx + *limit
-		if endIdx > len(lines) {
-			endIdx = len(lines)
+	if limit != nil {
+		if *limit <= 0 {
+			endIdx = startIdx
+		} else {
+			endIdx = startIdx + *limit
+			if endIdx > len(lines) {
+				endIdx = len(lines)
+			}
 		}
+	}
+	if endIdx < startIdx {
+		endIdx = startIdx
 	}
 
 	selected := strings.Join(lines[startIdx:endIdx], "\n")

@@ -98,7 +98,7 @@ class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: tcMuted,
+                        color: context.tcPalette.muted,
                         fontSize: responsiveToolCallFontSize(context),
                       ),
                     ),
@@ -111,7 +111,7 @@ class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
                         ? Icons.keyboard_arrow_up
                         : Icons.keyboard_arrow_down,
                     size: 16,
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                   ),
                 ],
                 const SizedBox(width: 8),
@@ -162,21 +162,23 @@ class _WorkforceTeamLine extends StatelessWidget {
           Row(
             children: [
               const SizedBox(width: 24),
-              const Icon(Icons.account_tree_outlined, size: 13, color: tcMuted),
+              Icon(Icons.account_tree_outlined,
+                  size: 13, color: context.tcPalette.muted),
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   team.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ),
               _WorkforceStatusPill(status: team.status),
               const SizedBox(width: 8),
               Text(
                 '$completed/$total done',
-                style: const TextStyle(color: tcMuted, fontSize: 11),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
               ),
             ],
           ),
@@ -268,7 +270,7 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
             : EdgeInsets.zero,
         padding: EdgeInsets.all(compact ? 10 : 12),
         decoration: BoxDecoration(
-          color: tcSurface,
+          color: context.tcPalette.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: failed
@@ -315,7 +317,7 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: tcMuted,
+                        color: context.tcPalette.muted,
                         fontSize: compact ? 11 : 12,
                       ),
                     ),
@@ -340,7 +342,7 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
                           ? Icons.keyboard_arrow_up
                           : Icons.keyboard_arrow_down,
                       size: 18,
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                     ),
                   ],
                 ],
@@ -501,8 +503,8 @@ class _WorkforceMonitorHeaderText extends StatelessWidget {
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: tcMuted,
+      style: TextStyle(
+        color: context.tcPalette.muted,
         fontSize: 10,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.2,
@@ -605,7 +607,7 @@ class _WorkforceMonitorDesktopRow extends StatelessWidget {
                                 ? Icons.keyboard_arrow_up
                                 : Icons.keyboard_arrow_down,
                             size: 16,
-                            color: tcMuted,
+                            color: context.tcPalette.muted,
                           ),
                         ),
                       ),
@@ -617,12 +619,12 @@ class _WorkforceMonitorDesktopRow extends StatelessWidget {
                         child: InkWell(
                           onTap: onOpenDetails,
                           borderRadius: BorderRadius.circular(999),
-                          child: const Padding(
-                            padding: EdgeInsets.all(2),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
                             child: Icon(
                               Icons.open_in_full,
                               size: 15,
-                              color: tcMuted,
+                              color: context.tcPalette.muted,
                             ),
                           ),
                         ),
@@ -716,7 +718,7 @@ class _WorkforceMonitorCompactRow extends StatelessWidget {
                                   ? Icons.keyboard_arrow_up
                                   : Icons.keyboard_arrow_down,
                               size: 16,
-                              color: tcMuted,
+                              color: context.tcPalette.muted,
                             ),
                           ),
                         ),
@@ -728,12 +730,12 @@ class _WorkforceMonitorCompactRow extends StatelessWidget {
                           child: InkWell(
                             onTap: onOpenDetails,
                             borderRadius: BorderRadius.circular(999),
-                            child: const Padding(
-                              padding: EdgeInsets.all(2),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
                               child: Icon(
                                 Icons.open_in_full,
                                 size: 15,
-                                color: tcMuted,
+                                color: context.tcPalette.muted,
                               ),
                             ),
                           ),
@@ -759,7 +761,8 @@ class _WorkforceMonitorCompactRow extends StatelessWidget {
                       meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: tcMuted, fontSize: 10),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 10),
                     ),
                   ],
                 ],
@@ -898,7 +901,7 @@ class _WorkforceAgentLineViewState extends State<_WorkforceAgentLineView> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: tcMuted,
+                        color: context.tcPalette.muted,
                         fontSize: responsiveToolCallFontSize(context),
                       ),
                     ),
@@ -920,19 +923,19 @@ class _WorkforceAgentLineViewState extends State<_WorkforceAgentLineView> {
                             ? Icons.keyboard_arrow_up
                             : Icons.keyboard_arrow_down,
                         size: 15,
-                        color: tcMuted,
+                        color: context.tcPalette.muted,
                       ),
                     ),
                   ),
                 ],
                 if (agent.hasDetailActivity) ...[
                   const SizedBox(width: 4),
-                  const Tooltip(
+                  Tooltip(
                     message: 'View full activity',
                     child: Icon(
                       Icons.open_in_full,
                       size: 14,
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                     ),
                   ),
                 ],
@@ -978,13 +981,15 @@ class _WorkforceAgentLineViewState extends State<_WorkforceAgentLineView> {
                         detail,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: tcMuted, fontSize: 10),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 10),
                       ),
                     ),
                   if (detail.isNotEmpty && latest.isNotEmpty)
-                    const Text(
+                    Text(
                       ' · ',
-                      style: TextStyle(color: tcMuted, fontSize: 10),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 10),
                     ),
                   if (latest.isNotEmpty)
                     Expanded(
@@ -992,7 +997,8 @@ class _WorkforceAgentLineViewState extends State<_WorkforceAgentLineView> {
                         latest,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: tcMuted, fontSize: 10),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 10),
                       ),
                     ),
                 ],
@@ -1025,7 +1031,7 @@ Future<void> _showAgentActivityDialog(
       final width = math.min(MediaQuery.of(context).size.width * 0.92, 860.0);
       final height = math.min(MediaQuery.of(context).size.height * 0.86, 720.0);
       return Dialog(
-        backgroundColor: tcSurface,
+        backgroundColor: context.tcPalette.surface,
         insetPadding: const EdgeInsets.all(18),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         child: SizedBox(
@@ -1062,8 +1068,8 @@ Future<void> _showAgentActivityDialog(
                               meta,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(color: tcMuted, fontSize: 12),
+                              style: TextStyle(
+                                  color: context.tcPalette.muted, fontSize: 12),
                             ),
                           ],
                         ],
@@ -1074,12 +1080,13 @@ Future<void> _showAgentActivityDialog(
                     IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(Icons.close, color: tcMuted, size: 18),
+                      icon: Icon(Icons.close,
+                          color: context.tcPalette.muted, size: 18),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1, color: tcLine),
+              Divider(height: 1, color: context.tcPalette.line),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
@@ -1127,9 +1134,10 @@ Future<void> _showAgentActivityDialog(
                           result.isEmpty &&
                           agent.activity.trim().isEmpty &&
                           _agentIssueText(agent).isEmpty)
-                        const Text(
+                        Text(
                           'No detailed activity has been reported for this subagent yet.',
-                          style: TextStyle(color: tcMuted, fontSize: 12),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 12),
                         ),
                     ],
                   ),
@@ -1158,8 +1166,8 @@ class _AgentDetailSection extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(
-              color: tcMuted,
+            style: TextStyle(
+              color: context.tcPalette.muted,
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.3,
@@ -1224,8 +1232,8 @@ class _AgentConversationTrace extends StatelessWidget {
         if (hidden > 0)
           Text(
             '$hidden older messages hidden',
-            style: const TextStyle(
-              color: tcMuted,
+            style: TextStyle(
+              color: context.tcPalette.muted,
               fontSize: 10,
               fontStyle: FontStyle.italic,
             ),

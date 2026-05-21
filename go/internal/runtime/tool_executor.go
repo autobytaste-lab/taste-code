@@ -193,7 +193,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleToolSearchBuiltin(input)
 	case "codebase_explore":
 		return t.handleCodebaseExplore(ctx, input)
-	case "model_registry_status", "model_route_preview":
+	case "model_registry_status", "model_route_preview", "work_ledger", "work_ledger_prune":
 		return executeBuiltinTool(canonicalName, input)
 	case "knowledge_graph_build", "knowledge_graph_update", "knowledge_graph_status", "knowledge_graph_search",
 		"knowledge_graph_query", "knowledge_graph_impact", "knowledge_graph_review_context", "knowledge_graph_related_context",

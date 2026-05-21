@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 // AgentInput is the input payload for the Agent tool.
@@ -464,7 +465,45 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 		output.LaneEvents = append(output.LaneEvents, ev)
 	}
 
-	return writeAgentManifest(output)
+	if err := writeAgentManifest(output); err != nil {
+		return err
+	}
+	recordAgentWorkLedgerEvent(output, status, result, errMsg)
+	return nil
+}
+
+func recordAgentWorkLedgerEvent(output *AgentOutput, status string, result *string, errMsg *string) {
+	if output == nil {
+		return
+	}
+	eventType := "lane.completed"
+	message := "agent lane completed"
+	if errMsg != nil && strings.TrimSpace(*errMsg) != "" {
+		eventType = "lane.failed"
+		message = strings.TrimSpace(*errMsg)
+	}
+	data := map[string]any{
+		"name":           output.Name,
+		"description":    output.Description,
+		"workspace_mode": output.WorkspaceMode,
+		"workspace_dir":  output.WorkspaceDir,
+		"manifest_file":  output.ManifestFile,
+		"output_file":    output.OutputFile,
+	}
+	if result != nil && strings.TrimSpace(*result) != "" {
+		data["result_summary"] = compressSummaryText(strings.TrimSpace(*result))
+	}
+	if output.CurrentBlocker != nil {
+		data["blocker_class"] = output.CurrentBlocker.Class
+	}
+	_, _ = workledger.Append(workledger.Event{
+		Type:          eventType,
+		WorkspaceRoot: output.WorkspaceDir,
+		AgentID:       output.AgentID,
+		Status:        status,
+		Message:       message,
+		Data:          data,
+	})
 }
 
 // classifyLaneBlocker classifies an error message into a blocker category.
@@ -584,6 +623,28 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 		args = append(args, "data", data)
 	}
 	logger.Default().Debug("agent lane event", args...)
+	_, _ = workledger.Append(workledger.Event{
+		Type:          "lane." + strings.ReplaceAll(strings.TrimSpace(name), "_", "."),
+		WorkspaceRoot: output.WorkspaceDir,
+		AgentID:       output.AgentID,
+		Status:        output.Status,
+		Message:       stringPtrValue(detail),
+		Data: map[string]any{
+			"name":            output.Name,
+			"activity":        output.CurrentActivity,
+			"workspace_mode":  output.WorkspaceMode,
+			"manifest_file":   output.ManifestFile,
+			"lane_event_data": data,
+			"responsibility":  stringPtrValue(output.Responsibility),
+		},
+	})
+}
+
+func stringPtrValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
 }
 
 func agentLaneLog(output *AgentOutput, msg string, args ...any) {

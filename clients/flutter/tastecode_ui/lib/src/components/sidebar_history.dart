@@ -45,7 +45,8 @@ class _StandaloneChatRow extends StatelessWidget {
                       item.preview,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: tcMuted, fontSize: 12),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 12),
                     ),
                   ],
                   _ConversationStatusLine(item: item),
@@ -208,8 +209,8 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
       child: Padding(
         padding: const EdgeInsets.only(left: 22, bottom: 8),
         child: DecoratedBox(
-          decoration: const BoxDecoration(
-            border: Border(left: BorderSide(color: tcLine)),
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: context.tcPalette.line)),
           ),
           child: Padding(
             padding: const EdgeInsets.only(left: 10, top: 2),
@@ -219,10 +220,11 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                   padding: const EdgeInsets.fromLTRB(0, 0, 2, 2),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Chat history',
-                          style: TextStyle(color: tcMuted, fontSize: 12),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 12),
                         ),
                       ),
                       Tooltip(
@@ -234,8 +236,8 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                               width: 28, height: 28),
                           padding: EdgeInsets.zero,
                           onPressed: widget.onNewChat,
-                          icon: const Icon(Icons.add_comment_outlined,
-                              size: 16, color: tcMuted),
+                          icon: Icon(Icons.add_comment_outlined,
+                              size: 16, color: context.tcPalette.muted),
                         ),
                       ),
                       if (history.isNotEmpty)
@@ -249,8 +251,8 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                                   width: 28, height: 28),
                               padding: EdgeInsets.zero,
                               onPressed: widget.onArchiveAllHistory,
-                              icon: const Icon(Icons.archive_outlined,
-                                  size: 16, color: tcMuted),
+                              icon: Icon(Icons.archive_outlined,
+                                  size: 16, color: context.tcPalette.muted),
                             ),
                           ),
                         ),
@@ -258,13 +260,15 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                   ),
                 ),
                 if (loading && history.isEmpty)
-                  const Align(
+                  Align(
                     alignment: Alignment.centerLeft,
                     child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 0, vertical: 4),
                       child: Text(
                         'Loading chat history...',
-                        style: TextStyle(color: tcMuted, fontSize: 13),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 13),
                       ),
                     ),
                   )
@@ -278,7 +282,8 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                         history.isEmpty
                             ? 'No project chat history yet.'
                             : 'No matching project chats.',
-                        style: const TextStyle(color: tcMuted, fontSize: 13),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 13),
                       ),
                     ),
                   )
@@ -294,7 +299,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
                         style: TextButton.styleFrom(
-                          foregroundColor: tcMuted,
+                          foregroundColor: context.tcPalette.muted,
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.fromLTRB(4, 2, 8, 2),
                           minimumSize: const Size(0, 30),
@@ -406,8 +411,8 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                       item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: tcText,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
                         fontSize: 13,
                         fontWeight: tcAppFontWeight,
                       ),
@@ -418,7 +423,8 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                         item.preview,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: tcMuted, fontSize: 12),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 12),
                       ),
                     ],
                     _ConversationStatusLine(item: item),

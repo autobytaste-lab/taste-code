@@ -61,8 +61,9 @@ class McpMarketplaceConnectDialogState
     final setupType = beginnerMcpSetupTypeFor(widget.template);
     final name = beginnerMcpTemplateDisplayName(widget.template);
     return AlertDialog(
-      backgroundColor: tcSurface,
-      title: Text('Connect $name', style: const TextStyle(color: tcText)),
+      backgroundColor: context.tcPalette.surface,
+      title: Text('Connect $name',
+          style: TextStyle(color: context.tcPalette.text)),
       content: SizedBox(
         width: 460,
         child: Column(
@@ -107,16 +108,17 @@ class McpMarketplaceConnectDialogState
       case BeginnerMcpSetupKind.signIn:
         return Text(
           'Sign in to let TasteCode connect to $name.',
-          style: const TextStyle(color: tcMuted, fontSize: 13, height: 1.35),
+          style: TextStyle(
+              color: context.tcPalette.muted, fontSize: 13, height: 1.35),
         );
       case BeginnerMcpSetupKind.pasteKey:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               'Paste your API key',
               style: TextStyle(
-                color: tcText,
+                color: context.tcPalette.text,
                 fontSize: 14,
                 fontWeight: tcAppFontWeight,
               ),
@@ -125,19 +127,19 @@ class McpMarketplaceConnectDialogState
             TextField(
               controller: _secretController,
               obscureText: true,
-              style: const TextStyle(color: tcText, fontSize: 13),
+              style: TextStyle(color: context.tcPalette.text, fontSize: 13),
               decoration: InputDecoration(
                 hintText: 'API key',
                 hintStyle: const TextStyle(color: Color(0xff777777)),
                 filled: true,
-                fillColor: tcSidebarBackground,
+                fillColor: context.tcPalette.sidebarBackground,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: tcLine),
+                  borderSide: BorderSide(color: context.tcPalette.line),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: tcLine),
+                  borderSide: BorderSide(color: context.tcPalette.line),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -148,9 +150,10 @@ class McpMarketplaceConnectDialogState
           ],
         );
       case BeginnerMcpSetupKind.runLocally:
-        return const Text(
+        return Text(
           'This provider runs on your computer. TasteCode will connect it using the marketplace setup.',
-          style: TextStyle(color: tcMuted, fontSize: 13, height: 1.35),
+          style: TextStyle(
+              color: context.tcPalette.muted, fontSize: 13, height: 1.35),
         );
     }
   }
@@ -180,15 +183,15 @@ class McpMarketplaceSetupBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0x33242424),
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: tcLine),
+          border: Border.all(color: context.tcPalette.line),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               setupType.label,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -196,7 +199,7 @@ class McpMarketplaceSetupBadge extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               setupType.technicalLabel,
-              style: const TextStyle(color: tcMuted, fontSize: 11),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
             ),
           ],
         ),

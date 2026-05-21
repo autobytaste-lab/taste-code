@@ -24,6 +24,9 @@ func TestChatHistoryDTOFromSessionUsesLatestMessagePreview(t *testing.T) {
 	if err := sess.PushMessage(types.NewUserText("latest follow-up should be the preview")); err != nil {
 		t.Fatal(err)
 	}
+	if err := sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("newer assistant reply should not appear in sidebar")})); err != nil {
+		t.Fatal(err)
+	}
 
 	dto, ok := chatHistoryDTOFromSession(persist.SessionSummary{ID: sess.SessionID}, sess)
 	if !ok {
@@ -60,6 +63,7 @@ func TestProjectChatHistoryFromFileScansPastInitialMessages(t *testing.T) {
 {"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"first prompt"}]}}
 {"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"older reply"}]}}
 {"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"latest message"}]}}
+{"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"newer assistant reply should not appear"}]}}
 {"type":"session_meta","updated_at_ms":3000}
 `
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {

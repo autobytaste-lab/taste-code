@@ -182,6 +182,9 @@ func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutpu
 	startIndex := 0
 	if offset != nil {
 		startIndex = *offset
+		if startIndex < 0 {
+			startIndex = 0
+		}
 		if startIndex > len(lines) {
 			startIndex = len(lines)
 		}
@@ -189,10 +192,17 @@ func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutpu
 
 	endIndex := len(lines)
 	if limit != nil {
-		endIndex = startIndex + *limit
-		if endIndex > len(lines) {
-			endIndex = len(lines)
+		if *limit <= 0 {
+			endIndex = startIndex
+		} else {
+			endIndex = startIndex + *limit
+			if endIndex > len(lines) {
+				endIndex = len(lines)
+			}
 		}
+	}
+	if endIndex < startIndex {
+		endIndex = startIndex
 	}
 
 	var selected string

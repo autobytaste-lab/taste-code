@@ -1204,6 +1204,47 @@ func mvpToolSpecs() []ToolSpec {
 				"additionalProperties": false,
 			},
 		},
+
+		{
+			Name:               "work_ledger",
+			Description:        "Query the durable work ledger for workforce lifecycle events or a reduced snapshot.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"action":         map[string]interface{}{"type": "string", "enum": []string{"events", "replay", "list", "snapshot", "status", "summary", "get", "show"}},
+					"workspace_root": map[string]interface{}{"type": "string"},
+					"workspace":      map[string]interface{}{"type": "string"},
+					"cwd":            map[string]interface{}{"type": "string"},
+					"team_id":        map[string]interface{}{"type": "string"},
+					"agent_id":       map[string]interface{}{"type": "string"},
+					"type":           map[string]interface{}{"type": "string"},
+					"limit":          map[string]interface{}{"type": "integer", "minimum": 1},
+					"snapshot":       map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "work_ledger_prune",
+			Description:        "Prune the durable work ledger using safe retention constraints. Requires before and/or keep_last; dry_run previews without rewriting.",
+			RequiredPermission: PermissionWorkspaceWrite,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"workspace_root": map[string]interface{}{"type": "string"},
+					"workspace":      map[string]interface{}{"type": "string"},
+					"cwd":            map[string]interface{}{"type": "string"},
+					"team_id":        map[string]interface{}{"type": "string"},
+					"agent_id":       map[string]interface{}{"type": "string"},
+					"type":           map[string]interface{}{"type": "string"},
+					"before":         map[string]interface{}{"type": "string", "description": "RFC3339 timestamp; matching events before this time are eligible for pruning."},
+					"keep_last":      map[string]interface{}{"type": "integer", "minimum": 0, "description": "Keep the newest N matching events even if they are before the cutoff."},
+					"dry_run":        map[string]interface{}{"type": "boolean", "description": "Preview prune counts without rewriting the ledger."},
+				},
+				"additionalProperties": false,
+			},
+		},
 		{
 			Name:               "team_create",
 			Description:        "Create a team of sub-agents for parallel task execution. When tasks is empty or omitted, creates lanes from .planning/ROADMAP.md (optionally filtered by phase).",

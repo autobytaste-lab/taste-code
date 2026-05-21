@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,6 +105,178 @@ func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
 		Path:    filepath.ToSlash(path),
 		Content: string(data),
 	})
+}
+
+var openWorkspacePathCommand = openWorkspacePath
+
+func (s *Server) handleFileOpen(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req fileOpenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	root := strings.TrimSpace(req.WorkspaceRoot)
+	if root != "" {
+		root = normalizeRequestWorkspaceRoot(root)
+	} else {
+		root = s.requestWorkspaceRoot(r)
+	}
+	if root == "" {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "workspace cwd is not configured"})
+		return
+	}
+	path, err := resolveWorkspacePath(root, req.Path)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if !pathWithinRoot(path, root) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "path is outside workspace root"})
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	if !pathWithinRoot(realPath, realRoot) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "path is outside workspace root"})
+		return
+	}
+	app := normalizeOpenFileApp(req.App)
+	if err := openWorkspacePathCommand(realPath, app, info.IsDir()); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, fileOpenResponse{
+		OK:      true,
+		Path:    filepath.ToSlash(realPath),
+		App:     app,
+		Message: openFileMessage(app),
+	})
+}
+
+func normalizeRequestWorkspaceRoot(root string) string {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return ""
+	}
+	if root == "~" || strings.HasPrefix(root, "~/") {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			if root == "~" {
+				root = home
+			} else {
+				root = filepath.Join(home, strings.TrimPrefix(root, "~/"))
+			}
+		}
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	return filepath.Clean(root)
+}
+
+func resolveWorkspacePath(root string, rawPath string) (string, error) {
+	path := strings.TrimSpace(rawPath)
+	if path == "" {
+		return "", fmt.Errorf("path is required")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, filepath.FromSlash(path))
+	}
+	return filepath.Abs(path)
+}
+
+func normalizeOpenFileApp(app string) string {
+	switch strings.ToLower(strings.TrimSpace(app)) {
+	case "", "default", "open", "os":
+		return "default"
+	case "code", "vscode", "visual studio code":
+		return "vscode"
+	case "finder", "files", "folder", "explorer", "reveal":
+		return "finder"
+	case "terminal", "term", "shell":
+		return "terminal"
+	default:
+		return strings.TrimSpace(app)
+	}
+}
+
+func openWorkspacePath(path string, app string, isDir bool) error {
+	switch app {
+	case "vscode":
+		if err := exec.Command("code", "-g", path).Start(); err == nil {
+			return nil
+		}
+		if runtime.GOOS == "darwin" {
+			return exec.Command("/usr/bin/open", "-a", "Visual Studio Code", path).Start()
+		}
+		return exec.Command("code", path).Start()
+	case "finder":
+		if runtime.GOOS == "darwin" {
+			if isDir {
+				return exec.Command("/usr/bin/open", path).Start()
+			}
+			return exec.Command("/usr/bin/open", "-R", path).Start()
+		}
+		if runtime.GOOS == "windows" {
+			return exec.Command("explorer", path).Start()
+		}
+		return exec.Command("xdg-open", filepath.Dir(path)).Start()
+	case "terminal":
+		dir := path
+		if !isDir {
+			dir = filepath.Dir(path)
+		}
+		if runtime.GOOS == "darwin" {
+			return exec.Command("/usr/bin/open", "-a", "Terminal", dir).Start()
+		}
+		if runtime.GOOS == "windows" {
+			return exec.Command("cmd", "/c", "start", "cmd", "/K", "cd", "/d", dir).Start()
+		}
+		return exec.Command("x-terminal-emulator", "--working-directory", dir).Start()
+	default:
+		if runtime.GOOS == "darwin" {
+			if app != "default" {
+				return exec.Command("/usr/bin/open", "-a", app, path).Start()
+			}
+			return exec.Command("/usr/bin/open", path).Start()
+		}
+		if runtime.GOOS == "windows" {
+			return exec.Command("cmd", "/c", "start", "", path).Start()
+		}
+		return exec.Command("xdg-open", path).Start()
+	}
+}
+
+func openFileMessage(app string) string {
+	switch app {
+	case "vscode":
+		return "Opened in VS Code"
+	case "finder":
+		if runtime.GOOS == "darwin" {
+			return "Revealed in Finder"
+		}
+		return "Opened file location"
+	case "terminal":
+		return "Opened terminal"
+	default:
+		return "Opened with system default app"
+	}
 }
 
 func (s *Server) handleImageAsset(w http.ResponseWriter, r *http.Request) {

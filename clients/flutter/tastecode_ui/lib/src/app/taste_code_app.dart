@@ -1,6 +1,6 @@
 part of '../tastecode_ui.dart';
 
-class TasteCodeApp extends StatelessWidget {
+class TasteCodeApp extends StatefulWidget {
   const TasteCodeApp({
     super.key,
     required this.api,
@@ -13,21 +13,48 @@ class TasteCodeApp extends StatelessWidget {
   final TasteCodeDeepLinkBridge? deepLinkBridge;
 
   @override
+  State<TasteCodeApp> createState() => _TasteCodeAppState();
+}
+
+class _TasteCodeAppState extends State<TasteCodeApp> {
+  bool _darkPanelsMode = false;
+
+  TasteCodePalette get _palette =>
+      _darkPanelsMode ? tasteCodeDarkPanelsPalette : tasteCodeLightPalette;
+
+  void _togglePaletteMode() {
+    setState(() {
+      _darkPanelsMode = !_darkPanelsMode;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'TasteCode',
-      theme: tasteCodeTheme(),
-      home: authController == null
-          ? TasteCodeHome(api: api, deepLinkBridge: deepLinkBridge)
-          : AuthGate(
-              controller: authController!,
-              child: _AuthenticatedTasteCodeHome(
-                baseApi: api,
-                controller: authController!,
-                deepLinkBridge: deepLinkBridge,
+    final palette = _palette;
+    return TasteCodePaletteScope(
+      palette: palette,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'TasteCode',
+        theme: tasteCodeTheme(palette),
+        home: widget.authController == null
+            ? TasteCodeHome(
+                api: widget.api,
+                deepLinkBridge: widget.deepLinkBridge,
+                darkPanelsMode: _darkPanelsMode,
+                onTogglePaletteMode: _togglePaletteMode,
+              )
+            : AuthGate(
+                controller: widget.authController!,
+                child: _AuthenticatedTasteCodeHome(
+                  baseApi: widget.api,
+                  controller: widget.authController!,
+                  deepLinkBridge: widget.deepLinkBridge,
+                  darkPanelsMode: _darkPanelsMode,
+                  onTogglePaletteMode: _togglePaletteMode,
+                ),
               ),
-            ),
+      ),
     );
   }
 }
@@ -37,11 +64,15 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
     required this.baseApi,
     required this.controller,
     required this.deepLinkBridge,
+    required this.darkPanelsMode,
+    required this.onTogglePaletteMode,
   });
 
   final TasteCodeApi baseApi;
   final TasteCodeAuthController controller;
   final TasteCodeDeepLinkBridge? deepLinkBridge;
+  final bool darkPanelsMode;
+  final VoidCallback onTogglePaletteMode;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +82,10 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
           ? baseApi
           : baseApi.withRuntimeAuthToken(runtimeToken),
       deepLinkBridge: deepLinkBridge,
+      darkPanelsMode: darkPanelsMode,
+      onTogglePaletteMode: onTogglePaletteMode,
     );
+    final palette = context.tcPalette;
     return Stack(
       children: [
         home,
@@ -62,9 +96,9 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
             color: Colors.transparent,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: tcSurface.withValues(alpha: 0.92),
+                color: palette.surface.withValues(alpha: 0.92),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: tcLine),
+                border: Border.all(color: palette.line),
               ),
               child: Padding(
                 padding:

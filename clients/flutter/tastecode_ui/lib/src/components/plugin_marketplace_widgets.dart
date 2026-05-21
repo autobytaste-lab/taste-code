@@ -69,8 +69,9 @@ class _PluginMcpGuideDialogState extends State<_PluginMcpGuideDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: tcSurface,
-      title: const Text('Add MCP server', style: TextStyle(color: tcText)),
+      backgroundColor: context.tcPalette.surface,
+      title: Text('Add MCP server',
+          style: TextStyle(color: context.tcPalette.text)),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -78,9 +79,10 @@ class _PluginMcpGuideDialogState extends State<_PluginMcpGuideDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Create a user plugin bundle from an install command, local project path, or repository URL. Secret values are never requested here.',
-                style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
+                style: TextStyle(
+                    color: context.tcPalette.muted, fontSize: 12, height: 1.35),
               ),
               const SizedBox(height: 12),
               _PluginGuideTextField(
@@ -162,22 +164,22 @@ class _PluginGuideTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
-      style: const TextStyle(color: tcText, fontSize: 13),
+      style: TextStyle(color: context.tcPalette.text, fontSize: 13),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(color: tcMuted),
+        labelStyle: TextStyle(color: context.tcPalette.muted),
         hintText: hint,
         hintStyle: const TextStyle(color: Color(0xff777777)),
         isDense: true,
         filled: true,
-        fillColor: tcSidebarBackground,
+        fillColor: context.tcPalette.sidebarBackground,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: tcLine),
+          borderSide: BorderSide(color: context.tcPalette.line),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: tcLine),
+          borderSide: BorderSide(color: context.tcPalette.line),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
@@ -240,8 +242,9 @@ class _McpMarketplaceCatalogDialogState
   Widget build(BuildContext context) {
     final templates = _filteredTemplates();
     return AlertDialog(
-      backgroundColor: tcSurface,
-      title: const Text('MCP Marketplace', style: TextStyle(color: tcText)),
+      backgroundColor: context.tcPalette.surface,
+      title: Text('MCP Marketplace',
+          style: TextStyle(color: context.tcPalette.text)),
       content: SizedBox(
         width: 620,
         child: Column(
@@ -257,12 +260,13 @@ class _McpMarketplaceCatalogDialogState
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 430),
               child: templates.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Padding(
-                        padding: EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(24),
                         child: Text(
                           'No marketplace templates found.',
-                          style: TextStyle(color: tcMuted, fontSize: 13),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 13),
                         ),
                       ),
                     )
@@ -311,14 +315,15 @@ class _McpMarketplaceTemplateTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: tcSidebarBackground,
+        color: context.tcPalette.sidebarBackground,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.extension_outlined, color: tcMuted, size: 18),
+          Icon(Icons.extension_outlined,
+              color: context.tcPalette.muted, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -328,8 +333,8 @@ class _McpMarketplaceTemplateTile extends StatelessWidget {
                   _mcpTemplateDisplayName(template),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -340,8 +345,8 @@ class _McpMarketplaceTemplateTile extends StatelessWidget {
                     template.description.trim(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 12,
                       height: 1.3,
                     ),
@@ -452,9 +457,9 @@ class _McpCustomRemoteDialogState extends State<_McpCustomRemoteDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: tcSurface,
-      title:
-          const Text('Add custom remote MCP', style: TextStyle(color: tcText)),
+      backgroundColor: context.tcPalette.surface,
+      title: Text('Add custom remote MCP',
+          style: TextStyle(color: context.tcPalette.text)),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -462,10 +467,11 @@ class _McpCustomRemoteDialogState extends State<_McpCustomRemoteDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Register a remote MCP server by URL. TasteCode stores the '
                 'provider in your local settings and can enable it immediately.',
-                style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
+                style: TextStyle(
+                    color: context.tcPalette.muted, fontSize: 12, height: 1.35),
               ),
               const SizedBox(height: 14),
               _PluginGuideTextField(
@@ -497,9 +503,11 @@ class _McpCustomRemoteDialogState extends State<_McpCustomRemoteDialog> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _transport,
-                      dropdownColor: tcSurface,
-                      decoration: _customMcpInputDecoration('Transport'),
-                      style: const TextStyle(color: tcText, fontSize: 13),
+                      dropdownColor: context.tcPalette.surface,
+                      decoration:
+                          _customMcpInputDecoration(context, 'Transport'),
+                      style: TextStyle(
+                          color: context.tcPalette.text, fontSize: 13),
                       items: const [
                         DropdownMenuItem(value: 'http', child: Text('HTTP')),
                         DropdownMenuItem(value: 'sse', child: Text('SSE')),
@@ -513,9 +521,11 @@ class _McpCustomRemoteDialogState extends State<_McpCustomRemoteDialog> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _approvalPolicy,
-                      dropdownColor: tcSurface,
-                      decoration: _customMcpInputDecoration('Approval policy'),
-                      style: const TextStyle(color: tcText, fontSize: 13),
+                      dropdownColor: context.tcPalette.surface,
+                      decoration:
+                          _customMcpInputDecoration(context, 'Approval policy'),
+                      style: TextStyle(
+                          color: context.tcPalette.text, fontSize: 13),
                       items: const [
                         DropdownMenuItem(value: '', child: Text('Default')),
                         DropdownMenuItem(value: 'never', child: Text('Never')),
@@ -552,23 +562,25 @@ class _McpCustomRemoteDialogState extends State<_McpCustomRemoteDialog> {
                 hint: 'X-API-Key: value\nX-Team=engineering',
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Custom headers are optional. Add one header per line using '
                 '“Name: value” or “Name=value”.',
-                style: TextStyle(color: tcMuted, fontSize: 11, height: 1.3),
+                style: TextStyle(
+                    color: context.tcPalette.muted, fontSize: 11, height: 1.3),
               ),
               CheckboxListTile(
                 value: _enabled,
                 onChanged: (value) => setState(() => _enabled = value ?? true),
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
+                title: Text(
                   'Enable after adding',
-                  style: TextStyle(color: tcText, fontSize: 13),
+                  style: TextStyle(color: context.tcPalette.text, fontSize: 13),
                 ),
-                subtitle: const Text(
+                subtitle: Text(
                   'Turn off if credentials or server access still need setup.',
-                  style: TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ),
               if (_error != null) ...[
@@ -626,20 +638,20 @@ Map<String, String>? _parseCustomMcpHeaders(String value) {
   return headers;
 }
 
-InputDecoration _customMcpInputDecoration(String label) {
+InputDecoration _customMcpInputDecoration(BuildContext context, String label) {
   return InputDecoration(
     labelText: label,
-    labelStyle: const TextStyle(color: tcMuted, fontSize: 12),
+    labelStyle: TextStyle(color: context.tcPalette.muted, fontSize: 12),
     isDense: true,
     filled: true,
-    fillColor: tcSidebarBackground,
+    fillColor: context.tcPalette.sidebarBackground,
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: tcLine),
+      borderSide: BorderSide(color: context.tcPalette.line),
     ),
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: tcLine),
+      borderSide: BorderSide(color: context.tcPalette.line),
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
@@ -732,8 +744,9 @@ class _McpMarketplaceInstallDialogState
   Widget build(BuildContext context) {
     final name = _mcpTemplateDisplayName(widget.template);
     return AlertDialog(
-      backgroundColor: tcSurface,
-      title: Text('Install $name', style: const TextStyle(color: tcText)),
+      backgroundColor: context.tcPalette.surface,
+      title: Text('Install $name',
+          style: TextStyle(color: context.tcPalette.text)),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -744,8 +757,8 @@ class _McpMarketplaceInstallDialogState
               if (widget.template.description.trim().isNotEmpty)
                 Text(
                   widget.template.description.trim(),
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     height: 1.35,
                   ),
@@ -774,13 +787,14 @@ class _McpMarketplaceInstallDialogState
                 onChanged: (value) => setState(() => _enabled = value ?? false),
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
+                title: Text(
                   'Enable after install',
-                  style: TextStyle(color: tcText, fontSize: 13),
+                  style: TextStyle(color: context.tcPalette.text, fontSize: 13),
                 ),
-                subtitle: const Text(
+                subtitle: Text(
                   'Leave off when credentials or local dependencies still need setup.',
-                  style: TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ),
             ],
@@ -976,9 +990,9 @@ class _PluginTopButton extends StatelessWidget {
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -991,13 +1005,13 @@ class _PluginTopButton extends StatelessWidget {
             ),
             const SizedBox(width: 8),
           ] else if (icon != null) ...[
-            Icon(icon, size: 15, color: tcText),
+            Icon(icon, size: 15, color: context.tcPalette.text),
             const SizedBox(width: 6),
           ],
           Text(
             label,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontSize: 13,
               fontWeight: tcAppFontWeight,
             ),
@@ -1030,23 +1044,24 @@ class _PluginFilterPill extends StatelessWidget {
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             label,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontSize: 13,
               fontWeight: tcAppFontWeight,
             ),
           ),
           const SizedBox(width: 4),
-          const Icon(Icons.keyboard_arrow_down, color: tcMuted, size: 16),
+          Icon(Icons.keyboard_arrow_down,
+              color: context.tcPalette.muted, size: 16),
         ],
       ),
     );
@@ -1065,19 +1080,20 @@ class _PluginBackButton extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        child: const SizedBox(
+        child: SizedBox(
           height: 30,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.arrow_back, color: tcMuted, size: 15),
-                SizedBox(width: 6),
+                Icon(Icons.arrow_back,
+                    color: context.tcPalette.muted, size: 15),
+                const SizedBox(width: 6),
                 Text(
                   'Plugins',
                   style: TextStyle(
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -1122,8 +1138,8 @@ class _PluginDetailHeader extends StatelessWidget {
                   plugin.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 16,
                     height: 1.15,
                     fontWeight: tcAppFontWeight,
@@ -1134,8 +1150,8 @@ class _PluginDetailHeader extends StatelessWidget {
                   _pluginSubtitle(plugin),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     height: 1.3,
                     fontWeight: tcAppFontWeight,
@@ -1154,12 +1170,12 @@ class _PluginDetailHeader extends StatelessWidget {
                       _PluginDetailPill(label: plugin.kind, color: tcBlue),
                     _PluginDetailPill(
                       label: '${plugin.toolCount} tools',
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                     ),
                     if (plugin.version.trim().isNotEmpty)
                       _PluginDetailPill(
                         label: 'v${plugin.version}',
-                        color: tcMuted,
+                        color: context.tcPalette.muted,
                       ),
                   ],
                 ),
@@ -1296,8 +1312,8 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
                   name.isEmpty ? 'MCP server' : name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     height: 1.25,
                     fontWeight: tcAppFontWeight,
@@ -1327,13 +1343,15 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _PluginDetailPill(label: transport, color: tcMuted),
+              _PluginDetailPill(
+                  label: transport, color: context.tcPalette.muted),
               _PluginDetailPill(
                 label: _pluginMcpAuthLabel(server),
                 color: server.usesOAuth ? const Color(0xff9fc1ff) : tcMuted,
               ),
               if (oauthLabel.isNotEmpty)
-                _PluginDetailPill(label: oauthLabel, color: tcMuted),
+                _PluginDetailPill(
+                    label: oauthLabel, color: context.tcPalette.muted),
               _PluginDetailPill(
                 label: _pluginMcpServerStateLabel(server),
                 color: server.isReady ? const Color(0xff88c999) : tcMuted,
@@ -1346,8 +1364,8 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
               url,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 11,
                 height: 1.3,
                 fontWeight: tcAppFontWeight,
@@ -1358,8 +1376,8 @@ class _PluginMcpServerDetailCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               'Toolsets (${server.toolsets.length})',
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 11,
                 height: 1.25,
                 fontWeight: tcAppFontWeight,
@@ -1419,9 +1437,9 @@ class _PluginMcpOAuthButton extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         style: TextButton.styleFrom(
-          backgroundColor: const Color(0xff242424),
-          foregroundColor: tcText,
-          disabledForegroundColor: tcMuted,
+          backgroundColor: context.tcPalette.softGrey,
+          foregroundColor: context.tcPalette.text,
+          disabledForegroundColor: context.tcPalette.muted,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8),
@@ -1559,8 +1577,8 @@ class _PluginDetailMeta extends StatelessWidget {
           children: [
             Text(
               _pluginPrivacyText(plugin),
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 12,
                 height: 1.35,
                 fontWeight: tcAppFontWeight,
@@ -1572,11 +1590,11 @@ class _PluginDetailMeta extends StatelessWidget {
         _PluginDetailSection(
           title: 'Actions',
           children: actions.isEmpty
-              ? const [
+              ? [
                   Text(
                     'No plugin actions are declared for this UI.',
                     style: TextStyle(
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                       fontSize: 12,
                       height: 1.35,
                       fontWeight: tcAppFontWeight,
@@ -1607,7 +1625,7 @@ class _PluginDetailSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0x663b4352)),
       ),
@@ -1616,8 +1634,8 @@ class _PluginDetailSection extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontSize: 13,
               height: 1.2,
               fontWeight: tcAppFontWeight,
@@ -1651,7 +1669,7 @@ class _PluginIncludeRow extends StatelessWidget {
               shape: BoxShape.circle,
               border: Border.all(color: const Color(0x663b4352)),
             ),
-            child: Icon(item.icon, color: tcMuted, size: 17),
+            child: Icon(item.icon, color: context.tcPalette.muted, size: 17),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1664,14 +1682,14 @@ class _PluginIncludeRow extends StatelessWidget {
                       TextSpan(text: item.title),
                       TextSpan(
                         text: '  ${item.kind}',
-                        style: const TextStyle(color: tcMuted),
+                        style: TextStyle(color: context.tcPalette.muted),
                       ),
                     ],
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     height: 1.25,
                     fontWeight: tcAppFontWeight,
@@ -1683,8 +1701,8 @@ class _PluginIncludeRow extends StatelessWidget {
                     item.body,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 12,
                       height: 1.35,
                       fontWeight: tcAppFontWeight,
@@ -1716,9 +1734,9 @@ class _PluginDetailBullet extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 5),
-            child: Icon(Icons.circle, size: 5, color: tcMuted),
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Icon(Icons.circle, size: 5, color: context.tcPalette.muted),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1727,8 +1745,8 @@ class _PluginDetailBullet extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     height: 1.25,
                     fontWeight: tcAppFontWeight,
@@ -1738,8 +1756,8 @@ class _PluginDetailBullet extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     body,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 12,
                       height: 1.35,
                       fontWeight: tcAppFontWeight,
@@ -1779,8 +1797,8 @@ class _PluginDetailStep extends StatelessWidget {
             ),
             child: Text(
               '$number',
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 10,
                 height: 1,
                 fontWeight: tcAppFontWeight,
@@ -1791,8 +1809,8 @@ class _PluginDetailStep extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 12,
                 height: 1.35,
                 fontWeight: tcAppFontWeight,
@@ -1823,8 +1841,8 @@ class _PluginInfoRow extends StatelessWidget {
             width: 86,
             child: Text(
               label,
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 11,
                 height: 1.25,
                 fontWeight: tcAppFontWeight,
@@ -1836,8 +1854,8 @@ class _PluginInfoRow extends StatelessWidget {
               displayValue,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontSize: 12,
                 height: 1.25,
                 fontWeight: tcAppFontWeight,
@@ -1956,18 +1974,18 @@ class _McpProviderHeroBanner extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.hub_outlined,
                             color: Color(0xffffa9a1),
                             size: 20,
                           ),
-                          SizedBox(width: 7),
+                          const SizedBox(width: 7),
                           Flexible(
                             child: Text.rich(
-                              TextSpan(
+                              const TextSpan(
                                 children: [
                                   TextSpan(
                                     text: 'MCP Providers ',
@@ -1985,7 +2003,7 @@ class _McpProviderHeroBanner extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: tcText,
+                                color: context.tcPalette.text,
                                 fontSize: 13,
                                 height: 1.1,
                                 fontWeight: tcAppFontWeight,
@@ -2066,7 +2084,7 @@ class _McpProviderHeroButton extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 else
-                  Icon(icon, color: const Color(0xff242424), size: 16),
+                  Icon(icon, color: context.tcPalette.softGrey, size: 16),
                 const SizedBox(width: 6),
                 Text(
                   label,
@@ -2200,8 +2218,8 @@ class _PluginHeroPrompt extends StatelessWidget {
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontSize: 13,
                 height: 1.1,
                 fontWeight: tcAppFontWeight,
@@ -2265,8 +2283,8 @@ class _PluginSectionHeader extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            color: tcText,
+          style: TextStyle(
+            color: context.tcPalette.text,
             fontSize: 14,
             fontWeight: tcAppFontWeight,
           ),
@@ -2390,8 +2408,8 @@ class _PluginFeaturedRow extends StatelessWidget {
                         plugin.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: tcText,
+                        style: TextStyle(
+                          color: context.tcPalette.text,
                           fontSize: 13,
                           fontWeight: tcAppFontWeight,
                           height: 1.1,
@@ -2479,7 +2497,7 @@ class _PluginInstallControl extends StatelessWidget {
             color: Color(0xff242424),
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.add, color: tcText, size: 20),
+          child: Icon(Icons.add, color: context.tcPalette.text, size: 20),
         ),
       ),
     );

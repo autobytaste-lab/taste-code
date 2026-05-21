@@ -184,6 +184,13 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     await _fetchAndApplySettings();
   }
 
+  Future<RuntimeSettingsValidationResult> _validateRawSettingsJSON(
+    String scope,
+    String rawJson,
+  ) {
+    return _api.validateRawSettings(rawJson, scope: scope);
+  }
+
   Future<void> _saveRawSettingsJSON(String scope, String rawJson) async {
     _setHomeState(() {
       _status = 'saving settings';
@@ -508,13 +515,13 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     final proceed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: tcSurface,
-        title: const Text('Allow full disk access',
-            style: TextStyle(color: tcText)),
-        content: const Text(
+        backgroundColor: context.tcPalette.surface,
+        title: Text('Allow full disk access',
+            style: TextStyle(color: context.tcPalette.text)),
+        content: Text(
           'macOS requires Full Disk Access to be enabled in System Settings. '
           'Enable TasteCode, tastecode_ui, or the terminal app that started the runtime in Privacy & Security, then return here.',
-          style: TextStyle(color: tcMuted),
+          style: TextStyle(color: context.tcPalette.muted),
         ),
         actions: [
           TextButton(

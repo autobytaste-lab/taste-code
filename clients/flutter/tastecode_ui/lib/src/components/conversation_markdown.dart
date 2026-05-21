@@ -80,7 +80,7 @@ List<Widget> _buildConversationElementWidgets(
       toolBuffer.clear();
       return;
     }
-    addGap(height: lastContentBlockKind == 'text' ? 1 : 12);
+    addGap(height: lastContentBlockKind == 'text' ? 0 : 12);
     addAnimatedBlock(
       _TurnActivitySummary(
         display: display,
@@ -432,8 +432,7 @@ class _AssistantTextBlock extends StatelessWidget {
   final bool deferRichContent;
   final bool showIncompleteStreamingText;
 
-  static const _style = TextStyle(
-    color: tcConversationText,
+  static const _baseStyle = TextStyle(
     fontWeight: tcConversationFontWeight,
     height: 1.55,
     fontSize: tcAssistantBodyFontSize,
@@ -441,6 +440,9 @@ class _AssistantTextBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final style = _baseStyle.copyWith(
+      color: context.tcPalette.conversationText,
+    );
     final boundaryVisibleText =
         selectable ? text : assistantVisibleStreamingText(text);
     final renderText = deferRichContent
@@ -467,13 +469,13 @@ class _AssistantTextBlock extends StatelessWidget {
       body = Text(
         renderText,
         key: const ValueKey('cheap-streaming-assistant-text'),
-        style: _style,
+        style: style,
       );
     } else if (selectable) {
       body = _AssistantMarkdownBlock(
         text: renderText,
         selectable: true,
-        baseStyle: _style,
+        baseStyle: style,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
@@ -482,14 +484,14 @@ class _AssistantTextBlock extends StatelessWidget {
     } else if (_assistantTextLooksMarkdown(renderText)) {
       body = _StreamingAssistantMarkdownBlock(
         text: renderText,
-        baseStyle: _style,
+        baseStyle: style,
         workspacePath: workspacePath,
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       );
     } else {
-      body = _StreamingAssistantText(text: renderText, style: _style);
+      body = _StreamingAssistantText(text: renderText, style: style);
     }
     final reveal = AssistantBlurryReveal(
       revealKey: revealKey,
@@ -805,6 +807,7 @@ class _InlineMarkdownArtifactHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Material(
       key: const ValueKey('inline-markdown-artifact-dark-header'),
       color: Colors.transparent,
@@ -823,18 +826,19 @@ class _InlineMarkdownArtifactHeader extends StatelessWidget {
               Icon(
                 expanded ? Icons.expand_less : Icons.expand_more,
                 size: 18,
-                color: tcMuted,
+                color: palette.muted,
               ),
               const SizedBox(width: 6),
-              const Icon(Icons.description_outlined, size: 16, color: tcText),
+              Icon(Icons.description_outlined,
+                  size: 16, color: context.tcPalette.text),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   link.displayPath,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -878,6 +882,8 @@ class _InlineMarkdownArtifactBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final markdownTextColor = palette.conversationText;
     return FutureBuilder<String>(
       future: content,
       builder: (context, snapshot) {
@@ -911,11 +917,11 @@ class _InlineMarkdownArtifactBody extends StatelessWidget {
           return const SizedBox.shrink();
         }
         if (data.trim().isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.all(14),
+          return Padding(
+            padding: const EdgeInsets.all(14),
             child: Text(
               'Markdown file is empty.',
-              style: TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: palette.muted, fontSize: 12),
             ),
           );
         }
@@ -926,14 +932,15 @@ class _InlineMarkdownArtifactBody extends StatelessWidget {
             child: _AssistantMarkdownContent(
               text: data,
               selectable: true,
-              baseStyle: const TextStyle(
-                color: tcConversationText,
+              baseStyle: TextStyle(
+                color: markdownTextColor,
                 fontWeight: tcConversationFontWeight,
                 height: 1.5,
                 fontSize: 13,
               ),
               workspacePath: workspacePath,
-              syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+              syntaxHighlighter:
+                  _TasteCodeMarkdownSyntaxHighlighter(context.tcPalette),
               onShowArtifactInReview: onShowArtifactInReview,
               onOpenBrowserTarget: (_) {},
               onOpenArtifact: onOpenArtifact,
@@ -972,7 +979,7 @@ class _AssistantMarkdownBlock extends StatelessWidget {
       selectable: selectable,
       baseStyle: baseStyle,
       workspacePath: workspacePath,
-      syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+      syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(context.tcPalette),
       onShowArtifactInReview: onShowArtifactInReview,
       onOpenBrowserTarget: onOpenBrowserTarget,
       onOpenArtifact: onOpenArtifact,
@@ -1091,7 +1098,7 @@ class _StreamingAssistantMarkdownBlockState
               baseStyle: widget.baseStyle,
               workspacePath: widget.workspacePath,
               syntaxHighlighter: enableSyntaxHighlight
-                  ? _TasteCodeMarkdownSyntaxHighlighter()
+                  ? _TasteCodeMarkdownSyntaxHighlighter(context.tcPalette)
                   : null,
               styleSheet: styleSheet,
               onShowArtifactInReview: widget.onShowArtifactInReview,
@@ -1466,14 +1473,19 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
   BuildContext context,
   TextStyle baseStyle,
 ) {
+  final palette = context.tcPalette;
+  final markdownTextColor = palette.conversationText;
+  final codeTextColor =
+      palette.darkPanels ? const Color(0xfff7f2d4) : Colors.black;
+  final markdownBorderColor = palette.line;
   final body = baseStyle.copyWith(
-    color: tcConversationText,
+    color: markdownTextColor,
     fontWeight: tcConversationFontWeight,
     fontSize: tcAssistantBodyFontSize,
   );
   final compact = body.copyWith(fontSize: 13);
   final code = body.copyWith(
-    color: const Color(0xfff7f2d4),
+    color: codeTextColor,
     fontFamily: 'Menlo',
     fontSize: 12,
     height: 1.45,
@@ -1484,19 +1496,19 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     p: body,
     pPadding: const EdgeInsets.only(bottom: 7),
     a: body.copyWith(color: tcBlue, decoration: TextDecoration.underline),
-    em: body.copyWith(color: tcMuted, fontStyle: FontStyle.italic),
+    em: body.copyWith(color: palette.muted, fontStyle: FontStyle.italic),
     strong:
-        body.copyWith(fontWeight: tcAppFontWeight, color: tcConversationText),
+        body.copyWith(fontWeight: tcAppFontWeight, color: markdownTextColor),
     del: body.copyWith(
-      color: tcMuted,
+      color: palette.muted,
       decoration: TextDecoration.lineThrough,
     ),
     h1: body.copyWith(fontSize: 14, color: tcYellow),
     h2: body.copyWith(fontSize: 14, color: tcYellow),
-    h3: body.copyWith(fontSize: 13, color: tcConversationText),
-    h4: body.copyWith(fontSize: 13, color: tcConversationText),
+    h3: body.copyWith(fontSize: 13, color: markdownTextColor),
+    h4: body.copyWith(fontSize: 13, color: markdownTextColor),
     h5: compact,
-    h6: compact.copyWith(color: tcMuted),
+    h6: compact.copyWith(color: palette.muted),
     h1Padding: const EdgeInsets.only(top: 4, bottom: 8),
     h2Padding: const EdgeInsets.only(top: 4, bottom: 7),
     h3Padding: const EdgeInsets.only(top: 2, bottom: 6),
@@ -1508,9 +1520,9 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     codeblockDecoration: BoxDecoration(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(7),
-      border: Border.all(color: const Color(0x553b4352)),
+      border: Border.all(color: markdownBorderColor),
     ),
-    blockquote: body.copyWith(color: tcMuted),
+    blockquote: body.copyWith(color: palette.muted),
     blockquotePadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
     blockquoteDecoration: BoxDecoration(
       color: Colors.transparent,
@@ -1523,27 +1535,31 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     checkbox: body.copyWith(color: tcYellow),
     tableHead: compact.copyWith(color: tcYellow),
     tableBody: compact,
-    tableBorder: TableBorder.all(color: const Color(0x553b4352)),
+    tableBorder: TableBorder.all(color: markdownBorderColor),
     tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     tableHeadCellsPadding:
         const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     tableCellsDecoration: const BoxDecoration(color: Colors.transparent),
     tableHeadCellsDecoration: const BoxDecoration(color: Colors.transparent),
-    horizontalRuleDecoration: const BoxDecoration(
-      border: Border(top: BorderSide(color: tcLine)),
+    horizontalRuleDecoration: BoxDecoration(
+      border: Border(top: BorderSide(color: markdownBorderColor)),
     ),
     blockSpacing: 7,
   );
 }
 
 class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
-  static const _base = TextStyle(
-    color: tcConversationText,
-    fontFamily: 'Menlo',
-    fontSize: 12,
-    height: 1.45,
-    fontWeight: tcConversationFontWeight,
-  );
+  _TasteCodeMarkdownSyntaxHighlighter(this.palette);
+
+  final TasteCodePalette palette;
+
+  TextStyle get _base => TextStyle(
+        color: palette.darkPanels ? tcConversationText : Colors.black,
+        fontFamily: 'Menlo',
+        fontSize: 12,
+        height: 1.45,
+        fontWeight: tcConversationFontWeight,
+      );
 
   @override
   TextSpan format(String source) {

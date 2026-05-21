@@ -1,6 +1,50 @@
 // Extracted from main.dart to keep UI components and runtime models maintainable.
 part of '../tastecode_ui.dart';
 
+const _tcNeoLightShadow = Color(0xc8ffffff);
+const _tcNeoDarkShadow = Color(0x1f8aa8c2);
+const _tcGlassPanel = Color(0xccfbfeff);
+const _tcGlassPanelSoft = Color(0xaaf7fbff);
+const _tcLightComposerPlainText = Color(0xff343a46);
+
+List<BoxShadow> _tcRaisedSoftShadows(
+    {double blur = 18, Offset offset = const Offset(7, 8)}) {
+  return [
+    BoxShadow(
+      color: _tcNeoDarkShadow,
+      blurRadius: blur,
+      offset: offset,
+    ),
+    BoxShadow(
+      color: _tcNeoLightShadow,
+      blurRadius: blur,
+      offset: -offset,
+    ),
+  ];
+}
+
+BoxDecoration _tcNeoKeyDecoration({
+  bool selected = false,
+  Color? selectedColor,
+  BoxShape shape = BoxShape.circle,
+  double radius = 999,
+}) {
+  final accent = selectedColor ?? tcBlue;
+  return BoxDecoration(
+    color: selected
+        ? Color.alphaBlend(accent.withValues(alpha: 0.12), tcLightSoftGrey)
+        : tcLightSoftGrey,
+    shape: shape,
+    borderRadius:
+        shape == BoxShape.rectangle ? BorderRadius.circular(radius) : null,
+    border: Border.all(
+      color:
+          selected ? accent.withValues(alpha: 0.38) : const Color(0xd8ffffff),
+    ),
+    boxShadow: _tcRaisedSoftShadows(blur: 12, offset: const Offset(4, 5)),
+  );
+}
+
 class _ComposerQuickActions extends StatelessWidget {
   const _ComposerQuickActions({required this.onInsertQuickPrompt});
 
@@ -16,19 +60,19 @@ class _ComposerQuickActions extends StatelessWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: Wrap(
-        spacing: 10,
-        runSpacing: 4,
+        spacing: 8,
+        runSpacing: 3,
         children: [
           for (final action in actions)
             InkWell(
               borderRadius: BorderRadius.circular(6),
               onTap: () => onInsertQuickPrompt(action.$2),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
                 child: Text(
                   action.$1,
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: 11,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -184,9 +228,9 @@ class _SlashCommandGuidePopup extends StatelessWidget {
       constraints: BoxConstraints(maxHeight: mobileLayout ? 245 : 310),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0x443b4352)),
+        border: Border.all(color: context.tcPalette.line),
         boxShadow: const [
           BoxShadow(
             color: Color(0x66000000),
@@ -199,23 +243,23 @@ class _SlashCommandGuidePopup extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.keyboard_command_key, size: 15, color: tcYellow),
-              SizedBox(width: 7),
+              const Icon(Icons.keyboard_command_key, size: 15, color: tcYellow),
+              const SizedBox(width: 7),
               Text(
                 'Slash commands',
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: 12,
                   fontWeight: tcAppStrongFontWeight,
                 ),
               ),
-              Spacer(),
+              const Spacer(),
               Text(
                 'click to insert',
                 style: TextStyle(
-                  color: tcMuted,
+                  color: context.tcPalette.muted,
                   fontSize: 11,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -290,8 +334,8 @@ class _SlashCommandGuideRow extends StatelessWidget {
                         child: Text(
                           entry.command,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: tcText,
+                          style: TextStyle(
+                            color: context.tcPalette.text,
                             fontSize: 12,
                             fontWeight: tcAppStrongFontWeight,
                           ),
@@ -318,8 +362,8 @@ class _SlashCommandGuideRow extends StatelessWidget {
                     entry.description,
                     maxLines: compact ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 11,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -471,7 +515,8 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
           end: Alignment.bottomRight,
           colors: [Color(0x222f3548), Color(0x16151923)],
         ),
-        border: Border.all(color: const Color(0x333b4352)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.75)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -563,9 +608,9 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
               'TasteCode will create the product plan, requirements, use cases, roadmap, and first build step.',
         ),
         const SizedBox(height: 16),
-        const Text(
+        Text(
           'What are you building?',
-          style: TextStyle(color: tcText, fontSize: 13),
+          style: TextStyle(color: context.tcPalette.text, fontSize: 13),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -591,9 +636,9 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 18),
-        const Text(
+        Text(
           'How should TasteCode plan this?',
-          style: TextStyle(color: tcText, fontSize: 13),
+          style: TextStyle(color: context.tcPalette.text, fontSize: 13),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -709,8 +754,8 @@ class _GSDProductBuilderHeader extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 42,
-          height: 42,
+          width: 38,
+          height: 38,
           decoration: BoxDecoration(
             color: const Color(0x1ff0d35a),
             borderRadius: BorderRadius.circular(14),
@@ -723,10 +768,10 @@ class _GSDProductBuilderHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Product Builder',
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: 24,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -734,7 +779,7 @@ class _GSDProductBuilderHeader extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'Plan, build, and review $project with GSD.',
-                style: const TextStyle(color: tcMuted, fontSize: 13),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
               ),
             ],
           ),
@@ -946,23 +991,24 @@ class _GSDRoadmapPreview extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0x0f0b0e14),
+        color: context.tcPalette.subtleFill,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0x223b4352)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.65)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.route_outlined, size: 18, color: tcYellow),
-              SizedBox(width: 8),
+              const Icon(Icons.route_outlined, size: 18, color: tcYellow),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Product roadmap preview',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: tcText, fontSize: 13),
+                  style: TextStyle(color: context.tcPalette.text, fontSize: 13),
                 ),
               ),
             ],
@@ -1033,7 +1079,8 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
                     Expanded(
                       child: Text(
                         step.title,
-                        style: const TextStyle(color: tcText, fontSize: 12),
+                        style: TextStyle(
+                            color: context.tcPalette.text, fontSize: 12),
                       ),
                     ),
                     Text(
@@ -1048,8 +1095,8 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   step.description,
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: 11,
                     height: 1.35,
                   ),
@@ -1091,7 +1138,7 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
                   ? Icons.folder_copy_outlined
                   : Icons.create_new_folder_outlined,
               color: found > 0 ? tcGreen : tcMuted,
-              size: 18,
+              size: 16,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1102,7 +1149,8 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
                     found > 0
                         ? '$found/${files.length} planning files found'
                         : 'No product roadmap found yet',
-                    style: const TextStyle(color: tcText, fontSize: 12),
+                    style:
+                        TextStyle(color: context.tcPalette.text, fontSize: 12),
                   ),
                   const SizedBox(height: 3),
                   Text(
@@ -1114,7 +1162,8 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
                         : 'Create a plan or explore this workspace.',
                     maxLines: stackActions ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 11),
                   ),
                 ],
               ),
@@ -1142,9 +1191,10 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
-            color: const Color(0x0f0b0e14),
+            color: context.tcPalette.subtleFill,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0x223b4352)),
+            border: Border.all(
+                color: context.tcPalette.line.withValues(alpha: 0.65)),
           ),
           child: stackActions
               ? Column(
@@ -1330,8 +1380,8 @@ class _GSDSectionHeader extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 16,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -1339,8 +1389,8 @@ class _GSDSectionHeader extends StatelessWidget {
               const SizedBox(height: 5),
               Text(
                 description,
-                style: const TextStyle(
-                  color: tcMuted,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
                   fontSize: 12,
                   height: 1.35,
                 ),
@@ -1424,10 +1474,11 @@ class _GSDTextField extends StatelessWidget {
       controller: controller,
       minLines: minLines,
       maxLines: maxLines,
-      style: const TextStyle(color: tcText, fontSize: 13, height: 1.35),
+      style:
+          TextStyle(color: context.tcPalette.text, fontSize: 13, height: 1.35),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(color: tcMuted, fontSize: 12),
+        labelStyle: TextStyle(color: context.tcPalette.muted, fontSize: 12),
         hintText: hint,
         hintStyle: const TextStyle(color: Color(0xff6f7787), fontSize: 12),
         filled: true,
@@ -1491,7 +1542,8 @@ class _GSDDepthCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     gsdBuildDepthLabel(depth),
-                    style: const TextStyle(color: tcText, fontSize: 13),
+                    style:
+                        TextStyle(color: context.tcPalette.text, fontSize: 13),
                   ),
                 ),
               ],
@@ -1499,8 +1551,8 @@ class _GSDDepthCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               gsdBuildDepthDescription(depth),
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 11,
                 height: 1.35,
               ),
@@ -1530,16 +1582,17 @@ class _GSDPlanningChecklist extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0x0f0b0e14),
+        color: context.tcPalette.subtleFill,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0x223b4352)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.65)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Creating your product plan will run these steps',
-            style: TextStyle(color: tcText, fontSize: 13),
+            style: TextStyle(color: context.tcPalette.text, fontSize: 13),
           ),
           const SizedBox(height: 12),
           for (final row in rows)
@@ -1552,7 +1605,8 @@ class _GSDPlanningChecklist extends StatelessWidget {
                   Expanded(
                     child: Text(
                       row.$2,
-                      style: const TextStyle(color: tcMuted, fontSize: 12),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 12),
                     ),
                   ),
                 ],
@@ -1667,11 +1721,11 @@ class _GSDAdvancedDetails extends StatelessWidget {
           icon: Icon(
             open ? Icons.expand_less : Icons.expand_more,
             size: 16,
-            color: tcMuted,
+            color: context.tcPalette.muted,
           ),
           label: const Text('Advanced details'),
           style: TextButton.styleFrom(
-            foregroundColor: tcMuted,
+            foregroundColor: context.tcPalette.muted,
             textStyle: const TextStyle(fontSize: 12),
             padding: EdgeInsets.zero,
           ),
@@ -1683,30 +1737,33 @@ class _GSDAdvancedDetails extends StatelessWidget {
             margin: const EdgeInsets.only(top: 8),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0x0f0b0e14),
+              color: context.tcPalette.subtleFill,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0x223b4352)),
+              border: Border.all(
+                  color: context.tcPalette.line.withValues(alpha: 0.65)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Command',
-                  style: TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
                 const SizedBox(height: 5),
                 SelectableText(
                   command,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 11,
                     fontFamily: 'monospace',
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Planning files',
-                  style: TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
                 const SizedBox(height: 5),
                 for (final path in paths)
@@ -1753,9 +1810,10 @@ class _GSDWorkflowRail extends StatelessWidget {
             width: 186,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             decoration: BoxDecoration(
-              color: const Color(0x0f0b0e14),
+              color: context.tcPalette.subtleFill,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0x223b4352)),
+              border: Border.all(
+                  color: context.tcPalette.line.withValues(alpha: 0.65)),
             ),
             child: Row(
               children: [
@@ -1783,14 +1841,16 @@ class _GSDWorkflowRail extends StatelessWidget {
                     children: [
                       Text(
                         step.$2,
-                        style: const TextStyle(color: tcText, fontSize: 12),
+                        style: TextStyle(
+                            color: context.tcPalette.text, fontSize: 12),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         step.$3,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: tcMuted, fontSize: 10),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 10),
                       ),
                     ],
                   ),
@@ -1819,31 +1879,33 @@ class _GSDPlanPromptPanel extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0x0f0b0e14),
+        color: context.tcPalette.subtleFill,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0x223b4352)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.65)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.edit_note_outlined, size: 18, color: tcYellow),
-              SizedBox(width: 8),
+              const Icon(Icons.edit_note_outlined, size: 18, color: tcYellow),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Start with a stronger product brief',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: tcText, fontSize: 13),
+                  style: TextStyle(color: context.tcPalette.text, fontSize: 13),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Pick a preset, then edit the inserted command in the composer with your product idea, users, must-have features, and constraints.',
-            style: TextStyle(color: tcMuted, fontSize: 12, height: 1.35),
+            style: TextStyle(
+                color: context.tcPalette.muted, fontSize: 12, height: 1.35),
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -1901,7 +1963,8 @@ class _GSDPresetBriefChip extends StatelessWidget {
       ),
       backgroundColor: const Color(0x11242b3a),
       side: const BorderSide(color: Color(0x263b4352)),
-      labelStyle: const TextStyle(color: tcText, fontSize: 11, height: 1.25),
+      labelStyle:
+          TextStyle(color: context.tcPalette.text, fontSize: 11, height: 1.25),
       onPressed: onTap,
     );
   }
@@ -1948,13 +2011,14 @@ class _GSDActionCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(color: tcText, fontSize: 13),
+                    style:
+                        TextStyle(color: context.tcPalette.text, fontSize: 13),
                   ),
                   const SizedBox(height: 5),
                   Text(
                     description,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 12,
                       height: 1.35,
                     ),
@@ -1963,7 +2027,7 @@ class _GSDActionCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            const Icon(Icons.arrow_forward, size: 16, color: tcMuted),
+            Icon(Icons.arrow_forward, size: 16, color: context.tcPalette.muted),
           ],
         ),
       ),
@@ -1990,7 +2054,7 @@ class _GSDCommandChip extends StatelessWidget {
       tooltip: 'Run $command',
       backgroundColor: const Color(0x11242b3a),
       side: const BorderSide(color: Color(0x263b4352)),
-      labelStyle: const TextStyle(color: tcText, fontSize: 12),
+      labelStyle: TextStyle(color: context.tcPalette.text, fontSize: 12),
       onPressed: () => onRunPrompt(command),
     );
   }
@@ -2051,10 +2115,10 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'New chat',
                   style: TextStyle(
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -2183,7 +2247,8 @@ class _NewChatGuideChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0x10ffffff),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0x223b4352)),
+          border:
+              Border.all(color: context.tcPalette.line.withValues(alpha: 0.65)),
         ),
         child: Row(
           children: [
@@ -2198,8 +2263,8 @@ class _NewChatGuideChip extends StatelessWidget {
                     action.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 12,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -2209,8 +2274,8 @@ class _NewChatGuideChip extends StatelessWidget {
                     action.description,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 11,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -2336,16 +2401,25 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final composerBorder = dropActive ? tcYellow : tcLine;
+    final palette = context.tcPalette;
+    final composerBorder = dropActive ? palette.yellow : palette.line;
     if (mobileLayout) {
       return _buildMobileComposer(context, composerBorder);
     }
     final composer = Container(
-      color: tcConversationBackground,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: palette.darkPanels
+              ? [const Color(0x00000000), const Color(0xee000000)]
+              : const [Color(0x00ffffff), Color(0xeeeff8ff)],
+        ),
+      ),
       padding: padding,
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 850),
+          constraints: const BoxConstraints(maxWidth: 980),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2384,71 +2458,84 @@ class _Composer extends StatelessWidget {
                   );
                 },
               ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tcSurface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: composerBorder,
-                    width: dropActive ? 1.6 : 1,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x66000000),
-                      blurRadius: 22,
-                      offset: Offset(0, 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color:
+                          palette.darkPanels ? palette.surface : _tcGlassPanel,
+                      borderRadius: BorderRadius.circular(24),
+                      border: dropActive || palette.darkPanels
+                          ? Border.all(
+                              color: dropActive
+                                  ? palette.blue.withValues(alpha: 0.7)
+                                  : palette.line,
+                              width: dropActive ? 1.6 : 1,
+                            )
+                          : null,
+                      boxShadow: palette.darkPanels
+                          ? [
+                              const BoxShadow(
+                                color: Color(0x99000000),
+                                blurRadius: 18,
+                                offset: Offset(0, 8),
+                              ),
+                            ]
+                          : _tcRaisedSoftShadows(blur: 24),
                     ),
-                  ],
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (attachments.isNotEmpty) ...[
-                        _AttachmentStrip(
-                          attachments: attachments,
-                          onRemove: onRemoveAttachment,
-                        ),
-                        const SizedBox(height: 8),
-                      ] else if (dropActive) ...[
-                        const _DropHint(),
-                        const SizedBox(height: 8),
-                      ],
-                      _ComposerTextInput(
-                        controller: controller,
-                        focusNode: focusNode,
-                        mobileLayout: false,
-                        uiMode: uiMode,
-                        onSubmit: onSubmit,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 14, 16, 12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (attachments.isNotEmpty) ...[
+                            _AttachmentStrip(
+                              attachments: attachments,
+                              onRemove: onRemoveAttachment,
+                            ),
+                            const SizedBox(height: 8),
+                          ] else if (dropActive) ...[
+                            const _DropHint(),
+                            const SizedBox(height: 8),
+                          ],
+                          _ComposerTextInput(
+                            controller: controller,
+                            focusNode: focusNode,
+                            mobileLayout: false,
+                            uiMode: uiMode,
+                            onSubmit: onSubmit,
+                          ),
+                          const SizedBox(height: 8),
+                          _ComposerQuickActions(
+                            onInsertQuickPrompt: onInsertQuickPrompt,
+                          ),
+                          const SizedBox(height: 6),
+                          _ComposerFooter(
+                            busy: busy,
+                            attachments: attachments,
+                            permissionMode: permissionMode,
+                            uiMode: uiMode,
+                            contextWindow: contextWindow,
+                            skills: skills,
+                            activeSkills: activeSkills,
+                            skillsLoading: skillsLoading,
+                            onPickAttachments: onPickAttachments,
+                            onPickVoiceAudio: onPickVoiceAudio,
+                            onOpenPlugins: onOpenPlugins,
+                            onRefreshSkills: onRefreshSkills,
+                            onAddSkillToChat: onAddSkillToChat,
+                            voiceRecording: voiceRecording,
+                            voiceTranscribing: voiceTranscribing,
+                            onSelectPermissionMode: onSelectPermissionMode,
+                            onSelectUIMode: onSelectUIMode,
+                            onStopTurn: onStopTurn,
+                            onSubmit: onSubmit,
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 10),
-                      _ComposerQuickActions(
-                        onInsertQuickPrompt: onInsertQuickPrompt,
-                      ),
-                      const SizedBox(height: 8),
-                      _ComposerFooter(
-                        busy: busy,
-                        attachments: attachments,
-                        permissionMode: permissionMode,
-                        uiMode: uiMode,
-                        contextWindow: contextWindow,
-                        skills: skills,
-                        activeSkills: activeSkills,
-                        skillsLoading: skillsLoading,
-                        onPickAttachments: onPickAttachments,
-                        onPickVoiceAudio: onPickVoiceAudio,
-                        onOpenPlugins: onOpenPlugins,
-                        onRefreshSkills: onRefreshSkills,
-                        onAddSkillToChat: onAddSkillToChat,
-                        voiceRecording: voiceRecording,
-                        voiceTranscribing: voiceTranscribing,
-                        onSelectPermissionMode: onSelectPermissionMode,
-                        onSelectUIMode: onSelectUIMode,
-                        onStopTurn: onStopTurn,
-                        onSubmit: onSubmit,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -2494,10 +2581,22 @@ class _Composer extends StatelessWidget {
   }
 
   Widget _buildMobileComposer(BuildContext context, Color composerBorder) {
+    final palette = context.tcPalette;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final hasContextProgress = (contextWindow?.max ?? 0) > 0;
     return Container(
-      color: tcConversationBackground,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: palette.darkPanels
+              ? [
+                  palette.conversationBackground.withValues(alpha: 0),
+                  palette.conversationBackground
+                ]
+              : const [Color(0x00ffffff), Color(0xeeeff8ff)],
+        ),
+      ),
       padding: padding,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2537,132 +2636,153 @@ class _Composer extends StatelessWidget {
               );
             },
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tcSurface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: composerBorder),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x66000000),
-                  blurRadius: 18,
-                  offset: Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (attachments.isNotEmpty) ...[
-                    _AttachmentStrip(
-                      attachments: attachments,
-                      onRemove: onRemoveAttachment,
-                    ),
-                    const SizedBox(height: 6),
-                  ],
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      _MobileAttachSkillMenu(
-                        busy: busy,
-                        attachments: attachments,
-                        skills: skills,
-                        activeSkills: activeSkills,
-                        loading: skillsLoading,
-                        onPickAttachments: onPickAttachments,
-                        onOpenPlugins: onOpenPlugins,
-                        onRefreshSkills: onRefreshSkills,
-                        onAddSkill: onAddSkillToChat,
-                      ),
-                      const SizedBox(width: 6),
-                      _MobileComposerIconButton(
-                        tooltip: voiceTranscribing
-                            ? 'Transcribing voice audio'
-                            : voiceRecording
-                                ? 'Stop voice recording'
-                                : 'Record voice input',
-                        icon: voiceTranscribing
-                            ? Icons.graphic_eq
-                            : voiceRecording
-                                ? Icons.stop_circle_outlined
-                                : Icons.mic_none_outlined,
-                        selected: voiceRecording || voiceTranscribing,
-                        selectedColor: tcYellow,
-                        selectedBackground: const Color(0x22f0d35a),
-                        onTap: voiceTranscribing ? null : onPickVoiceAudio,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: const Color(0x1a0b0e14),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0x223b4352)),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 2,
-                            ),
-                            child: _ComposerTextInput(
-                              controller: controller,
-                              focusNode: focusNode,
-                              mobileLayout: true,
-                              uiMode: uiMode,
-                              onSubmit: onSubmit,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      if (busy)
-                        _MobileComposerIconButton(
-                          tooltip: 'Stop current turn',
-                          icon: Icons.stop_rounded,
-                          selected: true,
-                          selectedColor: tcRed,
-                          selectedBackground: const Color(0x22ff6b8a),
-                          onTap: onStopTurn,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(30),
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color:
+                      palette.darkPanels ? palette.surface : _tcGlassPanelSoft,
+                  borderRadius: BorderRadius.circular(30),
+                  border: dropActive || palette.darkPanels
+                      ? Border.all(
+                          color: dropActive
+                              ? palette.blue.withValues(alpha: 0.7)
+                              : palette.line,
+                          width: dropActive ? 1.6 : 1,
                         )
-                      else if (hasContextProgress)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: _ComposerContextProgress(
-                            contextWindow: contextWindow,
+                      : null,
+                  boxShadow: palette.darkPanels
+                      ? [
+                          const BoxShadow(
+                            color: Color(0x99000000),
+                            blurRadius: 18,
+                            offset: Offset(0, 8),
                           ),
-                        ),
-                      const SizedBox(width: 6),
-                      _MobileComposerSendButton(
-                        busy: busy,
-                        onSubmit: onSubmit,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
+                        ]
+                      : _tcRaisedSoftShadows(
+                          blur: 22, offset: const Offset(6, 7)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: _MobileQuickActionScroller(
-                          onInsertQuickPrompt: onInsertQuickPrompt,
+                      if (attachments.isNotEmpty) ...[
+                        _AttachmentStrip(
+                          attachments: attachments,
+                          onRemove: onRemoveAttachment,
                         ),
+                        const SizedBox(height: 6),
+                      ],
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          _MobileAttachSkillMenu(
+                            busy: busy,
+                            attachments: attachments,
+                            skills: skills,
+                            activeSkills: activeSkills,
+                            loading: skillsLoading,
+                            onPickAttachments: onPickAttachments,
+                            onOpenPlugins: onOpenPlugins,
+                            onRefreshSkills: onRefreshSkills,
+                            onAddSkill: onAddSkillToChat,
+                          ),
+                          const SizedBox(width: 6),
+                          _MobileComposerIconButton(
+                            tooltip: voiceTranscribing
+                                ? 'Transcribing voice audio'
+                                : voiceRecording
+                                    ? 'Stop voice recording'
+                                    : 'Record voice input',
+                            icon: voiceTranscribing
+                                ? Icons.graphic_eq
+                                : voiceRecording
+                                    ? Icons.stop_circle_outlined
+                                    : Icons.mic_none_outlined,
+                            selected: voiceRecording || voiceTranscribing,
+                            selectedColor: tcYellow,
+                            selectedBackground: const Color(0x22f0d35a),
+                            onTap: voiceTranscribing ? null : onPickVoiceAudio,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: palette.darkPanels
+                                    ? palette.conversationBackground
+                                    : const Color(0x1a0b0e14),
+                                borderRadius: BorderRadius.circular(16),
+                                border: palette.darkPanels
+                                    ? Border.all(color: palette.line)
+                                    : null,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 2,
+                                ),
+                                child: _ComposerTextInput(
+                                  controller: controller,
+                                  focusNode: focusNode,
+                                  mobileLayout: true,
+                                  uiMode: uiMode,
+                                  onSubmit: onSubmit,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          if (busy)
+                            _MobileComposerIconButton(
+                              tooltip: 'Stop current turn',
+                              icon: Icons.stop_rounded,
+                              selected: true,
+                              selectedColor: tcRed,
+                              selectedBackground: const Color(0x22ff6b8a),
+                              onTap: onStopTurn,
+                            )
+                          else if (hasContextProgress)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: _ComposerContextProgress(
+                                contextWindow: contextWindow,
+                              ),
+                            ),
+                          const SizedBox(width: 6),
+                          _MobileComposerSendButton(
+                            busy: busy,
+                            onSubmit: onSubmit,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      _WorkflowModeMenu(
-                        value: uiMode,
-                        onSelected: onSelectUIMode,
-                        compact: true,
-                      ),
-                      const SizedBox(width: 8),
-                      _PermissionModeMenu(
-                        value: permissionMode,
-                        onSelected: onSelectPermissionMode,
-                        compact: true,
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _MobileQuickActionScroller(
+                              onInsertQuickPrompt: onInsertQuickPrompt,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _WorkflowModeMenu(
+                            value: uiMode,
+                            onSelected: onSelectUIMode,
+                            compact: true,
+                          ),
+                          const SizedBox(width: 8),
+                          _PermissionModeMenu(
+                            value: permissionMode,
+                            onSelected: onSelectPermissionMode,
+                            compact: true,
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -2721,8 +2841,11 @@ class _ComposerTextInput extends StatelessWidget {
             : featureManagerMode
                 ? 'feature manager:'
                 : 'skill:';
+    final palette = context.tcPalette;
+    final plainTextColor =
+        palette.darkPanels ? palette.text : _tcLightComposerPlainText;
     final inputStyle = DefaultTextStyle.of(context).style.copyWith(
-          color: tcText,
+          color: plainTextColor,
           fontSize: mobileLayout ? 15 : null,
           fontWeight: tcAppFontWeight,
         );
@@ -2764,8 +2887,8 @@ class _ComposerTextInput extends StatelessWidget {
               child: TextField(
                 controller: controller,
                 focusNode: focusNode,
-                minLines: 1,
-                maxLines: mobileLayout ? 4 : 5,
+                minLines: mobileLayout ? 1 : 2,
+                maxLines: mobileLayout ? 5 : 8,
                 keyboardType: TextInputType.multiline,
                 textInputAction: mobileLayout
                     ? TextInputAction.send
@@ -2783,11 +2906,15 @@ class _ComposerTextInput extends StatelessWidget {
                                   : mobileLayout
                                       ? 'Ask TasteCode'
                                       : 'Ask for follow-up changes or drop files',
-                  hintStyle: const TextStyle(color: tcMuted),
+                  hintStyle: TextStyle(
+                    color: palette.darkPanels
+                        ? palette.muted
+                        : _tcLightComposerPlainText.withValues(alpha: 0.58),
+                  ),
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
-                    vertical: mobileLayout ? 9 : 0,
+                    vertical: mobileLayout ? 10 : 2,
                   ),
                 ),
                 onSubmitted: (_) => onSubmit(),
@@ -2834,15 +2961,14 @@ class _MobileQuickActionScroller extends StatelessWidget {
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0x14000000),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: const Color(0x223b4352)),
+                decoration: _tcNeoKeyDecoration(
+                  shape: BoxShape.rectangle,
+                  radius: 999,
                 ),
                 child: Text(
                   action.$1,
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: 11,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -2882,6 +3008,7 @@ class _MobileAttachSkillMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     final activeIds = activeSkills.map((skill) => skill.id).toSet();
     final availableSkills = skills
         .where((skill) =>
@@ -2889,12 +3016,13 @@ class _MobileAttachSkillMenu extends StatelessWidget {
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
-    final selectedColor = activeSkills.isNotEmpty ? tcYellow : tcBlue;
+    final selectedColor =
+        activeSkills.isNotEmpty ? palette.yellow : palette.blue;
     return PopupMenuButton<_SkillPickerAction>(
       tooltip: busy
           ? 'Attach files, plugins, or skills to the next queued message'
           : 'Attach files, plugins, or skills',
-      color: tcSurface,
+      color: context.tcPalette.surface,
       onOpened: () {
         if (!loading && skills.isEmpty) {
           unawaited(onRefreshSkills());
@@ -2927,8 +3055,8 @@ class _MobileAttachSkillMenu extends StatelessWidget {
                   busy
                       ? 'Attach image or file to queued message'
                       : 'Attach image or file',
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -2938,18 +3066,18 @@ class _MobileAttachSkillMenu extends StatelessWidget {
           ),
         ),
         const PopupMenuDivider(),
-        const PopupMenuItem<_SkillPickerAction>(
-          value: _SkillPickerAction.openMarketplace(),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.openMarketplace(),
           child: Row(
             children: [
-              Icon(Icons.extension_outlined,
+              const Icon(Icons.extension_outlined,
                   color: Color(0xff7dd3fc), size: 18),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Browse plugins & skills',
                   style: TextStyle(
-                    color: tcText,
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -2964,14 +3092,14 @@ class _MobileAttachSkillMenu extends StatelessWidget {
             children: [
               Icon(
                 loading ? Icons.sync : Icons.refresh,
-                color: tcMuted,
+                color: context.tcPalette.muted,
                 size: 18,
               ),
               const SizedBox(width: 10),
               Text(
                 loading ? 'Loading skills…' : 'Refresh skill list',
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -2989,7 +3117,7 @@ class _MobileAttachSkillMenu extends StatelessWidget {
                   : activeSkills.isEmpty
                       ? 'No skills found yet'
                       : 'All loaded skills are already active',
-              style: const TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
           )
         else
@@ -3009,8 +3137,8 @@ class _MobileAttachSkillMenu extends StatelessWidget {
                           skill.name.trim().isEmpty ? skill.slug : skill.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: tcText,
+                          style: TextStyle(
+                            color: context.tcPalette.text,
                             fontSize: 13,
                             fontWeight: tcAppFontWeight,
                           ),
@@ -3019,7 +3147,8 @@ class _MobileAttachSkillMenu extends StatelessWidget {
                           skill.sourceLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: tcMuted, fontSize: 11),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 11),
                         ),
                       ],
                     ),
@@ -3029,21 +3158,15 @@ class _MobileAttachSkillMenu extends StatelessWidget {
             ),
       ],
       child: Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: selected
-              ? Color.alphaBlend(
-                  selectedColor.withValues(alpha: 0.14), tcSurface)
-              : const Color(0x10ffffff),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? selectedColor.withValues(alpha: 0.45) : tcLine,
-          ),
+        width: 38,
+        height: 38,
+        decoration: _tcNeoKeyDecoration(
+          selected: selected,
+          selectedColor: selectedColor,
         ),
         child: Icon(
           activeSkills.isNotEmpty ? Icons.extension_outlined : Icons.add,
-          color: selected ? selectedColor : tcMuted,
+          color: selected ? selectedColor : context.tcPalette.muted,
           size: 20,
         ),
       ),
@@ -3076,18 +3199,15 @@ class _MobileComposerIconButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
         child: Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: selected ? selectedBackground : const Color(0x10ffffff),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: selected ? selectedColor.withValues(alpha: 0.45) : tcLine,
-            ),
+          width: 38,
+          height: 38,
+          decoration: _tcNeoKeyDecoration(
+            selected: selected,
+            selectedColor: selectedColor,
           ),
           child: Icon(
             icon,
-            color: selected ? selectedColor : tcMuted,
+            color: selected ? selectedColor : context.tcPalette.muted,
             size: 20,
           ),
         ),
@@ -3113,16 +3233,17 @@ class _MobileComposerSendButton extends StatelessWidget {
         onTap: onSubmit,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: busy ? tcBlue : tcYellow,
-            shape: BoxShape.circle,
+          width: 40,
+          height: 40,
+          decoration: _tcNeoKeyDecoration(
+            selected: true,
+            selectedColor:
+                busy ? context.tcPalette.blue : context.tcPalette.yellow,
           ),
           child: Icon(
             busy ? Icons.playlist_add : Icons.arrow_upward,
             size: 21,
-            color: const Color(0xff171c28),
+            color: context.tcPalette.text,
           ),
         ),
       ),
@@ -3178,16 +3299,18 @@ class _ComposerFooter extends StatelessWidget {
     final leftGroup = _ComposerFooterGroup(
       alignment: WrapAlignment.start,
       children: [
-        _attachButton(),
-        _voiceButton(),
-        _SkillPickerMenu(
+        _ComposerAttachSkillMenu(
+          busy: busy,
+          attachments: attachments,
           skills: skills,
           activeSkills: activeSkills,
           loading: skillsLoading,
+          onPickAttachments: onPickAttachments,
           onOpenPlugins: onOpenPlugins,
           onRefreshSkills: onRefreshSkills,
           onAddSkill: onAddSkillToChat,
         ),
+        _voiceButton(),
         _WorkflowModeMenu(
           value: uiMode,
           onSelected: onSelectUIMode,
@@ -3244,38 +3367,6 @@ class _ComposerFooter extends StatelessWidget {
     );
   }
 
-  Widget _attachButton() {
-    return Tooltip(
-      message: busy
-          ? 'Attach image or file to the next queued message'
-          : 'Attach image or file',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onPickAttachments,
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: attachments.isNotEmpty
-                ? const Color(0x22f0d35a)
-                : const Color(0x10ffffff),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: attachments.isNotEmpty
-                  ? const Color(0x77f0d35a)
-                  : const Color(0x223b4352),
-            ),
-          ),
-          child: const Icon(
-            Icons.attach_file,
-            color: tcMuted,
-            size: 18,
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _voiceButton() {
     return Tooltip(
       message: voiceTranscribing
@@ -3287,8 +3378,8 @@ class _ComposerFooter extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: voiceTranscribing ? null : onPickVoiceAudio,
         child: Container(
-          width: 32,
-          height: 32,
+          width: 30,
+          height: 30,
           decoration: BoxDecoration(
             color: voiceRecording || voiceTranscribing
                 ? const Color(0x22f0d35a)
@@ -3318,7 +3409,7 @@ class _ComposerFooter extends StatelessWidget {
     return Text(
       '${attachments.length} files',
       style: const TextStyle(
-        color: tcMuted,
+        color: tcLightMuted,
         fontSize: 12,
         fontWeight: tcAppFontWeight,
       ),
@@ -3332,8 +3423,8 @@ class _ComposerFooter extends StatelessWidget {
         onTap: onStopTurn,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          width: 34,
-          height: 34,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
             color: const Color(0x22ff6b8a),
             shape: BoxShape.circle,
@@ -3358,8 +3449,8 @@ class _ComposerFooter extends StatelessWidget {
         onTap: onSubmit,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          width: 34,
-          height: 34,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
             color: busy ? const Color(0xff7dd3fc) : tcYellow,
             shape: BoxShape.circle,
@@ -3462,26 +3553,32 @@ class _ComposerFooterGroup extends StatelessWidget {
     return Wrap(
       alignment: alignment,
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 8,
+      spacing: 6,
+      runSpacing: 5,
       children: children,
     );
   }
 }
 
-class _SkillPickerMenu extends StatelessWidget {
-  const _SkillPickerMenu({
+class _ComposerAttachSkillMenu extends StatelessWidget {
+  const _ComposerAttachSkillMenu({
+    required this.busy,
+    required this.attachments,
     required this.skills,
     required this.activeSkills,
     required this.loading,
+    required this.onPickAttachments,
     required this.onOpenPlugins,
     required this.onRefreshSkills,
     required this.onAddSkill,
   });
 
+  final bool busy;
+  final List<ChatAttachment> attachments;
   final List<SkillCatalogEntry> skills;
   final List<ActiveSkillRef> activeSkills;
   final bool loading;
+  final VoidCallback onPickAttachments;
   final VoidCallback onOpenPlugins;
   final Future<void> Function() onRefreshSkills;
   final ValueChanged<SkillCatalogEntry> onAddSkill;
@@ -3494,11 +3591,18 @@ class _SkillPickerMenu extends StatelessWidget {
             skill.id.trim().isNotEmpty && !activeIds.contains(skill.id))
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final activeCount = activeSkills.length;
-    final color = activeCount > 0 ? tcYellow : const Color(0xff7dd3fc);
+    final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
+    final color = activeSkills.isNotEmpty
+        ? tcYellow
+        : attachments.isNotEmpty
+            ? tcBlue
+            : tcMuted;
+    final totalSelected = attachments.length + activeSkills.length;
     return PopupMenuButton<_SkillPickerAction>(
-      tooltip: 'Select plugins or skills',
-      color: tcSurface,
+      tooltip: busy
+          ? 'Attach file, image, plugin, or skill to the next queued message'
+          : 'Attach file, image, plugin, or skill',
+      color: context.tcPalette.surface,
       onOpened: () {
         if (!loading && skills.isEmpty) {
           unawaited(onRefreshSkills());
@@ -3507,7 +3611,7 @@ class _SkillPickerMenu extends StatelessWidget {
       onSelected: (action) {
         switch (action.kind) {
           case _SkillPickerActionKind.attachFile:
-            break;
+            onPickAttachments();
           case _SkillPickerActionKind.openMarketplace:
             onOpenPlugins();
           case _SkillPickerActionKind.refreshSkills:
@@ -3520,18 +3624,40 @@ class _SkillPickerMenu extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        const PopupMenuItem<_SkillPickerAction>(
-          value: _SkillPickerAction.openMarketplace(),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.attachFile(),
           child: Row(
             children: [
-              Icon(Icons.extension_outlined,
+              const Icon(Icons.attach_file, color: tcBlue, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  busy
+                      ? 'Attach image or file to queued message'
+                      : 'Attach image or file',
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.openMarketplace(),
+          child: Row(
+            children: [
+              const Icon(Icons.extension_outlined,
                   color: Color(0xff7dd3fc), size: 18),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Browse plugins & skills',
                   style: TextStyle(
-                    color: tcText,
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -3546,14 +3672,14 @@ class _SkillPickerMenu extends StatelessWidget {
             children: [
               Icon(
                 loading ? Icons.sync : Icons.refresh,
-                color: tcMuted,
+                color: context.tcPalette.muted,
                 size: 18,
               ),
               const SizedBox(width: 10),
               Text(
                 loading ? 'Loading skills…' : 'Refresh skill list',
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -3571,7 +3697,7 @@ class _SkillPickerMenu extends StatelessWidget {
                   : activeSkills.isEmpty
                       ? 'No skills found yet'
                       : 'All loaded skills are already active',
-              style: const TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
           )
         else
@@ -3591,8 +3717,8 @@ class _SkillPickerMenu extends StatelessWidget {
                           skill.name.trim().isEmpty ? skill.slug : skill.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: tcText,
+                          style: TextStyle(
+                            color: context.tcPalette.text,
                             fontSize: 13,
                             fontWeight: tcAppFontWeight,
                           ),
@@ -3601,7 +3727,8 @@ class _SkillPickerMenu extends StatelessWidget {
                           skill.sourceLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: tcMuted, fontSize: 11),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 11),
                         ),
                       ],
                     ),
@@ -3610,21 +3737,42 @@ class _SkillPickerMenu extends StatelessWidget {
               ),
             ),
       ],
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.extension_outlined, color: color, size: 16),
-          const SizedBox(width: 5),
-          Text(
-            activeCount == 0 ? 'Plugins & skills' : 'Skills ($activeCount)',
-            style: TextStyle(
-              color: color,
-              fontWeight: tcAppFontWeight,
-              fontSize: 12,
-            ),
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        padding: EdgeInsets.symmetric(
+          horizontal: totalSelected > 0 ? 9 : 0,
+          vertical: 0,
+        ),
+        height: 32,
+        decoration: BoxDecoration(
+          color: selected
+              ? Color.alphaBlend(color.withValues(alpha: 0.12), tcSurface)
+              : const Color(0x10ffffff),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? color.withValues(alpha: 0.45)
+                : const Color(0x223b4352),
           ),
-          Icon(Icons.expand_more, color: color, size: 16),
-        ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.add, color: color, size: 18),
+            if (totalSelected > 0) ...[
+              const SizedBox(width: 5),
+              Text(
+                '$totalSelected',
+                style: TextStyle(
+                  color: color,
+                  fontWeight: tcAppStrongFontWeight,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -3673,7 +3821,7 @@ class _WorkflowModeMenu extends StatelessWidget {
     final color = _workflowModeColor(value);
     return PopupMenuButton<TasteCodeUIMode>(
       tooltip: 'Workflow mode',
-      color: tcSurface,
+      color: context.tcPalette.surface,
       onSelected: onSelected,
       itemBuilder: (context) => TasteCodeUIMode.values.map((mode) {
         final selected = value == mode;
@@ -3691,8 +3839,8 @@ class _WorkflowModeMenu extends StatelessWidget {
                   children: [
                     Text(
                       tasteCodeUIModeLabel(mode),
-                      style: const TextStyle(
-                        color: tcText,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
                         fontSize: 13,
                         fontWeight: tcAppFontWeight,
                       ),
@@ -3701,7 +3849,8 @@ class _WorkflowModeMenu extends StatelessWidget {
                       _workflowModeDescription(mode),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: tcMuted, fontSize: 11),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 11),
                     ),
                   ],
                 ),
@@ -3713,8 +3862,8 @@ class _WorkflowModeMenu extends StatelessWidget {
       }).toList(),
       child: compact
           ? Container(
-              width: 34,
-              height: 34,
+              width: 32,
+              height: 32,
               decoration: BoxDecoration(
                 color:
                     Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface),
@@ -3798,7 +3947,7 @@ class _PermissionModeMenu extends StatelessWidget {
     final color = permissionModeColor(normalized);
     return PopupMenuButton<String>(
       tooltip: 'Permission mode',
-      color: tcSurface,
+      color: context.tcPalette.surface,
       onSelected: onSelected,
       itemBuilder: (context) => permissionModeOptions.map((mode) {
         final selected = normalized == mode;
@@ -3816,8 +3965,8 @@ class _PermissionModeMenu extends StatelessWidget {
                   children: [
                     Text(
                       permissionModeLabel(mode),
-                      style: const TextStyle(
-                        color: tcText,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
                         fontSize: 13,
                         fontWeight: tcAppFontWeight,
                       ),
@@ -3826,7 +3975,8 @@ class _PermissionModeMenu extends StatelessWidget {
                       permissionModeDescription(mode),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: tcMuted, fontSize: 11),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 11),
                     ),
                   ],
                 ),
@@ -3838,8 +3988,8 @@ class _PermissionModeMenu extends StatelessWidget {
       }).toList(),
       child: compact
           ? Container(
-              width: 34,
-              height: 34,
+              width: 32,
+              height: 32,
               decoration: BoxDecoration(
                 color:
                     Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface),
@@ -3901,7 +4051,12 @@ class _ComposerGitBranch extends StatelessWidget {
       message: 'Switch Git branch',
       child: PopupMenuButton<String>(
         tooltip: 'Switch Git branch',
-        color: tcSurface,
+        color: context.tcPalette.surface,
+        constraints: const BoxConstraints(
+          maxHeight: 280,
+          minWidth: 260,
+          maxWidth: 360,
+        ),
         onSelected: onSelected,
         itemBuilder: (context) => [
           for (final branch in branches)
@@ -3947,8 +4102,8 @@ class _ComposerGitBranch extends StatelessWidget {
                             ].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: tcMuted,
+                            style: TextStyle(
+                              color: context.tcPalette.muted,
                               fontSize: 11,
                             ),
                           ),
@@ -3988,16 +4143,33 @@ class _ComposerMetaPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = error
-        ? const Color(0x44ff6b8a)
-        : color == tcToolRunningText
-            ? const Color(0x183b4352)
-            : color.withValues(alpha: 0.18);
-    final backgroundColor = error
-        ? const Color(0x0cff6b8a)
-        : color == tcToolRunningText
-            ? Colors.transparent
-            : color.withValues(alpha: 0.035);
+    final palette = context.tcPalette;
+    final lightMode = !palette.darkPanels;
+    final plainColor = lightMode ? _tcLightComposerPlainText : valueColor;
+    final mutedColor = lightMode
+        ? _tcLightComposerPlainText.withValues(alpha: 0.68)
+        : palette.muted;
+    final iconColor = error
+        ? tcRed
+        : loading
+            ? tcYellow
+            : lightMode
+                ? _tcLightComposerPlainText
+                : color;
+    final borderColor = lightMode
+        ? Colors.transparent
+        : error
+            ? const Color(0x44ff6b8a)
+            : color == tcToolRunningText
+                ? const Color(0x183b4352)
+                : color.withValues(alpha: 0.18);
+    final backgroundColor = lightMode
+        ? Colors.transparent
+        : error
+            ? const Color(0x0cff6b8a)
+            : color == tcToolRunningText
+                ? Colors.transparent
+                : color.withValues(alpha: 0.035);
     return Container(
       height: 24,
       constraints: const BoxConstraints(maxWidth: 210),
@@ -4005,7 +4177,7 @@ class _ComposerMetaPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: backgroundColor,
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: borderColor),
+        border: lightMode ? null : Border.all(color: borderColor),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -4013,17 +4185,13 @@ class _ComposerMetaPill extends StatelessWidget {
           Icon(
             loading ? Icons.sync : icon,
             size: 12,
-            color: error
-                ? tcRed
-                : loading
-                    ? tcYellow
-                    : color,
+            color: iconColor,
           ),
           const SizedBox(width: 5),
           Text(
             label,
-            style: const TextStyle(
-              color: tcMuted,
+            style: TextStyle(
+              color: mutedColor,
               fontSize: 9,
               fontWeight: tcAppFontWeight,
             ),
@@ -4035,7 +4203,7 @@ class _ComposerMetaPill extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: error ? tcRed : valueColor,
+                color: error ? tcRed : plainColor,
                 fontSize: 11,
                 fontWeight: tcAppFontWeight,
               ),
@@ -4045,7 +4213,7 @@ class _ComposerMetaPill extends StatelessWidget {
             const SizedBox(width: 2),
             Icon(
               Icons.expand_more,
-              color: error ? tcRed : tcMuted,
+              color: error ? tcRed : mutedColor,
               size: 13,
             ),
           ],
@@ -4096,7 +4264,7 @@ class _ComposerProviderMenu extends StatelessWidget {
     }
     return PopupMenuButton<String>(
       tooltip: tooltip,
-      color: tcSurface,
+      color: context.tcPalette.surface,
       enabled: !loading,
       onSelected: (id) {
         final choice = menuChoices.firstWhere(
@@ -4199,7 +4367,7 @@ class _ComposerModelMenu extends StatelessWidget {
     );
     return PopupMenuButton<String>(
       tooltip: tooltip,
-      color: tcSurface,
+      color: context.tcPalette.surface,
       enabled: !loading,
       onSelected: (value) async {
         if (value == '__custom_model__') {
@@ -4233,8 +4401,8 @@ class _ComposerModelMenu extends StatelessWidget {
                     model,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 13,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -4244,16 +4412,17 @@ class _ComposerModelMenu extends StatelessWidget {
             ),
           ),
         if (models.isNotEmpty) const PopupMenuDivider(),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: '__custom_model__',
           child: Row(
             children: [
-              Icon(Icons.edit_outlined, color: tcMuted, size: 17),
-              SizedBox(width: 10),
+              Icon(Icons.edit_outlined,
+                  color: context.tcPalette.muted, size: 17),
+              const SizedBox(width: 10),
               Text(
                 'Custom model...',
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -4275,19 +4444,19 @@ class _ComposerModelMenu extends StatelessWidget {
         context: context,
         builder: (context) {
           return AlertDialog(
-            backgroundColor: tcSurface,
-            title: const Text(
+            backgroundColor: context.tcPalette.surface,
+            title: Text(
               'Model',
-              style: TextStyle(color: tcText),
+              style: TextStyle(color: context.tcPalette.text),
             ),
             content: TextField(
               controller: controller,
               autofocus: true,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'model name',
-                hintStyle: TextStyle(color: tcMuted),
+                hintStyle: TextStyle(color: context.tcPalette.muted),
               ),
-              style: const TextStyle(color: tcText),
+              style: TextStyle(color: context.tcPalette.text),
               onSubmitted: (value) => Navigator.of(context).pop(value),
             ),
             actions: [
@@ -4387,7 +4556,8 @@ class _AttachmentChip extends StatelessWidget {
                   attachment.kind,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: tcMuted, fontSize: 10),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 10),
                 ),
               ],
             ),
@@ -4396,7 +4566,7 @@ class _AttachmentChip extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             tooltip: 'Remove attachment',
             onPressed: onRemove,
-            icon: const Icon(Icons.close, color: tcMuted, size: 15),
+            icon: Icon(Icons.close, color: context.tcPalette.muted, size: 15),
           ),
         ],
       ),
@@ -4459,13 +4629,14 @@ class _QueuedInputPopup extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.playlist_add, size: 16, color: tcMuted),
+                Icon(Icons.playlist_add,
+                    size: 16, color: context.tcPalette.muted),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Queued messages',
                     style: TextStyle(
-                      color: tcText,
+                      color: context.tcPalette.text,
                       fontWeight: tcAppFontWeight,
                       fontSize: 12,
                     ),
@@ -4473,7 +4644,8 @@ class _QueuedInputPopup extends StatelessWidget {
                 ),
                 Text(
                   '${queuedInputs.length}',
-                  style: const TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ],
             ),
@@ -4495,8 +4667,8 @@ class _QueuedInputPopup extends StatelessWidget {
                           child: Center(
                             child: Text(
                               '${index + 1}',
-                              style: const TextStyle(
-                                color: tcMuted,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
                                 fontSize: 10,
                                 fontWeight: tcAppFontWeight,
                               ),
@@ -4509,8 +4681,8 @@ class _QueuedInputPopup extends StatelessWidget {
                             item.preview,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: tcText,
+                            style: TextStyle(
+                              color: context.tcPalette.text,
                               fontSize: 12,
                               height: 1.25,
                               fontWeight: tcAppFontWeight,
@@ -4523,8 +4695,8 @@ class _QueuedInputPopup extends StatelessWidget {
                             padding: const EdgeInsets.only(top: 2, right: 4),
                             child: Text(
                               '${item.attachments.length} files',
-                              style: const TextStyle(
-                                color: tcMuted,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
                                 fontSize: 10,
                                 fontWeight: tcAppFontWeight,
                               ),
@@ -4533,9 +4705,10 @@ class _QueuedInputPopup extends StatelessWidget {
                         InkWell(
                           borderRadius: BorderRadius.circular(999),
                           onTap: () => onRemove(item),
-                          child: const Padding(
-                            padding: EdgeInsets.all(3),
-                            child: Icon(Icons.close, color: tcMuted, size: 15),
+                          child: Padding(
+                            padding: const EdgeInsets.all(3),
+                            child: Icon(Icons.close,
+                                color: context.tcPalette.muted, size: 15),
                           ),
                         ),
                       ],
@@ -4591,13 +4764,13 @@ class _TodoPopupState extends State<_TodoPopup> {
           children: [
             Row(
               children: [
-                const Icon(Icons.task_alt, size: 16, color: tcMuted),
+                Icon(Icons.task_alt, size: 16, color: context.tcPalette.muted),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Todos',
                     style: TextStyle(
-                      color: tcText,
+                      color: context.tcPalette.text,
                       fontWeight: tcAppFontWeight,
                       fontSize: 12,
                     ),
@@ -4605,7 +4778,8 @@ class _TodoPopupState extends State<_TodoPopup> {
                 ),
                 Text(
                   '${progress.completed}/${progress.total} $percent%',
-                  style: const TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ],
             ),
@@ -4640,11 +4814,12 @@ class _TodoPopupState extends State<_TodoPopup> {
                     final done = todo.status == TodoStatus.completed;
                     final active = todo.status == TodoStatus.inProgress;
                     final color = done
-                        ? tcGreen
+                        ? context.tcPalette.green
                         : active
-                            ? tcYellow
-                            : tcMuted;
-                    final textColor = done ? tcMuted : tcText;
+                            ? context.tcPalette.yellow
+                            : context.tcPalette.muted;
+                    final textColor =
+                        done ? context.tcPalette.muted : context.tcPalette.text;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Row(

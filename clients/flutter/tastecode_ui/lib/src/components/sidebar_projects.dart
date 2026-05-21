@@ -52,7 +52,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                 Icon(
                   active ? Icons.folder_open_outlined : Icons.folder_outlined,
                   size: 16,
-                  color: tcMuted,
+                  color: context.tcPalette.muted,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -60,8 +60,8 @@ class _ProjectRowState extends State<_ProjectRow> {
                     project.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 13,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -73,7 +73,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                     widget.historyExpanded
                         ? Icons.keyboard_arrow_down
                         : Icons.keyboard_arrow_right,
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                     size: 18,
                   ),
                 ],
@@ -96,7 +96,7 @@ class _ProjectRowState extends State<_ProjectRow> {
                               ? Icons.folder_open_outlined
                               : Icons.open_in_new,
                           size: 15,
-                          color: tcMuted,
+                          color: context.tcPalette.muted,
                         ),
                       ),
                     ),
@@ -111,7 +111,8 @@ class _ProjectRowState extends State<_ProjectRow> {
                             width: 26, height: 26),
                         padding: EdgeInsets.zero,
                         onPressed: widget.onCloseProject,
-                        icon: const Icon(Icons.close, size: 15, color: tcMuted),
+                        icon: Icon(Icons.close,
+                            size: 15, color: context.tcPalette.muted),
                       ),
                     ),
                   ),
@@ -225,8 +226,9 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: tcSurface,
-      title: const Text('Add project', style: TextStyle(color: tcText)),
+      backgroundColor: context.tcPalette.surface,
+      title:
+          Text('Add project', style: TextStyle(color: context.tcPalette.text)),
       content: SizedBox(
         width: 460,
         child: Column(
@@ -235,15 +237,15 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
             TextField(
               controller: _pathController,
               autofocus: true,
-              style: const TextStyle(color: tcText),
-              decoration: const InputDecoration(
+              style: TextStyle(color: context.tcPalette.text),
+              decoration: InputDecoration(
                 labelText: 'Folder path',
                 hintText: '/Users/dev/workspace/my-project',
-                labelStyle: TextStyle(color: tcMuted),
-                enabledBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: tcLine)),
-                focusedBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: tcYellow)),
+                labelStyle: TextStyle(color: context.tcPalette.muted),
+                enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: context.tcPalette.line)),
+                focusedBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: tcYellow)),
               ),
               onSubmitted: (_) => _submit(),
             ),
@@ -268,25 +270,26 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
               ),
             ] else ...[
               const SizedBox(height: 8),
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Enter the absolute folder path on the paired Mac. The iPhone cannot browse or validate Mac folders locally.',
-                  style: TextStyle(color: tcMuted, fontSize: 12),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 12),
                 ),
               ),
             ],
             const SizedBox(height: 10),
             TextField(
               controller: _nameController,
-              style: const TextStyle(color: tcText),
-              decoration: const InputDecoration(
+              style: TextStyle(color: context.tcPalette.text),
+              decoration: InputDecoration(
                 labelText: 'Display name',
-                labelStyle: TextStyle(color: tcMuted),
-                enabledBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: tcLine)),
-                focusedBorder:
-                    OutlineInputBorder(borderSide: BorderSide(color: tcYellow)),
+                labelStyle: TextStyle(color: context.tcPalette.muted),
+                enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: context.tcPalette.line)),
+                focusedBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: tcYellow)),
               ),
               onSubmitted: (_) => _submit(),
             ),

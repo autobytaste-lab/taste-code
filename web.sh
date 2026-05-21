@@ -218,8 +218,14 @@ flutter config --enable-web >/dev/null
 # Resolve dependencies if needed or if pubspec changed.
 flutter pub get
 
+web_app_display_host="$WEB_APP_HOST"
+if [[ "$web_app_display_host" == "0.0.0.0" || "$web_app_display_host" == "::" || "$web_app_display_host" == "[::]" ]]; then
+  web_app_display_host="127.0.0.1"
+fi
+
 echo "Starting TasteCode Flutter web app in release mode:"
-echo "  app: http://${WEB_APP_HOST}:${WEB_APP_PORT}"
+echo "  app: http://${web_app_display_host}:${WEB_APP_PORT}"
+echo "  bind: ${WEB_APP_HOST}:${WEB_APP_PORT}"
 echo "  api: ${API_BASE}"
 if [[ "$TUNNEL_MODE" == "cloudflare" || "$TUNNEL_MODE" == "1" || "$TUNNEL_MODE" == "true" ]]; then
   echo "  tunnel: cloudflare quick tunnel"

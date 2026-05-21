@@ -45,6 +45,30 @@ func TestReadsAndWritesFiles(t *testing.T) {
 	}
 }
 
+func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
+	path := tempFile(t, "read-invalid-range.txt")
+	fops := NewFileOps(filepath.Dir(path))
+	if _, err := fops.WriteFile(path, "one\ntwo\nthree"); err != nil {
+		t.Fatalf("write should succeed: %v", err)
+	}
+
+	readOutput, err := fops.ReadFile(path, ptrInt(-10), ptrInt(2))
+	if err != nil {
+		t.Fatalf("negative offset should be clamped, got error: %v", err)
+	}
+	if readOutput.File.Content != "one\ntwo" || readOutput.File.StartLine != 1 || readOutput.File.NumLines != 2 {
+		t.Fatalf("unexpected clamped negative-offset output: %+v", readOutput.File)
+	}
+
+	readOutput, err = fops.ReadFile(path, ptrInt(1), ptrInt(-5))
+	if err != nil {
+		t.Fatalf("negative limit should be clamped, got error: %v", err)
+	}
+	if readOutput.File.Content != "" || readOutput.File.StartLine != 2 || readOutput.File.NumLines != 0 {
+		t.Fatalf("unexpected clamped negative-limit output: %+v", readOutput.File)
+	}
+}
+
 func TestEditsFileContents(t *testing.T) {
 	// Rust: edits_file_contents
 	path := tempFile(t, "edit.txt")

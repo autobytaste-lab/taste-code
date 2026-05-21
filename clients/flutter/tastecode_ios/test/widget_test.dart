@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tastecode_ios/main.dart';
@@ -135,7 +136,7 @@ void main() {
 
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.text('TasteCode'), findsOneWidget);
+    expect(find.text('Gemini Flash'), findsOneWidget);
     expect(find.text('Hi Cuong'), findsOneWidget);
     expect(find.text('Where should we start?'), findsOneWidget);
     expect(find.text('Review changes'), findsOneWidget);
@@ -149,7 +150,7 @@ void main() {
       initiallyPaired: true,
     );
 
-    await tester.tap(find.byKey(const ValueKey('ios-right-panel-button')));
+    await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
 
     expect(find.text('Right panel'), findsOneWidget);
@@ -241,6 +242,42 @@ void main() {
 
     expect(find.textContaining('Service Unavailable'), findsOneWidget);
     expect(find.text('Reconnect'), findsOneWidget);
+  });
+
+  testWidgets('pairing code can be pasted from copied text', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.getData') {
+          return <String, Object?>{
+            'text': 'TasteCode pairing code: 123-456',
+          };
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+    await pumpIosApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: _IosRuntimeClient(),
+      ),
+    );
+
+    expect(find.text('Paste pairing code'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ios-paste-pair-code-button')));
+    await tester.pump();
+
+    final codeField = tester.widget<TextField>(
+      find.byKey(const ValueKey('ios-pair-code')),
+    );
+    expect(codeField.controller?.text, '123456');
   });
 
   testWidgets('chat composer streams assistant response', (tester) async {

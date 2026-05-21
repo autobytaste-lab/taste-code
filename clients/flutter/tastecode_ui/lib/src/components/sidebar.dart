@@ -76,8 +76,9 @@ class _ProjectSidebar extends StatelessWidget {
             return item.title.toLowerCase().contains(query) ||
                 item.preview.toLowerCase().contains(query);
           }).toList();
+    final palette = context.tcPalette;
     return Container(
-      color: tcSidebarBackground,
+      color: palette.sidebarBackground,
       child: Column(
         children: [
           Expanded(
@@ -88,6 +89,7 @@ class _ProjectSidebar extends StatelessWidget {
                   key: const ValueKey('sidebar-new-workspace-chat'),
                   icon: Icons.edit_square,
                   label: 'New chat',
+                  dense: true,
                   onTap: onNewChat,
                 ),
                 _SidebarAction(
@@ -120,7 +122,7 @@ class _ProjectSidebar extends StatelessWidget {
                 for (final project in projects) ...[
                   Builder(builder: (context) {
                     final projectPath = normalizeWorkspacePath(project.path);
-                    final history = historyByWorkspace[projectPath] ?? const [];
+                    final history = historyByWorkspace[projectPath] ?? [];
                     final filteredHistory = query.isEmpty
                         ? history
                         : history.where((item) {
@@ -164,19 +166,21 @@ class _ProjectSidebar extends StatelessWidget {
                   key: const ValueKey('sidebar-new-standalone-chat'),
                   borderRadius: BorderRadius.circular(10),
                   onTap: onNewStandaloneChat,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
                     child: Row(
                       children: [
                         Icon(Icons.add_comment_outlined,
-                            size: 17, color: tcMuted),
-                        SizedBox(width: 8),
+                            size: 17, color: context.tcPalette.muted),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Create standalone chat',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: tcMuted, fontSize: 13),
+                            style: TextStyle(
+                                color: context.tcPalette.muted, fontSize: 13),
                           ),
                         ),
                       ],
@@ -191,13 +195,15 @@ class _ProjectSidebar extends StatelessWidget {
                       onTap: onOpenStandaloneChat,
                     ),
                 ] else if (standaloneChats.isNotEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'No matching chats.',
-                        style: TextStyle(color: tcMuted, fontSize: 13),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 13),
                       ),
                     ),
                   ),

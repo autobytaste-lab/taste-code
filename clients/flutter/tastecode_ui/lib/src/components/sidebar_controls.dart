@@ -22,6 +22,7 @@ class _SidebarResizeHandleState extends State<_SidebarResizeHandle> {
   @override
   Widget build(BuildContext context) {
     final active = _hovered || _dragging;
+    final palette = context.tcPalette;
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       onEnter: (_) {
@@ -65,9 +66,9 @@ class _SidebarResizeHandleState extends State<_SidebarResizeHandle> {
               margin: const EdgeInsets.symmetric(vertical: 8),
               decoration: BoxDecoration(
                 color: active
-                    ? tcYellow
+                    ? palette.yellow
                     : widget.showInactiveLine
-                        ? tcLine
+                        ? palette.line
                         : Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
               ),
@@ -85,28 +86,38 @@ class _SidebarAction extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.dense = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
+    final iconSize = dense ? 14.0 : 16.0;
+    final horizontalPadding = dense ? 3.0 : 4.0;
+    final verticalPadding = dense ? 4.0 : 6.0;
+    final gap = dense ? 8.0 : 10.0;
+    final fontSize = dense ? 12.0 : 13.0;
     return InkWell(
       borderRadius: BorderRadius.circular(6),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: verticalPadding,
+        ),
         child: Row(
           children: [
-            Icon(icon, size: 16, color: tcMuted),
-            const SizedBox(width: 10),
+            Icon(icon, size: iconSize, color: context.tcPalette.muted),
+            SizedBox(width: gap),
             Text(
               label,
-              style: const TextStyle(
-                color: tcText,
-                fontSize: 13,
+              style: TextStyle(
+                color: context.tcPalette.text,
+                fontSize: fontSize,
                 fontWeight: tcAppFontWeight,
               ),
             ),
@@ -130,31 +141,35 @@ class _SidebarSearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final accent = palette.darkPanels ? palette.yellow : palette.blue;
+    final fill = palette.darkPanels ? const Color(0xff11151f) : Colors.white;
+    final borderColor = palette.line;
     return TextField(
       controller: controller,
       focusNode: focusNode,
       minLines: 1,
       maxLines: 1,
-      style: const TextStyle(color: tcText, fontSize: 13),
+      style: TextStyle(color: palette.text, fontSize: 13),
       decoration: InputDecoration(
         isDense: true,
         hintText: 'Search project chats',
-        hintStyle: const TextStyle(color: tcMuted, fontSize: 12),
-        prefixIcon: const Icon(Icons.search, color: tcMuted, size: 17),
+        hintStyle: TextStyle(color: palette.muted, fontSize: 12),
+        prefixIcon: Icon(Icons.search, color: palette.muted, size: 17),
         prefixIconConstraints: const BoxConstraints(minWidth: 34),
         filled: true,
-        fillColor: const Color(0xff11151f),
+        fillColor: fill,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: tcLine),
+          borderSide: BorderSide(color: borderColor),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: tcLine),
+          borderSide: BorderSide(color: borderColor),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: tcYellow),
+          borderSide: BorderSide(color: accent),
         ),
       ),
       onChanged: onChanged,
@@ -182,8 +197,8 @@ class _SidebarSectionHeader extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -196,7 +211,8 @@ class _SidebarSectionHeader extends StatelessWidget {
               padding: EdgeInsets.zero,
               tooltip: 'Refresh project',
               onPressed: onRefresh,
-              icon: const Icon(Icons.filter_list, size: 16, color: tcMuted),
+              icon: Icon(Icons.filter_list,
+                  size: 16, color: context.tcPalette.muted),
             ),
           ],
           if (onAdd != null) ...[
@@ -206,8 +222,8 @@ class _SidebarSectionHeader extends StatelessWidget {
               padding: EdgeInsets.zero,
               tooltip: 'Add',
               onPressed: onAdd,
-              icon: const Icon(Icons.create_new_folder_outlined,
-                  size: 16, color: tcMuted),
+              icon: Icon(Icons.create_new_folder_outlined,
+                  size: 16, color: context.tcPalette.muted),
             ),
           ],
         ],

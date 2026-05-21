@@ -3,12 +3,13 @@ part of '../tastecode_ui.dart';
 TasteCodeApi? _uiErrorReportingApi;
 
 Future<void> bootstrapTasteCodeApp() async {
+  var appStarted = false;
   await runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
     await _configureMacOSWindow();
-    final preferences = await SharedPreferences.getInstance();
-    final pairedUrl = preferences.getString(pairedRuntimeUrlKey) ?? '';
-    final pairedToken = preferences.getString(pairedRuntimeTokenKey) ?? '';
+    final runtimePairing = await _loadRuntimePairingFromPreferences();
+    final pairedUrl = runtimePairing.url;
+    final pairedToken = runtimePairing.token;
     final bundledUrl = pairedUrl.trim().isEmpty
         ? await _startBundledRuntimeIfAvailable()
         : null;
@@ -19,6 +20,7 @@ Future<void> bootstrapTasteCodeApp() async {
       baseUrl: baseUrl,
       pairingToken: pairedToken.trim().isEmpty ? null : pairedToken,
     );
+    _installTasteCodeUIErrorTracking(api);
     final authController = await _buildAuthControllerIfRequired(
       api: api,
       baseUrl: baseUrl,
@@ -27,7 +29,7 @@ Future<void> bootstrapTasteCodeApp() async {
     if (authController != null) {
       unawaited(authController.start());
     }
-    _installTasteCodeUIErrorTracking(api);
+    appStarted = true;
     runApp(TasteCodeApp(api: api, authController: authController));
   }, (error, stackTrace) {
     _reportTasteCodeUIError(
@@ -35,7 +37,121 @@ Future<void> bootstrapTasteCodeApp() async {
       message: error.toString(),
       stack: stackTrace.toString(),
     );
+    if (!appStarted) {
+      appStarted = true;
+      runApp(_TasteCodeStartupErrorApp(
+        message: error.toString(),
+        stack: stackTrace.toString(),
+      ));
+    }
   });
+}
+
+({String url, String token}) _emptyRuntimePairing() => (url: '', token: '');
+
+Future<({String url, String token})>
+    _loadRuntimePairingFromPreferences() async {
+  try {
+    final preferences = await SharedPreferences.getInstance()
+        .timeout(const Duration(seconds: 2));
+    return (
+      url: preferences.getString(pairedRuntimeUrlKey) ?? '',
+      token: preferences.getString(pairedRuntimeTokenKey) ?? '',
+    );
+  } catch (error, stackTrace) {
+    _reportTasteCodeUIError(
+      kind: 'startup-preferences',
+      message: error.toString(),
+      stack: stackTrace.toString(),
+    );
+    return _emptyRuntimePairing();
+  }
+}
+
+class _TasteCodeStartupErrorApp extends StatelessWidget {
+  const _TasteCodeStartupErrorApp({
+    required this.message,
+    required this.stack,
+  });
+
+  final String message;
+  final String stack;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'TasteCode startup error',
+      home: Scaffold(
+        backgroundColor: tcAppBackground,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x1A000000),
+                        blurRadius: 30,
+                        offset: Offset(0, 16),
+                      ),
+                    ],
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'TasteCode could not start',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF111827),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          message,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF374151),
+                          ),
+                        ),
+                        if (stack.trim().isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 260),
+                            child: SingleChildScrollView(
+                              child: SelectableText(
+                                stack,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 12,
+                                  color: Color(0xFF6B7280),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> _configureMacOSWindow() async {
@@ -104,7 +220,8 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
   required String pairingToken,
 }) async {
   try {
-    final providers = await api.fetchAuthProviders();
+    final providers =
+        await api.fetchAuthProviders().timeout(const Duration(seconds: 3));
     final clerkRequired = providers.any(
       (provider) =>
           provider.id == 'clerk' && provider.enabled && provider.required,

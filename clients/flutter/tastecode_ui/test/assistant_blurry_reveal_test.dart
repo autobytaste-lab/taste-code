@@ -31,7 +31,8 @@ Selected browser element context:
     );
 
     expect(find.text('Inspect Save project'), findsOneWidget);
-    expect(find.textContaining('Selected browser element context'), findsNothing);
+    expect(
+        find.textContaining('Selected browser element context'), findsNothing);
     expect(find.textContaining(fullInspectPrompt), findsNothing);
   });
 

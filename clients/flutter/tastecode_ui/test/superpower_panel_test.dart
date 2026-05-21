@@ -310,7 +310,8 @@ void main() {
         find.byKey(const ValueKey('superpower-transformer-requirement'));
     expect(requirementField, findsOneWidget);
 
-    await tester.enterText(requirementField, 'capture the idea before starting');
+    await tester.enterText(
+        requirementField, 'capture the idea before starting');
     await tester.pump();
 
     expect(find.text('capture the idea before starting'), findsOneWidget);

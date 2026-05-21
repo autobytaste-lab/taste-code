@@ -199,8 +199,8 @@ class _ToolImageAssetCard extends StatelessWidget {
               horizontal: compact ? 8 : 10,
               vertical: compact ? 6 : 8,
             ),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: tcLine)),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: context.tcPalette.line)),
             ),
             child: Row(
               children: [
@@ -211,7 +211,7 @@ class _ToolImageAssetCard extends StatelessWidget {
                     label,
                     maxLines: 1,
                     style: TextStyle(
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                       fontSize: responsiveToolCallDetailFontSize(context),
                       fontWeight: tcAppFontWeight,
                     ),
@@ -265,7 +265,7 @@ class _ToolImageAssetFallback extends StatelessWidget {
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: tcMuted,
+          color: context.tcPalette.muted,
           fontSize: responsiveToolCallDetailFontSize(context),
           fontWeight: tcAppFontWeight,
         ),
@@ -375,7 +375,7 @@ class _ShortDetailLine extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: tcMuted,
+                color: context.tcPalette.muted,
                 fontSize: responsiveToolCallFontSize(context),
                 fontWeight: tcAppFontWeight,
               ),

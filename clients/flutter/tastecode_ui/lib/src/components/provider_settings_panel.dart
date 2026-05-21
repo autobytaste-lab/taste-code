@@ -25,7 +25,7 @@ class _ProviderManagerPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xff0b0b0c),
+      color: context.tcPalette.appBackground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -288,6 +288,18 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     }
   }
 
+  void _toggleProviderEnabled(bool value) {
+    setState(() {
+      _selectedEnabled = value;
+      final provider = _selectedProvider;
+      if (provider != null) {
+        provider.enabled = value;
+        provider.configured = true;
+      }
+      _dirty = true;
+    });
+  }
+
   void _addModelToRole(String role, String modelId) {
     setState(() {
       final draft = _roleDrafts.firstWhere((draft) => draft.role == role);
@@ -324,18 +336,6 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
 
   List<_AgentRoleModelOption> _agentRoleOptionsFor(_AgentRoleDraft role) {
     return _agentRoleModelOptions(_providers, _models, role.modelEntryIds);
-  }
-
-  void _toggleProviderEnabled(bool value) {
-    setState(() {
-      _selectedEnabled = value;
-      final provider = _selectedProvider;
-      if (provider != null) {
-        provider.enabled = value;
-        provider.configured = true;
-      }
-      _dirty = true;
-    });
   }
 
   void _scheduleAutoFetchModels() {
@@ -527,8 +527,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       builder: (context) => StatefulBuilder(
         builder: (context, setLocalState) {
           return AlertDialog(
-            backgroundColor: tcSurface,
-            title: const Text('Add provider', style: TextStyle(color: tcText)),
+            backgroundColor: context.tcPalette.surface,
+            title: Text('Add provider',
+                style: TextStyle(color: context.tcPalette.text)),
             content: SizedBox(
               width: 420,
               child: Column(
@@ -537,12 +538,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                   _providerDialogField('Provider ID', idController),
                   _providerDialogField('Display name', labelController),
                   DropdownButtonFormField<String>(
-                    dropdownColor: tcSurface,
+                    dropdownColor: context.tcPalette.surface,
                     isExpanded: true,
                     initialValue: type,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Type',
-                      labelStyle: TextStyle(color: tcMuted),
+                      labelStyle: TextStyle(color: context.tcPalette.muted),
                     ),
                     items: _providerTypeOptions
                         .map((value) => DropdownMenuItem(
@@ -559,12 +560,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                   const SizedBox(height: 10),
                   _providerDialogField('Base URL', baseUrlController),
                   DropdownButtonFormField<String>(
-                    dropdownColor: tcSurface,
+                    dropdownColor: context.tcPalette.surface,
                     isExpanded: true,
                     initialValue: auth,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Auth',
-                      labelStyle: TextStyle(color: tcMuted),
+                      labelStyle: TextStyle(color: context.tcPalette.muted),
                     ),
                     items: _providerAuthOptions
                         .map((value) => DropdownMenuItem(
@@ -646,8 +647,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final result = await showDialog<_ProviderModelDraft>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: tcSurface,
-        title: const Text('Add model', style: TextStyle(color: tcText)),
+        backgroundColor: context.tcPalette.surface,
+        title:
+            Text('Add model', style: TextStyle(color: context.tcPalette.text)),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -733,8 +735,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final result = await showDialog<_ProviderModelDraft>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: tcSurface,
-        title: const Text('Model config', style: TextStyle(color: tcText)),
+        backgroundColor: context.tcPalette.surface,
+        title: Text('Model config',
+            style: TextStyle(color: context.tcPalette.text)),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -745,8 +748,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 model.model,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -762,9 +765,10 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 compactContextController,
                 keyboardType: TextInputType.number,
               ),
-              const Text(
+              Text(
                 'Compact context window is the effective budget used before compaction. Leave blank to use the full context window.',
-                style: TextStyle(color: tcMuted, fontSize: 11, height: 1.25),
+                style: TextStyle(
+                    color: context.tcPalette.muted, fontSize: 11, height: 1.25),
               ),
             ],
           ),
@@ -853,7 +857,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             Container(
               width: widget.providerListWidth,
               decoration: BoxDecoration(
-                color: const Color(0xff0d0d0e),
+                color: context.tcPalette.sidebarBackground,
                 border: Border(
                   right: BorderSide(color: tcLine.withValues(alpha: 0.72)),
                 ),
@@ -887,18 +891,20 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           Expanded(
             child: TextField(
               controller: _providerSearchController,
-              style: const TextStyle(color: tcText, fontSize: 13),
-              cursorColor: tcText,
-              decoration: const InputDecoration(
+              style: TextStyle(color: context.tcPalette.text, fontSize: 13),
+              cursorColor: context.tcPalette.text,
+              decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
-                prefixIcon: Icon(Icons.search, size: 17, color: tcMuted),
-                prefixIconConstraints: BoxConstraints(
+                prefixIcon: Icon(Icons.search,
+                    size: 17, color: context.tcPalette.muted),
+                prefixIconConstraints: const BoxConstraints(
                   minWidth: 30,
                   minHeight: 30,
                 ),
                 hintText: 'Search Providers...',
-                hintStyle: TextStyle(color: tcMuted, fontSize: 13),
+                hintStyle:
+                    TextStyle(color: context.tcPalette.muted, fontSize: 13),
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -933,11 +939,11 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           for (final provider in disabled) _providerListTile(provider),
         ],
         if (enabled.isEmpty && disabled.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
+          Padding(
+            padding: const EdgeInsets.all(12),
             child: Text(
               'No providers match the search.',
-              style: TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
           ),
       ],
@@ -1002,17 +1008,17 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
 
   Widget _buildProviderDetail(_ProviderDraft? provider) {
     if (provider == null) {
-      return const Center(
+      return Center(
         child: Text(
           'Select a provider',
-          style: TextStyle(color: tcMuted, fontSize: 13),
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
         ),
       );
     }
     final models = _filteredModels(provider.id);
     final providerSecret = _providerSecretLabel(provider);
     return Container(
-      color: const Color(0xff0b0b0c),
+      color: context.tcPalette.appBackground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1024,8 +1030,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                   provider.label.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 14,
                     fontWeight: tcAppFontWeight,
                     letterSpacing: 0,
@@ -1039,8 +1045,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                     _providerDisplayFamily(provider),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 14,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -1073,12 +1079,13 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 _buildModelTabs(models.length),
                 const SizedBox(height: 10),
                 if (models.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Center(
                       child: Text(
                         'No models configured for this provider.',
-                        style: TextStyle(color: tcMuted, fontSize: 12),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 12),
                       ),
                     ),
                   )
@@ -1167,18 +1174,19 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
-                      dropdownColor: const Color(0xff242424),
+                      dropdownColor: context.tcPalette.surface,
                       isExpanded: true,
                       value: selectedConnectivityModel.isEmpty
                           ? null
                           : selectedConnectivityModel,
-                      hint: const Text(
+                      hint: Text(
                         'Select model',
-                        style: TextStyle(color: tcMuted),
+                        style: TextStyle(color: context.tcPalette.muted),
                       ),
-                      icon: const Icon(Icons.expand_more,
-                          color: tcMuted, size: 14),
-                      style: const TextStyle(color: tcText, fontSize: 12),
+                      icon: Icon(Icons.expand_more,
+                          color: context.tcPalette.muted, size: 14),
+                      style: TextStyle(
+                          color: context.tcPalette.text, fontSize: 12),
                       items: connectivityModels
                           .map((model) => DropdownMenuItem(
                                 value: model,
@@ -1199,8 +1207,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 child: FilledButton(
                   onPressed: null,
                   style: FilledButton.styleFrom(
-                    disabledBackgroundColor: const Color(0xff222222),
-                    disabledForegroundColor: tcText.withValues(alpha: 0.85),
+                    disabledBackgroundColor: context.tcPalette.softGrey,
+                    disabledForegroundColor:
+                        context.tcPalette.text.withValues(alpha: 0.85),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(7),
                     ),
@@ -1220,24 +1229,25 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           ),
         ),
         const SizedBox(height: 18),
-        const Center(
+        Center(
           child: Wrap(
             spacing: 6,
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(Icons.lock_outline, size: 13, color: tcMuted),
+              Icon(Icons.lock_outline,
+                  size: 13, color: context.tcPalette.muted),
               Text(
                 'Your key and proxy URL will be encrypted using',
-                style: TextStyle(color: tcMuted, fontSize: 11),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
               ),
-              Text(
+              const Text(
                 'AES-GCM',
                 style: TextStyle(color: Color(0xff58b7d9), fontSize: 11),
               ),
               Text(
                 'encryption algorithm',
-                style: TextStyle(color: tcMuted, fontSize: 11),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
               ),
             ],
           ),
@@ -1259,8 +1269,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           children: [
             Text(
               title,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontSize: 13,
                 fontWeight: tcAppFontWeight,
               ),
@@ -1314,20 +1324,20 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     return TextField(
       controller: controller,
       enabled: !widget.disabled && !widget.saving,
-      style: const TextStyle(color: tcText, fontSize: 13),
-      cursorColor: tcText,
+      style: TextStyle(color: context.tcPalette.text, fontSize: 13),
+      cursorColor: context.tcPalette.text,
       decoration: InputDecoration(
         isDense: true,
         filled: true,
-        fillColor: const Color(0xff222222),
+        fillColor: context.tcPalette.softGrey,
         hintText: hintText,
         hintStyle: const TextStyle(color: Color(0xff66666a)),
         helperText: helper.trim().isEmpty ? null : helper,
         helperMaxLines: 2,
-        helperStyle: const TextStyle(color: tcMuted, fontSize: 10),
+        helperStyle: TextStyle(color: context.tcPalette.muted, fontSize: 10),
         suffixIcon: showVisibilityIcon
-            ? const Icon(Icons.visibility_off_outlined,
-                size: 14, color: tcMuted)
+            ? Icon(Icons.visibility_off_outlined,
+                size: 14, color: context.tcPalette.muted)
             : null,
         suffixIconConstraints: showVisibilityIcon
             ? const BoxConstraints(minWidth: 32, minHeight: 32)
@@ -1612,10 +1622,10 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         final title = Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
+            Text(
               'Model List',
               style: TextStyle(
-                color: tcText,
+                color: context.tcPalette.text,
                 fontSize: 14,
                 fontWeight: tcAppFontWeight,
               ),
@@ -1635,14 +1645,14 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               height: 28,
               child: TextField(
                 controller: _modelSearchController,
-                style: const TextStyle(color: tcText, fontSize: 11),
-                cursorColor: tcText,
+                style: TextStyle(color: context.tcPalette.text, fontSize: 11),
+                cursorColor: context.tcPalette.text,
                 decoration: InputDecoration(
                   isDense: true,
                   filled: true,
-                  fillColor: const Color(0xff222222),
-                  prefixIcon:
-                      const Icon(Icons.search, size: 14, color: tcMuted),
+                  fillColor: context.tcPalette.softGrey,
+                  prefixIcon: Icon(Icons.search,
+                      size: 14, color: context.tcPalette.muted),
                   prefixIconConstraints:
                       const BoxConstraints(minWidth: 30, minHeight: 28),
                   hintText: 'Search Models...',
@@ -1717,9 +1727,10 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           onTap: () => setState(() => _modelFilter = 'chat'),
         ),
         const Spacer(),
-        const Icon(Icons.visibility_outlined, size: 15, color: tcMuted),
+        Icon(Icons.visibility_outlined,
+            size: 15, color: context.tcPalette.muted),
         const SizedBox(width: 14),
-        const Icon(Icons.swap_vert, size: 16, color: tcMuted),
+        Icon(Icons.swap_vert, size: 16, color: context.tcPalette.muted),
       ],
     );
   }
@@ -1751,6 +1762,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             ? 'Open model config'
             : 'Model config unavailable while settings are disabled',
         child: InkWell(
+          key: ValueKey('provider-model-row-${model.id}'),
           borderRadius: BorderRadius.circular(10),
           onTap: canEdit ? () => unawaited(_showEditModelDialog(model)) : null,
           child: Padding(
@@ -1770,8 +1782,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                               _modelDisplayName(model.model),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: tcText,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
                                 fontSize: 13,
                                 fontWeight: tcAppFontWeight,
                               ),
@@ -1805,7 +1817,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 const SizedBox(width: 4),
                 _ProviderTextBadge(label: _modelContextLabel(model)),
                 const SizedBox(width: 6),
-                const Icon(Icons.tune, size: 15, color: tcMuted),
+                Icon(Icons.tune, size: 15, color: context.tcPalette.muted),
                 const SizedBox(width: 8),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -1951,12 +1963,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
-        style: const TextStyle(color: tcText),
+        style: TextStyle(color: context.tcPalette.text),
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: const TextStyle(color: tcMuted),
-          enabledBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: tcLine),
+          labelStyle: TextStyle(color: context.tcPalette.muted),
+          enabledBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: context.tcPalette.line),
           ),
           focusedBorder: const OutlineInputBorder(
             borderSide: BorderSide(color: tcBlue),
@@ -1978,8 +1990,8 @@ class _ProviderGroupHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 5, 12, 3),
       child: Text(
         label,
-        style: const TextStyle(
-          color: tcMuted,
+        style: TextStyle(
+          color: context.tcPalette.muted,
           fontSize: 11,
           fontWeight: tcAppFontWeight,
         ),
@@ -2007,7 +2019,7 @@ class _ProviderIconButton extends StatelessWidget {
         onPressed: onPressed,
         visualDensity: VisualDensity.compact,
         icon: Icon(icon, size: 15),
-        color: tcMuted,
+        color: context.tcPalette.muted,
       ),
     );
   }
@@ -2018,13 +2030,14 @@ class _ProviderAllRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: 3),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Icon(Icons.inventory_2_outlined, size: 16, color: tcMuted),
-          SizedBox(width: 10),
-          Text(
+          Icon(Icons.inventory_2_outlined,
+              size: 16, color: context.tcPalette.muted),
+          const SizedBox(width: 10),
+          const Text(
             'All',
             style: TextStyle(color: Color(0xffb7b7b9), fontSize: 13),
           ),
@@ -2046,11 +2059,11 @@ class _ProviderHelpDot extends StatelessWidget {
         color: Color(0xff222225),
         shape: BoxShape.circle,
       ),
-      child: const Center(
+      child: Center(
         child: Text(
           '?',
           style: TextStyle(
-            color: tcMuted,
+            color: context.tcPalette.muted,
             fontSize: 10,
             fontWeight: tcAppFontWeight,
           ),
@@ -2324,7 +2337,7 @@ class _ProviderModelIdChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: const Color(0xff242424),
+          color: context.tcPalette.softGrey,
           borderRadius: BorderRadius.circular(5),
         ),
         child: Text(
@@ -2421,134 +2434,31 @@ class _ProviderAvatar extends StatelessWidget {
   }
 }
 
-class _ProviderSettingsDrafts {
-  _ProviderSettingsDrafts({required this.providers, required this.models});
+const _curatedAgentRoles = <String>[
+  'research',
+  'plan',
+  'architecture',
+  'implement',
+  'qa',
+  'review',
+  'debug',
+  'summary',
+  'docs',
+  'multimodal',
+];
 
-  final List<_ProviderDraft> providers;
-  final List<_ProviderModelDraft> models;
-}
-
-class _ProviderDraft {
-  _ProviderDraft({
-    required this.id,
-    required this.label,
-    required this.type,
-    required this.baseUrl,
-    required this.openAIAPI,
-    required this.conversationDisplay,
-    required this.auth,
-    required this.apiKeyEnv,
-    required this.enabled,
-    required this.configured,
-    required this.local,
-    required this.priority,
-    required this.secretConfigured,
-    required this.secretSource,
-  });
-
-  final String id;
-  String label;
-  String type;
-  String baseUrl;
-  String openAIAPI;
-  String conversationDisplay;
-  String auth;
-  String apiKeyEnv;
-  bool enabled;
-  bool configured;
-  bool local;
-  int priority;
-  bool secretConfigured;
-  String secretSource;
-
-  bool get shouldPersist => configured || enabled;
-
-  Color get statusColor {
-    if (!enabled) {
-      return tcMuted;
-    }
-    if (auth == 'none' ||
-        auth == 'oauth' ||
-        apiKeyEnv.isNotEmpty ||
-        secretConfigured) {
-      return tcGreen;
-    }
-    return tcYellow;
-  }
-
-  Map<String, dynamic> toJson() {
-    final out = <String, dynamic>{
-      'type': type,
-      'enabled': enabled,
-    };
-    if (baseUrl.trim().isNotEmpty) {
-      out['baseURL'] = baseUrl.trim();
-    }
-    if (openAIAPI.trim().isNotEmpty) {
-      out['openAIAPI'] = openAIAPI.trim();
-    }
-    final display = _normalizeProviderConversationDisplay(conversationDisplay);
-    if (display.isNotEmpty) {
-      out['conversationDisplay'] = display;
-    }
-    if (auth.trim().isNotEmpty) {
-      out['auth'] = auth.trim();
-    }
-    if (apiKeyEnv.trim().isNotEmpty) {
-      out['apiKeyEnv'] = apiKeyEnv.trim();
-    }
-    if (local) {
-      out['local'] = true;
-    }
-    if (priority != 0) {
-      out['priority'] = priority;
-    }
-    return out;
-  }
-}
-
-class _ProviderModelDraft {
-  _ProviderModelDraft({
-    required this.id,
-    required this.providerId,
-    required this.model,
-    required this.enabled,
-    required this.capabilities,
-    required this.responsibilities,
-    required this.contextWindow,
-    required this.compactContextWindow,
-  });
-
-  final String id;
-  final String providerId;
-  final String model;
-  bool enabled;
-  final List<String> capabilities;
-  final List<String> responsibilities;
-  final int contextWindow;
-  final int compactContextWindow;
-
-  Map<String, dynamic> toJson() {
-    final out = <String, dynamic>{
-      'provider': providerId,
-      'model': model,
-      'enabled': enabled,
-    };
-    if (capabilities.isNotEmpty) {
-      out['capabilities'] = capabilities;
-    }
-    if (responsibilities.isNotEmpty) {
-      out['responsibilities'] = responsibilities;
-    }
-    if (contextWindow > 0) {
-      out['contextWindow'] = contextWindow;
-    }
-    if (compactContextWindow > 0) {
-      out['compactContextWindow'] = compactContextWindow;
-    }
-    return out;
-  }
-}
+const _curatedAgentRoleLabels = <String, String>{
+  'research': 'Research',
+  'plan': 'Plan',
+  'architecture': 'Architecture',
+  'implement': 'Implement',
+  'qa': 'QA',
+  'review': 'Review',
+  'debug': 'Debug',
+  'summary': 'Summary',
+  'docs': 'Docs',
+  'multimodal': 'Multimodal',
+};
 
 class _AgentRoleDraft {
   _AgentRoleDraft({required this.role, required List<String> modelEntryIds})
@@ -2938,217 +2848,6 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     });
   models.sort((a, b) => a.model.compareTo(b.model));
   return _ProviderSettingsDrafts(providers: providerList, models: models);
-}
-
-List<String> _defaultModelTemplates(String providerId) {
-  switch (providerId) {
-    case 'anthropic':
-      return const ['claude-sonnet-4', 'claude-opus-4', 'claude-haiku-4'];
-    case 'openai':
-      return const ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'];
-    case 'codex':
-      return const ['gpt-5.5', 'gpt-5.4'];
-    case 'local':
-      return const ['qwopus3.6-27b-v1-preview', 'llama-local'];
-    case 'vmlx':
-      return const ['local', 'mlx-community/Qwen3-8B-4bit'];
-    case 'xai':
-      return const ['grok-4', 'grok-code'];
-    case 'dashscope':
-      return const ['qwen-plus', 'qwen-coder-plus'];
-    default:
-      return const ['model-name'];
-  }
-}
-
-String _providerDisplayFamily(_ProviderDraft provider) {
-  switch (provider.id) {
-    case 'anthropic':
-      return 'Claude';
-    case 'openai':
-      return 'ChatGPT';
-    case 'codex':
-      return 'Codex';
-    case 'xai':
-      return 'Grok';
-    case 'dashscope':
-      return 'Qwen';
-    case 'vmlx':
-      return 'MLX';
-    default:
-      return _titleFromProviderId(provider.type);
-  }
-}
-
-Color _providerBrandColor(String providerId) {
-  switch (providerId) {
-    case 'anthropic':
-      return const Color(0xffd57952);
-    case 'openai':
-      return const Color(0xff111111);
-    case 'google':
-      return const Color(0xff4285f4);
-    case 'local':
-      return const Color(0xff4f78ff);
-    case 'vmlx':
-      return const Color(0xff24a37a);
-    case 'xai':
-      return const Color(0xff1f1f1f);
-    case 'dashscope':
-      return const Color(0xff5b6cff);
-    case 'codex':
-      return const Color(0xff10a37f);
-    default:
-      return const Color(0xff5267f5);
-  }
-}
-
-String _modelDisplayName(String model) {
-  final lower = model.toLowerCase();
-  if (lower.contains('claude-opus')) {
-    return 'Claude Opus ${_modelVersionSuffix(model)}';
-  }
-  if (lower.contains('claude-sonnet')) {
-    return 'Claude Sonnet ${_modelVersionSuffix(model)}';
-  }
-  if (lower.contains('claude-haiku')) {
-    return 'Claude Haiku ${_modelVersionSuffix(model)}';
-  }
-  if (lower.startsWith('gpt-')) {
-    return model.toUpperCase();
-  }
-  return _titleFromProviderId(model);
-}
-
-String _modelVersionSuffix(String model) {
-  final match = RegExp(r'(\d+(?:[-.]\d+)*)').firstMatch(model);
-  if (match == null) {
-    return '';
-  }
-  return match.group(1)!.replaceAll('-', '.');
-}
-
-String _modelMetaText(_ProviderModelDraft model) {
-  final windows = <String>[];
-  if (model.contextWindow > 0) {
-    windows.add('Context ${model.contextWindow}');
-  }
-  if (model.compactContextWindow > 0) {
-    windows.add('Compact ${model.compactContextWindow}');
-  }
-  final released = windows.isEmpty ? 'Configured model' : windows.join(' · ');
-  final capability = model.capabilities.isEmpty
-      ? 'Chat'
-      : model.capabilities.take(2).join(' · ');
-  return '$released · $capability';
-}
-
-String _modelContextLabel(_ProviderModelDraft model) {
-  final effective = model.compactContextWindow > 0
-      ? model.compactContextWindow
-      : model.contextWindow;
-  if (effective >= 1000000) {
-    return '${effective ~/ 1000000}M';
-  }
-  if (effective >= 1000) {
-    return '${effective ~/ 1000}K';
-  }
-  return effective > 0 ? effective.toString() : '1M';
-}
-
-String _stableModelEntryId(String providerId, String model) {
-  final raw = '${providerId.trim()}-${model.trim()}'.toLowerCase();
-  final cleaned = raw
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'-+'), '-')
-      .replaceAll(RegExp(r'^-|-$'), '');
-  return cleaned.isEmpty ? 'model' : cleaned;
-}
-
-String _cleanProviderId(String value) {
-  return value
-      .trim()
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
-      .replaceAll(RegExp(r'-+'), '-')
-      .replaceAll(RegExp(r'^-|-$'), '');
-}
-
-String _titleFromProviderId(String value) {
-  final words = value
-      .trim()
-      .split(RegExp(r'[-_\s]+'))
-      .where((word) => word.isNotEmpty)
-      .map(_capitalizeProviderWord)
-      .toList();
-  return words.isEmpty ? value : words.join(' ');
-}
-
-String _firstProviderLetter(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) {
-    return '?';
-  }
-  return trimmed.substring(0, 1).toUpperCase();
-}
-
-String _capitalizeProviderWord(String value) {
-  if (value.isEmpty) {
-    return value;
-  }
-  return value.substring(0, 1).toUpperCase() + value.substring(1);
-}
-
-bool _providerBaseUrlCanFetch(String value) {
-  final uri = Uri.tryParse(value.trim());
-  return uri != null &&
-      (uri.scheme == 'http' || uri.scheme == 'https') &&
-      uri.host.trim().isNotEmpty;
-}
-
-Map<String, dynamic> _providerJsonMap(Object? value) {
-  if (value is Map<String, dynamic>) {
-    return value;
-  }
-  if (value is Map) {
-    return {
-      for (final entry in value.entries) entry.key.toString(): entry.value,
-    };
-  }
-  return const {};
-}
-
-String _providerString(Object? value, {String fallback = ''}) {
-  if (value == null) {
-    return fallback;
-  }
-  if (value is String) {
-    return value;
-  }
-  return value.toString();
-}
-
-String _normalizeProviderConversationDisplay(String value) {
-  switch (
-      conversationDisplayModeValue(normalizeConversationDisplayMode(value))) {
-    case 'codex':
-      return 'codex';
-    case 'lmstudio':
-      return 'lmstudio';
-    default:
-      return 'auto';
-  }
-}
-
-String _providerConversationDisplayLabel(String value) {
-  switch (_normalizeProviderConversationDisplay(value)) {
-    case 'codex':
-      return 'Codex';
-    case 'lmstudio':
-      return 'LM Studio';
-    default:
-      return 'Auto';
-  }
 }
 
 List<_AgentRoleDraft> _agentRoleDraftsFromRouting(

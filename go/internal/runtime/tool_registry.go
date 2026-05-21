@@ -610,7 +610,11 @@ func executeBuiltinTool(name string, input string) (string, error) {
 	case "worker_observe_completion":
 		return handleWorkerObserveCompletion(input)
 
-	// Teams
+	// Teams / work ledger
+	case "work_ledger":
+		return handleWorkLedgerBuiltin(input)
+	case "work_ledger_prune":
+		return handleWorkLedgerPruneBuiltin(input)
 	case "team_create":
 		return handleTeamCreateBuiltin(input)
 	case "team_list":

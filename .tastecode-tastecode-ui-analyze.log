@@ -1,0 +1,44 @@
+Resolving dependencies...
+Downloading packages...
+  code_assets 1.0.0 (1.1.0 available)
+  flutter_lints 4.0.0 (6.0.0 available)
+  flutter_secure_storage 9.2.4 (10.2.0 available)
+  flutter_secure_storage_linux 1.2.3 (3.0.0 available)
+  flutter_secure_storage_macos 3.1.3 (4.0.0 available)
+  flutter_secure_storage_platform_interface 1.1.2 (2.0.1 available)
+  flutter_secure_storage_web 1.2.1 (2.1.1 available)
+  flutter_secure_storage_windows 3.1.2 (4.2.1 available)
+  hooks 1.0.3 (2.0.0 available)
+  js 0.6.7 (0.7.2 available)
+  json_annotation 4.11.0 (4.12.0 available)
+  lints 4.0.0 (6.1.0 available)
+  matcher 0.12.19 (0.12.20 available)
+  meta 1.17.0 (1.18.2 available)
+  native_toolchain_c 0.17.6 (0.19.0 available)
+  test_api 0.7.10 (0.7.12 available)
+  vector_graphics 1.2.1 (1.2.2 available)
+  vector_graphics_compiler 1.2.2 (1.2.3 available)
+  vector_math 2.2.0 (2.3.0 available)
+  win32 5.15.0 (6.2.0 available)
+  xml 6.6.1 (7.0.1 available)
+Got dependencies!
+21 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Analyzing tastecode_ui...                                       
+
+warning • The declaration '_applyActiveAssistantTextToSummary' isn't referenced • lib/src/app/taste_code_home_turn_events.dart:134:8 • unused_element
+warning • The declaration '_hasLaterConversationText' isn't referenced • lib/src/components/conversation_markdown.dart:286:6 • unused_element
+warning • The declaration '_AssistantMarkdownBlockKind' isn't referenced • lib/src/components/conversation_markdown.dart:1782:6 • unused_element
+warning • The value of the field 'none' isn't used • lib/src/components/conversation_markdown.dart:1783:3 • unused_field
+warning • The value of the field 'paragraph' isn't used • lib/src/components/conversation_markdown.dart:1784:3 • unused_field
+warning • The value of the field 'list' isn't used • lib/src/components/conversation_markdown.dart:1785:3 • unused_field
+warning • The value of the field 'blockquote' isn't used • lib/src/components/conversation_markdown.dart:1786:3 • unused_field
+warning • The value of the field 'table' isn't used • lib/src/components/conversation_markdown.dart:1787:3 • unused_field
+warning • The value of the field 'fence' isn't used • lib/src/components/conversation_markdown.dart:1788:3 • unused_field
+warning • The declaration '_McpProviderList' isn't referenced • lib/src/components/mcp_provider_widgets.dart:3:7 • unused_element
+warning • The declaration '_McpProviderReadinessBanner' isn't referenced • lib/src/components/mcp_provider_widgets.dart:788:7 • unused_element
+warning • The declaration '_McpProviderHeroBanner' isn't referenced • lib/src/components/plugin_marketplace_widgets.dart:1907:7 • unused_element
+warning • The declaration '_isAssistantContinuationText' isn't referenced • lib/src/data/runtime_models.dart:629:6 • unused_element
+warning • The declaration '_latestTextElementBeforeTrailingActions' isn't referenced • lib/src/data/runtime_models.dart:846:24 • unused_element
+
+14 issues found. (ran in 3.3s)

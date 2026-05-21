@@ -77,6 +77,8 @@ type MarketplaceService struct {
 	client    *http.Client
 }
 
+const tasteCodeSkillsCollectionRepository = "tastecode/skills"
+
 // NewMarketplaceService creates a skill marketplace service for one workspace.
 func NewMarketplaceService(workspace string) MarketplaceService {
 	if strings.TrimSpace(workspace) == "" {
@@ -206,6 +208,13 @@ func scanMarketplaceRoot(root string, resolved repositoryRef) (MarketplaceCatalo
 		Source:     resolved.Source,
 	}
 	bundleBySkill := map[string]string{}
+	if resolved.Source == "tastecode" {
+		catalog.Bundles = append(catalog.Bundles, MarketplaceSkillBundle{
+			Name:        "TasteCode Skills",
+			Description: "Curated skills bundled with TasteCode.",
+			Source:      tasteCodeSkillsCollectionRepository,
+		})
+	}
 	manifestPath := filepath.Join(root, ".claude-plugin", "marketplace.json")
 	if data, err := os.ReadFile(manifestPath); err == nil {
 		bundles, err := parseClaudePluginMarketplace(data)
@@ -413,6 +422,9 @@ func (s MarketplaceService) materializeRepository(repository string, ref string)
 	if strings.TrimSpace(ref) == "" {
 		ref = defaultSkillMarketplaceRef
 	}
+	if local, ok := s.resolveTasteCodeSkillsCollection(repository); ok {
+		return local, func() {}, repositoryRef{Repository: tasteCodeSkillsCollectionRepository, Ref: "bundled", Source: "tastecode"}, nil
+	}
 	if local, label, ok := resolveLocalMarketplaceRepository(repository); ok {
 		return local, func() {}, repositoryRef{Repository: label, Ref: ref, Source: "local"}, nil
 	}
@@ -431,6 +443,28 @@ func (s MarketplaceService) materializeRepository(repository string, ref string)
 		return "", func() {}, repositoryRef{}, err
 	}
 	return root, cleanup, repositoryRef{Repository: owner + "/" + repo, Ref: ref, Source: "github"}, nil
+}
+
+func (s MarketplaceService) resolveTasteCodeSkillsCollection(repository string) (string, bool) {
+	normalized := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(repository, ".git")))
+	normalized = strings.TrimPrefix(normalized, "https://github.com/")
+	normalized = strings.TrimPrefix(normalized, "http://github.com/")
+	normalized = strings.Trim(normalized, "/")
+	if normalized != tasteCodeSkillsCollectionRepository {
+		return "", false
+	}
+	for _, base := range NewService(s.workspace).bundledSkillBaseDirs() {
+		for _, candidate := range []string{
+			filepath.Join(base, "plugins", "tastecode", "assets", "skills"),
+			filepath.Join(base, "plugins", "superpower", "assets", "skills"),
+			filepath.Join(base, "assets", "skills"),
+		} {
+			if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+				return filepath.Clean(candidate), true
+			}
+		}
+	}
+	return "", false
 }
 
 func resolveLocalMarketplaceRepository(repository string) (string, string, bool) {

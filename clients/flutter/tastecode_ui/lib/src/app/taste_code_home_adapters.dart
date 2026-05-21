@@ -145,6 +145,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       reviewDiffScope: _reviewDiffScope,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
+      filesTabOpen: _filesTabOpen,
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
@@ -162,6 +163,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
       onFetchSessionPersistence: _fetchSessionPersistenceStatus,
       onRunSessionPersistenceAction: _runSessionPersistenceAction,
+      onValidateRawSettings: _validateRawSettingsJSON,
       onSaveRawSettings: _saveRawSettingsJSON,
       onSaveWorkspaceSettings: _saveWorkspaceSettings,
       onShowProviderAndModelChanged: _setShowProviderAndModel,
@@ -179,6 +181,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _todosTabOpen = true;
           } else if (mode == ReviewPanelMode.review) {
             _reviewTabOpen = true;
+          } else if (mode == ReviewPanelMode.files) {
+            _filesTabOpen = true;
           } else if (mode == ReviewPanelMode.settings) {
             _settingsTabOpen = true;
           } else if (mode == ReviewPanelMode.tailscale) {
@@ -259,6 +263,11 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           cwd: _workspacePath,
         );
       },
+      onRefreshWorkspaceFiles: () => _api.fetchFiles(
+        depth: 6,
+        cwd: _workspacePath,
+      ),
+      onOpenWorkspaceFile: (path, app) => _openWorkspaceFile(path, app),
     );
   }
 
@@ -542,6 +551,29 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     });
     _openMobileRightPanelIfNeeded();
     return 'review';
+  }
+
+  Future<void> _openWorkspaceFile(String path, String app) async {
+    try {
+      final message = await _api.openWorkspaceFile(
+        path,
+        app: app,
+        cwd: _workspacePath,
+      );
+      if (!mounted) {
+        return;
+      }
+      showTasteCodeToast(context, message);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      showTasteCodeToast(
+        context,
+        'Open file failed: $error',
+        error: true,
+      );
+    }
   }
 
   Future<void> _openArtifact(

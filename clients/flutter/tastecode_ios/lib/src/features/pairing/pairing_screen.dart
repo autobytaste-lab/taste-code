@@ -43,17 +43,55 @@ extension _TasteCodeIosPairingScreen on _TasteCodeIosHomeState {
               TextField(
                 key: const ValueKey('ios-pair-code'),
                 controller: _pairCodeController,
-                keyboardType: TextInputType.number,
+                keyboardType: TextInputType.text,
                 textInputAction: TextInputAction.done,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableInteractiveSelection: true,
+                textCapitalization: TextCapitalization.characters,
+                onChanged: (value) {
+                  final normalized = _extractPairingCode(value);
+                  if (normalized.isEmpty || normalized == value) {
+                    return;
+                  }
+                  _pairCodeController.value = TextEditingValue(
+                    text: normalized,
+                    selection: TextSelection.collapsed(
+                      offset: normalized.length,
+                    ),
+                  );
+                },
                 onSubmitted: (_) => _pairRuntime(),
                 decoration: const InputDecoration(
                   labelText: 'Pairing code',
-                  hintText: '123456',
+                  hintText: 'Paste or type 123456',
                   prefixIcon: Icon(
                     Icons.pin_outlined,
                     size: _iosSmallIconSize,
                   ),
                   prefixIconConstraints: BoxConstraints(minWidth: 36),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('ios-paste-pair-code-button'),
+                  onPressed: _pairing ? null : _pastePairingCodeFromClipboard,
+                  style: TextButton.styleFrom(
+                    foregroundColor: _blue,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(
+                    Icons.content_paste_rounded,
+                    size: _iosSmallIconSize,
+                  ),
+                  label: const Text('Paste pairing code'),
                 ),
               ),
               const SizedBox(height: 16),

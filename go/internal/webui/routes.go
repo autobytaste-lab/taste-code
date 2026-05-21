@@ -81,6 +81,7 @@ func (s *Server) registerProviderRoutes(mux *http.ServeMux) {
 func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/files", s.handleFiles)
 	mux.HandleFunc("/api/file", s.handleFileContent)
+	mux.HandleFunc("/api/file/open", s.handleFileOpen)
 	mux.HandleFunc("/api/image", s.handleImageAsset)
 	mux.HandleFunc("/api/todos", s.handleTodos)
 }
@@ -132,7 +133,9 @@ func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/turn/stop", s.handleTurnStop)
 	mux.HandleFunc("/api/voice/transcribe", s.handleVoiceTranscribe)
 	mux.HandleFunc("/api/workforce", s.handleWorkforce)
+	mux.HandleFunc("/api/workforce/snapshot", s.handleWorkforceSnapshot)
 	mux.HandleFunc("/api/workforce/events", s.handleWorkforceEvents)
+	mux.HandleFunc("/api/workforce/ledger/prune", s.handleWorkforceLedgerPrune)
 	mux.HandleFunc("/api/ask/", s.handleAsk)
 }
 

@@ -124,7 +124,7 @@ class _ToolRowState extends State<_ToolRow> {
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: tcMuted,
+                        color: context.tcPalette.muted,
                         fontSize: responsiveToolCallFontSize(context),
                       ),
                     ),
@@ -151,7 +151,7 @@ class _ToolRowState extends State<_ToolRow> {
                         ? Icons.keyboard_arrow_up
                         : Icons.keyboard_arrow_down,
                     size: 12,
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                   ),
                 ],
                 if (statusText.isNotEmpty || success) ...[
@@ -263,13 +263,10 @@ class _ToolStatusIndicator extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (success)
-          const Tooltip(
-            message: 'success',
-            child: Icon(
-              Icons.check_rounded,
-              size: 11,
-              color: tcGreen,
-            ),
+          const Icon(
+            Icons.check_rounded,
+            size: 11,
+            color: tcGreen,
           ),
         if (label.isNotEmpty) ...[
           if (success) const SizedBox(width: 4),
