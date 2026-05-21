@@ -251,6 +251,55 @@ void main() {}
       expect(decision.evictInactiveDetails, isFalse);
     });
 
+    test('classifies 30-50 assistant streaming loops as high pressure', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-loop',
+        messageCount: 72,
+        userMessageCount: 36,
+        assistantMessageCount: 36,
+        totalRetainedTextChars: 90000,
+        activeAssistantTextChars: 18000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 1536,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 36,
+      );
+
+      final decision = policy.evaluate(snapshot);
+
+      expect(decision.pressure, ChatPerformancePressure.streamingHighPressure);
+      expect(decision.deferLatestAssistantRichContent, isTrue);
+      expect(decision.relaxStreamFlushCadence, isTrue);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 96));
+    });
+
+    test('classifies 30-50 assistant completed loops as long conversation', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-loop-complete',
+        messageCount: 72,
+        userMessageCount: 36,
+        assistantMessageCount: 36,
+        totalRetainedTextChars: 90000,
+        activeAssistantTextChars: 0,
+        queuedInputCount: 0,
+        busy: false,
+        pendingStreamTextChars: 0,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 36,
+      );
+
+      final decision = policy.evaluate(snapshot);
+
+      expect(decision.pressure, ChatPerformancePressure.longConversation);
+      expect(decision.deferLatestAssistantRichContent, isFalse);
+      expect(decision.relaxStreamFlushCadence, isFalse);
+    });
+
     test('classifies too many hydrated details as multi-chat pressure', () {
       const snapshot = ChatPerformanceSnapshot(
         activeChatId: 'chat-many',
