@@ -350,6 +350,49 @@ void main() {}
     });
   });
 
+  group('app streaming policy inputs', () {
+    test('estimated snapshot for active long loop drives relaxed cadence', () {
+      final chat = ChatConversation(id: 'chat-app-loop', title: 'Loop')
+        ..busy = true;
+      for (var i = 0; i < 36; i += 1) {
+        chat.messages.add(ChatMessage.user('prompt $i'));
+        final done = ChatMessage.assistant('## Done $i\n\n- result');
+        done.markTurnDone();
+        chat.messages.add(done);
+      }
+      final active =
+          ChatMessage.assistant('## Active\n\n- streaming', turnDone: false);
+      chat.messages.add(active);
+      chat.activeAssistant = active;
+
+      final snapshot = ChatPerformanceSnapshot.fromChat(
+        chat,
+        pendingStreamTextChars: 1536,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+      );
+      const governor = ChatPerformanceGovernor(
+        policy: ChatPerformancePolicy(
+          normalStreamFlushDelay: Duration(milliseconds: 16),
+          relaxedStreamFlushDelay: Duration(milliseconds: 96),
+        ),
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(snapshot.visibleMessageCountEstimate, 40);
+      expect(snapshot.markdownBlockCountEstimate, greaterThanOrEqualTo(36));
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 96));
+      expect(decision.policy.deferLatestAssistantRichContent, isTrue);
+      expect(decision.scrollAction, ChatPerformanceScrollAction.coalesce);
+    });
+  });
+
   group('ChatPerformanceGovernor', () {
     const governor = ChatPerformanceGovernor(
       policy: ChatPerformancePolicy(
