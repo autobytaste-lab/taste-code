@@ -539,6 +539,72 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     chat.status = 'error';
   }
 
+  bool _applyActiveTurnScopedProgressEvent(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    switch (event.type) {
+      case 'reasoning':
+        final reasoning = event.reasoning;
+        if (reasoning.isEmpty) {
+          return false;
+        }
+        final assistant = _ensureAssistantForChat(chat);
+        if (assistant.usesLMStudioConversationDisplay) {
+          _finishRunningToolsForChat(chat);
+        }
+        assistant.appendReasoning(reasoning);
+        chat.status = 'reasoning';
+        return true;
+      case 'tool':
+        final tool = event.tool;
+        if (tool == null) {
+          return false;
+        }
+        _ensureAssistantForChat(chat).upsertTool(tool);
+        _upsertToolFeedForChat(chat, tool);
+        if (chat.toolFeed.any((item) => item.running)) {
+          chat.status = 'using tools';
+        } else if (chat.status == 'using tools') {
+          chat.status = 'tool complete';
+        }
+        return true;
+      case 'token_speed':
+        final speed = event.tokenSpeed;
+        if (speed == null) {
+          return false;
+        }
+        final parts = <String>[];
+        if (speed.promptProcessingMs > 0) {
+          parts.add('prompt ${speed.promptProcessingMs}ms');
+        }
+        if (speed.outputTokens > 0) {
+          parts.add('${speed.outputTokens} out');
+        }
+        if (parts.isNotEmpty) {
+          chat.status = parts.join(' / ');
+          return true;
+        }
+        return false;
+      case 'heartbeat':
+        final status = chat.status.trim();
+        if (status.isEmpty || status.startsWith('reconnecting')) {
+          chat.status = 'running';
+          return true;
+        }
+        return false;
+      case 'compaction':
+        final compaction = event.compaction;
+        if (compaction != null) {
+          _appendCompactionNoticeToChat(chat, compaction);
+        }
+        chat.status = 'compacting context; continuing';
+        return true;
+      default:
+        return false;
+    }
+  }
+
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
     if (_shouldBufferHydrationEvent(chat, event)) {
       _bufferHydrationEvent(chat, event);
@@ -587,6 +653,19 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           chat: chat,
           activeTurnOnly: decision.notifyActiveTurn,
         );
+      }
+    }
+    if (decision.notifyActiveTurn) {
+      final applied = _applyActiveTurnScopedProgressEvent(chat, event);
+      if (applied) {
+        _notifyActiveTurnChanged(chat);
+        if (decision.notifySummaries) {
+          _upsertSummaryForChat(chat);
+        }
+        if (decision.scrollAction != ChatPerformanceScrollAction.none) {
+          _scrollToBottomIfActive(chat);
+        }
+        return;
       }
     }
     if (event.type == 'ui_command') {
