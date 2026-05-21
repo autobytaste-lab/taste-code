@@ -17,6 +17,7 @@ class _ProviderManagerPage extends StatelessWidget {
   final Future<void> Function(
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
+    Map<String, dynamic> agentModelRouting,
   ) onSave;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)
       onFetchModels;
@@ -77,6 +78,7 @@ class _ProviderSettingsPanel extends StatefulWidget {
   final Future<void> Function(
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
+    Map<String, dynamic> agentModelRouting,
   ) onSave;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)?
       onFetchModels;
@@ -96,6 +98,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
 
   late List<_ProviderDraft> _providers;
   late List<_ProviderModelDraft> _models;
+  late List<_AgentRoleDraft> _roleDrafts;
   String _selectedProviderId = '';
   String _selectedType = 'openai-compatible';
   String _selectedAuth = 'api_key';
@@ -150,6 +153,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final parsed = _providerDraftsFromSettings(widget.settings, widget.secrets);
     _providers = parsed.providers;
     _models = parsed.models;
+    _roleDrafts =
+        _agentRoleDraftsFromRouting(widget.settings.agentModelRouting);
     if (selectPreferred || _selectedProviderId.isEmpty) {
       _selectedProviderId = _providers
           .firstWhere(
@@ -260,7 +265,14 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       }
       models[model.id] = model.toJson();
     }
-    await widget.onSave(providers, models);
+    await widget.onSave(
+      providers,
+      models,
+      _mergeAgentModelRouting(
+        existing: widget.settings.agentModelRouting,
+        drafts: _roleDrafts,
+      ),
+    );
     if (!mounted) {
       return;
     }
@@ -274,6 +286,44 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     if (!_dirty) {
       setState(() => _dirty = true);
     }
+  }
+
+  void _addModelToRole(String role, String modelId) {
+    setState(() {
+      final draft = _roleDrafts.firstWhere((draft) => draft.role == role);
+      if (!draft.modelEntryIds.contains(modelId)) {
+        draft.modelEntryIds.add(modelId);
+      }
+      _dirty = true;
+    });
+  }
+
+  void _removeModelFromRole(String role, String modelId) {
+    setState(() {
+      final draft = _roleDrafts.firstWhere((draft) => draft.role == role);
+      draft.modelEntryIds.remove(modelId);
+      _dirty = true;
+    });
+  }
+
+  void _moveRoleModel(String role, int fromIndex, int toIndex) {
+    setState(() {
+      final draft = _roleDrafts.firstWhere((draft) => draft.role == role);
+      if (fromIndex < 0 ||
+          fromIndex >= draft.modelEntryIds.length ||
+          toIndex < 0 ||
+          toIndex >= draft.modelEntryIds.length ||
+          fromIndex == toIndex) {
+        return;
+      }
+      final modelId = draft.modelEntryIds.removeAt(fromIndex);
+      draft.modelEntryIds.insert(toIndex, modelId);
+      _dirty = true;
+    });
+  }
+
+  List<_AgentRoleModelOption> _agentRoleOptionsFor(_AgentRoleDraft role) {
+    return _agentRoleModelOptions(_providers, _models, role.modelEntryIds);
   }
 
   void _toggleProviderEnabled(bool value) {
@@ -1014,6 +1064,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               children: [
                 _buildProviderForm(provider, providerSecret, models),
                 const SizedBox(height: 26),
+                _buildAgentRolesSection(),
+                const SizedBox(height: 26),
                 _buildModelHeader(models.length),
                 const SizedBox(height: 10),
                 _buildModelTabs(models.length),
@@ -1296,6 +1348,258 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         _applySelectedFieldChanges();
         _markDirty();
       },
+    );
+  }
+
+  Widget _buildAgentRolesSection() {
+    final disabled = widget.disabled || widget.saving;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: context.tcPalette.sidebarBackground.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tcLine.withValues(alpha: 0.55)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.route_outlined,
+                  size: 16, color: context.tcPalette.muted),
+              const SizedBox(width: 8),
+              Text(
+                'Agent Roles',
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Assign ordered model fallbacks to worker responsibilities. Saving any assignment enables agent model routing automatically.',
+            style: TextStyle(
+              color: context.tcPalette.muted,
+              fontSize: 11,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (final draft in _roleDrafts) ...[
+            _buildAgentRoleRow(draft, disabled: disabled),
+            if (draft != _roleDrafts.last) const SizedBox(height: 10),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAgentRoleRow(_AgentRoleDraft draft, {required bool disabled}) {
+    final options = _agentRoleOptionsFor(draft);
+    final byId = {for (final option in options) option.id: option};
+    final available = options
+        .where((option) =>
+            !option.missing && !draft.modelEntryIds.contains(option.id))
+        .toList();
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: context.tcPalette.softGrey,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tcLine.withValues(alpha: 0.36)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 150,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      draft.label,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 12,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      draft.role,
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 10),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    key: ValueKey('agent-role-add-${draft.role}'),
+                    dropdownColor: context.tcPalette.surface,
+                    isExpanded: true,
+                    value: null,
+                    hint: Text(
+                      available.isEmpty
+                          ? 'No more models'
+                          : 'Add model fallback',
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    icon: Icon(Icons.expand_more,
+                        color: context.tcPalette.muted, size: 14),
+                    style:
+                        TextStyle(color: context.tcPalette.text, fontSize: 12),
+                    items: [
+                      for (final option in available)
+                        DropdownMenuItem<String>(
+                          value: option.id,
+                          child: Text(
+                            option.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: option.enabled
+                                  ? context.tcPalette.text
+                                  : context.tcPalette.muted,
+                            ),
+                          ),
+                        ),
+                    ],
+                    onChanged: disabled || available.isEmpty
+                        ? null
+                        : (modelId) {
+                            if (modelId != null) {
+                              _addModelToRole(draft.role, modelId);
+                            }
+                          },
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (draft.modelEntryIds.isEmpty)
+            Text(
+              'No fallbacks configured.',
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var index = 0; index < draft.modelEntryIds.length; index++)
+                  _buildAgentRoleModelChip(
+                    draft,
+                    index,
+                    byId[draft.modelEntryIds[index]] ??
+                        _AgentRoleModelOption(
+                          id: draft.modelEntryIds[index],
+                          label: 'Missing model: ${draft.modelEntryIds[index]}',
+                          enabled: false,
+                          missing: true,
+                        ),
+                    disabled: disabled,
+                    canMoveUp: index > 0,
+                    canMoveDown: index < draft.modelEntryIds.length - 1,
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAgentRoleModelChip(
+    _AgentRoleDraft draft,
+    int index,
+    _AgentRoleModelOption option, {
+    required bool disabled,
+    required bool canMoveUp,
+    required bool canMoveDown,
+  }) {
+    final textColor = option.missing
+        ? tcRed
+        : option.enabled
+            ? context.tcPalette.text
+            : context.tcPalette.muted;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(9, 5, 3, 5),
+      decoration: BoxDecoration(
+        color: option.missing
+            ? tcRed.withValues(alpha: 0.12)
+            : const Color(0xff222222),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: option.missing
+              ? tcRed.withValues(alpha: 0.32)
+              : tcLine.withValues(alpha: 0.44),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${index + 1}.',
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            option.label,
+            style: TextStyle(color: textColor, fontSize: 11),
+          ),
+          if (!option.enabled && !option.missing) ...[
+            const SizedBox(width: 5),
+            Text(
+              'disabled',
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
+            ),
+          ],
+          const SizedBox(width: 2),
+          IconButton(
+            key: ValueKey('agent-role-move-up-${draft.role}-${option.id}'),
+            constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+            padding: EdgeInsets.zero,
+            tooltip: 'Move ${option.label} up',
+            onPressed: disabled || !canMoveUp
+                ? null
+                : () => _moveRoleModel(draft.role, index, index - 1),
+            icon: const Icon(Icons.keyboard_arrow_up, size: 14),
+            color: context.tcPalette.muted,
+          ),
+          IconButton(
+            key: ValueKey('agent-role-move-down-${draft.role}-${option.id}'),
+            constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+            padding: EdgeInsets.zero,
+            tooltip: 'Move ${option.label} down',
+            onPressed: disabled || !canMoveDown
+                ? null
+                : () => _moveRoleModel(draft.role, index, index + 1),
+            icon: const Icon(Icons.keyboard_arrow_down, size: 14),
+            color: context.tcPalette.muted,
+          ),
+          IconButton(
+            key: ValueKey('agent-role-remove-${draft.role}-${option.id}'),
+            constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+            padding: EdgeInsets.zero,
+            tooltip: 'Remove ${option.label}',
+            onPressed: disabled
+                ? null
+                : () => _removeModelFromRole(draft.role, option.id),
+            icon: const Icon(Icons.close, size: 14),
+            color: context.tcPalette.muted,
+          ),
+        ],
+      ),
     );
   }
 
@@ -2244,6 +2548,160 @@ class _ProviderModelDraft {
   }
 }
 
+class _AgentRoleDraft {
+  _AgentRoleDraft({required this.role, required List<String> modelEntryIds})
+      : modelEntryIds = List<String>.from(modelEntryIds);
+
+  final String role;
+  final List<String> modelEntryIds;
+
+  String get label =>
+      _curatedAgentRoleLabels[role] ?? _titleFromProviderId(role);
+}
+
+class _AgentRoleModelOption {
+  const _AgentRoleModelOption({
+    required this.id,
+    required this.label,
+    required this.enabled,
+    required this.missing,
+  });
+
+  final String id;
+  final String label;
+  final bool enabled;
+  final bool missing;
+}
+
+class _ProviderSettingsDrafts {
+  _ProviderSettingsDrafts({required this.providers, required this.models});
+
+  final List<_ProviderDraft> providers;
+  final List<_ProviderModelDraft> models;
+}
+
+class _ProviderDraft {
+  _ProviderDraft({
+    required this.id,
+    required this.label,
+    required this.type,
+    required this.baseUrl,
+    required this.openAIAPI,
+    required this.conversationDisplay,
+    required this.auth,
+    required this.apiKeyEnv,
+    required this.enabled,
+    required this.configured,
+    required this.local,
+    required this.priority,
+    required this.secretConfigured,
+    required this.secretSource,
+  });
+
+  final String id;
+  String label;
+  String type;
+  String baseUrl;
+  String openAIAPI;
+  String conversationDisplay;
+  String auth;
+  String apiKeyEnv;
+  bool enabled;
+  bool configured;
+  bool local;
+  int priority;
+  bool secretConfigured;
+  String secretSource;
+
+  bool get shouldPersist => configured || enabled;
+
+  Color get statusColor {
+    if (!enabled) {
+      return tcMuted;
+    }
+    if (auth == 'none' ||
+        auth == 'oauth' ||
+        apiKeyEnv.isNotEmpty ||
+        secretConfigured) {
+      return tcGreen;
+    }
+    return tcYellow;
+  }
+
+  Map<String, dynamic> toJson() {
+    final out = <String, dynamic>{
+      'type': type,
+      'enabled': enabled,
+    };
+    if (baseUrl.trim().isNotEmpty) {
+      out['baseURL'] = baseUrl.trim();
+    }
+    if (openAIAPI.trim().isNotEmpty) {
+      out['openAIAPI'] = openAIAPI.trim();
+    }
+    final display = _normalizeProviderConversationDisplay(conversationDisplay);
+    if (display.isNotEmpty) {
+      out['conversationDisplay'] = display;
+    }
+    if (auth.trim().isNotEmpty) {
+      out['auth'] = auth.trim();
+    }
+    if (apiKeyEnv.trim().isNotEmpty) {
+      out['apiKeyEnv'] = apiKeyEnv.trim();
+    }
+    if (local) {
+      out['local'] = true;
+    }
+    if (priority != 0) {
+      out['priority'] = priority;
+    }
+    return out;
+  }
+}
+
+class _ProviderModelDraft {
+  _ProviderModelDraft({
+    required this.id,
+    required this.providerId,
+    required this.model,
+    required this.enabled,
+    required this.capabilities,
+    required this.responsibilities,
+    required this.contextWindow,
+    required this.compactContextWindow,
+  });
+
+  final String id;
+  final String providerId;
+  final String model;
+  bool enabled;
+  final List<String> capabilities;
+  final List<String> responsibilities;
+  final int contextWindow;
+  final int compactContextWindow;
+
+  Map<String, dynamic> toJson() {
+    final out = <String, dynamic>{
+      'provider': providerId,
+      'model': model,
+      'enabled': enabled,
+    };
+    if (capabilities.isNotEmpty) {
+      out['capabilities'] = capabilities;
+    }
+    if (responsibilities.isNotEmpty) {
+      out['responsibilities'] = responsibilities;
+    }
+    if (contextWindow > 0) {
+      out['contextWindow'] = contextWindow;
+    }
+    if (compactContextWindow > 0) {
+      out['compactContextWindow'] = compactContextWindow;
+    }
+    return out;
+  }
+}
+
 const _providerTypeOptions = [
   'anthropic',
   'openai',
@@ -2478,6 +2936,330 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     });
   models.sort((a, b) => a.model.compareTo(b.model));
   return _ProviderSettingsDrafts(providers: providerList, models: models);
+}
+
+List<String> _defaultModelTemplates(String providerId) {
+  switch (providerId) {
+    case 'anthropic':
+      return const ['claude-sonnet-4', 'claude-opus-4', 'claude-haiku-4'];
+    case 'openai':
+      return const ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'];
+    case 'codex':
+      return const ['gpt-5.5', 'gpt-5.4'];
+    case 'local':
+      return const ['qwopus3.6-27b-v1-preview', 'llama-local'];
+    case 'vmlx':
+      return const ['local', 'mlx-community/Qwen3-8B-4bit'];
+    case 'xai':
+      return const ['grok-4', 'grok-code'];
+    case 'dashscope':
+      return const ['qwen-plus', 'qwen-coder-plus'];
+    default:
+      return const ['model-name'];
+  }
+}
+
+String _providerDisplayFamily(_ProviderDraft provider) {
+  switch (provider.id) {
+    case 'anthropic':
+      return 'Claude';
+    case 'openai':
+      return 'ChatGPT';
+    case 'codex':
+      return 'Codex';
+    case 'xai':
+      return 'Grok';
+    case 'dashscope':
+      return 'Qwen';
+    case 'vmlx':
+      return 'MLX';
+    default:
+      return _titleFromProviderId(provider.type);
+  }
+}
+
+Color _providerBrandColor(String providerId) {
+  switch (providerId) {
+    case 'anthropic':
+      return const Color(0xffd57952);
+    case 'openai':
+      return const Color(0xff111111);
+    case 'google':
+      return const Color(0xff4285f4);
+    case 'local':
+      return const Color(0xff4f78ff);
+    case 'vmlx':
+      return const Color(0xff24a37a);
+    case 'xai':
+      return const Color(0xff1f1f1f);
+    case 'dashscope':
+      return const Color(0xff5b6cff);
+    case 'codex':
+      return const Color(0xff10a37f);
+    default:
+      return const Color(0xff5267f5);
+  }
+}
+
+String _modelDisplayName(String model) {
+  final lower = model.toLowerCase();
+  if (lower.contains('claude-opus')) {
+    return 'Claude Opus ${_modelVersionSuffix(model)}';
+  }
+  if (lower.contains('claude-sonnet')) {
+    return 'Claude Sonnet ${_modelVersionSuffix(model)}';
+  }
+  if (lower.contains('claude-haiku')) {
+    return 'Claude Haiku ${_modelVersionSuffix(model)}';
+  }
+  if (lower.startsWith('gpt-')) {
+    return model.toUpperCase();
+  }
+  return _titleFromProviderId(model);
+}
+
+String _modelVersionSuffix(String model) {
+  final match = RegExp(r'(\d+(?:[-.]\d+)*)').firstMatch(model);
+  if (match == null) {
+    return '';
+  }
+  return match.group(1)!.replaceAll('-', '.');
+}
+
+String _modelMetaText(_ProviderModelDraft model) {
+  final windows = <String>[];
+  if (model.contextWindow > 0) {
+    windows.add('Context ${model.contextWindow}');
+  }
+  if (model.compactContextWindow > 0) {
+    windows.add('Compact ${model.compactContextWindow}');
+  }
+  final released = windows.isEmpty ? 'Configured model' : windows.join(' · ');
+  final capability = model.capabilities.isEmpty
+      ? 'Chat'
+      : model.capabilities.take(2).join(' · ');
+  return '$released · $capability';
+}
+
+String _modelContextLabel(_ProviderModelDraft model) {
+  final effective = model.compactContextWindow > 0
+      ? model.compactContextWindow
+      : model.contextWindow;
+  if (effective >= 1000000) {
+    return '${effective ~/ 1000000}M';
+  }
+  if (effective >= 1000) {
+    return '${effective ~/ 1000}K';
+  }
+  return effective > 0 ? effective.toString() : '1M';
+}
+
+String _stableModelEntryId(String providerId, String model) {
+  final raw = '${providerId.trim()}-${model.trim()}'.toLowerCase();
+  final cleaned = raw
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'-+'), '-')
+      .replaceAll(RegExp(r'^-|-$'), '');
+  return cleaned.isEmpty ? 'model' : cleaned;
+}
+
+String _cleanProviderId(String value) {
+  return value
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
+      .replaceAll(RegExp(r'-+'), '-')
+      .replaceAll(RegExp(r'^-|-$'), '');
+}
+
+String _titleFromProviderId(String value) {
+  final words = value
+      .trim()
+      .split(RegExp(r'[-_\s]+'))
+      .where((word) => word.isNotEmpty)
+      .map(_capitalizeProviderWord)
+      .toList();
+  return words.isEmpty ? value : words.join(' ');
+}
+
+String _firstProviderLetter(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) {
+    return '?';
+  }
+  return trimmed.substring(0, 1).toUpperCase();
+}
+
+String _capitalizeProviderWord(String value) {
+  if (value.isEmpty) {
+    return value;
+  }
+  return value.substring(0, 1).toUpperCase() + value.substring(1);
+}
+
+bool _providerBaseUrlCanFetch(String value) {
+  final uri = Uri.tryParse(value.trim());
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.trim().isNotEmpty;
+}
+
+Map<String, dynamic> _providerJsonMap(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return {
+      for (final entry in value.entries) entry.key.toString(): entry.value,
+    };
+  }
+  return const {};
+}
+
+String _providerString(Object? value, {String fallback = ''}) {
+  if (value == null) {
+    return fallback;
+  }
+  if (value is String) {
+    return value;
+  }
+  return value.toString();
+}
+
+String _normalizeProviderConversationDisplay(String value) {
+  switch (
+      conversationDisplayModeValue(normalizeConversationDisplayMode(value))) {
+    case 'codex':
+      return 'codex';
+    case 'lmstudio':
+      return 'lmstudio';
+    default:
+      return 'auto';
+  }
+}
+
+String _providerConversationDisplayLabel(String value) {
+  switch (_normalizeProviderConversationDisplay(value)) {
+    case 'codex':
+      return 'Codex';
+    case 'lmstudio':
+      return 'LM Studio';
+    default:
+      return 'Auto';
+  }
+}
+
+List<_AgentRoleDraft> _agentRoleDraftsFromRouting(
+    Map<String, dynamic> routing) {
+  final responsibilities = _providerJsonMap(routing['responsibilities']);
+  return _curatedAgentRoles
+      .map(
+        (role) => _AgentRoleDraft(
+          role: role,
+          modelEntryIds: _providerStringList(responsibilities[role]),
+        ),
+      )
+      .toList();
+}
+
+Map<String, dynamic> _mergeAgentModelRouting({
+  required Map<String, dynamic> existing,
+  required List<_AgentRoleDraft> drafts,
+}) {
+  final merged = Map<String, dynamic>.from(existing);
+  final existingResponsibilities =
+      _providerJsonMap(existing['responsibilities']);
+  final responsibilities = <String, dynamic>{};
+
+  for (final entry in existingResponsibilities.entries) {
+    if (!_curatedAgentRoles.contains(entry.key)) {
+      final values = _providerStringList(entry.value);
+      if (values.isNotEmpty) {
+        responsibilities[entry.key] = values;
+      }
+    }
+  }
+
+  var hasManaged = false;
+  for (final draft in drafts) {
+    final seen = <String>{};
+    final values = <String>[];
+    for (final id in draft.modelEntryIds) {
+      final trimmed = id.trim();
+      if (trimmed.isEmpty || !seen.add(trimmed)) {
+        continue;
+      }
+      values.add(trimmed);
+    }
+    if (values.isNotEmpty) {
+      hasManaged = true;
+      responsibilities[draft.role] = values;
+    }
+  }
+
+  if (responsibilities.isEmpty) {
+    merged.remove('responsibilities');
+  } else {
+    merged['responsibilities'] = responsibilities;
+  }
+
+  if (hasManaged) {
+    merged['enabled'] = true;
+  } else if (responsibilities.isEmpty) {
+    merged['enabled'] = false;
+  }
+  return merged;
+}
+
+String _agentRoleProviderLabel(String providerId, String? configuredLabel) {
+  switch (providerId) {
+    case 'local':
+      return 'Local';
+    default:
+      final label = configuredLabel?.trim() ?? '';
+      return label.isEmpty ? _titleFromProviderId(providerId) : label;
+  }
+}
+
+List<_AgentRoleModelOption> _agentRoleModelOptions(
+  List<_ProviderDraft> providers,
+  List<_ProviderModelDraft> models,
+  List<String> selectedIds,
+) {
+  final providerLabels = {
+    for (final provider in providers) provider.id: provider.label,
+  };
+  final options = <_AgentRoleModelOption>[
+    for (final model in models)
+      _AgentRoleModelOption(
+        id: model.id,
+        label:
+            '${_agentRoleProviderLabel(model.providerId, providerLabels[model.providerId])} · ${model.model}',
+        enabled: model.enabled,
+        missing: false,
+      ),
+  ];
+  final known = options.map((option) => option.id).toSet();
+  for (final id in selectedIds) {
+    if (!known.contains(id)) {
+      options.add(_AgentRoleModelOption(
+        id: id,
+        label: 'Missing model: $id',
+        enabled: false,
+        missing: true,
+      ));
+    }
+  }
+  options.sort((a, b) {
+    if (a.missing != b.missing) {
+      return a.missing ? -1 : 1;
+    }
+    if (a.enabled != b.enabled) {
+      return a.enabled ? -1 : 1;
+    }
+    return a.label.compareTo(b.label);
+  });
+  return options;
 }
 
 List<String> _defaultModelTemplates(String providerId) {

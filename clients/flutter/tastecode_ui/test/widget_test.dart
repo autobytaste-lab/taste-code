@@ -819,6 +819,39 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
+  testWidgets('provider manager saves agent role routing assignments',
+      (tester) async {
+    final client = _ProviderManagerSettingsClient();
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await tester.tap(find.text('Provider Manager').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Agent Roles'), findsOneWidget);
+    expect(find.text('Implement'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('agent-role-add-research')));
+    await pumpUiTick(tester);
+    await tester.tap(find.textContaining('claude-sonnet-4-20250514').last);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Save providers'));
+    await pumpUiTick(tester);
+
+    final body = client.lastSettingsPost;
+    expect(body, isNotNull);
+    final settings = body!['settings'] as Map<String, dynamic>;
+    final routing = settings['agentModelRouting'] as Map<String, dynamic>;
+    expect(routing['enabled'], isTrue);
+    final responsibilities =
+        routing['responsibilities'] as Map<String, dynamic>;
+    expect(
+        responsibilities['research'], ['anthropic-claude-sonnet-4-20250514']);
+  });
+
   testWidgets('provider manager saves compact context window in model payload',
       (tester) async {
     final client = _ProviderManagerSettingsClient();
