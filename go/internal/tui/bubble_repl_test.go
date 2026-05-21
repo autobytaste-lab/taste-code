@@ -68,6 +68,32 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRendersTurnSummaryAfterCompletedTurn verifies the completed-turn summary card is
+// actually inserted into the history view after assistant/tool output.
+func TestBubbleREPLRendersTurnSummaryAfterCompletedTurn(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 40
+	model.history = append(model.history,
+		bubbleEntry{Role: "user", Content: "write docs"},
+		bubbleEntry{Role: "assistant", Content: "I wrote the guide.", Duration: time.Second},
+		bubbleEntry{Role: "tool", ToolName: "write_file", ToolInput: `{"path":"docs/guide.md"}`, Content: "wrote docs/guide.md"},
+	)
+	model.turnSummaryIndex = 1
+
+	view := stripANSI(model.View())
+	for _, want := range []string{"I wrote the guide.", "Tools done", "Turn summary", "Tools", "write", "1 file", "guide.md", "Done"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view should contain %q:\n%s", want, view)
+		}
+	}
+	if strings.Index(view, "Tools done") > strings.Index(view, "Turn summary") {
+		t.Fatalf("turn summary should render after the final tool entry:\n%s", view)
+	}
+}
+
 // TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary verifies the
 // behavior covered by bubble repl empty background turn with changed files renders assistant
 // summary.

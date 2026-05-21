@@ -1556,6 +1556,7 @@ func (m bubbleREPLModel) historyLines() []string {
 	var lines []string
 	for i := 0; i < len(m.history); i++ {
 		entry := m.history[i]
+		entryStart := i
 		switch entry.Role {
 		case "user":
 			lines = append(lines, renderUserBlock(entry, max(20, m.width-4), m.width)...)
@@ -1578,11 +1579,87 @@ func (m bubbleREPLModel) historyLines() []string {
 		case "workforce":
 			lines = append(lines, renderWorkforceBlock(entry.Content, max(20, m.width-4))...)
 		}
+		if summary := m.turnSummaryAfterHistoryEntry(entryStart, i); summary != "" {
+			lines = append(lines, strings.Split(strings.TrimRight(summary, "\n"), "\n")...)
+			lines = append(lines, "")
+		}
 	}
 	if len(lines) == 0 {
 		return []string{mutedStyle.Render("Type a message below. Use /help for commands, /exit to quit.")}
 	}
 	return lines
+}
+
+// bubbleREPLModel.turnSummaryAfterHistoryEntry renders the completed-turn summary after the
+// final history entry that belongs to the summarized turn.
+func (m bubbleREPLModel) turnSummaryAfterHistoryEntry(start, end int) string {
+	if m.busy || m.turnSummaryIndex < 0 || m.turnSummaryIndex >= len(m.history) {
+		return ""
+	}
+	turnEnd := m.turnEndIndex(m.turnSummaryIndex)
+	if turnEnd < start || turnEnd > end {
+		return ""
+	}
+	if m.history[m.turnSummaryIndex].Role != "assistant" || m.history[m.turnSummaryIndex].Streaming {
+		return ""
+	}
+	turnStart := m.turnStartIndex(m.turnSummaryIndex)
+	var blocks []ContentBlock
+	var changedFiles []string
+	toolBlockCount := 0
+	for i := turnStart; i <= turnEnd && i < len(m.history); i++ {
+		entry := m.history[i]
+		switch entry.Role {
+		case "assistant":
+			changedFiles = append(changedFiles, entry.ChangedFiles...)
+		case "tool":
+			if strings.TrimSpace(entry.ToolName) != "" {
+				blocks = append(blocks, ContentBlock{BlockType: "tool_use", Name: entry.ToolName, Input: entry.ToolInput})
+				toolBlockCount++
+			}
+			changedFiles = append(changedFiles, changedFilesFromToolEntry(entry)...)
+		}
+	}
+	changedFiles = append(changedFiles, m.history[m.turnSummaryIndex].ChangedFiles...)
+	if toolBlockCount == 0 || len(artifactDisplayFiles(changedFiles)) == 0 {
+		return ""
+	}
+	return RenderTurnSummary(&MessageTurnSummary{
+		AssistantMessages: []AssistantMessage{{Blocks: blocks}},
+		ChangedFiles:      changedFiles,
+	})
+}
+
+// bubbleREPLModel.turnStartIndex returns the first assistant/tool entry after the user prompt
+// that started the turn containing index.
+func (m bubbleREPLModel) turnStartIndex(index int) int {
+	start := 0
+	for i := index; i >= 0; i-- {
+		if m.history[i].Role == "user" {
+			start = i + 1
+			break
+		}
+	}
+	return start
+}
+
+// bubbleREPLModel.turnEndIndex returns the last assistant/tool entry before the next user turn.
+func (m bubbleREPLModel) turnEndIndex(index int) int {
+	end := len(m.history) - 1
+	for i := index + 1; i < len(m.history); i++ {
+		if m.history[i].Role == "user" {
+			end = i - 1
+			break
+		}
+	}
+	for end >= index {
+		switch m.history[end].Role {
+		case "assistant", "tool":
+			return end
+		}
+		end--
+	}
+	return index
 }
 
 // bubbleREPLModel.activeMainContentStatus implements the active main content status operation
@@ -2105,6 +2182,12 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 		m.currentToolLoop = 0
 	}
 	idx := m.streamingAssistantIndex()
+	if idx < 0 && m.lastHistoryRole() == "tool" && m.trailingToolEntriesCompleted() && isAssistantContinuationDelta(delta) {
+		idx = m.latestAssistantBeforeTrailingToolsIndex()
+		if idx >= 0 {
+			m.history[idx].Streaming = true
+		}
+	}
 	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1
@@ -2811,6 +2894,32 @@ func isAssistantContinuationDelta(delta string) bool {
 	}
 	first, _ := utf8.DecodeRuneInString(trimmed)
 	return first == 0 || !unicode.IsUpper(first)
+}
+
+// bubbleREPLModel.trailingToolEntriesCompleted reports whether the current trailing tool block
+// has no live tool entries, allowing a later lowercase delta to be reconciled as a continuation
+// of the assistant text that preceded those completed tool results.
+func (m bubbleREPLModel) trailingToolEntriesCompleted() bool {
+	seenTool := false
+	for i := len(m.history) - 1; i >= 0; i-- {
+		switch m.history[i].Role {
+		case "tool":
+			seenTool = true
+			if m.history[i].Running {
+				return false
+			}
+			continue
+		case "assistant":
+			return seenTool
+		case "user":
+			return false
+		default:
+			if strings.TrimSpace(m.history[i].Role) != "" {
+				return false
+			}
+		}
+	}
+	return false
 }
 
 // bubbleREPLModel.latestAssistantBeforeTrailingToolsIndex implements the latest assistant

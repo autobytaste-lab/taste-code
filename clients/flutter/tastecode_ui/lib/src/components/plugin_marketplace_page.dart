@@ -1332,8 +1332,12 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     final visiblePlugins = _filteredPlugins();
     final selectedPlugin = _selectedPlugin();
     final loading = _busyId == '__refresh__' && _plugins.isEmpty;
+    final palette = context.tcPalette;
+    final pageBackground = palette.darkPanels
+        ? palette.conversationBackground
+        : palette.subtleFill;
     return Material(
-      color: context.tcPalette.conversationBackground,
+      color: pageBackground,
       child: Column(
         children: [
           _buildTopBar(context),

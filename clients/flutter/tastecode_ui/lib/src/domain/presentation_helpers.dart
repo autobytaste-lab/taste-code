@@ -3262,12 +3262,6 @@ String formatRuntimeCompactionNotice(
     final suffix = compaction.removedMessageCount == 1 ? '' : 's';
     details.add('removed ${compaction.removedMessageCount} message$suffix');
   }
-  if (compaction.taskKind.trim().isNotEmpty) {
-    details.add('task: ${runtimeCompactionReasonLabel(compaction.taskKind)}');
-  }
-  if (compaction.backupId.trim().isNotEmpty) {
-    details.add('backup: ${compaction.backupId.trim()}');
-  }
   final tail = continuing ? '; continuing...' : '';
   if (details.isEmpty) {
     return 'context compacted$tail';

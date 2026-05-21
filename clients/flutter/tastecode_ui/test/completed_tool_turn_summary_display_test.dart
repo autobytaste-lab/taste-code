@@ -31,7 +31,7 @@ ChatMessage _completedToolMessage({
 }
 
 void main() {
-  testWidgets('completed assistant tool turn shows only compact summary', (
+  testWidgets('completed assistant tool turn keeps conversation visible', (
     tester,
   ) async {
     final message = _completedToolMessage();
@@ -42,11 +42,11 @@ void main() {
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(
       find.textContaining('FULL ASSISTANT MESSAGE remains visible'),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.textContaining('FINAL ASSISTANT MESSAGE remains visible'),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.byKey(const ValueKey('turn-activity-assistant-summary')),
@@ -64,13 +64,13 @@ void main() {
     );
   });
 
-  testWidgets('completed assistant tool turn hides long final answer details', (
+  testWidgets('completed assistant tool turn keeps long final answer visible', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    const tail = 'LAST SENTENCE MUST BE HIDDEN IN SUMMARY ONLY MODE.';
+    const tail = 'LAST SENTENCE MUST REMAIN VISIBLE AFTER TURN COMPLETE.';
     final longFinalText =
         '${List.filled(80, 'Detailed final answer').join(' ')} $tail';
     final message = _completedToolMessage(finalText: longFinalText);
@@ -79,8 +79,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
-    expect(find.text(longFinalText), findsNothing);
-    expect(find.textContaining(tail), findsNothing);
+    expect(find.textContaining('Detailed final answer'), findsOneWidget);
+    expect(find.textContaining(tail), findsOneWidget);
   });
 
   testWidgets('running assistant tool turn keeps live mixed rendering',

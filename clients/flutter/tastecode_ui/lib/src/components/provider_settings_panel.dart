@@ -24,8 +24,12 @@ class _ProviderManagerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final pageBackground = palette.darkPanels
+        ? palette.conversationBackground
+        : palette.subtleFill;
     return Material(
-      color: context.tcPalette.conversationBackground,
+      color: pageBackground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -881,6 +885,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         if (!widget.expand) {
           return SizedBox(height: 520, child: providerWorkspace);
         }
+        final selectedWorkspace = _selectedBrainTab == 'agent_brains'
+            ? _buildAgentBrainsWorkspace(compact: compact)
+            : providerWorkspace;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -902,7 +909,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                       children: [
                         Center(
                           child: Text(
-                            'Choose how TasteCode thinks',
+                            _selectedBrainTab == 'agent_brains'
+                                ? 'Configure Agent Brains'
+                                : 'Manage Providers',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: context.tcPalette.text,
@@ -931,7 +940,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                                   ),
                                 ],
                               ),
-                              child: providerWorkspace,
+                              child: selectedWorkspace,
                             ),
                           ),
                         ),
@@ -980,17 +989,19 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             },
           ),
           const Spacer(),
-          _PluginTopButton(
-            icon: Icons.add,
-            label: 'Add Provider',
-            onTap: widget.disabled || widget.saving
-                ? null
-                : _showAddProviderDialog,
-          ),
-          const SizedBox(width: 8),
+          if (_selectedBrainTab == 'provider') ...[
+            _PluginTopButton(
+              icon: Icons.add,
+              label: 'Add Provider',
+              onTap: widget.disabled || widget.saving
+                  ? null
+                  : _showAddProviderDialog,
+            ),
+            const SizedBox(width: 8),
+          ],
           _PluginTopButton(
             icon: Icons.save_outlined,
-            label: widget.saving ? 'Saving' : 'Save',
+            label: widget.saving ? 'Saving' : 'Save providers',
             busy: widget.saving,
             onTap: widget.disabled || widget.saving || !_dirty
                 ? null
@@ -1130,6 +1141,24 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     );
   }
 
+  Widget _buildAgentBrainsWorkspace({required bool compact}) {
+    return Container(
+      color: context.tcPalette.appBackground,
+      child: ListView(
+        key: const ValueKey('agent-brains-config-scroll'),
+        padding: EdgeInsets.fromLTRB(
+          compact ? 16 : 28,
+          compact ? 18 : 26,
+          compact ? 16 : 28,
+          28,
+        ),
+        children: [
+          _buildAgentBrainsSection(),
+        ],
+      ),
+    );
+  }
+
   Widget _buildProviderDetail(_ProviderDraft? provider) {
     if (provider == null) {
       return Center(
@@ -1194,29 +1223,25 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               key: const ValueKey('provider-manager-model-list-scroll'),
               padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
               children: [
-                if (_selectedBrainTab == 'provider') ...[
-                  _buildProviderForm(provider, providerSecret, models),
-                  const SizedBox(height: 26),
-                  _buildModelHeader(models.length),
-                  const SizedBox(height: 10),
-                  _buildModelTabs(models.length),
-                  const SizedBox(height: 10),
-                  if (models.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Center(
-                        child: Text(
-                          'No models configured for this provider.',
-                          style: TextStyle(
-                              color: context.tcPalette.muted, fontSize: 12),
-                        ),
+                _buildProviderForm(provider, providerSecret, models),
+                const SizedBox(height: 26),
+                _buildModelHeader(models.length),
+                const SizedBox(height: 10),
+                _buildModelTabs(models.length),
+                const SizedBox(height: 10),
+                if (models.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Center(
+                      child: Text(
+                        'No models configured for this provider.',
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 12),
                       ),
-                    )
-                  else
-                    ..._buildModelGroups(models),
-                ] else ...[
-                  _buildAgentBrainsSection(),
-                ],
+                    ),
+                  )
+                else
+                  ..._buildModelGroups(models),
               ],
             ),
           ),

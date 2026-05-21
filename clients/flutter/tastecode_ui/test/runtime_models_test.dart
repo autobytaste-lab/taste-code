@@ -3561,6 +3561,8 @@ Selected browser element context:
     expect(notice, contains('context compacted'));
     expect(notice, isNot(contains('reason:')));
     expect(notice, isNot(contains('emergency threshold compact')));
+    expect(notice, isNot(contains('task:')));
+    expect(notice, isNot(contains('backup:')));
     expect(notice, contains('120k -> 32k'));
     expect(notice, contains('removed 3 messages'));
     expect(notice, contains('continuing'));
