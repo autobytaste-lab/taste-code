@@ -246,6 +246,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
   Future<void> _saveProviderManagerSettings(
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
+    Map<String, dynamic> agentModelRouting,
   ) async {
     final current =
         _settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
@@ -253,7 +254,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       teamAgent: current.teamAgent,
       monitor: current.monitor,
       tailscale: current.tailscale,
-      agentModelRouting: current.agentModelRouting,
+      agentModelRouting: agentModelRouting,
       providers: providers,
       models: models,
       performance: current.performance,
