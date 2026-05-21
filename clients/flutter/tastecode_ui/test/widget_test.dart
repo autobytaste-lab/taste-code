@@ -501,6 +501,10 @@ void main() {
     expect(find.byKey(const ValueKey('review-tab-close-Settings')),
         findsOneWidget);
     expect(find.text('TasteCode settings'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-hero-Profile')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-summary-grid')), findsOneWidget);
+    expect(find.text('Save settings'), findsNothing);
+    expect(find.byTooltip('Reload settings'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-category-nav')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-category-content')),
         findsOneWidget);
