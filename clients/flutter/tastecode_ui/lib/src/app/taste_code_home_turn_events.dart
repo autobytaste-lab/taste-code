@@ -576,7 +576,18 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         event.type == 'ui_error_summary' ||
         event.type == 'ui_command';
     if (shouldFlushPendingTextForEvent || decision.flushPendingTextNow) {
-      _flushPendingAssistantTextForTerminal(chat);
+      if (decision.flushPendingTextNow ||
+          event.type == 'ask' ||
+          event.type == 'done' ||
+          event.type == 'error' ||
+          event.type == 'stopped') {
+        _flushPendingAssistantTextForTerminal(chat);
+      } else {
+        _flushPendingAssistantText(
+          chat: chat,
+          activeTurnOnly: decision.notifyActiveTurn,
+        );
+      }
     }
     if (event.type == 'ui_command') {
       final command = event.uiCommand;

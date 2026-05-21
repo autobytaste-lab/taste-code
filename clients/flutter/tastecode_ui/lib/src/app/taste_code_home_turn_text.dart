@@ -58,7 +58,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     return decision.streamFlushDelay;
   }
 
-  void _flushPendingAssistantText({ChatConversation? chat}) {
+  void _flushPendingAssistantText({
+    ChatConversation? chat,
+    bool activeTurnOnly = false,
+  }) {
     if (_pendingAssistantText.isEmpty) {
       _streamTextFlushTimer?.cancel();
       _streamTextFlushTimer = null;
@@ -120,7 +123,11 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
           chatId: activeEntries.last.key.id,
         );
       }
-      if (lastDecision?.notifyActiveConversation ?? true) {
+      if (activeTurnOnly) {
+        for (final entry in activeEntries) {
+          _notifyActiveTurnChanged(entry.key);
+        }
+      } else if (lastDecision?.notifyActiveConversation ?? true) {
         _notifyActiveConversationChanged();
       }
     }
@@ -136,7 +143,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (!_pendingAssistantText.containsKey(chat.id)) {
       return;
     }
-    _flushPendingAssistantText(chat: chat);
+    _flushPendingAssistantText(chat: chat, activeTurnOnly: false);
   }
 
   Future<void> _answerAsk(RuntimeAsk ask, String answer) async {
