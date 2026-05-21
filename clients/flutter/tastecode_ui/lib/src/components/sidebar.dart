@@ -104,7 +104,7 @@ class _ProjectSidebar extends StatelessWidget {
                 ),
                 _SidebarAction(
                   icon: Icons.hub_outlined,
-                  label: 'Provider Manager',
+                  label: 'Brain',
                   onTap: onOpenProviderManager,
                 ),
                 const SizedBox(height: 12),
