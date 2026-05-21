@@ -315,6 +315,33 @@ enum ChatPerformanceEventKind {
   other,
 }
 
+ChatPerformanceEventKind chatPerformanceEventKindForRuntimeType(String type) {
+  switch (type) {
+    case 'text':
+      return ChatPerformanceEventKind.text;
+    case 'reasoning':
+      return ChatPerformanceEventKind.reasoning;
+    case 'tool':
+      return ChatPerformanceEventKind.tool;
+    case 'ask':
+      return ChatPerformanceEventKind.ask;
+    case 'done':
+      return ChatPerformanceEventKind.done;
+    case 'error':
+      return ChatPerformanceEventKind.error;
+    case 'stopped':
+      return ChatPerformanceEventKind.stopped;
+    case 'compaction':
+      return ChatPerformanceEventKind.compaction;
+    case 'heartbeat':
+    case 'token_speed':
+    case 'tokenSpeed':
+      return ChatPerformanceEventKind.heartbeat;
+    default:
+      return ChatPerformanceEventKind.other;
+  }
+}
+
 enum ChatPerformanceScrollAction {
   none,
   followNow,

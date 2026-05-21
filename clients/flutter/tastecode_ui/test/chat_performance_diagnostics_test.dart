@@ -393,6 +393,35 @@ void main() {}
     });
   });
 
+  group('chatPerformanceEventKindForRuntimeType', () {
+    test('classifies runtime event types by urgency', () {
+      expect(chatPerformanceEventKindForRuntimeType('text'),
+          ChatPerformanceEventKind.text);
+      expect(chatPerformanceEventKindForRuntimeType('reasoning'),
+          ChatPerformanceEventKind.reasoning);
+      expect(chatPerformanceEventKindForRuntimeType('tool'),
+          ChatPerformanceEventKind.tool);
+      expect(chatPerformanceEventKindForRuntimeType('ask'),
+          ChatPerformanceEventKind.ask);
+      expect(chatPerformanceEventKindForRuntimeType('done'),
+          ChatPerformanceEventKind.done);
+      expect(chatPerformanceEventKindForRuntimeType('error'),
+          ChatPerformanceEventKind.error);
+      expect(chatPerformanceEventKindForRuntimeType('stopped'),
+          ChatPerformanceEventKind.stopped);
+      expect(chatPerformanceEventKindForRuntimeType('compaction'),
+          ChatPerformanceEventKind.compaction);
+      expect(chatPerformanceEventKindForRuntimeType('heartbeat'),
+          ChatPerformanceEventKind.heartbeat);
+      expect(chatPerformanceEventKindForRuntimeType('token_speed'),
+          ChatPerformanceEventKind.heartbeat);
+      expect(chatPerformanceEventKindForRuntimeType('tokenSpeed'),
+          ChatPerformanceEventKind.heartbeat);
+      expect(chatPerformanceEventKindForRuntimeType('unknown'),
+          ChatPerformanceEventKind.other);
+    });
+  });
+
   group('ChatPerformanceGovernor', () {
     const governor = ChatPerformanceGovernor(
       policy: ChatPerformancePolicy(
