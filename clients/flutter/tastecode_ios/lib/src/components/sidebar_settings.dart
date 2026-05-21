@@ -1,0 +1,2537 @@
+part of '../../main.dart';
+
+class _ProjectSidebar extends StatelessWidget {
+  const _ProjectSidebar({
+    required this.projects,
+    required this.historyByWorkspace,
+    required this.expandedProjectPaths,
+    required this.historyLoadingWorkspaces,
+    required this.searchController,
+    required this.searchFocusNode,
+    required this.searchQuery,
+    required this.onSearchChanged,
+    required this.onNewChat,
+    required this.onAddProject,
+    required this.onOpenProject,
+    required this.onRevealProject,
+    required this.onCloseProject,
+    required this.onToggleProjectHistory,
+    required this.onOpenHistory,
+    required this.onArchiveHistory,
+    required this.onArchiveAllHistory,
+    required this.onOpenSettings,
+    required this.onOpenPlugins,
+    required this.onRefresh,
+    required this.settings,
+  });
+
+  final List<SidebarProject> projects;
+  final Map<String, List<ProjectChatHistoryItem>> historyByWorkspace;
+  final Set<String> expandedProjectPaths;
+  final Set<String> historyLoadingWorkspaces;
+  final TextEditingController searchController;
+  final FocusNode searchFocusNode;
+  final String searchQuery;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onNewChat;
+  final VoidCallback onAddProject;
+  final ValueChanged<SidebarProject> onOpenProject;
+  final ValueChanged<SidebarProject> onRevealProject;
+  final ValueChanged<SidebarProject> onCloseProject;
+  final ValueChanged<SidebarProject> onToggleProjectHistory;
+  final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
+  final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
+  final VoidCallback onArchiveAllHistory;
+  final VoidCallback onOpenSettings;
+  final Future<void> Function() onOpenPlugins;
+  final Future<void> Function() onRefresh;
+  final RuntimeSettings? settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final query = searchQuery.trim().toLowerCase();
+    return Container(
+      color: _sidebarBackground,
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              children: [
+                _SidebarAction(
+                  icon: Icons.edit_square,
+                  label: 'New chat',
+                  onTap: onNewChat,
+                ),
+                _SidebarAction(
+                  icon: Icons.search,
+                  label: 'Search',
+                  onTap: () => searchFocusNode.requestFocus(),
+                ),
+                _SidebarAction(
+                  icon: Icons.grid_view_rounded,
+                  label: 'Plugins',
+                  onTap: () => unawaited(onOpenPlugins()),
+                ),
+                const SizedBox(height: 12),
+                _SidebarSearchField(
+                  controller: searchController,
+                  focusNode: searchFocusNode,
+                  onChanged: onSearchChanged,
+                ),
+                const SizedBox(height: 18),
+                _SidebarSectionHeader(
+                  title: 'Projects',
+                  onRefresh: onRefresh,
+                  onAdd: onAddProject,
+                ),
+                for (final project in projects) ...[
+                  Builder(builder: (context) {
+                    final projectPath = normalizeWorkspacePath(project.path);
+                    final history = historyByWorkspace[projectPath] ?? const [];
+                    final filteredHistory = query.isEmpty
+                        ? history
+                        : history.where((item) {
+                            return item.title.toLowerCase().contains(query) ||
+                                item.preview.toLowerCase().contains(query);
+                          }).toList();
+                    final expanded = expandedProjectPaths.contains(projectPath);
+                    final loading =
+                        historyLoadingWorkspaces.contains(projectPath);
+                    return Column(
+                      children: [
+                        _ProjectRow(
+                          project: project,
+                          historyExpanded: expanded,
+                          onTap: project.active
+                              ? () => onToggleProjectHistory(project)
+                              : () => onOpenProject(project),
+                          onRevealInFinder: () => onRevealProject(project),
+                          onCloseProject: () => onCloseProject(project),
+                        ),
+                        if (expanded)
+                          _ProjectHistoryTree(
+                            history: history,
+                            filteredHistory: filteredHistory,
+                            loading: loading,
+                            onOpenHistory: onOpenHistory,
+                            onArchiveHistory: onArchiveHistory,
+                            onArchiveAllHistory: onArchiveAllHistory,
+                          ),
+                      ],
+                    );
+                  }),
+                ],
+                const SizedBox(height: 12),
+                _SidebarSectionHeader(
+                  title: 'Chats',
+                  onAdd: onNewChat,
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onNewChat,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                    child: Row(
+                      children: [
+                        Icon(Icons.add_comment_outlined,
+                            size: 17, color: _muted),
+                        SizedBox(width: 8),
+                        Text(
+                          'Create new chat',
+                          style: TextStyle(color: _muted, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _SettingsFooter(
+            settings: settings,
+            onOpenSettings: onOpenSettings,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsFooter extends StatelessWidget {
+  const _SettingsFooter({
+    required this.settings,
+    required this.onOpenSettings,
+  });
+
+  final RuntimeSettings? settings;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpenSettings,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+          child: Row(
+            children: [
+              const Icon(Icons.settings_outlined, size: 18, color: _text),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Settings',
+                  style: TextStyle(color: _text, fontWeight: _appFontWeight),
+                ),
+              ),
+              Text(
+                settings == null
+                    ? 'Load'
+                    : permissionModeLabel(settings!.permissionMode),
+                style: const TextStyle(color: _muted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsSection extends StatelessWidget {
+  const _SettingsSection({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xff181818),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xff2a2a2d)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: _text,
+                fontSize: 13,
+                fontWeight: _appFontWeight,
+              ),
+            ),
+            const SizedBox(height: 10),
+            child,
+          ],
+        ),
+      );
+}
+
+class _SettingsDialog extends StatefulWidget {
+  const _SettingsDialog({
+    required this.settings,
+    required this.permissionMode,
+    required this.onReload,
+    required this.onFetchTailnetStatus,
+    required this.onFetchTailnetDevices,
+    required this.onFetchTailnetUsers,
+    required this.onFetchTailnetPolicyPreview,
+    required this.onSaveRawSettings,
+    required this.onSaveWorkspaceSettings,
+    this.embedded = false,
+  });
+
+  final RuntimeSettings? settings;
+  final String permissionMode;
+  final Future<RuntimeSettings?> Function() onReload;
+  final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
+  final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
+  final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
+  final Future<TailnetPolicyPreview> Function() onFetchTailnetPolicyPreview;
+  final Future<void> Function(String, String) onSaveRawSettings;
+  final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
+  final bool embedded;
+
+  @override
+  State<_SettingsDialog> createState() => _SettingsDialogState();
+}
+
+class _SettingsDialogState extends State<_SettingsDialog> {
+  final Map<String, TextEditingController> _fieldControllers = {};
+  final _settingsScrollController = ScrollController();
+  final _teamLaneCountController = TextEditingController();
+  final _teamTimeoutController = TextEditingController();
+  final _teamProviderController = TextEditingController();
+  final _teamModelController = TextEditingController();
+  final _teamBaseUrlController = TextEditingController();
+  final _teamResponsibilityController = TextEditingController();
+  final _teamComplexityController = TextEditingController();
+  final _monitorCoordinatorController = TextEditingController();
+  final _monitorRuntimeIdController = TextEditingController();
+  final _monitorNameController = TextEditingController();
+  final _monitorSnapshotIntervalController = TextEditingController();
+  final _monitorQueueSizeController = TextEditingController();
+  final _tailscaleHostnameController = TextEditingController();
+  final _tailscaleStateDirController = TextEditingController();
+  final _tailscaleClientIdController = TextEditingController();
+  final _tailscaleTagsController = TextEditingController();
+  final _tailscaleListenPortController = TextEditingController();
+  final _tailscaleAdminTailnetController = TextEditingController();
+  final _tailscaleAdminOAuthClientIdController = TextEditingController();
+  final _tailscaleAdminScopesController = TextEditingController();
+  final Map<String, Map<String, dynamic>> _settingsForms = {};
+  final Map<String, String> _settingsPaths = {};
+  String _settingsScope = _settingsScopeUser;
+  bool _saving = false;
+  bool _structuredDirty = false;
+  bool _teamIsolateWorkspace = true;
+  String _teamPrivacy = 'allow_cloud';
+  bool _monitorEnabled = false;
+  bool _tailscaleEnabled = false;
+  bool _tailscaleEphemeral = true;
+  bool _tailscaleServeRuntimeAPI = true;
+  bool _tailscaleServeMonitor = false;
+  bool _tailscaleAllowFunnel = false;
+  bool _tailscaleAdminEnabled = false;
+  TailnetRuntimeStatus? _tailnetStatus;
+  List<TailnetDevice> _tailnetDevices = const [];
+  List<TailnetUser> _tailnetUsers = const [];
+  TailnetPolicyPreview? _tailnetPolicyPreview;
+  bool _tailnetStatusLoading = false;
+  bool _tailnetInventoryLoading = false;
+  bool _tailnetPolicyLoading = false;
+  String? _tailnetError;
+  String? _error;
+
+  Map<String, dynamic> get _settingsForm =>
+      _settingsForms.putIfAbsent(_settingsScope, () => <String, dynamic>{});
+
+  set _settingsForm(Map<String, dynamic> value) {
+    _settingsForms[_settingsScope] = value;
+  }
+
+  String get _settingsPath => _settingsPaths[_settingsScope] ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    _replaceSettingsForm(widget.settings);
+  }
+
+  @override
+  void dispose() {
+    _settingsScrollController.dispose();
+    _teamLaneCountController.dispose();
+    _teamTimeoutController.dispose();
+    _teamProviderController.dispose();
+    _teamModelController.dispose();
+    _teamBaseUrlController.dispose();
+    _teamResponsibilityController.dispose();
+    _teamComplexityController.dispose();
+    _monitorCoordinatorController.dispose();
+    _monitorRuntimeIdController.dispose();
+    _monitorNameController.dispose();
+    _monitorSnapshotIntervalController.dispose();
+    _monitorQueueSizeController.dispose();
+    _tailscaleHostnameController.dispose();
+    _tailscaleStateDirController.dispose();
+    _tailscaleClientIdController.dispose();
+    _tailscaleTagsController.dispose();
+    _tailscaleListenPortController.dispose();
+    _tailscaleAdminTailnetController.dispose();
+    _tailscaleAdminOAuthClientIdController.dispose();
+    _tailscaleAdminScopesController.dispose();
+    _disposeFieldControllers();
+    super.dispose();
+  }
+
+  void _replaceSettingsForm(RuntimeSettings? settings) {
+    _disposeFieldControllers();
+    _settingsPaths
+      ..clear()
+      ..[_settingsScopeUser] = settings?.userSettingsPath.trim() ?? ''
+      ..[_settingsScopeProject] = settings?.projectSettingsPath.trim() ??
+          settings?.settingsPath.trim() ??
+          '';
+    _settingsForms
+      ..clear()
+      ..[_settingsScopeUser] = _settingsMapFromSettings(
+        settings,
+        widget.permissionMode,
+        scope: _settingsScopeUser,
+      )
+      ..[_settingsScopeProject] = _settingsMapFromSettings(
+        settings,
+        widget.permissionMode,
+        scope: _settingsScopeProject,
+      );
+    if (_settingsScope != _settingsScopeUser &&
+        _settingsScope != _settingsScopeProject) {
+      _settingsScope = _settingsScopeUser;
+    }
+    final workspace =
+        settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
+    final team = workspace.teamAgent;
+    _teamLaneCountController.text = '${team.laneCount}';
+    _teamTimeoutController.text = '${team.timeoutSeconds}';
+    _teamProviderController.text = team.defaultProvider;
+    _teamModelController.text = team.defaultModel;
+    _teamBaseUrlController.text = team.defaultBaseURL;
+    _teamResponsibilityController.text = team.defaultResponsibility;
+    _teamComplexityController.text = team.defaultComplexity;
+    _teamIsolateWorkspace = team.isolateWorkspace;
+    _teamPrivacy = const {'local_only', 'allow_cloud', 'cloud_preferred'}
+            .contains(team.privacy)
+        ? team.privacy
+        : 'allow_cloud';
+    final monitor = workspace.monitor;
+    _monitorEnabled = monitor.enabled;
+    _monitorCoordinatorController.text = monitor.coordinatorURL;
+    _monitorRuntimeIdController.text = monitor.runtimeID;
+    _monitorNameController.text = monitor.name;
+    _monitorSnapshotIntervalController.text = '${monitor.snapshotIntervalMs}';
+    _monitorQueueSizeController.text = '${monitor.queueSize}';
+    final tailscale = workspace.tailscale;
+    _tailscaleEnabled = tailscale.enabled;
+    _tailscaleHostnameController.text = tailscale.hostname;
+    _tailscaleStateDirController.text = tailscale.stateDir;
+    _tailscaleClientIdController.text = tailscale.clientID;
+    _tailscaleEphemeral = tailscale.ephemeral;
+    _tailscaleTagsController.text = tailscale.tags.join(', ');
+    _tailscaleServeRuntimeAPI = tailscale.serveRuntimeAPI;
+    _tailscaleServeMonitor = tailscale.serveMonitor;
+    _tailscaleAllowFunnel = tailscale.allowFunnel;
+    _tailscaleListenPortController.text = '${tailscale.listenPort}';
+    _tailscaleAdminEnabled = tailscale.adminAPI.enabled;
+    _tailscaleAdminTailnetController.text = tailscale.adminAPI.tailnet;
+    _tailscaleAdminOAuthClientIdController.text =
+        tailscale.adminAPI.oauthClientID;
+    _tailscaleAdminScopesController.text = tailscale.adminAPI.scopes.join(', ');
+    _structuredDirty = false;
+  }
+
+  void _disposeFieldControllers() {
+    for (final controller in _fieldControllers.values) {
+      controller.dispose();
+    }
+    _fieldControllers.clear();
+  }
+
+  TextEditingController _controllerFor(List<Object> path, Object? value) {
+    final key = _settingsControllerKey(path);
+    return _fieldControllers.putIfAbsent(
+      key,
+      () => TextEditingController(text: value?.toString() ?? ''),
+    );
+  }
+
+  dynamic _valueAtPath(List<Object> path) {
+    dynamic current = _settingsForm;
+    for (final segment in path) {
+      if (segment is String && current is Map<String, dynamic>) {
+        current = current[segment];
+      } else if (segment is int &&
+          current is List &&
+          segment < current.length) {
+        current = current[segment];
+      } else {
+        return null;
+      }
+    }
+    return current;
+  }
+
+  void _setValueAtPath(List<Object> path, dynamic value) {
+    final parent = _valueAtPath(path.sublist(0, path.length - 1));
+    final last = path.last;
+    if (last is String && parent is Map<String, dynamic>) {
+      parent[last] = value;
+    } else if (last is int && parent is List && last < parent.length) {
+      parent[last] = value;
+    }
+  }
+
+  Map<String, dynamic>? _collectSettingsForm() {
+    try {
+      final collected = _collectSettingsValue(_settingsForm, const []);
+      if (collected is! Map<String, dynamic>) {
+        throw const FormatException('settings must be a JSON object');
+      }
+      setState(() {
+        _settingsForm = collected;
+        _error = null;
+      });
+      return collected;
+    } catch (error) {
+      setState(() {
+        _error = error.toString();
+      });
+      return null;
+    }
+  }
+
+  dynamic _collectSettingsValue(dynamic value, List<Object> path) {
+    if (value is Map<String, dynamic>) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key: _collectSettingsValue(entry.value, [...path, entry.key]),
+      };
+    }
+    if (value is List) {
+      return [
+        for (var index = 0; index < value.length; index++)
+          _collectSettingsValue(value[index], [...path, index]),
+      ];
+    }
+    if (value is bool) return value;
+    final controller = _fieldControllers[_settingsControllerKey(path)];
+    if (value is num) {
+      final raw = controller?.text.trim() ?? '$value';
+      if (raw.isEmpty) {
+        throw FormatException('${_settingsPathLabel(path)} must be a number');
+      }
+      if (value is int) {
+        final parsed = int.tryParse(raw);
+        if (parsed == null) {
+          throw FormatException(
+              '${_settingsPathLabel(path)} must be an integer');
+        }
+        return parsed;
+      }
+      final parsed = double.tryParse(raw);
+      if (parsed == null) {
+        throw FormatException('${_settingsPathLabel(path)} must be a number');
+      }
+      return parsed;
+    }
+    return controller?.text ?? (value?.toString() ?? '');
+  }
+
+  bool _materializeForStructureEdit() {
+    final collected = _collectSettingsForm();
+    if (collected == null) return false;
+    _disposeFieldControllers();
+    _settingsForm = collected;
+    return true;
+  }
+
+  Future<void> _saveStructuredSettings() async {
+    final laneCount = int.tryParse(_teamLaneCountController.text.trim());
+    final timeout = int.tryParse(_teamTimeoutController.text.trim());
+    final snapshot =
+        int.tryParse(_monitorSnapshotIntervalController.text.trim());
+    final queue = int.tryParse(_monitorQueueSizeController.text.trim());
+    final tailnetPort =
+        int.tryParse(_tailscaleListenPortController.text.trim());
+    if (laneCount == null || laneCount <= 0) {
+      setState(
+          () => _error = 'Team agent lane count must be a positive integer.');
+      return;
+    }
+    if (timeout == null || timeout <= 0) {
+      setState(() => _error = 'Team agent timeout must be a positive integer.');
+      return;
+    }
+    if (snapshot == null || snapshot < 0) {
+      setState(() => _error =
+          'Monitor snapshot interval must be zero or a positive integer.');
+      return;
+    }
+    if (queue == null || queue < 0) {
+      setState(() =>
+          _error = 'Monitor queue size must be zero or a positive integer.');
+      return;
+    }
+    if (tailnetPort == null || tailnetPort <= 0 || tailnetPort > 65535) {
+      setState(() =>
+          _error = 'Tailscale listen port must be an integer from 1 to 65535.');
+      return;
+    }
+    final current =
+        widget.settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
+    final body = WorkspaceSettingsBody(
+      teamAgent: TeamAgentSettings(
+        laneCount: laneCount,
+        isolateWorkspace: _teamIsolateWorkspace,
+        privacy: _teamPrivacy,
+        timeoutSeconds: timeout,
+        defaultProvider: _teamProviderController.text.trim(),
+        defaultModel: _teamModelController.text.trim(),
+        defaultBaseURL: _teamBaseUrlController.text.trim(),
+        defaultResponsibility: _teamResponsibilityController.text.trim(),
+        defaultComplexity: _teamComplexityController.text.trim(),
+      ),
+      monitor: MonitorSettingsView(
+        enabled: _monitorEnabled,
+        coordinatorURL: _monitorCoordinatorController.text.trim(),
+        runtimeID: _monitorRuntimeIdController.text.trim(),
+        name: _monitorNameController.text.trim(),
+        labels: current.monitor.labels,
+        snapshotIntervalMs: snapshot,
+        queueSize: queue,
+      ),
+      tailscale: TailscaleSettingsView(
+        enabled: _tailscaleEnabled,
+        hostname: _tailscaleHostnameController.text.trim(),
+        stateDir: _tailscaleStateDirController.text.trim(),
+        clientID: _tailscaleClientIdController.text.trim(),
+        ephemeral: _tailscaleEphemeral,
+        tags: _splitSettingsList(_tailscaleTagsController.text),
+        serveRuntimeAPI: _tailscaleServeRuntimeAPI,
+        serveMonitor: _tailscaleServeMonitor,
+        listenPort: tailnetPort,
+        allowFunnel: _tailscaleAllowFunnel,
+        adminAPI: TailscaleAdminSettingsView(
+          enabled: _tailscaleAdminEnabled,
+          tailnet: _tailscaleAdminTailnetController.text.trim(),
+          oauthClientID: _tailscaleAdminOAuthClientIdController.text.trim(),
+          scopes: _splitSettingsList(_tailscaleAdminScopesController.text),
+        ),
+      ),
+      agentModelRouting: current.agentModelRouting,
+      providers: current.providers,
+      models: current.models,
+      performance: current.performance,
+    );
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget
+          .onSaveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
+      if (mounted) {
+        setState(() => _structuredDirty = false);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  Future<void> _saveSettingsForm() async {
+    final collected = _collectSettingsForm();
+    if (collected == null) return;
+    final formatted = const JsonEncoder.withIndent('  ').convert(collected);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSaveRawSettings(_settingsScope, '$formatted\n');
+      if (mounted && !widget.embedded) Navigator.of(context).pop();
+    } catch (error) {
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _reloadSettings() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final settings = await widget.onReload();
+      if (!mounted) return;
+      if (settings == null) {
+        setState(() {
+          _error = 'Settings reload failed.';
+        });
+        return;
+      }
+      setState(() {
+        _replaceSettingsForm(settings);
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _refreshTailnetStatus() async {
+    setState(() {
+      _tailnetStatusLoading = true;
+      _tailnetError = null;
+    });
+    try {
+      final status = await widget.onFetchTailnetStatus();
+      if (!mounted) return;
+      setState(() {
+        _tailnetStatus = status;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _tailnetError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _tailnetStatusLoading = false);
+      }
+    }
+  }
+
+  Future<void> _refreshTailnetInventory() async {
+    setState(() {
+      _tailnetInventoryLoading = true;
+      _tailnetError = null;
+    });
+    try {
+      final devicesFuture = widget.onFetchTailnetDevices();
+      final usersFuture = widget.onFetchTailnetUsers();
+      final devices = await devicesFuture;
+      final users = await usersFuture;
+      if (!mounted) return;
+      setState(() {
+        _tailnetDevices = devices;
+        _tailnetUsers = users;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _tailnetError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _tailnetInventoryLoading = false);
+      }
+    }
+  }
+
+  Future<void> _refreshTailnetPolicyPreview() async {
+    setState(() {
+      _tailnetPolicyLoading = true;
+      _tailnetError = null;
+    });
+    try {
+      final preview = await widget.onFetchTailnetPolicyPreview();
+      if (!mounted) return;
+      setState(() {
+        _tailnetPolicyPreview = preview;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _tailnetError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _tailnetPolicyLoading = false);
+      }
+    }
+  }
+
+  void _switchSettingsScope(String scope) {
+    final next = scope.trim();
+    if (next == _settingsScope || next.isEmpty) {
+      return;
+    }
+    final collected = _collectSettingsForm();
+    if (collected == null) {
+      return;
+    }
+    _settingsForms[_settingsScope] = collected;
+    _disposeFieldControllers();
+    setState(() {
+      _settingsScope = next;
+      _error = null;
+    });
+  }
+
+  Future<void> _showAddObjectFieldDialog(List<Object> objectPath) async {
+    final result = await _showSettingsValueDialog(title: 'Add setting');
+    if (result == null || !mounted) return;
+    if (!_materializeForStructureEdit()) return;
+    final object = _valueAtPath(objectPath);
+    if (object is! Map<String, dynamic>) return;
+    if (object.containsKey(result.key)) {
+      setState(() {
+        _error = '${result.key} already exists.';
+      });
+      return;
+    }
+    setState(() {
+      object[result.key] = result.value;
+      _error = null;
+    });
+  }
+
+  Future<_SettingsAddedValue?> _showSettingsValueDialog({
+    required String title,
+  }) {
+    final keyController = TextEditingController();
+    final valueController = TextEditingController();
+    var type = _SettingsValueType.string;
+    var boolValue = false;
+    return showDialog<_SettingsAddedValue>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocalState) {
+          return AlertDialog(
+            backgroundColor: _surface,
+            title: Text(title, style: const TextStyle(color: _text)),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: keyController,
+                    style: const TextStyle(color: _text),
+                    decoration: const InputDecoration(
+                      labelText: 'Key',
+                      labelStyle: TextStyle(color: _muted),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<_SettingsValueType>(
+                    dropdownColor: _surface,
+                    initialValue: type,
+                    decoration: const InputDecoration(
+                      labelText: 'Type',
+                      labelStyle: TextStyle(color: _muted),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                          value: _SettingsValueType.string,
+                          child: Text('Text')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.number,
+                          child: Text('Number')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.boolean,
+                          child: Text('Boolean')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.object,
+                          child: Text('Object')),
+                      DropdownMenuItem(
+                          value: _SettingsValueType.list, child: Text('List')),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setLocalState(() {
+                        type = value;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (type == _SettingsValueType.boolean)
+                    SwitchListTile(
+                      value: boolValue,
+                      activeThumbColor: _yellow,
+                      onChanged: (value) {
+                        setLocalState(() {
+                          boolValue = value;
+                        });
+                      },
+                      title:
+                          const Text('Enabled', style: TextStyle(color: _text)),
+                    )
+                  else if (type == _SettingsValueType.string ||
+                      type == _SettingsValueType.number)
+                    TextField(
+                      controller: valueController,
+                      keyboardType: type == _SettingsValueType.number
+                          ? const TextInputType.numberWithOptions(
+                              decimal: true, signed: false)
+                          : TextInputType.text,
+                      style: const TextStyle(color: _text),
+                      decoration: const InputDecoration(
+                        labelText: 'Value',
+                        labelStyle: TextStyle(color: _muted),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final key = keyController.text.trim();
+                  if (key.isEmpty) return;
+                  dynamic value;
+                  switch (type) {
+                    case _SettingsValueType.string:
+                      value = valueController.text;
+                      break;
+                    case _SettingsValueType.number:
+                      final raw = valueController.text.trim();
+                      value = int.tryParse(raw) ?? double.tryParse(raw);
+                      if (value == null) return;
+                      break;
+                    case _SettingsValueType.boolean:
+                      value = boolValue;
+                      break;
+                    case _SettingsValueType.object:
+                      value = <String, dynamic>{};
+                      break;
+                    case _SettingsValueType.list:
+                      value = <dynamic>[];
+                      break;
+                  }
+                  Navigator.of(context)
+                      .pop(_SettingsAddedValue(key: key, value: value));
+                },
+                child: const Text('Add'),
+              ),
+            ],
+          );
+        },
+      ),
+    ).whenComplete(() {
+      keyController.dispose();
+      valueController.dispose();
+    });
+  }
+
+  void _removeValue(List<Object> path) {
+    if (!_materializeForStructureEdit()) return;
+    final parent = _valueAtPath(path.sublist(0, path.length - 1));
+    final last = path.last;
+    setState(() {
+      if (last is String && parent is Map<String, dynamic>) {
+        parent.remove(last);
+      } else if (last is int && parent is List && last < parent.length) {
+        parent.removeAt(last);
+      }
+      _error = null;
+    });
+  }
+
+  void _addListItem(List<Object> listPath) {
+    if (!_materializeForStructureEdit()) return;
+    final list = _valueAtPath(listPath);
+    if (list is! List) return;
+    setState(() {
+      list.add(_defaultListItemValue(list));
+      _error = null;
+    });
+  }
+
+  dynamic _defaultListItemValue(List<dynamic> list) {
+    if (list.isEmpty) return '';
+    final first = list.first;
+    if (first is bool) return false;
+    if (first is int) return 0;
+    if (first is double) return 0.0;
+    if (first is Map<String, dynamic>) return <String, dynamic>{};
+    if (first is List) return <dynamic>[];
+    return '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return Container(
+        color: _sidebarBackground,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: _blue.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.tune_outlined,
+                      size: 16,
+                      color: _blue,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'TasteCode settings',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _text,
+                            fontSize: 14,
+                            fontWeight: _appFontWeight,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Small, safe project preferences.',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: _muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _SettingsMiniButton(
+                    tooltip: 'Reload settings',
+                    icon: Icons.refresh,
+                    onPressed: _saving ? null : _reloadSettings,
+                  ),
+                  const SizedBox(width: 4),
+                  _SettingsCompactSaveButton(
+                    saving: _saving,
+                    onPressed: _saving ? null : _saveSettingsForm,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: _line),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                child: _buildSettingsContent(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return AlertDialog(
+      backgroundColor: _surface,
+      title: const Text('TasteCode settings', style: TextStyle(color: _text)),
+      content: SizedBox(
+        width: 760,
+        height: 660,
+        child: _buildSettingsContent(),
+      ),
+      actions: [
+        TextButton(
+            onPressed: _saving ? null : _reloadSettings,
+            child: const Text('Reload')),
+        TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel')),
+        FilledButton(
+            onPressed: _saving ? null : _saveSettingsForm,
+            child: Text(_saving ? 'Saving…' : 'Save settings')),
+      ],
+    );
+  }
+
+  Widget _buildSettingsContent() {
+    final helperText = _settingsScope == _settingsScopeUser
+        ? 'Applies to all TasteCode workspaces on this device.'
+        : 'Applies only to this project and can override user settings.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: _softGrey.withValues(alpha: 0.35),
+            border: Border.all(color: _line.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _SettingsScopeChip(
+                  label: 'User',
+                  path: widget.settings?.userSettingsPath ?? '',
+                  selected: _settingsScope == _settingsScopeUser,
+                  onSelected: _saving
+                      ? null
+                      : () => _switchSettingsScope(_settingsScopeUser),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _SettingsScopeChip(
+                  label: 'Project',
+                  path: widget.settings?.projectSettingsPath ??
+                      widget.settings?.settingsPath ??
+                      '',
+                  selected: _settingsScope == _settingsScopeProject,
+                  onSelected: _saving
+                      ? null
+                      : () => _switchSettingsScope(_settingsScopeProject),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(helperText, style: const TextStyle(color: _muted, fontSize: 12)),
+        if (_settingsPath.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _SettingsPathHint(path: _settingsPath),
+        ],
+        const SizedBox(height: 8),
+        const Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            _SettingsMetaPill(label: 'Team Agents'),
+            _SettingsMetaPill(label: 'Model Routing'),
+            _SettingsMetaPill(label: 'Monitor / Runtime'),
+            _SettingsMetaPill(label: 'Tailscale'),
+            _SettingsMetaPill(label: 'Advanced JSON'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: Scrollbar(
+            controller: _settingsScrollController,
+            child: ListView(
+              controller: _settingsScrollController,
+              primary: false,
+              children: [
+                ..._buildStructuredSettingsSections(),
+                const SizedBox(height: 8),
+                const Text(
+                  'Advanced JSON',
+                  style: TextStyle(
+                    color: _text,
+                    fontSize: 13,
+                    fontWeight: _appFontWeight,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final entry in _settingsForm.entries)
+                  _buildSettingsValue(
+                    entry.key,
+                    entry.value,
+                    [entry.key],
+                    depth: 0,
+                    removable: false,
+                  ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _saving
+                        ? null
+                        : () => _showAddObjectFieldDialog(const []),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Add setting'),
+                    style: TextButton.styleFrom(foregroundColor: _blue),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          _SettingsInlineMessage(
+            icon: Icons.error_outline,
+            text: _error!,
+            color: _red,
+          ),
+        ] else ...[
+          const SizedBox(height: 8),
+          const _SettingsInlineMessage(
+            icon: Icons.info_outline,
+            text: 'Tip: keep only the preferences you need here.',
+            color: _muted,
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _buildStructuredSettingsSections() {
+    final settings = widget.settings;
+    final routing = settings?.workspace.settings.agentModelRouting ?? const {};
+    final routingEnabled = routing['enabled'] == true;
+    final parseError = settings?.parseError.trim() ?? '';
+    final structuredDisabled = parseError.isNotEmpty;
+    final secretMap =
+        settings?.workspace.secrets ?? const <String, SettingsSecretState>{};
+    final monitorSecrets = secretMap.entries
+        .where((entry) => entry.key.startsWith('monitor.'))
+        .toList();
+    final tailscaleSecrets = secretMap.entries
+        .where((entry) => entry.key.startsWith('tailscale.'))
+        .toList();
+    return [
+      if (parseError.isNotEmpty)
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0x24ff4f61),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0x66ff4f61)),
+          ),
+          child: Text(
+            'Settings JSON parse error: $parseError',
+            style: const TextStyle(color: Color(0xffff8a95), fontSize: 12),
+          ),
+        ),
+      const Text(
+        'Changes apply after restarting the runtime/app.',
+        style: TextStyle(color: _muted, fontSize: 12),
+      ),
+      const SizedBox(height: 10),
+      _SettingsSection(
+        title: 'Team Agents',
+        child: Column(
+          children: [
+            _settingsTextField('Lane count', _teamLaneCountController,
+                keyboardType: TextInputType.number),
+            SwitchListTile(
+              title: const Text('Isolate workspace',
+                  style: TextStyle(color: _text)),
+              value: _teamIsolateWorkspace,
+              activeThumbColor: _yellow,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() {
+                        _teamIsolateWorkspace = value;
+                        _structuredDirty = true;
+                      }),
+            ),
+            DropdownButtonFormField<String>(
+              dropdownColor: _surface,
+              initialValue: _teamPrivacy,
+              decoration: const InputDecoration(
+                labelText: 'Privacy',
+                labelStyle: TextStyle(color: _muted),
+              ),
+              items: const [
+                DropdownMenuItem(
+                    value: 'local_only', child: Text('local_only')),
+                DropdownMenuItem(
+                    value: 'allow_cloud', child: Text('allow_cloud')),
+                DropdownMenuItem(
+                    value: 'cloud_preferred', child: Text('cloud_preferred')),
+              ],
+              onChanged: _saving
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _teamPrivacy = value;
+                        _structuredDirty = true;
+                      });
+                    },
+            ),
+            const SizedBox(height: 8),
+            _settingsTextField('Timeout seconds', _teamTimeoutController,
+                keyboardType: TextInputType.number),
+            _settingsTextField('Default provider', _teamProviderController),
+            _settingsTextField('Default model', _teamModelController),
+            _settingsTextField('Default base URL', _teamBaseUrlController),
+            _settingsTextField(
+                'Default responsibility', _teamResponsibilityController),
+            _settingsTextField('Default complexity', _teamComplexityController),
+          ],
+        ),
+      ),
+      _SettingsSection(
+        title: 'Model Routing',
+        child: Text(
+          'Agent model routing: ${routingEnabled ? 'enabled' : 'disabled'}\nAdvanced route editing remains available in Advanced JSON.',
+          style: const TextStyle(color: _muted, fontSize: 12),
+        ),
+      ),
+      _SettingsSection(
+        title: 'Monitor / Runtime',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile(
+              title: const Text('Enabled', style: TextStyle(color: _text)),
+              value: _monitorEnabled,
+              activeThumbColor: _yellow,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() {
+                        _monitorEnabled = value;
+                        _structuredDirty = true;
+                      }),
+            ),
+            _settingsTextField(
+                'Coordinator URL', _monitorCoordinatorController),
+            _settingsTextField('Runtime ID', _monitorRuntimeIdController),
+            _settingsTextField('Runtime name', _monitorNameController),
+            _settingsTextField(
+                'Snapshot interval ms', _monitorSnapshotIntervalController,
+                keyboardType: TextInputType.number),
+            _settingsTextField('Queue size', _monitorQueueSizeController,
+                keyboardType: TextInputType.number),
+            if (monitorSecrets.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final entry in monitorSecrets) _settingsSecretRow(entry),
+            ],
+          ],
+        ),
+      ),
+      _buildTailscaleSettingsSection(
+        secrets: tailscaleSecrets,
+        structuredDisabled: structuredDisabled,
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.icon(
+          onPressed:
+              _saving || structuredDisabled ? null : _saveStructuredSettings,
+          icon: const Icon(Icons.save_outlined, size: 16),
+          label: Text(_saving
+              ? 'Saving…'
+              : _structuredDirty
+                  ? 'Save Runtime Settings'
+                  : 'Save Runtime Settings'),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildTailscaleSettingsSection({
+    required List<MapEntry<String, SettingsSecretState>> secrets,
+    required bool structuredDisabled,
+  }) {
+    return _SettingsSection(
+      title: 'Tailscale Remote Access',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            title: const Text('Enabled', style: TextStyle(color: _text)),
+            value: _tailscaleEnabled,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleEnabled = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          _settingsTextField('Hostname', _tailscaleHostnameController),
+          _settingsTextField('State directory', _tailscaleStateDirController),
+          _settingsTextField(
+              'Runtime OAuth client ID', _tailscaleClientIdController),
+          _settingsTextField('Tags', _tailscaleTagsController),
+          _settingsTextField('Listen port', _tailscaleListenPortController,
+              keyboardType: TextInputType.number),
+          SwitchListTile(
+            title: const Text('Ephemeral node', style: TextStyle(color: _text)),
+            value: _tailscaleEphemeral,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleEphemeral = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          SwitchListTile(
+            title:
+                const Text('Serve runtime API', style: TextStyle(color: _text)),
+            value: _tailscaleServeRuntimeAPI,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleServeRuntimeAPI = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          SwitchListTile(
+            title: const Text('Serve monitor', style: TextStyle(color: _text)),
+            value: _tailscaleServeMonitor,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleServeMonitor = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          SwitchListTile(
+            title: const Text('Public Funnel', style: TextStyle(color: _text)),
+            value: _tailscaleAllowFunnel,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleAllowFunnel = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          const Divider(height: 20, color: _line),
+          SwitchListTile(
+            title: const Text('Admin API', style: TextStyle(color: _text)),
+            value: _tailscaleAdminEnabled,
+            activeThumbColor: _yellow,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                      _tailscaleAdminEnabled = value;
+                      _structuredDirty = true;
+                    }),
+          ),
+          _settingsTextField('Tailnet', _tailscaleAdminTailnetController),
+          _settingsTextField(
+              'Admin OAuth client ID', _tailscaleAdminOAuthClientIdController),
+          _settingsTextField('Admin scopes', _tailscaleAdminScopesController),
+          if (secrets.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            for (final entry in secrets) _settingsSecretRow(entry),
+          ],
+          const SizedBox(height: 12),
+          _buildTailnetStatusPanel(structuredDisabled: structuredDisabled),
+          const SizedBox(height: 12),
+          _buildTailnetInventoryPanel(structuredDisabled: structuredDisabled),
+          const SizedBox(height: 12),
+          _buildTailnetPolicyPanel(structuredDisabled: structuredDisabled),
+        ],
+      ),
+    );
+  }
+
+  Widget _settingsSecretRow(MapEntry<String, SettingsSecretState> entry) {
+    final configured = entry.value.configured;
+    final source = entry.value.source.trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Icon(
+            configured
+                ? Icons.check_circle_outline
+                : Icons.radio_button_unchecked,
+            size: 14,
+            color: configured ? _green : _muted,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              '${entry.key}: ${configured ? 'Configured' : 'Not configured'}${source.isEmpty ? '' : ' via $source'}',
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTailnetStatusPanel({required bool structuredDisabled}) {
+    final status = _tailnetStatus;
+    final state = status?.state ?? 'not loaded';
+    final color = _tailnetStatusColor(state);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.vpn_lock_outlined, color: color, size: 16),
+            const SizedBox(width: 7),
+            const Expanded(
+              child: Text(
+                'Remote Access',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+            _SettingsMiniButton(
+              tooltip: 'Refresh remote access status',
+              icon:
+                  _tailnetStatusLoading ? Icons.hourglass_empty : Icons.refresh,
+              onPressed: _tailnetStatusLoading || structuredDisabled
+                  ? null
+                  : _refreshTailnetStatus,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _tailnetInfoRow('State', state, valueColor: color),
+        if (status != null) ...[
+          _tailnetInfoRow('Hostname', status.hostname),
+          _tailnetInfoRow('IPv4', status.tailscaleIPv4),
+          _tailnetInfoRow('IPv6', status.tailscaleIPv6),
+          _tailnetInfoRow('Runtime URL', status.remoteUrl),
+          _tailnetInfoRow('Funnel URL', status.funnelUrl),
+          _tailnetInfoRow('Funnel', status.allowFunnel ? 'enabled' : ''),
+          _tailnetInfoRow('Auth URL', status.authUrl),
+          _tailnetInfoRow('Auth mode', status.authMode),
+          if (status.lastError.trim().isNotEmpty)
+            _tailnetInfoRow('Last error', status.lastError, valueColor: _red),
+        ],
+        if (_tailnetError != null) ...[
+          const SizedBox(height: 6),
+          _SettingsInlineMessage(
+            icon: Icons.error_outline,
+            text: _tailnetError!,
+            color: _red,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTailnetInventoryPanel({required bool structuredDisabled}) {
+    final disabled = structuredDisabled ||
+        _tailnetInventoryLoading ||
+        !_tailscaleAdminEnabled;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.devices_other_outlined, color: _muted, size: 16),
+            const SizedBox(width: 7),
+            const Expanded(
+              child: Text(
+                'Devices and Users',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+            _SettingsMiniButton(
+              tooltip: 'Refresh devices and users',
+              icon: _tailnetInventoryLoading
+                  ? Icons.hourglass_empty
+                  : Icons.refresh,
+              onPressed: disabled ? null : _refreshTailnetInventory,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (!_tailscaleAdminEnabled)
+          const Text(
+            'Admin API: disabled',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else if (_tailnetDevices.isEmpty && _tailnetUsers.isEmpty)
+          const Text(
+            'No inventory loaded',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else ...[
+          if (_tailnetDevices.isNotEmpty) ...[
+            const Text('Devices',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final device in _tailnetDevices.take(5))
+              _tailnetInfoRow(
+                device.hostname.isEmpty ? device.name : device.hostname,
+                [
+                  if (device.user.isNotEmpty) device.user,
+                  if (device.addresses.isNotEmpty) device.addresses.first,
+                  if (device.tags.isNotEmpty) device.tags.join(' '),
+                ].join('  '),
+              ),
+          ],
+          if (_tailnetUsers.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Users', style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final user in _tailnetUsers.take(5))
+              _tailnetInfoRow(
+                user.displayName.isEmpty ? user.loginName : user.displayName,
+                [
+                  if (user.loginName.isNotEmpty) user.loginName,
+                  if (user.role.isNotEmpty) user.role,
+                  '${user.deviceCount} devices',
+                ].join('  '),
+              ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTailnetPolicyPanel({required bool structuredDisabled}) {
+    final disabled =
+        structuredDisabled || _tailnetPolicyLoading || !_tailscaleAdminEnabled;
+    final preview = _tailnetPolicyPreview;
+    final parseError = preview?.policyParseError.trim() ?? '';
+    final missingTags = preview?.missingTags ?? const <String>[];
+    final tagOwnershipChecks =
+        preview?.tagOwnershipChecks ?? const <TailnetPolicyTagOwnershipCheck>[];
+    final missingGroups = preview?.missingReferencedGroups ?? const <String>[];
+    final accessChecks =
+        preview?.accessChecks ?? const <TailnetPolicyAccessCheck>[];
+    final labelTagMappings =
+        preview?.labelTagMappings ?? const <TailnetPolicyLabelTagMapping>[];
+    final proposedPatch = preview?.proposedPatch;
+    final unexpectedDevices =
+        preview?.devicesWithUnexpectedTags ?? const <TailnetDeviceTagPreview>[];
+    final hasIssues = parseError.isNotEmpty ||
+        missingTags.isNotEmpty ||
+        tagOwnershipChecks.any((check) => !check.explicitlyAssignable) ||
+        missingGroups.isNotEmpty ||
+        accessChecks.any((check) => !check.allowed) ||
+        labelTagMappings.any((mapping) => !mapping.assignable) ||
+        unexpectedDevices.isNotEmpty;
+    final iconColor = preview == null
+        ? _muted
+        : parseError.isNotEmpty
+            ? _red
+            : hasIssues
+                ? _yellow
+                : _green;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.policy_outlined, color: iconColor, size: 16),
+            const SizedBox(width: 7),
+            const Expanded(
+              child: Text(
+                'Policy Preview',
+                style: TextStyle(
+                  color: _text,
+                  fontSize: 13,
+                  fontWeight: _appFontWeight,
+                ),
+              ),
+            ),
+            _SettingsMiniButton(
+              tooltip: 'Refresh policy preview',
+              icon:
+                  _tailnetPolicyLoading ? Icons.hourglass_empty : Icons.refresh,
+              onPressed: disabled ? null : _refreshTailnetPolicyPreview,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (!_tailscaleAdminEnabled)
+          const Text(
+            'Admin API: disabled',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else if (preview == null)
+          const Text(
+            'No policy preview loaded',
+            style: TextStyle(color: _muted, fontSize: 12),
+          )
+        else ...[
+          _tailnetInfoRow('Policy ETag', preview.policyETag),
+          _tailnetInfoRow('Required tags', preview.requiredTags.join(' ')),
+          _tailnetInfoRow('Declared tags', preview.declaredTags.join(' ')),
+          _tailnetInfoRow('Declared groups', preview.declaredGroups.join(' ')),
+          if (parseError.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            _SettingsInlineMessage(
+              icon: Icons.error_outline,
+              text: parseError,
+              color: _red,
+            ),
+          ] else if (!hasIssues) ...[
+            const SizedBox(height: 4),
+            const _SettingsInlineMessage(
+              icon: Icons.check_circle_outline,
+              text: 'Policy tags match runtime settings',
+              color: _green,
+            ),
+          ],
+          if (missingTags.isNotEmpty)
+            _tailnetInfoRow('Missing tags', missingTags.join(' '),
+                valueColor: _yellow),
+          if (tagOwnershipChecks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Tag ownership',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final check in tagOwnershipChecks.take(5))
+              _tailnetInfoRow(
+                check.tag,
+                _tailnetTagOwnershipValue(check),
+                valueColor: check.explicitlyAssignable ? _green : _yellow,
+              ),
+          ],
+          if (missingGroups.isNotEmpty)
+            _tailnetInfoRow('Missing groups', missingGroups.join(' '),
+                valueColor: _yellow),
+          if (accessChecks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Access checks',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final check in accessChecks.take(5))
+              _tailnetInfoRow(
+                check.name,
+                _tailnetAccessCheckValue(check),
+                valueColor: check.allowed ? _green : _yellow,
+              ),
+          ],
+          if (labelTagMappings.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Label tag mapping',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final mapping in labelTagMappings.take(5))
+              _tailnetInfoRow(
+                '${mapping.labelKey}:${mapping.labelValue}',
+                _tailnetLabelTagMappingValue(mapping),
+                valueColor: mapping.assignable ? _green : _yellow,
+              ),
+          ],
+          if (proposedPatch != null) ...[
+            const SizedBox(height: 8),
+            const Text('Patch proposal',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final update in proposedPatch.tagOwnerUpdates.take(4))
+              _tailnetInfoRow(
+                update.tag,
+                'owners ${update.owners.join(' ')}',
+                valueColor: _yellow,
+              ),
+            for (final rule in proposedPatch.accessRules.take(4))
+              _tailnetInfoRow(
+                'ACL',
+                [
+                  rule.action,
+                  'src ${rule.source.join(' ')}',
+                  'dst ${rule.destination.join(' ')}',
+                ].join('  '),
+                valueColor: _yellow,
+              ),
+            for (final group in proposedPatch.missingGroups.take(4))
+              _tailnetInfoRow('Group', group, valueColor: _yellow),
+            for (final note in proposedPatch.notes.take(2))
+              _SettingsInlineMessage(
+                icon: Icons.info_outline,
+                text: note,
+                color: _muted,
+              ),
+            if (proposedPatch.hujsonSnippet.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              SelectableText(
+                proposedPatch.hujsonSnippet,
+                maxLines: 8,
+                style: const TextStyle(
+                  color: _muted,
+                  fontFamily: 'monospace',
+                  fontSize: 11,
+                  height: 1.25,
+                ),
+              ),
+            ],
+          ],
+          if (unexpectedDevices.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Unexpected device tags',
+                style: TextStyle(color: _muted, fontSize: 11)),
+            const SizedBox(height: 5),
+            for (final device in unexpectedDevices.take(5))
+              _tailnetInfoRow(
+                device.hostname.isEmpty ? device.name : device.hostname,
+                device.unexpectedTags.join(' '),
+                valueColor: _yellow,
+              ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  String _tailnetTagOwnershipValue(TailnetPolicyTagOwnershipCheck check) {
+    if (!check.declared) {
+      return 'Missing tag owner entry';
+    }
+    if (check.selfOwned) {
+      return 'Self-owned';
+    }
+    if (check.ownedByConfiguredTag) {
+      return 'Owned by configured tag';
+    }
+    final owners = check.owners.join(' ');
+    return [
+      'Exact tag-set match required',
+      if (owners.isNotEmpty) owners,
+    ].join(' ');
+  }
+
+  String _tailnetAccessCheckValue(TailnetPolicyAccessCheck check) {
+    final target = [
+      check.destinationTag,
+      if (check.port > 0) '${check.port}',
+    ].join(':');
+    if (!check.allowed) {
+      return 'Missing $target';
+    }
+    final matchedBy = check.matchedBy.trim();
+    final sources = check.matchedSources.join(' ');
+    return [
+      'Allowed',
+      if (matchedBy.isNotEmpty) 'by $matchedBy',
+      target,
+      if (sources.isNotEmpty) sources,
+    ].join(' ');
+  }
+
+  String _tailnetLabelTagMappingValue(TailnetPolicyLabelTagMapping mapping) {
+    if (mapping.assignable) {
+      return 'Assignable ${mapping.tag}';
+    }
+    if (!mapping.declared) {
+      return 'Missing ${mapping.tag}';
+    }
+    return 'Not assignable ${mapping.tag}';
+  }
+
+  Widget _tailnetInfoRow(String label, String value, {Color? valueColor}) {
+    final display = value.trim().isEmpty ? '—' : value.trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _muted, fontSize: 11),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SelectableText(
+              display,
+              maxLines: 2,
+              style: TextStyle(
+                color: valueColor ?? _text,
+                fontSize: 12,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _tailnetStatusColor(String state) {
+    switch (state.trim().toLowerCase()) {
+      case 'online':
+        return _green;
+      case 'starting':
+      case 'connecting':
+      case 'waiting_for_auth':
+        return _yellow;
+      case 'failed':
+        return _red;
+      case 'disabled':
+        return _muted;
+      default:
+        return _muted;
+    }
+  }
+
+  Widget _settingsTextField(
+    String label,
+    TextEditingController controller, {
+    TextInputType? keyboardType,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        style: const TextStyle(color: _text, fontSize: 13),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: _muted),
+          isDense: true,
+          enabledBorder: const OutlineInputBorder(
+            borderSide: BorderSide(color: _line),
+          ),
+          focusedBorder: const OutlineInputBorder(
+            borderSide: BorderSide(color: _blue),
+          ),
+        ),
+        onChanged: (_) => setState(() => _structuredDirty = true),
+      ),
+    );
+  }
+
+  Widget _buildSettingsValue(
+    String label,
+    dynamic value,
+    List<Object> path, {
+    required int depth,
+    required bool removable,
+  }) {
+    if (value is Map<String, dynamic>) {
+      return _buildSettingsObject(label, value, path,
+          depth: depth, removable: removable);
+    }
+    if (value is List) {
+      return _buildSettingsList(label, value, path,
+          depth: depth, removable: removable);
+    }
+    if (value is bool) {
+      return _buildBoolSetting(label, value, path, removable: removable);
+    }
+    if (_settingsPathLabel(path) == 'permissionMode') {
+      return _buildPermissionModeSetting(
+        label,
+        value?.toString() ?? '',
+        path,
+        removable: removable,
+      );
+    }
+    return _buildTextSetting(label, value, path, removable: removable);
+  }
+
+  Widget _buildSettingsObject(
+    String label,
+    Map<String, dynamic> object,
+    List<Object> path, {
+    required int depth,
+    required bool removable,
+  }) {
+    return Container(
+      margin: EdgeInsets.only(bottom: depth == 0 ? 10 : 6),
+      decoration: BoxDecoration(
+        color: depth == 0
+            ? _softGrey.withValues(alpha: 0.30)
+            : _softGrey.withValues(alpha: 0.16),
+        border: Border.all(color: _line.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: depth < 1,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          iconColor: _muted,
+          collapsedIconColor: _muted,
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _settingsFieldTitle(label),
+                  style: const TextStyle(
+                    color: _text,
+                    fontSize: 13,
+                    fontWeight: _appFontWeight,
+                  ),
+                ),
+              ),
+              _SettingsMetaPill(label: '${object.length} fields'),
+              if (removable)
+                IconButton(
+                  tooltip: 'Remove ${_settingsPathLabel(path)}',
+                  onPressed: () => _removeValue(path),
+                  icon: const Icon(Icons.close, size: 15, color: _muted),
+                ),
+            ],
+          ),
+          children: [
+            if (object.isEmpty)
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text('No settings yet.',
+                      style: TextStyle(color: _muted, fontSize: 12)),
+                ),
+              ),
+            for (final entry in object.entries)
+              _buildSettingsValue(
+                entry.key,
+                entry.value,
+                [...path, entry.key],
+                depth: depth + 1,
+                removable: true,
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed:
+                    _saving ? null : () => _showAddObjectFieldDialog(path),
+                icon: const Icon(Icons.add, size: 15),
+                label: const Text('Add field'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSettingsList(
+    String label,
+    List<dynamic> list,
+    List<Object> path, {
+    required int depth,
+    required bool removable,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: depth == 0 ? 0.28 : 0.16),
+        border: Border.all(color: _line.withValues(alpha: 0.42)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _settingsFieldTitle(label),
+                  style: const TextStyle(
+                    color: _text,
+                    fontSize: 13,
+                    fontWeight: _appFontWeight,
+                  ),
+                ),
+              ),
+              _SettingsMetaPill(label: '${list.length} items'),
+              if (removable)
+                IconButton(
+                  tooltip: 'Remove ${_settingsPathLabel(path)}',
+                  onPressed: () => _removeValue(path),
+                  icon: const Icon(Icons.close, size: 15, color: _muted),
+                ),
+            ],
+          ),
+          if (list.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text('No items.', style: TextStyle(color: _muted)),
+            ),
+          for (var index = 0; index < list.length; index++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 7),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 28,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        '${index + 1}',
+                        style: const TextStyle(color: _muted, fontSize: 11),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _buildSettingsValue(
+                      'item',
+                      list[index],
+                      [...path, index],
+                      depth: depth + 1,
+                      removable: false,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove item',
+                    onPressed: () => _removeValue([...path, index]),
+                    icon: const Icon(Icons.close, color: _muted, size: 15),
+                  ),
+                ],
+              ),
+            ),
+          TextButton.icon(
+            onPressed: _saving ? null : () => _addListItem(path),
+            icon: const Icon(Icons.add, size: 15),
+            label: const Text('Add item'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextSetting(
+    String label,
+    dynamic value,
+    List<Object> path, {
+    required bool removable,
+  }) {
+    final isNumber = value is num;
+    return _SettingsFormTextField(
+      label: _settingsFieldTitle(label),
+      controller: _controllerFor(path, value),
+      keyboardType: isNumber
+          ? const TextInputType.numberWithOptions(decimal: true, signed: false)
+          : TextInputType.text,
+      meta: isNumber ? 'number' : 'text',
+      removable: removable,
+      onRemove: () => _removeValue(path),
+    );
+  }
+
+  Widget _buildPermissionModeSetting(
+    String label,
+    String value,
+    List<Object> path, {
+    required bool removable,
+  }) {
+    final normalized = normalizePermissionMode(value);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: 0.18),
+        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              _settingsFieldTitle(label),
+              style: const TextStyle(color: _text, fontSize: 13),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: DropdownButtonFormField<String>(
+              dropdownColor: _surface,
+              initialValue: permissionModeOptions.contains(normalized)
+                  ? normalized
+                  : _permissionModeDangerFullAccess,
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+              ),
+              items: [
+                for (final option in permissionModeOptions)
+                  DropdownMenuItem(
+                    value: option,
+                    child: Text(permissionModeLabel(option),
+                        style: const TextStyle(color: _text)),
+                  ),
+              ],
+              onChanged: (next) {
+                if (next == null) return;
+                setState(() {
+                  _setValueAtPath(path, next);
+                });
+              },
+            ),
+          ),
+          if (removable)
+            IconButton(
+              tooltip: 'Remove ${_settingsPathLabel(path)}',
+              onPressed: () => _removeValue(path),
+              icon: const Icon(Icons.close, color: _muted, size: 15),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBoolSetting(
+    String label,
+    bool value,
+    List<Object> path, {
+    required bool removable,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: 0.18),
+        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SwitchListTile(
+        dense: true,
+        value: value,
+        activeThumbColor: _yellow,
+        onChanged: (next) {
+          setState(() {
+            _setValueAtPath(path, next);
+          });
+        },
+        title: Text(
+          _settingsFieldTitle(label),
+          style: const TextStyle(color: _text, fontSize: 13),
+        ),
+        subtitle: Text(
+          _settingsPathLabel(path),
+          style: const TextStyle(color: _muted, fontSize: 11),
+        ),
+        secondary: removable
+            ? IconButton(
+                tooltip: 'Remove ${_settingsPathLabel(path)}',
+                onPressed: () => _removeValue(path),
+                icon: const Icon(Icons.close, color: _muted, size: 15),
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+class _SettingsFormTextField extends StatelessWidget {
+  const _SettingsFormTextField({
+    required this.label,
+    required this.controller,
+    required this.keyboardType,
+    required this.meta,
+    required this.removable,
+    required this.onRemove,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final TextInputType keyboardType;
+  final String meta;
+  final bool removable;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: _softGrey.withValues(alpha: 0.18),
+        border: Border.all(color: _line.withValues(alpha: 0.38)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(color: _text, fontSize: 13)),
+                Text(meta, style: const TextStyle(color: _muted, fontSize: 10)),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: TextField(
+              controller: controller,
+              keyboardType: keyboardType,
+              style: const TextStyle(color: _text, fontSize: 13),
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+          if (removable)
+            IconButton(
+              tooltip: 'Remove setting',
+              onPressed: onRemove,
+              icon: const Icon(Icons.close, color: _muted, size: 15),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsScopeChip extends StatelessWidget {
+  const _SettingsScopeChip({
+    required this.label,
+    required this.path,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String label;
+  final String path;
+  final bool selected;
+  final VoidCallback? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: path.trim().isEmpty ? label : path,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onSelected,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color:
+                selected ? _yellow.withValues(alpha: 0.14) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? _yellow.withValues(alpha: 0.35)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? _yellow : _muted,
+                fontSize: 12,
+                fontWeight: _appFontWeight,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsMiniButton extends StatelessWidget {
+  const _SettingsMiniButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.all(7),
+            child:
+                Icon(icon, size: 17, color: onPressed == null ? _line : _muted),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsCompactSaveButton extends StatelessWidget {
+  const _SettingsCompactSaveButton({
+    required this.saving,
+    required this.onPressed,
+  });
+
+  final bool saving;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton.icon(
+      onPressed: onPressed,
+      icon: Icon(saving ? Icons.hourglass_empty : Icons.check, size: 14),
+      label: Text(saving ? 'Saving…' : 'Save'),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 30),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: _appFontWeight),
+      ),
+    );
+  }
+}
+
+class _SettingsPathHint extends StatelessWidget {
+  const _SettingsPathHint({required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.55),
+        border: Border.all(color: _line.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.description_outlined, size: 14, color: _muted),
+          const SizedBox(width: 7),
+          Expanded(
+            child: SelectableText(
+              path,
+              maxLines: 1,
+              style: const TextStyle(color: _muted, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsInlineMessage extends StatelessWidget {
+  const _SettingsInlineMessage({
+    required this.icon,
+    required this.text,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(color: color, fontSize: 12, height: 1.35),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsMetaPill extends StatelessWidget {
+  const _SettingsMetaPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: _surface.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: _line.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(color: _muted, fontSize: 10),
+      ),
+    );
+  }
+}
+
+const _settingsScopeUser = 'user';
+const _settingsScopeProject = 'project';
+
+enum _SettingsValueType { string, number, boolean, object, list }
+
+class _SettingsAddedValue {
+  const _SettingsAddedValue({required this.key, required this.value});
+
+  final String key;
+  final dynamic value;
+}
+
+Map<String, dynamic> _settingsMapFromSettings(
+  RuntimeSettings? settings,
+  String permissionMode, {
+  String scope = _settingsScopeProject,
+}) {
+  final raw = scope == _settingsScopeUser
+      ? settings?.userRawJson.trim() ?? ''
+      : (settings?.projectRawJson.trim().isNotEmpty == true
+          ? settings!.projectRawJson.trim()
+          : settings?.rawJson.trim() ?? '');
+  if (raw.isNotEmpty) {
+    try {
+      final decoded = jsonDecode(raw);
+      final normalized = _normalizeSettingsValue(decoded);
+      if (normalized is Map<String, dynamic>) {
+        return normalized;
+      }
+    } catch (_) {
+      // Fall back to structured fields below when older runtimes send invalid raw data.
+    }
+  }
+  return <String, dynamic>{
+    'permissionMode': normalizePermissionMode(permissionMode),
+  };
+}
+
+dynamic _normalizeSettingsValue(dynamic value) {
+  if (value is Map) {
+    return <String, dynamic>{
+      for (final entry in value.entries)
+        entry.key.toString(): _normalizeSettingsValue(entry.value),
+    };
+  }
+  if (value is List) {
+    return [for (final item in value) _normalizeSettingsValue(item)];
+  }
+  return value;
+}
+
+List<String> _splitSettingsList(String raw) {
+  return raw
+      .split(RegExp(r'[\s,]+'))
+      .map((value) => value.trim())
+      .where((value) => value.isNotEmpty)
+      .toList();
+}
+
+String _settingsControllerKey(List<Object> path) => jsonEncode(path);
+
+String _settingsPathLabel(List<Object> path) {
+  final parts = <String>[];
+  for (final segment in path) {
+    if (segment is int) {
+      if (parts.isEmpty) {
+        parts.add('[$segment]');
+      } else {
+        parts[parts.length - 1] = '${parts.last}[$segment]';
+      }
+    } else {
+      parts.add(segment.toString());
+    }
+  }
+  return parts.join('.');
+}
+
+String _settingsFieldTitle(String key) {
+  final spaced = key
+      .replaceAll('_', ' ')
+      .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'),
+          (match) => '${match.group(1)} ${match.group(2)}')
+      .trim();
+  if (spaced.isEmpty) return key;
+  return spaced[0].toUpperCase() + spaced.substring(1);
+}
