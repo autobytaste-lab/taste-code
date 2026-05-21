@@ -18,6 +18,15 @@ import 'package:window_manager/window_manager.dart';
 import 'package:xterm/xterm.dart';
 
 part 'src/components/conversation.dart';
+part 'src/components/conversation_layout.dart';
+part 'src/components/conversation_header.dart';
+part 'src/components/conversation_message.dart';
+part 'src/components/conversation_workforce.dart';
+part 'src/components/conversation_artifacts.dart';
+part 'src/components/conversation_markdown.dart';
+part 'src/components/conversation_activity.dart';
+part 'src/components/conversation_tool_details.dart';
+part 'src/components/conversation_ask.dart';
 part 'src/components/sidebar.dart';
 part 'src/components/sidebar_settings.dart';
 part 'src/components/sidebar_projects.dart';
