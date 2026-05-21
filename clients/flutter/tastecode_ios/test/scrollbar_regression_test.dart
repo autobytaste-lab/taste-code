@@ -26,7 +26,10 @@ void main() {
   });
 
   test('composer todo popup does not truncate the task list', () {
-    final source = File('lib/src/components/composer.dart').readAsStringSync();
+    final source = [
+      File('lib/src/components/composer.dart'),
+      File('lib/src/components/composer_popups.dart'),
+    ].map((file) => file.readAsStringSync()).join('\n');
 
     expect(
       source.contains('todos.take(6)'),
