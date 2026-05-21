@@ -333,29 +333,36 @@ Future<void> _showFriendlyTeamDetailsDialog(
   );
 }
 
-class _FriendlyTeamDetailRow extends StatelessWidget {
+class _FriendlyTeamDetailRow extends StatefulWidget {
   const _FriendlyTeamDetailRow({required this.agent});
 
   final _FriendlyWorkforceAgentDisplay agent;
 
   @override
+  State<_FriendlyTeamDetailRow> createState() => _FriendlyTeamDetailRowState();
+}
+
+class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
+  bool _showTechnicalDetails = false;
+
+  @override
   Widget build(BuildContext context) {
+    final agent = widget.agent;
     final color = _friendlyStatusColor(agent.status);
     final activity = agent.issue.isNotEmpty ? agent.issue : agent.activity;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+    final technicalDetails = _friendlyTechnicalDetails(agent.line);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _showAgentActivityDialog(context, agent.line),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withValues(alpha: 0.18)),
-          ),
-          child: Row(
+        border: Border.all(color: color.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
               Container(
                 width: 8,
@@ -364,42 +371,101 @@ class _FriendlyTeamDetailRow extends StatelessWidget {
               ),
               const SizedBox(width: 9),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Text(
+                  '${agent.role} · ${_friendlyStatusLabel(agent.status)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (agent.agent.hasDetailActivity)
+                IconButton(
+                  tooltip: 'Open activity log',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () =>
+                      _showAgentActivityDialog(context, agent.line),
+                  icon: Icon(Icons.open_in_new,
+                      color: context.tcPalette.muted, size: 16),
+                ),
+            ],
+          ),
+          if (activity.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              activity,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: 11,
+              ),
+            ),
+          ],
+          if (technicalDetails.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(
+                () => _showTechnicalDetails = !_showTechnicalDetails,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
+                    Icon(
+                      _showTechnicalDetails
+                          ? Icons.keyboard_arrow_down
+                          : Icons.keyboard_arrow_right,
+                      size: 15,
+                      color: context.tcPalette.muted,
+                    ),
+                    const SizedBox(width: 3),
                     Text(
-                      '${agent.role} · ${_friendlyStatusLabel(agent.status)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      'Technical details',
                       style: TextStyle(
-                        color: context.tcPalette.text,
-                        fontSize: 12,
+                        color: context.tcPalette.muted,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (activity.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        activity,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.tcPalette.muted,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right,
-                  color: context.tcPalette.muted, size: 18),
+            ),
+            if (_showTechnicalDetails) ...[
+              const SizedBox(height: 4),
+              Text(
+                technicalDetails,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 11,
+                  height: 1.25,
+                ),
+              ),
             ],
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }
+}
+
+String _friendlyTechnicalDetails(_WorkforceAgentLine line) {
+  final agent = line.agent;
+  final route = [agent.provider, agent.model]
+      .where((value) => value.trim().isNotEmpty)
+      .join(' · ');
+  return [
+    if (line.teamName.trim().isNotEmpty) line.teamName.trim(),
+    if (agent.responsibility.trim().isNotEmpty) agent.responsibility.trim(),
+    if (agent.status.trim().isNotEmpty) 'status: ${agent.status.trim()}',
+    if (route.isNotEmpty) route,
+  ].join('\n');
 }
 
 class _WorkforceTeamLine extends StatelessWidget {
