@@ -1911,21 +1911,39 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   Widget _buildProvidersSettings() {
     final settings = widget.settings;
+    final workspace =
+        settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
     final secretMap =
         settings?.workspace.secrets ?? const <String, SettingsSecretState>{};
+    final providers = workspace.providers;
+    final enabled = providers.values
+        .whereType<Map>()
+        .where((provider) => provider['enabled'] == true)
+        .length;
     return ListView(
       primary: false,
       children: [
-        KeyedSubtree(
-          key: const ValueKey('settings-providers-panel'),
-          child: _ProviderSettingsPanel(
-            settings: settings?.workspace.settings ??
-                WorkspaceSettingsBody.defaults(),
-            secrets: secretMap,
-            saving: _saving,
-            disabled: _structuredSettingsDisabled,
-            onSave: _saveProviderSettings,
-          ),
+        _SettingsControlCard(
+          icon: Icons.hub_outlined,
+          title: 'Provider summary',
+          subtitle: '$enabled of ${providers.length} providers enabled.',
+          trailing: const Icon(Icons.info_outline, size: 18),
+        ),
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced provider settings',
+          subtitle: 'Provider, model, API-key, and priority configuration',
+          children: [
+            KeyedSubtree(
+              key: const ValueKey('settings-providers-panel'),
+              child: _ProviderSettingsPanel(
+                settings: workspace,
+                secrets: secretMap,
+                saving: _saving,
+                disabled: _structuredSettingsDisabled,
+                onSave: _saveProviderSettings,
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -1940,40 +1958,63 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
-        _SettingsSection(
+        _SettingsControlCard(
+          icon: Icons.monitor_heart_outlined,
           title: 'Monitor',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _settingsSwitchRow(
-                label: 'Enabled',
-                description: 'Send runtime snapshots.',
-                value: _monitorEnabled,
-                onChanged: _saving || _structuredSettingsDisabled
-                    ? null
-                    : (value) => setState(() {
-                          _monitorEnabled = value;
-                        }),
-              ),
-              _settingsTextField(
-                  'Coordinator URL', _monitorCoordinatorController),
-              _settingsTextField('Runtime ID', _monitorRuntimeIdController),
-              _settingsTextField('Runtime name', _monitorNameController),
-              _settingsTextField(
-                  'Snapshot interval ms', _monitorSnapshotIntervalController,
-                  keyboardType: TextInputType.number),
-              _settingsTextField('Queue size', _monitorQueueSizeController,
-                  keyboardType: TextInputType.number),
-              if (monitorSecrets.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                for (final entry in monitorSecrets) _settingsSecretRow(entry),
-              ],
-              const SizedBox(height: 8),
-              _buildStructuredSaveButton(),
-            ],
+          subtitle: 'Send runtime monitor snapshots when enabled.',
+          trailing: Switch(
+            value: _monitorEnabled,
+            activeThumbColor: tcYellow,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    final previous = _monitorEnabled;
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _monitorEnabled = value,
+                      revert: () => _monitorEnabled = previous,
+                    ));
+                  },
           ),
         ),
-        _buildSessionPersistenceSettingsSection(),
+        _SettingsControlCard(
+          icon: Icons.storage_outlined,
+          title: 'Session status',
+          subtitle: _sessionPersistenceStatus == null
+              ? 'Not loaded'
+              : 'Backend: ${_sessionPersistenceStatus!.backend}',
+          trailing: IconButton(
+            tooltip: 'Refresh session status',
+            onPressed: _sessionPersistenceLoading
+                ? null
+                : _refreshSessionPersistenceStatus,
+            icon: const Icon(Icons.refresh, size: 18),
+          ),
+        ),
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced runtime settings',
+          subtitle: 'Monitor internals and session migration tools',
+          hasError: (_error ?? '').contains('Monitor') ||
+              (_sessionPersistenceError ?? '').isNotEmpty,
+          children: [
+            _settingsTextField(
+                'Coordinator URL', _monitorCoordinatorController),
+            _settingsTextField('Runtime ID', _monitorRuntimeIdController),
+            _settingsTextField('Runtime name', _monitorNameController),
+            _settingsTextField(
+                'Snapshot interval ms', _monitorSnapshotIntervalController,
+                keyboardType: TextInputType.number),
+            _settingsTextField('Queue size', _monitorQueueSizeController,
+                keyboardType: TextInputType.number),
+            if (monitorSecrets.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final entry in monitorSecrets) _settingsSecretRow(entry),
+            ],
+            const SizedBox(height: 8),
+            _buildStructuredSaveButton(),
+            const SizedBox(height: 12),
+            _buildSessionPersistenceSettingsSection(),
+          ],
+        ),
       ],
     );
   }
@@ -1987,23 +2028,50 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
+        _SettingsControlCard(
+          icon: Icons.vpn_lock_outlined,
+          title: 'Tailscale access',
+          subtitle: _tailscaleEnabled
+              ? 'Runtime can be exposed on the configured tailnet.'
+              : 'Private tailnet access is disabled.',
+          trailing: Switch(
+            value: _tailscaleEnabled,
+            activeThumbColor: tcYellow,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    final previous = _tailscaleEnabled;
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _tailscaleEnabled = value,
+                      revert: () => _tailscaleEnabled = previous,
+                    ));
+                  },
+          ),
+        ),
         _buildTailscaleOverviewCard(
           structuredDisabled: _structuredSettingsDisabled,
           secrets: tailscaleSecrets,
         ),
-        const SizedBox(height: 10),
-        _buildTailnetStatusPanel(
-            structuredDisabled: _structuredSettingsDisabled),
-        const SizedBox(height: 12),
-        _buildTailnetInventoryPanel(
-            structuredDisabled: _structuredSettingsDisabled),
-        const SizedBox(height: 12),
-        _buildTailnetPolicyPanel(
-            structuredDisabled: _structuredSettingsDisabled),
-        const SizedBox(height: 12),
-        _buildTailscaleAdvancedSettingsSection(
-          secrets: tailscaleSecrets,
-          structuredDisabled: _structuredSettingsDisabled,
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced remote access settings',
+          subtitle: 'Hostname, tags, admin API, inventory, and policy preview',
+          hasError: (_tailnetError ?? '').isNotEmpty ||
+              (_error ?? '').contains('Tailscale'),
+          children: [
+            _buildTailnetStatusPanel(
+                structuredDisabled: _structuredSettingsDisabled),
+            const SizedBox(height: 12),
+            _buildTailnetInventoryPanel(
+                structuredDisabled: _structuredSettingsDisabled),
+            const SizedBox(height: 12),
+            _buildTailnetPolicyPanel(
+                structuredDisabled: _structuredSettingsDisabled),
+            const SizedBox(height: 12),
+            _buildTailscaleAdvancedSettingsSection(
+              secrets: tailscaleSecrets,
+              structuredDisabled: _structuredSettingsDisabled,
+            ),
+          ],
         ),
       ],
     );
@@ -2013,6 +2081,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
+        _SettingsControlCard(
+          icon: Icons.warning_amber_outlined,
+          title: 'Raw settings editor',
+          subtitle:
+              'Expert controls and parse-error recovery. Changes require explicit save.',
+          trailing: const Icon(Icons.data_object_outlined, size: 18),
+        ),
         Text(
           'Advanced JSON',
           style: TextStyle(

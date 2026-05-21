@@ -636,8 +636,15 @@ void main() {
         const Offset(12, 12));
     await pumpUiTick(tester);
     expect(
+        find.byKey(const ValueKey('settings-hero-Providers')), findsOneWidget);
+    expect(find.text('Provider summary'), findsOneWidget);
+    expect(find.text('Advanced provider settings'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('settings-providers-panel')), findsNothing);
+    await tester.tap(find.text('Advanced provider settings'));
+    await pumpUiTick(tester);
+    expect(
         find.byKey(const ValueKey('settings-providers-panel')), findsOneWidget);
-    expect(find.text('Model providers and keys.'), findsOneWidget);
 
     await tester
         .ensureVisible(find.byKey(const ValueKey('settings-nav-Runtime')));
@@ -646,7 +653,14 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Runtime'))) +
             const Offset(12, 12));
     await pumpUiTick(tester);
+    expect(find.byKey(const ValueKey('settings-hero-Runtime')), findsOneWidget);
     expect(find.text('Monitor'), findsOneWidget);
+    expect(find.text('Session status'), findsOneWidget);
+    expect(find.text('Advanced runtime settings'), findsOneWidget);
+    expect(find.text('Coordinator URL'), findsNothing);
+    await tester.tap(find.text('Advanced runtime settings'));
+    await pumpUiTick(tester);
+    expect(find.text('Coordinator URL'), findsOneWidget);
     expect(find.text('Session persistence'), findsOneWidget);
 
     await tester.ensureVisible(
@@ -656,8 +670,13 @@ void main() {
             find.byKey(const ValueKey('settings-nav-Remote Access'))) +
         const Offset(12, 12));
     await pumpUiTick(tester);
-    expect(find.text('Remote Access'), findsWidgets);
-    expect(find.text('Tailnet access.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-hero-Remote Access')),
+        findsOneWidget);
+    expect(find.text('Tailscale access'), findsOneWidget);
+    expect(find.text('Advanced remote access settings'), findsOneWidget);
+    expect(find.text('Devices and Users'), findsNothing);
+    await tester.tap(find.text('Advanced remote access settings'));
+    await pumpUiTick(tester);
     expect(find.text('Devices and Users'), findsOneWidget);
 
     await tester
@@ -667,6 +686,9 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Advanced'))) +
             const Offset(12, 12));
     await pumpUiTick(tester);
+    expect(
+        find.byKey(const ValueKey('settings-hero-Advanced')), findsOneWidget);
+    expect(find.text('Raw settings editor'), findsOneWidget);
     expect(find.text('Advanced JSON'), findsOneWidget);
     expect(find.text('Add setting'), findsOneWidget);
   });
@@ -835,6 +857,9 @@ void main() {
     await tester.tapAt(tester.getTopLeft(
             find.byKey(const ValueKey('settings-nav-Remote Access'))) +
         const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(find.text('Advanced remote access settings'), findsOneWidget);
+    await tester.tap(find.text('Advanced remote access settings'));
     await pumpUiTick(tester);
 
     await tester
