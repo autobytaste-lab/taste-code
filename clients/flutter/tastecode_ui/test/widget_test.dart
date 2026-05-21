@@ -239,6 +239,22 @@ void main() {
     expect(source, isNot(contains("const Text(\n            'Terminal',")));
   });
 
+  test('sidebar exposes Brain navigation instead of Provider Manager', () {
+    final source =
+        io.File('lib/src/components/sidebar.dart').readAsStringSync();
+
+    expect(source, contains("label: 'Brain'"));
+    expect(source, isNot(contains("label: 'Provider Manager'")));
+  });
+
+  test('home title uses Brain for the provider manager page', () {
+    final source =
+        io.File('lib/src/app/taste_code_home.dart').readAsStringSync();
+
+    expect(source, contains("? 'Brain'"));
+    expect(source, isNot(contains("? 'Provider Manager'")));
+  });
+
   test('superpower mode injects brainstorming only for armed first input', () {
     expect(
       superpowerModePromptForInput(

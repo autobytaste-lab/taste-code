@@ -286,7 +286,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       state: _TasteCodeHomeShellState(
         scaffoldKey: _scaffoldKey,
         title: showProviderManagerPage
-            ? 'Provider Manager'
+            ? 'Brain'
             : showPluginsPage
                 ? 'Plugins'
                 : _activeChatTitle,
