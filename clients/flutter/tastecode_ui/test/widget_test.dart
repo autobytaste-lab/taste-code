@@ -694,6 +694,52 @@ void main() {
   });
 
   testWidgets(
+      'settings advanced disclosures preserve provider and remote access flows',
+      (tester) async {
+    tester.view.physicalSize = const Size(2400, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Settings').first);
+    await pumpUiTick(tester);
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('settings-nav-Providers')));
+    await pumpUiTick(tester);
+    await tester.tapAt(tester
+            .getTopLeft(find.byKey(const ValueKey('settings-nav-Providers'))) +
+        const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(
+        find.byKey(const ValueKey('settings-providers-panel')), findsNothing);
+    await tester.tap(find.text('Advanced provider settings'));
+    await pumpUiTick(tester);
+    expect(
+        find.byKey(const ValueKey('settings-providers-panel')), findsOneWidget);
+    expect(find.text('API Key'), findsOneWidget);
+
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('settings-nav-Remote Access')));
+    await pumpUiTick(tester);
+    await tester.tapAt(tester.getTopLeft(
+            find.byKey(const ValueKey('settings-nav-Remote Access'))) +
+        const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(find.text('Devices and Users'), findsNothing);
+    await tester.tap(find.text('Advanced remote access settings'));
+    await pumpUiTick(tester);
+    expect(find.text('Devices and Users'), findsOneWidget);
+    expect(find.text('Policy Preview'), findsOneWidget);
+  });
+
+  testWidgets(
       'settings parse errors disable structured sections but keep advanced reachable',
       (tester) async {
     tester.view.physicalSize = const Size(2400, 2800);
@@ -724,13 +770,14 @@ void main() {
     await pumpUiTick(tester);
 
     expect(find.textContaining('Settings JSON parse error'), findsOneWidget);
+    expect(find.text('Apply agent settings'), findsNothing);
     expect(find.text('Advanced agent settings'), findsOneWidget);
     await tester.tap(find.text('Advanced agent settings'));
     await pumpUiTick(tester);
-    final saveButton = tester.widget<FilledButton>(
+    final applyButton = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Apply agent settings'),
     );
-    expect(saveButton.onPressed, isNull);
+    expect(applyButton.onPressed, isNull);
 
     await tester
         .ensureVisible(find.byKey(const ValueKey('settings-nav-Advanced')));

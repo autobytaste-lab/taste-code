@@ -1402,7 +1402,7 @@ git commit -m "feat: hide technical settings behind advanced disclosures"
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 - Modify if needed: `clients/flutter/tastecode_ui/lib/src/components/sidebar_settings.dart`
 
-- [ ] **Step 1: Update parse-error test for the no-global-save embedded UX**
+- [x] **Step 1: Update parse-error test for the no-global-save embedded UX**
 
 In `settings parse errors disable structured sections but keep advanced reachable`, replace the old `Save changes` button assertion:
 
@@ -1426,7 +1426,7 @@ with:
     expect(applyButton.onPressed, isNull);
 ```
 
-- [ ] **Step 2: Add provider and Tailscale reachability checks after disclosure expansion**
+- [x] **Step 2: Add provider and Tailscale reachability checks after disclosure expansion**
 
 Add this test after `settings technical sections remain reachable through navigation`:
 
@@ -1464,7 +1464,7 @@ testWidgets('settings advanced disclosures preserve provider and remote access f
 });
 ```
 
-- [ ] **Step 3: Run parse-error and specialized-flow tests and verify failures**
+- [x] **Step 3: Run parse-error and specialized-flow tests and verify failures**
 
 Run:
 
@@ -1476,7 +1476,7 @@ flutter test test/widget_test.dart --plain-name "settings advanced disclosures p
 
 Expected: The parse-error test may pass if Task 5 already disabled apply buttons correctly. The specialized-flow test should pass after Task 5; if it fails, inspect the missing label/key and fix the corresponding Advanced disclosure content.
 
-- [ ] **Step 4: Ensure Advanced category remains reachable during parse errors**
+- [x] **Step 4: Ensure Advanced category remains reachable during parse errors**
 
 If the parse-error test fails because the category body is blocked, update `_buildSelectedSettingsCategory()` so parse errors are displayed above `body` but do not replace it:
 
@@ -1494,7 +1494,7 @@ If the parse-error test fails because the category body is blocked, update `_bui
 
 This is the intended structure. Do not conditionally hide `_buildAdvancedSettings()` when `parseError` is non-empty.
 
-- [ ] **Step 5: Run the two tests again and verify they pass**
+- [x] **Step 5: Run the two tests again and verify they pass**
 
 Run:
 
@@ -1506,7 +1506,7 @@ flutter test test/widget_test.dart --plain-name "settings advanced disclosures p
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit Task 6**
+- [x] **Step 6: Commit Task 6**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
