@@ -899,8 +899,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             enabledBorder: OutlineInputBorder(
               borderSide: BorderSide(color: context.tcPalette.line),
             ),
-            focusedBorder: const OutlineInputBorder(
-              borderSide: BorderSide(color: tcBlue),
+            focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: context.tcPalette.text),
             ),
           ),
           onSubmitted: (value) => Navigator.of(context).pop(value),
@@ -1785,7 +1785,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               const SizedBox(height: 6),
               Text(
                 catalog.warnings.join('\n'),
-                style: const TextStyle(color: tcYellow, fontSize: 12),
+                style: TextStyle(color: context.tcPalette.text, fontSize: 12),
               ),
             ],
             const SizedBox(height: 8),
@@ -1859,7 +1859,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             },
       dense: true,
       contentPadding: EdgeInsets.zero,
-      activeColor: tcBlue,
+      activeColor: context.tcPalette.text,
       checkColor: context.tcPalette.text,
       title: Text(
         skill.displayName,

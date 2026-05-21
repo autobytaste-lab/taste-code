@@ -652,7 +652,8 @@ class _DeveloperLogsTopBar extends StatelessWidget {
           Row(
             children: [
               const SizedBox(width: 10),
-              const Icon(Icons.bug_report_outlined, size: 17, color: tcYellow),
+              Icon(Icons.bug_report_outlined,
+                  size: 17, color: context.tcPalette.text),
               const SizedBox(width: 8),
               Text(
                 'Developer logs',
@@ -752,9 +753,10 @@ class _DeveloperLogFilterButton extends StatelessWidget {
       showCheckmark: false,
       backgroundColor: tcTerminalBackground,
       selectedColor: tcSoftBlue,
-      side: BorderSide(color: selected ? tcBlue : tcLine),
+      side: BorderSide(
+          color: selected ? context.tcPalette.text : context.tcPalette.line),
       labelStyle: TextStyle(
-        color: selected ? tcBlue : tcMuted,
+        color: selected ? context.tcPalette.text : context.tcPalette.muted,
         fontSize: 11,
       ),
       onSelected: (_) => onToggle(level),

@@ -143,7 +143,7 @@ class McpMarketplaceConnectDialogState
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: tcBlue),
+                  borderSide: BorderSide(color: context.tcPalette.text),
                 ),
               ),
             ),

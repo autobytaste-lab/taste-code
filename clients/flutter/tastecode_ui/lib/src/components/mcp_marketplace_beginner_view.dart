@@ -223,11 +223,12 @@ class _McpMarketplaceHero extends StatelessWidget {
                 width: compact ? 38 : 44,
                 height: compact ? 38 : 44,
                 decoration: BoxDecoration(
-                  color: tcBlue.withValues(alpha: 0.14),
+                  color: context.tcPalette.selectedFill,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: tcBlue.withValues(alpha: 0.34)),
+                  border: Border.all(color: context.tcPalette.selectedBorder),
                 ),
-                child: const Icon(Icons.hub_outlined, color: tcBlue, size: 22),
+                child: Icon(Icons.hub_outlined,
+                    color: context.tcPalette.text, size: 22),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -349,7 +350,7 @@ class _McpMarketplaceSearchBar extends StatelessWidget {
       child: TextField(
         controller: controller,
         style: TextStyle(color: context.tcPalette.text, fontSize: 13),
-        cursorColor: tcBlue,
+        cursorColor: context.tcPalette.text,
         decoration: InputDecoration(
           border: InputBorder.none,
           isDense: true,
@@ -665,9 +666,9 @@ class McpMarketplaceBeginnerCard extends StatelessWidget {
   Color _setupColor(BeginnerMcpSetupKind kind) {
     switch (kind) {
       case BeginnerMcpSetupKind.signIn:
-        return tcBlue;
+        return tcText;
       case BeginnerMcpSetupKind.pasteKey:
-        return tcYellow;
+        return tcMuted;
       case BeginnerMcpSetupKind.runLocally:
         return tcTerminalAccent;
     }

@@ -96,7 +96,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           const SizedBox(height: 14),
           _inlineWarning(
             'Live updates disconnected. Use refresh to reload state.',
-            color: tcYellow,
+            color: context.tcPalette.text,
             icon: Icons.wifi_off_rounded,
           ),
         ],
@@ -108,16 +108,17 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     final stateLabel = superpowerStatusLabel(widget.state.status);
     return Row(
       children: [
-        const Icon(Icons.bolt, color: tcBlue, size: 18),
+        Icon(Icons.bolt, color: context.tcPalette.text, size: 18),
         const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
-            color: tcBlue.withValues(alpha: 0.12),
+            color: context.tcPalette.selectedFill,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: tcBlue.withValues(alpha: 0.22)),
+            border: Border.all(color: context.tcPalette.selectedBorder),
           ),
-          child: const Icon(Icons.auto_awesome, color: tcBlue, size: 18),
+          child:
+              Icon(Icons.auto_awesome, color: context.tcPalette.text, size: 18),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -216,7 +217,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
           superpowerStatusLabel(state.status),
           style: TextStyle(
             color: state.status == 'active'
-                ? tcBlue
+                ? context.tcPalette.text
                 : state.status == 'cleared'
                     ? tcGreen
                     : tcMuted,
@@ -317,7 +318,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
                       detail == 'Transformer auto-clears final spec review'
                   ? tcGreen
                   : detail == 'Active'
-                      ? tcBlue
+                      ? context.tcPalette.text
                       : tcMuted,
               fontSize: 12,
               height: 1.35,
@@ -577,7 +578,11 @@ class _SuperpowerModeTab extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 15, color: selected ? tcBlue : tcMuted),
+                Icon(icon,
+                    size: 15,
+                    color: selected
+                        ? context.tcPalette.text
+                        : context.tcPalette.muted),
                 const SizedBox(width: 6),
                 Text(
                   label,
@@ -595,7 +600,7 @@ class _SuperpowerModeTab extends StatelessWidget {
               duration: const Duration(milliseconds: 140),
               height: 1,
               width: selected ? 44 : 0,
-              color: selected ? tcBlue : Colors.transparent,
+              color: selected ? context.tcPalette.text : Colors.transparent,
             ),
           ],
         ),

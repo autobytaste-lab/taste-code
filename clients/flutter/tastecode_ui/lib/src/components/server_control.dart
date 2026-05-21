@@ -860,7 +860,7 @@ class _ServerMetricGrid extends StatelessWidget {
             value: session?.model.trim().isNotEmpty == true
                 ? session!.model
                 : apiBaseUrl,
-            color: tcBlue,
+            color: context.tcPalette.text,
           ),
         ];
         return GridView.count(
@@ -949,8 +949,8 @@ class _MobilePairingPanel extends StatelessWidget {
       children: [
         SelectableText(
           pairing.code,
-          style: const TextStyle(
-            color: tcYellow,
+          style: TextStyle(
+            color: context.tcPalette.text,
             fontSize: 26,
             letterSpacing: 0,
           ),
@@ -999,10 +999,10 @@ class _MobilePairingPanel extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.qr_code_2_outlined,
                       size: 22,
-                      color: tcYellow,
+                      color: context.tcPalette.text,
                     ),
                     const SizedBox(width: 12),
                     Expanded(child: details),
@@ -1015,7 +1015,8 @@ class _MobilePairingPanel extends StatelessWidget {
           }
           return Row(
             children: [
-              const Icon(Icons.qr_code_2_outlined, size: 22, color: tcYellow),
+              Icon(Icons.qr_code_2_outlined,
+                  size: 22, color: context.tcPalette.text),
               const SizedBox(width: 12),
               Expanded(child: details),
               ...buttons,

@@ -22,7 +22,7 @@ class _StandaloneChatRow extends StatelessWidget {
             Icon(
               active ? Icons.chat_bubble : Icons.chat_bubble_outline,
               size: 16,
-              color: active ? tcYellow : tcMuted,
+              color: active ? context.tcPalette.text : context.tcPalette.muted,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -34,7 +34,9 @@ class _StandaloneChatRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: active ? tcYellow : tcText,
+                      color: active
+                          ? context.tcPalette.text
+                          : context.tcPalette.text,
                       fontSize: 13,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -79,13 +81,13 @@ class _ConversationStatusLine extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (item.running) ...[
-            const SizedBox(
+            SizedBox(
               width: 11,
               height: 11,
               child: CircularProgressIndicator(
                 strokeWidth: 1.8,
-                color: tcYellow,
-                backgroundColor: Color(0x223b4352),
+                color: context.tcPalette.text,
+                backgroundColor: const Color(0x223b4352),
               ),
             ),
             const SizedBox(width: 6),
@@ -133,7 +135,7 @@ String _sidebarConversationStatusLabel(ProjectChatHistoryItem item) {
 Color _sidebarConversationStatusColor(ProjectChatHistoryItem item) {
   final status = item.status.trim().toLowerCase();
   if (item.running || status == 'waiting' || status.contains('queued')) {
-    return tcYellow;
+    return const Color(0xff111111);
   }
   if (status.contains('error') || status.contains('failed')) {
     return tcRed;
