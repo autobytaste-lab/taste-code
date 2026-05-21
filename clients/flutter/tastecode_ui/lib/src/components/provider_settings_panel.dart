@@ -108,6 +108,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
   bool _dirty = false;
   bool _fetchingModels = false;
   bool _loadingSelectedProviderFields = false;
+  String _selectedBrainTab = 'provider';
   String _modelFilter = 'all';
   String _lastAutoFetchKey = '';
   String? _localError;
@@ -874,7 +875,44 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         );
       },
     );
-    return widget.expand ? body : SizedBox(height: 520, child: body);
+    return widget.expand
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildBrainTabs(),
+              Expanded(child: body),
+            ],
+          )
+        : SizedBox(height: 520, child: body);
+  }
+
+  Widget _buildBrainTabs() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
+      child: Row(
+        children: [
+          _BrainTabButton(
+            label: 'Provider',
+            selected: _selectedBrainTab == 'provider',
+            onTap: () {
+              setState(() {
+                _selectedBrainTab = 'provider';
+              });
+            },
+          ),
+          const SizedBox(width: 8),
+          _BrainTabButton(
+            label: 'Agent Brains',
+            selected: _selectedBrainTab == 'agent_brains',
+            onTap: () {
+              setState(() {
+                _selectedBrainTab = 'agent_brains';
+              });
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildProviderToolbar() {
@@ -1070,27 +1108,29 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               key: const ValueKey('provider-manager-model-list-scroll'),
               padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
               children: [
-                _buildProviderForm(provider, providerSecret, models),
-                const SizedBox(height: 26),
-                _buildAgentRolesSection(),
-                const SizedBox(height: 26),
-                _buildModelHeader(models.length),
-                const SizedBox(height: 10),
-                _buildModelTabs(models.length),
-                const SizedBox(height: 10),
-                if (models.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Center(
-                      child: Text(
-                        'No models configured for this provider.',
-                        style: TextStyle(
-                            color: context.tcPalette.muted, fontSize: 12),
+                if (_selectedBrainTab == 'provider') ...[
+                  _buildProviderForm(provider, providerSecret, models),
+                  const SizedBox(height: 26),
+                  _buildModelHeader(models.length),
+                  const SizedBox(height: 10),
+                  _buildModelTabs(models.length),
+                  const SizedBox(height: 10),
+                  if (models.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Center(
+                        child: Text(
+                          'No models configured for this provider.',
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 12),
+                        ),
                       ),
-                    ),
-                  )
-                else
-                  ..._buildModelGroups(models),
+                    )
+                  else
+                    ..._buildModelGroups(models),
+                ] else ...[
+                  _buildAgentBrainsSection(),
+                ],
               ],
             ),
           ),
@@ -1363,7 +1403,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     );
   }
 
-  Widget _buildAgentRolesSection() {
+  Widget _buildAgentBrainsSection() {
     final disabled = widget.disabled || widget.saving;
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1381,7 +1421,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                   size: 16, color: context.tcPalette.muted),
               const SizedBox(width: 8),
               Text(
-                'Agent Roles',
+                'Agent Brains',
                 style: TextStyle(
                   color: context.tcPalette.text,
                   fontSize: 13,
@@ -1392,17 +1432,25 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Assign ordered model fallbacks to worker responsibilities. Saving any assignment enables agent model routing automatically.',
+            'Choose the default provider/model Brain for each team agent responsibility.',
             style: TextStyle(
               color: context.tcPalette.muted,
               fontSize: 11,
               height: 1.3,
             ),
           ),
-          const SizedBox(height: 12),
-          for (final draft in _roleDrafts) ...[
-            _buildAgentRoleRow(draft, disabled: disabled),
-            if (draft != _roleDrafts.last) const SizedBox(height: 10),
+          if (_models.isEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Add or fetch models in the Provider tab before assigning Agent Brains.',
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+            ),
+          ] else ...[
+            const SizedBox(height: 12),
+            for (final draft in _roleDrafts) ...[
+              _buildAgentRoleRow(draft, disabled: disabled),
+              if (draft != _roleDrafts.last) const SizedBox(height: 10),
+            ],
           ],
         ],
       ),
@@ -1972,6 +2020,52 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           ),
           focusedBorder: OutlineInputBorder(
             borderSide: BorderSide(color: context.tcPalette.text),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BrainTabButton extends StatelessWidget {
+  const _BrainTabButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final background =
+        selected ? context.tcPalette.selectedFill : Colors.transparent;
+    final borderColor = selected
+        ? context.tcPalette.selectedBorder
+        : tcLine.withValues(alpha: 0.5);
+    final textColor =
+        selected ? context.tcPalette.text : context.tcPalette.muted;
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: selected ? null : onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: borderColor),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: textColor,
+              fontSize: 12,
+              fontWeight: tcAppFontWeight,
+            ),
           ),
         ),
       ),
