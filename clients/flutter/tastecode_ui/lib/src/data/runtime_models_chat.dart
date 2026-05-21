@@ -1,0 +1,1676 @@
+part of 'runtime_models.dart';
+
+enum MessageRole { user, assistant }
+
+enum ConversationElementKind { text, reasoning, tool, ask }
+
+enum ConversationDisplayMode { auto, codex, lmstudio }
+
+ConversationDisplayMode normalizeConversationDisplayMode(String value) {
+  final normalized = value.trim().toLowerCase().replaceAll('_', '-');
+  switch (normalized) {
+    case 'lmstudio':
+    case 'lm-studio':
+    case 'local':
+      return ConversationDisplayMode.lmstudio;
+    case 'codex':
+    case 'openai':
+      return ConversationDisplayMode.codex;
+    default:
+      return ConversationDisplayMode.auto;
+  }
+}
+
+String conversationDisplayModeValue(ConversationDisplayMode mode) {
+  switch (mode) {
+    case ConversationDisplayMode.lmstudio:
+      return 'lmstudio';
+    case ConversationDisplayMode.codex:
+      return 'codex';
+    case ConversationDisplayMode.auto:
+      return 'auto';
+  }
+}
+
+String previewText(String raw, {int max = 120}) {
+  final compact = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact.length <= max) {
+    return compact;
+  }
+  return '${compact.substring(0, max).trim()}...';
+}
+
+int displayContextUsed({required int used, required int max}) {
+  if (max > 0 && used > max) {
+    return max;
+  }
+  return used < 0 ? 0 : used;
+}
+
+class ChatModelRoute {
+  const ChatModelRoute({
+    this.providerId = '',
+    this.providerLabel = '',
+    this.model = '',
+    this.baseUrl = '',
+    this.modelProfileId = '',
+  });
+
+  factory ChatModelRoute.fromJson(Map<String, dynamic> json) {
+    final nested = _jsonMap(json['modelRoute'] ?? json['route']);
+    final source = nested.isNotEmpty ? nested : json;
+    return ChatModelRoute(
+      providerId: _string(
+          source['providerId'] ?? source['provider'] ?? source['provider_id']),
+      providerLabel: _string(source['providerLabel'] ??
+          source['providerName'] ??
+          source['provider_label'] ??
+          source['provider_name']),
+      model: _string(source['model']),
+      baseUrl:
+          _string(source['baseUrl'] ?? source['baseURL'] ?? source['base_url']),
+      modelProfileId:
+          _string(source['modelProfileId'] ?? source['model_profile_id']),
+    );
+  }
+
+  static const empty = ChatModelRoute();
+
+  final String providerId;
+  final String providerLabel;
+  final String model;
+  final String baseUrl;
+  final String modelProfileId;
+
+  bool get isEmpty =>
+      providerId.trim().isEmpty &&
+      providerLabel.trim().isEmpty &&
+      model.trim().isEmpty &&
+      baseUrl.trim().isEmpty &&
+      modelProfileId.trim().isEmpty;
+
+  bool get isNotEmpty => !isEmpty;
+
+  String get displayLabel {
+    final provider = providerLabel.trim().isNotEmpty
+        ? providerLabel.trim()
+        : providerId.trim();
+    final modelName = model.trim();
+    if (provider.isEmpty) {
+      return modelName;
+    }
+    if (modelName.isEmpty) {
+      return provider;
+    }
+    return '$provider • $modelName';
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      if (providerId.trim().isNotEmpty) 'providerId': providerId.trim(),
+      if (providerLabel.trim().isNotEmpty)
+        'providerLabel': providerLabel.trim(),
+      if (model.trim().isNotEmpty) 'model': model.trim(),
+      if (baseUrl.trim().isNotEmpty) 'baseUrl': baseUrl.trim(),
+      if (modelProfileId.trim().isNotEmpty)
+        'modelProfileId': modelProfileId.trim(),
+    };
+  }
+
+  ChatModelRoute copyWith({
+    String? providerId,
+    String? providerLabel,
+    String? model,
+    String? baseUrl,
+    String? modelProfileId,
+  }) {
+    return ChatModelRoute(
+      providerId: providerId ?? this.providerId,
+      providerLabel: providerLabel ?? this.providerLabel,
+      model: model ?? this.model,
+      baseUrl: baseUrl ?? this.baseUrl,
+      modelProfileId: modelProfileId ?? this.modelProfileId,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ChatModelRoute &&
+        other.providerId == providerId &&
+        other.providerLabel == providerLabel &&
+        other.model == model &&
+        other.baseUrl == baseUrl &&
+        other.modelProfileId == modelProfileId;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        providerId,
+        providerLabel,
+        model,
+        baseUrl,
+        modelProfileId,
+      );
+}
+
+class ChatConversation {
+  ChatConversation({
+    required this.id,
+    required this.title,
+    this.workspacePath = '',
+    this.context,
+    this.modelRoute = ChatModelRoute.empty,
+    this.status = 'ready',
+    List<ActiveSkillRef> activeSkills = const [],
+    DateTime? createdAt,
+  })  : activeSkills = List<ActiveSkillRef>.from(activeSkills),
+        createdAt = createdAt ?? DateTime.now();
+
+  final String id;
+  final String title;
+  final String workspacePath;
+  final DateTime createdAt;
+  final messages = <ChatMessage>[];
+  final toolFeed = <RuntimeTool>[];
+  List<ActiveSkillRef> activeSkills;
+  List<QueuedChatInput> queuedInputs = const [];
+  StreamSubscription<RuntimeEvent>? activeTurnSubscription;
+  Completer<void>? activeTurnDone;
+  ChatMessage? activeAssistant;
+  RuntimeContext? context;
+  ChatModelRoute modelRoute;
+  bool busy = false;
+  bool stopRequested = false;
+  bool inactiveStreamTextCompacted = false;
+  bool superpowerBootstrapped = false;
+  bool contextOverLimitNoticeShown = false;
+  String activeInput = '';
+  String status;
+  final compactionNoticeKeys = <String>{};
+
+  int get userCount =>
+      messages.where((message) => message.role == MessageRole.user).length;
+
+  int get assistantCount =>
+      messages.where((message) => message.role == MessageRole.assistant).length;
+
+  int get messageCount => userCount + assistantCount;
+
+  String get resolvedTitle {
+    for (final message in messages) {
+      if (message.role == MessageRole.user && message.text.trim().isNotEmpty) {
+        return previewText(message.text, max: 72);
+      }
+    }
+    return title;
+  }
+
+  String get preview {
+    for (final message in messages.reversed) {
+      if (message.text.trim().isNotEmpty) {
+        return previewText(message.text, max: 140);
+      }
+    }
+    if (busy) {
+      return status;
+    }
+    return 'No messages yet';
+  }
+
+  DateTime get updatedAt {
+    for (final message in messages.reversed) {
+      final completedAt = message.completedAt;
+      if (completedAt != null) {
+        return completedAt;
+      }
+      return message.startedAt;
+    }
+    return createdAt;
+  }
+
+  bool get hasLiveWork => busy || queuedInputs.isNotEmpty;
+
+  bool get canStop => busy && activeTurnSubscription != null;
+
+  bool get isReusableEmptyChat {
+    return activeSkills.isEmpty &&
+        messages.isEmpty &&
+        toolFeed.isEmpty &&
+        queuedInputs.isEmpty &&
+        activeAssistant == null &&
+        !superpowerBootstrapped &&
+        !busy;
+  }
+}
+
+bool shouldRetainInactiveAssistantDetail(
+  ChatConversation chat, {
+  required bool active,
+}) {
+  if (active) {
+    return true;
+  }
+  if (chat.busy || chat.activeAssistant != null) {
+    return true;
+  }
+  if (chat.queuedInputs.isNotEmpty) {
+    return true;
+  }
+  if (chat.status.trim().toLowerCase().contains('waiting')) {
+    return true;
+  }
+  if (chat.activeAssistant?.asks.isNotEmpty == true) {
+    return true;
+  }
+  return false;
+}
+
+RuntimeTool runtimeToolForInactiveSummary(
+  ChatConversation chat,
+  RuntimeTool tool, {
+  required bool active,
+}) {
+  return shouldRetainInactiveAssistantDetail(chat, active: active)
+      ? tool
+      : tool.summaryOnly();
+}
+
+String composeSkillPrompt({
+  required String userPrompt,
+  required List<ActiveSkillRef> skills,
+  required Map<String, String> details,
+}) {
+  if (skills.isEmpty) {
+    return userPrompt;
+  }
+  final buffer = StringBuffer()
+    ..writeln('Active skills in stack order:')
+    ..writeln();
+  for (var index = 0; index < skills.length; index++) {
+    final skill = skills[index];
+    final markdown = details[skill.id]?.trim() ?? '';
+    buffer
+      ..writeln('## Skill ${index + 1}: ${skill.name}')
+      ..writeln('Source: ${skill.source}')
+      ..writeln()
+      ..writeln(
+        markdown.isEmpty
+            ? '(Skill Markdown unavailable; use the skill name and source as context.)'
+            : markdown,
+      )
+      ..writeln();
+  }
+  buffer
+    ..writeln('## User prompt')
+    ..write(userPrompt);
+  return buffer.toString();
+}
+
+ChatConversation? findReusableEmptyChat(Iterable<ChatConversation> chats) {
+  for (final chat in chats) {
+    if (chat.isReusableEmptyChat) {
+      return chat;
+    }
+  }
+  return null;
+}
+
+ChatConversation? findReusableEmptyChatForWorkspace(
+  Iterable<ChatConversation> chats,
+  String workspacePath,
+) {
+  for (final chat in chats) {
+    if (chat.isReusableEmptyChat &&
+        sameWorkspacePath(chat.workspacePath, workspacePath)) {
+      return chat;
+    }
+  }
+  return null;
+}
+
+bool chatVisibleInProjectHistory(ChatConversation chat) {
+  return !chat.isReusableEmptyChat;
+}
+
+bool isTerminalConversationStatus(String status) {
+  switch (status.trim().toLowerCase()) {
+    case 'ready':
+    case 'error':
+    case 'stopped':
+    case 'chat load failed':
+      return true;
+    default:
+      return false;
+  }
+}
+
+List<ProjectChatHistoryItem> filterArchivedChatHistory(
+  Iterable<ProjectChatHistoryItem> history,
+  Set<String> archivedIds,
+) {
+  return dedupeProjectChatHistory([
+    for (final item in history)
+      if (!archivedIds.contains(item.chatId.trim())) item,
+  ]);
+}
+
+List<ProjectChatHistoryItem> dedupeProjectChatHistory(
+  Iterable<ProjectChatHistoryItem> history,
+) {
+  final byId = <String, ProjectChatHistoryItem>{};
+  final firstIndexById = <String, int>{};
+  var index = 0;
+  for (final item in history) {
+    final id = item.chatId.trim();
+    if (id.isEmpty) {
+      index++;
+      continue;
+    }
+    final existing = byId[id];
+    firstIndexById.putIfAbsent(id, () => index);
+    if (existing == null || _projectHistoryItemIsBetter(item, existing)) {
+      byId[id] = item;
+    }
+    index++;
+  }
+  final items = byId.entries.toList();
+  items.sort((a, b) {
+    final byOriginalIndex =
+        (firstIndexById[a.key] ?? 0).compareTo(firstIndexById[b.key] ?? 0);
+    if (byOriginalIndex != 0) {
+      return byOriginalIndex;
+    }
+    return a.key.compareTo(b.key);
+  });
+  return [for (final entry in items) entry.value];
+}
+
+bool _projectHistoryItemIsBetter(
+  ProjectChatHistoryItem candidate,
+  ProjectChatHistoryItem existing,
+) {
+  if (candidate.running != existing.running) {
+    return candidate.running;
+  }
+  if (candidate.active != existing.active) {
+    return candidate.active;
+  }
+  final byActivity = candidate.updatedAt.compareTo(existing.updatedAt);
+  if (byActivity != 0) {
+    return byActivity > 0;
+  }
+  final byCreated = candidate.createdAt.compareTo(existing.createdAt);
+  if (byCreated != 0) {
+    return byCreated > 0;
+  }
+  if (candidate.messageCount != existing.messageCount) {
+    return candidate.messageCount > existing.messageCount;
+  }
+  return candidate.preview.length > existing.preview.length;
+}
+
+List<ProjectChatHistoryItem> mergeProjectChatHistory({
+  required Iterable<ProjectChatHistoryItem> local,
+  required Iterable<ProjectChatHistoryItem> saved,
+  Set<String> archivedIds = const <String>{},
+}) {
+  final visibleLocal = filterArchivedChatHistory(local, archivedIds);
+  final visibleSaved = filterArchivedChatHistory(saved, archivedIds);
+  final savedWithoutLocalMirrors = <ProjectChatHistoryItem>[
+    for (final item in visibleSaved)
+      if (!_savedHistoryMirrorsLiveLocalChat(item, visibleLocal)) item,
+  ];
+  return sortProjectChatHistoryByCreatedDesc(
+    dedupeProjectChatHistory([
+      ...visibleLocal,
+      ...savedWithoutLocalMirrors,
+    ]),
+  );
+}
+
+List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
+  Iterable<ProjectChatHistoryItem> history,
+) {
+  final sorted = history.toList();
+  sorted.sort((a, b) {
+    final byActivity =
+        _historySortActivityTime(b).compareTo(_historySortActivityTime(a));
+    if (byActivity != 0) {
+      return byActivity;
+    }
+    final byCreated = b.createdAt.compareTo(a.createdAt);
+    if (byCreated != 0) {
+      return byCreated;
+    }
+    final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
+    if (byLocal != 0) {
+      return byLocal;
+    }
+    return b.chatId.compareTo(a.chatId);
+  });
+  return sorted;
+}
+
+DateTime _historySortActivityTime(ProjectChatHistoryItem item) {
+  // Running conversations are updated frequently while tokens/tools stream in.
+  // Sorting those rows by updatedAt makes the sidebar jump during an active
+  // turn. Keep their list position anchored to their stable creation time until
+  // the conversation is no longer running; completed chats still sort by latest
+  // activity so fresh finished work can rise naturally.
+  return item.running ? item.createdAt : item.updatedAt;
+}
+
+int _localChatSortRank(ProjectChatHistoryItem item) {
+  return item.chatId.trim().startsWith('local-') ? 0 : 1;
+}
+
+bool _savedHistoryMirrorsLiveLocalChat(
+  ProjectChatHistoryItem saved,
+  Iterable<ProjectChatHistoryItem> local,
+) {
+  final savedId = saved.chatId.trim();
+  if (savedId.isEmpty || savedId.startsWith('local-')) {
+    return false;
+  }
+  for (final candidate in local) {
+    final candidateId = candidate.chatId.trim();
+    if (!candidateId.startsWith('local-') ||
+        candidateId == savedId ||
+        (!candidate.active && !candidate.running) ||
+        candidate.userCount <= 0 ||
+        saved.userCount <= 0) {
+      continue;
+    }
+    if (_normalizedHistoryText(candidate.title) !=
+        _normalizedHistoryText(saved.title)) {
+      continue;
+    }
+    if (candidate.userCount != saved.userCount) {
+      continue;
+    }
+    // A running local chat may receive a persisted server id/fork snapshot while
+    // another project is removed from the sidebar. The local active turn often
+    // has not committed its assistant message yet, so strict assistant/message
+    // counts let the saved snapshot appear as a duplicate of the current chat.
+    // Treat matching live local chats as authoritative until the turn finishes.
+    if (candidate.running || candidate.active || saved.running) {
+      return true;
+    }
+    if (saved.assistantCount <= candidate.assistantCount &&
+        saved.messageCount <= candidate.messageCount) {
+      return true;
+    }
+  }
+  return false;
+}
+
+String _normalizedHistoryText(String value) {
+  return value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+}
+
+String chatEndUserDisplayText(String text, {String fallback = ''}) {
+  final trimmed = text.trim();
+  final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
+  for (final pattern in const [
+    r'^Start brainstorming:\s*(.+)$',
+    r'^Start live Superpower mode:\s*(.+)$',
+    r'^Start Superpower workflow:\s*(.+)$',
+  ]) {
+    final match = RegExp(pattern, caseSensitive: false).firstMatch(compact);
+    final prompt = match?.group(1)?.trim() ?? '';
+    if (prompt.isNotEmpty) {
+      return prompt;
+    }
+  }
+  final fallbackCompact = fallback.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact == 'Start brainstorming' ||
+      compact == 'Start live Superpower mode' ||
+      compact == 'Start Superpower workflow') {
+    return fallbackCompact;
+  }
+  return trimmed;
+}
+
+String chatHistoryDisplayTitle(String title,
+    {String fallback = 'Chat history'}) {
+  final displayText = chatEndUserDisplayText(title, fallback: fallback);
+  if (displayText.isNotEmpty) {
+    return previewText(displayText, max: 72);
+  }
+  final fallbackText = chatEndUserDisplayText(fallback);
+  return fallbackText.isEmpty
+      ? 'Chat history'
+      : previewText(fallbackText, max: 72);
+}
+
+bool _isIdentifierHistoryTitle(String title, String chatId) {
+  final normalizedTitle = title.trim();
+  final normalizedId = chatId.trim();
+  return normalizedTitle.isNotEmpty &&
+      normalizedId.isNotEmpty &&
+      normalizedTitle == normalizedId;
+}
+
+class ConversationElement {
+  ConversationElement.text(String text)
+      : kind = ConversationElementKind.text,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null;
+
+  ConversationElement.reasoning(String text)
+      : kind = ConversationElementKind.reasoning,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null;
+
+  ConversationElement.tool(RuntimeTool value)
+      : kind = ConversationElementKind.tool,
+        toolKey = value.key,
+        _textBuffer = StringBuffer(),
+        _textCache = '',
+        tool = value,
+        ask = null;
+
+  ConversationElement.ask(RuntimeAsk value)
+      : kind = ConversationElementKind.ask,
+        toolKey = '',
+        _textBuffer = StringBuffer(),
+        _textCache = '',
+        tool = null,
+        ask = value;
+
+  final ConversationElementKind kind;
+  final String toolKey;
+  StringBuffer _textBuffer;
+  String? _textCache;
+  RuntimeTool? tool;
+  RuntimeAsk? ask;
+
+  String get text => _textCache ??= _textBuffer.toString();
+
+  set text(String value) {
+    _textBuffer = StringBuffer(value);
+    _textCache = value;
+  }
+
+  void appendText(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    _textBuffer.write(value);
+    _textCache = null;
+  }
+}
+
+bool _isAssistantContinuationText(String value) {
+  if (value.isEmpty) {
+    return false;
+  }
+  final trimmed = value.trimLeft();
+  if (trimmed.isEmpty) {
+    return true;
+  }
+  final firstRune = trimmed.runes.first;
+  final first = String.fromCharCode(firstRune);
+  final upper = first.toUpperCase();
+  final lower = first.toLowerCase();
+  final isCasedLetter = upper != lower;
+  return !isCasedLetter || first != upper;
+}
+
+class ChatMessage {
+  ChatMessage.user(
+    String text, {
+    DateTime? startedAt,
+    List<ChatAttachment> attachments = const [],
+    this.finishReason = '',
+  })  : role = MessageRole.user,
+        attachments = List<ChatAttachment>.unmodifiable(attachments),
+        conversationDisplayMode = ConversationDisplayMode.codex,
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        _reasoningBuffer = StringBuffer(),
+        _reasoningCache = '',
+        turnDone = true,
+        startedAt = startedAt ?? DateTime.now() {
+    completedAt = this.startedAt;
+  }
+
+  ChatMessage.assistant(String text,
+      {this.turnDone = true,
+      DateTime? startedAt,
+      this.conversationDisplayMode = ConversationDisplayMode.codex,
+      String reasoningText = '',
+      this.finishReason = ''})
+      : role = MessageRole.assistant,
+        attachments = const [],
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        _reasoningBuffer = StringBuffer(reasoningText),
+        _reasoningCache = reasoningText,
+        startedAt = startedAt ?? DateTime.now() {
+    if (turnDone) {
+      completedAt = this.startedAt;
+    }
+  }
+
+  final MessageRole role;
+  final DateTime startedAt;
+  final List<ChatAttachment> attachments;
+  final ConversationDisplayMode conversationDisplayMode;
+  StringBuffer _textBuffer;
+  String? _textCache;
+  final StringBuffer _reasoningBuffer;
+  String? _reasoningCache;
+  int _renderRevision = 0;
+  List<ConversationElement>? _displayElementsCache;
+  String? _copyTextCache;
+  bool turnDone;
+  DateTime? completedAt;
+  final tools = <String, RuntimeTool>{};
+  final asks = <RuntimeAsk>[];
+  final elements = <ConversationElement>[];
+  RuntimeWorkforce? workforce;
+  TurnToolSummary? turnSummary;
+  bool turnChangesReverted = false;
+  bool turnChangeActionRunning = false;
+  String turnChangeActionError = '';
+  String finishReason;
+
+  String get text => _textCache ??= _textBuffer.toString();
+
+  String get reasoningText => _reasoningCache ??= _reasoningBuffer.toString();
+
+  bool get usesLMStudioConversationDisplay =>
+      conversationDisplayMode == ConversationDisplayMode.lmstudio;
+
+  set text(String value) {
+    _textBuffer = StringBuffer(value);
+    _textCache = value;
+    _markRenderDirty();
+  }
+
+  int get renderRevision => _renderRevision;
+
+  void _markRenderDirty() {
+    _renderRevision++;
+    _displayElementsCache = null;
+    _copyTextCache = null;
+  }
+
+  String get copyText {
+    final cached = _copyTextCache;
+    if (cached != null) {
+      return cached;
+    }
+    final seenLMStudioText = <String>[];
+    final segments = <String>[];
+    final elementsForCopy = displayElements;
+    for (var index = 0; index < elementsForCopy.length; index++) {
+      final element = elementsForCopy[index];
+      if (element.kind != ConversationElementKind.text) {
+        continue;
+      }
+      final segment = element.text;
+      if (segment.trim().isEmpty) {
+        continue;
+      }
+      var copySegment = segment;
+      if (usesLMStudioConversationDisplay) {
+        copySegment =
+            dedupeLMStudioRepeatedAssistantText(segment, seenLMStudioText);
+        rememberLMStudioRepeatedAssistantText(segment, seenLMStudioText);
+        if (copySegment.trim().isEmpty) {
+          continue;
+        }
+      } else {
+        seenLMStudioText.add(copySegment);
+      }
+      segments.add(copySegment);
+    }
+    final value = segments.join('\n\n');
+    if (value.trim().isNotEmpty) {
+      return _copyTextCache = value;
+    }
+    return _copyTextCache = usesLMStudioConversationDisplay ? '' : text;
+  }
+
+  Duration elapsed([DateTime? now]) {
+    final end = completedAt ?? now ?? DateTime.now();
+    final duration = end.difference(startedAt);
+    return duration.isNegative ? Duration.zero : duration;
+  }
+
+  void markTurnDone([DateTime? at]) {
+    turnDone = true;
+    completedAt ??= at ?? DateTime.now();
+    finishRunningTools();
+  }
+
+  void finishRunningTools() {
+    var changed = false;
+    for (final entry in tools.entries.toList()) {
+      final tool = entry.value;
+      if (!tool.running) {
+        continue;
+      }
+      final finished = tool.copyWith(running: false);
+      tools[entry.key] = finished;
+      for (final element in elements) {
+        if (element.kind == ConversationElementKind.tool &&
+            element.toolKey == entry.key) {
+          element.tool = finished;
+        }
+      }
+      changed = true;
+    }
+    if (changed) {
+      _markRenderDirty();
+    }
+  }
+
+  void setFinishReason(String value) {
+    final normalized = value.trim();
+    if (normalized.isEmpty || normalized == finishReason) {
+      return;
+    }
+    finishReason = normalized;
+    _markRenderDirty();
+  }
+
+  List<ConversationElement> get displayElements {
+    final cached = _displayElementsCache;
+    if (cached != null) {
+      return cached;
+    }
+    final value = elements.isNotEmpty
+        ? List<ConversationElement>.unmodifiable(elements)
+        : List<ConversationElement>.unmodifiable([
+            if (reasoningText.trim().isNotEmpty)
+              ConversationElement.reasoning(reasoningText),
+            if (text.trim().isNotEmpty) ConversationElement.text(text),
+            for (final tool in tools.values) ConversationElement.tool(tool),
+            for (final ask in asks) ConversationElement.ask(ask),
+          ]);
+    return _displayElementsCache = value;
+  }
+
+  void appendText(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    final target = elements.isEmpty ? null : elements.last;
+    final needsTurnBreak = target != null &&
+        target.kind != ConversationElementKind.text &&
+        text.trim().isNotEmpty &&
+        !text.endsWith('\n') &&
+        !value.startsWith('\n');
+    if (needsTurnBreak) {
+      _textBuffer.write('\n');
+    }
+    _textBuffer.write(value);
+    _textCache = null;
+    if (target != null && target.kind == ConversationElementKind.text) {
+      target.appendText(value);
+      _markRenderDirty();
+      return;
+    }
+    elements.add(ConversationElement.text(value));
+    _markRenderDirty();
+  }
+
+  ConversationElement? _latestTextElementBeforeTrailingActions() {
+    for (var index = elements.length - 1; index >= 0; index -= 1) {
+      final element = elements[index];
+      switch (element.kind) {
+        case ConversationElementKind.tool:
+        case ConversationElementKind.ask:
+          continue;
+        case ConversationElementKind.text:
+          return element;
+        case ConversationElementKind.reasoning:
+          return null;
+      }
+    }
+    return null;
+  }
+
+  void appendReasoning(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    _reasoningBuffer.write(value);
+    _reasoningCache = null;
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == ConversationElementKind.reasoning) {
+      last.appendText(value);
+      _markRenderDirty();
+      return;
+    }
+    elements.add(ConversationElement.reasoning(value));
+    _markRenderDirty();
+  }
+
+  void setText(String value) {
+    text = value;
+    if (value.trim().isEmpty) {
+      return;
+    }
+    elements.add(ConversationElement.text(value));
+    _markRenderDirty();
+  }
+
+  void insertTextBeforeToolsWhenEmpty(String value) {
+    if (value.trim().isEmpty) {
+      return;
+    }
+    if (text.trim().isNotEmpty) {
+      appendText(value);
+      return;
+    }
+    text = value;
+    var insertIndex = 0;
+    while (insertIndex < elements.length &&
+        elements[insertIndex].kind == ConversationElementKind.reasoning) {
+      insertIndex++;
+    }
+    if (insertIndex < elements.length &&
+        elements[insertIndex].kind == ConversationElementKind.text) {
+      elements[insertIndex].text = value + elements[insertIndex].text;
+      _markRenderDirty();
+      return;
+    }
+    elements.insert(insertIndex, ConversationElement.text(value));
+    _markRenderDirty();
+  }
+
+  void upsertTool(RuntimeTool tool) {
+    final merged = mergeRuntimeTool(tools[tool.key], tool);
+    tools[merged.key] = merged;
+    for (final element in elements) {
+      if (element.kind == ConversationElementKind.tool &&
+          element.toolKey == merged.key) {
+        element.tool = merged;
+        _markRenderDirty();
+        return;
+      }
+    }
+    elements.add(ConversationElement.tool(merged));
+    _markRenderDirty();
+  }
+
+  void appendAsk(RuntimeAsk ask) {
+    asks.add(ask);
+    elements.add(ConversationElement.ask(ask));
+    _markRenderDirty();
+  }
+}
+
+String lmStudioRepeatedAssistantTextKey(String text) {
+  final compact = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (compact.length < 24) {
+    return '';
+  }
+  return compact.toLowerCase();
+}
+
+bool conversationElementHasActionAfter(
+  List<ConversationElement> elements,
+  int index,
+) {
+  for (var i = index + 1; i < elements.length; i++) {
+    final element = elements[i];
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      return true;
+    }
+    if (element.kind == ConversationElementKind.ask && element.ask != null) {
+      return true;
+    }
+  }
+  return false;
+}
+
+List<String> visibleLMStudioAssistantTextBlocks(
+  List<ConversationElement> elements,
+) {
+  final seenTextBlocks = <String>[];
+  final visible = <String>[];
+  for (final element in elements) {
+    if (element.kind != ConversationElementKind.text) {
+      continue;
+    }
+    final text = element.text;
+    if (text.trim().isEmpty) {
+      continue;
+    }
+    final deduped = dedupeLMStudioRepeatedAssistantText(text, seenTextBlocks);
+    rememberLMStudioRepeatedAssistantText(text, seenTextBlocks);
+    if (deduped.trim().isEmpty) {
+      continue;
+    }
+    visible.add(deduped);
+  }
+  return visible;
+}
+
+List<String> lmStudioAssistantTextDedupeBlocks(
+  List<ConversationElement> elements,
+) {
+  final blocks = <String>[];
+  for (final element in elements) {
+    if (element.kind != ConversationElementKind.text) {
+      continue;
+    }
+    rememberLMStudioRepeatedAssistantText(element.text, blocks);
+  }
+  return blocks;
+}
+
+void rememberLMStudioRepeatedAssistantText(
+  String text,
+  List<String> previousTextBlocks,
+) {
+  final trimmed = text.trim();
+  if (lmStudioRepeatedAssistantTextKey(trimmed).isEmpty) {
+    return;
+  }
+  previousTextBlocks.add(trimmed);
+  for (final part in trimmed.split(RegExp(r'\n\s*\n+'))) {
+    final normalized = part.trim();
+    if (lmStudioRepeatedAssistantTextKey(normalized).isEmpty) {
+      continue;
+    }
+    if (lmStudioRepeatedAssistantTextKey(normalized) ==
+        lmStudioRepeatedAssistantTextKey(trimmed)) {
+      continue;
+    }
+    previousTextBlocks.add(normalized);
+  }
+}
+
+String dedupeLMStudioRepeatedAssistantText(
+  String text,
+  List<String> previousTextBlocks,
+) {
+  var value = text;
+  for (final previous in previousTextBlocks) {
+    value = _stripLMStudioRepeatedTextPrefix(value, previous);
+    if (value.trim().isEmpty) {
+      return '';
+    }
+  }
+  value = _collapseLMStudioRepeatedParagraphs(value);
+  final key = lmStudioRepeatedAssistantTextKey(value);
+  if (key.isEmpty) {
+    return value;
+  }
+  for (final previous in previousTextBlocks) {
+    if (lmStudioRepeatedAssistantTextKey(previous) == key) {
+      return '';
+    }
+  }
+  return value;
+}
+
+String _collapseLMStudioRepeatedParagraphs(String text) {
+  final parts = text
+      .trim()
+      .split(RegExp(r'\n\s*\n+'))
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .toList();
+  if (parts.length < 2) {
+    return text;
+  }
+  final collapsed = <String>[];
+  var lastKey = '';
+  for (final part in parts) {
+    final key = lmStudioRepeatedAssistantTextKey(part);
+    if (key.isNotEmpty && key == lastKey) {
+      continue;
+    }
+    collapsed.add(part);
+    lastKey = key;
+  }
+  return collapsed.join('\n\n');
+}
+
+bool shouldInsertFinalAssistantOutput(
+  ChatMessage assistant,
+  String finalOutput,
+) {
+  return finalAssistantOutputToInsert(assistant, finalOutput).trim().isNotEmpty;
+}
+
+String finalAssistantOutputToInsert(
+  ChatMessage assistant,
+  String finalOutput,
+) {
+  final output = finalOutput.trim();
+  if (output.isEmpty) {
+    return '';
+  }
+  final existing = assistant.text.trim();
+  if (existing.isEmpty) {
+    return output;
+  }
+  if (existing == output) {
+    return '';
+  }
+  if (output.startsWith(existing)) {
+    final suffix = output.substring(existing.length);
+    return assistant.usesLMStudioConversationDisplay ? suffix.trim() : suffix;
+  }
+  if (!assistant.usesLMStudioConversationDisplay) {
+    return '';
+  }
+  final outputCompareKey = _lmStudioAssistantTextCompareKey(output);
+  final visibleBlocks =
+      visibleLMStudioAssistantTextBlocks(assistant.displayElements);
+  if (visibleBlocks.any(
+      (block) => _lmStudioAssistantTextCompareKey(block) == outputCompareKey)) {
+    return '';
+  }
+  final deduped = dedupeLMStudioRepeatedAssistantText(
+    output,
+    lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
+  );
+  return deduped.trim();
+}
+
+String _stripLMStudioRepeatedTextPrefix(String text, String previous) {
+  final previousTrimmed = previous.trim();
+  if (lmStudioRepeatedAssistantTextKey(previousTrimmed).isEmpty) {
+    return text;
+  }
+  var value = text;
+  while (true) {
+    final leftTrimmed = value.trimLeft();
+    if (!leftTrimmed.startsWith(previousTrimmed)) {
+      return value;
+    }
+    final leadingLength = value.length - leftTrimmed.length;
+    final tail = leftTrimmed.substring(previousTrimmed.length).trimLeft();
+    if (tail.isEmpty) {
+      return '';
+    }
+    value = '${value.substring(0, leadingLength)}$tail';
+  }
+}
+
+String _lmStudioAssistantTextCompareKey(String text) {
+  return text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+}
+
+enum ChatAttachmentType { file, image, plugin }
+
+class ChatAttachment {
+  ChatAttachment({
+    required this.path,
+    required this.name,
+    required this.isImage,
+    this.temporary = false,
+    ChatAttachmentType? type,
+    this.pluginId = '',
+    this.version = '',
+    this.pluginKind = '',
+    this.description = '',
+    this.icon = '',
+    this.enabled = true,
+  }) : type = type ??
+            (isImage ? ChatAttachmentType.image : ChatAttachmentType.file);
+
+  factory ChatAttachment.fromPath(String path) {
+    final cleanPath = path.trim();
+    return ChatAttachment(
+      path: cleanPath,
+      name: _basename(cleanPath),
+      isImage: isImageAttachmentPath(cleanPath),
+    );
+  }
+
+  factory ChatAttachment.plugin(PluginSummaryItem plugin) {
+    final id = plugin.id.trim();
+    final name = plugin.name.trim();
+    return ChatAttachment(
+      path: '',
+      name: firstNonEmpty([name, id, 'Plugin']),
+      isImage: false,
+      type: ChatAttachmentType.plugin,
+      pluginId: id,
+      version: plugin.version.trim(),
+      pluginKind: plugin.kind.trim(),
+      description: plugin.description.trim(),
+      enabled: plugin.enabled,
+    );
+  }
+
+  factory ChatAttachment.fromJson(Map<String, dynamic> json) {
+    final rawType = _string(json['type'] ?? json['kind']).trim().toLowerCase();
+    if (rawType == 'plugin' ||
+        json.containsKey('id') ||
+        json.containsKey('pluginId')) {
+      final pluginId = _string(json['pluginId'] ?? json['id']).trim();
+      final name = _string(json['name']).trim();
+      return ChatAttachment(
+        path: '',
+        name: firstNonEmpty([name, pluginId, 'Plugin']),
+        isImage: false,
+        type: ChatAttachmentType.plugin,
+        pluginId: pluginId,
+        version: _string(json['version']).trim(),
+        pluginKind: _string(json['pluginKind'] ?? json['kind']).trim(),
+        description: _string(json['description']).trim(),
+        icon: _string(json['icon']).trim(),
+        enabled: json.containsKey('enabled') ? _bool(json['enabled']) : true,
+      );
+    }
+    final path = _string(json['path']).trim();
+    final image = rawType == 'image' ||
+        _bool(json['isImage']) ||
+        isImageAttachmentPath(path);
+    return ChatAttachment(
+      path: path,
+      name: _string(json['name'], fallback: _basename(path)).trim(),
+      isImage: image,
+      temporary: _bool(json['temporary']),
+      type: image ? ChatAttachmentType.image : ChatAttachmentType.file,
+    );
+  }
+
+  final String path;
+  final String name;
+  final bool isImage;
+  final bool temporary;
+  final ChatAttachmentType type;
+  final String pluginId;
+  final String version;
+  final String pluginKind;
+  final String description;
+  final String icon;
+  final bool enabled;
+
+  String get kind => isPlugin ? 'plugin' : (isImage ? 'image' : 'file');
+
+  bool get isPlugin => type == ChatAttachmentType.plugin;
+
+  String get displayName => isPlugin
+      ? firstNonEmpty([name.trim(), pluginId.trim(), 'Plugin'])
+      : firstNonEmpty(
+          [name.trim(), _basename(path), path.trim(), 'Attachment']);
+
+  String get stableKey => isPlugin
+      ? 'plugin:${firstNonEmpty([pluginId.trim(), name.trim()])}'
+      : '$kind:${path.trim().isEmpty ? name.trim() : path.trim()}';
+
+  Map<String, dynamic> toJson() {
+    if (isPlugin) {
+      return {
+        'type': 'plugin',
+        if (pluginId.trim().isNotEmpty) 'id': pluginId.trim(),
+        'name': displayName,
+        if (version.trim().isNotEmpty) 'version': version.trim(),
+        if (pluginKind.trim().isNotEmpty) 'kind': pluginKind.trim(),
+        if (description.trim().isNotEmpty) 'description': description.trim(),
+        if (icon.trim().isNotEmpty) 'icon': icon.trim(),
+        'enabled': enabled,
+      };
+    }
+    return {
+      'type': kind,
+      'path': path,
+      'name': displayName,
+      'isImage': isImage,
+      if (temporary) 'temporary': true,
+    };
+  }
+}
+
+class QueuedChatInput {
+  QueuedChatInput({
+    required this.id,
+    required this.input,
+    required this.displayText,
+    required this.attachments,
+  });
+
+  final int id;
+  final String input;
+  final String displayText;
+  final List<ChatAttachment> attachments;
+
+  String get preview {
+    if (displayText.trim().isNotEmpty) {
+      return previewText(displayText, max: 140);
+    }
+    if (attachments.isNotEmpty) {
+      final pluginCount = attachments.where((item) => item.isPlugin).length;
+      final imageCount =
+          attachments.where((item) => !item.isPlugin && item.isImage).length;
+      final fileCount =
+          attachments.where((item) => !item.isPlugin && !item.isImage).length;
+      final parts = <String>[
+        if (pluginCount > 0) _countLabel(pluginCount, 'plugin', 'plugins'),
+        if (imageCount > 0) _countLabel(imageCount, 'image', 'images'),
+        if (fileCount > 0) _countLabel(fileCount, 'file', 'files'),
+      ];
+      return parts.isEmpty ? 'Attachments' : parts.join(', ');
+    }
+    final text = input;
+    return previewText(text, max: 140);
+  }
+}
+
+String visibleQueuedInputText(QueuedChatInput queued) {
+  final displayText = chatEndUserDisplayText(queued.displayText);
+  if (displayText.isNotEmpty) {
+    return displayText;
+  }
+  return queued.attachments.isEmpty ? chatEndUserDisplayText(queued.input) : '';
+}
+
+bool chatHasWorkforceTracking(ChatConversation chat) {
+  final workforce = chat.activeAssistant?.workforce;
+  return workforce != null && !workforce.isEmpty;
+}
+
+bool shouldApplyWorkforceUpdateToChat({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  return chatHasWorkforceTracking(chat) && !workforce.isEmpty;
+}
+
+RuntimeWorkforce scopedWorkforceForChatUpdate({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  final tracked = chat.activeAssistant?.workforce;
+  if (tracked == null ||
+      tracked.isEmpty ||
+      workforce.isEmpty ||
+      isDirectWorkforceEvent(workforce)) {
+    return workforce;
+  }
+  return workforce.filterToTracked(tracked);
+}
+
+bool isDirectWorkforceEvent(RuntimeWorkforce workforce) {
+  switch (workforce.source.trim().toLowerCase()) {
+    case 'team_create':
+    case 'team_get':
+    case 'autonomous':
+    case 'automation':
+    case 'agent':
+      return !workforce.isEmpty;
+    default:
+      return false;
+  }
+}
+
+bool shouldApplyStreamedWorkforceToChat({
+  required ChatConversation chat,
+  required RuntimeWorkforce workforce,
+}) {
+  if (workforce.isEmpty) {
+    return false;
+  }
+  return chatHasWorkforceTracking(chat) || isDirectWorkforceEvent(workforce);
+}
+
+bool isUnknownSuperpowerCommandOutput({
+  required String activeInput,
+  required String output,
+}) {
+  if (!isSuperpowerSlashPrompt(activeInput)) {
+    return false;
+  }
+  final normalized = output.trim().toLowerCase();
+  return normalized == 'unknown command: /superpower' ||
+      normalized == 'unknown command: /superpowers' ||
+      normalized.contains('unknown command /superpower') ||
+      normalized.contains('unknown command /superpowers');
+}
+
+String superpowerBackendCompatibilityMessage() {
+  return 'Superpower mode needs a newer TasteCode runtime with the bundled '
+      'Superpower plugin enabled. Restart the TasteCode runtime from this '
+      'workspace, then try Superpower mode again.';
+}
+
+String composePromptWithAttachments(
+  String text,
+  List<ChatAttachment> attachments,
+) {
+  final buffer = StringBuffer();
+  final trimmed = text.trim();
+  if (trimmed.isNotEmpty) {
+    buffer.writeln(trimmed);
+  }
+  final fileAttachments =
+      attachments.where((attachment) => !attachment.isPlugin).toList();
+  if (fileAttachments.isNotEmpty) {
+    if (buffer.isNotEmpty) {
+      buffer.writeln();
+    }
+    buffer.writeln('Attached files:');
+    for (final attachment in fileAttachments) {
+      buffer.writeln(
+        '- uploaded ${attachment.kind} "${attachment.name}": ${attachment.path}',
+      );
+    }
+    buffer.writeln();
+    buffer.write(
+      'Use only these temporary uploaded file paths for this request. '
+      'Do not access or infer the original source file paths. '
+      'Inspect uploaded image paths when visual context is needed.',
+    );
+  }
+  return buffer.toString().trimRight();
+}
+
+Future<ChatAttachment> createTemporaryChatAttachmentFromPath(
+  String sourcePath, {
+  required String uploadRoot,
+}) async {
+  final source = io.File(sourcePath.trim());
+  if (!await source.exists()) {
+    throw io.FileSystemException('file does not exist', source.path);
+  }
+  final root = io.Directory(uploadRoot.trim());
+  await root.create(recursive: true);
+  final originalName = _basename(source.path);
+  final safeName = sanitizeUploadFileName(originalName);
+  final uploadPath = await uniqueUploadFilePath(root.path, safeName);
+  final copied = await source.copy(uploadPath);
+  return ChatAttachment(
+    path: copied.path,
+    name: originalName.trim().isEmpty ? safeName : originalName,
+    isImage: isImageAttachmentPath(originalName),
+    temporary: true,
+  );
+}
+
+Future<String> uniqueUploadFilePath(String uploadRoot, String fileName) async {
+  final safeName = sanitizeUploadFileName(fileName);
+  final ext = RegExp(r'\.[^.]*$').firstMatch(safeName)?.group(0) ?? '';
+  final stem = ext.isEmpty
+      ? safeName
+      : safeName.substring(0, safeName.length - ext.length);
+  var index = 0;
+  while (true) {
+    final name = index == 0 ? safeName : '$stem-$index$ext';
+    final path = joinWorkspacePath(uploadRoot, [name]);
+    if (!await io.File(path).exists()) {
+      return path;
+    }
+    index++;
+  }
+}
+
+String sanitizeUploadFileName(String name) {
+  final base = _basename(name.trim())
+      .replaceAll(RegExp(r'[\x00-\x1f\x7f/\\:*?"<>|]+'), '_')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (base.isEmpty || base == '.' || base == '..') {
+    return 'upload';
+  }
+  return base.length > 120 ? base.substring(base.length - 120) : base;
+}
+
+Future<void> deleteTemporaryChatAttachments(
+  Iterable<ChatAttachment> attachments,
+) async {
+  for (final attachment in attachments) {
+    if (!attachment.temporary) {
+      continue;
+    }
+    try {
+      final file = io.File(attachment.path);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // Temporary upload cleanup should never disrupt chat state.
+    }
+  }
+}
+
+List<ChatAttachment> chatTemporaryAttachments(ChatConversation chat) {
+  return [
+    for (final message in chat.messages) ...message.attachments,
+    for (final queued in chat.queuedInputs) ...queued.attachments,
+  ].where((attachment) => attachment.temporary).toList(growable: false);
+}
+
+Future<void> deleteTemporaryChatAttachmentsForChat(ChatConversation chat) {
+  return deleteTemporaryChatAttachments(chatTemporaryAttachments(chat));
+}
+
+bool isImageAttachmentPath(String path) {
+  final lower = _stripPathQueryFragment(path).toLowerCase();
+  return lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.gif') ||
+      lower.endsWith('.webp') ||
+      lower.endsWith('.bmp') ||
+      lower.endsWith('.heic') ||
+      lower.endsWith('.heif') ||
+      lower.endsWith('.tif') ||
+      lower.endsWith('.tiff');
+}
+
+bool isVideoAttachmentPath(String path) {
+  final lower = _stripPathQueryFragment(path).toLowerCase();
+  return lower.endsWith('.mp4') ||
+      lower.endsWith('.mov') ||
+      lower.endsWith('.m4v') ||
+      lower.endsWith('.webm') ||
+      lower.endsWith('.avi') ||
+      lower.endsWith('.mkv') ||
+      lower.endsWith('.ogv') ||
+      lower.endsWith('.3gp') ||
+      lower.endsWith('.3g2');
+}
+
+String _stripPathQueryFragment(String path) {
+  final value = path.trim();
+  final queryIndex = value.indexOf('?');
+  final fragmentIndex = value.indexOf('#');
+  final indexes = [
+    if (queryIndex >= 0) queryIndex,
+    if (fragmentIndex >= 0) fragmentIndex,
+  ];
+  if (indexes.isEmpty) {
+    return value;
+  }
+  indexes.sort();
+  return value.substring(0, indexes.first);
+}
+
+String firstNonEmpty(Iterable<String> values) {
+  for (final value in values) {
+    final trimmed = value.trim();
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return '';
+}
+
+String composerGitBranchLabel(RuntimeGitStatus? status) {
+  if (status == null) {
+    return 'no git';
+  }
+  final branch = status.currentBranch.trim();
+  final head = status.head.trim();
+  final dirty = status.dirty ? '*' : '';
+  if (branch.isNotEmpty) {
+    return '$branch$dirty';
+  }
+  if (head.isNotEmpty) {
+    return '$head$dirty';
+  }
+  return 'no git';
+}
+
+List<RuntimeGitBranch> composerBranchChoices(RuntimeGitStatus? status) {
+  if (status == null || status.error.trim().isNotEmpty) {
+    return const [];
+  }
+  final seen = <String>{};
+  final branches = <RuntimeGitBranch>[];
+  for (final branch in status.branches) {
+    final name = branch.name.trim();
+    if (name.isEmpty || !seen.add(name)) {
+      continue;
+    }
+    branches.add(branch);
+  }
+  return branches;
+}
+
+String composerProviderLabel(RuntimeSession? session, String fallback) {
+  final provider = session?.provider.trim() ?? '';
+  return firstNonEmpty([provider, fallback, 'provider']);
+}
+
+String composerModelLabel(RuntimeSession? session) {
+  return firstNonEmpty([session?.model ?? '', 'model']);
+}
+
+RuntimeProviderChoice? activeProviderChoice(
+  List<RuntimeProviderChoice> choices,
+  RuntimeSession? session,
+) {
+  for (final choice in choices) {
+    if (choice.active) {
+      return choice;
+    }
+  }
+  final provider = session?.provider.trim().toLowerCase() ?? '';
+  if (provider.isEmpty) {
+    return null;
+  }
+  for (final choice in choices) {
+    final keys = [
+      choice.id,
+      choice.label,
+      choice.provider,
+    ].map((value) => value.trim().toLowerCase());
+    if (keys.contains(provider)) {
+      return choice;
+    }
+  }
+  return null;
+}
+
+ConversationDisplayMode resolveConversationDisplayMode(
+  RuntimeProviderChoice? choice, {
+  RuntimeSession? session,
+}) {
+  final explicit = normalizeConversationDisplayMode(
+    choice?.conversationDisplay ?? '',
+  );
+  if (explicit != ConversationDisplayMode.auto) {
+    return explicit;
+  }
+  if (_providerChoiceLooksLMStudioLike(choice, session: session)) {
+    return ConversationDisplayMode.lmstudio;
+  }
+  return ConversationDisplayMode.codex;
+}
+
+bool _providerChoiceLooksLMStudioLike(
+  RuntimeProviderChoice? choice, {
+  RuntimeSession? session,
+}) {
+  final values = <String>[
+    choice?.id ?? '',
+    choice?.label ?? '',
+    choice?.provider ?? '',
+    choice?.type ?? '',
+    session?.provider ?? '',
+  ].map((value) => value.trim().toLowerCase()).toList();
+  if (choice?.local == true ||
+      values.any((value) =>
+          value == 'local' ||
+          value == 'lmstudio' ||
+          value == 'lm-studio' ||
+          value == 'vmlx' ||
+          value == 'mlx-studio' ||
+          value == 'openai-compatible')) {
+    return true;
+  }
+  if ((choice?.openAIAPI.trim().toLowerCase() ?? '') == 'responses' &&
+      _providerBaseUrlLooksLocal(choice?.baseUrl ?? '')) {
+    return true;
+  }
+  return false;
+}
+
+bool _providerBaseUrlLooksLocal(String value) {
+  final uri = Uri.tryParse(value.trim());
+  final host = uri?.host.trim().toLowerCase() ?? '';
+  if (host.isEmpty) {
+    return false;
+  }
+  return host == 'localhost' ||
+      host == '127.0.0.1' ||
+      host == '::1' ||
+      host.startsWith('192.168.') ||
+      host.startsWith('10.') ||
+      RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(host);
+}
+
+List<String> composerModelChoices(
+  RuntimeSession? session,
+  List<RuntimeProviderChoice> choices,
+  List<String> providerModels,
+) {
+  final active = activeProviderChoice(choices, session);
+  final values = <String>[
+    session?.model ?? '',
+    ...providerModels,
+    active?.model ?? '',
+    for (final choice in choices)
+      if (choice.active) choice.model,
+  ];
+  final seen = <String>{};
+  final models = <String>[];
+  for (final value in values) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      continue;
+    }
+    final key = trimmed.toLowerCase();
+    if (seen.add(key)) {
+      models.add(trimmed);
+    }
+  }
+  return models;
+}
+
+List<RuntimeProviderChoice> markActiveProviderChoice(
+  List<RuntimeProviderChoice> choices,
+  String activeId,
+) {
+  final normalized = activeId.trim().toLowerCase();
+  return [
+    for (final choice in choices)
+      choice.copyWith(
+        active: [
+          choice.id,
+          choice.label,
+          choice.provider,
+        ].map((value) => value.trim().toLowerCase()).contains(normalized),
+      ),
+  ];
+}

@@ -1,0 +1,862 @@
+part of 'runtime_models.dart';
+
+class RuntimeEvent {
+  RuntimeEvent(this.data);
+
+  factory RuntimeEvent.fromJson(Map<String, dynamic> json) =>
+      RuntimeEvent(json);
+
+  factory RuntimeEvent.fromSseFrame(String frame) {
+    var eventName = '';
+    final dataLines = <String>[];
+    for (final rawLine in frame.split('\n')) {
+      final line = rawLine.trimRight();
+      if (line.startsWith('event:')) {
+        eventName = line.substring('event:'.length).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.add(line.substring('data:'.length).trimLeft());
+      }
+    }
+    if (dataLines.isEmpty) {
+      return RuntimeEvent({'type': eventName});
+    }
+    try {
+      final map = _jsonMap(jsonDecode(dataLines.join('\n')));
+      if (_string(map['type']).isEmpty && eventName.isNotEmpty) {
+        map['type'] = eventName;
+      }
+      return RuntimeEvent.fromJson(map);
+    } catch (_) {
+      return RuntimeEvent({'type': eventName, 'text': dataLines.join('\n')});
+    }
+  }
+
+  final Map<String, dynamic> data;
+
+  int get seq => _int(data['seq']);
+  String get type => _string(data['type']);
+  String get text => _string(data['text']);
+  String get reasoning => _string(data['reasoning'] ?? data['text']);
+  String get error => _string(data['error']);
+  String get finishReason => _string(
+        data['finishReason'] ??
+            data['finish_reason'] ??
+            data['stopReason'] ??
+            data['stop_reason'] ??
+            data['reason'],
+      );
+  RuntimeTool? get tool => data['tool'] == null
+      ? null
+      : RuntimeTool.fromJson(_jsonMap(data['tool']));
+  RuntimeAsk? get ask =>
+      data['ask'] == null ? null : RuntimeAsk.fromJson(_jsonMap(data['ask']));
+  RuntimeContext? get context => data['context'] == null
+      ? null
+      : RuntimeContext.fromJson(_jsonMap(data['context']));
+  RuntimeTokenSpeed? get tokenSpeed => data['tokenSpeed'] == null
+      ? null
+      : RuntimeTokenSpeed.fromJson(_jsonMap(data['tokenSpeed']));
+  RuntimeCompaction? get compaction => data['compaction'] == null
+      ? null
+      : RuntimeCompaction.fromJson(_jsonMap(data['compaction']));
+  RuntimeWorkforce? get workforce => data['workforce'] == null
+      ? null
+      : RuntimeWorkforce.fromJson(_jsonMap(data['workforce']));
+  RuntimeProvider? get provider => data['provider'] == null
+      ? null
+      : RuntimeProvider.fromJson(_jsonMap(data['provider']));
+  RuntimeSuperpowerStatus? get superpower => data['superpower'] == null
+      ? null
+      : RuntimeSuperpowerStatus.fromJson(data['superpower']);
+  RuntimeUIErrorSummary? get uiErrors => data['uiErrors'] == null
+      ? null
+      : RuntimeUIErrorSummary.fromJson(_jsonMap(data['uiErrors']));
+  RightPanelCommand? get uiCommand {
+    final raw = data['uiCommand'] ?? data['ui_command'];
+    if (raw == null) {
+      return null;
+    }
+    return RightPanelCommand.fromJson(_jsonMap(raw));
+  }
+
+  RuntimeSubmitResult? get result => data['result'] == null
+      ? null
+      : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
+  TurnToolSummary? get turnSummary => parseTurnSummaryPayload(data);
+}
+
+class RuntimeUIErrorSummary {
+  RuntimeUIErrorSummary({
+    required this.count,
+    required this.errors,
+    required this.summary,
+    required this.suggestedPrompt,
+  });
+
+  factory RuntimeUIErrorSummary.fromJson(Map<String, dynamic> json) {
+    return RuntimeUIErrorSummary(
+      count: _int(json['count']),
+      errors: _list(json['errors'])
+          .map((item) => RuntimeUIError.fromJson(_jsonMap(item)))
+          .toList(),
+      summary: _string(json['summary']),
+      suggestedPrompt: _string(json['suggestedPrompt']),
+    );
+  }
+
+  final int count;
+  final List<RuntimeUIError> errors;
+  final String summary;
+  final String suggestedPrompt;
+}
+
+class RuntimeUIError {
+  RuntimeUIError({
+    required this.id,
+    required this.kind,
+    required this.message,
+    required this.stack,
+    required this.library,
+    required this.context,
+    required this.chatId,
+    required this.route,
+    required this.timestamp,
+  });
+
+  factory RuntimeUIError.fromJson(Map<String, dynamic> json) {
+    return RuntimeUIError(
+      id: _string(json['id']),
+      kind: _string(json['kind']),
+      message: _string(json['message']),
+      stack: _string(json['stack']),
+      library: _string(json['library']),
+      context: _string(json['context']),
+      chatId: _string(json['chatId']),
+      route: _string(json['route']),
+      timestamp: _string(json['timestamp']),
+    );
+  }
+
+  final String id;
+  final String kind;
+  final String message;
+  final String stack;
+  final String library;
+  final String context;
+  final String chatId;
+  final String route;
+  final String timestamp;
+}
+
+class RuntimeTool {
+  RuntimeTool({
+    required this.id,
+    required this.name,
+    required this.input,
+    required this.output,
+    List<String>? imagePaths,
+    List<String>? imageUrls,
+    required this.isError,
+    required this.running,
+  })  : imagePaths = List<String>.unmodifiable(
+          (imagePaths ?? const <String>[])
+              .map((path) => path.trim())
+              .where((path) => path.isNotEmpty),
+        ),
+        imageUrls = List<String>.unmodifiable(
+          (imageUrls ?? const <String>[])
+              .map((url) => url.trim())
+              .where((url) => url.isNotEmpty),
+        );
+
+  factory RuntimeTool.fromJson(Map<String, dynamic> json) {
+    return RuntimeTool(
+      id: _string(json['id']),
+      name: _string(json['name'], fallback: 'tool'),
+      input: _string(json['input']),
+      output: _string(json['output']),
+      imagePaths: _stringList(json['imagePaths']).isNotEmpty
+          ? _stringList(json['imagePaths'])
+          : _stringList(json['image_paths']),
+      imageUrls: _stringList(json['imageUrls']).isNotEmpty
+          ? _stringList(json['imageUrls'])
+          : _stringList(json['image_urls']),
+      isError: _bool(json['isError'] ?? json['is_error']),
+      running: _bool(json['running']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String input;
+  final String output;
+  final List<String> imagePaths;
+  final List<String> imageUrls;
+  final bool isError;
+  final bool running;
+
+  String get key => id.isEmpty ? name : id;
+  bool get hasImageAssets => imagePaths.isNotEmpty || imageUrls.isNotEmpty;
+
+  String get displayName {
+    final meta = summarizeToolInput(input);
+    return meta.isEmpty ? name : '$name $meta';
+  }
+
+  String get shortOutput {
+    final trimmed = output.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    return trimmed.length > 42 ? '${trimmed.substring(0, 42)}...' : trimmed;
+  }
+
+  RuntimeTool copyWith({
+    String? id,
+    String? name,
+    String? input,
+    String? output,
+    List<String>? imagePaths,
+    List<String>? imageUrls,
+    bool? isError,
+    bool? running,
+  }) {
+    return RuntimeTool(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      input: input ?? this.input,
+      output: output ?? this.output,
+      imagePaths: imagePaths ?? this.imagePaths,
+      imageUrls: imageUrls ?? this.imageUrls,
+      isError: isError ?? this.isError,
+      running: running ?? this.running,
+    );
+  }
+
+  RuntimeTool summaryOnly() {
+    return RuntimeTool(
+      id: id,
+      name: name,
+      input: '',
+      output: '',
+      isError: isError,
+      running: running,
+    );
+  }
+}
+
+RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
+  if (previous == null) {
+    return incoming;
+  }
+  final incomingOutput = incoming.output.trim();
+  final incomingStaleTimeout = isStaleToolTimeoutOutput(incoming.output);
+  final previousStaleTimeout = isStaleToolTimeoutOutput(previous.output);
+  var output = incomingOutput.isNotEmpty ? incoming.output : previous.output;
+  var isError = incoming.isError;
+  var running = incoming.running;
+  if (incomingStaleTimeout &&
+      !previousStaleTimeout &&
+      previous.output.trim().isNotEmpty) {
+    output = previous.output;
+    isError = previous.isError;
+    running = previous.running;
+  } else if (!incoming.isError &&
+      incomingOutput.isEmpty &&
+      previousStaleTimeout) {
+    output = '';
+  }
+  return RuntimeTool(
+    id: incoming.id.isNotEmpty ? incoming.id : previous.id,
+    name: incoming.name.isNotEmpty && incoming.name != 'tool'
+        ? incoming.name
+        : previous.name,
+    input: incoming.input.trim().isNotEmpty ? incoming.input : previous.input,
+    output: output,
+    imagePaths: incoming.imagePaths.isNotEmpty
+        ? incoming.imagePaths
+        : previous.imagePaths,
+    imageUrls:
+        incoming.imageUrls.isNotEmpty ? incoming.imageUrls : previous.imageUrls,
+    isError: isError,
+    running: running,
+  );
+}
+
+bool isStaleToolTimeoutOutput(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  final parsed = _decodeToolMap(trimmed);
+  if (parsed.isNotEmpty) {
+    if (_bashOutputLooksFailedDespiteLegacyTimeout(parsed)) {
+      return false;
+    }
+    final reason = _string(parsed['returnCodeInterpretation'],
+            fallback: _string(parsed['return_code_interpretation']))
+        .trim()
+        .toLowerCase();
+    return _bool(parsed['interrupted']) && _isLegacyTimeoutReason(reason);
+  }
+  if (_toolFailureEvidenceTextLooksLikeFailure(trimmed)) {
+    return false;
+  }
+  final lower = trimmed.toLowerCase();
+  if (lower.contains('command interrupted: timeout') ||
+      lower.contains('command interrupted: idle_timeout') ||
+      lower.contains('command exceeded timeout')) {
+    return true;
+  }
+  return false;
+}
+
+class EmbeddedTerminalSession {
+  EmbeddedTerminalSession({
+    required this.id,
+    required this.name,
+    required this.cwd,
+  })  : terminal = Terminal(
+          maxLines: 10000,
+          platform: currentTerminalTargetPlatform(),
+        ),
+        controller = TerminalController();
+
+  final String id;
+  final String name;
+  final String cwd;
+  final Terminal terminal;
+  final TerminalController controller;
+
+  io.WebSocket? _socket;
+  StreamSubscription<dynamic>? _socketSubscription;
+  bool running = false;
+  bool _disposed = false;
+  String title = '';
+
+  Future<void> connect(
+    TasteCodeApi api, {
+    required ValueChanged<int> onExit,
+  }) async {
+    final socket = await io.WebSocket.connect(
+      api.terminalWebSocketUri(id).toString(),
+      headers: api.webSocketHeaders,
+    );
+    if (_disposed) {
+      await socket.close();
+      return;
+    }
+    _socket = socket;
+    running = true;
+    terminal.onTitleChange = (value) {
+      title = value;
+    };
+    terminal.onOutput = (data) {
+      _send({'type': 'input', 'data': data});
+    };
+    terminal.onResize = (width, height, pixelWidth, pixelHeight) {
+      _send({'type': 'resize', 'cols': width, 'rows': height});
+    };
+    _socketSubscription = socket.listen(
+      (message) {
+        _handleMessage(message, onExit);
+      },
+      onError: (Object error) {
+        if (_disposed) {
+          return;
+        }
+        running = false;
+        terminal.write('\r\n[terminal disconnected]\r\n');
+        onExit(-1);
+      },
+      onDone: () {
+        if (_disposed || !running) {
+          return;
+        }
+        running = false;
+        onExit(-1);
+      },
+    );
+  }
+
+  void _handleMessage(Object? message, ValueChanged<int> onExit) {
+    final text = message is String
+        ? message
+        : message is List<int>
+            ? utf8.decode(message)
+            : '';
+    if (text.isEmpty) {
+      return;
+    }
+    final Map<String, dynamic> decoded;
+    try {
+      decoded = _jsonMap(jsonDecode(text));
+    } catch (_) {
+      return;
+    }
+    final type = _string(decoded['type']);
+    switch (type) {
+      case 'output':
+        terminal.write(_string(decoded['data']));
+        break;
+      case 'exit':
+        final code = _int(decoded['exitCode']);
+        running = false;
+        terminal.onOutput = null;
+        terminal.write('\r\n[process exited with code $code]\r\n');
+        onExit(code);
+        break;
+      case 'error':
+        final error = _string(decoded['error'], fallback: 'terminal error');
+        terminal.write('\r\n[$error]\r\n');
+        break;
+    }
+  }
+
+  void _send(Map<String, Object?> message) {
+    final socket = _socket;
+    if (socket == null || socket.readyState != io.WebSocket.open) {
+      return;
+    }
+    socket.add(jsonEncode(message));
+  }
+
+  void clear() {
+    terminal.buffer.clear();
+    terminal.buffer.setCursor(0, 0);
+  }
+
+  void dispose() {
+    _disposed = true;
+    terminal.onOutput = null;
+    terminal.onResize = null;
+    unawaited(_socketSubscription?.cancel());
+    unawaited(_socket?.close());
+    running = false;
+  }
+}
+
+TerminalTargetPlatform currentTerminalTargetPlatform() {
+  if (io.Platform.isMacOS) {
+    return TerminalTargetPlatform.macos;
+  }
+  if (io.Platform.isLinux) {
+    return TerminalTargetPlatform.linux;
+  }
+  if (!kIsWeb && io.Platform.isWindows) {
+    return TerminalTargetPlatform.windows;
+  }
+  return TerminalTargetPlatform.unknown;
+}
+
+class RuntimeTerminal {
+  RuntimeTerminal({
+    required this.id,
+    required this.name,
+    required this.cwd,
+    required this.history,
+  });
+
+  factory RuntimeTerminal.fromJson(Map<String, dynamic> json) {
+    return RuntimeTerminal(
+      id: _string(json['id']),
+      name: _string(json['name'], fallback: 'Terminal'),
+      cwd: _string(json['cwd']),
+      history: _list(json['history'])
+          .map((item) => TerminalEvent.fromJson(_jsonMap(item)))
+          .toList(),
+    );
+  }
+
+  final String id;
+  final String name;
+  final String cwd;
+  final List<TerminalEvent> history;
+
+  RuntimeTerminal withEvent(TerminalEvent event) {
+    return RuntimeTerminal(
+      id: id,
+      name: name,
+      cwd: cwd,
+      history: [...history, event],
+    );
+  }
+
+  RuntimeTerminal cleared() {
+    return RuntimeTerminal(
+      id: id,
+      name: name,
+      cwd: cwd,
+      history: const [],
+    );
+  }
+}
+
+class TerminalEvent {
+  TerminalEvent({
+    required this.command,
+    required this.output,
+    required this.exitCode,
+    required this.durationMs,
+    required this.error,
+  });
+
+  factory TerminalEvent.fromJson(Map<String, dynamic> json) {
+    return TerminalEvent(
+      command: _string(json['command']),
+      output: _string(json['output']),
+      exitCode: _int(json['exitCode']),
+      durationMs: _int(json['durationMs']),
+      error: _string(json['error']),
+    );
+  }
+
+  final String command;
+  final String output;
+  final int exitCode;
+  final int durationMs;
+  final String error;
+}
+
+class RuntimeLogSnapshot {
+  RuntimeLogSnapshot({
+    required this.sources,
+    required this.lines,
+    required this.error,
+    required this.scope,
+  });
+
+  factory RuntimeLogSnapshot.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogSnapshot(
+      sources: _list(json['sources'])
+          .map((item) => RuntimeLogSource.fromJson(_jsonMap(item)))
+          .toList(),
+      lines: _list(json['lines'])
+          .map((item) => RuntimeLogEntry.fromJson(_jsonMap(item)))
+          .toList()
+          .sortedByLatestTimestamp(),
+      error: _string(json['error']),
+      scope: RuntimeLogScope.fromJson(_jsonMap(json['scope'])),
+    );
+  }
+
+  factory RuntimeLogSnapshot.endpointUnavailable() {
+    return RuntimeLogSnapshot(
+      sources: const [],
+      lines: const [],
+      error:
+          'Developer log endpoint is not available in the running TasteCode backend.',
+      scope: RuntimeLogScope.empty(),
+    );
+  }
+
+  final List<RuntimeLogSource> sources;
+  final List<RuntimeLogEntry> lines;
+  final String error;
+  final RuntimeLogScope scope;
+}
+
+class RuntimeLogScope {
+  const RuntimeLogScope({
+    required this.chatId,
+    required this.sessionId,
+    required this.workspace,
+  });
+
+  factory RuntimeLogScope.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogScope(
+      chatId: _string(json['chatId']),
+      sessionId: _string(json['sessionId']),
+      workspace: _string(json['workspace']),
+    );
+  }
+
+  factory RuntimeLogScope.empty() {
+    return const RuntimeLogScope(chatId: '', sessionId: '', workspace: '');
+  }
+
+  final String chatId;
+  final String sessionId;
+  final String workspace;
+}
+
+class RuntimeLogSource {
+  RuntimeLogSource({
+    required this.kind,
+    required this.path,
+    required this.exists,
+    required this.size,
+    required this.modified,
+    required this.error,
+  });
+
+  factory RuntimeLogSource.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogSource(
+      kind: _string(json['kind'], fallback: 'log'),
+      path: _string(json['path']),
+      exists: _bool(json['exists']),
+      size: _int(json['size']),
+      modified: _string(json['modified']),
+      error: _string(json['error']),
+    );
+  }
+
+  final String kind;
+  final String path;
+  final bool exists;
+  final int size;
+  final String modified;
+  final String error;
+}
+
+class RuntimeLogEntry {
+  RuntimeLogEntry({
+    required this.kind,
+    required this.source,
+    required this.timestamp,
+    required this.level,
+    required this.message,
+    this.chatId = '',
+    this.sessionId = '',
+    this.error = '',
+    this.fields = const {},
+    required this.line,
+  });
+
+  factory RuntimeLogEntry.fromJson(Map<String, dynamic> json) {
+    return RuntimeLogEntry(
+      kind: _string(json['kind'], fallback: 'log'),
+      source: _string(json['source']),
+      timestamp: _string(json['timestamp']),
+      level: _string(json['level']),
+      message: _string(json['message']),
+      chatId: _string(json['chatId']),
+      sessionId: _string(json['sessionId']),
+      error: _string(json['error']),
+      fields: _stringMap(json['fields']),
+      line: _string(json['line']),
+    );
+  }
+
+  final String kind;
+  final String source;
+  final String timestamp;
+  final String level;
+  final String message;
+  final String chatId;
+  final String sessionId;
+  final String error;
+  final Map<String, String> fields;
+  final String line;
+}
+
+extension RuntimeLogEntryListSorting on List<RuntimeLogEntry> {
+  List<RuntimeLogEntry> sortedByLatestTimestamp() {
+    final indexed = this.indexed.toList();
+    indexed.sort((left, right) {
+      final leftTime = _runtimeLogTimestampSortValue(left.$2.timestamp);
+      final rightTime = _runtimeLogTimestampSortValue(right.$2.timestamp);
+      final timeOrder = rightTime.compareTo(leftTime);
+      if (timeOrder != 0) {
+        return timeOrder;
+      }
+      return left.$1.compareTo(right.$1);
+    });
+    return indexed.map((item) => item.$2).toList();
+  }
+}
+
+int _runtimeLogTimestampSortValue(String value) {
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) {
+    return -1;
+  }
+  return parsed.toUtc().microsecondsSinceEpoch;
+}
+
+bool developerLogMatchesLevelFilter(
+  RuntimeLogEntry entry,
+  Set<String> levels,
+) {
+  if (levels.isEmpty) {
+    return true;
+  }
+  final displayLevel = entry.level.trim().isEmpty ? entry.kind : entry.level;
+  return levels.contains(normalizeDeveloperLogLevel(displayLevel));
+}
+
+String normalizeDeveloperLogLevel(String level) {
+  final normalized = level.trim().toLowerCase();
+  if (normalized.contains('error') || normalized == 'err') {
+    return 'error';
+  }
+  if (normalized.contains('warn')) {
+    return 'warning';
+  }
+  if (normalized.contains('info') || normalized.contains('infor')) {
+    return 'info';
+  }
+  return normalized;
+}
+
+class RuntimeAsk {
+  RuntimeAsk({
+    required this.id,
+    required this.question,
+    required this.options,
+    required this.multiple,
+  });
+
+  factory RuntimeAsk.fromJson(Map<String, dynamic> json) {
+    return RuntimeAsk(
+      id: _string(json['id']),
+      question: _string(json['question']),
+      options: _askOptionList(json),
+      multiple: _bool(json['multiple']),
+    );
+  }
+
+  final String id;
+  final String question;
+  final List<String> options;
+  final bool multiple;
+  bool answered = false;
+  String answer = '';
+  String? error;
+}
+
+class RuntimeContext {
+  RuntimeContext({
+    required int used,
+    required this.max,
+    int? rawUsed,
+    bool overLimit = false,
+  })  : rawUsed = rawUsed ?? used,
+        used = displayContextUsed(used: used, max: max),
+        overLimit = overLimit || (max > 0 && used > max);
+
+  factory RuntimeContext.fromJson(Map<String, dynamic> json) {
+    final used = _int(json['used']);
+    final max = _int(json['max']);
+    final rawUsed = _int(json['rawUsed']);
+    return RuntimeContext(
+      used: used,
+      max: max,
+      rawUsed: rawUsed > 0 ? rawUsed : null,
+      overLimit: _bool(json['overLimit']),
+    );
+  }
+
+  final int used;
+  final int max;
+  final int rawUsed;
+  final bool overLimit;
+
+  int get displayUsed => used;
+}
+
+class RuntimeTokenSpeed {
+  RuntimeTokenSpeed({
+    required this.outputTokens,
+    required this.tokensPerSecond,
+    required this.promptProcessingMs,
+    required this.timeToFirstTokenMs,
+    required this.decodeMs,
+  });
+
+  factory RuntimeTokenSpeed.fromJson(Map<String, dynamic> json) {
+    return RuntimeTokenSpeed(
+      outputTokens: _int(json['outputTokens']),
+      tokensPerSecond: _double(json['tokensPerSecond']),
+      promptProcessingMs: _int(json['promptProcessingMs']),
+      timeToFirstTokenMs: _int(json['timeToFirstTokenMs']),
+      decodeMs: _int(json['decodeMs']),
+    );
+  }
+
+  final int outputTokens;
+  final double tokensPerSecond;
+  final int promptProcessingMs;
+  final int timeToFirstTokenMs;
+  final int decodeMs;
+}
+
+class RuntimeCompaction {
+  RuntimeCompaction({
+    this.reason = '',
+    this.taskKind = '',
+    this.backupId = '',
+    this.removedMessageCount = 0,
+    this.beforeTokens = 0,
+    required this.afterTokens,
+  });
+
+  factory RuntimeCompaction.fromJson(Map<String, dynamic> json) {
+    return RuntimeCompaction(
+      reason: _string(json['reason']),
+      taskKind: _string(json['taskKind'] ?? json['task_kind']),
+      backupId: _string(json['backupId'] ?? json['backup_id']),
+      removedMessageCount:
+          _int(json['removedMessageCount'] ?? json['removed_message_count']),
+      beforeTokens: _int(json['beforeTokens'] ?? json['before_tokens']),
+      afterTokens: _int(json['afterTokens'] ?? json['after_tokens']),
+    );
+  }
+
+  final String reason;
+  final String taskKind;
+  final String backupId;
+  final int removedMessageCount;
+  final int beforeTokens;
+  final int afterTokens;
+}
+
+class RuntimeProvider {
+  RuntimeProvider({
+    required this.model,
+    required this.provider,
+    required this.contextMax,
+  });
+
+  factory RuntimeProvider.fromJson(Map<String, dynamic> json) {
+    return RuntimeProvider(
+      model: _string(json['model']),
+      provider: _string(json['provider']),
+      contextMax: _int(json['contextMax']),
+    );
+  }
+
+  final String model;
+  final String provider;
+  final int contextMax;
+}
+
+class RuntimeSubmitResult {
+  RuntimeSubmitResult({
+    required this.output,
+    required this.tools,
+    required this.context,
+    required this.provider,
+    required this.turnSummary,
+  });
+
+  factory RuntimeSubmitResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeSubmitResult(
+      output: _string(json['output']),
+      tools: _list(json['tools'])
+          .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
+          .toList(),
+      context: RuntimeContext.fromJson(_jsonMap(json['context'])),
+      provider: json['provider'] == null
+          ? null
+          : RuntimeProvider.fromJson(_jsonMap(json['provider'])),
+      turnSummary: parseTurnSummaryPayload(json),
+    );
+  }
+
+  final String output;
+  final List<RuntimeTool> tools;
+  final RuntimeContext context;
+  final RuntimeProvider? provider;
+  final TurnToolSummary? turnSummary;
+}
