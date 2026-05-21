@@ -183,13 +183,13 @@ extension TasteCodeAdaptiveColors on TasteCodePalette {
   Color get selectedFill => darkPanels
       ? Color.alphaBlend(yellow.withValues(alpha: 0.12), softGrey)
       : const Color(0xffe7ebf0);
-  Color get selectedBorder => darkPanels
-      ? yellow.withValues(alpha: 0.34)
-      : const Color(0xffc4cbd4);
+  Color get selectedBorder =>
+      darkPanels ? yellow.withValues(alpha: 0.34) : const Color(0xffc4cbd4);
   Color get shadow => darkPanels
       ? Colors.black.withValues(alpha: 0.40)
       : const Color(0x1f111111);
   Color get inverseText => darkPanels ? tcAppBackground : Colors.white;
+  Color get headerBrandBackground => darkPanels ? yellow : softGrey;
 
   Color get neutralActive => darkPanels ? text : const Color(0xff111111);
   Color get neutralSecondary => darkPanels ? muted : const Color(0xff4b5563);
