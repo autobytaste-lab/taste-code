@@ -1,6 +1,54 @@
 // Extracted from conversation.dart to keep conversation UI maintainable.
 part of '../tastecode_ui.dart';
 
+enum _FriendlyAgentStatus { working, waiting, done, needsHelp, unknown }
+
+class _FriendlyWorkforceAgentDisplay {
+  const _FriendlyWorkforceAgentDisplay({
+    required this.line,
+    required this.role,
+    required this.status,
+    required this.activity,
+    required this.issue,
+    required this.rawStatus,
+  });
+
+  final _WorkforceAgentLine line;
+  final String role;
+  final _FriendlyAgentStatus status;
+  final String activity;
+  final String issue;
+  final String rawStatus;
+
+  RuntimeWorkforceAgent get agent => line.agent;
+}
+
+class _FriendlyWorkforceSummary {
+  const _FriendlyWorkforceSummary({
+    required this.headline,
+    required this.countText,
+    required this.agents,
+    required this.working,
+    required this.waiting,
+    required this.done,
+    required this.needsHelp,
+    required this.unknown,
+    required this.total,
+  });
+
+  final String headline;
+  final String countText;
+  final List<_FriendlyWorkforceAgentDisplay> agents;
+  final int working;
+  final int waiting;
+  final int done;
+  final int needsHelp;
+  final int unknown;
+  final int total;
+
+  bool get hasAttention => needsHelp > 0;
+}
+
 class _WorkforceProgressBlock extends StatefulWidget {
   const _WorkforceProgressBlock({required this.workforce});
 
@@ -1271,6 +1319,226 @@ List<_WorkforceAgentLine> _workforceAgentLines(RuntimeWorkforce workforce) {
     for (final agent in workforce.agents)
       _WorkforceAgentLine(agent: agent, teamName: ''),
   ];
+}
+
+_FriendlyWorkforceSummary _friendlyWorkforceSummary(
+    RuntimeWorkforce workforce) {
+  final active = workforce.hasActiveAgents;
+  final lines = _workforceAgentLines(workforce);
+  final usedRoles = <String, int>{};
+  final agents = <_FriendlyWorkforceAgentDisplay>[];
+
+  for (final line in lines) {
+    final baseRole = _friendlyWorkforceRole(line.agent.responsibility);
+    final count = (usedRoles[baseRole] ?? 0) + 1;
+    usedRoles[baseRole] = count;
+    final role = count == 1 ? baseRole : '$baseRole $count';
+    final issue = _agentIssueText(line.agent);
+    agents.add(
+      _FriendlyWorkforceAgentDisplay(
+        line: line,
+        role: role,
+        status: _friendlyAgentStatus(
+          line.agent.status,
+          hasIssue: issue.isNotEmpty,
+          teamActive: active,
+        ),
+        activity: _friendlyAgentActivity(line.agent),
+        issue: issue,
+        rawStatus: normalizeWorkforceStatus(line.agent.status),
+      ),
+    );
+  }
+
+  final working = agents
+      .where((agent) => agent.status == _FriendlyAgentStatus.working)
+      .length;
+  final waiting = agents
+      .where((agent) => agent.status == _FriendlyAgentStatus.waiting)
+      .length;
+  final done =
+      agents.where((agent) => agent.status == _FriendlyAgentStatus.done).length;
+  final needsHelp = agents
+      .where((agent) => agent.status == _FriendlyAgentStatus.needsHelp)
+      .length;
+  final unknown = agents
+      .where((agent) => agent.status == _FriendlyAgentStatus.unknown)
+      .length;
+  final total = math.max(workforce.totalAgents, agents.length);
+  final headline = needsHelp > 0
+      ? 'Team needs attention'
+      : total > 0 && done >= total && working == 0 && waiting == 0 && !active
+          ? 'Team finished'
+          : working > 0 || active
+              ? 'Team is working'
+              : waiting > 0
+                  ? 'Team is getting ready'
+                  : done > 0 && done >= total
+                      ? 'Team finished'
+                      : 'Team is getting ready';
+
+  return _FriendlyWorkforceSummary(
+    headline: headline,
+    countText: _friendlyWorkforceCountText(
+      total: total,
+      working: working,
+      waiting: waiting,
+      done: done,
+      needsHelp: needsHelp,
+      unknown: unknown,
+      hasAgentDetails: agents.isNotEmpty,
+    ),
+    agents: agents,
+    working: working,
+    waiting: waiting,
+    done: done,
+    needsHelp: needsHelp,
+    unknown: unknown,
+    total: total,
+  );
+}
+
+String _friendlyWorkforceRole(String responsibility) {
+  final normalized = responsibility.trim().toLowerCase().replaceAll('-', '_');
+  if (normalized.isEmpty) {
+    return 'Agent';
+  }
+  if (_containsAny(normalized, const [
+    'implement',
+    'implementation',
+    'build',
+    'code',
+    'frontend',
+    'backend'
+  ])) {
+    return 'Builder';
+  }
+  if (_containsAny(normalized, const ['qa', 'test', 'verify', 'validation'])) {
+    return 'Tester';
+  }
+  if (_containsAny(
+      normalized, const ['review', 'pr_review', 'security_review'])) {
+    return 'Reviewer';
+  }
+  if (_containsAny(normalized, const ['research', 'analysis', 'discovery'])) {
+    return 'Researcher';
+  }
+  if (_containsAny(normalized, const ['plan', 'architecture', 'design'])) {
+    return 'Planner';
+  }
+  if (_containsAny(normalized, const ['docs', 'documentation'])) {
+    return 'Writer';
+  }
+  if (_containsAny(normalized, const ['debug', 'fix'])) {
+    return 'Debugger';
+  }
+  return 'Agent';
+}
+
+bool _containsAny(String value, List<String> needles) {
+  return needles.any(value.contains);
+}
+
+_FriendlyAgentStatus _friendlyAgentStatus(
+  String status, {
+  required bool hasIssue,
+  required bool teamActive,
+}) {
+  if (hasIssue) {
+    return _FriendlyAgentStatus.needsHelp;
+  }
+  switch (normalizeWorkforceStatus(status)) {
+    case 'running':
+    case 'working':
+    case 'in_progress':
+    case 'active':
+      return _FriendlyAgentStatus.working;
+    case 'queued':
+    case 'pending':
+    case 'waiting':
+    case 'created':
+    case 'recovering':
+      return _FriendlyAgentStatus.waiting;
+    case 'completed':
+    case 'complete':
+    case 'done':
+      return _FriendlyAgentStatus.done;
+    case 'failed':
+    case 'error':
+      return _FriendlyAgentStatus.needsHelp;
+    case '':
+      return teamActive
+          ? _FriendlyAgentStatus.waiting
+          : _FriendlyAgentStatus.unknown;
+    default:
+      return teamActive
+          ? _FriendlyAgentStatus.waiting
+          : _FriendlyAgentStatus.unknown;
+  }
+}
+
+String _friendlyStatusLabel(_FriendlyAgentStatus status) {
+  switch (status) {
+    case _FriendlyAgentStatus.working:
+      return 'Working';
+    case _FriendlyAgentStatus.waiting:
+      return 'Waiting';
+    case _FriendlyAgentStatus.done:
+      return 'Done';
+    case _FriendlyAgentStatus.needsHelp:
+      return 'Needs help';
+    case _FriendlyAgentStatus.unknown:
+      return 'Unknown';
+  }
+}
+
+String _friendlyAgentActivity(RuntimeWorkforceAgent agent) {
+  final issue = _agentIssueText(agent);
+  if (issue.isNotEmpty) {
+    return 'Hit a problem';
+  }
+  final detail =
+      _agentActivityText(agent).replaceAll(RegExp(r'\s+'), ' ').trim();
+  return previewText(detail, max: 96);
+}
+
+String _friendlyWorkforceCountText({
+  required int total,
+  required int working,
+  required int waiting,
+  required int done,
+  required int needsHelp,
+  required int unknown,
+  required bool hasAgentDetails,
+}) {
+  final parts = <String>['$total agent${total == 1 ? '' : 's'}'];
+  if (!hasAgentDetails && total > 0) {
+    parts.add('status details loading');
+    return parts.join(' · ');
+  }
+  if (needsHelp > 0) {
+    parts.add('$needsHelp needs help');
+  }
+  if (working > 0) {
+    parts.add('$working working');
+  }
+  if (waiting > 0) {
+    parts.add('$waiting waiting');
+  }
+  if (done > 0 &&
+      done == total &&
+      needsHelp == 0 &&
+      working == 0 &&
+      waiting == 0 &&
+      unknown == 0) {
+    parts.add('all done');
+  } else if (done > 0) {
+    parts.add('$done done');
+  }
+  if (unknown > 0) {
+    parts.add('$unknown unknown');
+  }
+  return parts.join(' · ');
 }
 
 String _workforceProgressMeta(
