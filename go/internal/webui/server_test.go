@@ -981,6 +981,71 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	}
 }
 
+func TestSettingsEndpointPreservesAgentModelRoutingResponsibilities(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome})
+
+	postBody := `{
+		"settings": {
+			"teamAgent": {"laneCount": 1, "timeoutSeconds": 300},
+			"monitor": {},
+			"tailscale": {},
+			"providers": {},
+			"models": {},
+			"performance": {},
+			"agentModelRouting": {
+				"enabled": true,
+				"defaultProfile": "balanced",
+				"localFirst": true,
+				"responsibilities": {
+					"implement": ["anthropic-sonnet", "openai-gpt-4-1"],
+					"custom-role": ["local-qwen"]
+				}
+			}
+		}
+	}`
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(postBody))
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("POST status = %d, want 200: %s", postRec.Code, postRec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(postRec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode settings response: %v", err)
+	}
+	routing := body.Settings.AgentModelRouting
+	if routing["enabled"] != true {
+		t.Fatalf("enabled = %v, want true", routing["enabled"])
+	}
+	if routing["defaultProfile"] != "balanced" {
+		t.Fatalf("defaultProfile = %q, want balanced", routing["defaultProfile"])
+	}
+	if routing["localFirst"] != true {
+		t.Fatalf("localFirst = %v, want true", routing["localFirst"])
+	}
+	responsibilities, ok := routing["responsibilities"].(map[string]any)
+	if !ok {
+		t.Fatalf("responsibilities = %#v", routing["responsibilities"])
+	}
+	implement, ok := responsibilities["implement"].([]any)
+	if !ok || len(implement) != 2 || implement[0] != "anthropic-sonnet" || implement[1] != "openai-gpt-4-1" {
+		t.Fatalf("implement responsibilities = %#v", responsibilities["implement"])
+	}
+	custom, ok := responsibilities["custom-role"].([]any)
+	if !ok || len(custom) != 1 || custom[0] != "local-qwen" {
+		t.Fatalf("custom responsibilities = %#v", responsibilities["custom-role"])
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read saved settings: %v", err)
+	}
+	if !strings.Contains(string(data), `"agentModelRouting"`) || !strings.Contains(string(data), `"custom-role"`) {
+		t.Fatalf("settings.json missing routing content: %s", data)
+	}
+}
+
 func TestSettingsEndpointPersistsRawSettingsJSON(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
