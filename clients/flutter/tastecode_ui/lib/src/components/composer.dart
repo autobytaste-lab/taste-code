@@ -5,8 +5,6 @@ const _tcNeoLightShadow = Color(0xc8ffffff);
 const _tcNeoDarkShadow = Color(0x1f8aa8c2);
 const _tcGlassPanel = Color(0xccfbfeff);
 const _tcGlassPanelSoft = Color(0xaaf7fbff);
-const _tcLightComposerPlainText = Color(0xff343a46);
-
 List<BoxShadow> _tcRaisedSoftShadows(
     {double blur = 18, Offset offset = const Offset(7, 8)}) {
   return [
@@ -29,18 +27,14 @@ BoxDecoration _tcNeoKeyDecoration({
   BoxShape shape = BoxShape.circle,
   double radius = 999,
 }) {
-  final accent = selectedColor ?? tcBlue;
+  final borderColor =
+      selected ? const Color(0xffc4cbd4) : const Color(0xd8ffffff);
   return BoxDecoration(
-    color: selected
-        ? Color.alphaBlend(accent.withValues(alpha: 0.12), tcLightSoftGrey)
-        : tcLightSoftGrey,
+    color: selected ? const Color(0xffe7ebf0) : tcLightSoftGrey,
     shape: shape,
     borderRadius:
         shape == BoxShape.rectangle ? BorderRadius.circular(radius) : null,
-    border: Border.all(
-      color:
-          selected ? accent.withValues(alpha: 0.38) : const Color(0xd8ffffff),
-    ),
+    border: Border.all(color: borderColor),
     boxShadow: _tcRaisedSoftShadows(blur: 12, offset: const Offset(4, 5)),
   );
 }
@@ -245,7 +239,8 @@ class _SlashCommandGuidePopup extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.keyboard_command_key, size: 15, color: tcYellow),
+              Icon(Icons.keyboard_command_key,
+                  size: 15, color: context.tcPalette.text),
               const SizedBox(width: 7),
               Text(
                 'Slash commands',
@@ -317,11 +312,11 @@ class _SlashCommandGuideRow extends StatelessWidget {
               width: 24,
               height: 24,
               decoration: BoxDecoration(
-                color: const Color(0x18f0d35a),
+                color: context.tcPalette.selectedFill,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0x33f0d35a)),
+                border: Border.all(color: context.tcPalette.selectedBorder),
               ),
-              child: Icon(entry.icon, size: 14, color: tcYellow),
+              child: Icon(entry.icon, size: 14, color: context.tcPalette.text),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -347,10 +342,12 @@ class _SlashCommandGuideRow extends StatelessWidget {
                           child: Text(
                             entry.example!,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: tcBlue,
+                            style: TextStyle(
+                              color: context.tcPalette.muted,
                               fontSize: 11,
                               fontWeight: tcAppFontWeight,
+                              decoration: TextDecoration.underline,
+                              decorationColor: context.tcPalette.muted,
                             ),
                           ),
                         ),
@@ -761,7 +758,7 @@ class _GSDProductBuilderHeader extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: const Color(0x44f0d35a)),
           ),
-          child: const Icon(Icons.route_outlined, color: tcYellow),
+          child: Icon(Icons.route_outlined, color: context.tcPalette.text),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -866,7 +863,11 @@ class _GSDModeTab extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: selected ? tcYellow : tcMuted),
+            Icon(icon,
+                size: 15,
+                color: selected
+                    ? context.tcPalette.text
+                    : context.tcPalette.muted),
             const SizedBox(width: 7),
             Text(
               label,
@@ -1001,7 +1002,8 @@ class _GSDRoadmapPreview extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.route_outlined, size: 18, color: tcYellow),
+              Icon(Icons.route_outlined,
+                  size: 18, color: context.tcPalette.text),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1063,7 +1065,7 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
             child: Text(
               '${step.number}',
               style: TextStyle(
-                color: ready ? tcYellow : tcMuted,
+                color: ready ? context.tcPalette.text : context.tcPalette.muted,
                 fontSize: 11,
                 fontWeight: tcAppFontWeight,
               ),
@@ -1086,7 +1088,9 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
                     Text(
                       gsdStepStatusLabel(step.status),
                       style: TextStyle(
-                        color: ready ? tcYellow : tcMuted,
+                        color: ready
+                            ? context.tcPalette.text
+                            : context.tcPalette.muted,
                         fontSize: 11,
                       ),
                     ),
@@ -1372,7 +1376,7 @@ class _GSDSectionHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: tcYellow, size: 20),
+        Icon(icon, color: context.tcPalette.text, size: 20),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -1434,7 +1438,11 @@ class _GSDChoiceChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: selected ? tcYellow : tcMuted),
+            Icon(icon,
+                size: 15,
+                color: selected
+                    ? context.tcPalette.text
+                    : context.tcPalette.muted),
             const SizedBox(width: 7),
             Text(
               label,
@@ -1536,7 +1544,9 @@ class _GSDDepthCard extends StatelessWidget {
                 Icon(
                   selected ? Icons.radio_button_checked : Icons.circle_outlined,
                   size: 16,
-                  color: selected ? tcYellow : tcMuted,
+                  color: selected
+                      ? context.tcPalette.text
+                      : context.tcPalette.muted,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1684,10 +1694,15 @@ class _GSDInlineButton extends StatelessWidget {
       icon: Icon(icon, size: 16),
       label: Text(label),
       style: TextButton.styleFrom(
-        foregroundColor: primary ? tcAppBackground : tcText,
-        backgroundColor: primary ? tcYellow : const Color(0x11242b3a),
+        foregroundColor:
+            primary ? context.tcPalette.inverseText : context.tcPalette.text,
+        backgroundColor: primary
+            ? context.tcPalette.neutralActive
+            : context.tcPalette.subtleFill,
         side: BorderSide(
-          color: primary ? const Color(0x88f0d35a) : const Color(0x263b4352),
+          color: primary
+              ? context.tcPalette.neutralSelectedBorder
+              : context.tcPalette.line.withValues(alpha: 0.65),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
         textStyle: const TextStyle(fontSize: 12, fontWeight: tcAppFontWeight),
@@ -1822,13 +1837,13 @@ class _GSDWorkflowRail extends StatelessWidget {
                   height: 24,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: const Color(0x1ff0d35a),
+                    color: context.tcPalette.selectedFill,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     step.$1,
-                    style: const TextStyle(
-                      color: tcYellow,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 11,
                       fontWeight: tcAppStrongFontWeight,
                     ),
@@ -1889,7 +1904,8 @@ class _GSDPlanPromptPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.edit_note_outlined, size: 18, color: tcYellow),
+              Icon(Icons.edit_note_outlined,
+                  size: 18, color: context.tcPalette.text),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1945,8 +1961,8 @@ class _GSDPresetBriefChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ActionChip(
-      avatar:
-          const Icon(Icons.auto_awesome_outlined, size: 15, color: tcYellow),
+      avatar: Icon(Icons.auto_awesome_outlined,
+          size: 15, color: context.tcPalette.text),
       label: SizedBox(
         width: 240,
         child: Text(
@@ -2003,7 +2019,7 @@ class _GSDActionCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: dense ? 18 : 20, color: tcYellow),
+            Icon(icon, size: dense ? 18 : 20, color: context.tcPalette.text),
             SizedBox(width: dense ? 10 : 12),
             Expanded(
               child: Column(
@@ -2049,7 +2065,7 @@ class _GSDCommandChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ActionChip(
-      avatar: const Icon(Icons.terminal, size: 15, color: tcYellow),
+      avatar: Icon(Icons.terminal, size: 15, color: context.tcPalette.text),
       label: Text(label),
       tooltip: 'Run $command',
       backgroundColor: const Color(0x11242b3a),
@@ -2252,7 +2268,7 @@ class _NewChatGuideChip extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(action.icon, color: tcYellow, size: 18),
+            Icon(action.icon, color: context.tcPalette.text, size: 18),
             const SizedBox(width: 9),
             Expanded(
               child: Column(
@@ -2402,7 +2418,7 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final composerBorder = dropActive ? palette.yellow : palette.line;
+    final composerBorder = dropActive ? palette.selectedBorder : palette.line;
     if (mobileLayout) {
       return _buildMobileComposer(context, composerBorder);
     }
@@ -2470,7 +2486,7 @@ class _Composer extends StatelessWidget {
                       border: dropActive || palette.darkPanels
                           ? Border.all(
                               color: dropActive
-                                  ? palette.blue.withValues(alpha: 0.7)
+                                  ? palette.selectedBorder
                                   : palette.line,
                               width: dropActive ? 1.6 : 1,
                             )
@@ -2648,7 +2664,7 @@ class _Composer extends StatelessWidget {
                   border: dropActive || palette.darkPanels
                       ? Border.all(
                           color: dropActive
-                              ? palette.blue.withValues(alpha: 0.7)
+                              ? palette.selectedBorder
                               : palette.line,
                           width: dropActive ? 1.6 : 1,
                         )
@@ -2703,8 +2719,8 @@ class _Composer extends StatelessWidget {
                                     ? Icons.stop_circle_outlined
                                     : Icons.mic_none_outlined,
                             selected: voiceRecording || voiceTranscribing,
-                            selectedColor: tcYellow,
-                            selectedBackground: const Color(0x22f0d35a),
+                            selectedColor: palette.text,
+                            selectedBackground: const Color(0xffe7ebf0),
                             onTap: voiceTranscribing ? null : onPickVoiceAudio,
                           ),
                           const SizedBox(width: 6),
@@ -2843,7 +2859,7 @@ class _ComposerTextInput extends StatelessWidget {
                 : 'skill:';
     final palette = context.tcPalette;
     final plainTextColor =
-        palette.darkPanels ? palette.text : _tcLightComposerPlainText;
+        palette.darkPanels ? palette.text : palette.neutralActive;
     final inputStyle = DefaultTextStyle.of(context).style.copyWith(
           color: plainTextColor,
           fontSize: mobileLayout ? 15 : null,
@@ -2909,7 +2925,7 @@ class _ComposerTextInput extends StatelessWidget {
                   hintStyle: TextStyle(
                     color: palette.darkPanels
                         ? palette.muted
-                        : _tcLightComposerPlainText.withValues(alpha: 0.58),
+                        : palette.neutralTertiary,
                   ),
                   border: InputBorder.none,
                   isDense: true,
@@ -3016,8 +3032,7 @@ class _MobileAttachSkillMenu extends StatelessWidget {
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
-    final selectedColor =
-        activeSkills.isNotEmpty ? palette.yellow : palette.blue;
+    final selectedColor = palette.text;
     return PopupMenuButton<_SkillPickerAction>(
       tooltip: busy
           ? 'Attach files, plugins, or skills to the next queued message'
@@ -3048,7 +3063,7 @@ class _MobileAttachSkillMenu extends StatelessWidget {
           value: const _SkillPickerAction.attachFile(),
           child: Row(
             children: [
-              const Icon(Icons.attach_file, color: tcBlue, size: 18),
+              Icon(Icons.attach_file, color: context.tcPalette.text, size: 18),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -3070,8 +3085,8 @@ class _MobileAttachSkillMenu extends StatelessWidget {
           value: const _SkillPickerAction.openMarketplace(),
           child: Row(
             children: [
-              const Icon(Icons.extension_outlined,
-                  color: Color(0xff7dd3fc), size: 18),
+              Icon(Icons.extension_outlined,
+                  color: context.tcPalette.text, size: 18),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -3126,7 +3141,8 @@ class _MobileAttachSkillMenu extends StatelessWidget {
               value: _SkillPickerAction.addSkill(skill),
               child: Row(
                 children: [
-                  const Icon(Icons.school_outlined, color: tcYellow, size: 18),
+                  Icon(Icons.school_outlined,
+                      color: context.tcPalette.text, size: 18),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -3166,7 +3182,7 @@ class _MobileAttachSkillMenu extends StatelessWidget {
         ),
         child: Icon(
           activeSkills.isNotEmpty ? Icons.extension_outlined : Icons.add,
-          color: selected ? selectedColor : context.tcPalette.muted,
+          color: selected ? context.tcPalette.text : context.tcPalette.muted,
           size: 20,
         ),
       ),
@@ -3207,7 +3223,7 @@ class _MobileComposerIconButton extends StatelessWidget {
           ),
           child: Icon(
             icon,
-            color: selected ? selectedColor : context.tcPalette.muted,
+            color: selected ? context.tcPalette.text : context.tcPalette.muted,
             size: 20,
           ),
         ),
@@ -3237,8 +3253,7 @@ class _MobileComposerSendButton extends StatelessWidget {
           height: 40,
           decoration: _tcNeoKeyDecoration(
             selected: true,
-            selectedColor:
-                busy ? context.tcPalette.blue : context.tcPalette.yellow,
+            selectedColor: context.tcPalette.text,
           ),
           child: Icon(
             busy ? Icons.playlist_add : Icons.arrow_upward,
@@ -3310,7 +3325,7 @@ class _ComposerFooter extends StatelessWidget {
           onRefreshSkills: onRefreshSkills,
           onAddSkill: onAddSkillToChat,
         ),
-        _voiceButton(),
+        _voiceButton(context),
         _WorkflowModeMenu(
           value: uiMode,
           onSelected: onSelectUIMode,
@@ -3324,11 +3339,11 @@ class _ComposerFooter extends StatelessWidget {
     final rightGroup = _ComposerFooterGroup(
       alignment: WrapAlignment.end,
       children: [
-        if (attachments.isNotEmpty) _attachmentCount(),
+        if (attachments.isNotEmpty) _attachmentCount(context),
         if ((contextWindow?.max ?? 0) > 0)
           _ComposerContextProgress(contextWindow: contextWindow),
         if (busy) _stopButton(),
-        _sendButton(),
+        _sendButton(context),
       ],
     );
 
@@ -3367,7 +3382,7 @@ class _ComposerFooter extends StatelessWidget {
     );
   }
 
-  Widget _voiceButton() {
+  Widget _voiceButton(BuildContext context) {
     return Tooltip(
       message: voiceTranscribing
           ? 'Transcribing voice audio'
@@ -3382,12 +3397,12 @@ class _ComposerFooter extends StatelessWidget {
           height: 30,
           decoration: BoxDecoration(
             color: voiceRecording || voiceTranscribing
-                ? const Color(0x22f0d35a)
+                ? context.tcPalette.selectedFill
                 : const Color(0x10ffffff),
             shape: BoxShape.circle,
             border: Border.all(
               color: voiceRecording || voiceTranscribing
-                  ? const Color(0x77f0d35a)
+                  ? context.tcPalette.selectedBorder
                   : const Color(0x223b4352),
             ),
           ),
@@ -3397,7 +3412,9 @@ class _ComposerFooter extends StatelessWidget {
                 : voiceRecording
                     ? Icons.stop_circle_outlined
                     : Icons.mic_none_outlined,
-            color: voiceRecording || voiceTranscribing ? tcYellow : tcMuted,
+            color: voiceRecording || voiceTranscribing
+                ? context.tcPalette.text
+                : context.tcPalette.muted,
             size: 18,
           ),
         ),
@@ -3405,11 +3422,11 @@ class _ComposerFooter extends StatelessWidget {
     );
   }
 
-  Widget _attachmentCount() {
+  Widget _attachmentCount(BuildContext context) {
     return Text(
       '${attachments.length} files',
-      style: const TextStyle(
-        color: tcLightMuted,
+      style: TextStyle(
+        color: context.tcPalette.neutralTertiary,
         fontSize: 12,
         fontWeight: tcAppFontWeight,
       ),
@@ -3442,7 +3459,7 @@ class _ComposerFooter extends StatelessWidget {
     );
   }
 
-  Widget _sendButton() {
+  Widget _sendButton(BuildContext context) {
     return Tooltip(
       message: busy ? 'Queue message' : 'Send',
       child: InkWell(
@@ -3452,13 +3469,13 @@ class _ComposerFooter extends StatelessWidget {
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: busy ? const Color(0xff7dd3fc) : tcYellow,
+            color: context.tcPalette.neutralActive,
             shape: BoxShape.circle,
           ),
           child: Icon(
             busy ? Icons.playlist_add : Icons.arrow_upward,
             size: 18,
-            color: const Color(0xff171c28),
+            color: context.tcPalette.inverseText,
           ),
         ),
       ),
@@ -3592,11 +3609,7 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
-    final color = activeSkills.isNotEmpty
-        ? tcYellow
-        : attachments.isNotEmpty
-            ? tcBlue
-            : tcMuted;
+    final color = selected ? context.tcPalette.text : context.tcPalette.muted;
     final totalSelected = attachments.length + activeSkills.length;
     return PopupMenuButton<_SkillPickerAction>(
       tooltip: busy
@@ -3628,7 +3641,7 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
           value: const _SkillPickerAction.attachFile(),
           child: Row(
             children: [
-              const Icon(Icons.attach_file, color: tcBlue, size: 18),
+              Icon(Icons.attach_file, color: context.tcPalette.text, size: 18),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -3650,8 +3663,8 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
           value: const _SkillPickerAction.openMarketplace(),
           child: Row(
             children: [
-              const Icon(Icons.extension_outlined,
-                  color: Color(0xff7dd3fc), size: 18),
+              Icon(Icons.extension_outlined,
+                  color: context.tcPalette.text, size: 18),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -3706,7 +3719,8 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
               value: _SkillPickerAction.addSkill(skill),
               child: Row(
                 children: [
-                  const Icon(Icons.school_outlined, color: tcYellow, size: 18),
+                  Icon(Icons.school_outlined,
+                      color: context.tcPalette.text, size: 18),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -4037,8 +4051,8 @@ class _ComposerGitBranch extends StatelessWidget {
       label: 'Branch',
       value: label,
       icon: Icons.call_split,
-      color: available ? tcYellow : tcToolRunningText,
-      valueColor: available ? tcText : tcToolRunningText,
+      color: available ? context.tcPalette.text : tcToolRunningText,
+      valueColor: available ? context.tcPalette.text : tcToolRunningText,
       chevron: branches.isNotEmpty,
     );
     if (branches.isEmpty) {
@@ -4069,8 +4083,10 @@ class _ComposerGitBranch extends StatelessWidget {
                     branch.current ? Icons.radio_button_checked : Icons.circle,
                     size: branch.current ? 17 : 8,
                     color: branch.current
-                        ? tcYellow
-                        : (branch.remote ? tcMuted : tcText),
+                        ? context.tcPalette.text
+                        : (branch.remote
+                            ? context.tcPalette.muted
+                            : context.tcPalette.text),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -4084,8 +4100,10 @@ class _ComposerGitBranch extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: branch.current
-                                ? tcYellow
-                                : (branch.remote ? tcMuted : tcText),
+                                ? context.tcPalette.text
+                                : (branch.remote
+                                    ? context.tcPalette.muted
+                                    : context.tcPalette.text),
                             fontSize: 13,
                             fontWeight: tcAppFontWeight,
                           ),
@@ -4145,16 +4163,14 @@ class _ComposerMetaPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
     final lightMode = !palette.darkPanels;
-    final plainColor = lightMode ? _tcLightComposerPlainText : valueColor;
-    final mutedColor = lightMode
-        ? _tcLightComposerPlainText.withValues(alpha: 0.68)
-        : palette.muted;
+    final plainColor = lightMode ? palette.neutralActive : valueColor;
+    final mutedColor = lightMode ? palette.neutralSecondary : palette.muted;
     final iconColor = error
         ? tcRed
         : loading
-            ? tcYellow
+            ? palette.neutralTertiary
             : lightMode
-                ? _tcLightComposerPlainText
+                ? palette.neutralActive
                 : color;
     final borderColor = lightMode
         ? Colors.transparent
@@ -4253,8 +4269,8 @@ class _ComposerProviderMenu extends StatelessWidget {
       label: 'Provider',
       value: label,
       icon: Icons.hub_outlined,
-      color: tcBlue,
-      valueColor: tcText,
+      color: context.tcPalette.text,
+      valueColor: context.tcPalette.text,
       loading: loading,
       error: error.trim().isNotEmpty,
       chevron: menuChoices.isNotEmpty,
@@ -4284,9 +4300,9 @@ class _ComposerProviderMenu extends StatelessWidget {
                   choice.active ? Icons.radio_button_checked : Icons.circle,
                   size: choice.active ? 17 : 8,
                   color: choice.active
-                      ? tcYellow
+                      ? context.tcPalette.text
                       : (choice.available || choice.canReauthorizeOAuth
-                          ? tcMuted
+                          ? context.tcPalette.muted
                           : tcToolRunningText),
                 ),
                 const SizedBox(width: 10),
@@ -4392,8 +4408,8 @@ class _ComposerModelMenu extends StatelessWidget {
                       : Icons.circle,
                   size: model.trim() == (session?.model.trim() ?? '') ? 17 : 8,
                   color: model.trim() == (session?.model.trim() ?? '')
-                      ? tcYellow
-                      : tcMuted,
+                      ? context.tcPalette.text
+                      : context.tcPalette.muted,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -4519,15 +4535,15 @@ class _AttachmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = attachment.isImage ? tcBlue : tcYellow;
+    final color = context.tcPalette.text;
     return Container(
       width: 190,
       margin: const EdgeInsets.only(right: 8),
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.11),
+        color: context.tcPalette.selectedFill,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
+        border: Border.all(color: context.tcPalette.selectedBorder),
       ),
       child: Row(
         children: [
@@ -4583,19 +4599,19 @@ class _DropHint extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0x16f0d35a),
+        color: context.tcPalette.selectedFill,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0x55f0d35a)),
+        border: Border.all(color: context.tcPalette.selectedBorder),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.upload_file, color: tcYellow, size: 17),
-          SizedBox(width: 8),
+          Icon(Icons.upload_file, color: context.tcPalette.text, size: 17),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               'Drop images or files here',
               style: TextStyle(
-                color: tcYellow,
+                color: context.tcPalette.text,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
