@@ -213,9 +213,9 @@ class ChatPerformanceDecision {
 
 class ChatPerformancePolicy {
   const ChatPerformancePolicy({
-    this.longConversationMessageThreshold = 60,
-    this.longConversationAssistantThreshold = 30,
-    this.longConversationVisibleMessageThreshold = 36,
+    this.longConversationMessageThreshold = 40,
+    this.longConversationAssistantThreshold = 20,
+    this.longConversationVisibleMessageThreshold = 32,
     this.longConversationTextThreshold = 180000,
     this.streamingAssistantTextThreshold = 16000,
     this.streamingPendingTextThreshold = 1024,
@@ -348,6 +348,11 @@ enum ChatPerformanceScrollAction {
   coalesce,
 }
 
+enum ChatPerformanceConversationUpdateScope {
+  full,
+  activeTurn,
+}
+
 @immutable
 class ChatPerformanceGovernorDecision {
   const ChatPerformanceGovernorDecision({
@@ -355,6 +360,8 @@ class ChatPerformanceGovernorDecision {
     required this.streamFlushDelay,
     required this.flushPendingTextNow,
     required this.notifyActiveConversation,
+    required this.conversationUpdateScope,
+    required this.notifyActiveTurn,
     required this.notifySummaries,
     required this.scrollAction,
     required this.evictInactiveDetails,
@@ -364,6 +371,8 @@ class ChatPerformanceGovernorDecision {
   final Duration streamFlushDelay;
   final bool flushPendingTextNow;
   final bool notifyActiveConversation;
+  final ChatPerformanceConversationUpdateScope conversationUpdateScope;
+  final bool notifyActiveTurn;
   final bool notifySummaries;
   final ChatPerformanceScrollAction scrollAction;
   final bool evictInactiveDetails;
@@ -373,6 +382,8 @@ class ChatPerformanceGovernorDecision {
         'streamFlushDelayMs': streamFlushDelay.inMilliseconds,
         'flushPendingTextNow': flushPendingTextNow,
         'notifyActiveConversation': notifyActiveConversation,
+        'conversationUpdateScope': conversationUpdateScope.name,
+        'notifyActiveTurn': notifyActiveTurn,
         'notifySummaries': notifySummaries,
         'scrollAction': scrollAction.name,
         'evictInactiveDetails': evictInactiveDetails,
@@ -402,7 +413,18 @@ class ChatPerformanceGovernor {
     final progress = _eventIsProgress(eventKind);
     final highPressureProgress =
         chatActive && progress && policyDecision.relaxStreamFlushCadence;
-    final notifyActive = chatActive;
+    final useActiveTurnScope = chatActive &&
+        highPressureProgress &&
+        !terminal &&
+        _eventCanUseActiveTurnScope(eventKind);
+    final conversationUpdateScope = useActiveTurnScope
+        ? ChatPerformanceConversationUpdateScope.activeTurn
+        : ChatPerformanceConversationUpdateScope.full;
+    final notifyActive = chatActive &&
+        conversationUpdateScope == ChatPerformanceConversationUpdateScope.full;
+    final notifyActiveTurn = chatActive &&
+        conversationUpdateScope ==
+            ChatPerformanceConversationUpdateScope.activeTurn;
     final notifySummaries = !chatActive ||
         terminal ||
         eventKind == ChatPerformanceEventKind.ask ||
@@ -423,6 +445,8 @@ class ChatPerformanceGovernor {
       streamFlushDelay: delay,
       flushPendingTextNow: terminal,
       notifyActiveConversation: notifyActive,
+      conversationUpdateScope: conversationUpdateScope,
+      notifyActiveTurn: notifyActiveTurn,
       notifySummaries: notifySummaries,
       scrollAction: scrollAction,
       evictInactiveDetails: policyDecision.evictInactiveDetails,
@@ -457,6 +481,23 @@ class ChatPerformanceGovernor {
   }
 
   bool _eventIsProgress(ChatPerformanceEventKind eventKind) {
+    switch (eventKind) {
+      case ChatPerformanceEventKind.tool:
+      case ChatPerformanceEventKind.reasoning:
+      case ChatPerformanceEventKind.compaction:
+      case ChatPerformanceEventKind.heartbeat:
+      case ChatPerformanceEventKind.other:
+        return true;
+      case ChatPerformanceEventKind.text:
+      case ChatPerformanceEventKind.ask:
+      case ChatPerformanceEventKind.done:
+      case ChatPerformanceEventKind.error:
+      case ChatPerformanceEventKind.stopped:
+        return false;
+    }
+  }
+
+  bool _eventCanUseActiveTurnScope(ChatPerformanceEventKind eventKind) {
     switch (eventKind) {
       case ChatPerformanceEventKind.tool:
       case ChatPerformanceEventKind.reasoning:

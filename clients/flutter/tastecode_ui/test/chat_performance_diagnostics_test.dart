@@ -516,10 +516,16 @@ void main() {}
         userNearBottom: true,
       );
 
-      expect(toolDecision.notifyActiveConversation, isTrue);
+      expect(toolDecision.notifyActiveConversation, isFalse);
+      expect(toolDecision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(toolDecision.notifyActiveTurn, isTrue);
       expect(toolDecision.notifySummaries, isFalse);
       expect(toolDecision.scrollAction, ChatPerformanceScrollAction.coalesce);
-      expect(heartbeatDecision.notifyActiveConversation, isTrue);
+      expect(heartbeatDecision.notifyActiveConversation, isFalse);
+      expect(heartbeatDecision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(heartbeatDecision.notifyActiveTurn, isTrue);
       expect(heartbeatDecision.notifySummaries, isFalse);
     });
 
