@@ -214,9 +214,11 @@ class ChatPerformanceDecision {
 class ChatPerformancePolicy {
   const ChatPerformancePolicy({
     this.longConversationMessageThreshold = 60,
+    this.longConversationAssistantThreshold = 30,
+    this.longConversationVisibleMessageThreshold = 36,
     this.longConversationTextThreshold = 180000,
-    this.streamingAssistantTextThreshold = 48000,
-    this.streamingPendingTextThreshold = 2048,
+    this.streamingAssistantTextThreshold = 16000,
+    this.streamingPendingTextThreshold = 1024,
     this.markdownBlockThreshold = 32,
     this.hydratedConversationThreshold = 4,
     this.normalStreamFlushDelay = const Duration(milliseconds: 16),
@@ -224,6 +226,8 @@ class ChatPerformancePolicy {
   });
 
   final int longConversationMessageThreshold;
+  final int longConversationAssistantThreshold;
+  final int longConversationVisibleMessageThreshold;
   final int longConversationTextThreshold;
   final int streamingAssistantTextThreshold;
   final int streamingPendingTextThreshold;
@@ -243,9 +247,12 @@ class ChatPerformancePolicy {
   }
 
   ChatPerformanceDecision evaluate(ChatPerformanceSnapshot snapshot) {
-    final longConversation =
-        snapshot.messageCount >= longConversationMessageThreshold ||
-            snapshot.totalRetainedTextChars >= longConversationTextThreshold;
+    final longConversation = snapshot.messageCount >=
+            longConversationMessageThreshold ||
+        snapshot.assistantMessageCount >= longConversationAssistantThreshold ||
+        snapshot.visibleMessageCountEstimate >=
+            longConversationVisibleMessageThreshold ||
+        snapshot.totalRetainedTextChars >= longConversationTextThreshold;
     final multiChatPressure =
         snapshot.hydratedConversationCount > hydratedConversationThreshold;
     final richStreamingPressure = snapshot.busy &&
