@@ -3,6 +3,7 @@ package pluginmcp
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -166,7 +167,11 @@ func (c *Coordinator) startServer(ctx context.Context, pluginID, pluginRoot, dec
 		return serverStatus
 	}
 	cfg := mcppkg.ServerConfig{Name: runtimeName, Transport: spec.Transport, Command: spec.Command, Args: spec.Args, Env: env, URL: spec.URL, Headers: headers, HeadersHelper: spec.HeadersHelper, OAuth: spec.OAuth}
-	cfg.Command = resolvePluginMcpCommand(pluginRoot, cfg.Command)
+	cfg.Command = resolvePluginMcpCommand(pluginRoot, expandPluginMcpValue(cfg.Command))
+	cfg.Args = expandPluginMcpValues(cfg.Args)
+	cfg.Env = expandPluginMcpMap(cfg.Env)
+	cfg.Headers = expandPluginMcpMap(cfg.Headers)
+	cfg.URL = expandPluginMcpValue(cfg.URL)
 	if cfg.Transport == "" {
 		cfg.Transport = "stdio"
 	}
@@ -339,6 +344,62 @@ func resolvePluginMcpCommand(pluginRoot, command string) string {
 		return command
 	}
 	return filepath.Join(pluginRoot, strings.TrimPrefix(command, "./"))
+}
+
+var pluginMcpDefaultVarPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-|-)([^}]*)\}`)
+
+// expandPluginMcpValues expands supported shell-style placeholders in plugin MCP runtime values.
+func expandPluginMcpValues(values []string) []string {
+	if len(values) == 0 {
+		return values
+	}
+	expanded := make([]string, len(values))
+	for i, value := range values {
+		expanded[i] = expandPluginMcpValue(value)
+	}
+	return expanded
+}
+
+// expandPluginMcpMap expands supported shell-style placeholders in plugin MCP runtime maps.
+func expandPluginMcpMap(values map[string]string) map[string]string {
+	if len(values) == 0 {
+		return values
+	}
+	expanded := make(map[string]string, len(values))
+	for key, value := range values {
+		expanded[key] = expandPluginMcpValue(value)
+	}
+	return expanded
+}
+
+// expandPluginMcpValue expands a conservative subset of shell-style placeholders used by
+// plugin manifests. MCP stdio processes are launched directly, not through a shell, so
+// values such as ${TIKTOK_MCP_DIST:-$HOME/...} must be resolved before exec.Command sees them.
+func expandPluginMcpValue(value string) string {
+	if value == "" {
+		return value
+	}
+	expanded := pluginMcpDefaultVarPattern.ReplaceAllStringFunc(value, func(match string) string {
+		parts := pluginMcpDefaultVarPattern.FindStringSubmatch(match)
+		if len(parts) != 3 {
+			return match
+		}
+		if envValue := os.Getenv(parts[1]); envValue != "" {
+			return envValue
+		}
+		return parts[2]
+	})
+	expanded = os.ExpandEnv(expanded)
+	if strings.HasPrefix(expanded, "~/") || expanded == "~" {
+		home, err := os.UserHomeDir()
+		if err == nil && home != "" {
+			if expanded == "~" {
+				return home
+			}
+			return filepath.Join(home, strings.TrimPrefix(expanded, "~/"))
+		}
+	}
+	return expanded
 }
 
 // MissingSecretStorageKey implements the missing secret storage key operation.

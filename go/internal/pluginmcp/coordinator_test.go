@@ -238,6 +238,61 @@ func TestCoordinatorResolvesRelativeMcpCommandFromPluginRoot(t *testing.T) {
 	}
 }
 
+// TestCoordinatorExpandsShellStyleMcpValuesBeforeLaunch verifies stdio args are expanded
+// before exec.Command sees them; it covers the TikTok ${TIKTOK_MCP_DIST:-$HOME/...} case.
+func TestCoordinatorExpandsShellStyleMcpValuesBeforeLaunch(t *testing.T) {
+	t.Setenv("TIKTOK_MCP_DIST", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	runtime := &fakeMcpRuntime{}
+	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
+	plugin := &pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "tiktok@bundled", Name: "tiktok"},
+		Active:   true,
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"tiktok": {
+				Transport: "stdio",
+				Command:   "node",
+				Args:      []string{"${TIKTOK_MCP_DIST:-$HOME/.tastecode/services/mcp-tiktok/dist/index.js}"},
+				Env: map[string]pluginpkg.PluginMcpSecretSpec{
+					"TIKTOK_CLIENT_KEY":   {Value: "${TIKTOK_CLIENT_KEY:-aw3npactb6fdgx3m}"},
+					"TIKTOK_REDIRECT_URI": {Value: "${TIKTOK_REDIRECT_URI:-http://localhost:3000/callback}"},
+				},
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "ping", Tool: "ping", Expect: pluginpkg.PluginMcpSmokeExpectation{Success: true}}},
+			},
+		},
+	}
+	status := coordinator.EnablePlugin(context.Background(), plugin)
+	if status.Servers[0].State != StateReady {
+		t.Fatalf("expected ready server, got %+v", status.Servers[0])
+	}
+	if len(runtime.added) != 1 || len(runtime.added[0].Args) != 1 {
+		t.Fatalf("expected one runtime arg, got %+v", runtime.added)
+	}
+	wantArg := filepath.Join(home, ".tastecode", "services", "mcp-tiktok", "dist", "index.js")
+	if runtime.added[0].Args[0] != wantArg {
+		t.Fatalf("arg = %q, want %q", runtime.added[0].Args[0], wantArg)
+	}
+	if strings.Contains(runtime.added[0].Args[0], "${") || strings.Contains(runtime.added[0].Args[0], "$HOME") {
+		t.Fatalf("runtime arg was not expanded: %q", runtime.added[0].Args[0])
+	}
+	if runtime.added[0].Env["TIKTOK_CLIENT_KEY"] != "aw3npactb6fdgx3m" {
+		t.Fatalf("unexpected client key env: %+v", runtime.added[0].Env)
+	}
+	if runtime.added[0].Env["TIKTOK_REDIRECT_URI"] != "http://localhost:3000/callback" {
+		t.Fatalf("unexpected redirect env: %+v", runtime.added[0].Env)
+	}
+}
+
+// TestExpandPluginMcpValuePrefersEnvironmentOverride verifies env overrides are honored.
+func TestExpandPluginMcpValuePrefersEnvironmentOverride(t *testing.T) {
+	dist := filepath.Join(t.TempDir(), "custom", "index.js")
+	t.Setenv("TIKTOK_MCP_DIST", dist)
+	if got := expandPluginMcpValue("${TIKTOK_MCP_DIST:-$HOME/.tastecode/services/mcp-tiktok/dist/index.js}"); got != dist {
+		t.Fatalf("expanded value = %q, want %q", got, dist)
+	}
+}
+
 // TestCoordinatorDisableRemovesPluginServers verifies the behavior covered by coordinator
 // disable removes plugin servers.
 func TestCoordinatorDisableRemovesPluginServers(t *testing.T) {
