@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+// TestSkillsMarketplaceCatalogEndpoint verifies the behavior covered by skills marketplace
+// catalog endpoint.
 func TestSkillsMarketplaceCatalogEndpoint(t *testing.T) {
 	workspace := t.TempDir()
 	repo := makeWebUIMarketplaceFixtureRepo(t)
@@ -32,6 +34,8 @@ func TestSkillsMarketplaceCatalogEndpoint(t *testing.T) {
 	}
 }
 
+// TestSkillsMarketplaceInstallEndpoint verifies the behavior covered by skills marketplace
+// install endpoint.
 func TestSkillsMarketplaceInstallEndpoint(t *testing.T) {
 	workspace := t.TempDir()
 	repo := makeWebUIMarketplaceFixtureRepo(t)
@@ -54,6 +58,7 @@ func TestSkillsMarketplaceInstallEndpoint(t *testing.T) {
 	}
 }
 
+// postJSON implements the post json operation.
 func postJSON(t *testing.T, handler http.Handler, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	data, err := json.Marshal(body)
@@ -67,6 +72,7 @@ func postJSON(t *testing.T, handler http.Handler, path string, body any) *httpte
 	return rec
 }
 
+// makeWebUIMarketplaceFixtureRepo implements the make web ui marketplace fixture repo operation.
 func makeWebUIMarketplaceFixtureRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -98,6 +104,7 @@ description: A simple skill
 	return root
 }
 
+// writeWebUIMarketplaceFixtureFile implements the write web ui marketplace fixture file operation.
 func writeWebUIMarketplaceFixtureFile(t *testing.T, path string, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

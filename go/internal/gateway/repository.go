@@ -85,6 +85,7 @@ type MemoryRepository struct {
 	runtimeAuthSessions map[RuntimeAuthSessionID]RuntimeAuthSession
 }
 
+// NewMemoryRepository constructs and returns memory repository.
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		devices:             map[DeviceID]PairedDevice{},
@@ -99,6 +100,7 @@ func NewMemoryRepository() *MemoryRepository {
 	}
 }
 
+// MemoryRepository.SaveOwner persists data for owner for the MemoryRepository receiver.
 func (r *MemoryRepository) SaveOwner(_ context.Context, owner LocalUser) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -107,6 +109,7 @@ func (r *MemoryRepository) SaveOwner(_ context.Context, owner LocalUser) error {
 	return nil
 }
 
+// MemoryRepository.GetOwner returns owner for the MemoryRepository receiver.
 func (r *MemoryRepository) GetOwner(_ context.Context) (LocalUser, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -116,6 +119,7 @@ func (r *MemoryRepository) GetOwner(_ context.Context) (LocalUser, bool, error) 
 	return *r.owner, true, nil
 }
 
+// MemoryRepository.SaveDevice persists data for device for the MemoryRepository receiver.
 func (r *MemoryRepository) SaveDevice(_ context.Context, device PairedDevice) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -123,6 +127,7 @@ func (r *MemoryRepository) SaveDevice(_ context.Context, device PairedDevice) er
 	return nil
 }
 
+// MemoryRepository.GetDevice returns device for the MemoryRepository receiver.
 func (r *MemoryRepository) GetDevice(_ context.Context, id DeviceID) (PairedDevice, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -130,6 +135,7 @@ func (r *MemoryRepository) GetDevice(_ context.Context, id DeviceID) (PairedDevi
 	return device, ok, nil
 }
 
+// MemoryRepository.ListDevices lists devices for the MemoryRepository receiver.
 func (r *MemoryRepository) ListDevices(_ context.Context) ([]PairedDevice, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -141,6 +147,7 @@ func (r *MemoryRepository) ListDevices(_ context.Context) ([]PairedDevice, error
 	return out, nil
 }
 
+// MemoryRepository.SaveProject persists data for project for the MemoryRepository receiver.
 func (r *MemoryRepository) SaveProject(_ context.Context, project Project) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -148,6 +155,7 @@ func (r *MemoryRepository) SaveProject(_ context.Context, project Project) error
 	return nil
 }
 
+// MemoryRepository.GetProject returns project for the MemoryRepository receiver.
 func (r *MemoryRepository) GetProject(_ context.Context, id ProjectID) (Project, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -155,6 +163,7 @@ func (r *MemoryRepository) GetProject(_ context.Context, id ProjectID) (Project,
 	return project, ok, nil
 }
 
+// MemoryRepository.ListProjects lists projects for the MemoryRepository receiver.
 func (r *MemoryRepository) ListProjects(_ context.Context) ([]Project, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -166,6 +175,7 @@ func (r *MemoryRepository) ListProjects(_ context.Context) ([]Project, error) {
 	return out, nil
 }
 
+// MemoryRepository.SaveWorker persists data for worker for the MemoryRepository receiver.
 func (r *MemoryRepository) SaveWorker(_ context.Context, worker WorkerRecord) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -173,6 +183,7 @@ func (r *MemoryRepository) SaveWorker(_ context.Context, worker WorkerRecord) er
 	return nil
 }
 
+// MemoryRepository.GetWorker returns worker for the MemoryRepository receiver.
 func (r *MemoryRepository) GetWorker(_ context.Context, id WorkerID) (WorkerRecord, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -180,6 +191,7 @@ func (r *MemoryRepository) GetWorker(_ context.Context, id WorkerID) (WorkerReco
 	return worker, ok, nil
 }
 
+// MemoryRepository.ListWorkers lists workers for the MemoryRepository receiver.
 func (r *MemoryRepository) ListWorkers(_ context.Context) ([]WorkerRecord, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -191,6 +203,7 @@ func (r *MemoryRepository) ListWorkers(_ context.Context) ([]WorkerRecord, error
 	return out, nil
 }
 
+// MemoryRepository.SaveSession persists data for session for the MemoryRepository receiver.
 func (r *MemoryRepository) SaveSession(_ context.Context, session GatewaySession) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -198,6 +211,7 @@ func (r *MemoryRepository) SaveSession(_ context.Context, session GatewaySession
 	return nil
 }
 
+// MemoryRepository.GetSession returns session for the MemoryRepository receiver.
 func (r *MemoryRepository) GetSession(_ context.Context, id SessionID) (GatewaySession, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -205,6 +219,7 @@ func (r *MemoryRepository) GetSession(_ context.Context, id SessionID) (GatewayS
 	return session, ok, nil
 }
 
+// MemoryRepository.ListSessions lists sessions for the MemoryRepository receiver.
 func (r *MemoryRepository) ListSessions(_ context.Context, projectID ProjectID) ([]GatewaySession, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -218,6 +233,8 @@ func (r *MemoryRepository) ListSessions(_ context.Context, projectID ProjectID) 
 	return out, nil
 }
 
+// MemoryRepository.InsertAuditEvent implements the insert audit event operation for the
+// MemoryRepository receiver.
 func (r *MemoryRepository) InsertAuditEvent(_ context.Context, event AuditEvent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -225,6 +242,7 @@ func (r *MemoryRepository) InsertAuditEvent(_ context.Context, event AuditEvent)
 	return nil
 }
 
+// MemoryRepository.ListAuditEvents lists audit events for the MemoryRepository receiver.
 func (r *MemoryRepository) ListAuditEvents(_ context.Context, limit int) ([]AuditEvent, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -238,6 +256,8 @@ func (r *MemoryRepository) ListAuditEvents(_ context.Context, limit int) ([]Audi
 	return out, nil
 }
 
+// MemoryRepository.DeleteAuditEventsBefore deletes audit events before for the
+// MemoryRepository receiver.
 func (r *MemoryRepository) DeleteAuditEventsBefore(_ context.Context, cutoff string) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -254,6 +274,7 @@ func (r *MemoryRepository) DeleteAuditEventsBefore(_ context.Context, cutoff str
 	return deleted, nil
 }
 
+// cloneSuperpowerState implements the clone superpower state operation.
 func cloneSuperpowerState(state SuperpowerProjectState) SuperpowerProjectState {
 	clone := state
 	if state.Milestones != nil {
@@ -280,6 +301,8 @@ func cloneSuperpowerState(state SuperpowerProjectState) SuperpowerProjectState {
 	return clone
 }
 
+// MemoryRepository.SaveSuperpowerState persists data for superpower state for the
+// MemoryRepository receiver.
 func (r *MemoryRepository) SaveSuperpowerState(_ context.Context, state SuperpowerProjectState) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -287,6 +310,7 @@ func (r *MemoryRepository) SaveSuperpowerState(_ context.Context, state Superpow
 	return nil
 }
 
+// MemoryRepository.GetSuperpowerState returns superpower state for the MemoryRepository receiver.
 func (r *MemoryRepository) GetSuperpowerState(_ context.Context, projectID ProjectID) (SuperpowerProjectState, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -297,11 +321,13 @@ func (r *MemoryRepository) GetSuperpowerState(_ context.Context, projectID Proje
 	return cloneSuperpowerState(state), true, nil
 }
 
+// cloneRuntimeIdentity implements the clone runtime identity operation.
 func cloneRuntimeIdentity(identity RuntimeIdentity) RuntimeIdentity {
 	identity.Groups = append([]string(nil), identity.Groups...)
 	return identity
 }
 
+// MemoryRepository.SaveRuntimeUser persists data for runtime user for the MemoryRepository receiver.
 func (r *MemoryRepository) SaveRuntimeUser(_ context.Context, user RuntimeUser) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -309,6 +335,7 @@ func (r *MemoryRepository) SaveRuntimeUser(_ context.Context, user RuntimeUser) 
 	return nil
 }
 
+// MemoryRepository.GetRuntimeUser returns runtime user for the MemoryRepository receiver.
 func (r *MemoryRepository) GetRuntimeUser(_ context.Context, id RuntimeUserID) (RuntimeUser, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -316,6 +343,8 @@ func (r *MemoryRepository) GetRuntimeUser(_ context.Context, id RuntimeUserID) (
 	return user, ok, nil
 }
 
+// MemoryRepository.GetRuntimeUserByEmail returns runtime user by email for the
+// MemoryRepository receiver.
 func (r *MemoryRepository) GetRuntimeUserByEmail(_ context.Context, email string) (RuntimeUser, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -327,6 +356,8 @@ func (r *MemoryRepository) GetRuntimeUserByEmail(_ context.Context, email string
 	return RuntimeUser{}, false, nil
 }
 
+// MemoryRepository.SaveRuntimeIdentity persists data for runtime identity for the
+// MemoryRepository receiver.
 func (r *MemoryRepository) SaveRuntimeIdentity(_ context.Context, identity RuntimeIdentity) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -334,6 +365,7 @@ func (r *MemoryRepository) SaveRuntimeIdentity(_ context.Context, identity Runti
 	return nil
 }
 
+// MemoryRepository.GetRuntimeIdentity returns runtime identity for the MemoryRepository receiver.
 func (r *MemoryRepository) GetRuntimeIdentity(_ context.Context, id RuntimeIdentityID) (RuntimeIdentity, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -341,6 +373,8 @@ func (r *MemoryRepository) GetRuntimeIdentity(_ context.Context, id RuntimeIdent
 	return cloneRuntimeIdentity(identity), ok, nil
 }
 
+// MemoryRepository.GetRuntimeIdentityByProviderSubject returns runtime identity by provider
+// subject for the MemoryRepository receiver.
 func (r *MemoryRepository) GetRuntimeIdentityByProviderSubject(_ context.Context, provider AuthProvider, subject string) (RuntimeIdentity, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -352,6 +386,7 @@ func (r *MemoryRepository) GetRuntimeIdentityByProviderSubject(_ context.Context
 	return RuntimeIdentity{}, false, nil
 }
 
+// MemoryRepository.ListRuntimeIdentities lists runtime identities for the MemoryRepository receiver.
 func (r *MemoryRepository) ListRuntimeIdentities(_ context.Context, userID RuntimeUserID) ([]RuntimeIdentity, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -365,6 +400,8 @@ func (r *MemoryRepository) ListRuntimeIdentities(_ context.Context, userID Runti
 	return out, nil
 }
 
+// MemoryRepository.SaveRuntimeAuthSession persists data for runtime auth session for the
+// MemoryRepository receiver.
 func (r *MemoryRepository) SaveRuntimeAuthSession(_ context.Context, session RuntimeAuthSession) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -372,6 +409,8 @@ func (r *MemoryRepository) SaveRuntimeAuthSession(_ context.Context, session Run
 	return nil
 }
 
+// MemoryRepository.GetRuntimeAuthSession returns runtime auth session for the MemoryRepository
+// receiver.
 func (r *MemoryRepository) GetRuntimeAuthSession(_ context.Context, id RuntimeAuthSessionID) (RuntimeAuthSession, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -379,6 +418,8 @@ func (r *MemoryRepository) GetRuntimeAuthSession(_ context.Context, id RuntimeAu
 	return session, ok, nil
 }
 
+// MemoryRepository.GetRuntimeAuthSessionByTokenHash returns runtime auth session by token hash
+// for the MemoryRepository receiver.
 func (r *MemoryRepository) GetRuntimeAuthSessionByTokenHash(_ context.Context, tokenHash string) (RuntimeAuthSession, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -390,6 +431,8 @@ func (r *MemoryRepository) GetRuntimeAuthSessionByTokenHash(_ context.Context, t
 	return RuntimeAuthSession{}, false, nil
 }
 
+// MemoryRepository.ListRuntimeAuthSessions lists runtime auth sessions for the
+// MemoryRepository receiver.
 func (r *MemoryRepository) ListRuntimeAuthSessions(_ context.Context, userID RuntimeUserID) ([]RuntimeAuthSession, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

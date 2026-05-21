@@ -35,10 +35,13 @@ type bundledServiceManager struct {
 	statuses map[string]bundledServiceStatus
 }
 
+// newBundledServiceManager implements the new bundled service manager operation.
 func newBundledServiceManager() *bundledServiceManager {
 	return &bundledServiceManager{statuses: map[string]bundledServiceStatus{}}
 }
 
+// bundledServiceManager.ApplyPluginState implements the apply plugin state operation for the
+// bundledServiceManager receiver.
 func (m *bundledServiceManager) ApplyPluginState(ctx context.Context, cfg Config, pluginID string, enabled bool) bundledServiceStatus {
 	if m == nil {
 		return bundledServiceStatus{}
@@ -53,6 +56,7 @@ func (m *bundledServiceManager) ApplyPluginState(ctx context.Context, cfg Config
 	return m.disablePixelle(pluginID)
 }
 
+// bundledServiceManager.Status implements the status operation for the bundledServiceManager receiver.
 func (m *bundledServiceManager) Status(pluginID string) (bundledServiceStatus, bool) {
 	if m == nil {
 		return bundledServiceStatus{}, false
@@ -63,6 +67,8 @@ func (m *bundledServiceManager) Status(pluginID string) (bundledServiceStatus, b
 	return status, ok
 }
 
+// bundledServiceManager.ensurePixelle implements the ensure pixelle operation for the
+// bundledServiceManager receiver.
 func (m *bundledServiceManager) ensurePixelle(ctx context.Context, cfg Config, pluginID string) bundledServiceStatus {
 	now := time.Now().UTC().Format(time.RFC3339)
 	status := bundledServiceStatus{PluginID: pluginID, Name: "Pixelle Video", Enabled: true, State: "starting", UpdatedAt: now}
@@ -114,6 +120,8 @@ func (m *bundledServiceManager) ensurePixelle(ctx context.Context, cfg Config, p
 	return status
 }
 
+// bundledServiceManager.disablePixelle implements the disable pixelle operation for the
+// bundledServiceManager receiver.
 func (m *bundledServiceManager) disablePixelle(pluginID string) bundledServiceStatus {
 	status := bundledServiceStatus{
 		PluginID:  pluginID,
@@ -127,6 +135,8 @@ func (m *bundledServiceManager) disablePixelle(pluginID string) bundledServiceSt
 	return status
 }
 
+// bundledServiceManager.setStatus implements the set status operation for the
+// bundledServiceManager receiver.
 func (m *bundledServiceManager) setStatus(status bundledServiceStatus) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -136,11 +146,13 @@ func (m *bundledServiceManager) setStatus(status bundledServiceStatus) {
 	m.statuses[status.PluginID] = status
 }
 
+// isPixellePluginID implements the is pixelle plugin id operation.
 func isPixellePluginID(pluginID string) bool {
 	pluginID = strings.TrimSpace(pluginID)
 	return pluginID == pixellePluginID || pluginID == pixellePluginName
 }
 
+// pixelleHTTPReady implements the pixelle http ready operation.
 func pixelleHTTPReady(ctx context.Context, baseURL string) bool {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
@@ -164,6 +176,7 @@ func pixelleHTTPReady(ctx context.Context, baseURL string) bool {
 	return false
 }
 
+// pixelleImageAPIReady implements the pixelle image api ready operation.
 func pixelleImageAPIReady(ctx context.Context, imageAPIURL string) bool {
 	imageAPIURL = strings.TrimSpace(imageAPIURL)
 	if imageAPIURL == "" {
@@ -184,6 +197,7 @@ func pixelleImageAPIReady(ctx context.Context, imageAPIURL string) bool {
 	return localhostPortOpen("4598")
 }
 
+// pixelleServiceDir implements the pixelle service dir operation.
 func pixelleServiceDir(cfg Config) string {
 	if env := strings.TrimSpace(os.Getenv("PIXELLE_VIDEO_DIR")); env != "" {
 		return filepath.Clean(env)
@@ -195,6 +209,7 @@ func pixelleServiceDir(cfg Config) string {
 	return filepath.Join(home, ".tastecode", "services", "pixelle-video")
 }
 
+// pixelleCheckoutState implements the pixelle checkout state operation.
 func pixelleCheckoutState(serviceDir string) string {
 	if strings.TrimSpace(serviceDir) == "" {
 		return "missing"
@@ -215,6 +230,7 @@ func pixelleCheckoutState(serviceDir string) string {
 	return "invalid"
 }
 
+// localhostPortOpen implements the localhost port open operation.
 func localhostPortOpen(port string) bool {
 	port = strings.TrimSpace(port)
 	if port == "" {
@@ -228,6 +244,7 @@ func localhostPortOpen(port string) bool {
 	return true
 }
 
+// firstNonEmptyBundledService implements the first non empty bundled service operation.
 func firstNonEmptyBundledService(values ...string) string {
 	for _, value := range values {
 		if trimmed := strings.TrimSpace(value); trimmed != "" {

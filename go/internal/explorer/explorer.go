@@ -108,13 +108,20 @@ type JobFunc struct {
 	RunFunction func(context.Context, string) (PartialSnapshot, error)
 }
 
+// JobFunc.Name implements the name operation for the JobFunc receiver.
 func (j JobFunc) Name() string { return j.JobName }
+
+// JobFunc.Critical implements the critical operation for the JobFunc receiver.
 func (j JobFunc) Critical() bool {
 	return j.IsCritical
 }
+
+// JobFunc.Timeout implements the timeout operation for the JobFunc receiver.
 func (j JobFunc) Timeout() time.Duration {
 	return j.JobTimeout
 }
+
+// JobFunc.Run runs run for the JobFunc receiver.
 func (j JobFunc) Run(ctx context.Context, root string) (PartialSnapshot, error) {
 	if j.RunFunction == nil {
 		return PartialSnapshot{}, nil
@@ -142,6 +149,7 @@ type cacheEntry struct {
 	created  time.Time
 }
 
+// NewRunner constructs and returns runner.
 func NewRunner(options Options) *Runner {
 	if options.Concurrency <= 0 {
 		options.Concurrency = runtime.NumCPU()
@@ -164,6 +172,7 @@ func NewRunner(options Options) *Runner {
 	return &Runner{options: options, cache: make(map[string]cacheEntry)}
 }
 
+// Runner.Explore implements the explore operation for the Runner receiver.
 func (r *Runner) Explore(ctx context.Context, root string) (*CodebaseSnapshot, error) {
 	if r == nil {
 		r = NewRunner(Options{})
@@ -252,6 +261,7 @@ func (r *Runner) Explore(ctx context.Context, root string) (*CodebaseSnapshot, e
 	return snapshot, nil
 }
 
+// Runner.Invalidate implements the invalidate operation for the Runner receiver.
 func (r *Runner) Invalidate(root string) {
 	if r == nil {
 		return
@@ -268,6 +278,7 @@ func (r *Runner) Invalidate(root string) {
 	r.mu.Unlock()
 }
 
+// CodebaseSnapshot.Clone clones clone for the CodebaseSnapshot receiver.
 func (s *CodebaseSnapshot) Clone() *CodebaseSnapshot {
 	if s == nil {
 		return nil
@@ -287,6 +298,7 @@ func (s *CodebaseSnapshot) Clone() *CodebaseSnapshot {
 	return &clone
 }
 
+// CodebaseSnapshot.merge implements the merge operation for the CodebaseSnapshot receiver.
 func (s *CodebaseSnapshot) merge(jobName string, partial PartialSnapshot) {
 	for lang, count := range partial.Languages {
 		if s.Languages == nil {
@@ -311,6 +323,7 @@ func (s *CodebaseSnapshot) merge(jobName string, partial PartialSnapshot) {
 	}
 }
 
+// CodebaseSnapshot.normalize implements the normalize operation for the CodebaseSnapshot receiver.
 func (s *CodebaseSnapshot) normalize() {
 	sort.Slice(s.Files, func(i, j int) bool { return s.Files[i].Path < s.Files[j].Path })
 	sort.Strings(s.RecentFiles)
@@ -326,6 +339,7 @@ func (s *CodebaseSnapshot) normalize() {
 	})
 }
 
+// DefaultJobs implements the default jobs operation.
 func DefaultJobs() []Job {
 	return []Job{
 		GitJob{},
@@ -337,9 +351,16 @@ func DefaultJobs() []Job {
 
 type GitJob struct{}
 
-func (GitJob) Name() string           { return "git" }
-func (GitJob) Critical() bool         { return false }
+// GitJob.Name implements the name operation for the GitJob receiver.
+func (GitJob) Name() string { return "git" }
+
+// GitJob.Critical implements the critical operation for the GitJob receiver.
+func (GitJob) Critical() bool { return false }
+
+// GitJob.Timeout implements the timeout operation for the GitJob receiver.
 func (GitJob) Timeout() time.Duration { return 3 * time.Second }
+
+// GitJob.Run runs run for the GitJob receiver.
 func (GitJob) Run(ctx context.Context, root string) (PartialSnapshot, error) {
 	gitRoot, _ := runGit(ctx, root, 16*1024, "rev-parse", "--show-toplevel")
 	branch, _ := runGit(ctx, root, 16*1024, "rev-parse", "--abbrev-ref", "HEAD")
@@ -366,9 +387,16 @@ type FileInventoryJob struct {
 	RecentLimit int
 }
 
-func (FileInventoryJob) Name() string           { return "files" }
-func (FileInventoryJob) Critical() bool         { return false }
+// FileInventoryJob.Name implements the name operation for the FileInventoryJob receiver.
+func (FileInventoryJob) Name() string { return "files" }
+
+// FileInventoryJob.Critical implements the critical operation for the FileInventoryJob receiver.
+func (FileInventoryJob) Critical() bool { return false }
+
+// FileInventoryJob.Timeout implements the timeout operation for the FileInventoryJob receiver.
 func (FileInventoryJob) Timeout() time.Duration { return 5 * time.Second }
+
+// FileInventoryJob.Run runs run for the FileInventoryJob receiver.
 func (j FileInventoryJob) Run(ctx context.Context, root string) (PartialSnapshot, error) {
 	limit := j.Limit
 	if limit <= 0 {
@@ -435,9 +463,16 @@ func (j FileInventoryJob) Run(ctx context.Context, root string) (PartialSnapshot
 
 type ConfigJob struct{}
 
-func (ConfigJob) Name() string           { return "configs" }
-func (ConfigJob) Critical() bool         { return false }
+// ConfigJob.Name implements the name operation for the ConfigJob receiver.
+func (ConfigJob) Name() string { return "configs" }
+
+// ConfigJob.Critical implements the critical operation for the ConfigJob receiver.
+func (ConfigJob) Critical() bool { return false }
+
+// ConfigJob.Timeout implements the timeout operation for the ConfigJob receiver.
 func (ConfigJob) Timeout() time.Duration { return 2 * time.Second }
+
+// ConfigJob.Run runs run for the ConfigJob receiver.
 func (ConfigJob) Run(ctx context.Context, root string) (PartialSnapshot, error) {
 	known := map[string]string{
 		"go.mod":                   "go-module",
@@ -469,9 +504,16 @@ func (ConfigJob) Run(ctx context.Context, root string) (PartialSnapshot, error) 
 
 type FeatureJob struct{}
 
-func (FeatureJob) Name() string           { return "features" }
-func (FeatureJob) Critical() bool         { return false }
+// FeatureJob.Name implements the name operation for the FeatureJob receiver.
+func (FeatureJob) Name() string { return "features" }
+
+// FeatureJob.Critical implements the critical operation for the FeatureJob receiver.
+func (FeatureJob) Critical() bool { return false }
+
+// FeatureJob.Timeout implements the timeout operation for the FeatureJob receiver.
 func (FeatureJob) Timeout() time.Duration { return 2 * time.Second }
+
+// FeatureJob.Run runs run for the FeatureJob receiver.
 func (FeatureJob) Run(ctx context.Context, root string) (PartialSnapshot, error) {
 	areas := map[string][]string{
 		"api":     {"internal/api"},
@@ -503,6 +545,7 @@ func (FeatureJob) Run(ctx context.Context, root string) (PartialSnapshot, error)
 	return partial, nil
 }
 
+// runGit implements the run git operation.
 func runGit(ctx context.Context, root string, maxBytes int, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
@@ -520,6 +563,7 @@ func runGit(ctx context.Context, root string, maxBytes int, args ...string) (str
 	return strings.TrimSpace(text), nil
 }
 
+// isNotGitRepositoryOutput implements the is not git repository output operation.
 func isNotGitRepositoryOutput(output string) bool {
 	lower := strings.ToLower(output)
 	return strings.Contains(lower, "not a git repository") ||
@@ -527,6 +571,7 @@ func isNotGitRepositoryOutput(output string) bool {
 		strings.Contains(lower, "no such path")
 }
 
+// ShouldSkipDir reports whether skip dir.
 func ShouldSkipDir(name string) bool {
 	switch name {
 	case ".git", ".tastecode", ".cache", "node_modules", "vendor", "dist", "build", "target", ".next":
@@ -536,6 +581,7 @@ func ShouldSkipDir(name string) bool {
 	}
 }
 
+// ShouldSkipFile reports whether skip file.
 func ShouldSkipFile(name string) bool {
 	switch name {
 	case ".DS_Store":
@@ -545,6 +591,7 @@ func ShouldSkipFile(name string) bool {
 	}
 }
 
+// LanguageForPath implements the language for path operation.
 func LanguageForPath(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".go":

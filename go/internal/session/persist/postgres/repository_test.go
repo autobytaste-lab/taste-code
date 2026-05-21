@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestWithDefaultOperationDeadline verifies the behavior covered by with default operation deadline.
 func TestWithDefaultOperationDeadline(t *testing.T) {
 	ctx, cancel := withDefaultOperationDeadline(context.Background())
 	defer cancel()
@@ -41,6 +42,7 @@ func TestWithDefaultOperationDeadline(t *testing.T) {
 	}
 }
 
+// TestRepositoryIntegration verifies the behavior covered by repository integration.
 func TestRepositoryIntegration(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv(config.DefaultSessionPersistencePostgresDsnEnv))
 	if dsn == "" {
@@ -100,6 +102,8 @@ func TestRepositoryIntegration(t *testing.T) {
 	}
 }
 
+// TestRepositoryConcurrentAppendsAcrossConnections verifies the behavior covered by repository
+// concurrent appends across connections.
 func TestRepositoryConcurrentAppendsAcrossConnections(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv(config.DefaultSessionPersistencePostgresDsnEnv))
 	if dsn == "" {

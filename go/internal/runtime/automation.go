@@ -104,6 +104,7 @@ type automationResult struct {
 	Next      []string                 `json:"next,omitempty"`
 }
 
+// handleAutomationBuiltin implements the handle automation builtin operation.
 func handleAutomationBuiltin(input string) (string, error) {
 	var params automationInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -125,6 +126,7 @@ func handleAutomationBuiltin(input string) (string, error) {
 	}
 }
 
+// startAutomationRun implements the start automation run operation.
 func startAutomationRun(params automationInput) (string, error) {
 	cwd, err := automationCWD(params.CWD)
 	if err != nil {
@@ -187,6 +189,7 @@ func startAutomationRun(params automationInput) (string, error) {
 	return automationResultFromState(state, "start", launched.Team)
 }
 
+// automationStatus implements the automation status operation.
 func automationStatus(params automationInput) (string, error) {
 	cwd, err := automationCWD(params.CWD)
 	if err != nil {
@@ -213,6 +216,7 @@ func automationStatus(params automationInput) (string, error) {
 	return resultRaw, nil
 }
 
+// continueAutomationRun implements the continue automation run operation.
 func continueAutomationRun(params automationInput) (string, error) {
 	cwd, err := automationCWD(params.CWD)
 	if err != nil {
@@ -267,6 +271,7 @@ func continueAutomationRun(params automationInput) (string, error) {
 	return automationResultFromState(state, "continue", launched.Team)
 }
 
+// launchAutomationPhase implements the launch automation phase operation.
 func launchAutomationPhase(state automationState, params automationInput) (automationPhaseLaunch, error) {
 	if state.Current == nil {
 		return automationPhaseLaunch{}, fmt.Errorf("automation has no current phase")
@@ -315,6 +320,7 @@ func launchAutomationPhase(state automationState, params automationInput) (autom
 	return launch, nil
 }
 
+// profileAutomationPhase implements the profile automation phase operation.
 func profileAutomationPhase(objective string, state automationState, params automationInput) automationTaskProfile {
 	text := strings.ToLower(strings.Join([]string{
 		objective,
@@ -380,6 +386,7 @@ func profileAutomationPhase(objective string, state automationState, params auto
 	}
 }
 
+// automationTaskKind implements the automation task kind operation.
 func automationTaskKind(text string) string {
 	switch {
 	case containsAny(text, "security", "auth", "permission", "vulnerability", "secrets", "oauth"):
@@ -401,6 +408,7 @@ func automationTaskKind(text string) string {
 	}
 }
 
+// automationComplexityScore implements the automation complexity score operation.
 func automationComplexityScore(text string, state automationState) (int, []string) {
 	score := 1
 	reasons := []string{"default phase execution requires at least a small team"}
@@ -441,6 +449,7 @@ func automationComplexityScore(text string, state automationState) (int, []strin
 	return score, reasons
 }
 
+// automationProfileLanes implements the automation profile lanes operation.
 func automationProfileLanes(objective string, state automationState, profile automationTaskProfile, params automationInput) []autonomousLaneIn {
 	baseObjective := automationPhasePrompt(objective, state)
 	templates := automationLaneTemplates(profile.Kind)
@@ -479,6 +488,7 @@ func automationProfileLanes(objective string, state automationState, profile aut
 	return lanes
 }
 
+// automationLaneTemplates implements the automation lane templates operation.
 func automationLaneTemplates(kind string) []autonomousLaneIn {
 	switch kind {
 	case "architecture_discovery":
@@ -543,6 +553,7 @@ func automationLaneTemplates(kind string) []autonomousLaneIn {
 	}
 }
 
+// automationLanePrompt implements the automation lane prompt operation.
 func automationLanePrompt(baseObjective string, state automationState, profile automationTaskProfile, lane autonomousLaneIn) string {
 	phase := automationPhaseText(state.Current)
 	return fmt.Sprintf(`%s
@@ -575,6 +586,7 @@ Worker/team contract:
 - Keep the result production-focused for this phase.`, baseObjective, profile.Kind, profile.Complexity, profile.LaneCount, automationGraphPromptLine(profile.Graph), phase, lane.Name, lane.Description)
 }
 
+// automationGraphProfileForCWD implements the automation graph profile for cwd operation.
 func automationGraphProfileForCWD(cwd string) *automationGraphProfile {
 	stats, err := knowledgegraph.Status(cwd)
 	if err != nil || !stats.Exists {
@@ -589,6 +601,7 @@ func automationGraphProfileForCWD(cwd string) *automationGraphProfile {
 	}
 }
 
+// automationGraphPromptLine implements the automation graph prompt line operation.
 func automationGraphPromptLine(profile *automationGraphProfile) string {
 	if profile == nil || !profile.Exists {
 		return "- Knowledge graph: not built; build or fall back to focused file/search tools when useful."
@@ -600,6 +613,7 @@ func automationGraphPromptLine(profile *automationGraphProfile) string {
 	return fmt.Sprintf("- Knowledge graph: %s (%d nodes, %d edges).", status, profile.NodeCount, profile.EdgeCount)
 }
 
+// createAutomationWorkers implements the create automation workers operation.
 func createAutomationWorkers(state automationState, profile automationTaskProfile) ([]string, error) {
 	if profile.WorkerCount <= 0 {
 		return nil, nil
@@ -640,6 +654,7 @@ func createAutomationWorkers(state automationState, profile automationTaskProfil
 	return ids, nil
 }
 
+// automationWorkerSnapshots implements the automation worker snapshots operation.
 func automationWorkerSnapshots(workerIDs []string) []map[string]interface{} {
 	workers := make([]map[string]interface{}, 0, len(workerIDs))
 	for _, workerID := range workerIDs {
@@ -656,6 +671,7 @@ func automationWorkerSnapshots(workerIDs []string) []map[string]interface{} {
 	return workers
 }
 
+// automationPhaseText implements the automation phase text operation.
 func automationPhaseText(phase *automationPhase) string {
 	if phase == nil {
 		return ""
@@ -663,6 +679,7 @@ func automationPhaseText(phase *automationPhase) string {
 	return strings.TrimSpace(strings.Join([]string{phase.Number, phase.Name, phase.Status}, " "))
 }
 
+// containsAny implements the contains any operation.
 func containsAny(text string, needles ...string) bool {
 	for _, needle := range needles {
 		if strings.Contains(text, needle) {
@@ -672,6 +689,7 @@ func containsAny(text string, needles ...string) bool {
 	return false
 }
 
+// countContainsAny implements the count contains any operation.
 func countContainsAny(text string, needles ...string) int {
 	count := 0
 	for _, needle := range needles {
@@ -682,6 +700,7 @@ func countContainsAny(text string, needles ...string) int {
 	return count
 }
 
+// firstNonEmpty implements the first non empty operation.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -691,6 +710,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// automationPhasePrompt implements the automation phase prompt operation.
 func automationPhasePrompt(objective string, state automationState) string {
 	current := state.Current
 	phaseLabel := "unknown"
@@ -721,6 +741,7 @@ Automation run: %s
 Mode: %s`, phaseLabel, phaseName, objective, state.PlanningDir, state.PlanningDir, state.RunID, mode)
 }
 
+// discoverAutomationPhases implements the discover automation phases operation.
 func discoverAutomationPhases(cwd, planningDir, objective string) ([]automationPhase, []string, error) {
 	roadmap := automationPlanningFile(cwd, planningDir, "ROADMAP.md")
 	content, err := os.ReadFile(roadmap)
@@ -749,6 +770,7 @@ func discoverAutomationPhases(cwd, planningDir, objective string) ([]automationP
 	return phases, nil, nil
 }
 
+// bootstrapAutomationPlanning implements the bootstrap automation planning operation.
 func bootstrapAutomationPlanning(cwd, planningDir, objective string) ([]string, error) {
 	planningRoot := planningDir
 	if !filepath.IsAbs(planningRoot) {
@@ -787,6 +809,7 @@ func bootstrapAutomationPlanning(cwd, planningDir, objective string) ([]string, 
 	return created, nil
 }
 
+// automationProjectName implements the automation project name operation.
 func automationProjectName(cwd string) string {
 	base := strings.TrimSpace(filepath.Base(cwd))
 	if base == "" || base == "." || base == string(filepath.Separator) {
@@ -795,6 +818,7 @@ func automationProjectName(cwd string) string {
 	return base
 }
 
+// automationProjectSignals implements the automation project signals operation.
 func automationProjectSignals(cwd string) []string {
 	entries, err := os.ReadDir(cwd)
 	if err != nil {
@@ -822,6 +846,7 @@ func automationProjectSignals(cwd string) []string {
 	return signals
 }
 
+// automationProjectDocument implements the automation project document operation.
 func automationProjectDocument(projectName, objective, cwd string, signals []string, now string) string {
 	if len(signals) == 0 {
 		signals = []string{"No framework files detected yet"}
@@ -847,6 +872,7 @@ Workspace: %s
 `, projectName, now, cwd, objective, "- "+strings.Join(signals, "\n- "))
 }
 
+// automationRequirementsDocument implements the automation requirements document operation.
 func automationRequirementsDocument(projectName, objective, now string) string {
 	return fmt.Sprintf(`# %s Requirements
 
@@ -867,6 +893,7 @@ Generated: %s
 `, projectName, now, objective)
 }
 
+// automationRoadmapDocument implements the automation roadmap document operation.
 func automationRoadmapDocument(projectName, objective, now string) string {
 	return fmt.Sprintf(`# Project Roadmap
 
@@ -909,6 +936,7 @@ Objective: %s
 `, now, projectName, objective)
 }
 
+// automationStateDocument implements the automation state document operation.
 func automationStateDocument(projectName, now string) string {
 	return fmt.Sprintf(`# %s State
 
@@ -924,6 +952,7 @@ Last Activity: %s -- New-project planning bootstrapped.
 `, projectName, now)
 }
 
+// parseRoadmapPhases implements the parse roadmap phases operation.
 func parseRoadmapPhases(content string) []automationPhase {
 	headingRe := regexp.MustCompile(`(?i)^#{2,6}\s*(?:phase\s*)?([0-9]+(?:\.[0-9]+)*)[\).:\-\s]+(.+?)\s*$`)
 	phaseWordRe := regexp.MustCompile(`(?i)^#{1,6}\s*phase\s+([0-9]+(?:\.[0-9]+)*)\s*(?:[:\-]\s*)?(.+?)\s*$`)
@@ -960,6 +989,7 @@ func parseRoadmapPhases(content string) []automationPhase {
 	return phases
 }
 
+// parseRoadmapTableRow implements the parse roadmap table row operation.
 func parseRoadmapTableRow(row string) (automationPhase, bool) {
 	cells := strings.Split(strings.Trim(row, "|"), "|")
 	for i := range cells {
@@ -985,6 +1015,7 @@ func parseRoadmapTableRow(row string) (automationPhase, bool) {
 	return automationPhase{Number: number, Name: cleanupPhaseName(cells[1]), Status: status, Complete: isAutomationComplete(status)}, true
 }
 
+// tableStatus implements the table status operation.
 func tableStatus(cells []string) string {
 	for _, cell := range cells {
 		lower := strings.ToLower(cell)
@@ -998,6 +1029,7 @@ func tableStatus(cells []string) string {
 	return strings.TrimSpace(strings.Join(cells, " | "))
 }
 
+// cleanupPhaseName implements the cleanup phase name operation.
 func cleanupPhaseName(name string) string {
 	name = strings.TrimSpace(name)
 	name = strings.Trim(name, "`")
@@ -1008,11 +1040,13 @@ func cleanupPhaseName(name string) string {
 	return name
 }
 
+// isAutomationComplete implements the is automation complete operation.
 func isAutomationComplete(value string) bool {
 	lower := strings.ToLower(value)
 	return strings.Contains(value, "✅") || strings.Contains(lower, "[x]") || strings.Contains(lower, "complete") || strings.Contains(lower, "done")
 }
 
+// filterAutomationPhases implements the filter automation phases operation.
 func filterAutomationPhases(phases []automationPhase, from, to, only string) []automationPhase {
 	from = strings.TrimSpace(from)
 	to = strings.TrimSpace(to)
@@ -1036,6 +1070,7 @@ func filterAutomationPhases(phases []automationPhase, from, to, only string) []a
 	return filtered
 }
 
+// nextAutomationPhase implements the next automation phase operation.
 func nextAutomationPhase(state automationState) *automationPhase {
 	if state.Current == nil {
 		return nil
@@ -1049,6 +1084,7 @@ func nextAutomationPhase(state automationState) *automationPhase {
 	return nil
 }
 
+// automationPhaseLess implements the automation phase less operation.
 func automationPhaseLess(left, right string) bool {
 	leftNum, leftErr := strconv.ParseFloat(strings.TrimSpace(left), 64)
 	rightNum, rightErr := strconv.ParseFloat(strings.TrimSpace(right), 64)
@@ -1058,10 +1094,12 @@ func automationPhaseLess(left, right string) bool {
 	return strings.TrimSpace(left) < strings.TrimSpace(right)
 }
 
+// phaseNumberEqual implements the phase number equal operation.
 func phaseNumberEqual(left, right string) bool {
 	return strings.EqualFold(strings.TrimSpace(left), strings.TrimSpace(right))
 }
 
+// automationCWD implements the automation cwd operation.
 func automationCWD(cwd string) (string, error) {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -1074,6 +1112,7 @@ func automationCWD(cwd string) (string, error) {
 	return filepath.Abs(cwd)
 }
 
+// normalizePlanningDir implements the normalize planning dir operation.
 func normalizePlanningDir(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1085,6 +1124,7 @@ func normalizePlanningDir(value string) string {
 	return strings.Trim(value, string(filepath.Separator))
 }
 
+// automationPlanningFile implements the automation planning file operation.
 func automationPlanningFile(cwd, planningDir, name string) string {
 	if filepath.IsAbs(planningDir) {
 		return filepath.Join(planningDir, name)
@@ -1092,14 +1132,17 @@ func automationPlanningFile(cwd, planningDir, name string) string {
 	return filepath.Join(cwd, planningDir, name)
 }
 
+// automationStateDir implements the automation state dir operation.
 func automationStateDir(cwd string) string {
 	return filepath.Join(cwd, ".tastecode", "automation")
 }
 
+// automationStatePath implements the automation state path operation.
 func automationStatePath(cwd, runID string) string {
 	return filepath.Join(automationStateDir(cwd), runID+".json")
 }
 
+// saveAutomationState implements the save automation state operation.
 func saveAutomationState(state automationState) error {
 	state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	dir := automationStateDir(state.CWD)
@@ -1118,6 +1161,7 @@ func saveAutomationState(state automationState) error {
 	return os.Rename(tmp, path)
 }
 
+// loadAutomationState implements the load automation state operation.
 func loadAutomationState(cwd, runID string) (automationState, string, error) {
 	runID = strings.TrimSpace(runID)
 	path := ""
@@ -1141,6 +1185,7 @@ func loadAutomationState(cwd, runID string) (automationState, string, error) {
 	return state, path, nil
 }
 
+// latestAutomationStatePath implements the latest automation state path operation.
 func latestAutomationStatePath(cwd string) (string, error) {
 	dir := automationStateDir(cwd)
 	entries, err := os.ReadDir(dir)
@@ -1168,6 +1213,7 @@ func latestAutomationStatePath(cwd string) (string, error) {
 	return latestPath, nil
 }
 
+// automationTeamSnapshot implements the automation team snapshot operation.
 func automationTeamSnapshot(teamID string) map[string]interface{} {
 	teamID = strings.TrimSpace(teamID)
 	if teamID == "" {
@@ -1184,6 +1230,7 @@ func automationTeamSnapshot(teamID string) map[string]interface{} {
 	return team
 }
 
+// refreshAutomationStatus implements the refresh automation status operation.
 func refreshAutomationStatus(state *automationState, team map[string]interface{}) {
 	if state == nil || team == nil {
 		return
@@ -1199,6 +1246,7 @@ func refreshAutomationStatus(state *automationState, team map[string]interface{}
 	}
 }
 
+// automationResultFromState implements the automation result from state operation.
 func automationResultFromState(state automationState, action string, team map[string]interface{}) (string, error) {
 	path := automationStatePath(state.CWD, state.RunID)
 	next := []string{"/automation status " + state.RunID}

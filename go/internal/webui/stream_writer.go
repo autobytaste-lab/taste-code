@@ -19,6 +19,7 @@ type streamWriter struct {
 	pendingFlush  bool
 }
 
+// streamWriter.Write writes data for write for the streamWriter receiver.
 func (w *streamWriter) Write(event streamEvent) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -30,6 +31,8 @@ func (w *streamWriter) Write(event streamEvent) {
 	}
 }
 
+// streamWriter.shouldFlushLocked implements the should flush locked operation for the
+// streamWriter receiver.
 func (w *streamWriter) shouldFlushLocked(event streamEvent) bool {
 	if w.flusher == nil {
 		return false
@@ -52,12 +55,14 @@ func (w *streamWriter) shouldFlushLocked(event streamEvent) bool {
 	return false
 }
 
+// streamWriter.flushLocked implements the flush locked operation for the streamWriter receiver.
 func (w *streamWriter) flushLocked() {
 	w.flusher.Flush()
 	w.lastFlush = time.Now()
 	w.pendingFlush = false
 }
 
+// streamWriter.Flush implements the flush operation for the streamWriter receiver.
 func (w *streamWriter) Flush() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -67,6 +72,7 @@ func (w *streamWriter) Flush() {
 	w.flushLocked()
 }
 
+// streamEventFlushesImmediately implements the stream event flushes immediately operation.
 func streamEventFlushesImmediately(event streamEvent) bool {
 	switch event.Type {
 	case "text", "thinking", "reasoning":
@@ -76,6 +82,7 @@ func streamEventFlushesImmediately(event streamEvent) bool {
 	}
 }
 
+// submitResultFromTUI implements the submit result from tui operation.
 func submitResultFromTUI(result tui.BubbleREPLSubmitResult, turnSummary *turnSummaryDTO) *submitResultDTO {
 	tools := make([]toolDTO, 0, len(result.Tools))
 	for _, tool := range result.Tools {
@@ -90,6 +97,7 @@ func submitResultFromTUI(result tui.BubbleREPLSubmitResult, turnSummary *turnSum
 	}
 }
 
+// contextFromTUI implements the context from tui operation.
 func contextFromTUI(contextWindow tui.BubbleREPLContextWindow) contextDTO {
 	used := contextWindow.Used
 	rawUsed := uint32(0)
@@ -106,6 +114,7 @@ func contextFromTUI(contextWindow tui.BubbleREPLContextWindow) contextDTO {
 	}
 }
 
+// toolFromTUI implements the tool from tui operation.
 func toolFromTUI(tool tui.BubbleREPLToolBlock) *toolDTO {
 	name := strings.TrimSpace(tool.Name)
 	if name == "" {
@@ -123,6 +132,7 @@ func toolFromTUI(tool tui.BubbleREPLToolBlock) *toolDTO {
 	}
 }
 
+// tokenSpeedFromTUI implements the token speed from tui operation.
 func tokenSpeedFromTUI(speed tui.BubbleREPLTokenSpeed) *tokenSpeedDTO {
 	return &tokenSpeedDTO{
 		OutputTokens:       speed.OutputTokens,
@@ -133,6 +143,7 @@ func tokenSpeedFromTUI(speed tui.BubbleREPLTokenSpeed) *tokenSpeedDTO {
 	}
 }
 
+// compactionFromTUI implements the compaction from tui operation.
 func compactionFromTUI(event tui.BubbleREPLCompactionEvent) *compactionDTO {
 	return &compactionDTO{
 		Reason:              event.Reason,
@@ -144,6 +155,7 @@ func compactionFromTUI(event tui.BubbleREPLCompactionEvent) *compactionDTO {
 	}
 }
 
+// workforceFromTUI implements the workforce from tui operation.
 func workforceFromTUI(event tui.BubbleREPLWorkforceEvent) *workforceDTO {
 	return &workforceDTO{
 		Source: event.Source,
@@ -152,6 +164,7 @@ func workforceFromTUI(event tui.BubbleREPLWorkforceEvent) *workforceDTO {
 	}
 }
 
+// providerFromTUI implements the provider from tui operation.
 func providerFromTUI(provider *tui.BubbleREPLProviderInfo) *providerDTO {
 	if provider == nil {
 		return nil

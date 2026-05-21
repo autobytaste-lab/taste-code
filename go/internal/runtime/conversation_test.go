@@ -22,6 +22,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// newConversationTestClient implements the new conversation test client operation.
 func newConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
 
@@ -43,6 +44,8 @@ func newConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	return client
 }
 
+// newConversationTestClientWithCompactWindow implements the new conversation test client with
+// compact window operation.
 func newConversationTestClientWithCompactWindow(t *testing.T, baseURL string, compactWindow uint32) *api.Client {
 	t.Helper()
 
@@ -72,6 +75,8 @@ func newConversationTestClientWithCompactWindow(t *testing.T, baseURL string, co
 	return client
 }
 
+// newLocalResponsesConversationTestClient implements the new local responses conversation test
+// client operation.
 func newLocalResponsesConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -102,6 +107,8 @@ func newLocalResponsesConversationTestClient(t *testing.T, baseURL string) *api.
 	return client
 }
 
+// newOpenAIResponsesConversationTestClient implements the new open ai responses conversation
+// test client operation.
 func newOpenAIResponsesConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
 	t.Setenv("OPENAI_API_KEY", "sk-test")
@@ -126,6 +133,8 @@ func newOpenAIResponsesConversationTestClient(t *testing.T, baseURL string) *api
 	return client
 }
 
+// newOpenAICompatibleChatConversationTestClient implements the new open ai compatible chat
+// conversation test client operation.
 func newOpenAICompatibleChatConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
 	t.Setenv("OPENAI_API_KEY", "sk-test")
@@ -150,6 +159,8 @@ func newOpenAICompatibleChatConversationTestClient(t *testing.T, baseURL string)
 	return client
 }
 
+// newLocalOpenAICompatibleChatConversationTestClient implements the new local open ai
+// compatible chat conversation test client operation.
 func newLocalOpenAICompatibleChatConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
 	t.Setenv("OPENAI_API_KEY", "")
@@ -181,6 +192,7 @@ func newLocalOpenAICompatibleChatConversationTestClient(t *testing.T, baseURL st
 	return client
 }
 
+// writeSSE implements the write sse operation.
 func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 	t.Helper()
 
@@ -197,48 +209,65 @@ type recordingSessionRepository struct {
 	snapshots int
 }
 
+// recordingSessionRepository.Create creates create for the recordingSessionRepository receiver.
 func (r *recordingSessionRepository) Create(context.Context, persist.CreateSessionRequest) (persist.LoadedSession, error) {
 	return persist.LoadedSession{}, nil
 }
 
+// recordingSessionRepository.Load loads data for load for the recordingSessionRepository receiver.
 func (r *recordingSessionRepository) Load(context.Context, persist.SessionRef) (persist.LoadedSession, error) {
 	return persist.LoadedSession{}, nil
 }
 
+// recordingSessionRepository.List lists list for the recordingSessionRepository receiver.
 func (r *recordingSessionRepository) List(context.Context, persist.ListSessionsQuery) ([]persist.SessionSummary, error) {
 	return nil, nil
 }
 
+// recordingSessionRepository.SaveSnapshot persists data for snapshot for the
+// recordingSessionRepository receiver.
 func (r *recordingSessionRepository) SaveSnapshot(context.Context, persist.SessionHandle, *session.Session) error {
 	r.snapshots++
 	return nil
 }
 
+// recordingSessionRepository.AppendMessage appends message for the recordingSessionRepository
+// receiver.
 func (r *recordingSessionRepository) AppendMessage(_ context.Context, _ persist.SessionHandle, msg types.ConversationMessage) error {
 	r.appended = append(r.appended, msg)
 	return nil
 }
 
+// recordingSessionRepository.AppendPrompt appends prompt for the recordingSessionRepository receiver.
 func (r *recordingSessionRepository) AppendPrompt(context.Context, persist.SessionHandle, session.SessionPromptEntry) error {
 	return nil
 }
 
+// recordingSessionRepository.Fork implements the fork operation for the
+// recordingSessionRepository receiver.
 func (r *recordingSessionRepository) Fork(context.Context, persist.SessionHandle, persist.ForkSessionRequest) (persist.LoadedSession, error) {
 	return persist.LoadedSession{}, nil
 }
 
+// recordingSessionRepository.Archive implements the archive operation for the
+// recordingSessionRepository receiver.
 func (r *recordingSessionRepository) Archive(context.Context, persist.SessionHandle) error {
 	return nil
 }
 
+// recordingSessionRepository.Delete deletes delete for the recordingSessionRepository receiver.
 func (r *recordingSessionRepository) Delete(context.Context, persist.SessionHandle) error {
 	return nil
 }
 
+// recordingSessionRepository.Prune implements the prune operation for the
+// recordingSessionRepository receiver.
 func (r *recordingSessionRepository) Prune(context.Context, persist.PruneSessionsQuery) error {
 	return nil
 }
 
+// TestRunTurnPreservesFirstTextDelta verifies the behavior covered by run turn preserves first
+// text delta.
 func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
@@ -283,6 +312,9 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 }
 
+// TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction verifies the
+// behavior covered by run turn auto continues progress only local chat after session auto
+// compaction.
 func TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -372,6 +404,8 @@ func TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction(t *
 	}
 }
 
+// TestRunTurnPersistsMessagesThroughRepository verifies the behavior covered by run turn
+// persists messages through repository.
 func TestRunTurnPersistsMessagesThroughRepository(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(t, w,
@@ -409,6 +443,8 @@ func TestRunTurnPersistsMessagesThroughRepository(t *testing.T) {
 	}
 }
 
+// TestRuntimeTodoBindingUsesLogicalSessionID verifies the behavior covered by runtime todo
+// binding uses logical session id.
 func TestRuntimeTodoBindingUsesLogicalSessionID(t *testing.T) {
 	baseDir := t.TempDir()
 	sess := session.New().WithWorkspaceRoot(baseDir)
@@ -434,6 +470,8 @@ func TestRuntimeTodoBindingUsesLogicalSessionID(t *testing.T) {
 	}
 }
 
+// TestRunTurnStreamsTextDeltasToCallback verifies the behavior covered by run turn streams
+// text deltas to callback.
 func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(t, w,
@@ -469,6 +507,8 @@ func TestRunTurnStreamsTextDeltasToCallback(t *testing.T) {
 	}
 }
 
+// TestConversationRuntimeRepairsDanglingToolUseBeforeProviderReplay verifies the behavior
+// covered by conversation runtime repairs dangling tool use before provider replay.
 func TestConversationRuntimeRepairsDanglingToolUseBeforeProviderReplay(t *testing.T) {
 	sess := session.New()
 	sess.Messages = append(sess.Messages, types.NewUserText("first"))
@@ -495,6 +535,8 @@ func TestConversationRuntimeRepairsDanglingToolUseBeforeProviderReplay(t *testin
 	}
 }
 
+// TestRunTurnEnrichesSystemPromptWithWorkspaceContext verifies the behavior covered by run
+// turn enriches system prompt with workspace context.
 func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 	var systemPrompt string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -541,6 +583,8 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 	}
 }
 
+// TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext verifies the behavior
+// covered by enriched system prompt includes host environment without workspace context.
 func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *testing.T) {
 	rt := New(session.New(), nil)
 	got := rt.enrichedSystemPrompt("base instructions", "")
@@ -559,6 +603,8 @@ func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *t
 	}
 }
 
+// TestEnrichedSystemPromptIncludesTaskContext verifies the behavior covered by enriched system
+// prompt includes task context.
 func TestEnrichedSystemPromptIncludesTaskContext(t *testing.T) {
 	provider := staticPromptContextProvider{
 		info:        "Root directory: /repo",
@@ -573,6 +619,8 @@ func TestEnrichedSystemPromptIncludesTaskContext(t *testing.T) {
 	}
 }
 
+// TestEnrichedSystemPromptPlacesVolatileContextAfterDynamicBoundary verifies the behavior
+// covered by enriched system prompt places volatile context after dynamic boundary.
 func TestEnrichedSystemPromptPlacesVolatileContextAfterDynamicBoundary(t *testing.T) {
 	provider := staticPromptContextProvider{
 		branch:      "feature/cache",
@@ -602,6 +650,8 @@ func TestEnrichedSystemPromptPlacesVolatileContextAfterDynamicBoundary(t *testin
 	}
 }
 
+// TestRunTurnAdvertisesAllowedToolsOnly verifies the behavior covered by run turn advertises
+// allowed tools only.
 func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
@@ -636,6 +686,8 @@ func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
 	}
 }
 
+// TestRunTurnFiltersHostIncompatibleTools verifies the behavior covered by run turn filters
+// host incompatible tools.
 func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
@@ -675,6 +727,8 @@ func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
 	}
 }
 
+// TestRunTurnExecutesFirstToolUseAndContinuesLoop verifies the behavior covered by run turn
+// executes first tool use and continues loop.
 func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -767,6 +821,8 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	}
 }
 
+// TestRunTurnAutoContinuesLocalProgressOnlyAssistant verifies the behavior covered by run turn
+// auto continues local progress only assistant.
 func TestRunTurnAutoContinuesLocalProgressOnlyAssistant(t *testing.T) {
 	var requests atomic.Int32
 	var secondRequest map[string]interface{}
@@ -836,6 +892,9 @@ func TestRunTurnAutoContinuesLocalProgressOnlyAssistant(t *testing.T) {
 	}
 }
 
+// TestRunTurnRecordsOpenAIResponsesCacheUsageTelemetryWithoutPromptContent verifies the
+// behavior covered by run turn records open ai responses cache usage telemetry without prompt
+// content.
 func TestRunTurnRecordsOpenAIResponsesCacheUsageTelemetryWithoutPromptContent(t *testing.T) {
 	const userPrompt = "sensitive user prompt should not appear in llm usage telemetry"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -897,6 +956,9 @@ func TestRunTurnRecordsOpenAIResponsesCacheUsageTelemetryWithoutPromptContent(t 
 	}
 }
 
+// TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume verifies the
+// behavior covered by run turn auto continues progress only assistant after compacted session
+// resume.
 func TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume(t *testing.T) {
 	var requests atomic.Int32
 	var secondRequest map[string]interface{}
@@ -958,6 +1020,9 @@ func TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume(t 
 	}
 }
 
+// TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic verifies the
+// behavior covered by run turn progress only continuation limit returns explicit compaction
+// diagnostic.
 func TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1000,6 +1065,8 @@ func TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic
 	}
 }
 
+// TestRunTurnErrorsWhenMaxIterationsReachedBeforeFinalAssistant verifies the behavior covered
+// by run turn errors when max iterations reached before final assistant.
 func TestRunTurnErrorsWhenMaxIterationsReachedBeforeFinalAssistant(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1029,6 +1096,8 @@ func TestRunTurnErrorsWhenMaxIterationsReachedBeforeFinalAssistant(t *testing.T)
 	}
 }
 
+// TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair verifies the behavior covered
+// by run turn marks failed shell tool result and asks assistant to repair.
 func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T) {
 	var requests atomic.Int32
 	var secondRequestBody string
@@ -1098,6 +1167,8 @@ func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T)
 	}
 }
 
+// TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest verifies the behavior covered by
+// run turn compacts large tool result before next provider request.
 func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
 	largeOutput := strings.Repeat("head-", 18000) + "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT" + strings.Repeat("tail-", 18000)
 	var requests atomic.Int32
@@ -1158,6 +1229,8 @@ func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
 	}
 }
 
+// TestRunTurnTodoWritePersistsInputFromContentBlockStart verifies the behavior covered by run
+// turn todo write persists input from content block start.
 func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1212,6 +1285,8 @@ func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
 	}
 }
 
+// TestConversationRuntimeDefaultMaxIterationsIsMaximum verifies the behavior covered by
+// conversation runtime default max iterations is maximum.
 func TestConversationRuntimeDefaultMaxIterationsIsMaximum(t *testing.T) {
 	sess := session.New()
 	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
@@ -1225,6 +1300,8 @@ func TestConversationRuntimeDefaultMaxIterationsIsMaximum(t *testing.T) {
 	}
 }
 
+// TestConversationRuntimeAutoCompactionThresholdOption verifies the behavior covered by
+// conversation runtime auto compaction threshold option.
 func TestConversationRuntimeAutoCompactionThresholdOption(t *testing.T) {
 	rt := New(session.New(), newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(42))
 	if rt.autoCompactionThreshold != 42 {
@@ -1247,6 +1324,8 @@ func TestConversationRuntimeAutoCompactionThresholdOption(t *testing.T) {
 	}
 }
 
+// TestMaybePreflightCompactionCompactsBeforeRequest verifies the behavior covered by maybe
+// preflight compaction compacts before request.
 func TestMaybePreflightCompactionCompactsBeforeRequest(t *testing.T) {
 	sess := session.New()
 	appendCompactableConversation(sess, 10)
@@ -1264,6 +1343,9 @@ func TestMaybePreflightCompactionCompactsBeforeRequest(t *testing.T) {
 	}
 }
 
+// TestMaybePreflightCompactionProtectsProviderWindowWhenThresholdUnlimited verifies the
+// behavior covered by maybe preflight compaction protects provider window when threshold
+// unlimited.
 func TestMaybePreflightCompactionProtectsProviderWindowWhenThresholdUnlimited(t *testing.T) {
 	sess := session.New()
 	body := strings.Repeat("provider window pressure compactable history ", 8000)
@@ -1304,6 +1386,8 @@ func TestMaybePreflightCompactionProtectsProviderWindowWhenThresholdUnlimited(t 
 	}
 }
 
+// TestProviderContextEstimatedTokensUsesProviderProjection verifies the behavior covered by
+// provider context estimated tokens uses provider projection.
 func TestProviderContextEstimatedTokensUsesProviderProjection(t *testing.T) {
 	sess := session.New()
 	largeOutput := strings.Repeat("large tool output line\n", 80_000)
@@ -1320,6 +1404,8 @@ func TestProviderContextEstimatedTokensUsesProviderProjection(t *testing.T) {
 	}
 }
 
+// TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther verifies the behavior
+// covered by run turn continues after relevance compacted context cannot shrink further.
 func TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1363,6 +1449,8 @@ func TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther(t *te
 	}
 }
 
+// TestRunTurnContinuesWhenCompactionHealthProbeFails verifies the behavior covered by run turn
+// continues when compaction health probe fails.
 func TestRunTurnContinuesWhenCompactionHealthProbeFails(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1394,6 +1482,8 @@ func TestRunTurnContinuesWhenCompactionHealthProbeFails(t *testing.T) {
 	}
 }
 
+// TestMaybePostTurnCompactionRecordsSingleAutoEvent verifies the behavior covered by maybe
+// post turn compaction records single auto event.
 func TestMaybePostTurnCompactionRecordsSingleAutoEvent(t *testing.T) {
 	sess := session.New()
 	appendCompactableConversation(sess, 10)
@@ -1423,6 +1513,8 @@ func TestMaybePostTurnCompactionRecordsSingleAutoEvent(t *testing.T) {
 	}
 }
 
+// TestMaybePostTurnCompactionBelowThresholdNoops verifies the behavior covered by maybe post
+// turn compaction below threshold noops.
 func TestMaybePostTurnCompactionBelowThresholdNoops(t *testing.T) {
 	sess := session.New()
 	appendCompactableConversation(sess, 10)
@@ -1442,6 +1534,8 @@ func TestMaybePostTurnCompactionBelowThresholdNoops(t *testing.T) {
 	}
 }
 
+// TestMaybeRelevanceCompactionCompactsUnrelatedOldContext verifies the behavior covered by
+// maybe relevance compaction compacts unrelated old context.
 func TestMaybeRelevanceCompactionCompactsUnrelatedOldContext(t *testing.T) {
 	sess := session.New()
 	oldBody := strings.Repeat("stripe checkout payment webhook invoice subscription billing ", 18)
@@ -1468,6 +1562,8 @@ func TestMaybeRelevanceCompactionCompactsUnrelatedOldContext(t *testing.T) {
 	}
 }
 
+// TestMaybeRelevanceCompactionKeepsRelatedOldContext verifies the behavior covered by maybe
+// relevance compaction keeps related old context.
 func TestMaybeRelevanceCompactionKeepsRelatedOldContext(t *testing.T) {
 	sess := session.New()
 	body := strings.Repeat("typescript lsp diagnostics language server hover symbols ", 18)
@@ -1490,6 +1586,8 @@ func TestMaybeRelevanceCompactionKeepsRelatedOldContext(t *testing.T) {
 	}
 }
 
+// TestMaybeRelevanceCompactionUsesGraphTaskContext verifies the behavior covered by maybe
+// relevance compaction uses graph task context.
 func TestMaybeRelevanceCompactionUsesGraphTaskContext(t *testing.T) {
 	sess := session.New()
 	oldBody := strings.Repeat("service run main go handler orchestration graph symbol ", 18)
@@ -1514,6 +1612,8 @@ func TestMaybeRelevanceCompactionUsesGraphTaskContext(t *testing.T) {
 	}
 }
 
+// TestMaybeRelevanceCompactionDisabledForUnlimitedThreshold verifies the behavior covered by
+// maybe relevance compaction disabled for unlimited threshold.
 func TestMaybeRelevanceCompactionDisabledForUnlimitedThreshold(t *testing.T) {
 	sess := session.New()
 	oldBody := strings.Repeat("legacy payment checkout billing ", 18)
@@ -1532,6 +1632,8 @@ func TestMaybeRelevanceCompactionDisabledForUnlimitedThreshold(t *testing.T) {
 	}
 }
 
+// TestConversationRuntimeMaxTokensUsesProviderRouting verifies the behavior covered by
+// conversation runtime max tokens uses provider routing.
 func TestConversationRuntimeMaxTokensUsesProviderRouting(t *testing.T) {
 	qwopus := "qwopus3.6-27b-v1-preview"
 	provider := config.ProviderOpenAI.String()
@@ -1555,6 +1657,8 @@ func TestConversationRuntimeMaxTokensUsesProviderRouting(t *testing.T) {
 	}
 }
 
+// TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback verifies the behavior
+// covered by conversation runtime max tokens unknown model uses provider fallback.
 func TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback(t *testing.T) {
 	model := "custom-openai-model"
 	provider := config.ProviderOpenAI.String()
@@ -1578,6 +1682,8 @@ func TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback(t *testing
 	}
 }
 
+// TestConversationRuntimeReconstructsCumulativeUsageFromSession verifies the behavior covered
+// by conversation runtime reconstructs cumulative usage from session.
 func TestConversationRuntimeReconstructsCumulativeUsageFromSession(t *testing.T) {
 	sess := session.New()
 	sess.Messages = []types.ConversationMessage{
@@ -1612,6 +1718,7 @@ func TestConversationRuntimeReconstructsCumulativeUsageFromSession(t *testing.T)
 	}
 }
 
+// appendCompactableConversation implements the append compactable conversation operation.
 func appendCompactableConversation(sess *session.Session, pairs int) {
 	body := strings.Repeat("compactable conversation history ", 20)
 	for i := 0; i < pairs; i++ {
@@ -1627,26 +1734,38 @@ type staticPromptContextProvider struct {
 	taskContext string
 }
 
+// staticPromptContextProvider.GetGitBranch returns git branch for the
+// staticPromptContextProvider receiver.
 func (p staticPromptContextProvider) GetGitBranch() (string, error) {
 	return p.branch, nil
 }
 
+// staticPromptContextProvider.GetGitStatus returns git status for the
+// staticPromptContextProvider receiver.
 func (p staticPromptContextProvider) GetGitStatus() (string, error) {
 	return p.status, nil
 }
 
+// staticPromptContextProvider.GetFileTree returns file tree for the
+// staticPromptContextProvider receiver.
 func (p staticPromptContextProvider) GetFileTree(root string) (string, error) {
 	return "", nil
 }
 
+// staticPromptContextProvider.GetRecentFiles returns recent files for the
+// staticPromptContextProvider receiver.
 func (p staticPromptContextProvider) GetRecentFiles(limit int) ([]string, error) {
 	return nil, nil
 }
 
+// staticPromptContextProvider.GetWorkspaceInfo returns workspace info for the
+// staticPromptContextProvider receiver.
 func (p staticPromptContextProvider) GetWorkspaceInfo() (string, error) {
 	return p.info, nil
 }
 
+// staticPromptContextProvider.GetTaskContext returns task context for the
+// staticPromptContextProvider receiver.
 func (p staticPromptContextProvider) GetTaskContext(query string) (string, error) {
 	return p.taskContext, nil
 }
@@ -1656,6 +1775,8 @@ type invalidatingPromptContextProvider struct {
 	invalidations int32
 }
 
+// invalidatingPromptContextProvider.Invalidate implements the invalidate operation for the
+// invalidatingPromptContextProvider receiver.
 func (p *invalidatingPromptContextProvider) Invalidate() {
 	atomic.AddInt32(&p.invalidations, 1)
 }
@@ -1665,6 +1786,7 @@ type fakeToolExecutor struct {
 	err    error
 }
 
+// fakeToolExecutor.Execute implements the execute operation for the fakeToolExecutor receiver.
 func (e fakeToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	return e.output, e.err
 }
@@ -1674,6 +1796,7 @@ type blockingToolExecutor struct {
 	release <-chan struct{}
 }
 
+// blockingToolExecutor.Execute implements the execute operation for the blockingToolExecutor receiver.
 func (e blockingToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	select {
 	case e.started <- toolName:
@@ -1693,6 +1816,8 @@ type releaseByToolExecutor struct {
 	releases map[string]<-chan struct{}
 }
 
+// releaseByToolExecutor.Execute implements the execute operation for the releaseByToolExecutor
+// receiver.
 func (e releaseByToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	select {
 	case e.started <- toolName:
@@ -1711,6 +1836,8 @@ func (e releaseByToolExecutor) Execute(ctx context.Context, toolName string, inp
 
 type failingToolDiagnosticsRecorder struct{}
 
+// failingToolDiagnosticsRecorder.RecordToolFailure implements the record tool failure
+// operation for the failingToolDiagnosticsRecorder receiver.
 func (f failingToolDiagnosticsRecorder) RecordToolFailure(ToolErrorDiagnosticEvent) error {
 	return fmt.Errorf("diagnostics write failed")
 }
@@ -1719,6 +1846,7 @@ type staticHookRunner struct {
 	pre *HookResult
 }
 
+// staticHookRunner.RunPreToolUse runs pre tool use for the staticHookRunner receiver.
 func (h staticHookRunner) RunPreToolUse(toolName, input string, abortSignal *HookAbortSignal) *HookResult {
 	if h.pre == nil {
 		return &HookResult{}
@@ -1726,30 +1854,40 @@ func (h staticHookRunner) RunPreToolUse(toolName, input string, abortSignal *Hoo
 	return h.pre
 }
 
+// staticHookRunner.RunPostToolUse runs post tool use for the staticHookRunner receiver.
 func (h staticHookRunner) RunPostToolUse(toolName, input, output string, abortSignal *HookAbortSignal) *HookResult {
 	return &HookResult{}
 }
 
+// staticHookRunner.RunPostToolUseFailure runs post tool use failure for the staticHookRunner receiver.
 func (h staticHookRunner) RunPostToolUseFailure(toolName, input, errorOutput string, abortSignal *HookAbortSignal) *HookResult {
 	return &HookResult{}
 }
 
+// staticHookRunner.RunPreToolUseWithContext runs pre tool use with context for the
+// staticHookRunner receiver.
 func (h staticHookRunner) RunPreToolUseWithContext(toolName, input string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
 	return h.RunPreToolUse(toolName, input, abortSignal)
 }
 
+// staticHookRunner.RunPostToolUseWithContext runs post tool use with context for the
+// staticHookRunner receiver.
 func (h staticHookRunner) RunPostToolUseWithContext(toolName, input, output string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
 	return h.RunPostToolUse(toolName, input, output, abortSignal)
 }
 
+// staticHookRunner.RunPostToolUseFailureWithContext runs post tool use failure with context
+// for the staticHookRunner receiver.
 func (h staticHookRunner) RunPostToolUseFailureWithContext(toolName, input, errorOutput string, abortSignal *HookAbortSignal, reporter HookProgressReporter) *HookResult {
 	return h.RunPostToolUseFailure(toolName, input, errorOutput, abortSignal)
 }
 
+// diagnosticsIssuesPath implements the diagnostics issues path operation.
 func diagnosticsIssuesPath(root, sessionID string) string {
 	return filepath.Join(root, ".tastecode", "doctor", sessionID, "issues.json")
 }
 
+// assertNoDiagnosticsSummary implements the assert no diagnostics summary operation.
 func assertNoDiagnosticsSummary(t *testing.T, root, sessionID string) {
 	t.Helper()
 	path := diagnosticsIssuesPath(root, sessionID)
@@ -1760,6 +1898,7 @@ func assertNoDiagnosticsSummary(t *testing.T, root, sessionID string) {
 	}
 }
 
+// waitForToolStart implements the wait for tool start operation.
 func waitForToolStart(t *testing.T, started <-chan string) {
 	t.Helper()
 	select {
@@ -1769,6 +1908,7 @@ func waitForToolStart(t *testing.T, started <-chan string) {
 	}
 }
 
+// waitForToolResult implements the wait for tool result operation.
 func waitForToolResult(t *testing.T, results <-chan string) string {
 	t.Helper()
 	select {
@@ -1780,6 +1920,8 @@ func waitForToolResult(t *testing.T, results <-chan string) string {
 	}
 }
 
+// TestConversationRuntimeRecordsToolErrorDiagnostics verifies the behavior covered by
+// conversation runtime records tool error diagnostics.
 func TestConversationRuntimeRecordsToolErrorDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -1816,6 +1958,8 @@ func TestConversationRuntimeRecordsToolErrorDiagnostics(t *testing.T) {
 	}
 }
 
+// TestConversationRuntimeDoesNotRecordSuccessfulToolDiagnostics verifies the behavior covered
+// by conversation runtime does not record successful tool diagnostics.
 func TestConversationRuntimeDoesNotRecordSuccessfulToolDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -1840,6 +1984,8 @@ func TestConversationRuntimeDoesNotRecordSuccessfulToolDiagnostics(t *testing.T)
 	assertNoDiagnosticsSummary(t, root, sess.SessionID)
 }
 
+// TestConversationRuntimeDoesNotRecordPermissionDeniedDiagnostics verifies the behavior
+// covered by conversation runtime does not record permission denied diagnostics.
 func TestConversationRuntimeDoesNotRecordPermissionDeniedDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -1865,6 +2011,8 @@ func TestConversationRuntimeDoesNotRecordPermissionDeniedDiagnostics(t *testing.
 	assertNoDiagnosticsSummary(t, root, sess.SessionID)
 }
 
+// TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics verifies the behavior covered by
+// conversation runtime does not record hook denied diagnostics.
 func TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -1890,6 +2038,8 @@ func TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics(t *testing.T) {
 	assertNoDiagnosticsSummary(t, root, sess.SessionID)
 }
 
+// TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics verifies the behavior covered
+// by conversation runtime does not record superpower gate diagnostics.
 func TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	sess := session.New().WithWorkspaceRoot(root)
@@ -1915,6 +2065,8 @@ func TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics(t *testing.T)
 	assertNoDiagnosticsSummary(t, root, sess.SessionID)
 }
 
+// TestConversationRuntimeDiagnosticsFailureDoesNotChangeToolResult verifies the behavior
+// covered by conversation runtime diagnostics failure does not change tool result.
 func TestConversationRuntimeDiagnosticsFailureDoesNotChangeToolResult(t *testing.T) {
 	rt := New(session.New(), nil,
 		WithToolExecutor(fakeToolExecutor{output: "partial output", err: fmt.Errorf("exit status 1")}),
@@ -1938,6 +2090,8 @@ func TestConversationRuntimeDiagnosticsFailureDoesNotChangeToolResult(t *testing
 	}
 }
 
+// TestExecuteToolInvalidatesPromptContextAfterMutatingTool verifies the behavior covered by
+// execute tool invalidates prompt context after mutating tool.
 func TestExecuteToolInvalidatesPromptContextAfterMutatingTool(t *testing.T) {
 	provider := &invalidatingPromptContextProvider{}
 	rt := New(session.New(), nil,
@@ -1957,6 +2111,8 @@ func TestExecuteToolInvalidatesPromptContextAfterMutatingTool(t *testing.T) {
 	}
 }
 
+// TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess verifies the behavior
+// covered by execute tool allows superpower implementation tool in danger full access.
 func TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess(t *testing.T) {
 	rt := New(session.New(), nil,
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
@@ -1981,6 +2137,8 @@ func TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess(t *test
 	}
 }
 
+// TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool verifies the behavior covered
+// by execute tool does not invalidate prompt context after read only tool.
 func TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool(t *testing.T) {
 	provider := &invalidatingPromptContextProvider{}
 	rt := New(session.New(), nil,
@@ -2000,6 +2158,8 @@ func TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool(t *testing.T
 	}
 }
 
+// TestExecuteToolUsesRunsReadOnlyBatchInParallel verifies the behavior covered by execute tool
+// uses runs read only batch in parallel.
 func TestExecuteToolUsesRunsReadOnlyBatchInParallel(t *testing.T) {
 	started := make(chan string, 2)
 	release := make(chan struct{})
@@ -2044,6 +2204,8 @@ func TestExecuteToolUsesRunsReadOnlyBatchInParallel(t *testing.T) {
 	}
 }
 
+// TestExecuteToolUsesStreamsParallelResultsAsTheyComplete verifies the behavior covered by
+// execute tool uses streams parallel results as they complete.
 func TestExecuteToolUsesStreamsParallelResultsAsTheyComplete(t *testing.T) {
 	started := make(chan string, 2)
 	readRelease := make(chan struct{})
@@ -2114,6 +2276,8 @@ func TestExecuteToolUsesStreamsParallelResultsAsTheyComplete(t *testing.T) {
 	}
 }
 
+// TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages verifies the behavior
+// covered by messages for provider context compacts without mutating session messages.
 func TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages(t *testing.T) {
 	longToolOutput := strings.Repeat("tool-line\n", defaultToolResultContextBudgetTokens*5)
 	longUserText := "USER-HEAD\n" + strings.Repeat("user-middle\n", defaultTextContextBudgetTokens*5) + "\nUSER-TAIL"
@@ -2149,6 +2313,8 @@ func TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages(t *tes
 	}
 }
 
+// TestMessagesForProviderContextReturnsOriginalWhenWithinBudget verifies the behavior covered
+// by messages for provider context returns original when within budget.
 func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("small request"),
@@ -2163,6 +2329,8 @@ func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T)
 	}
 }
 
+// TestProjectMessagesForProviderContextReducesLongHistoryUnderBudget verifies the behavior
+// covered by project messages for provider context reduces long history under budget.
 func TestProjectMessagesForProviderContextReducesLongHistoryUnderBudget(t *testing.T) {
 	var messages []types.ConversationMessage
 	for i := 0; i < 18; i++ {
@@ -2209,6 +2377,8 @@ func TestProjectMessagesForProviderContextReducesLongHistoryUnderBudget(t *testi
 	}
 }
 
+// TestProjectMessagesForProviderContextKeepsRecentToolPairTogether verifies the behavior
+// covered by project messages for provider context keeps recent tool pair together.
 func TestProjectMessagesForProviderContextKeepsRecentToolPairTogether(t *testing.T) {
 	var messages []types.ConversationMessage
 	for i := 0; i < 12; i++ {
@@ -2249,6 +2419,8 @@ func TestProjectMessagesForProviderContextKeepsRecentToolPairTogether(t *testing
 	}
 }
 
+// TestSendStreamMessageUsesProjectedSummaryTailPayload verifies the behavior covered by send
+// stream message uses projected summary tail payload.
 func TestSendStreamMessageUsesProjectedSummaryTailPayload(t *testing.T) {
 	requestBody := make(chan map[string]interface{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2324,6 +2496,7 @@ func TestSendStreamMessageUsesProjectedSummaryTailPayload(t *testing.T) {
 	}
 }
 
+// providerRequestMessagesText implements the provider request messages text operation.
 func providerRequestMessagesText(messages []interface{}) string {
 	var out strings.Builder
 	for _, raw := range messages {
@@ -2351,6 +2524,8 @@ func providerRequestMessagesText(messages []interface{}) string {
 	return out.String()
 }
 
+// TestSuperpowerAssistantPreflightBlocksImplementation verifies the behavior covered by
+// superpower assistant preflight blocks implementation.
 func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	blocked := state.CheckAssistantText("I will implement this by editing the runtime now.")
@@ -2359,6 +2534,8 @@ func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
 	}
 }
 
+// TestRuntimeInfersSuperpowerSpecFromToolResult verifies the behavior covered by runtime
+// infers superpower spec from tool result.
 func TestRuntimeInfersSuperpowerSpecFromToolResult(t *testing.T) {
 	sess := session.New()
 	r := New(sess, newConversationTestClient(t, "http://127.0.0.1:9"))
@@ -2373,6 +2550,8 @@ func TestRuntimeInfersSuperpowerSpecFromToolResult(t *testing.T) {
 	}
 }
 
+// TestRuntimeInfersSuperpowerApprovalFromUserTurn verifies the behavior covered by runtime
+// infers superpower approval from user turn.
 func TestRuntimeInfersSuperpowerApprovalFromUserTurn(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(t, w,

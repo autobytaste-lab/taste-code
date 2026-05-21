@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// Server.handleDiff implements the handle diff operation for the Server receiver.
 func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -30,6 +31,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// Server.handleGitStatus implements the handle git status operation for the Server receiver.
 func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -42,6 +44,7 @@ func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// Server.handleGitCheckout implements the handle git checkout operation for the Server receiver.
 func (s *Server) handleGitCheckout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -69,6 +72,7 @@ func (s *Server) handleGitCheckout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// Server.handleGitAction implements the handle git action operation for the Server receiver.
 func (s *Server) handleGitAction(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -97,6 +101,7 @@ func (s *Server) handleGitAction(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Server.handleGitApplyPatch implements the handle git apply patch operation for the Server receiver.
 func (s *Server) handleGitApplyPatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -131,6 +136,7 @@ func (s *Server) handleGitApplyPatch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Server.handleGitComments implements the handle git comments operation for the Server receiver.
 func (s *Server) handleGitComments(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:

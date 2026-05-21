@@ -11,6 +11,8 @@ import (
 	"testing"
 )
 
+// TestNewAdminClientRequiresCredentials verifies the behavior covered by new admin client
+// requires credentials.
 func TestNewAdminClientRequiresCredentials(t *testing.T) {
 	_, err := NewAdminClient(AdminConfig{Enabled: true})
 	if err == nil || !strings.Contains(err.Error(), "requires OAuth credentials or API key") {
@@ -18,6 +20,8 @@ func TestNewAdminClientRequiresCredentials(t *testing.T) {
 	}
 }
 
+// TestNewAdminClientRequiresOAuthPair verifies the behavior covered by new admin client
+// requires o auth pair.
 func TestNewAdminClientRequiresOAuthPair(t *testing.T) {
 	_, err := NewAdminClient(AdminConfig{Enabled: true, OAuthClientID: "id"})
 	if err == nil || !strings.Contains(err.Error(), "both required") {
@@ -25,6 +29,7 @@ func TestNewAdminClientRequiresOAuthPair(t *testing.T) {
 	}
 }
 
+// TestNewAdminClientAcceptsAPIKey verifies the behavior covered by new admin client accepts api key.
 func TestNewAdminClientAcceptsAPIKey(t *testing.T) {
 	client, err := NewAdminClient(AdminConfig{Enabled: true, Tailnet: "example.com", APIKey: "secret"})
 	if err != nil {
@@ -35,6 +40,8 @@ func TestNewAdminClientAcceptsAPIKey(t *testing.T) {
 	}
 }
 
+// TestAdminClientReadViewsUseExpectedAPIRequests verifies the behavior covered by admin client
+// read views use expected api requests.
 func TestAdminClientReadViewsUseExpectedAPIRequests(t *testing.T) {
 	seen := make(map[string]int)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -167,6 +174,8 @@ func TestAdminClientReadViewsUseExpectedAPIRequests(t *testing.T) {
 	}
 }
 
+// TestAdminClientListOptionsUseUpstreamFilters verifies the behavior covered by admin client
+// list options use upstream filters.
 func TestAdminClientListOptionsUseUpstreamFilters(t *testing.T) {
 	seen := make(map[string]int)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -223,6 +232,8 @@ func TestAdminClientListOptionsUseUpstreamFilters(t *testing.T) {
 	}
 }
 
+// TestAdminClientGuardedWritesUseExpectedAPIRequestsAndAudit verifies the behavior covered by
+// admin client guarded writes use expected api requests and audit.
 func TestAdminClientGuardedWritesUseExpectedAPIRequestsAndAudit(t *testing.T) {
 	seen := make(map[string]int)
 	var auditEvents []AdminAuditEvent
@@ -371,6 +382,8 @@ func TestAdminClientGuardedWritesUseExpectedAPIRequestsAndAudit(t *testing.T) {
 	}
 }
 
+// TestAdminClientPolicyWritesRequireETagAndNormalizeStaleETag verifies the behavior covered by
+// admin client policy writes require e tag and normalize stale e tag.
 func TestAdminClientPolicyWritesRequireETagAndNormalizeStaleETag(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v2/tailnet/example.com/acl" {
@@ -410,6 +423,8 @@ func TestAdminClientPolicyWritesRequireETagAndNormalizeStaleETag(t *testing.T) {
 	}
 }
 
+// TestAdminClientSetRawPolicyPreservesHuJSONBody verifies the behavior covered by admin client
+// set raw policy preserves hu json body.
 func TestAdminClientSetRawPolicyPreservesHuJSONBody(t *testing.T) {
 	raw := "{\n  // TasteCode tag owners\n  \"tagOwners\": {\n    \"tag:tastecode-runtime\": [\"tag:tastecode-runtime\"],\n  },\n}\n"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -441,6 +456,7 @@ func TestAdminClientSetRawPolicyPreservesHuJSONBody(t *testing.T) {
 	}
 }
 
+// assertJSONBody implements the assert json body operation.
 func assertJSONBody(t *testing.T, r *http.Request, want map[string]any) {
 	t.Helper()
 	var got map[string]any
@@ -452,6 +468,7 @@ func assertJSONBody(t *testing.T, r *http.Request, want map[string]any) {
 	}
 }
 
+// readRequestBody implements the read request body operation.
 func readRequestBody(t *testing.T, r *http.Request) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -461,6 +478,7 @@ func readRequestBody(t *testing.T, r *http.Request) string {
 	return buf.String()
 }
 
+// jsonBodyEqual implements the json body equal operation.
 func jsonBodyEqual(got map[string]any, want map[string]any) bool {
 	gotBytes, err := json.Marshal(got)
 	if err != nil {
@@ -473,6 +491,7 @@ func jsonBodyEqual(got map[string]any, want map[string]any) bool {
 	return bytes.Equal(gotBytes, wantBytes)
 }
 
+// writeTestJSON implements the write test json operation.
 func writeTestJSON(t *testing.T, w http.ResponseWriter, value any) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
@@ -481,6 +500,7 @@ func writeTestJSON(t *testing.T, w http.ResponseWriter, value any) {
 	}
 }
 
+// testDeviceJSON implements the test device json operation.
 func testDeviceJSON() map[string]any {
 	return map[string]any{
 		"addresses":                 []string{"100.64.0.10"},
@@ -507,6 +527,7 @@ func testDeviceJSON() map[string]any {
 	}
 }
 
+// testUserJSON implements the test user json operation.
 func testUserJSON() map[string]any {
 	return map[string]any{
 		"id":                 "user-1",
@@ -523,6 +544,7 @@ func testUserJSON() map[string]any {
 	}
 }
 
+// testKeyJSON implements the test key json operation.
 func testKeyJSON() map[string]any {
 	return map[string]any{
 		"id":          "key-1",

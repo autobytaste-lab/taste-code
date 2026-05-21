@@ -14,6 +14,7 @@ import (
 
 type fakeSecretStore struct{ values map[string]string }
 
+// fakeSecretStore.ResolveUserSecret resolves user secret for the fakeSecretStore receiver.
 func (s fakeSecretStore) ResolveUserSecret(pluginID, serverName, key string) (string, bool) {
 	value, ok := s.values[pluginID+":"+serverName+":"+key]
 	return value, ok
@@ -28,6 +29,8 @@ type fakeMcpRuntime struct {
 	callErr error
 }
 
+// fakeMcpRuntime.AddManagedServerConfig implements the add managed server config operation for
+// the fakeMcpRuntime receiver.
 func (r *fakeMcpRuntime) AddManagedServerConfig(cfg mcppkg.ServerConfig) error {
 	r.added = append(r.added, cfg)
 	if r.addErr != nil {
@@ -36,11 +39,14 @@ func (r *fakeMcpRuntime) AddManagedServerConfig(cfg mcppkg.ServerConfig) error {
 	return nil
 }
 
+// fakeMcpRuntime.RemoveManagedServer removes managed server for the fakeMcpRuntime receiver.
 func (r *fakeMcpRuntime) RemoveManagedServer(ctx context.Context, name string) bool {
 	r.removed = append(r.removed, name)
 	return true
 }
 
+// fakeMcpRuntime.DiscoverToolsBestEffort implements the discover tools best effort operation
+// for the fakeMcpRuntime receiver.
 func (r *fakeMcpRuntime) DiscoverToolsBestEffort(ctx context.Context) *mcppkg.McpToolDiscoveryReport {
 	if r.report != nil {
 		return r.report
@@ -48,6 +54,7 @@ func (r *fakeMcpRuntime) DiscoverToolsBestEffort(ctx context.Context) *mcppkg.Mc
 	return &mcppkg.McpToolDiscoveryReport{Tools: []mcppkg.ManagedMcpTool{{ServerName: "demo_external__github", QualifiedName: "mcp__demo_external__github__ping", RawName: "ping"}}}
 }
 
+// fakeMcpRuntime.CallTool implements the call tool operation for the fakeMcpRuntime receiver.
 func (r *fakeMcpRuntime) CallTool(ctx context.Context, qualifiedName string, args map[string]interface{}) (*mcppkg.McpToolCallResult, error) {
 	r.called = append(r.called, qualifiedName)
 	if r.callErr != nil {
@@ -56,6 +63,8 @@ func (r *fakeMcpRuntime) CallTool(ctx context.Context, qualifiedName string, arg
 	return &mcppkg.McpToolCallResult{Content: []mcppkg.McpToolCallContent{{Type: "text", Text: "ok"}}}, nil
 }
 
+// TestCoordinatorBlocksWhenRequiredSecretMissing verifies the behavior covered by coordinator
+// blocks when required secret missing.
 func TestCoordinatorBlocksWhenRequiredSecretMissing(t *testing.T) {
 	runtime := &fakeMcpRuntime{}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
@@ -80,6 +89,8 @@ func TestCoordinatorBlocksWhenRequiredSecretMissing(t *testing.T) {
 	}
 }
 
+// TestCoordinatorStartsDiscoversAndRunsSmokeTest verifies the behavior covered by coordinator
+// starts discovers and runs smoke test.
 func TestCoordinatorStartsDiscoversAndRunsSmokeTest(t *testing.T) {
 	runtime := &fakeMcpRuntime{}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{"demo@external:github:TOKEN": "secret-token"}})
@@ -107,6 +118,8 @@ func TestCoordinatorStartsDiscoversAndRunsSmokeTest(t *testing.T) {
 	}
 }
 
+// TestCoordinatorPassesNonSecretEnvValuesWithoutBlocking verifies the behavior covered by
+// coordinator passes non secret env values without blocking.
 func TestCoordinatorPassesNonSecretEnvValuesWithoutBlocking(t *testing.T) {
 	runtime := &fakeMcpRuntime{}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
@@ -133,6 +146,8 @@ func TestCoordinatorPassesNonSecretEnvValuesWithoutBlocking(t *testing.T) {
 	}
 }
 
+// TestCoordinatorPassesOAuthConfigToRuntime verifies the behavior covered by coordinator
+// passes o auth config to runtime.
 func TestCoordinatorPassesOAuthConfigToRuntime(t *testing.T) {
 	runtime := &fakeMcpRuntime{}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
@@ -165,6 +180,8 @@ func TestCoordinatorPassesOAuthConfigToRuntime(t *testing.T) {
 	}
 }
 
+// TestCoordinatorSmokeTestCanListToolsWithoutCallingCreditTool verifies the behavior covered
+// by coordinator smoke test can list tools without calling credit tool.
 func TestCoordinatorSmokeTestCanListToolsWithoutCallingCreditTool(t *testing.T) {
 	runtime := &fakeMcpRuntime{
 		report: &mcppkg.McpToolDiscoveryReport{Tools: []mcppkg.ManagedMcpTool{{
@@ -194,6 +211,8 @@ func TestCoordinatorSmokeTestCanListToolsWithoutCallingCreditTool(t *testing.T) 
 	}
 }
 
+// TestCoordinatorResolvesRelativeMcpCommandFromPluginRoot verifies the behavior covered by
+// coordinator resolves relative mcp command from plugin root.
 func TestCoordinatorResolvesRelativeMcpCommandFromPluginRoot(t *testing.T) {
 	runtime := &fakeMcpRuntime{}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
@@ -219,6 +238,8 @@ func TestCoordinatorResolvesRelativeMcpCommandFromPluginRoot(t *testing.T) {
 	}
 }
 
+// TestCoordinatorDisableRemovesPluginServers verifies the behavior covered by coordinator
+// disable removes plugin servers.
 func TestCoordinatorDisableRemovesPluginServers(t *testing.T) {
 	runtime := &fakeMcpRuntime{}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
@@ -229,6 +250,8 @@ func TestCoordinatorDisableRemovesPluginServers(t *testing.T) {
 	}
 }
 
+// TestCoordinatorRedactsSecretsFromStartupErrors verifies the behavior covered by coordinator
+// redacts secrets from startup errors.
 func TestCoordinatorRedactsSecretsFromStartupErrors(t *testing.T) {
 	runtime := &fakeMcpRuntime{addErr: errors.New("spawn failed: TOKEN=ghp_supersecret123 and Authorization: Bearer sk-testsecret123456")}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
@@ -247,6 +270,8 @@ func TestCoordinatorRedactsSecretsFromStartupErrors(t *testing.T) {
 	assertNoCredentialLeak(t, server.Error)
 }
 
+// TestCoordinatorRedactsSecretsFromSmokeTestErrors verifies the behavior covered by
+// coordinator redacts secrets from smoke test errors.
 func TestCoordinatorRedactsSecretsFromSmokeTestErrors(t *testing.T) {
 	runtime := &fakeMcpRuntime{callErr: errors.New("tool failed with api_key=ghp_supersecret123 and bearer sk-testsecret123456")}
 	coordinator := NewCoordinator(runtime, fakeSecretStore{values: map[string]string{}})
@@ -270,6 +295,7 @@ func TestCoordinatorRedactsSecretsFromSmokeTestErrors(t *testing.T) {
 	assertNoCredentialLeak(t, server.SmokeTests[0].Error)
 }
 
+// assertNoCredentialLeak implements the assert no credential leak operation.
 func assertNoCredentialLeak(t *testing.T, value string) {
 	t.Helper()
 	for _, secret := range []string{"ghp_supersecret123", "sk-testsecret123456"} {

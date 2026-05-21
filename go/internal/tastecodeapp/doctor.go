@@ -22,9 +22,12 @@ import (
 	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// runDoctor implements the run doctor operation.
 func runDoctor(sessionID, agentMode, fixMode string, format cli.OutputFormat) {
 	runDoctorWithReport(sessionID, agentMode, fixMode, "", format)
 }
+
+// runDoctorWithReport implements the run doctor with report operation.
 func runDoctorWithReport(sessionID, agentMode, fixMode, reportMode string, format cli.OutputFormat) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -194,6 +197,7 @@ type diagnosticsReportSession struct {
 	Summary    runtimepkg.ToolErrorDiagnosticsSummary `json:"summary"`
 }
 
+// startDiagnosticsFixAgent implements the start diagnostics fix agent operation.
 func startDiagnosticsFixAgent(cwd string, summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) (diagnosticsFixStatus, error) {
 	status := diagnosticsFixStatus{
 		Kind:       "diagnostics_fix_status",
@@ -222,6 +226,8 @@ func startDiagnosticsFixAgent(cwd string, summary runtimepkg.ToolErrorDiagnostic
 	}
 	return status, err
 }
+
+// writeDiagnosticsFixStatus implements the write diagnostics fix status operation.
 func writeDiagnosticsFixStatus(status diagnosticsFixStatus) error {
 	if status.StatusPath == "" {
 		return fmt.Errorf("doctor fix status path is empty")
@@ -235,6 +241,8 @@ func writeDiagnosticsFixStatus(status diagnosticsFixStatus) error {
 	}
 	return os.WriteFile(status.StatusPath, append(data, '\n'), 0644)
 }
+
+// readDiagnosticsFixStatus implements the read diagnostics fix status operation.
 func readDiagnosticsFixStatus(issuesPath string) (diagnosticsFixStatus, bool) {
 	statusPath := filepath.Join(filepath.Dir(issuesPath), "fix_status.json")
 	data, err := os.ReadFile(statusPath)
@@ -250,6 +258,8 @@ func readDiagnosticsFixStatus(issuesPath string) (diagnosticsFixStatus, bool) {
 	}
 	return status, true
 }
+
+// diagnosticsFixedIssueLabels implements the diagnostics fixed issue labels operation.
 func diagnosticsFixedIssueLabels(summary runtimepkg.ToolErrorDiagnosticsSummary) []string {
 	issues := append([]runtimepkg.ToolErrorDiagnosticIssue{}, summary.Issues...)
 	sort.SliceStable(issues, func(i, j int) bool {
@@ -272,6 +282,8 @@ func diagnosticsFixedIssueLabels(summary runtimepkg.ToolErrorDiagnosticsSummary)
 	}
 	return labels
 }
+
+// printDiagnosticsFixStatus implements the print diagnostics fix status operation.
 func printDiagnosticsFixStatus(status diagnosticsFixStatus, err error) {
 	fmt.Println("Doctor auto-fix")
 	if err != nil {
@@ -293,9 +305,13 @@ func printDiagnosticsFixStatus(status diagnosticsFixStatus, err error) {
 	}
 	fmt.Printf("  Status file    %s\n", status.StatusPath)
 }
+
+// startDiagnosticsPlanningAgent implements the start diagnostics planning agent operation.
 func startDiagnosticsPlanningAgent(cwd string, summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) (*toolspkg.AgentOutput, error) {
 	return startDiagnosticsAgent(cwd, "diagnostics-plan", "plan", "Analyze TasteCode tool diagnostics and write a fix plan", buildDiagnosticsPlanningPrompt(summary, issuesPath))
 }
+
+// startDiagnosticsAgent implements the start diagnostics agent operation.
 func startDiagnosticsAgent(cwd, name, responsibility, description, prompt string) (*toolspkg.AgentOutput, error) {
 	subagentType := "Plan"
 	if responsibility == "implement" {
@@ -316,6 +332,8 @@ func startDiagnosticsAgent(cwd, name, responsibility, description, prompt string
 		IsolateWorkspace: &isolateWorkspace,
 	})
 }
+
+// buildDiagnosticsPlanningPrompt implements the build diagnostics planning prompt operation.
 func buildDiagnosticsPlanningPrompt(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Analyze TasteCode tool error diagnostics and write a concrete plan to fix the issue.\n\n")
@@ -348,6 +366,8 @@ func buildDiagnosticsPlanningPrompt(summary runtimepkg.ToolErrorDiagnosticsSumma
 	b.WriteString("- Do not modify files; this agent should only produce a plan.\n")
 	return b.String()
 }
+
+// buildDiagnosticsFixPrompt implements the build diagnostics fix prompt operation.
 func buildDiagnosticsFixPrompt(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Auto-fix TasteCode tool error diagnostics when a safe local fix is possible.\n\n")
@@ -378,6 +398,7 @@ type diagnosticSessionCandidate struct {
 	modTime time.Time
 }
 
+// diagnosticsRoots implements the diagnostics roots operation.
 func diagnosticsRoots(cwd string) []string {
 	var roots []string
 	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
@@ -391,6 +412,8 @@ func diagnosticsRoots(cwd string) []string {
 	}
 	return dedupeCleanPaths(roots)
 }
+
+// diagnosticsRoot implements the diagnostics root operation.
 func diagnosticsRoot(cwd string) string {
 	roots := diagnosticsRoots(cwd)
 	if len(roots) > 0 {
@@ -398,6 +421,8 @@ func diagnosticsRoot(cwd string) string {
 	}
 	return filepath.Join(cwd, ".tastecode", "doctor")
 }
+
+// dedupeCleanPaths implements the dedupe clean paths operation.
 func dedupeCleanPaths(paths []string) []string {
 	seen := map[string]bool{}
 	var deduped []string
@@ -419,6 +444,8 @@ func dedupeCleanPaths(paths []string) []string {
 	}
 	return deduped
 }
+
+// diagnosticIssuePaths implements the diagnostic issue paths operation.
 func diagnosticIssuePaths(cwd, sessionID string) []string {
 	roots := diagnosticsRoots(cwd)
 	paths := make([]string, 0, len(roots))
@@ -427,6 +454,8 @@ func diagnosticIssuePaths(cwd, sessionID string) []string {
 	}
 	return paths
 }
+
+// loadDiagnosticsSummary implements the load diagnostics summary operation.
 func loadDiagnosticsSummary(cwd, sessionID string) (runtimepkg.ToolErrorDiagnosticsSummary, string, error) {
 	paths := diagnosticIssuePaths(cwd, sessionID)
 	if len(paths) == 0 {
@@ -448,6 +477,8 @@ func loadDiagnosticsSummary(cwd, sessionID string) (runtimepkg.ToolErrorDiagnost
 	}
 	return runtimepkg.ToolErrorDiagnosticsSummary{}, strings.Join(missing, " or "), os.ErrNotExist
 }
+
+// readDiagnosticsSummaryFile implements the read diagnostics summary file operation.
 func readDiagnosticsSummaryFile(issuesPath string) (runtimepkg.ToolErrorDiagnosticsSummary, error) {
 	data, err := os.ReadFile(issuesPath)
 	if err != nil {
@@ -459,6 +490,8 @@ func readDiagnosticsSummaryFile(issuesPath string) (runtimepkg.ToolErrorDiagnost
 	}
 	return summary, nil
 }
+
+// availableDiagnosticSessions implements the available diagnostic sessions operation.
 func availableDiagnosticSessions(cwd string) ([]string, error) {
 	candidates, err := availableDiagnosticSessionCandidates(cwd)
 	sessions := make([]string, 0, len(candidates))
@@ -467,12 +500,19 @@ func availableDiagnosticSessions(cwd string) ([]string, error) {
 	}
 	return sessions, err
 }
+
+// availableDiagnosticSessionCandidates implements the available diagnostic session candidates
+// operation.
 func availableDiagnosticSessionCandidates(cwd string) ([]diagnosticSessionCandidate, error) {
 	return diagnosticSessionCandidates(cwd, true)
 }
+
+// allDiagnosticSessionCandidates implements the all diagnostic session candidates operation.
 func allDiagnosticSessionCandidates(cwd string) ([]diagnosticSessionCandidate, error) {
 	return diagnosticSessionCandidates(cwd, false)
 }
+
+// diagnosticSessionCandidates implements the diagnostic session candidates operation.
 func diagnosticSessionCandidates(cwd string, dedupe bool) ([]diagnosticSessionCandidate, error) {
 	roots := diagnosticsRoots(cwd)
 	var candidates []diagnosticSessionCandidate
@@ -529,6 +569,8 @@ func diagnosticSessionCandidates(cwd string, dedupe bool) ([]diagnosticSessionCa
 	}
 	return deduped, nil
 }
+
+// selectAutoDiagnosticSession implements the select auto diagnostic session operation.
 func selectAutoDiagnosticSession(cwd string) (diagnosticSessionCandidate, bool) {
 	candidates, err := availableDiagnosticSessionCandidates(cwd)
 	if err != nil || len(candidates) == 0 {
@@ -560,6 +602,8 @@ func selectAutoDiagnosticSession(cwd string) (diagnosticSessionCandidate, bool) 
 	})
 	return actionable[0], true
 }
+
+// diagnosticRootPriority implements the diagnostic root priority operation.
 func diagnosticRootPriority(cwd, root string) int {
 	cwd = filepath.Clean(strings.TrimSpace(cwd))
 	root = filepath.Clean(strings.TrimSpace(root))
@@ -573,6 +617,8 @@ func diagnosticRootPriority(cwd, root string) int {
 	}
 	return 2
 }
+
+// diagnosticsRootsLabel implements the diagnostics roots label operation.
 func diagnosticsRootsLabel(cwd string) string {
 	roots := diagnosticsRoots(cwd)
 	if len(roots) == 0 {
@@ -580,6 +626,8 @@ func diagnosticsRootsLabel(cwd string) string {
 	}
 	return strings.Join(roots, ", ")
 }
+
+// ensureDiagnosticsBugReport implements the ensure diagnostics bug report operation.
 func ensureDiagnosticsBugReport(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) string {
 	if strings.TrimSpace(issuesPath) == "" || strings.Contains(issuesPath, " or ") {
 		return ""
@@ -588,6 +636,8 @@ func ensureDiagnosticsBugReport(summary runtimepkg.ToolErrorDiagnosticsSummary, 
 	_ = runtimepkg.WriteToolErrorDiagnosticsBugReport(reportPath, summary, issuesPath, filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
 	return reportPath
 }
+
+// buildDiagnosticsReport implements the build diagnostics report operation.
 func buildDiagnosticsReport(cwd string) (diagnosticsReport, error) {
 	report := diagnosticsReport{
 		Kind:             "diagnostics_report",
@@ -620,12 +670,16 @@ func buildDiagnosticsReport(cwd string) (diagnosticsReport, error) {
 	report.SessionCount = len(report.Sessions)
 	return report, nil
 }
+
+// diagnosticsSummaryIssueCount implements the diagnostics summary issue count operation.
 func diagnosticsSummaryIssueCount(summary runtimepkg.ToolErrorDiagnosticsSummary) int {
 	if summary.IssueCount > 0 {
 		return summary.IssueCount
 	}
 	return len(summary.Issues)
 }
+
+// printAvailableDiagnosticSessions implements the print available diagnostic sessions operation.
 func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
 	sessions, err := availableDiagnosticSessions(cwd)
 	if format == cli.OutputJSON {
@@ -652,6 +706,8 @@ func printAvailableDiagnosticSessions(cwd string, format cli.OutputFormat) {
 	}
 	fmt.Println("Run: tastecode doctor <session-id>")
 }
+
+// printDiagnosticsReport implements the print diagnostics report operation.
 func printDiagnosticsReport(report diagnosticsReport) {
 	fmt.Println("Tool Error Diagnostics Report")
 	fmt.Printf("Roots: %s\n", strings.Join(report.DiagnosticsRoots, ", "))
@@ -695,6 +751,8 @@ func printDiagnosticsReport(report diagnosticsReport) {
 		}
 	}
 }
+
+// printDiagnosticsSummary implements the print diagnostics summary operation.
 func printDiagnosticsSummary(summary runtimepkg.ToolErrorDiagnosticsSummary, issuesPath string) {
 	fmt.Println("Tool Error Diagnostics")
 	fmt.Printf("Session: %s\n", summary.SessionID)
@@ -737,6 +795,8 @@ func printDiagnosticsSummary(summary runtimepkg.ToolErrorDiagnosticsSummary, iss
 		}
 	}
 }
+
+// runLocalDoctor implements the run local doctor operation.
 func runLocalDoctor(format cli.OutputFormat) {
 	checks := collectDoctorChecks()
 	summary := summarizeDoctorChecks(checks)
@@ -762,6 +822,9 @@ func runLocalDoctor(format cli.OutputFormat) {
 		fmt.Printf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message)
 	}
 }
+
+// runLocalDoctorWithDiagnosticSessions implements the run local doctor with diagnostic
+// sessions operation.
 func runLocalDoctorWithDiagnosticSessions(cwd string, format cli.OutputFormat) {
 	checks := collectDoctorChecks()
 	summary := summarizeDoctorChecks(checks)
@@ -810,6 +873,8 @@ func runLocalDoctorWithDiagnosticSessions(cwd string, format cli.OutputFormat) {
 	}
 	fmt.Println("  Run: tastecode doctor <session-id>")
 }
+
+// runAuthCommand implements the run auth command operation.
 func runAuthCommand(args string, format cli.OutputFormat) error {
 	command, tokenPath, manual, err := parseAuthCommandArgs(args)
 	if err != nil {
@@ -884,6 +949,8 @@ func runAuthCommand(args string, format cli.OutputFormat) error {
 		return fmt.Errorf("unknown auth command %q", command)
 	}
 }
+
+// parseAuthCommandArgs implements the parse auth command args operation.
 func parseAuthCommandArgs(args string) (command string, tokenPath string, manual bool, err error) {
 	command = "status"
 	tokens := strings.Fields(args)
@@ -918,6 +985,8 @@ func parseAuthCommandArgs(args string) (command string, tokenPath string, manual
 	}
 	return command, tokenPath, manual, nil
 }
+
+// printCodexOAuthStatus implements the print codex o auth status operation.
 func printCodexOAuthStatus(status api.CodexOAuthFileStatus, format cli.OutputFormat) {
 	if format == cli.OutputJSON {
 		payload := map[string]interface{}{
@@ -945,6 +1014,8 @@ func printCodexOAuthStatus(status api.CodexOAuthFileStatus, format cli.OutputFor
 		fmt.Printf("  Expires          %s\n", status.ExpiresAt.Format(time.RFC3339))
 	}
 }
+
+// openBrowserURL implements the open browser url operation.
 func openBrowserURL(rawURL string) error {
 	var cmd *exec.Cmd
 	switch goruntime.GOOS {
@@ -957,6 +1028,8 @@ func openBrowserURL(rawURL string) error {
 	}
 	return cmd.Start()
 }
+
+// notifyMacOS implements the notify mac os operation.
 func notifyMacOS(title, subtitle, message string) error {
 	if goruntime.GOOS != "darwin" {
 		return nil
@@ -975,6 +1048,8 @@ func notifyMacOS(title, subtitle, message string) error {
 	}
 	return nil
 }
+
+// appleScriptQuote implements the apple script quote operation.
 func appleScriptQuote(value string) string {
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -982,6 +1057,8 @@ func appleScriptQuote(value string) string {
 	}
 	return string(data)
 }
+
+// startCloudflareQuickTunnel implements the start cloudflare quick tunnel operation.
 func startCloudflareQuickTunnel(ctx context.Context, localURL string, out *os.File) (string, func(), error) {
 	if _, err := exec.LookPath("cloudflared"); err != nil {
 		return "", nil, fmt.Errorf("cloudflared is not installed or not on PATH")
@@ -1079,6 +1156,7 @@ type doctorSummary struct {
 	Failures int `json:"failures"`
 }
 
+// collectDoctorChecks implements the collect doctor checks operation.
 func collectDoctorChecks() []doctorCheck {
 	var checks []doctorCheck
 	cwd, err := os.Getwd()
@@ -1121,6 +1199,8 @@ func collectDoctorChecks() []doctorCheck {
 
 	return checks
 }
+
+// doctorRuntimeCostCheck implements the doctor runtime cost check operation.
 func doctorRuntimeCostCheck() doctorCheck {
 	var mem goruntime.MemStats
 	goruntime.ReadMemStats(&mem)
@@ -1144,6 +1224,8 @@ func doctorRuntimeCostCheck() doctorCheck {
 		),
 	}
 }
+
+// formatDoctorBytes implements the format doctor bytes operation.
 func formatDoctorBytes(value uint64) string {
 	const mib = 1024 * 1024
 	if value < mib {
@@ -1151,6 +1233,8 @@ func formatDoctorBytes(value uint64) string {
 	}
 	return fmt.Sprintf("%.1fMiB", float64(value)/mib)
 }
+
+// doctorProviderCheck implements the doctor provider check operation.
 func doctorProviderCheck(cfg *config.RuntimeConfig) doctorCheck {
 	provider := "anthropic"
 	if cfg != nil && cfg.FeatureConfig.DefaultProvider != nil && strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider) != "" {
@@ -1165,6 +1249,8 @@ func doctorProviderCheck(cfg *config.RuntimeConfig) doctorCheck {
 	}
 	return doctorCheck{Name: "provider", Status: "ok", Message: fmt.Sprintf("%s configured for %s", envName, provider)}
 }
+
+// providerAPIKeyEnv implements the provider api key env operation.
 func providerAPIKeyEnv(provider string) string {
 	switch provider {
 	case "anthropic":
@@ -1179,6 +1265,8 @@ func providerAPIKeyEnv(provider string) string {
 		return ""
 	}
 }
+
+// doctorMCPCommandChecks implements the doctor mcp command checks operation.
 func doctorMCPCommandChecks(collection config.McpConfigCollection) []doctorCheck {
 	configs := mcpServerConfigsFromConfig(collection)
 	if len(configs) == 0 {
@@ -1215,6 +1303,8 @@ func doctorMCPCommandChecks(collection config.McpConfigCollection) []doctorCheck
 	}
 	return checks
 }
+
+// summarizeDoctorChecks implements the summarize doctor checks operation.
 func summarizeDoctorChecks(checks []doctorCheck) doctorSummary {
 	summary := doctorSummary{Total: len(checks)}
 	for _, check := range checks {

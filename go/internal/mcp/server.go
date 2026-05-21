@@ -181,6 +181,7 @@ func (s *Server) Run() error {
 	return nil // clean EOF
 }
 
+// Server.dispatch implements the dispatch operation for the Server receiver.
 func (s *Server) dispatch(req JsonRpcRequest) JsonRpcResponse {
 	switch req.Method {
 	case "initialize":
@@ -201,6 +202,7 @@ func (s *Server) dispatch(req JsonRpcRequest) JsonRpcResponse {
 	}
 }
 
+// Server.handleInitialize implements the handle initialize operation for the Server receiver.
 func (s *Server) handleInitialize(id JsonRpcId) JsonRpcResponse {
 	result := McpInitializeResult{
 		ProtocolVersion: ProtocolVersion,
@@ -217,6 +219,7 @@ func (s *Server) handleInitialize(id JsonRpcId) JsonRpcResponse {
 	}
 }
 
+// Server.handleToolsList implements the handle tools list operation for the Server receiver.
 func (s *Server) handleToolsList(id JsonRpcId) JsonRpcResponse {
 	result := McpListToolsResult{
 		Tools: s.spec.Tools,
@@ -228,6 +231,7 @@ func (s *Server) handleToolsList(id JsonRpcId) JsonRpcResponse {
 	}
 }
 
+// Server.handleToolsCall implements the handle tools call operation for the Server receiver.
 func (s *Server) handleToolsCall(id JsonRpcId, params json.RawMessage) JsonRpcResponse {
 	if len(params) == 0 || string(params) == "null" {
 		return s.invalidParams(id, "missing params for tools/call")
@@ -267,6 +271,7 @@ func (s *Server) handleToolsCall(id JsonRpcId, params json.RawMessage) JsonRpcRe
 	}
 }
 
+// Server.invalidParams implements the invalid params operation for the Server receiver.
 func (s *Server) invalidParams(id JsonRpcId, message string) JsonRpcResponse {
 	return JsonRpcResponse{
 		JSONRPC: "2.0",

@@ -13,6 +13,7 @@ import (
 
 var directCreateFilePattern = regexp.MustCompile(`(?i)^\s*(?:create|write|make)\s+(.+?)\s+(?:with\s+content|content)\s+([\s\S]+?)\s*$`)
 
+// handleDirectFileRequest implements the handle direct file request operation.
 func handleDirectFileRequest(ctx context.Context, cwd string, mode config.PermissionMode, input string) (bool, string, error) {
 	matches := directCreateFilePattern.FindStringSubmatch(input)
 	if matches == nil {
@@ -40,6 +41,8 @@ func handleDirectFileRequest(ctx context.Context, cwd string, mode config.Permis
 	}
 	return true, fmt.Sprintf("Created %s", path), nil
 }
+
+// cleanDirectFilePath implements the clean direct file path operation.
 func cleanDirectFilePath(path string) string {
 	path = strings.TrimSpace(path)
 	path = strings.Trim(path, "`\"'")
@@ -47,6 +50,8 @@ func cleanDirectFilePath(path string) string {
 	path = strings.TrimSuffix(path, " file")
 	return strings.TrimSpace(path)
 }
+
+// cleanDirectFileContent implements the clean direct file content operation.
 func cleanDirectFileContent(content string) string {
 	content = strings.TrimSpace(content)
 	return strings.Trim(content, "`\"'")

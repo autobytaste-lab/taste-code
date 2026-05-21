@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// appendHostEnvironmentContext implements the append host environment context operation.
 func appendHostEnvironmentContext(systemPrompt string) string {
 	sections := make([]string, 0, 2)
 	if !strings.Contains(systemPrompt, "## Assistant Visibility") {
@@ -25,10 +26,12 @@ func appendHostEnvironmentContext(systemPrompt string) string {
 	return strings.TrimRight(systemPrompt, "\n") + "\n\n" + section
 }
 
+// assistantVisibilityPromptSection implements the assistant visibility prompt section operation.
 func assistantVisibilityPromptSection() string {
 	return "## Assistant Visibility\n- All text output outside of tool use is displayed to the user.\n- Before calling one or more tools, briefly state the immediate visible action you are taking, unless the user explicitly asked for no narration.\n- If the task is not complete, do not stop after only describing the next action; emit the needed tool call in the same response. Only provide a final answer after the requested work is actually complete."
 }
 
+// hostEnvironmentPromptSection implements the host environment prompt section operation.
 func hostEnvironmentPromptSection() string {
 	shell := strings.TrimSpace(os.Getenv("SHELL"))
 	if shell == "" {
@@ -40,6 +43,7 @@ func hostEnvironmentPromptSection() string {
 	return fmt.Sprintf("## Host Environment\n- Operating system: %s (%s)\n- Default shell: %s\n- Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.", hostOSDisplayName(goruntime.GOOS), goruntime.GOOS, shell)
 }
 
+// hostOSDisplayName implements the host os display name operation.
 func hostOSDisplayName(goos string) string {
 	switch goos {
 	case "darwin":
@@ -56,6 +60,8 @@ func hostOSDisplayName(goos string) string {
 	}
 }
 
+// filterHostCompatibleToolDefinitions implements the filter host compatible tool definitions
+// operation.
 func filterHostCompatibleToolDefinitions(defs []ToolDefinition) []ToolDefinition {
 	if len(defs) == 0 {
 		return defs
@@ -69,6 +75,7 @@ func filterHostCompatibleToolDefinitions(defs []ToolDefinition) []ToolDefinition
 	return filtered
 }
 
+// filterHostCompatibleToolNames implements the filter host compatible tool names operation.
 func filterHostCompatibleToolNames(names []string) []string {
 	if len(names) == 0 {
 		return names
@@ -82,6 +89,7 @@ func filterHostCompatibleToolNames(names []string) []string {
 	return filtered
 }
 
+// isHostCompatibleToolName implements the is host compatible tool name operation.
 func isHostCompatibleToolName(name string) bool {
 	switch NormalizeToolName(name) {
 	case "powershell":

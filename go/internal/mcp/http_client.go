@@ -20,10 +20,12 @@ type McpHTTPClient struct {
 	client        *http.Client
 }
 
+// NewMcpHTTPClient constructs and returns mcp http client.
 func NewMcpHTTPClient(serverName, url string, headers map[string]string, timeoutMs uint64) *McpHTTPClient {
 	return NewMcpHTTPClientWithHeadersHelper(serverName, url, headers, "", timeoutMs)
 }
 
+// NewMcpHTTPClientWithHeadersHelper constructs and returns mcp http client with headers helper.
 func NewMcpHTTPClientWithHeadersHelper(serverName, url string, headers map[string]string, headersHelper string, timeoutMs uint64) *McpHTTPClient {
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 	if timeout <= 0 {
@@ -44,6 +46,7 @@ func NewMcpHTTPClientWithHeadersHelper(serverName, url string, headers map[strin
 	}
 }
 
+// McpHTTPClient.Call implements the call operation for the McpHTTPClient receiver.
 func (c *McpHTTPClient) Call(ctx context.Context, req JsonRpcRequest) (*JsonRpcResponse, error) {
 	if strings.TrimSpace(c.url) == "" {
 		return nil, fmt.Errorf("remote MCP URL is empty")
@@ -55,6 +58,7 @@ func (c *McpHTTPClient) Call(ctx context.Context, req JsonRpcRequest) (*JsonRpcR
 	return c.postJSONRPC(ctx, payload)
 }
 
+// McpHTTPClient.Notify implements the notify operation for the McpHTTPClient receiver.
 func (c *McpHTTPClient) Notify(ctx context.Context, notification JsonRpcNotification) error {
 	if strings.TrimSpace(c.url) == "" {
 		return fmt.Errorf("remote MCP URL is empty")
@@ -67,6 +71,7 @@ func (c *McpHTTPClient) Notify(ctx context.Context, notification JsonRpcNotifica
 	return err
 }
 
+// McpHTTPClient.postJSONRPC implements the post jsonrpc operation for the McpHTTPClient receiver.
 func (c *McpHTTPClient) postJSONRPC(ctx context.Context, payload []byte) (*JsonRpcResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(payload))
 	if err != nil {
@@ -115,6 +120,8 @@ func (c *McpHTTPClient) postJSONRPC(ctx context.Context, payload []byte) (*JsonR
 	return &response, nil
 }
 
+// McpHTTPClient.resolvedHeaders implements the resolved headers operation for the
+// McpHTTPClient receiver.
 func (c *McpHTTPClient) resolvedHeaders(ctx context.Context) (map[string]string, error) {
 	headers := make(map[string]string, len(c.headers))
 	for key, value := range c.headers {
@@ -133,11 +140,13 @@ func (c *McpHTTPClient) resolvedHeaders(ctx context.Context) (map[string]string,
 	return headers, nil
 }
 
+// looksLikeSSE implements the looks like sse operation.
 func looksLikeSSE(body []byte) bool {
 	trimmed := strings.TrimSpace(string(body))
 	return strings.HasPrefix(trimmed, "event:") || strings.HasPrefix(trimmed, "data:")
 }
 
+// firstSSEDataPayload implements the first sse data payload operation.
 func firstSSEDataPayload(body []byte) ([]byte, error) {
 	events := strings.Split(string(body), "\n\n")
 	for _, event := range events {

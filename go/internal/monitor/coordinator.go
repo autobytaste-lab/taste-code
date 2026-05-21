@@ -29,6 +29,7 @@ type Coordinator struct {
 	upgrader        websocket.Upgrader
 }
 
+// NewCoordinator constructs and returns coordinator.
 func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
 	maxPayload := cfg.MaxPayloadBytes
 	if maxPayload <= 0 {
@@ -44,6 +45,7 @@ func NewCoordinator(cfg CoordinatorConfig) *Coordinator {
 	}
 }
 
+// Coordinator.ServeHTTP handles an HTTP request and writes the corresponding response.
 func (c *Coordinator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !c.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -69,6 +71,7 @@ func (c *Coordinator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Coordinator.authorized implements the authorized operation for the Coordinator receiver.
 func (c *Coordinator) authorized(r *http.Request) bool {
 	if c.adminToken == "" {
 		return false
@@ -76,6 +79,8 @@ func (c *Coordinator) authorized(r *http.Request) bool {
 	return strings.TrimSpace(r.Header.Get("Authorization")) == "Bearer "+c.adminToken
 }
 
+// Coordinator.handleRuntimeStream implements the handle runtime stream operation for the
+// Coordinator receiver.
 func (c *Coordinator) handleRuntimeStream(w http.ResponseWriter, r *http.Request) {
 	conn, err := c.upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -95,6 +100,7 @@ func (c *Coordinator) handleRuntimeStream(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// Coordinator.handleEnvelope implements the handle envelope operation for the Coordinator receiver.
 func (c *Coordinator) handleEnvelope(env Envelope) error {
 	if c == nil || c.store == nil {
 		return fmt.Errorf("monitor store is required")
@@ -140,11 +146,14 @@ func (c *Coordinator) handleEnvelope(env Envelope) error {
 	return nil
 }
 
+// Coordinator.handleRuntimes implements the handle runtimes operation for the Coordinator receiver.
 func (c *Coordinator) handleRuntimes(w http.ResponseWriter, r *http.Request) {
 	runtimes, err := c.store.ListRuntimes()
 	writeJSONOrError(w, map[string]any{"runtimes": runtimes}, err)
 }
 
+// Coordinator.handleRuntimeDetail implements the handle runtime detail operation for the
+// Coordinator receiver.
 func (c *Coordinator) handleRuntimeDetail(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/admin/monitor/v1/runtimes/")
 	rec, err := c.store.GetRuntime(id)
@@ -159,6 +168,7 @@ func (c *Coordinator) handleRuntimeDetail(w http.ResponseWriter, r *http.Request
 	writeJSONOrError(w, rec, nil)
 }
 
+// Coordinator.handleEvents implements the handle events operation for the Coordinator receiver.
 func (c *Coordinator) handleEvents(w http.ResponseWriter, r *http.Request) {
 	filter := EventFilter{RuntimeID: r.URL.Query().Get("runtime_id"), Type: r.URL.Query().Get("type"), Limit: 100}
 	if r.URL.Path == "/admin/monitor/v1/diagnostics" {
@@ -171,6 +181,7 @@ func (c *Coordinator) handleEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSONOrError(w, map[string]any{"events": events}, err)
 }
 
+// Coordinator.handleMetrics implements the handle metrics operation for the Coordinator receiver.
 func (c *Coordinator) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	runtimes, err := c.store.ListRuntimes()
 	if err != nil {
@@ -201,6 +212,7 @@ func (c *Coordinator) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	WritePrometheusMetrics(w, runtimes, counts, kindCounts, durations, tokenUsage)
 }
 
+// Coordinator.handlePprof implements the handle pprof operation for the Coordinator receiver.
 func (c *Coordinator) handlePprof(w http.ResponseWriter, r *http.Request) {
 	suffix := strings.TrimPrefix(r.URL.Path, "/admin/monitor/debug/pprof")
 	switch suffix {
@@ -219,6 +231,7 @@ func (c *Coordinator) handlePprof(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// writeJSONOrError implements the write json or error operation.
 func writeJSONOrError(w http.ResponseWriter, value any, err error) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

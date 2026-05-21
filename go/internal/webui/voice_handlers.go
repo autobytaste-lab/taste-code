@@ -22,6 +22,8 @@ type voiceTranscribeResponse struct {
 	Segments []map[string]interface{} `json:"segments,omitempty"`
 }
 
+// Server.handleVoiceTranscribe implements the handle voice transcribe operation for the Server
+// receiver.
 func (s *Server) handleVoiceTranscribe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)

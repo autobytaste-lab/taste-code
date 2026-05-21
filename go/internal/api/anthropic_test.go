@@ -79,6 +79,7 @@ func TestAuthSourceFromEnv(t *testing.T) {
 	})
 }
 
+// TestAuthSourceApplyHeaders verifies the behavior covered by auth source apply headers.
 func TestAuthSourceApplyHeaders(t *testing.T) {
 	t.Run("API key header", func(t *testing.T) {
 		auth := &AuthSource{kind: authAPIKey, apiKey: "sk-test"}
@@ -120,6 +121,8 @@ func TestAuthSourceApplyHeaders(t *testing.T) {
 	})
 }
 
+// TestAuthSourceMaskedAuthorizationHeader verifies the behavior covered by auth source masked
+// authorization header.
 func TestAuthSourceMaskedAuthorizationHeader(t *testing.T) {
 	auth := &AuthSource{kind: authBearerToken, bearerToken: "secret"}
 	if got := auth.MaskedAuthorizationHeader(); got != "Bearer [REDACTED]" {
@@ -132,6 +135,7 @@ func TestAuthSourceMaskedAuthorizationHeader(t *testing.T) {
 	}
 }
 
+// TestHasAuthFromEnv verifies the behavior covered by has auth from env.
 func TestHasAuthFromEnv(t *testing.T) {
 	os.Unsetenv("ANTHROPIC_API_KEY")
 	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
@@ -173,6 +177,7 @@ func TestIsExpired(t *testing.T) {
 	})
 }
 
+// TestAnthropicConfigHome verifies the behavior covered by anthropic config home.
 func TestAnthropicConfigHome(t *testing.T) {
 	os.Setenv("CLAW_CONFIG_HOME", "/custom/config")
 	defer os.Unsetenv("CLAW_CONFIG_HOME")
@@ -182,6 +187,7 @@ func TestAnthropicConfigHome(t *testing.T) {
 	}
 }
 
+// TestSaveAndLoadOAuthCredentials verifies the behavior covered by save and load o auth credentials.
 func TestSaveAndLoadOAuthCredentials(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.Setenv("CLAW_CONFIG_HOME", tmpDir)
@@ -221,6 +227,7 @@ func TestSaveAndLoadOAuthCredentials(t *testing.T) {
 	}
 }
 
+// TestLoadSavedOAuthToken_NotFound verifies the behavior covered by load saved o auth token not found.
 func TestLoadSavedOAuthToken_NotFound(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.Setenv("CLAW_CONFIG_HOME", tmpDir)
@@ -264,6 +271,7 @@ func TestRetryConfigBackoffForAttempt(t *testing.T) {
 	}
 }
 
+// TestRetryConfigJitteredBackoff verifies the behavior covered by retry config jittered backoff.
 func TestRetryConfigJitteredBackoff(t *testing.T) {
 	rc := &retryConfig{
 		initialBackoff: time.Second,
@@ -284,6 +292,7 @@ func TestRetryConfigJitteredBackoff(t *testing.T) {
 	}
 }
 
+// TestDefaultRetryConfig verifies the behavior covered by default retry config.
 func TestDefaultRetryConfig(t *testing.T) {
 	rc := defaultRetryConfig()
 	if rc.maxRetries != 8 {
@@ -408,6 +417,7 @@ func TestStripBetaBodyFields(t *testing.T) {
 	}
 }
 
+// equalInterface implements the equal interface operation.
 func equalInterface(a, b interface{}) bool {
 	aBytes, _ := json.Marshal(a)
 	bBytes, _ := json.Marshal(b)
@@ -525,6 +535,7 @@ func TestClientIdentity(t *testing.T) {
 	}
 }
 
+// TestAnthropicRequestProfile verifies the behavior covered by anthropic request profile.
 func TestAnthropicRequestProfile(t *testing.T) {
 	profile := &AnthropicRequestProfile{}
 
@@ -670,7 +681,10 @@ func TestIsRetryableError(t *testing.T) {
 
 type netError struct{ msg string }
 
+// netError.Error returns the error message for this error value.
 func (e *netError) Error() string { return e.msg }
+
+// netError.Unwrap exposes the wrapped error for standard errors.Unwrap handling.
 func (e *netError) Unwrap() error { return nil }
 
 // --- AnthropicClient integration tests with mock server ---
@@ -714,6 +728,8 @@ func TestAnthropicClientSendMessage(t *testing.T) {
 	}
 }
 
+// TestAnthropicClientSendStreamMessage verifies the behavior covered by anthropic client send
+// stream message.
 func TestAnthropicClientSendStreamMessage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -762,6 +778,8 @@ func TestAnthropicClientSendStreamMessage(t *testing.T) {
 	}
 }
 
+// TestAnthropicClientPreflightMessageRequest verifies the behavior covered by anthropic client
+// preflight message request.
 func TestAnthropicClientPreflightMessageRequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
@@ -781,6 +799,8 @@ func TestAnthropicClientPreflightMessageRequest(t *testing.T) {
 	}
 }
 
+// TestAnthropicClientRecordUsageAnalytics verifies the behavior covered by anthropic client
+// record usage analytics.
 func TestAnthropicClientRecordUsageAnalytics(t *testing.T) {
 	tracer := NewSessionTracer("session-123", 10)
 	auth := &AuthSource{kind: authAPIKey, apiKey: "sk-test"}
@@ -800,6 +820,8 @@ func TestAnthropicClientRecordUsageAnalytics(t *testing.T) {
 	}
 }
 
+// TestAnthropicClientAccessorMethods verifies the behavior covered by anthropic client
+// accessor methods.
 func TestAnthropicClientAccessorMethods(t *testing.T) {
 	auth := &AuthSource{kind: authAPIKey, apiKey: "sk-test"}
 	client := newAnthropicClient(auth, WithBaseURL("https://custom.api.com"))
@@ -839,4 +861,6 @@ func TestEnvNonEmpty(t *testing.T) {
 // --- Helper functions ---
 
 func ptrUint64(v uint64) *uint64 { return &v }
+
+// ptrString implements the ptr string operation.
 func ptrString(v string) *string { return &v }

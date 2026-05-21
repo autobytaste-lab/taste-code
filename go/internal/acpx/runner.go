@@ -103,6 +103,7 @@ type ExitError struct {
 	Err  error
 }
 
+// ExitError.Error returns the error message for this error value.
 func (e *ExitError) Error() string {
 	if e == nil || e.Err == nil {
 		return ""
@@ -110,6 +111,7 @@ func (e *ExitError) Error() string {
 	return e.Err.Error()
 }
 
+// ExitError.Unwrap exposes the wrapped error for standard errors.Unwrap handling.
 func (e *ExitError) Unwrap() error {
 	if e == nil {
 		return nil
@@ -210,6 +212,7 @@ type streamWriter struct {
 	fn func(string)
 }
 
+// streamWriter.Write writes data for write for the streamWriter receiver.
 func (w streamWriter) Write(p []byte) (int, error) {
 	if w.fn != nil && len(p) > 0 {
 		w.fn(string(p))
@@ -217,6 +220,7 @@ func (w streamWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// defaultWriter implements the default writer operation.
 func defaultWriter(candidate io.Writer, fallback io.Writer) io.Writer {
 	if candidate != nil {
 		return candidate
@@ -293,6 +297,7 @@ func BuildDoctorReport(ctx context.Context, opts DoctorOptions) DoctorReport {
 	return report
 }
 
+// nodeVersionCheck implements the node version check operation.
 func nodeVersionCheck(ctx context.Context, path string, version VersionFunc) (string, string) {
 	output, err := version(ctx, path, []string{"--version"})
 	if err != nil {
@@ -305,6 +310,7 @@ func nodeVersionCheck(ctx context.Context, path string, version VersionFunc) (st
 	return "warning", fmt.Sprintf("%s found, but acpx requires Node.js >= 22.12", defaultString(trimmed, path))
 }
 
+// commandVersionCheck implements the command version check operation.
 func commandVersionCheck(ctx context.Context, path string, args []string, version VersionFunc) (string, string) {
 	output, err := version(ctx, path, args)
 	if err != nil {
@@ -313,6 +319,7 @@ func commandVersionCheck(ctx context.Context, path string, args []string, versio
 	return "ok", strings.TrimSpace(output)
 }
 
+// runVersionCommand implements the run version command operation.
 func runVersionCommand(ctx context.Context, name string, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -330,6 +337,7 @@ func runVersionCommand(ctx context.Context, name string, args []string) (string,
 	return strings.TrimSpace(stdout.String()), nil
 }
 
+// nodeVersionAtLeast implements the node version at least operation.
 func nodeVersionAtLeast(raw string, major int, minor int) bool {
 	raw = strings.TrimSpace(strings.TrimPrefix(raw, "v"))
 	parts := strings.Split(raw, ".")
@@ -485,6 +493,7 @@ func BuildReplPlan(args []string) (ReplPlan, error) {
 	return plan, nil
 }
 
+// acpxFlagTakesValue implements the acpx flag takes value operation.
 func acpxFlagTakesValue(arg string) bool {
 	switch arg {
 	case "--cwd", "--auth-policy", "--non-interactive-permissions", "--format",
@@ -496,6 +505,7 @@ func acpxFlagTakesValue(arg string) bool {
 	}
 }
 
+// acpxFlagHasInlineValue implements the acpx flag has inline value operation.
 func acpxFlagHasInlineValue(arg string) bool {
 	for _, prefix := range []string{
 		"--cwd=", "--auth-policy=", "--non-interactive-permissions=", "--format=",
@@ -630,6 +640,7 @@ func SplitCommandLine(input string) ([]string, error) {
 	return args, nil
 }
 
+// firstEnv implements the first env operation.
 func firstEnv(env []string, keys ...string) string {
 	values := map[string]string{}
 	for _, item := range append(os.Environ(), env...) {
@@ -646,6 +657,7 @@ func firstEnv(env []string, keys ...string) string {
 	return ""
 }
 
+// defaultString implements the default string operation.
 func defaultString(value string, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback

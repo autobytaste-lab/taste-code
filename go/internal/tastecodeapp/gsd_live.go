@@ -25,6 +25,7 @@ const gsdQuestionMaxTokens = 2048
 
 var gsdQuestionRetryDelay = 600 * time.Millisecond
 
+// runGSDInteractiveDiscovery implements the run gsd interactive discovery operation.
 func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, registry *commandspkg.CommandRegistry, client *api.Client, emit tui.BubbleREPLEmit, emitContext func(extraChars int)) error {
 	if registry == nil || client == nil || emit == nil {
 		return nil
@@ -64,6 +65,8 @@ func runGSDInteractiveDiscovery(ctx context.Context, initialOutput string, regis
 	}
 	return fmt.Errorf("gsd discovery exceeded interactive step limit")
 }
+
+// gsdInternalAnswerCommand implements the gsd internal answer command operation.
 func gsdInternalAnswerCommand(answer string) string {
 	payload, err := json.Marshal(map[string]interface{}{
 		"action": "new_project_answer",
@@ -74,10 +77,14 @@ func gsdInternalAnswerCommand(answer string) string {
 	}
 	return "/plugin run gsd " + string(payload)
 }
+
+// gsdOutputHasInteractivePrompt implements the gsd output has interactive prompt operation.
 func gsdOutputHasInteractivePrompt(output string) bool {
 	_, ok := parseGSDDiscoveryPrompt(output)
 	return ok
 }
+
+// shouldRunDoctorLive implements the should run doctor live operation.
 func shouldRunDoctorLive(input string, output string) bool {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	if !strings.HasPrefix(lower, "/doctor") {
@@ -96,6 +103,8 @@ func shouldRunDoctorLive(input string, output string) bool {
 	}
 	return strings.Contains(trimmed, "Status           warning") || strings.Contains(trimmed, "grouped tool-error issues")
 }
+
+// buildDoctorLivePrompt implements the build doctor live prompt operation.
 func buildDoctorLivePrompt(command string, output string) string {
 	var b strings.Builder
 	b.WriteString("Start live TasteCode doctor diagnostics repair now.\n\n")
@@ -113,6 +122,8 @@ func buildDoctorLivePrompt(command string, output string) string {
 	b.WriteString("- Finish with what was fixed, files changed, verification results, and any residual manual steps.\n")
 	return b.String()
 }
+
+// shouldRunSuperpowerLive implements the should run superpower live operation.
 func shouldRunSuperpowerLive(input string, output string) bool {
 	if !isSuperpowerSlashCommand(input) {
 		return false
@@ -133,6 +144,8 @@ func shouldRunSuperpowerLive(input string, output string) bool {
 		return fields[1] != "guide" && fields[1] != "list" && fields[1] != "search" && fields[1] != "find" && fields[1] != "load" && fields[1] != "show" && fields[1] != "read"
 	}
 }
+
+// extractSuperpowerPrompt implements the extract superpower prompt operation.
 func extractSuperpowerPrompt(output string) string {
 	if prompt := extractSuperpowerPromptFromJSON(output); prompt != "" {
 		return prompt
@@ -150,6 +163,8 @@ func extractSuperpowerPrompt(output string) string {
 	}
 	return ""
 }
+
+// extractSuperpowerPromptFromJSON implements the extract superpower prompt from json operation.
 func extractSuperpowerPromptFromJSON(output string) string {
 	var decoded struct {
 		OK    bool `json:"ok"`
@@ -166,6 +181,8 @@ func extractSuperpowerPromptFromJSON(output string) string {
 	}
 	return strings.TrimSpace(decoded.Skill.Prompt)
 }
+
+// buildSuperpowerLivePrompt implements the build superpower live prompt operation.
 func buildSuperpowerLivePrompt(command string, output string) string {
 	prompt := extractSuperpowerPrompt(output)
 	if prompt == "" {
@@ -186,6 +203,8 @@ func buildSuperpowerLivePrompt(command string, output string) string {
 	b.WriteString("- If no task/context was provided, start with the bootstrap guidance and ask one focused question about what the user wants to build or fix.\n")
 	return b.String()
 }
+
+// shouldRunGSDAutonomousLive implements the should run gsd autonomous live operation.
 func shouldRunGSDAutonomousLive(input string, output string) bool {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	if !(strings.HasPrefix(lower, "/gsd start") ||
@@ -206,6 +225,8 @@ func shouldRunGSDAutonomousLive(input string, output string) bool {
 		strings.HasPrefix(trimmed, "GSD next") ||
 		strings.HasPrefix(trimmed, "GSD begin phase")
 }
+
+// shouldRunGSDImproveLive implements the should run gsd improve live operation.
 func shouldRunGSDImproveLive(input string, output string) bool {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	if !(strings.HasPrefix(lower, "/gsd improve") ||
@@ -223,6 +244,8 @@ func shouldRunGSDImproveLive(input string, output string) bool {
 	}
 	return strings.HasPrefix(trimmed, "GSD improve")
 }
+
+// shouldRunGSDWebsiteCopyLive implements the should run gsd website copy live operation.
 func shouldRunGSDWebsiteCopyLive(input string, output string) bool {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	if !(strings.HasPrefix(lower, "/gsd copy") ||
@@ -245,6 +268,8 @@ func shouldRunGSDWebsiteCopyLive(input string, output string) bool {
 	return strings.HasPrefix(trimmed, "GSD website copy") &&
 		!strings.Contains(trimmed, "Status          complete")
 }
+
+// shouldRunGSDDebugLive implements the should run gsd debug live operation.
 func shouldRunGSDDebugLive(input string, output string) bool {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	if !(strings.HasPrefix(lower, "/gsd debug") ||
@@ -266,6 +291,8 @@ func shouldRunGSDDebugLive(input string, output string) bool {
 	return !strings.Contains(trimmed, "Mode            list") &&
 		!strings.Contains(trimmed, "Mode            status")
 }
+
+// shouldRunGSDCodebaseMapLive implements the should run gsd codebase map live operation.
 func shouldRunGSDCodebaseMapLive(input string, output string) bool {
 	lower := strings.ToLower(strings.TrimSpace(input))
 	if !(strings.HasPrefix(lower, "/gsd explore") ||
@@ -285,6 +312,8 @@ func shouldRunGSDCodebaseMapLive(input string, output string) bool {
 	}
 	return strings.HasPrefix(strings.TrimSpace(output), "GSD codebase explore")
 }
+
+// buildGSDCodebaseMapLivePrompt implements the build gsd codebase map live prompt operation.
 func buildGSDCodebaseMapLivePrompt(command string, output string) string {
 	var b strings.Builder
 	b.WriteString("Start live GSD codebase mapping now.\n\n")
@@ -304,6 +333,8 @@ func buildGSDCodebaseMapLivePrompt(command string, output string) string {
 	b.WriteString("- Finish with a concise summary of what was mapped, documents changed, confidence level, and recommended next GSD command.\n")
 	return b.String()
 }
+
+// buildGSDDebugLivePrompt implements the build gsd debug live prompt operation.
 func buildGSDDebugLivePrompt(command string, output string) string {
 	var b strings.Builder
 	b.WriteString("Start live GSD debugging now.\n\n")
@@ -322,6 +353,8 @@ func buildGSDDebugLivePrompt(command string, output string) string {
 	b.WriteString("- If the issue is fixed, record the fix and verification in the debug session. Do not reopen or mark roadmap phases incomplete just to debug a completed roadmap.\n")
 	return b.String()
 }
+
+// buildGSDImproveLivePrompt implements the build gsd improve live prompt operation.
 func buildGSDImproveLivePrompt(command string, output string) string {
 	var b strings.Builder
 	b.WriteString("Start live GSD autonomous project improvement now.\n\n")
@@ -342,6 +375,8 @@ func buildGSDImproveLivePrompt(command string, output string) string {
 	b.WriteString("- Finish by summarizing the chosen idea, files changed, verification evidence, and any follow-up phase or task created.\n")
 	return b.String()
 }
+
+// buildGSDWebsiteCopyLivePrompt implements the build gsd website copy live prompt operation.
 func buildGSDWebsiteCopyLivePrompt(command string, output string) string {
 	var b strings.Builder
 	b.WriteString("Start live GSD website copy implementation now.\n\n")
@@ -363,6 +398,8 @@ func buildGSDWebsiteCopyLivePrompt(command string, output string) string {
 	b.WriteString("- Finish with files changed, reference captures used, what was reproduced closely, verification evidence, and remaining gaps from the source website.\n")
 	return b.String()
 }
+
+// buildGSDAutonomousLivePrompt implements the build gsd autonomous live prompt operation.
 func buildGSDAutonomousLivePrompt(command string, output string) string {
 	var b strings.Builder
 	b.WriteString("Continue live GSD autonomous execution now.\n\n")
@@ -384,6 +421,8 @@ func buildGSDAutonomousLivePrompt(command string, output string) string {
 	b.WriteString("- If blocked by missing credentials, external access, or an irreversible product decision, ask one focused question.\n")
 	return b.String()
 }
+
+// parseGSDDiscoveryPrompt implements the parse gsd discovery prompt operation.
 func parseGSDDiscoveryPrompt(output string) (gsdDiscoveryPrompt, bool) {
 	lines := strings.Split(output, "\n")
 	var prompt gsdDiscoveryPrompt
@@ -430,6 +469,8 @@ func parseGSDDiscoveryPrompt(output string) (gsdDiscoveryPrompt, bool) {
 	prompt.Multiple = !prompt.Direct
 	return prompt, prompt.Question != "" && len(prompt.Options) > 0
 }
+
+// sanitizeGSDDiscoveryOutput implements the sanitize gsd discovery output operation.
 func sanitizeGSDDiscoveryOutput(output string) string {
 	lines := strings.Split(output, "\n")
 	sanitized := make([]string, 0, len(lines))
@@ -457,6 +498,8 @@ func sanitizeGSDDiscoveryOutput(output string) string {
 	}
 	return strings.TrimRight(strings.Join(sanitized, "\n"), "\n")
 }
+
+// generateGSDDiscoveryPrompt implements the generate gsd discovery prompt operation.
 func generateGSDDiscoveryPrompt(ctx context.Context, client *api.Client, renderedState string, prompt gsdDiscoveryPrompt) (gsdDiscoveryPrompt, error) {
 	if client == nil {
 		return gsdDiscoveryPrompt{}, fmt.Errorf("generate gsd discovery prompt: provider client is not available")
@@ -492,6 +535,8 @@ func generateGSDDiscoveryPrompt(ctx context.Context, client *api.Client, rendere
 		}
 	}
 }
+
+// generateGSDDiscoveryQuestion implements the generate gsd discovery question operation.
 func generateGSDDiscoveryQuestion(ctx context.Context, client *api.Client, renderedState string, prompt gsdDiscoveryPrompt) (string, error) {
 	generated, err := generateGSDDiscoveryPrompt(ctx, client, renderedState, prompt)
 	if err != nil {
@@ -499,6 +544,8 @@ func generateGSDDiscoveryQuestion(ctx context.Context, client *api.Client, rende
 	}
 	return generated.Question, nil
 }
+
+// parseGeneratedGSDDiscoveryPrompt implements the parse generated gsd discovery prompt operation.
 func parseGeneratedGSDDiscoveryPrompt(value string) (gsdDiscoveryPrompt, bool) {
 	value = strings.TrimSpace(value)
 	value = strings.Trim(value, "`")
@@ -532,6 +579,8 @@ func parseGeneratedGSDDiscoveryPrompt(value string) (gsdDiscoveryPrompt, bool) {
 	}
 	return gsdDiscoveryPrompt{Question: question}, false
 }
+
+// cleanGeneratedGSDOptions implements the clean generated gsd options operation.
 func cleanGeneratedGSDOptions(options []string) []string {
 	cleaned := make([]string, 0, len(options))
 	seen := make(map[string]struct{}, len(options))
@@ -554,6 +603,8 @@ func cleanGeneratedGSDOptions(options []string) []string {
 	}
 	return cleaned
 }
+
+// gsdQuestionRetryBackoff implements the gsd question retry backoff operation.
 func gsdQuestionRetryBackoff(attempt int) time.Duration {
 	if attempt < 1 {
 		attempt = 1
@@ -563,6 +614,8 @@ func gsdQuestionRetryBackoff(attempt int) time.Duration {
 	}
 	return time.Duration(attempt) * gsdQuestionRetryDelay
 }
+
+// buildGSDDiscoveryAgentPrompt implements the build gsd discovery agent prompt operation.
 func buildGSDDiscoveryAgentPrompt(renderedState string, prompt gsdDiscoveryPrompt) string {
 	var b strings.Builder
 	b.WriteString("You are a product planning agent inside TasteCode GSD new-project discovery.\n")
@@ -574,9 +627,13 @@ func buildGSDDiscoveryAgentPrompt(renderedState string, prompt gsdDiscoveryPromp
 	b.WriteString(strings.TrimSpace(removeStaticGSDDiscoveryLines(renderedState)))
 	return b.String()
 }
+
+// buildGSDQuestionAgentPrompt implements the build gsd question agent prompt operation.
 func buildGSDQuestionAgentPrompt(renderedState string, prompt gsdDiscoveryPrompt) string {
 	return buildGSDDiscoveryAgentPrompt(renderedState, prompt)
 }
+
+// removeStaticGSDDiscoveryLines implements the remove static gsd discovery lines operation.
 func removeStaticGSDDiscoveryLines(output string) string {
 	lines := strings.Split(output, "\n")
 	filtered := make([]string, 0, len(lines))
@@ -601,6 +658,8 @@ func removeStaticGSDDiscoveryLines(output string) string {
 	}
 	return strings.TrimRight(strings.Join(filtered, "\n"), "\n")
 }
+
+// removeStaticGSDAskLine implements the remove static gsd ask line operation.
 func removeStaticGSDAskLine(output string) string {
 	lines := strings.Split(output, "\n")
 	filtered := make([]string, 0, len(lines))
@@ -612,6 +671,8 @@ func removeStaticGSDAskLine(output string) string {
 	}
 	return strings.TrimRight(strings.Join(filtered, "\n"), "\n")
 }
+
+// cleanGeneratedGSDQuestion implements the clean generated gsd question operation.
 func cleanGeneratedGSDQuestion(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.Trim(value, "`")
@@ -630,6 +691,8 @@ func cleanGeneratedGSDQuestion(value string) string {
 	value = strings.Trim(value, "\"'")
 	return strings.TrimSpace(value)
 }
+
+// stripNumberedAnswerPrefix implements the strip numbered answer prefix operation.
 func stripNumberedAnswerPrefix(value string) string {
 	value = strings.TrimSpace(value)
 	for idx, r := range value {
@@ -642,6 +705,8 @@ func stripNumberedAnswerPrefix(value string) string {
 	}
 	return value
 }
+
+// askGSDDiscoveryAnswerViaTUI implements the ask gsd discovery answer via tui operation.
 func askGSDDiscoveryAnswerViaTUI(ctx context.Context, prompt gsdDiscoveryPrompt, emit tui.BubbleREPLEmit) (string, error) {
 	reply := make(chan string, 1)
 	emit(tui.BubbleREPLStreamEvent{Ask: &tui.BubbleREPLAskPrompt{

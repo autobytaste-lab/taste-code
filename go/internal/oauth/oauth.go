@@ -35,6 +35,7 @@ type Token struct {
 	expiresAt    time.Time
 }
 
+// Token.IsExpired reports whether expired for the Token receiver.
 func (t *Token) IsExpired() bool {
 	return t.expiresAt.Before(time.Now())
 }
@@ -46,6 +47,7 @@ type PKCEChallenge struct {
 	Method    string // "S256" or "plain"
 }
 
+// NewPKCEChallenge constructs and returns pkce challenge.
 func NewPKCEChallenge() (*PKCEChallenge, error) {
 	verifier, err := generateRandomString(96)
 	if err != nil {
@@ -61,6 +63,7 @@ func NewPKCEChallenge() (*PKCEChallenge, error) {
 	}, nil
 }
 
+// generateRandomString implements the generate random string operation.
 func generateRandomString(length int) (string, error) {
 	bytes := make([]byte, length)
 	if _, err := io.ReadFull(rand.Reader, bytes); err != nil {
@@ -69,6 +72,7 @@ func generateRandomString(length int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(bytes), nil
 }
 
+// computeS256Challenge implements the compute 256 challenge operation.
 func computeS256Challenge(verifier string) string {
 	hash := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(hash[:])

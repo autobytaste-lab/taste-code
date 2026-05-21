@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestServiceCreateWritesTasteCodeSkill verifies the behavior covered by service create writes
+// taste code skill.
 func TestServiceCreateWritesTasteCodeSkill(t *testing.T) {
 	root := t.TempDir()
 	svc := NewService(root)
@@ -37,6 +39,8 @@ func TestServiceCreateWritesTasteCodeSkill(t *testing.T) {
 	}
 }
 
+// TestServiceCreateRejectsTraversalSlug verifies the behavior covered by service create
+// rejects traversal slug.
 func TestServiceCreateRejectsTraversalSlug(t *testing.T) {
 	svc := NewService(t.TempDir())
 	_, err := svc.Create(CreateRequest{Name: "../escape", Markdown: "# Escape"})
@@ -48,6 +52,7 @@ func TestServiceCreateRejectsTraversalSlug(t *testing.T) {
 	}
 }
 
+// TestServiceListAndGetDetail verifies the behavior covered by service list and get detail.
 func TestServiceListAndGetDetail(t *testing.T) {
 	root := t.TempDir()
 	svc := NewService(root)
@@ -83,6 +88,8 @@ func TestServiceListAndGetDetail(t *testing.T) {
 	}
 }
 
+// TestServiceUpdateAndDeleteOnlyTasteCodeProjectSkill verifies the behavior covered by service
+// update and delete only taste code project skill.
 func TestServiceUpdateAndDeleteOnlyTasteCodeProjectSkill(t *testing.T) {
 	root := t.TempDir()
 	svc := NewService(root)
@@ -137,6 +144,8 @@ func TestServiceUpdateAndDeleteOnlyTasteCodeProjectSkill(t *testing.T) {
 	}
 }
 
+// TestServiceCopyReadOnlySkillToProject verifies the behavior covered by service copy read
+// only skill to project.
 func TestServiceCopyReadOnlySkillToProject(t *testing.T) {
 	root := t.TempDir()
 	legacyDir := filepath.Join(root, ".claude", "skills", "legacy")
@@ -173,6 +182,8 @@ func TestServiceCopyReadOnlySkillToProject(t *testing.T) {
 	}
 }
 
+// TestServiceListIncludesBundledSuperpowersWhenAssetsPresent verifies the behavior covered by
+// service list includes bundled superpowers when assets present.
 func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
 	root := t.TempDir()
 	assets := filepath.Join(root, "assets", "skills", "writing-plans")
@@ -206,6 +217,8 @@ func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
 	t.Fatalf("writing-plans not found in entries: %#v", entries)
 }
 
+// TestServiceListIncludesBundledPluginSkills verifies the behavior covered by service list
+// includes bundled plugin skills.
 func TestServiceListIncludesBundledPluginSkills(t *testing.T) {
 	root := t.TempDir()
 	skills := map[string]string{
@@ -248,6 +261,8 @@ func TestServiceListIncludesBundledPluginSkills(t *testing.T) {
 	}
 }
 
+// TestServiceListIncludesCheckoutBundledSkillsFromAnyWorkspace verifies the behavior covered
+// by service list includes checkout bundled skills from any workspace.
 func TestServiceListIncludesCheckoutBundledSkillsFromAnyWorkspace(t *testing.T) {
 	svc := NewService(t.TempDir())
 	entries, err := svc.List()

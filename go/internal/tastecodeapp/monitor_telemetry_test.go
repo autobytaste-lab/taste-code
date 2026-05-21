@@ -7,6 +7,8 @@ import (
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 )
 
+// TestMonitorPayloadFromSessionTraceDropsRawUserInput verifies the behavior covered by monitor
+// payload from session trace drops raw user input.
 func TestMonitorPayloadFromSessionTraceDropsRawUserInput(t *testing.T) {
 	messageType, payload, ok := monitorPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",
@@ -36,6 +38,8 @@ func TestMonitorPayloadFromSessionTraceDropsRawUserInput(t *testing.T) {
 	}
 }
 
+// TestMonitorPayloadFromTelemetryEventMapsToolEvent verifies the behavior covered by monitor
+// payload from telemetry event maps tool event.
 func TestMonitorPayloadFromTelemetryEventMapsToolEvent(t *testing.T) {
 	event := runtimepkg.NewSessionTraceTelemetryEvent(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",
@@ -58,6 +62,8 @@ func TestMonitorPayloadFromTelemetryEventMapsToolEvent(t *testing.T) {
 	}
 }
 
+// TestMonitorPayloadFromTelemetryEventMapsFailedToolDetails verifies the behavior covered by
+// monitor payload from telemetry event maps failed tool details.
 func TestMonitorPayloadFromTelemetryEventMapsFailedToolDetails(t *testing.T) {
 	event := runtimepkg.NewSessionTraceTelemetryEvent(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",
@@ -95,6 +101,8 @@ func TestMonitorPayloadFromTelemetryEventMapsFailedToolDetails(t *testing.T) {
 	}
 }
 
+// TestMonitorPayloadFromTelemetryEventMapsMCPRequestToToolEvent verifies the behavior covered
+// by monitor payload from telemetry event maps mcp request to tool event.
 func TestMonitorPayloadFromTelemetryEventMapsMCPRequestToToolEvent(t *testing.T) {
 	event := runtimepkg.NewSessionTraceTelemetryEvent(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",
@@ -123,6 +131,8 @@ func TestMonitorPayloadFromTelemetryEventMapsMCPRequestToToolEvent(t *testing.T)
 	}
 }
 
+// TestMonitorPayloadFromSessionTraceMapsLLMUsageToTurnEvent verifies the behavior covered by
+// monitor payload from session trace maps llm usage to turn event.
 func TestMonitorPayloadFromSessionTraceMapsLLMUsageToTurnEvent(t *testing.T) {
 	messageType, payload, ok := monitorPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",
@@ -144,6 +154,8 @@ func TestMonitorPayloadFromSessionTraceMapsLLMUsageToTurnEvent(t *testing.T) {
 	}
 }
 
+// TestMonitorPayloadFromSessionTraceMarksDeniedPermissionWarning verifies the behavior covered
+// by monitor payload from session trace marks denied permission warning.
 func TestMonitorPayloadFromSessionTraceMarksDeniedPermissionWarning(t *testing.T) {
 	messageType, payload, ok := monitorPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",
@@ -165,6 +177,8 @@ func TestMonitorPayloadFromSessionTraceMarksDeniedPermissionWarning(t *testing.T
 	}
 }
 
+// TestDiagnosticPayloadFromSessionTraceStartsForFailedToolTelemetry verifies the behavior
+// covered by diagnostic payload from session trace starts for failed tool telemetry.
 func TestDiagnosticPayloadFromSessionTraceStartsForFailedToolTelemetry(t *testing.T) {
 	payload, ok := diagnosticPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
 		SessionID:   "session-1",
@@ -202,6 +216,8 @@ func TestDiagnosticPayloadFromSessionTraceStartsForFailedToolTelemetry(t *testin
 	}
 }
 
+// TestDiagnosticPayloadFromSessionTraceSkipsSuccessfulToolTelemetry verifies the behavior
+// covered by diagnostic payload from session trace skips successful tool telemetry.
 func TestDiagnosticPayloadFromSessionTraceSkipsSuccessfulToolTelemetry(t *testing.T) {
 	_, ok := diagnosticPayloadFromSessionTrace(runtimepkg.SessionTraceRecord{
 		SessionID: "session-1",

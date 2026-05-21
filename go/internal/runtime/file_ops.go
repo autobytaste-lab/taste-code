@@ -19,6 +19,7 @@ const maxWriteSize = 10 * 1024 * 1024
 
 const binaryProbeSize = 8192
 
+// isBinaryFile implements the is binary file operation.
 func isBinaryFile(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -116,6 +117,7 @@ type GrepSearchOutput struct {
 	AppliedOffset *int     `json:"appliedOffset,omitempty"`
 }
 
+// normalizeFilepath implements the normalize filepath operation.
 func normalizeFilepath(path string) (string, error) {
 	p := path
 	if !filepath.IsAbs(p) {
@@ -133,6 +135,7 @@ func normalizeFilepath(path string) (string, error) {
 	return canonical, nil
 }
 
+// normalizeFilepathAllowMissing implements the normalize filepath allow missing operation.
 func normalizeFilepathAllowMissing(path string) (string, error) {
 	p := path
 	if !filepath.IsAbs(p) {
@@ -159,6 +162,7 @@ func normalizeFilepathAllowMissing(path string) (string, error) {
 	return filepath.Join(canonicalParent, fileBase), nil
 }
 
+// ReadFile reads data for file.
 func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 	absolutePath, err := normalizeFilepath(path)
 	if err != nil {
@@ -231,6 +235,7 @@ func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 	}, nil
 }
 
+// WriteFile writes data for file.
 func WriteFile(path string, content string) (WriteFileOutput, error) {
 	if len(content) > maxWriteSize {
 		return WriteFileOutput{}, fmt.Errorf("content is too large (%d bytes, max %d bytes)", len(content), maxWriteSize)
@@ -270,6 +275,7 @@ func WriteFile(path string, content string) (WriteFileOutput, error) {
 	}, nil
 }
 
+// EditFile implements the edit file operation.
 func EditFile(path string, oldString string, newString string, replaceAll bool) (EditFileOutput, error) {
 	absolutePath, err := normalizeFilepath(path)
 	if err != nil {
@@ -310,6 +316,7 @@ func EditFile(path string, oldString string, newString string, replaceAll bool) 
 	}, nil
 }
 
+// GlobSearch implements the glob search operation.
 func GlobSearch(pattern string, path *string) (GlobSearchOutput, error) {
 	start := time.Now()
 
@@ -386,6 +393,7 @@ func GlobSearch(pattern string, path *string) (GlobSearchOutput, error) {
 	}, nil
 }
 
+// GrepSearch implements the grep search operation.
 func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 	basePath := ""
 	if input.Path != nil {
@@ -593,6 +601,7 @@ type applyLimitResult struct {
 	aappliedOffset *int
 }
 
+// applyLimitInts implements the apply limit ints operation.
 func applyLimitInts(items []string, limit *int, offset *int) applyLimitResult {
 	offsetValue := 0
 	if offset != nil {
@@ -637,6 +646,8 @@ func applyLimitInts(items []string, limit *int, offset *int) applyLimitResult {
 
 	return applyLimitResult{items: filtered, appliedLimit: appliedLimit, aappliedOffset: appliedOffset}
 }
+
+// makePatch implements the make patch operation.
 func makePatch(original string, updated string) []StructuredPatchHunk {
 	origLines := strings.Split(original, "\n")
 	newLines := strings.Split(updated, "\n")
@@ -652,6 +663,8 @@ func makePatch(original string, updated string) []StructuredPatchHunk {
 	}
 	return hunks
 }
+
+// computeLCS implements the compute lcs operation.
 func computeLCS(a []string, b []string) [][]int {
 	m, n := len(a), len(b)
 	dp := make([][]int, m+1)
@@ -689,6 +702,7 @@ type alignEntry struct {
 	idx int // line index in orig or new depending on typ
 }
 
+// buildDiffHunks implements the build diff hunks operation.
 func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 	m, n := len(orig), len(new)
 
@@ -805,6 +819,8 @@ func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 		},
 	}
 }
+
+// expandBraces implements the expand braces operation.
 func expandBraces(pattern string) []string {
 	op := strings.Index(pattern, "{")
 	if op < 0 {
@@ -829,13 +845,19 @@ func expandBraces(pattern string) []string {
 
 // Helper pointer utilities.
 func stringPtr(s string) *string { return &s }
+
+// stringPtrIfNotEmpty implements the string ptr if not empty operation.
 func stringPtrIfNotEmpty(s string) *string {
 	if s != "" {
 		return &s
 	}
 	return nil
 }
+
+// intPtr implements the int ptr operation.
 func intPtr(i int) *int { return &i }
+
+// offsetStrPtr implements the offset str ptr operation.
 func offsetStrPtr(b []byte) *string {
 	if len(b) == 0 {
 		return nil

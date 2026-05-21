@@ -11,6 +11,7 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 )
 
+// classifyGatewayCommandForTest implements the classify gateway command for test operation.
 func classifyGatewayCommandForTest(args []string) (string, string) {
 	if len(args) < 2 || args[1] != "gateway" {
 		return "", ""
@@ -23,6 +24,8 @@ func classifyGatewayCommandForTest(args []string) (string, string) {
 	}
 	return "gateway", addr
 }
+
+// runGatewayServer implements the run gateway server operation.
 func runGatewayServer(ctx context.Context, addr string) error {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -62,6 +65,8 @@ func runGatewayServer(ctx context.Context, addr string) error {
 	}
 	return nil
 }
+
+// newGatewaySuperpowerService implements the new gateway superpower service operation.
 func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.SuperpowerService {
 	return gatewaypkg.NewSuperpowerService(repo, gatewaypkg.NewBundledSuperpowerCatalog(), audit, clock)
 }

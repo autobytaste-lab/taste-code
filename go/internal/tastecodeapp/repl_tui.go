@@ -12,6 +12,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
 
+// isInteractiveTerminal implements the is interactive terminal operation.
 func isInteractiveTerminal(f *os.File) bool {
 	info, err := f.Stat()
 	if err != nil {
@@ -19,6 +20,8 @@ func isInteractiveTerminal(f *os.File) bool {
 	}
 	return info.Mode()&os.ModeCharDevice != 0
 }
+
+// canOpenControllingTTY implements the can open controlling tty operation.
 func canOpenControllingTTY() bool {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
@@ -27,6 +30,8 @@ func canOpenControllingTTY() bool {
 	_ = tty.Close()
 	return true
 }
+
+// slashCommandName implements the slash command name operation.
 func slashCommandName(input string) string {
 	fields := strings.Fields(strings.TrimSpace(input))
 	if len(fields) == 0 {
@@ -34,10 +39,14 @@ func slashCommandName(input string) string {
 	}
 	return fields[0]
 }
+
+// isGSDSlashCommand implements the is gsd slash command operation.
 func isGSDSlashCommand(input string) bool {
 	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
 	return len(fields) > 0 && fields[0] == "/gsd"
 }
+
+// isSuperpowerSlashCommand implements the is superpower slash command operation.
 func isSuperpowerSlashCommand(input string) bool {
 	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
 	if len(fields) == 0 {
@@ -45,9 +54,13 @@ func isSuperpowerSlashCommand(input string) bool {
 	}
 	return fields[0] == "/superpower" || fields[0] == "/superpowers"
 }
+
+// shouldSuppressGSDStaticTUIOutput implements the should suppress gsd static tui output operation.
 func shouldSuppressGSDStaticTUIOutput(input string, output string, interactive bool) bool {
 	return interactive && isGSDSlashCommand(input) && gsdOutputHasInteractivePrompt(output)
 }
+
+// printLegacyReplBanner implements the print legacy repl banner operation.
 func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEffort, theme, baseCommit string, allowBroadCwd bool) {
 	fmt.Println(formatConnectedLine(model, provider))
 	if reasoningEffort != "" {
@@ -66,6 +79,8 @@ func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEf
 	fmt.Printf("Autosave: %s\n", autosavePath)
 	fmt.Println("Type /help for commands, /exit to quit.")
 }
+
+// runLegacyReplLoop implements the run legacy repl loop operation.
 func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)) {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -109,6 +124,8 @@ func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string,
 		fmt.Fprintf(os.Stderr, "input error: %v\n", err)
 	}
 }
+
+// tuiContextWindow implements the tui context window operation.
 func tuiContextWindow(rt *runtimepkg.ConversationRuntime, model string) tui.BubbleREPLContextWindow {
 	if rt == nil {
 		return tui.BubbleREPLContextWindow{Max: contextWindowMaxForModel(model)}
@@ -118,11 +135,15 @@ func tuiContextWindow(rt *runtimepkg.ConversationRuntime, model string) tui.Bubb
 		Max:  contextWindowMaxForModel(model),
 	}
 }
+
+// estimatedTUIContextWindow implements the estimated tui context window operation.
 func estimatedTUIContextWindow(rt *runtimepkg.ConversationRuntime, model string, extraChars int) tui.BubbleREPLContextWindow {
 	contextWindow := tuiContextWindow(rt, model)
 	contextWindow.Used = saturatingAddUint32(contextWindow.Used, uint32FromNonNegativeInt(estimateTextTokens(extraChars)))
 	return contextWindow
 }
+
+// emitEstimatedTUIContextWindow implements the emit estimated tui context window operation.
 func emitEstimatedTUIContextWindow(emit tui.BubbleREPLEmit, rt *runtimepkg.ConversationRuntime, model string, extraChars int) {
 	if emit == nil {
 		return
@@ -130,6 +151,8 @@ func emitEstimatedTUIContextWindow(emit tui.BubbleREPLEmit, rt *runtimepkg.Conve
 	contextWindow := estimatedTUIContextWindow(rt, model, extraChars)
 	emit(tui.BubbleREPLStreamEvent{ContextWindow: &contextWindow})
 }
+
+// contextWindowMaxForModel implements the context window max for model operation.
 func contextWindowMaxForModel(model string) uint32 {
 	if limit := api.GetModelTokenLimit(model); limit != nil {
 		return limit.ContextWindowTokens

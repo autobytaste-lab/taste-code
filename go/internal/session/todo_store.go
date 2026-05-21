@@ -11,8 +11,11 @@ const todoStoreFileName = "tastecode-todos.json"
 
 // TodoStorePath returns the todo state file for a session.
 //
-// The environment override is preserved for tests and explicit integrations.
-// Without a session ID, callers fall back to the legacy workspace-level file.
+// Todo state is normally scoped by session so separate conversations in the same
+// workspace do not overwrite each other. The environment override is preserved
+// for tests and explicit integrations. Without a session ID, callers first try
+// to infer one from the session persistence path, then fall back to the legacy
+// workspace-level file for backwards compatibility.
 func TodoStorePath(workspaceRoot, sessionID, persistencePath string) (string, error) {
 	if configured := strings.TrimSpace(os.Getenv("TASTECODE_TODO_STORE")); configured != "" {
 		return configured, nil
@@ -41,6 +44,7 @@ func TodoStorePath(workspaceRoot, sessionID, persistencePath string) (string, er
 	), nil
 }
 
+// sessionIDFromPersistencePath implements the session id from persistence path operation.
 func sessionIDFromPersistencePath(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -54,6 +58,7 @@ func sessionIDFromPersistencePath(path string) string {
 	return strings.TrimSpace(base)
 }
 
+// sanitizeTodoStoreSessionID implements the sanitize todo store session id operation.
 func sanitizeTodoStoreSessionID(sessionID string) string {
 	sessionID = strings.TrimSpace(sessionID)
 	var builder strings.Builder

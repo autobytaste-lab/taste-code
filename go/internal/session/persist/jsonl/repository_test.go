@@ -13,6 +13,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestRepositoryCreateAppendSnapshotAndLoad verifies the behavior covered by repository create
+// append snapshot and load.
 func TestRepositoryCreateAppendSnapshotAndLoad(t *testing.T) {
 	ctx := context.Background()
 	repo := mustRepository(t, t.TempDir())
@@ -73,6 +75,8 @@ func TestRepositoryCreateAppendSnapshotAndLoad(t *testing.T) {
 	}
 }
 
+// TestRepositoryListIsWorkspaceScoped verifies the behavior covered by repository list is
+// workspace scoped.
 func TestRepositoryListIsWorkspaceScoped(t *testing.T) {
 	ctx := context.Background()
 	dataDir := t.TempDir()
@@ -115,6 +119,8 @@ func TestRepositoryListIsWorkspaceScoped(t *testing.T) {
 	}
 }
 
+// TestRepositoryListAndLoadMergeRotatedFamily verifies the behavior covered by repository list
+// and load merge rotated family.
 func TestRepositoryListAndLoadMergeRotatedFamily(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -171,6 +177,8 @@ func TestRepositoryListAndLoadMergeRotatedFamily(t *testing.T) {
 	}
 }
 
+// TestRepositoryForkArchiveDeleteAndPrune verifies the behavior covered by repository fork
+// archive delete and prune.
 func TestRepositoryForkArchiveDeleteAndPrune(t *testing.T) {
 	ctx := context.Background()
 	repo := mustRepository(t, t.TempDir())
@@ -237,6 +245,7 @@ func TestRepositoryForkArchiveDeleteAndPrune(t *testing.T) {
 	}
 }
 
+// mustRepository implements the must repository operation.
 func mustRepository(t *testing.T, workspace string) *Repository {
 	t.Helper()
 	repo, err := FromCwd(workspace)
@@ -246,6 +255,7 @@ func mustRepository(t *testing.T, workspace string) *Repository {
 	return repo
 }
 
+// mustRepositoryFromDataDir implements the must repository from data dir operation.
 func mustRepositoryFromDataDir(t *testing.T, dataDir string, workspace string) *Repository {
 	t.Helper()
 	repo, err := FromDataDir(dataDir, workspace)
@@ -255,12 +265,14 @@ func mustRepositoryFromDataDir(t *testing.T, dataDir string, workspace string) *
 	return repo
 }
 
+// rotatedFixturePath implements the rotated fixture path operation.
 func rotatedFixturePath(handle sessionpkg.SessionHandle, timestamp uint64) string {
 	ext := filepath.Ext(handle.Path)
 	base := strings.TrimSuffix(handle.Path, ext)
 	return fmt.Sprintf("%s.rot-%d.jsonl", base, timestamp)
 }
 
+// saveSessionFixture implements the save session fixture operation.
 func saveSessionFixture(t *testing.T, sess *sessionpkg.Session, path string) {
 	t.Helper()
 	previousPath := sess.PersistencePath()
@@ -271,6 +283,7 @@ func saveSessionFixture(t *testing.T, sess *sessionpkg.Session, path string) {
 	sess.WithPersistencePath(previousPath)
 }
 
+// messageTexts implements the message texts operation.
 func messageTexts(messages []types.ConversationMessage) []string {
 	out := make([]string, 0, len(messages))
 	for _, msg := range messages {

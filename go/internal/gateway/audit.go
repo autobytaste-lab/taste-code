@@ -12,6 +12,7 @@ type AuditService struct {
 	retention time.Duration
 }
 
+// NewAuditService constructs and returns audit service.
 func NewAuditService(repo AuditRepository, clock Clock, retention time.Duration) *AuditService {
 	if clock == nil {
 		clock = time.Now
@@ -22,6 +23,7 @@ func NewAuditService(repo AuditRepository, clock Clock, retention time.Duration)
 	return &AuditService{repo: repo, clock: clock, retention: retention}
 }
 
+// AuditService.Record implements the record operation for the AuditService receiver.
 func (s *AuditService) Record(ctx context.Context, event AuditEvent) (AuditEvent, error) {
 	if event.ID == "" {
 		event.ID = "audit-" + randomToken(9)
@@ -36,15 +38,18 @@ func (s *AuditService) Record(ctx context.Context, event AuditEvent) (AuditEvent
 	return event, nil
 }
 
+// AuditService.ListRecent lists recent for the AuditService receiver.
 func (s *AuditService) ListRecent(ctx context.Context, limit int) ([]AuditEvent, error) {
 	return s.repo.ListAuditEvents(ctx, limit)
 }
 
+// AuditService.Prune implements the prune operation for the AuditService receiver.
 func (s *AuditService) Prune(ctx context.Context) (int64, error) {
 	cutoff := s.clock().UTC().Add(-s.retention).Format(time.RFC3339Nano)
 	return s.repo.DeleteAuditEventsBefore(ctx, cutoff)
 }
 
+// redactDetails implements the redact details operation.
 func redactDetails(in map[string]any) map[string]any {
 	if in == nil {
 		return nil

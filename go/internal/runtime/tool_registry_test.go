@@ -25,6 +25,8 @@ func TestGlobalToolRegistryBuiltinNames(t *testing.T) {
 	}
 }
 
+// TestAPIToolDefinitionsIncludeAllBuiltins verifies the behavior covered by api tool
+// definitions include all builtins.
 func TestAPIToolDefinitionsIncludeAllBuiltins(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	defs := reg.Definitions(nil)
@@ -49,6 +51,8 @@ func TestAPIToolDefinitionsIncludeAllBuiltins(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithPluginToolsConflict verifies the behavior covered by global tool
+// registry with plugin tools conflict.
 func TestGlobalToolRegistryWithPluginToolsConflict(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	// Adding a plugin tool with a builtin name should fail
@@ -62,6 +66,8 @@ func TestGlobalToolRegistryWithPluginToolsConflict(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithPluginToolsDuplicate verifies the behavior covered by global tool
+// registry with plugin tools duplicate.
 func TestGlobalToolRegistryWithPluginToolsDuplicate(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	dups := []PluginTool{
@@ -74,6 +80,8 @@ func TestGlobalToolRegistryWithPluginToolsDuplicate(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithPluginToolsSuccess verifies the behavior covered by global tool
+// registry with plugin tools success.
 func TestGlobalToolRegistryWithPluginToolsSuccess(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	plugins := []PluginTool{&fakePluginTool{name: "my_custom_tool"}}
@@ -93,6 +101,8 @@ func TestGlobalToolRegistryWithPluginToolsSuccess(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithRuntimeToolsConflict verifies the behavior covered by global tool
+// registry with runtime tools conflict.
 func TestGlobalToolRegistryWithRuntimeToolsConflict(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	rt := []RuntimeToolDefinition{{Name: "bash", RequiredPermission: PermissionReadOnly}}
@@ -102,6 +112,8 @@ func TestGlobalToolRegistryWithRuntimeToolsConflict(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryNormalizeAllowedToolsEmpty verifies the behavior covered by global
+// tool registry normalize allowed tools empty.
 func TestGlobalToolRegistryNormalizeAllowedToolsEmpty(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	result, err := reg.NormalizeAllowedTools(nil)
@@ -113,6 +125,8 @@ func TestGlobalToolRegistryNormalizeAllowedToolsEmpty(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryNormalizeAllowedToolsAliases verifies the behavior covered by global
+// tool registry normalize allowed tools aliases.
 func TestGlobalToolRegistryNormalizeAllowedToolsAliases(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	result, err := reg.NormalizeAllowedTools([]string{"read", "write", "grep", "ripgrep"})
@@ -129,6 +143,8 @@ func TestGlobalToolRegistryNormalizeAllowedToolsAliases(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryNormalizeAllowedToolsUnknown verifies the behavior covered by global
+// tool registry normalize allowed tools unknown.
 func TestGlobalToolRegistryNormalizeAllowedToolsUnknown(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	_, err := reg.NormalizeAllowedTools([]string{"nonexistent_tool_xyz"})
@@ -137,6 +153,8 @@ func TestGlobalToolRegistryNormalizeAllowedToolsUnknown(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryDefinitionsFilter verifies the behavior covered by global tool
+// registry definitions filter.
 func TestGlobalToolRegistryDefinitionsFilter(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	allowed := map[string]struct{}{"bash": {}, "read_file": {}}
@@ -151,6 +169,8 @@ func TestGlobalToolRegistryDefinitionsFilter(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryHasRuntimeTool verifies the behavior covered by global tool registry
+// has runtime tool.
 func TestGlobalToolRegistryHasRuntimeTool(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	if reg.HasRuntimeTool("bash") {
@@ -166,6 +186,7 @@ func TestGlobalToolRegistryHasRuntimeTool(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistrySearch verifies the behavior covered by global tool registry search.
 func TestGlobalToolRegistrySearch(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	// Search for a deferred tool (base tools like bash are excluded from search)
@@ -182,6 +203,8 @@ func TestGlobalToolRegistrySearch(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistrySearchNoMatches verifies the behavior covered by global tool registry
+// search no matches.
 func TestGlobalToolRegistrySearchNoMatches(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	out := reg.Search("zzzznotarealtools", 5)
@@ -233,6 +256,7 @@ func TestSearchToolSpecsExactMatch(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsPrefixMatch verifies the behavior covered by search tool specs prefix match.
 func TestSearchToolSpecsPrefixMatch(t *testing.T) {
 	specs := []SearchableToolSpec{
 		{Name: "web_fetch", Description: "Fetch a URL"},
@@ -244,6 +268,8 @@ func TestSearchToolSpecsPrefixMatch(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsDescriptionMatch verifies the behavior covered by search tool specs
+// description match.
 func TestSearchToolSpecsDescriptionMatch(t *testing.T) {
 	specs := []SearchableToolSpec{
 		{Name: "my_tool", Description: "searches through files"},
@@ -254,6 +280,8 @@ func TestSearchToolSpecsDescriptionMatch(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsDoesNotMatchInsideDescriptionWord verifies the behavior covered by search
+// tool specs does not match inside description word.
 func TestSearchToolSpecsDoesNotMatchInsideDescriptionWord(t *testing.T) {
 	specs := []SearchableToolSpec{
 		{Name: "browser_press", Description: "Send a keyboard key press to the active browser page."},
@@ -265,6 +293,8 @@ func TestSearchToolSpecsDoesNotMatchInsideDescriptionWord(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsMultiTermQueryRequiresAllTerms verifies the behavior covered by search
+// tool specs multi term query requires all terms.
 func TestSearchToolSpecsMultiTermQueryRequiresAllTerms(t *testing.T) {
 	specs := []SearchableToolSpec{
 		{Name: "issue_board_search", Description: "Search issue boards."},
@@ -277,6 +307,8 @@ func TestSearchToolSpecsMultiTermQueryRequiresAllTerms(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsSortsHigherScoresFirst verifies the behavior covered by search tool specs
+// sorts higher scores first.
 func TestSearchToolSpecsSortsHigherScoresFirst(t *testing.T) {
 	specs := []SearchableToolSpec{
 		{Name: "helper", Description: "Alpha support helper."},
@@ -291,6 +323,7 @@ func TestSearchToolSpecsSortsHigherScoresFirst(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsMaxResults verifies the behavior covered by search tool specs max results.
 func TestSearchToolSpecsMaxResults(t *testing.T) {
 	specs := make([]SearchableToolSpec, 20)
 	for i := range specs {
@@ -326,6 +359,8 @@ func TestAllowedToolsForSubagentExplore(t *testing.T) {
 	}
 }
 
+// TestAllowedToolsForSubagentGeneralPurpose verifies the behavior covered by allowed tools for
+// subagent general purpose.
 func TestAllowedToolsForSubagentGeneralPurpose(t *testing.T) {
 	toolList := AllowedToolsForSubagent("general-purpose")
 	if len(toolList) < 5 {
@@ -356,6 +391,8 @@ func TestSubagentToolExecutorBlocksUnlisted(t *testing.T) {
 	}
 }
 
+// TestSubagentToolExecutorForWorkspaceUsesWorkspaceBoundDelegate verifies the behavior covered
+// by subagent tool executor for workspace uses workspace bound delegate.
 func TestSubagentToolExecutorForWorkspaceUsesWorkspaceBoundDelegate(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewSubagentToolExecutorForWorkspace(baseDir, []string{"write_file", "read_file"})
@@ -377,8 +414,14 @@ type fakePluginTool struct {
 	name string
 }
 
+// fakePluginTool.Definition implements the definition operation for the fakePluginTool receiver.
 func (f *fakePluginTool) Definition() ToolDefinition {
 	return ToolDefinition{Name: f.name, InputSchema: map[string]interface{}{"type": "object"}}
 }
+
+// fakePluginTool.Execute implements the execute operation for the fakePluginTool receiver.
 func (f *fakePluginTool) Execute(_ string) (string, error) { return "", nil }
-func (f *fakePluginTool) RequiredPermission() string       { return "read-only" }
+
+// fakePluginTool.RequiredPermission implements the required permission operation for the
+// fakePluginTool receiver.
+func (f *fakePluginTool) RequiredPermission() string { return "read-only" }

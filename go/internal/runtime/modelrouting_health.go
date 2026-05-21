@@ -24,6 +24,7 @@ var modelProviderHealthCache = struct {
 	values: map[string]modelProviderHealthCacheEntry{},
 }
 
+// firstModelByProvider implements the first model by provider operation.
 func firstModelByProvider(models map[string]modelrouting.ModelEntry) map[string]string {
 	result := map[string]string{}
 	for _, model := range models {
@@ -37,6 +38,7 @@ func firstModelByProvider(models map[string]modelrouting.ModelEntry) map[string]
 	return result
 }
 
+// cachedModelProviderHealth implements the cached model provider health operation.
 func cachedModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.ProviderEndpoint, model string, timeoutMS int, ttlSeconds int) map[string]interface{} {
 	if ttlSeconds <= 0 {
 		ttlSeconds = 300
@@ -65,6 +67,7 @@ func cachedModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.
 	return result
 }
 
+// checkModelProviderHealth implements the check model provider health operation.
 func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.ProviderEndpoint, model string, timeout time.Duration, ttlSeconds int) map[string]interface{} {
 	result := map[string]interface{}{
 		"status":      "unknown",
@@ -144,6 +147,7 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 	return result
 }
 
+// cloneHealthMap implements the clone health map operation.
 func cloneHealthMap(value map[string]interface{}) map[string]interface{} {
 	out := make(map[string]interface{}, len(value))
 	for key, item := range value {

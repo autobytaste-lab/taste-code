@@ -19,6 +19,8 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 )
 
+// TestAuthRequiredRejectsProtectedEndpointWithoutRuntimeSession verifies the behavior covered
+// by auth required rejects protected endpoint without runtime session.
 func TestAuthRequiredRejectsProtectedEndpointWithoutRuntimeSession(t *testing.T) {
 	server := newTestServerWithClerkAuth(t, true, "http://127.0.0.1/jwks")
 	server.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Required = true
@@ -30,6 +32,8 @@ func TestAuthRequiredRejectsProtectedEndpointWithoutRuntimeSession(t *testing.T)
 	}
 }
 
+// TestAuthRequiredAllowsBootstrapAuthEndpoints verifies the behavior covered by auth required
+// allows bootstrap auth endpoints.
 func TestAuthRequiredAllowsBootstrapAuthEndpoints(t *testing.T) {
 	server := newTestServerWithClerkAuth(t, true, "http://127.0.0.1/jwks")
 	server.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Required = true
@@ -46,6 +50,8 @@ func TestAuthRequiredAllowsBootstrapAuthEndpoints(t *testing.T) {
 	}
 }
 
+// TestAuthRequiredAllowsProtectedEndpointWithRuntimeSession verifies the behavior covered by
+// auth required allows protected endpoint with runtime session.
 func TestAuthRequiredAllowsProtectedEndpointWithRuntimeSession(t *testing.T) {
 	server, runtimeToken := newTestServerWithRuntimeSession(t)
 	server.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Required = true
@@ -58,6 +64,8 @@ func TestAuthRequiredAllowsProtectedEndpointWithRuntimeSession(t *testing.T) {
 	}
 }
 
+// TestAuthProvidersIncludesClerkWhenEnabled verifies the behavior covered by auth providers
+// includes clerk when enabled.
 func TestAuthProvidersIncludesClerkWhenEnabled(t *testing.T) {
 	server := newTestServerWithClerkAuth(t, true, "http://127.0.0.1/jwks")
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/providers", nil)
@@ -74,6 +82,8 @@ func TestAuthProvidersIncludesClerkWhenEnabled(t *testing.T) {
 	}
 }
 
+// TestClerkExchangeCreatesRuntimeSession verifies the behavior covered by clerk exchange
+// creates runtime session.
 func TestClerkExchangeCreatesRuntimeSession(t *testing.T) {
 	fixture := newWebUIClerkFixture(t)
 	server := newTestServerWithClerkAuth(t, true, fixture.server.URL)
@@ -107,6 +117,8 @@ func TestClerkExchangeCreatesRuntimeSession(t *testing.T) {
 	}
 }
 
+// TestClerkExchangeRejectsMissingToken verifies the behavior covered by clerk exchange rejects
+// missing token.
 func TestClerkExchangeRejectsMissingToken(t *testing.T) {
 	server := newTestServerWithClerkAuth(t, true, "http://127.0.0.1/jwks")
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/clerk/exchange", strings.NewReader(`{}`))
@@ -120,6 +132,8 @@ func TestClerkExchangeRejectsMissingToken(t *testing.T) {
 	}
 }
 
+// TestClerkExchangeRejectsWhenDisabled verifies the behavior covered by clerk exchange rejects
+// when disabled.
 func TestClerkExchangeRejectsWhenDisabled(t *testing.T) {
 	server := newTestServerWithClerkAuth(t, false, "http://127.0.0.1/jwks")
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/clerk/exchange", strings.NewReader(`{"token":"abc.def.ghi"}`))
@@ -130,6 +144,7 @@ func TestClerkExchangeRejectsWhenDisabled(t *testing.T) {
 	}
 }
 
+// newTestServerWithClerkAuth implements the new test server with clerk auth operation.
 func newTestServerWithClerkAuth(t *testing.T, enabled bool, jwksURL string) *Server {
 	t.Helper()
 	repo := gatewaypkg.NewMemoryRepository()
@@ -153,6 +168,7 @@ func newTestServerWithClerkAuth(t *testing.T, enabled bool, jwksURL string) *Ser
 	return newServer(Config{Submit: noopSubmit, RuntimeConfig: runtimeCfg, GatewayRepository: repo, GatewayAuth: auth})
 }
 
+// newTestServerWithRuntimeSession implements the new test server with runtime session operation.
 func newTestServerWithRuntimeSession(t *testing.T) (*Server, string) {
 	t.Helper()
 	repo := gatewaypkg.NewMemoryRepository()
@@ -181,6 +197,7 @@ type webUIClerkFixture struct {
 	server *httptest.Server
 }
 
+// newWebUIClerkFixture implements the new web ui clerk fixture operation.
 func newWebUIClerkFixture(t *testing.T) *webUIClerkFixture {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -195,6 +212,8 @@ func newWebUIClerkFixture(t *testing.T) *webUIClerkFixture {
 	return f
 }
 
+// webUIClerkFixture.validClaims implements the valid claims operation for the
+// webUIClerkFixture receiver.
 func (f *webUIClerkFixture) validClaims() map[string]any {
 	return map[string]any{
 		"sub":            "user_123",
@@ -212,6 +231,7 @@ func (f *webUIClerkFixture) validClaims() map[string]any {
 	}
 }
 
+// webUIClerkFixture.jwk implements the jwk operation for the webUIClerkFixture receiver.
 func (f *webUIClerkFixture) jwk(kid string) map[string]any {
 	pub := f.key.PublicKey
 	return map[string]any{
@@ -224,6 +244,7 @@ func (f *webUIClerkFixture) jwk(kid string) map[string]any {
 	}
 }
 
+// webUIClerkFixture.signToken implements the sign token operation for the webUIClerkFixture receiver.
 func (f *webUIClerkFixture) signToken(t *testing.T, claims map[string]any) string {
 	t.Helper()
 	header := map[string]any{"typ": "JWT", "alg": "RS256", "kid": "kid-1"}

@@ -126,6 +126,8 @@ func runPrompt(a *cli.Prompt) {
 		logger.Default().Info("prompt.completed", "model", client.Model(), "response_chars", len(fullText), "session_id", sess.SessionID, "session_backend", loadedSession.Handle.Backend, "session_uri", sessionSource)
 	}
 }
+
+// loadPromptRepositorySession implements the load prompt repository session operation.
 func loadPromptRepositorySession(ctx context.Context, cwd string, configDir string, cfg *config.RuntimeConfig, model string) (*configured.Resolver, persist.Repository, persist.LoadedSession, string, error) {
 	if cfg == nil {
 		return nil, nil, persist.LoadedSession{}, "", fmt.Errorf("runtime config is nil")
@@ -179,12 +181,16 @@ func loadPromptRepositorySession(ctx context.Context, cwd string, configDir stri
 	}
 	return resolver, repo, created, promptSessionSource(created.Handle), nil
 }
+
+// promptSessionSource implements the prompt session source operation.
 func promptSessionSource(handle persist.SessionHandle) string {
 	if source := strings.TrimSpace(handle.URI); source != "" {
 		return source
 	}
 	return strings.TrimSpace(handle.ID)
 }
+
+// buildWorkspaceSystemPrompt implements the build workspace system prompt operation.
 func buildWorkspaceSystemPrompt(systemPrompt string, cwd string, monitor *logger.Logger) string {
 	req, err := promptpkg.NewPromptBuilder(systemPrompt, promptpkg.NewExplorerContextProvider(cwd)).Build(nil, nil)
 	if err != nil {

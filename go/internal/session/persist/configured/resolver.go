@@ -113,6 +113,7 @@ func (r *Resolver) Close() error {
 	return joined
 }
 
+// Resolver.jsonlRepository implements the jsonl repository operation for the Resolver receiver.
 func (r *Resolver) jsonlRepository(workspaceRoot string) (persist.Repository, error) {
 	key := "jsonl\x00" + filepath.Clean(workspaceRoot)
 	r.mu.Lock()
@@ -135,6 +136,7 @@ func (r *Resolver) jsonlRepository(workspaceRoot string) (persist.Repository, er
 	return repo, nil
 }
 
+// Resolver.sqliteRepository implements the sqlite repository operation for the Resolver receiver.
 func (r *Resolver) sqliteRepository(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
 	path := r.SQLitePath(workspaceRoot)
 	key := "sqlite\x00" + filepath.Clean(workspaceRoot) + "\x00" + path
@@ -165,6 +167,7 @@ func (r *Resolver) sqliteRepository(ctx context.Context, workspaceRoot string) (
 	return repo, nil
 }
 
+// Resolver.postgresRepository implements the postgres repository operation for the Resolver receiver.
 func (r *Resolver) postgresRepository(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
 	envName := strings.TrimSpace(r.cfg.PostgresDsnEnv)
 	if envName == "" {
@@ -202,6 +205,7 @@ func (r *Resolver) postgresRepository(ctx context.Context, workspaceRoot string)
 	return repo, nil
 }
 
+// Resolver.importJSONL implements the import jsonl operation for the Resolver receiver.
 func (r *Resolver) importJSONL(ctx context.Context, workspaceRoot string, sqliteRepo *sqliterepo.Repository, key string) error {
 	r.mu.Lock()
 	if r.imported[key] {
@@ -223,6 +227,8 @@ func (r *Resolver) importJSONL(ctx context.Context, workspaceRoot string, sqlite
 	return nil
 }
 
+// Resolver.importJSONLToPostgres implements the import jsonl to postgres operation for the
+// Resolver receiver.
 func (r *Resolver) importJSONLToPostgres(ctx context.Context, workspaceRoot string, postgresRepo *postgresrepo.Repository, key string) error {
 	r.mu.Lock()
 	if r.imported[key] {
@@ -244,6 +250,7 @@ func (r *Resolver) importJSONLToPostgres(ctx context.Context, workspaceRoot stri
 	return nil
 }
 
+// Resolver.workspace implements the workspace operation for the Resolver receiver.
 func (r *Resolver) workspace(workspaceRoot string) string {
 	workspaceRoot = strings.TrimSpace(workspaceRoot)
 	if workspaceRoot == "" {

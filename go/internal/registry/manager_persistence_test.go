@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestTeamManagerPersistsLifecycleWithoutDeadlock verifies the behavior covered by team
+// manager persists lifecycle without deadlock.
 func TestTeamManagerPersistsLifecycleWithoutDeadlock(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "teams.json")
 	manager := NewTeamManager(storePath)
@@ -46,6 +48,8 @@ func TestTeamManagerPersistsLifecycleWithoutDeadlock(t *testing.T) {
 	}
 }
 
+// TestCronManagerPersistsRunsAndStopsIdempotently verifies the behavior covered by cron
+// manager persists runs and stops idempotently.
 func TestCronManagerPersistsRunsAndStopsIdempotently(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "crons.json")
 	var manager *CronManager

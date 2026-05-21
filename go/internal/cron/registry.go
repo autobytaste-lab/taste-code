@@ -255,6 +255,7 @@ func generateID() string {
 	return fmt.Sprintf("cron_%d", time.Now().UnixNano())
 }
 
+// splitFields implements the split fields operation.
 func splitFields(expr string) []string {
 	parts := strings.Fields(expr)
 	result := make([]string, 0, len(parts))
@@ -266,6 +267,7 @@ func splitFields(expr string) []string {
 	return result
 }
 
+// validateField implements the validate field operation.
 func validateField(field string, index int) error {
 	switch index {
 	case 0: // minute
@@ -283,6 +285,7 @@ func validateField(field string, index int) error {
 	}
 }
 
+// validateRange implements the validate range operation.
 func validateRange(field string, minVal, maxVal int) error {
 	if field == "*" {
 		return nil
@@ -320,6 +323,7 @@ func validateRange(field string, minVal, maxVal int) error {
 	return nil
 }
 
+// parseField implements the parse field operation.
 func parseField(field string, minVal, maxVal int) []int {
 	if field == "*" {
 		result := make([]int, 0, maxVal-minVal+1)
@@ -363,6 +367,7 @@ func parseField(field string, minVal, maxVal int) []int {
 	return results
 }
 
+// containsInt implements the contains int operation.
 func containsInt(slice []int, val int) bool {
 	for _, v := range slice {
 		if v == val {
@@ -372,10 +377,12 @@ func containsInt(slice []int, val int) bool {
 	return false
 }
 
+// hasWildcard implements the has wildcard operation.
 func hasWildcard(vals []int) bool {
 	return len(vals) > 0 && vals[0] == -1 // sentinel for wildcard
 }
 
+// parseInt implements the parse int operation.
 func parseInt(s string) int {
 	result := 0
 	for _, c := range s {

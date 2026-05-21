@@ -36,6 +36,7 @@ func TestExecutesSimpleCommand(t *testing.T) {
 	}
 }
 
+// TestExecutesCommandWithStdin verifies the behavior covered by executes command with stdin.
 func TestExecutesCommandWithStdin(t *testing.T) {
 	stdin := "tastecode\n"
 	input := BashCommandInput{
@@ -55,6 +56,8 @@ func TestExecutesCommandWithStdin(t *testing.T) {
 	}
 }
 
+// TestExecutesCommandWithInputAlias verifies the behavior covered by executes command with
+// input alias.
 func TestExecutesCommandWithInputAlias(t *testing.T) {
 	stdin := "alias-ok\n"
 	input := BashCommandInput{
@@ -74,6 +77,8 @@ func TestExecutesCommandWithInputAlias(t *testing.T) {
 	}
 }
 
+// TestBashDisablesInteractiveGitPrompts verifies the behavior covered by bash disables
+// interactive git prompts.
 func TestBashDisablesInteractiveGitPrompts(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "printf '%s,%s,%s' \"$GIT_TERMINAL_PROMPT\" \"$GCM_INTERACTIVE\" \"$TASTECODE_RUNTIME\"",
@@ -91,6 +96,8 @@ func TestBashDisablesInteractiveGitPrompts(t *testing.T) {
 	}
 }
 
+// TestBashCommandCannotWriteDirectlyToTerminalTTY verifies the behavior covered by bash
+// command cannot write directly to terminal tty.
 func TestBashCommandCannotWriteDirectlyToTerminalTTY(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "echo escaped >/dev/tty; printf captured",
@@ -111,6 +118,8 @@ func TestBashCommandCannotWriteDirectlyToTerminalTTY(t *testing.T) {
 	}
 }
 
+// TestFindOutputSuppressesExcludedGitPaths verifies the behavior covered by find output
+// suppresses excluded git paths.
 func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 	output, stderr, suppressed := filterBashExcludedOutput(
 		"find . -type f",
@@ -132,6 +141,8 @@ func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 	}
 }
 
+// TestFindOutputAllowsExplicitGitSearch verifies the behavior covered by find output allows
+// explicit git search.
 func TestFindOutputAllowsExplicitGitSearch(t *testing.T) {
 	output, _, suppressed := filterBashExcludedOutput(
 		"find .git -type f",
@@ -147,6 +158,7 @@ func TestFindOutputAllowsExplicitGitSearch(t *testing.T) {
 	}
 }
 
+// TestDisablesSandboxWhenRequested verifies the behavior covered by disables sandbox when requested.
 func TestDisablesSandboxWhenRequested(t *testing.T) {
 	// Rust: disables_sandbox_when_requested
 	input := BashCommandInput{
@@ -166,6 +178,8 @@ func TestDisablesSandboxWhenRequested(t *testing.T) {
 	}
 }
 
+// TestFastCommandExitsBeforeIdleWindow verifies the behavior covered by fast command exits
+// before idle window.
 func TestFastCommandExitsBeforeIdleWindow(t *testing.T) {
 	// Rust: fast_command_exits_before_idle_window
 	input := BashCommandInput{
@@ -187,6 +201,7 @@ func TestFastCommandExitsBeforeIdleWindow(t *testing.T) {
 	}
 }
 
+// TestBashIgnoresHardTimeoutField verifies the behavior covered by bash ignores hard timeout field.
 func TestBashIgnoresHardTimeoutField(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "python3 -c 'import time; time.sleep(0.05); print(\"hard-ok\", end=\"\")'",
@@ -210,6 +225,7 @@ func TestBashIgnoresHardTimeoutField(t *testing.T) {
 	}
 }
 
+// TestBashIgnoresIdleTimeoutField verifies the behavior covered by bash ignores idle timeout field.
 func TestBashIgnoresIdleTimeoutField(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "python3 -c 'import time; time.sleep(0.05); print(\"idle-ok\", end=\"\")'",
@@ -231,6 +247,8 @@ func TestBashIgnoresIdleTimeoutField(t *testing.T) {
 	}
 }
 
+// TestBashStopsWhenParentContextCancelled verifies the behavior covered by bash stops when
+// parent context cancelled.
 func TestBashStopsWhenParentContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -260,6 +278,7 @@ func TestBashStopsWhenParentContextCancelled(t *testing.T) {
 	}
 }
 
+// TestBashSeparatesAndBoundsOutput verifies the behavior covered by bash separates and bounds output.
 func TestBashSeparatesAndBoundsOutput(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   `python3 -c 'import sys; sys.stdout.write("x" * 20000); sys.stderr.write("err")'`,
@@ -278,6 +297,8 @@ func TestBashSeparatesAndBoundsOutput(t *testing.T) {
 	}
 }
 
+// TestForegroundBashDoesNotWaitForBackgroundChildDescriptors verifies the behavior covered by
+// foreground bash does not wait for background child descriptors.
 func TestForegroundBashDoesNotWaitForBackgroundChildDescriptors(t *testing.T) {
 	start := time.Now()
 	input := BashCommandInput{
@@ -297,6 +318,8 @@ func TestForegroundBashDoesNotWaitForBackgroundChildDescriptors(t *testing.T) {
 	}
 }
 
+// TestBackgroundBashUsesDistinctOutputFiles verifies the behavior covered by background bash
+// uses distinct output files.
 func TestBackgroundBashUsesDistinctOutputFiles(t *testing.T) {
 	runInBackground := true
 	input := BashCommandInput{
@@ -323,6 +346,8 @@ func TestBackgroundBashUsesDistinctOutputFiles(t *testing.T) {
 	}
 }
 
+// TestActiveCommandNotKilledByIdleTimeout verifies the behavior covered by active command not
+// killed by idle timeout.
 func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 	// Rust: active_command_not_killed_by_idle_timeout
 	// A command that keeps producing output should not be killed by idle timeout
@@ -344,6 +369,8 @@ func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 	}
 }
 
+// TestBashExecutorIgnoresModelTimeouts verifies the behavior covered by bash executor ignores
+// model timeouts.
 func TestBashExecutorIgnoresModelTimeouts(t *testing.T) {
 	exec := &BashExecutor{}
 	output, err := exec.Execute(
@@ -361,6 +388,8 @@ func TestBashExecutorIgnoresModelTimeouts(t *testing.T) {
 	}
 }
 
+// TestDetectMissingCommandForAutoInstall verifies the behavior covered by detect missing
+// command for auto install.
 func TestDetectMissingCommandForAutoInstall(t *testing.T) {
 	tests := map[string]string{
 		"sh: rg: command not found":                        "rg",
@@ -378,6 +407,8 @@ func TestDetectMissingCommandForAutoInstall(t *testing.T) {
 	}
 }
 
+// TestExecuteBashAutoInstallsMissingCommandAndRetries verifies the behavior covered by execute
+// bash auto installs missing command and retries.
 func TestExecuteBashAutoInstallsMissingCommandAndRetries(t *testing.T) {
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "bin")
@@ -419,6 +450,8 @@ func TestExecuteBashAutoInstallsMissingCommandAndRetries(t *testing.T) {
 	}
 }
 
+// TestExecuteBashAutoInstallCanBeDisabled verifies the behavior covered by execute bash auto
+// install can be disabled.
 func TestExecuteBashAutoInstallCanBeDisabled(t *testing.T) {
 	called := false
 	restore := stubBashAutoInstall(t, "darwin", func(ctx context.Context, program string, args []string) (string, string, error) {
@@ -446,6 +479,7 @@ func TestExecuteBashAutoInstallCanBeDisabled(t *testing.T) {
 	}
 }
 
+// TestShortOutputUnchanged verifies the behavior covered by short output unchanged.
 func TestShortOutputUnchanged(t *testing.T) {
 	// Rust: short_output_unchanged
 	input := BashCommandInput{
@@ -465,6 +499,7 @@ func TestShortOutputUnchanged(t *testing.T) {
 	}
 }
 
+// stubBashAutoInstall implements the stub bash auto install operation.
 func stubBashAutoInstall(
 	t *testing.T,
 	goos string,
@@ -489,6 +524,7 @@ func stubBashAutoInstall(
 	}
 }
 
+// TestLongOutputTruncated verifies the behavior covered by long output truncated.
 func TestLongOutputTruncated(t *testing.T) {
 	// Rust: long_output_truncated
 	input := BashCommandInput{
@@ -507,6 +543,7 @@ func TestLongOutputTruncated(t *testing.T) {
 	_ = len(output.Stdout) // verify it produced output
 }
 
+// TestExactBoundaryUnchanged verifies the behavior covered by exact boundary unchanged.
 func TestExactBoundaryUnchanged(t *testing.T) {
 	// Rust: exact_boundary_unchanged
 	input := BashCommandInput{
@@ -527,6 +564,7 @@ func TestExactBoundaryUnchanged(t *testing.T) {
 	}
 }
 
+// TestOneOverBoundaryTruncated verifies the behavior covered by one over boundary truncated.
 func TestOneOverBoundaryTruncated(t *testing.T) {
 	// Rust: one_over_boundary_truncated
 	input := BashCommandInput{

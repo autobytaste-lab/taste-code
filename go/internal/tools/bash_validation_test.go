@@ -25,6 +25,8 @@ func TestValidateReadOnly_BlocksRm(t *testing.T) {
 	}
 }
 
+// TestValidateReadOnly_AllowsRmInWorkspaceWrite verifies the behavior covered by validate read
+// only allows rm in workspace write.
 func TestValidateReadOnly_AllowsRmInWorkspaceWrite(t *testing.T) {
 	// Rust: allows_rm_in_workspace_write
 	result := validateReadOnly("rm -rf /tmp/x", PermissionWorkspaceWrite)
@@ -33,6 +35,8 @@ func TestValidateReadOnly_AllowsRmInWorkspaceWrite(t *testing.T) {
 	}
 }
 
+// TestValidateReadOnly_BlocksWriteRedirections verifies the behavior covered by validate read
+// only blocks write redirections.
 func TestValidateReadOnly_BlocksWriteRedirections(t *testing.T) {
 	// Rust: blocks_write_redirections_in_read_only
 	result := validateReadOnly("echo hello > file.txt", PermissionReadOnly)
@@ -44,6 +48,8 @@ func TestValidateReadOnly_BlocksWriteRedirections(t *testing.T) {
 	}
 }
 
+// TestValidateReadOnly_AllowsReadCommands verifies the behavior covered by validate read only
+// allows read commands.
 func TestValidateReadOnly_AllowsReadCommands(t *testing.T) {
 	// Rust: allows_read_commands_in_read_only
 	tests := []string{"ls -la", "cat /etc/hosts", "grep -r pattern ."}
@@ -55,6 +61,8 @@ func TestValidateReadOnly_AllowsReadCommands(t *testing.T) {
 	}
 }
 
+// TestValidateReadOnly_BlocksSudoWrite verifies the behavior covered by validate read only
+// blocks sudo write.
 func TestValidateReadOnly_BlocksSudoWrite(t *testing.T) {
 	// Rust: blocks_sudo_write_in_read_only
 	result := validateReadOnly("sudo rm -rf /tmp/x", PermissionReadOnly)
@@ -66,6 +74,8 @@ func TestValidateReadOnly_BlocksSudoWrite(t *testing.T) {
 	}
 }
 
+// TestValidateReadOnly_BlocksGitPush verifies the behavior covered by validate read only
+// blocks git push.
 func TestValidateReadOnly_BlocksGitPush(t *testing.T) {
 	// Rust: blocks_git_push_in_read_only
 	result := validateReadOnly("git push origin main", PermissionReadOnly)
@@ -77,6 +87,8 @@ func TestValidateReadOnly_BlocksGitPush(t *testing.T) {
 	}
 }
 
+// TestValidateReadOnly_AllowsGitStatus verifies the behavior covered by validate read only
+// allows git status.
 func TestValidateReadOnly_AllowsGitStatus(t *testing.T) {
 	// Rust: allows_git_status_in_read_only
 	result := validateReadOnly("git status", PermissionReadOnly)
@@ -85,6 +97,8 @@ func TestValidateReadOnly_AllowsGitStatus(t *testing.T) {
 	}
 }
 
+// TestValidateReadOnly_BlocksPackageInstall verifies the behavior covered by validate read
+// only blocks package install.
 func TestValidateReadOnly_BlocksPackageInstall(t *testing.T) {
 	// Rust: blocks_package_install_in_read_only
 	result := validateReadOnly("npm install express", PermissionReadOnly)
@@ -111,6 +125,8 @@ func TestCheckDestructive_WarnsRmRfRoot(t *testing.T) {
 	}
 }
 
+// TestCheckDestructive_WarnsRmRfHome verifies the behavior covered by check destructive warns
+// rm rf home.
 func TestCheckDestructive_WarnsRmRfHome(t *testing.T) {
 	// Rust: warns_rm_rf_home
 	result := checkDestructive("rm -rf ~")
@@ -122,6 +138,7 @@ func TestCheckDestructive_WarnsRmRfHome(t *testing.T) {
 	}
 }
 
+// TestCheckDestructive_WarnsShred verifies the behavior covered by check destructive warns shred.
 func TestCheckDestructive_WarnsShred(t *testing.T) {
 	// Rust: warns_shred
 	result := checkDestructive("shred /dev/sda")
@@ -133,6 +150,8 @@ func TestCheckDestructive_WarnsShred(t *testing.T) {
 	}
 }
 
+// TestCheckDestructive_WarnsForkBomb verifies the behavior covered by check destructive warns
+// fork bomb.
 func TestCheckDestructive_WarnsForkBomb(t *testing.T) {
 	// Rust: warns_fork_bomb
 	result := checkDestructive(":(){ :|:& };:")
@@ -144,6 +163,8 @@ func TestCheckDestructive_WarnsForkBomb(t *testing.T) {
 	}
 }
 
+// TestCheckDestructive_AllowsSafeCommands verifies the behavior covered by check destructive
+// allows safe commands.
 func TestCheckDestructive_AllowsSafeCommands(t *testing.T) {
 	// Rust: allows_safe_commands
 	for _, cmd := range []string{"ls -la", "echo hello"} {
@@ -169,6 +190,8 @@ func TestValidateMode_WorkspaceWriteWarnsSystemPaths(t *testing.T) {
 	}
 }
 
+// TestValidateMode_WorkspaceWriteAllowsLocalWrites verifies the behavior covered by validate
+// mode workspace write allows local writes.
 func TestValidateMode_WorkspaceWriteAllowsLocalWrites(t *testing.T) {
 	// Rust: workspace_write_allows_local_writes
 	result := validateMode("cp file.txt ./backup/", PermissionWorkspaceWrite)
@@ -192,6 +215,8 @@ func TestValidateSed_BlocksInplaceReadOnly(t *testing.T) {
 	}
 }
 
+// TestValidateSed_AllowsStdoutReadOnly verifies the behavior covered by validate sed allows
+// stdout read only.
 func TestValidateSed_AllowsStdoutReadOnly(t *testing.T) {
 	// Rust: allows_sed_stdout_in_read_only
 	result := validateSed("sed 's/old/new/' file.txt", PermissionReadOnly)
@@ -215,6 +240,8 @@ func TestValidatePaths_WarnsDirectoryTraversal(t *testing.T) {
 	}
 }
 
+// TestValidatePaths_WarnsHomeDirectoryReference verifies the behavior covered by validate
+// paths warns home directory reference.
 func TestValidatePaths_WarnsHomeDirectoryReference(t *testing.T) {
 	// Rust: warns_home_directory_reference
 	result := validatePaths("cat ~/.ssh/id_rsa", "/workspace/project")
@@ -246,6 +273,7 @@ func TestClassifyCommand_ReadOnly(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_Write verifies the behavior covered by classify command write.
 func TestClassifyCommand_Write(t *testing.T) {
 	// Rust: classifies_write_commands
 	tests := []string{"cp a.txt b.txt", "mv old.txt new.txt", "mkdir -p /tmp/dir"}
@@ -257,6 +285,7 @@ func TestClassifyCommand_Write(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_Destructive verifies the behavior covered by classify command destructive.
 func TestClassifyCommand_Destructive(t *testing.T) {
 	// Rust: classifies_destructive_commands
 	tests := []string{"rm -rf /tmp/x", "shred /dev/sda"}
@@ -268,6 +297,7 @@ func TestClassifyCommand_Destructive(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_Network verifies the behavior covered by classify command network.
 func TestClassifyCommand_Network(t *testing.T) {
 	// Rust: classifies_network_commands
 	tests := []string{"curl https://example.com", "wget file.zip"}
@@ -279,6 +309,8 @@ func TestClassifyCommand_Network(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_SedInplaceAsWrite verifies the behavior covered by classify command sed
+// inplace as write.
 func TestClassifyCommand_SedInplaceAsWrite(t *testing.T) {
 	// Rust: classifies_sed_inplace_as_write
 	got := ClassifyCommand("sed -i 's/old/new/' file.txt")
@@ -287,6 +319,8 @@ func TestClassifyCommand_SedInplaceAsWrite(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_SedStdoutAsReadOnly verifies the behavior covered by classify command
+// sed stdout as read only.
 func TestClassifyCommand_SedStdoutAsReadOnly(t *testing.T) {
 	// Rust: classifies_sed_stdout_as_read_only
 	got := ClassifyCommand("sed 's/old/new/' file.txt")
@@ -295,6 +329,8 @@ func TestClassifyCommand_SedStdoutAsReadOnly(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_GitStatusAsReadOnly verifies the behavior covered by classify command
+// git status as read only.
 func TestClassifyCommand_GitStatusAsReadOnly(t *testing.T) {
 	// Rust: classifies_git_status_as_read_only
 	tests := []string{"git status", "git log --oneline"}
@@ -306,6 +342,8 @@ func TestClassifyCommand_GitStatusAsReadOnly(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_GitPushAsWrite verifies the behavior covered by classify command git
+// push as write.
 func TestClassifyCommand_GitPushAsWrite(t *testing.T) {
 	// Rust: classifies_git_push_as_write
 	got := ClassifyCommand("git push origin main")
@@ -326,6 +364,8 @@ func TestValidateCommand_PipelineBlocksWriteReadOnly(t *testing.T) {
 	}
 }
 
+// TestValidateCommand_PipelineWarnsDestructiveWriteMode verifies the behavior covered by
+// validate command pipeline warns destructive write mode.
 func TestValidateCommand_PipelineWarnsDestructiveWriteMode(t *testing.T) {
 	// Rust: pipeline_warns_destructive_in_write_mode
 	result := ValidateCommand("rm -rf /", PermissionWorkspaceWrite, "/workspace")
@@ -334,6 +374,8 @@ func TestValidateCommand_PipelineWarnsDestructiveWriteMode(t *testing.T) {
 	}
 }
 
+// TestValidateCommand_PipelineAllowsSafeReadReadOnly verifies the behavior covered by validate
+// command pipeline allows safe read read only.
 func TestValidateCommand_PipelineAllowsSafeReadReadOnly(t *testing.T) {
 	// Rust: pipeline_allows_safe_read_in_read_only
 	result := ValidateCommand("ls -la", PermissionReadOnly, "/workspace")
@@ -363,6 +405,7 @@ func TestExtractFirstCommand_EnvPrefix(t *testing.T) {
 	}
 }
 
+// TestExtractFirstCommand_Plain verifies the behavior covered by extract first command plain.
 func TestExtractFirstCommand_Plain(t *testing.T) {
 	// Rust: extracts_plain_command
 	got := extractFirstCommand("grep -r pattern .")
@@ -426,6 +469,7 @@ func TestValidateReadOnly_TableDriven(t *testing.T) {
 	}
 }
 
+// TestCheckDestructive_TableDriven verifies the behavior covered by check destructive table driven.
 func TestCheckDestructive_TableDriven(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -464,6 +508,7 @@ func TestCheckDestructive_TableDriven(t *testing.T) {
 	}
 }
 
+// TestClassifyCommand_TableDriven verifies the behavior covered by classify command table driven.
 func TestClassifyCommand_TableDriven(t *testing.T) {
 	tests := []struct {
 		name string
@@ -536,6 +581,7 @@ func TestClassifyCommand_TableDriven(t *testing.T) {
 	}
 }
 
+// TestValidateSed_TableDriven verifies the behavior covered by validate sed table driven.
 func TestValidateSed_TableDriven(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -559,6 +605,7 @@ func TestValidateSed_TableDriven(t *testing.T) {
 	}
 }
 
+// TestValidatePaths_TableDriven verifies the behavior covered by validate paths table driven.
 func TestValidatePaths_TableDriven(t *testing.T) {
 	workspace := "/workspace/project"
 	tests := []struct {
@@ -581,6 +628,7 @@ func TestValidatePaths_TableDriven(t *testing.T) {
 	}
 }
 
+// TestValidateCommand_TableDriven verifies the behavior covered by validate command table driven.
 func TestValidateCommand_TableDriven(t *testing.T) {
 	workspace := "/workspace"
 	tests := []struct {
@@ -618,6 +666,7 @@ func TestValidateCommand_TableDriven(t *testing.T) {
 	}
 }
 
+// TestExtractSudoInner verifies the behavior covered by extract sudo inner.
 func TestExtractSudoInner(t *testing.T) {
 	tests := []struct {
 		cmd  string
@@ -641,6 +690,7 @@ func TestExtractSudoInner(t *testing.T) {
 	}
 }
 
+// TestCommandIntentString verifies the behavior covered by command intent string.
 func TestCommandIntentString(t *testing.T) {
 	tests := []struct {
 		intent CommandIntent
@@ -664,6 +714,7 @@ func TestCommandIntentString(t *testing.T) {
 	}
 }
 
+// TestValidationResult_Helpers verifies the behavior covered by validation result helpers.
 func TestValidationResult_Helpers(t *testing.T) {
 	allow := ValidationResult{Action: ValidateAllow}
 	block := ValidationResult{Action: ValidateBlock, Message: "blocked"}

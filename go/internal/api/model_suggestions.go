@@ -16,6 +16,8 @@ import (
 
 const providerModelListLimit = 40
 
+// Client.providerModelSelectionError implements the provider model selection error operation
+// for the Client receiver.
 func (c *Client) providerModelSelectionError(ctx context.Context, status int, body []byte, requestedModel string) string {
 	bodyText := strings.TrimSpace(string(body))
 	if !looksLikeProviderModelSelectionError(status, bodyText, requestedModel) {
@@ -58,6 +60,8 @@ func (c *Client) providerModelSelectionError(ctx context.Context, status int, bo
 	return strings.TrimRight(out.String(), "\n")
 }
 
+// looksLikeProviderModelSelectionError implements the looks like provider model selection
+// error operation.
 func looksLikeProviderModelSelectionError(status int, bodyText string, requestedModel string) bool {
 	if status != http.StatusBadRequest && status != http.StatusNotFound && status != http.StatusUnprocessableEntity {
 		return false
@@ -88,6 +92,7 @@ func looksLikeProviderModelSelectionError(status int, bodyText string, requested
 	return false
 }
 
+// Client.fetchProviderModels implements the fetch provider models operation for the Client receiver.
 func (c *Client) fetchProviderModels(ctx context.Context) ([]string, error) {
 	if c == nil {
 		return nil, fmt.Errorf("api client is nil")
@@ -169,6 +174,8 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 	return client.ProviderModels(ctx)
 }
 
+// Client.providerModelsEndpoint implements the provider models endpoint operation for the
+// Client receiver.
 func (c *Client) providerModelsEndpoint() string {
 	base := strings.TrimRight(strings.TrimSpace(c.baseURL), "/")
 	if c.usesLMStudioAPI() {
@@ -186,10 +193,12 @@ func (c *Client) providerModelsEndpoint() string {
 	return base + "/models"
 }
 
+// Client.usesVMLXAPI implements the uses vmlxapi operation for the Client receiver.
 func (c *Client) usesVMLXAPI() bool {
 	return c != nil && c.provider == config.ProviderOpenAI && c.vmlxAPI
 }
 
+// vmlxModelsEndpoint implements the vmlx models endpoint operation.
 func vmlxModelsEndpoint(baseURL string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {
@@ -212,6 +221,8 @@ func vmlxModelsEndpoint(baseURL string) string {
 	return parsed.String()
 }
 
+// Client.applyProviderModelListHeaders implements the apply provider model list headers
+// operation for the Client receiver.
 func (c *Client) applyProviderModelListHeaders(req *http.Request) {
 	switch c.provider {
 	case config.ProviderAnthropic:
@@ -228,6 +239,7 @@ func (c *Client) applyProviderModelListHeaders(req *http.Request) {
 	}
 }
 
+// parseProviderModelIDs implements the parse provider model i ds operation.
 func parseProviderModelIDs(body []byte) []string {
 	var raw interface{}
 	decoder := json.NewDecoder(strings.NewReader(string(body)))
@@ -273,6 +285,7 @@ func parseProviderModelIDs(body []byte) []string {
 	return out
 }
 
+// bestProviderModelChoices implements the best provider model choices operation.
 func bestProviderModelChoices(requested string, models []string, limit int) []string {
 	models = uniqueSortedModels(models)
 	if limit <= 0 || len(models) <= limit {
@@ -303,6 +316,7 @@ func bestProviderModelChoices(requested string, models []string, limit int) []st
 	return out
 }
 
+// uniqueSortedModels implements the unique sorted models operation.
 func uniqueSortedModels(models []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(models))
@@ -318,6 +332,7 @@ func uniqueSortedModels(models []string) []string {
 	return out
 }
 
+// modelChoiceScore implements the model choice score operation.
 func modelChoiceScore(requested, candidate string) int {
 	if candidate == requested {
 		return 0
@@ -333,6 +348,7 @@ func modelChoiceScore(requested, candidate string) int {
 	return 10 + levenshteinDistanceBounded(requested, candidate, 64)
 }
 
+// modelFamily implements the model family operation.
 func modelFamily(model string) string {
 	model = strings.TrimLeft(strings.ToLower(strings.TrimSpace(model)), "-_/ ")
 	if model == "" {
@@ -346,6 +362,7 @@ func modelFamily(model string) string {
 	return model
 }
 
+// levenshteinDistanceBounded implements the levenshtein distance bounded operation.
 func levenshteinDistanceBounded(a, b string, maxLen int) int {
 	ar := []rune(a)
 	br := []rune(b)
@@ -382,6 +399,7 @@ func levenshteinDistanceBounded(a, b string, maxLen int) int {
 	return prev[len(br)]
 }
 
+// minInt implements the min int operation.
 func minInt(first int, rest ...int) int {
 	min := first
 	for _, value := range rest {
@@ -392,6 +410,7 @@ func minInt(first int, rest ...int) int {
 	return min
 }
 
+// Client.providerDisplayName implements the provider display name operation for the Client receiver.
 func (c *Client) providerDisplayName() string {
 	if c == nil {
 		return "provider"
@@ -416,6 +435,7 @@ func (c *Client) providerDisplayName() string {
 	}
 }
 
+// providerErrorMessageFromBody implements the provider error message from body operation.
 func providerErrorMessageFromBody(body []byte) string {
 	var root map[string]interface{}
 	if err := json.Unmarshal(body, &root); err != nil {

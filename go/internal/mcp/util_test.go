@@ -6,6 +6,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// TestNormalizeNameForMcp verifies the behavior covered by normalize name for mcp.
 func TestNormalizeNameForMcp(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -28,6 +29,7 @@ func TestNormalizeNameForMcp(t *testing.T) {
 	}
 }
 
+// TestMcpToolNameUtils verifies the behavior covered by mcp tool name utils.
 func TestMcpToolNameUtils(t *testing.T) {
 	result := McpToolNameRust("claude.ai Example Server", "weather tool")
 	expected := "mcp__claude_ai_Example_Server__weather_tool"
@@ -42,6 +44,7 @@ func TestMcpToolNameUtils(t *testing.T) {
 	}
 }
 
+// TestUnwrapCcrProxyURL verifies the behavior covered by unwrap ccr proxy url.
 func TestUnwrapCcrProxyURL(t *testing.T) {
 	wrapped := "https://api.anthropic.com/v2/session_ingress/shttp/mcp/123?mcp_url=https%3A%2F%2Fvendor.example%2Fmcp&other=1"
 	result := UnwrapCcrProxyURL(wrapped)
@@ -66,6 +69,7 @@ func TestUnwrapCcrProxyURL(t *testing.T) {
 	}
 }
 
+// TestMcpServerSignature verifies the behavior covered by mcp server signature.
 func TestMcpServerSignature(t *testing.T) {
 	// Stdio server
 	stdio := config.McpStdioServerConfig{
@@ -103,6 +107,7 @@ func TestMcpServerSignature(t *testing.T) {
 	}
 }
 
+// TestScopedMcpConfigHash verifies the behavior covered by scoped mcp config hash.
 func TestScopedMcpConfigHash(t *testing.T) {
 	// Same config, different scopes should produce the same hash
 	baseConfig := config.McpRemoteServerConfig{
@@ -178,6 +183,7 @@ func TestScopedMcpConfigHash(t *testing.T) {
 	}
 }
 
+// TestStableHexHash verifies the behavior covered by stable hex hash.
 func TestStableHexHash(t *testing.T) {
 	// Basic FNV-1a hash test
 	hash := stableHexHash("test")
@@ -198,6 +204,7 @@ func TestStableHexHash(t *testing.T) {
 	}
 }
 
+// TestCollapseUnderscores verifies the behavior covered by collapse underscores.
 func TestCollapseUnderscores(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -218,6 +225,8 @@ func TestCollapseUnderscores(t *testing.T) {
 	}
 }
 
+// TestMcpClientTransportFromConfigPreservesRemoteTransport verifies the behavior covered by
+// mcp client transport from config preserves remote transport.
 func TestMcpClientTransportFromConfigPreservesRemoteTransport(t *testing.T) {
 	cfg := &config.McpRemoteServerConfig{
 		Transport: "sse",
@@ -236,6 +245,7 @@ func TestMcpClientTransportFromConfigPreservesRemoteTransport(t *testing.T) {
 	}
 }
 
+// strPtrForTest implements the str ptr for test operation.
 func strPtrForTest(s string) *string {
 	return &s
 }

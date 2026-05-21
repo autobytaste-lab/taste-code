@@ -183,6 +183,7 @@ func DetectContainerEnvironmentFrom(inputs SandboxDetectionInputs) ContainerEnvi
 	return detectContainerEnvironmentFrom(inputs)
 }
 
+// detectContainerEnvironmentFrom implements the detect container environment from operation.
 func detectContainerEnvironmentFrom(inputs SandboxDetectionInputs) ContainerEnvironment {
 	var markers []string
 
@@ -433,6 +434,7 @@ func readFileFirstLine(path string) *string {
 	return &s
 }
 
+// bytesIndexByte implements the bytes index byte operation.
 func bytesIndexByte(data []byte, b byte) int {
 	for i := 0; i < len(data); i++ {
 		if data[i] == b {
@@ -525,6 +527,7 @@ func unshareUserNamespaceWorks() bool {
 var unshareUserNSResultCached bool
 var unshareUserNSResultOnce sync.Once
 
+// unshareUserNSResult implements the unshare user ns result operation.
 func unshareUserNSResult() bool {
 	unshareUserNSResultOnce.Do(func() {
 		unshareUserNSResultCached = checkUnshareUserNamespaceWorks()
@@ -532,6 +535,7 @@ func unshareUserNSResult() bool {
 	return unshareUserNSResultCached
 }
 
+// checkUnshareUserNamespaceWorks implements the check unshare user namespace works operation.
 func checkUnshareUserNamespaceWorks() bool {
 	if !commandExists("unshare") {
 		return false

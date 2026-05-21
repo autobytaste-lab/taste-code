@@ -303,6 +303,8 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 	return r
 }
 
+// ConversationRuntime.currentPluginTools implements the current plugin tools operation for the
+// ConversationRuntime receiver.
 func (r *ConversationRuntime) currentPluginTools() []PluginTool {
 	if r.pluginToolProvider == nil {
 		return r.pluginTools
@@ -310,6 +312,8 @@ func (r *ConversationRuntime) currentPluginTools() []PluginTool {
 	return r.pluginToolProvider()
 }
 
+// ConversationRuntime.pushSessionMessage implements the push session message operation for the
+// ConversationRuntime receiver.
 func (r *ConversationRuntime) pushSessionMessage(ctx context.Context, msg types.ConversationMessage) error {
 	if r == nil || r.session == nil {
 		return fmt.Errorf("session is nil")
@@ -330,6 +334,8 @@ func (r *ConversationRuntime) pushSessionMessage(ctx context.Context, msg types.
 	return nil
 }
 
+// ConversationRuntime.repositorySessionHandle implements the repository session handle
+// operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) repositorySessionHandle() persist.SessionHandle {
 	handle := r.sessionHandle
 	if r == nil || r.session == nil {
@@ -344,6 +350,7 @@ func (r *ConversationRuntime) repositorySessionHandle() persist.SessionHandle {
 	return handle
 }
 
+// runtimeMaxTokensForClient implements the runtime max tokens for client operation.
 func runtimeMaxTokensForClient(apiClient *api.Client) int {
 	if apiClient == nil {
 		return defaultMaxOutputTokens
@@ -364,6 +371,7 @@ type RunConfig struct {
 	StreamCallback func(types.AssistantEvent)
 }
 
+// applyRunOptions implements the apply run options operation.
 func applyRunOptions(opts ...RunOption) *RunConfig {
 	cfg := &RunConfig{}
 	for _, opt := range opts {
@@ -792,6 +800,8 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	return &summary, nil
 }
 
+// ConversationRuntime.repairSessionMessagesForProviderReplay implements the repair session
+// messages for provider replay operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) repairSessionMessagesForProviderReplay() {
 	if r == nil || r.session == nil || len(r.session.Messages) == 0 {
 		return
@@ -813,6 +823,7 @@ func (r *ConversationRuntime) repairSessionMessagesForProviderReplay() {
 	r.session.Messages = repaired
 }
 
+// countMessageBlocks implements the count message blocks operation.
 func countMessageBlocks(messages []types.ConversationMessage) int {
 	total := 0
 	for _, msg := range messages {
@@ -949,6 +960,8 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	return nil, lastErr
 }
 
+// ConversationRuntime.providerRequestTelemetryAttrs implements the provider request telemetry
+// attrs operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) providerRequestTelemetryAttrs() map[string]interface{} {
 	if r == nil || r.apiClient == nil {
 		return nil
@@ -959,6 +972,8 @@ func (r *ConversationRuntime) providerRequestTelemetryAttrs() map[string]interfa
 	}
 }
 
+// ConversationRuntime.apiToolDefinitionsForSend implements the api tool definitions for send
+// operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) apiToolDefinitionsForSend() ([]api.ToolDef, error) {
 	if r == nil {
 		return nil, nil
@@ -986,6 +1001,8 @@ func (r *ConversationRuntime) apiToolDefinitionsForSend() ([]api.ToolDef, error)
 	return r.buildAPIToolDefinitionsForSend(r.currentPluginTools())
 }
 
+// ConversationRuntime.buildAPIToolDefinitionsForSend implements the build api tool definitions
+// for send operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) buildAPIToolDefinitionsForSend(pluginTools []PluginTool) ([]api.ToolDef, error) {
 	registry := NewGlobalToolRegistry()
 	if len(pluginTools) > 0 {
@@ -1002,6 +1019,8 @@ func (r *ConversationRuntime) buildAPIToolDefinitionsForSend(pluginTools []Plugi
 	return apiToolDefinitions(filterHostCompatibleToolDefinitions(registry.Definitions(allowedTools))), nil
 }
 
+// ConversationRuntime.staticToolDefinitionCacheKey implements the static tool definition cache
+// key operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) staticToolDefinitionCacheKey() string {
 	if r == nil {
 		return ""
@@ -1024,6 +1043,7 @@ func (r *ConversationRuntime) staticToolDefinitionCacheKey() string {
 	return b.String()
 }
 
+// cloneAPIToolDefs implements the clone api tool defs operation.
 func cloneAPIToolDefs(defs []api.ToolDef) []api.ToolDef {
 	if len(defs) == 0 {
 		return nil
@@ -1038,6 +1058,7 @@ func cloneAPIToolDefs(defs []api.ToolDef) []api.ToolDef {
 	return cloned
 }
 
+// prependAssistantEvent implements the prepend assistant event operation.
 func prependAssistantEvent(first types.AssistantEvent, rest <-chan types.AssistantEvent) <-chan types.AssistantEvent {
 	out := make(chan types.AssistantEvent, 64)
 	go func() {
@@ -1129,6 +1150,8 @@ func collectToolUses(msg types.ConversationMessage) []types.AssistantEvent {
 	return toolUses
 }
 
+// ConversationRuntime.shouldAutoContinueProgressOnlyAssistant implements the should auto
+// continue progress only assistant operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) shouldAutoContinueProgressOnlyAssistant(msg types.ConversationMessage, turnHadAutoCompaction bool) bool {
 	if r == nil || r.apiClient == nil {
 		return false
@@ -1142,6 +1165,7 @@ func (r *ConversationRuntime) shouldAutoContinueProgressOnlyAssistant(msg types.
 	return assistantTextLooksProgressOnly(msg.TextContent())
 }
 
+// assistantTextLooksProgressOnly implements the assistant text looks progress only operation.
 func assistantTextLooksProgressOnly(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -1180,6 +1204,7 @@ func assistantTextLooksProgressOnly(text string) bool {
 	return false
 }
 
+// autoCompactionStreamKey implements the auto compaction stream key operation.
 func autoCompactionStreamKey(event *types.AutoCompactionEvent) string {
 	if event == nil {
 		return ""
@@ -1197,6 +1222,8 @@ func autoCompactionStreamKey(event *types.AutoCompactionEvent) string {
 	)
 }
 
+// ConversationRuntime.executeToolCall implements the execute tool call operation for the
+// ConversationRuntime receiver.
 func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName string, input string) (string, toolExecutionMetadata, error) {
 	canonical := NormalizeToolName(toolName)
 	for _, tool := range r.currentPluginTools() {
@@ -1219,6 +1246,7 @@ func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName stri
 	return output, toolExecutionMetadata{PluginTool: false}, err
 }
 
+// isMCPExecutorTool implements the is mcp executor tool operation.
 func isMCPExecutorTool(toolName string) bool {
 	switch NormalizeToolName(toolName) {
 	case "mcp", "list_mcp_resources", "read_mcp_resource", "mcp_auth":
@@ -1228,6 +1256,7 @@ func isMCPExecutorTool(toolName string) bool {
 	}
 }
 
+// mcpTelemetryFields implements the mcp telemetry fields operation.
 func mcpTelemetryFields(toolName string, input string) (serverName string, method string, mcpTool string) {
 	canonical := NormalizeToolName(toolName)
 	switch canonical {
@@ -1272,6 +1301,8 @@ func mcpTelemetryFields(toolName string, input string) (serverName string, metho
 	return serverName, method, mcpTool
 }
 
+// ConversationRuntime.applyParallelismToToolExecutor implements the apply parallelism to tool
+// executor operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) applyParallelismToToolExecutor() {
 	if r == nil || r.toolExecutor == nil {
 		return
@@ -1281,6 +1312,8 @@ func (r *ConversationRuntime) applyParallelismToToolExecutor() {
 	}
 }
 
+// ConversationRuntime.bindSessionTodoStore implements the bind session todo store operation
+// for the ConversationRuntime receiver.
 func (r *ConversationRuntime) bindSessionTodoStore() {
 	if r == nil || r.toolExecutor == nil || r.session == nil {
 		return
@@ -1294,6 +1327,8 @@ func (r *ConversationRuntime) bindSessionTodoStore() {
 	}
 }
 
+// ConversationRuntime.executeToolUses implements the execute tool uses operation for the
+// ConversationRuntime receiver.
 func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal, streamCallback func(types.AssistantEvent)) ([]types.ConversationMessage, error) {
 	results := make([]types.ConversationMessage, 0, len(toolUses))
 	for i := 0; i < len(toolUses); {
@@ -1323,6 +1358,8 @@ func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []ty
 	return results, nil
 }
 
+// ConversationRuntime.executeToolUseBatchParallel implements the execute tool use batch
+// parallel operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal, streamCallback func(types.AssistantEvent)) ([]types.ConversationMessage, error) {
 	if len(toolUses) == 1 {
 		result, err := r.executeTool(ctx, toolUses[0], abortSignal)
@@ -1400,6 +1437,8 @@ func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, t
 	return results, nil
 }
 
+// ConversationRuntime.canExecuteToolUseInParallel implements the can execute tool use in
+// parallel operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) canExecuteToolUseInParallel(tu types.AssistantEvent) bool {
 	if r == nil || !r.parallelism.Enabled || r.parallelism.ToolReadParallelism <= 1 {
 		return false
@@ -1410,6 +1449,7 @@ func (r *ConversationRuntime) canExecuteToolUseInParallel(tu types.AssistantEven
 	return isParallelReadOnlyTool(tu.ToolName)
 }
 
+// isParallelReadOnlyTool implements the is parallel read only tool operation.
 func isParallelReadOnlyTool(toolName string) bool {
 	switch canonicalExecutorToolName(toolName) {
 	case "read_file", "glob_search", "grep_search", "web_fetch", "web_search", "tool_search", "codebase_explore", "knowledge_graph_status", "knowledge_graph_search",
@@ -1422,6 +1462,7 @@ func isParallelReadOnlyTool(toolName string) bool {
 	}
 }
 
+// emitToolResult implements the emit tool result operation.
 func emitToolResult(streamCallback func(types.AssistantEvent), result types.ConversationMessage) {
 	if streamCallback == nil {
 		return
@@ -1432,6 +1473,7 @@ func emitToolResult(streamCallback func(types.AssistantEvent), result types.Conv
 	}
 }
 
+// imagePathsFromMessage implements the image paths from message operation.
 func imagePathsFromMessage(msg types.ConversationMessage) []string {
 	paths := make([]string, 0)
 	for _, block := range msg.Blocks {
@@ -1647,6 +1689,8 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	return types.NewToolResultWithImages(tu.ToolUseID, tu.ToolName, output, false, imagePaths), nil
 }
 
+// ConversationRuntime.recordHookTelemetry implements the record hook telemetry operation for
+// the ConversationRuntime receiver.
 func (r *ConversationRuntime) recordHookTelemetry(phase string, toolName string, result *HookResult) {
 	if r == nil || r.sessionTracer == nil || result == nil {
 		return
@@ -1671,6 +1715,7 @@ func (r *ConversationRuntime) recordHookTelemetry(phase string, toolName string,
 	)
 }
 
+// repairableToolFailureOutput implements the repairable tool failure output operation.
 func repairableToolFailureOutput(output string, err error) string {
 	errText := fmt.Sprintf("Error: %v", err)
 	trimmedOutput := strings.TrimSpace(output)
@@ -1684,6 +1729,8 @@ func repairableToolFailureOutput(output string, err error) string {
 		strings.TrimRight(output, "\n") + "\n" + errText
 }
 
+// ConversationRuntime.invalidatePromptContextIfMutating implements the invalidate prompt
+// context if mutating operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) invalidatePromptContextIfMutating(toolName string) {
 	if r == nil || r.promptContextProvider == nil {
 		return
@@ -1698,6 +1745,7 @@ func (r *ConversationRuntime) invalidatePromptContextIfMutating(toolName string)
 	invalidator.Invalidate()
 }
 
+// toolMayMutateWorkspace implements the tool may mutate workspace operation.
 func toolMayMutateWorkspace(toolName string) bool {
 	switch NormalizeToolName(toolName) {
 	case "bash", "powershell", "write_file", "edit_file", "notebook_edit", "config", "knowledge_graph_build", "knowledge_graph_update", "knowledge_graph_embed":
@@ -1791,6 +1839,8 @@ const (
 	relevanceCompactionMinOldTokenShare       = 0.45
 )
 
+// ConversationRuntime.maybeRelevanceCompaction implements the maybe relevance compaction
+// operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) maybeRelevanceCompaction(userInput string) bool {
 	if r == nil || r.session == nil || r.autoCompactionThreshold == UnlimitedAutoCompactionThreshold {
 		return false
@@ -1847,6 +1897,8 @@ func (r *ConversationRuntime) maybeRelevanceCompaction(userInput string) bool {
 	return err == nil && result.RemovedMessageCount > 0
 }
 
+// ConversationRuntime.taskGraphRelevanceTerms implements the task graph relevance terms
+// operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) taskGraphRelevanceTerms(userInput string) map[string]struct{} {
 	if r == nil || r.promptContextProvider == nil || strings.TrimSpace(userInput) == "" {
 		return nil
@@ -1862,6 +1914,7 @@ func (r *ConversationRuntime) taskGraphRelevanceTerms(userInput string) map[stri
 	return relevanceTerms(taskContext)
 }
 
+// termIntersectionCount implements the term intersection count operation.
 func termIntersectionCount(a, b map[string]struct{}) int {
 	if len(a) == 0 || len(b) == 0 {
 		return 0
@@ -1878,6 +1931,7 @@ func termIntersectionCount(a, b map[string]struct{}) int {
 	return count
 }
 
+// relevanceCompactionStart implements the relevance compaction start operation.
 func relevanceCompactionStart(messages []types.ConversationMessage) int {
 	if len(messages) == 0 || messages[0].Role != types.MessageRoleSystem {
 		return 0
@@ -1888,6 +1942,7 @@ func relevanceCompactionStart(messages []types.ConversationMessage) int {
 	return 0
 }
 
+// messagesRelevanceText implements the messages relevance text operation.
 func messagesRelevanceText(messages []types.ConversationMessage) string {
 	var b strings.Builder
 	for _, msg := range messages {
@@ -1916,6 +1971,7 @@ func messagesRelevanceText(messages []types.ConversationMessage) string {
 	return b.String()
 }
 
+// relevanceTerms implements the relevance terms operation.
 func relevanceTerms(text string) map[string]struct{} {
 	terms := map[string]struct{}{}
 	var b strings.Builder
@@ -1942,6 +1998,7 @@ func relevanceTerms(text string) map[string]struct{} {
 	return terms
 }
 
+// jaccardSimilarity implements the jaccard similarity operation.
 func jaccardSimilarity(left, right map[string]struct{}) float64 {
 	if len(left) == 0 || len(right) == 0 {
 		return 0
@@ -1959,6 +2016,7 @@ func jaccardSimilarity(left, right map[string]struct{}) float64 {
 	return float64(intersection) / float64(union)
 }
 
+// relevanceTaskShiftSignal implements the relevance task shift signal operation.
 func relevanceTaskShiftSignal(input string) bool {
 	lower := strings.ToLower(input)
 	for _, phrase := range []string{
@@ -2040,6 +2098,7 @@ func (r *ConversationRuntime) maybePostTurnCompaction() *types.AutoCompactionEve
 	}
 }
 
+// postTurnCompactionReason implements the post turn compaction reason operation.
 func postTurnCompactionReason(providerWindowExceeded, configuredThresholdExceeded bool) string {
 	if providerWindowExceeded && !configuredThresholdExceeded {
 		return "post_turn_provider_window_compact"
@@ -2140,6 +2199,8 @@ func (r *ConversationRuntime) ProviderContextEstimatedTokens() int {
 	return r.apiClient.EstimateTokens(messages)
 }
 
+// ConversationRuntime.effectiveAutoCompactionThreshold implements the effective auto
+// compaction threshold operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) effectiveAutoCompactionThreshold() int {
 	if r == nil {
 		return defaultAutoCompactionInputTokensThreshold
@@ -2158,6 +2219,8 @@ func (r *ConversationRuntime) effectiveAutoCompactionThreshold() int {
 	return defaultAutoCompactionInputTokensThreshold
 }
 
+// ConversationRuntime.providerWindowCompactionThreshold implements the provider window
+// compaction threshold operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) providerWindowCompactionThreshold() int {
 	if r == nil {
 		return 0
@@ -2198,6 +2261,8 @@ func (r *ConversationRuntime) IntoSession() *session.Session {
 	return r.session
 }
 
+// ConversationRuntime.enrichedSystemPrompt implements the enriched system prompt operation for
+// the ConversationRuntime receiver.
 func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string, taskQuery string) string {
 	systemPrompt = ensureSystemPromptDynamicBoundary(systemPrompt)
 	if r == nil || r.promptContextProvider == nil {
@@ -2228,6 +2293,7 @@ func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string, taskQuer
 	return appendHostEnvironmentContext(enriched)
 }
 
+// ensureSystemPromptDynamicBoundary implements the ensure system prompt dynamic boundary operation.
 func ensureSystemPromptDynamicBoundary(systemPrompt string) string {
 	if strings.Contains(systemPrompt, SYSTEM_PROMPT_DYNAMIC_BOUNDARY) {
 		return systemPrompt
@@ -2239,6 +2305,7 @@ func ensureSystemPromptDynamicBoundary(systemPrompt string) string {
 	return systemPrompt + "\n\n" + SYSTEM_PROMPT_DYNAMIC_BOUNDARY
 }
 
+// latestUserText implements the latest user text operation.
 func latestUserText(messages []types.ConversationMessage) string {
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == types.MessageRoleUser {
@@ -2281,6 +2348,7 @@ func (r *ConversationRuntime) recordToolErrorDiagnostics(event ToolErrorDiagnost
 	}
 }
 
+// ConversationRuntime.logInfo implements the log info operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) logInfo(msg string, args ...any) {
 	if r == nil || r.logger == nil {
 		return
@@ -2288,6 +2356,8 @@ func (r *ConversationRuntime) logInfo(msg string, args ...any) {
 	r.logger.Info(msg, args...)
 }
 
+// ConversationRuntime.logDebug implements the log debug operation for the ConversationRuntime
+// receiver.
 func (r *ConversationRuntime) logDebug(msg string, args ...any) {
 	if r == nil || r.logger == nil {
 		return
@@ -2295,6 +2365,8 @@ func (r *ConversationRuntime) logDebug(msg string, args ...any) {
 	r.logger.Debug(msg, args...)
 }
 
+// ConversationRuntime.logError implements the log error operation for the ConversationRuntime
+// receiver.
 func (r *ConversationRuntime) logError(msg string, err error, args ...any) {
 	if r == nil || r.logger == nil {
 		return

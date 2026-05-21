@@ -31,6 +31,7 @@ loadRuntimes(); setInterval(loadRuntimes, 5000);
 </body>
 </html>`
 
+// Coordinator.handleDashboard implements the handle dashboard operation for the Coordinator receiver.
 func (c *Coordinator) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(dashboardHTML))

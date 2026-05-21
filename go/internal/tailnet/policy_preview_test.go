@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestPreviewPolicyFindsMissingTagsAndUnexpectedDeviceTags verifies the behavior covered by
+// preview policy finds missing tags and unexpected device tags.
 func TestPreviewPolicyFindsMissingTagsAndUnexpectedDeviceTags(t *testing.T) {
 	preview := PreviewPolicy(
 		&RawPolicyView{
@@ -65,6 +67,8 @@ func TestPreviewPolicyFindsMissingTagsAndUnexpectedDeviceTags(t *testing.T) {
 	assertStringSlice(t, device.UnexpectedTags, []string{"tag:other"})
 }
 
+// TestPreviewPolicyChecksGroupsAndAccessRules verifies the behavior covered by preview policy
+// checks groups and access rules.
 func TestPreviewPolicyChecksGroupsAndAccessRules(t *testing.T) {
 	preview := PreviewPolicyWithOptions(
 		&RawPolicyView{
@@ -129,6 +133,8 @@ func TestPreviewPolicyChecksGroupsAndAccessRules(t *testing.T) {
 	}
 }
 
+// TestPreviewPolicyChecksOAuthTagOwnership verifies the behavior covered by preview policy
+// checks o auth tag ownership.
 func TestPreviewPolicyChecksOAuthTagOwnership(t *testing.T) {
 	preview := PreviewPolicyWithOptions(
 		&RawPolicyView{
@@ -181,6 +187,8 @@ func TestPreviewPolicyChecksOAuthTagOwnership(t *testing.T) {
 	assertStringSlice(t, preview.ProposedPatch.TagOwnerUpdates[0].Owners, []string{"group:tastecode-admins", "tag:tastecode-admin"})
 }
 
+// TestPreviewPolicyMapsRuntimeLabelsOnlyWhenTagIsAssignable verifies the behavior covered by
+// preview policy maps runtime labels only when tag is assignable.
 func TestPreviewPolicyMapsRuntimeLabelsOnlyWhenTagIsAssignable(t *testing.T) {
 	preview := PreviewPolicyWithOptions(
 		&RawPolicyView{
@@ -222,6 +230,8 @@ func TestPreviewPolicyMapsRuntimeLabelsOnlyWhenTagIsAssignable(t *testing.T) {
 	assertLabelMapping(2, "tag:tastecode-team-ops", "assignable", true)
 }
 
+// TestPreviewPolicyReportsPolicyParseError verifies the behavior covered by preview policy
+// reports policy parse error.
 func TestPreviewPolicyReportsPolicyParseError(t *testing.T) {
 	preview := PreviewPolicy(
 		&RawPolicyView{ETag: "etag-bad", HuJSON: `{"tagOwners":`},
@@ -238,6 +248,7 @@ func TestPreviewPolicyReportsPolicyParseError(t *testing.T) {
 	}
 }
 
+// assertStringSlice implements the assert string slice operation.
 func assertStringSlice(t *testing.T, got []string, want []string) {
 	t.Helper()
 	if len(got) != len(want) {

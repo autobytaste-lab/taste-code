@@ -77,6 +77,7 @@ const (
 	SessionControlErrorWorkspaceMismatch
 )
 
+// SessionControlError.Error returns the error message for this error value.
 func (e *SessionControlError) Error() string {
 	if e.Wrap != nil {
 		return fmt.Sprintf("%s: %v", e.Msg, e.Wrap)
@@ -354,6 +355,8 @@ func (s *SessionStore) resolveManagedPath(sessionID string) (string, error) {
 	}
 }
 
+// SessionStore.legacySessionsRoot implements the legacy sessions root operation for the
+// SessionStore receiver.
 func (s *SessionStore) legacySessionsRoot() string {
 	dir := filepath.Dir(s.sessionsRoot)
 	if base := filepath.Base(dir); base == "sessions" {
@@ -362,6 +365,8 @@ func (s *SessionStore) legacySessionsRoot() string {
 	return ""
 }
 
+// SessionStore.validateLoadedSession implements the validate loaded session operation for the
+// SessionStore receiver.
 func (s *SessionStore) validateLoadedSession(sessionPath string, sess *session.Session) error {
 	actualWS := sess.WorkspaceRoot()
 	if actualWS == "" {
@@ -385,6 +390,8 @@ func (s *SessionStore) validateLoadedSession(sessionPath string, sess *session.S
 	}
 }
 
+// SessionStore.collectSessionsFromDir implements the collect sessions from dir operation for
+// the SessionStore receiver.
 func (s *SessionStore) collectSessionsFromDir(directory string, sessions *[]ManagedSessionSummary) error {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -425,6 +432,8 @@ func (s *SessionStore) collectSessionsFromDir(directory string, sessions *[]Mana
 	return nil
 }
 
+// SessionStore.summarizeSession implements the summarize session operation for the
+// SessionStore receiver.
 func (s *SessionStore) summarizeSession(path string, modTime int64) (*ManagedSessionSummary, error) {
 	sess, err := session.LoadFromPath(path)
 	if err != nil {
@@ -487,6 +496,7 @@ func DefaultSessionHistoryRetained() int {
 	return defaultSessionHistoryRetained
 }
 
+// CreateManagedSessionHandle creates managed session handle.
 func CreateManagedSessionHandle(baseDir, sessionID string) (SessionHandle, error) {
 	store, err := FromCwd(baseDir)
 	if err != nil {
@@ -611,6 +621,7 @@ func formatMissingSessionReference(reference string) string {
 	)
 }
 
+// formatNoManagedSessions implements the format no managed sessions operation.
 func formatNoManagedSessions() string {
 	return fmt.Sprintf(
 		"no managed sessions found in .tastecode/sessions/\nStart `tastecode` to create a session, then rerun with `--resume %s`.",
@@ -618,6 +629,8 @@ func formatNoManagedSessions() string {
 	)
 }
 
+// formatLegacySessionMissingWorkspaceRoot implements the format legacy session missing
+// workspace root operation.
 func formatLegacySessionMissingWorkspaceRoot(sessionPath, workspaceRoot string) string {
 	return fmt.Sprintf(
 		"legacy session is missing workspace binding: %s\nOpen it from its original workspace or re-save it from %s.",
@@ -631,6 +644,7 @@ func hasExtension(path string) bool {
 	return filepath.Ext(path) != ""
 }
 
+// sessionIDFromPath implements the session id from path operation.
 func sessionIDFromPath(path string) string {
 	base := filepath.Base(path)
 	exts := []string{".jsonl", ".json"}
@@ -642,10 +656,12 @@ func sessionIDFromPath(path string) string {
 	return base
 }
 
+// workspaceRootsMatch implements the workspace roots match operation.
 func workspaceRootsMatch(left, right string) bool {
 	return canonicalizeForCompare(left) == canonicalizeForCompare(right)
 }
 
+// canonicalizeForCompare implements the canonicalize for compare operation.
 func canonicalizeForCompare(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -654,6 +670,7 @@ func canonicalizeForCompare(path string) string {
 	return abs
 }
 
+// pathIsWithinWorkspace implements the path is within workspace operation.
 func pathIsWithinWorkspace(path, workspaceRoot string) bool {
 	canonPath := canonicalizeForCompare(path)
 	canonWS := canonicalizeForCompare(workspaceRoot)
@@ -786,6 +803,7 @@ func (s *SessionStoreLegacy) List() []string {
 	return ids
 }
 
+// SessionStoreLegacy.loadAll implements the load all operation for the SessionStoreLegacy receiver.
 func (s *SessionStoreLegacy) loadAll() error {
 	entries, err := os.ReadDir(s.basePath)
 	if err != nil {

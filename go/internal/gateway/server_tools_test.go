@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestServerExecutesToolForRuntimeSessionAndAudits verifies the behavior covered by server
+// executes tool for runtime session and audits.
 func TestServerExecutesToolForRuntimeSessionAndAudits(t *testing.T) {
 	repo, _, credential, server := testGatewayServerWithAuth(t)
 	bridge := NewMemoryRuntimeBridge(func() time.Time { return time.Unix(1700000000, 0).UTC() })

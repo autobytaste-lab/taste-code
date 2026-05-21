@@ -29,6 +29,7 @@ type PromptCacheConfig struct {
 	CacheBreakMinDrop uint32
 }
 
+// NewPromptCacheConfig constructs and returns prompt cache config.
 func NewPromptCacheConfig(sessionID string) PromptCacheConfig {
 	return PromptCacheConfig{
 		SessionID:         sessionID,
@@ -47,6 +48,7 @@ type PromptCachePaths struct {
 	StatsPath        string `json:"stats_path"`
 }
 
+// ForSessionPaths implements the for session paths operation.
 func ForSessionPaths(sessionID string) PromptCachePaths {
 	root := baseCacheRoot()
 	sanitized := sanitizePathSegment(sessionID)
@@ -61,6 +63,8 @@ func ForSessionPaths(sessionID string) PromptCachePaths {
 	}
 }
 
+// PromptCachePaths.CompletionEntryPath implements the completion entry path operation for the
+// PromptCachePaths receiver.
 func (p *PromptCachePaths) CompletionEntryPath(requestHash string) string {
 	return filepath.Join(p.CompletionDir, requestHash+".json")
 }
@@ -125,10 +129,12 @@ type PromptCache struct {
 	previous *TrackedPromptState
 }
 
+// NewPromptCache constructs and returns prompt cache.
 func NewPromptCache(sessionID string) *PromptCache {
 	return WithConfig(NewPromptCacheConfig(sessionID))
 }
 
+// WithConfig implements the with config operation.
 func WithConfig(config PromptCacheConfig) *PromptCache {
 	paths := ForSessionPaths(config.SessionID)
 	stats := readJSON[PromptCacheStats](paths.StatsPath)
@@ -143,12 +149,14 @@ func WithConfig(config PromptCacheConfig) *PromptCache {
 	}
 }
 
+// PromptCache.Paths implements the paths operation for the PromptCache receiver.
 func (pc *PromptCache) Paths() PromptCachePaths {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
 	return pc.paths
 }
 
+// PromptCache.Stats implements the stats operation for the PromptCache receiver.
 func (pc *PromptCache) Stats() PromptCacheStats {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
@@ -283,6 +291,7 @@ func (pc *PromptCache) RecordUsage(requestHash string, usage TokenUsage) PromptC
 	}
 }
 
+// detectCacheBreak implements the detect cache break operation.
 func detectCacheBreak(config *PromptCacheConfig, previous *TrackedPromptState, current *TrackedPromptState) *CacheBreakEvent {
 	if previous == nil {
 		return nil
@@ -351,6 +360,7 @@ func detectCacheBreak(config *PromptCacheConfig, previous *TrackedPromptState, c
 	}
 }
 
+// applyUsageToStats implements the apply usage to stats operation.
 func applyUsageToStats(stats *PromptCacheStats, usage TokenUsage, requestHash string, source string) {
 	stats.TotalCacheCreationInputTokens += uint64(usage.CacheCreation)
 	stats.TotalCacheReadInputTokens += uint64(usage.CacheReadInput)
@@ -360,6 +370,7 @@ func applyUsageToStats(stats *PromptCacheStats, usage TokenUsage, requestHash st
 	stats.LastCacheSource = &source
 }
 
+// persistState implements the persist state operation.
 func persistState(pc *PromptCache) {
 	os.MkdirAll(pc.paths.CompletionDir, 0755)
 	writeJSON(pc.paths.StatsPath, pc.stats)
@@ -368,6 +379,7 @@ func persistState(pc *PromptCache) {
 	}
 }
 
+// writeCompletionEntry implements the write completion entry operation.
 func writeCompletionEntry(paths *PromptCachePaths, requestHash string, responseJSON string) {
 	os.MkdirAll(paths.CompletionDir, 0755)
 	entry := CompletionCacheEntry{
@@ -378,6 +390,8 @@ func writeCompletionEntry(paths *PromptCachePaths, requestHash string, responseJ
 	writeJSON(paths.CompletionEntryPath(requestHash), entry)
 }
 
+// readJSON reads a JSON file into a typed value and returns nil when the file
+// is missing or cannot be decoded.
 func readJSON[T any](path string) *T {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -390,6 +404,8 @@ func readJSON[T any](path string) *T {
 	return &v
 }
 
+// writeJSON marshals a typed value with indentation and writes it to the given
+// path.
 func writeJSON[T any](path string, value T) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -398,10 +414,12 @@ func writeJSON[T any](path string, value T) error {
 	return os.WriteFile(path, data, 0644)
 }
 
+// requestHashHex implements the request hash hex operation.
 func requestHashHex(fingerprint uint64) string {
 	return fmt.Sprintf("%s-%016x", requestFingerprintPrefix, fingerprint)
 }
 
+// sanitizePathSegment implements the sanitize path segment operation.
 func sanitizePathSegment(value string) string {
 	sanitized := strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
@@ -420,10 +438,12 @@ func sanitizePathSegment(value string) string {
 	return sanitized[:prefixLen] + suffix
 }
 
+// hashString implements the hash string operation.
 func hashString(value string) uint64 {
 	return stableHashBytes([]byte(value))
 }
 
+// baseCacheRoot implements the base cache root operation.
 func baseCacheRoot() string {
 	if configHome := os.Getenv("CLAUDE_CONFIG_HOME"); configHome != "" {
 		return filepath.Join(configHome, "cache", "prompt-cache")
@@ -434,6 +454,7 @@ func baseCacheRoot() string {
 	return filepath.Join(os.TempDir(), "claude-prompt-cache")
 }
 
+// prevCacheRead implements the prev cache read operation.
 func prevCacheRead(state *TrackedPromptState) uint32 {
 	if state == nil {
 		return 0
@@ -441,6 +462,7 @@ func prevCacheRead(state *TrackedPromptState) uint32 {
 	return state.CacheReadInputTokens
 }
 
+// prevObserved implements the prev observed operation.
 func prevObserved(state *TrackedPromptState) uint64 {
 	if state == nil {
 		return 0

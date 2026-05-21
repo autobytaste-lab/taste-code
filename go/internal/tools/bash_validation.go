@@ -30,9 +30,14 @@ const (
 	ValidateWarn
 )
 
+// ValidationResult.IsAllowed reports whether allowed for the ValidationResult receiver.
 func (v ValidationResult) IsAllowed() bool { return v.Action == ValidateAllow }
+
+// ValidationResult.IsBlocked reports whether blocked for the ValidationResult receiver.
 func (v ValidationResult) IsBlocked() bool { return v.Action == ValidateBlock }
-func (v ValidationResult) IsWarned() bool  { return v.Action == ValidateWarn }
+
+// ValidationResult.IsWarned reports whether warned for the ValidationResult receiver.
+func (v ValidationResult) IsWarned() bool { return v.Action == ValidateWarn }
 
 // ---------------------------------------------------------------------------
 // readOnlyValidation — block write-like commands in read-only mode
@@ -62,6 +67,7 @@ var gitReadOnlySubcommands = map[string]bool{
 	"shortlog": true, "blame": true, "bisect": true, "reflog": true, "config": true,
 }
 
+// validateReadOnly implements the validate read only operation.
 func validateReadOnly(command string, mode PermissionMode) ValidationResult {
 	if mode != PermissionReadOnly {
 		return ValidationResult{Action: ValidateAllow}
@@ -115,6 +121,7 @@ func validateReadOnly(command string, mode PermissionMode) ValidationResult {
 	return ValidationResult{Action: ValidateAllow}
 }
 
+// validateGitReadOnly implements the validate git read only operation.
 func validateGitReadOnly(command string) ValidationResult {
 	parts := strings.Fields(command)
 	for i := 1; i < len(parts); i++ {
@@ -156,6 +163,7 @@ var destructivePatterns = []destructivePattern{
 
 var alwaysDestructiveCommands = []string{"shred", "wipefs"}
 
+// checkDestructive implements the check destructive operation.
 func checkDestructive(command string) ValidationResult {
 	for _, dp := range destructivePatterns {
 		if strings.Contains(command, dp.pattern) {
@@ -193,6 +201,7 @@ func checkDestructive(command string) ValidationResult {
 
 var systemPaths = []string{"/etc/", "/usr/", "/var/", "/boot/", "/sys/", "/proc/", "/dev/", "/sbin/", "/lib/", "/opt/"}
 
+// validateMode implements the validate mode operation.
 func validateMode(command string, mode PermissionMode) ValidationResult {
 	switch mode {
 	case PermissionReadOnly:
@@ -210,6 +219,7 @@ func validateMode(command string, mode PermissionMode) ValidationResult {
 	}
 }
 
+// commandTargetsOutsideWorkspace implements the command targets outside workspace operation.
 func commandTargetsOutsideWorkspace(command string) bool {
 	first := extractFirstCommand(command)
 	isWriteCmd := false
@@ -304,6 +314,7 @@ const (
 	IntentUnknown
 )
 
+// CommandIntent.String returns the string representation used for display and logging.
 func (i CommandIntent) String() string {
 	switch i {
 	case IntentReadOnly:
@@ -337,6 +348,7 @@ var semanticReadOnlyCommands = map[string]struct{}{
 	"column": {}, "jq": {}, "yq": {}, "xargs": {}, "tr": {}, "cut": {}, "paste": {}, "awk": {}, "sed": {},
 }
 
+// isReadOnlyCommand implements the is read only command operation.
 func isReadOnlyCommand(cmd string) bool {
 	_, ok := semanticReadOnlyCommands[cmd]
 	return ok
@@ -373,6 +385,7 @@ func ClassifyCommand(command string) CommandIntent {
 	return classifyByFirst(first, command)
 }
 
+// classifyByFirst implements the classify by first operation.
 func classifyByFirst(first, command string) CommandIntent {
 	if isReadOnlyCommand(first) {
 		if first == "sed" && strings.Contains(command, " -i") {
@@ -501,6 +514,7 @@ func extractFirstCommand(command string) string {
 	return fields[0]
 }
 
+// extractSudoInner implements the extract sudo inner operation.
 func extractSudoInner(command string) string {
 	parts := strings.Fields(command)
 	for i, p := range parts {
@@ -521,6 +535,7 @@ func extractSudoInner(command string) string {
 	return ""
 }
 
+// findEndOfValue implements the find end of value operation.
 func findEndOfValue(s string) int {
 	s = strings.TrimLeft(s, " \t")
 	if len(s) == 0 {
@@ -554,10 +569,12 @@ func findEndOfValue(s string) int {
 	return -1
 }
 
+// isWhitespaceByte implements the is whitespace byte operation.
 func isWhitespaceByte(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
+// isWhitespace implements the is whitespace operation.
 func isWhitespace(c rune) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }

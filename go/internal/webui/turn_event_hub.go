@@ -10,12 +10,14 @@ type turnEventHub struct {
 	closed      bool
 }
 
+// newTurnEventHub implements the new turn event hub operation.
 func newTurnEventHub() *turnEventHub {
 	return &turnEventHub{
 		subscribers: make(map[chan streamEvent]struct{}),
 	}
 }
 
+// turnEventHub.Publish implements the publish operation for the turnEventHub receiver.
 func (h *turnEventHub) Publish(event streamEvent) {
 	if h == nil {
 		return
@@ -38,6 +40,7 @@ func (h *turnEventHub) Publish(event streamEvent) {
 	}
 }
 
+// sendTurnEventToSubscriber implements the send turn event to subscriber operation.
 func sendTurnEventToSubscriber(subscriber chan streamEvent, event streamEvent) {
 	defer func() {
 		_ = recover()
@@ -45,6 +48,7 @@ func sendTurnEventToSubscriber(subscriber chan streamEvent, event streamEvent) {
 	subscriber <- event
 }
 
+// turnEventHub.Subscribe implements the subscribe operation for the turnEventHub receiver.
 func (h *turnEventHub) Subscribe(afterSeq int64) (<-chan streamEvent, func()) {
 	if h == nil {
 		ch := make(chan streamEvent)
@@ -81,6 +85,7 @@ func (h *turnEventHub) Subscribe(afterSeq int64) (<-chan streamEvent, func()) {
 	return ch, unsubscribe
 }
 
+// turnEventHub.Close closes resources used by close for the turnEventHub receiver.
 func (h *turnEventHub) Close() {
 	if h == nil {
 		return
@@ -102,6 +107,7 @@ func (h *turnEventHub) Close() {
 	}
 }
 
+// turnEventHub.Closed closes resources used by d for the turnEventHub receiver.
 func (h *turnEventHub) Closed() bool {
 	if h == nil {
 		return true
@@ -111,6 +117,7 @@ func (h *turnEventHub) Closed() bool {
 	return h.closed
 }
 
+// turnEventHub.LastSeq implements the last seq operation for the turnEventHub receiver.
 func (h *turnEventHub) LastSeq() int64 {
 	if h == nil {
 		return 0

@@ -197,6 +197,7 @@ func Serve(ctx context.Context, cfg Config) error {
 	}
 }
 
+// startTailnetRuntimeAPIServer implements the start tailnet runtime api server operation.
 func startTailnetRuntimeAPIServer(ctx context.Context, cfg Config, settings config.WebUIConfig, out io.Writer) func(context.Context) error {
 	if cfg.TailnetListen == nil {
 		return nil
@@ -280,6 +281,7 @@ func normalizeWebUISettings(settings config.WebUIConfig) config.WebUIConfig {
 	return settings
 }
 
+// DisplayURL implements the display url operation.
 func DisplayURL(addr string) string {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -304,6 +306,7 @@ func NewHandler(cfg Config) http.Handler {
 	return withRuntimeAPICORS(server.withPairingAuth(server.routes()))
 }
 
+// newServer implements the new server operation.
 func newServer(cfg Config) *Server {
 	server := &Server{
 		cfg:              cfg,

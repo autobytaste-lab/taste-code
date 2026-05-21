@@ -11,6 +11,7 @@ import (
 	"testing"
 )
 
+// TestBuildStatusAndSearchGoGraph verifies the behavior covered by build status and search go graph.
 func TestBuildStatusAndSearchGoGraph(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "main.go"), `package sample
@@ -19,17 +20,20 @@ import "fmt"
 
 type Service struct{}
 
+// Service.Run runs run for the Service receiver.
 func (s *Service) Run() {
 	helper()
 	fmt.Println("ok")
 }
 
+// helper implements the helper operation.
 func helper() {}
 `)
 	writeTestFile(t, filepath.Join(root, "main_test.go"), `package sample
 
 import "testing"
 
+// TestRun verifies the behavior covered by run.
 func TestRun(t *testing.T) {}
 `)
 
@@ -111,6 +115,7 @@ func TestRun(t *testing.T) {}
 
 	writeTestFile(t, filepath.Join(root, "extra.go"), `package sample
 
+// Extra implements the extra operation.
 func Extra() {}
 `)
 	stats, err = Status(root)
@@ -172,6 +177,8 @@ func Extra() {}
 	}
 }
 
+// TestBuildMultiLanguageGraphAndArchitectureOverview verifies the behavior covered by build
+// multi language graph and architecture overview.
 func TestBuildMultiLanguageGraphAndArchitectureOverview(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "web", "app.ts"), `import { helper } from "./helper";
@@ -232,6 +239,9 @@ def test_main():
 	}
 }
 
+// TestProjectKnowledgeGraphConfigControlsStorageLanguagesAndDisabledState verifies the
+// behavior covered by project knowledge graph config controls storage languages and disabled
+// state.
 func TestProjectKnowledgeGraphConfigControlsStorageLanguagesAndDisabledState(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, ".tastecode", "settings.json"), `{
@@ -243,6 +253,7 @@ func TestProjectKnowledgeGraphConfigControlsStorageLanguagesAndDisabledState(t *
 	}`)
 	writeTestFile(t, filepath.Join(root, "main.go"), `package sample
 
+// GoOnly implements the go only operation.
 func GoOnly() {}
 `)
 	writeTestFile(t, filepath.Join(root, "web", "app.ts"), `export function TypeScriptShouldNotIndex() {}`)
@@ -269,6 +280,8 @@ func GoOnly() {}
 	}
 }
 
+// TestKnowledgeGraphConfigMergesUserProjectAndLocalSettings verifies the behavior covered by
+// knowledge graph config merges user project and local settings.
 func TestKnowledgeGraphConfigMergesUserProjectAndLocalSettings(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
@@ -316,11 +329,13 @@ func TestKnowledgeGraphConfigMergesUserProjectAndLocalSettings(t *testing.T) {
 	}
 }
 
+// TestMultiRepoSearch verifies the behavior covered by multi repo search.
 func TestMultiRepoSearch(t *testing.T) {
 	rootA := t.TempDir()
 	rootB := t.TempDir()
 	writeTestFile(t, filepath.Join(rootA, "alpha.go"), `package alpha
 
+// SharedFeature implements the shared feature operation.
 func SharedFeature() {}
 `)
 	writeTestFile(t, filepath.Join(rootB, "beta.ts"), `export function SharedFeatureClient() {
@@ -347,12 +362,14 @@ func SharedFeature() {}
 	}
 }
 
+// TestOpenAICompatibleEmbeddings verifies the behavior covered by open ai compatible embeddings.
 func TestOpenAICompatibleEmbeddings(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "main.go"), `package sample
 
 type Service struct{}
 
+// Service.Run runs run for the Service receiver.
 func (s *Service) Run() {}
 `)
 	if _, _, err := Build(root); err != nil {
@@ -410,17 +427,21 @@ func (s *Service) Run() {}
 	}
 }
 
+// TestRelatedContextUsesProviderEmbeddingsWithSourceSnippets verifies the behavior covered by
+// related context uses provider embeddings with source snippets.
 func TestRelatedContextUsesProviderEmbeddingsWithSourceSnippets(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "routes.go"), `package sample
 
 import "net/http"
 
+// Handler handles r.
 func Handler(w http.ResponseWriter, r *http.Request) {
 	// landing route returns missing page when the home page is not registered
 	http.NotFound(w, r)
 }
 
+// OtherHandler implements the other handler operation.
 func OtherHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -504,10 +525,13 @@ func OtherHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// TestUpdateAutoBuildsConfiguredProviderEmbeddingsWhenMissing verifies the behavior covered by
+// update auto builds configured provider embeddings when missing.
 func TestUpdateAutoBuildsConfiguredProviderEmbeddingsWhenMissing(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "main.go"), `package sample
 
+// RunSemanticSearch runs semantic search.
 func RunSemanticSearch() {}
 `)
 	requests := 0
@@ -575,10 +599,12 @@ func RunSemanticSearch() {}
 	}
 }
 
+// TestEmbeddingProvidersCoexist verifies the behavior covered by embedding providers coexist.
 func TestEmbeddingProvidersCoexist(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "main.go"), `package sample
 
+// SearchService searches for service.
 func SearchService() {}
 `)
 	if _, _, err := Build(root); err != nil {
@@ -623,6 +649,8 @@ func SearchService() {}
 	}
 }
 
+// TestMigratesLegacySingleProviderEmbeddingSchema verifies the behavior covered by migrates
+// legacy single provider embedding schema.
 func TestMigratesLegacySingleProviderEmbeddingSchema(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(DefaultGraphDir(root), 0o755); err != nil {
@@ -672,6 +700,8 @@ func TestMigratesLegacySingleProviderEmbeddingSchema(t *testing.T) {
 	}
 }
 
+// TestOpenAICompatibleEmbeddingsLive verifies the behavior covered by open ai compatible
+// embeddings live.
 func TestOpenAICompatibleEmbeddingsLive(t *testing.T) {
 	if os.Getenv("TASTECODE_LIVE_EMBEDDINGS_TEST") != "1" {
 		t.Skip("set TASTECODE_LIVE_EMBEDDINGS_TEST=1 to run against a live OpenAI-compatible embedding endpoint")
@@ -689,6 +719,7 @@ func TestOpenAICompatibleEmbeddingsLive(t *testing.T) {
 
 type SearchService struct{}
 
+// SearchService.RunSemanticSearch runs semantic search for the SearchService receiver.
 func (s *SearchService) RunSemanticSearch() {}
 `)
 	if _, _, err := Build(root); err != nil {
@@ -710,6 +741,7 @@ func (s *SearchService) RunSemanticSearch() {}
 	}
 }
 
+// writeTestFile implements the write test file operation.
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

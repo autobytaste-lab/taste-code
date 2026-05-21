@@ -44,6 +44,7 @@ type OpenAiCompatConfig struct {
 	MaxRequestBodyBytes int
 }
 
+// OpenAiCompatConfig.xai implements the xai operation for the OpenAiCompatConfig receiver.
 func (c *OpenAiCompatConfig) xai() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "xAI",
@@ -54,6 +55,7 @@ func (c *OpenAiCompatConfig) xai() OpenAiCompatConfig {
 	}
 }
 
+// OpenAiCompatConfig.openai implements the openai operation for the OpenAiCompatConfig receiver.
 func (c *OpenAiCompatConfig) openai() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
@@ -64,6 +66,7 @@ func (c *OpenAiCompatConfig) openai() OpenAiCompatConfig {
 	}
 }
 
+// OpenAiCompatConfig.dashscope implements the dashscope operation for the OpenAiCompatConfig receiver.
 func (c *OpenAiCompatConfig) dashscope() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "DashScope",
@@ -340,6 +343,7 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	return json.Marshal(payload)
 }
 
+// chatCompletionsEndpoint implements the chat completions endpoint operation.
 func chatCompletionsEndpoint(baseURL string) string {
 	trimmed := strings.TrimRight(baseURL, "/")
 	if strings.HasSuffix(trimmed, "/chat/completions") {
@@ -348,6 +352,7 @@ func chatCompletionsEndpoint(baseURL string) string {
 	return trimmed + "/chat/completions"
 }
 
+// openAIResponsesEndpoint implements the open ai responses endpoint operation.
 func openAIResponsesEndpoint(baseURL string) string {
 	trimmed := strings.TrimRight(baseURL, "/")
 	if strings.HasSuffix(trimmed, "/responses") {
@@ -555,6 +560,7 @@ type toolCallState struct {
 	stopped    bool
 }
 
+// newOpenAISSEMParser implements the new open aissem parser operation.
 func newOpenAISSEMParser(provider, model, requestID string) *openAISSEMParser {
 	return &openAISSEMParser{
 		provider:  provider,
@@ -566,6 +572,8 @@ func newOpenAISSEMParser(provider, model, requestID string) *openAISSEMParser {
 	}
 }
 
+// openAISSEMParser.parseStream implements the parse stream operation for the openAISSEMParser
+// receiver.
 func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.AssistantEvent) error {
 	var currentEvent string
 	var promptProcessingEndEmitted bool
@@ -639,6 +647,8 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 	return nil
 }
 
+// openAISSEMParser.processChunk implements the process chunk operation for the
+// openAISSEMParser receiver.
 func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<- types.AssistantEvent) {
 	// Start message if not started
 	if !p.state.messageStarted {
@@ -737,6 +747,7 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 	}
 }
 
+// openAISSEMParser.finalize implements the finalize operation for the openAISSEMParser receiver.
 func (p *openAISSEMParser) finalize(events chan<- types.AssistantEvent) {
 	if p.state.finished {
 		return
@@ -828,6 +839,7 @@ func parseChatCompletionResponse(body string, maxTokens int) ([]types.AssistantE
 	return events, nil
 }
 
+// parseToolArguments implements the parse tool arguments operation.
 func parseToolArguments(arguments string) interface{} {
 	var parsed interface{}
 	if err := json.Unmarshal([]byte(arguments), &parsed); err != nil {
@@ -888,6 +900,7 @@ func parseErrorResponse(status int, body string, provider string) *ApiError {
 	return Api(status, "", "", msg, body, isRetryableStatus(status), suggestedActionForStatus(status))
 }
 
+// suggestedActionForStatus implements the suggested action for status operation.
 func suggestedActionForStatus(status int) *string {
 	var action string
 	switch status {
@@ -912,6 +925,7 @@ func suggestedActionForStatus(status int) *string {
 	return nil
 }
 
+// normalizeFinishReason implements the normalize finish reason operation.
 func normalizeFinishReason(reason string) string {
 	switch reason {
 	case "stop":
@@ -994,6 +1008,7 @@ type deltaFunction struct {
 	Arguments string `json:"arguments,omitempty"`
 }
 
+// openAIUsageToTokenUsage implements the open ai usage to token usage operation.
 func openAIUsageToTokenUsage(usage *openAiUsage) types.TokenUsage {
 	if usage == nil {
 		return types.TokenUsage{}
@@ -1018,6 +1033,7 @@ func openAIUsageToTokenUsage(usage *openAiUsage) types.TokenUsage {
 	}
 }
 
+// openAIUsageHasTokens implements the open ai usage has tokens operation.
 func openAIUsageHasTokens(usage *openAiUsage) bool {
 	if usage == nil {
 		return false
@@ -1032,6 +1048,7 @@ func openAIUsageHasTokens(usage *openAiUsage) bool {
 
 var jitterCounter atomic.Uint64
 
+// jitterForBase implements the jitter for base operation.
 func jitterForBase(base time.Duration) time.Duration {
 	baseNanos := uint64(base.Nanoseconds())
 	if baseNanos == 0 {

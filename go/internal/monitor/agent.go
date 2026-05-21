@@ -143,6 +143,7 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 }
 
+// Agent.runOnce implements the run once operation for the Agent receiver.
 func (a *Agent) runOnce(ctx context.Context) error {
 	header := http.Header{"Authorization": []string{"Bearer " + a.cfg.Token}}
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, a.cfg.CoordinatorURL, header)
@@ -172,6 +173,7 @@ func (a *Agent) runOnce(ctx context.Context) error {
 	}
 }
 
+// Agent.helloEnvelope implements the hello envelope operation for the Agent receiver.
 func (a *Agent) helloEnvelope() Envelope {
 	host, _ := os.Hostname()
 	return a.envelope(MessageRuntimeHello, RuntimeHelloPayload{
@@ -184,6 +186,7 @@ func (a *Agent) helloEnvelope() Envelope {
 	})
 }
 
+// Agent.snapshotEnvelope implements the snapshot envelope operation for the Agent receiver.
 func (a *Agent) snapshotEnvelope() Envelope {
 	var mem goruntime.MemStats
 	goruntime.ReadMemStats(&mem)
@@ -211,6 +214,7 @@ func (a *Agent) snapshotEnvelope() Envelope {
 	return a.envelope(MessageRuntimeSnapshot, snapshot)
 }
 
+// Agent.cpuPercent implements the cpu percent operation for the Agent receiver.
 func (a *Agent) cpuPercent() float64 {
 	if a == nil {
 		return 0
@@ -220,10 +224,12 @@ func (a *Agent) cpuPercent() float64 {
 	return a.cpu.Percent()
 }
 
+// Agent.shutdownEnvelope implements the shutdown envelope operation for the Agent receiver.
 func (a *Agent) shutdownEnvelope() Envelope {
 	return a.envelope(MessageRuntimeShutdown, EventPayload{Kind: "shutdown", Message: "runtime monitor agent stopped", OccurredAt: time.Now().UTC()})
 }
 
+// Agent.envelope implements the envelope operation for the Agent receiver.
 func (a *Agent) envelope(kind string, payload any) Envelope {
 	raw, _ := json.Marshal(payload)
 	return Envelope{
@@ -236,6 +242,7 @@ func (a *Agent) envelope(kind string, payload any) Envelope {
 	}
 }
 
+// Agent.enqueue implements the enqueue operation for the Agent receiver.
 func (a *Agent) enqueue(env Envelope) bool {
 	if a == nil || a.events == nil {
 		return false

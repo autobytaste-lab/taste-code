@@ -127,17 +127,17 @@ class _ComposerFooter extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: voiceTranscribing ? null : onPickVoiceAudio,
         child: Container(
-          width: 30,
-          height: 30,
+          width: 26,
+          height: 26,
           decoration: BoxDecoration(
             color: voiceRecording || voiceTranscribing
                 ? context.tcPalette.selectedFill
-                : const Color(0x10ffffff),
+                : Colors.transparent,
             shape: BoxShape.circle,
             border: Border.all(
               color: voiceRecording || voiceTranscribing
                   ? context.tcPalette.selectedBorder
-                  : const Color(0x223b4352),
+                  : context.tcPalette.line,
             ),
           ),
           child: Icon(
@@ -149,7 +149,7 @@ class _ComposerFooter extends StatelessWidget {
             color: voiceRecording || voiceTranscribing
                 ? context.tcPalette.text
                 : context.tcPalette.muted,
-            size: 18,
+            size: 15,
           ),
         ),
       ),

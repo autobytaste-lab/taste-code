@@ -13,6 +13,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestClientBuildsLMStudioResponsesRequest verifies the behavior covered by client builds lm
+// studio responses request.
 func TestClientBuildsLMStudioResponsesRequest(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := "local-lmstudio"
@@ -70,6 +72,8 @@ func TestClientBuildsLMStudioResponsesRequest(t *testing.T) {
 	}
 }
 
+// TestClientBuildsNativeLMStudioChatRequest verifies the behavior covered by client builds
+// native lm studio chat request.
 func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
 	client := newNativeLMStudioTestClient(t, "http://localhost:1234")
 	if got := client.openAIAPI; got != "lmstudio" {
@@ -119,6 +123,8 @@ func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
 	}
 }
 
+// TestClientBuildsNativeLMStudioChatRequestWithTools verifies the behavior covered by client
+// builds native lm studio chat request with tools.
 func TestClientBuildsNativeLMStudioChatRequestWithTools(t *testing.T) {
 	client := newNativeLMStudioTestClient(t, "http://localhost:1234")
 	body, err := client.buildRequestWithStream([]types.ConversationMessage{
@@ -153,6 +159,8 @@ func TestClientBuildsNativeLMStudioChatRequestWithTools(t *testing.T) {
 	}
 }
 
+// TestClientStreamsNativeLMStudioToolCall verifies the behavior covered by client streams
+// native lm studio tool call.
 func TestClientStreamsNativeLMStudioToolCall(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/chat" {
@@ -190,6 +198,8 @@ func TestClientStreamsNativeLMStudioToolCall(t *testing.T) {
 	}
 }
 
+// TestClientStreamsNativeLMStudioChatEndToolCall verifies the behavior covered by client
+// streams native lm studio chat end tool call.
 func TestClientStreamsNativeLMStudioChatEndToolCall(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/chat" {
@@ -216,6 +226,8 @@ func TestClientStreamsNativeLMStudioChatEndToolCall(t *testing.T) {
 	}
 }
 
+// TestClientStreamsNativeLMStudioChat verifies the behavior covered by client streams native
+// lm studio chat.
 func TestClientStreamsNativeLMStudioChat(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	t.Setenv(DefaultLMStudioAPIKeyEnv, "")
@@ -286,6 +298,8 @@ func TestClientStreamsNativeLMStudioChat(t *testing.T) {
 	}
 }
 
+// TestClientStreamsNativeLMStudioChatNonSSEJSONFallback verifies the behavior covered by
+// client streams native lm studio chat non ssejson fallback.
 func TestClientStreamsNativeLMStudioChatNonSSEJSONFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/chat" {
@@ -307,6 +321,8 @@ func TestClientStreamsNativeLMStudioChatNonSSEJSONFallback(t *testing.T) {
 	}
 }
 
+// TestClientFetchesNativeLMStudioModels verifies the behavior covered by client fetches native
+// lm studio models.
 func TestClientFetchesNativeLMStudioModels(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/models" {
@@ -327,6 +343,8 @@ func TestClientFetchesNativeLMStudioModels(t *testing.T) {
 	}
 }
 
+// TestFetchProviderModelsForNativeLMStudioEndpoint verifies the behavior covered by fetch
+// provider models for native lm studio endpoint.
 func TestFetchProviderModelsForNativeLMStudioEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/models" {
@@ -349,6 +367,8 @@ func TestFetchProviderModelsForNativeLMStudioEndpoint(t *testing.T) {
 	}
 }
 
+// TestClientStreamsLMStudioResponses verifies the behavior covered by client streams lm studio
+// responses.
 func TestClientStreamsLMStudioResponses(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -418,6 +438,8 @@ func TestClientStreamsLMStudioResponses(t *testing.T) {
 	}
 }
 
+// TestClientStreamsLMStudioResponsesReasoningSeparately verifies the behavior covered by
+// client streams lm studio responses reasoning separately.
 func TestClientStreamsLMStudioResponsesReasoningSeparately(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -452,6 +474,8 @@ func TestClientStreamsLMStudioResponsesReasoningSeparately(t *testing.T) {
 	}
 }
 
+// TestClientStreamsLMStudioResponsesIgnoresReasoningContentPartDone verifies the behavior
+// covered by client streams lm studio responses ignores reasoning content part done.
 func TestClientStreamsLMStudioResponsesIgnoresReasoningContentPartDone(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -486,6 +510,8 @@ func TestClientStreamsLMStudioResponsesIgnoresReasoningContentPartDone(t *testin
 	}
 }
 
+// TestClientStreamsLMStudioResponsesFiltersReasoningFromCompletedMessage verifies the behavior
+// covered by client streams lm studio responses filters reasoning from completed message.
 func TestClientStreamsLMStudioResponsesFiltersReasoningFromCompletedMessage(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -507,6 +533,8 @@ func TestClientStreamsLMStudioResponsesFiltersReasoningFromCompletedMessage(t *t
 	}
 }
 
+// TestClientDefaultsLocalOpenAIBaseURLToResponses verifies the behavior covered by client
+// defaults local open ai base url to responses.
 func TestClientDefaultsLocalOpenAIBaseURLToResponses(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -553,6 +581,9 @@ func TestClientDefaultsLocalOpenAIBaseURLToResponses(t *testing.T) {
 	}
 }
 
+// TestClientBuildsLMStudioResponsesToolsWithoutStrictRequiredBashOptionalFields verifies the
+// behavior covered by client builds lm studio responses tools without strict required bash
+// optional fields.
 func TestClientBuildsLMStudioResponsesToolsWithoutStrictRequiredBashOptionalFields(t *testing.T) {
 	client := newLMStudioTestClient(t, "http://127.0.0.1:1234/v1")
 	desc := "Execute a shell command"
@@ -608,6 +639,8 @@ func TestClientBuildsLMStudioResponsesToolsWithoutStrictRequiredBashOptionalFiel
 	}
 }
 
+// TestClientStreamsLMStudioResponsesOutputItemDoneToolCall verifies the behavior covered by
+// client streams lm studio responses output item done tool call.
 func TestClientStreamsLMStudioResponsesOutputItemDoneToolCall(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
@@ -632,6 +665,8 @@ func TestClientStreamsLMStudioResponsesOutputItemDoneToolCall(t *testing.T) {
 	}
 }
 
+// TestClientStreamsLMStudioResponsesUsesSSEEventNameWhenTypeMissing verifies the behavior
+// covered by client streams lm studio responses uses sse event name when type missing.
 func TestClientStreamsLMStudioResponsesUsesSSEEventNameWhenTypeMissing(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
@@ -661,6 +696,9 @@ func TestClientStreamsLMStudioResponsesUsesSSEEventNameWhenTypeMissing(t *testin
 	}
 }
 
+// TestClientStreamsLMStudioResponsesConvertsNullAllowedMountsToEmptyArray verifies the
+// behavior covered by client streams lm studio responses converts null allowed mounts to empty
+// array.
 func TestClientStreamsLMStudioResponsesConvertsNullAllowedMountsToEmptyArray(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
@@ -685,6 +723,8 @@ func TestClientStreamsLMStudioResponsesConvertsNullAllowedMountsToEmptyArray(t *
 	}
 }
 
+// TestClientStreamsLMStudioResponsesCompletedOutputPayload verifies the behavior covered by
+// client streams lm studio responses completed output payload.
 func TestClientStreamsLMStudioResponsesCompletedOutputPayload(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
@@ -719,6 +759,8 @@ func TestClientStreamsLMStudioResponsesCompletedOutputPayload(t *testing.T) {
 	}
 }
 
+// TestClientStreamsLMStudioResponsesNonSSEJSONFallback verifies the behavior covered by client
+// streams lm studio responses non ssejson fallback.
 func TestClientStreamsLMStudioResponsesNonSSEJSONFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
@@ -748,6 +790,8 @@ func TestClientStreamsLMStudioResponsesNonSSEJSONFallback(t *testing.T) {
 	}
 }
 
+// TestClientStreamsLMStudioResponsesDoesNotDuplicateCompletedToolCall verifies the behavior
+// covered by client streams lm studio responses does not duplicate completed tool call.
 func TestClientStreamsLMStudioResponsesDoesNotDuplicateCompletedToolCall(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
@@ -776,6 +820,7 @@ func TestClientStreamsLMStudioResponsesDoesNotDuplicateCompletedToolCall(t *test
 	}
 }
 
+// newLMStudioTestClient implements the new lm studio test client operation.
 func newLMStudioTestClient(t *testing.T, baseURL string) *Client {
 	t.Helper()
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -799,6 +844,7 @@ func newLMStudioTestClient(t *testing.T, baseURL string) *Client {
 	return client
 }
 
+// newNativeLMStudioTestClient implements the new native lm studio test client operation.
 func newNativeLMStudioTestClient(t *testing.T, baseURL string) *Client {
 	t.Helper()
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -821,6 +867,7 @@ func newNativeLMStudioTestClient(t *testing.T, baseURL string) *Client {
 	return client
 }
 
+// lmStudioToolOptions implements the lm studio tool options operation.
 func lmStudioToolOptions(name string) SendOptions {
 	desc := "Test tool"
 	return SendOptions{
@@ -833,6 +880,7 @@ func lmStudioToolOptions(name string) SendOptions {
 	}
 }
 
+// collectLMStudioEvents implements the collect lm studio events operation.
 func collectLMStudioEvents(t *testing.T, client *Client, opts SendOptions) []types.AssistantEvent {
 	t.Helper()
 	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
@@ -851,6 +899,7 @@ func collectLMStudioEvents(t *testing.T, client *Client, opts SendOptions) []typ
 	return events
 }
 
+// collectNativeLMStudioEvents implements the collect native lm studio events operation.
 func collectNativeLMStudioEvents(t *testing.T, client *Client, opts SendOptions) []types.AssistantEvent {
 	t.Helper()
 	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
@@ -869,6 +918,7 @@ func collectNativeLMStudioEvents(t *testing.T, client *Client, opts SendOptions)
 	return events
 }
 
+// textFromEvents implements the text from events operation.
 func textFromEvents(events []types.AssistantEvent) string {
 	var text strings.Builder
 	for _, event := range events {
@@ -879,6 +929,7 @@ func textFromEvents(events []types.AssistantEvent) string {
 	return text.String()
 }
 
+// toolUseEvents implements the tool use events operation.
 func toolUseEvents(events []types.AssistantEvent) []types.AssistantEvent {
 	var tools []types.AssistantEvent
 	for _, event := range events {
@@ -889,6 +940,7 @@ func toolUseEvents(events []types.AssistantEvent) []types.AssistantEvent {
 	return tools
 }
 
+// usageEvent implements the usage event operation.
 func usageEvent(events []types.AssistantEvent) *types.TokenUsage {
 	for _, event := range events {
 		if event.Type == types.EventUsage {
@@ -898,6 +950,7 @@ func usageEvent(events []types.AssistantEvent) *types.TokenUsage {
 	return nil
 }
 
+// stopReasonEvent implements the stop reason event operation.
 func stopReasonEvent(events []types.AssistantEvent) string {
 	for _, event := range events {
 		if event.Type == types.EventMessageDelta && event.StopReason != "" {

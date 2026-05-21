@@ -16,6 +16,7 @@ type mcpStatusStore struct {
 	Servers   []McpServerStatusSnapshot `json:"servers"`
 }
 
+// loadMcpStatusStore implements the load mcp status store operation.
 func loadMcpStatusStore(path string) (map[string]McpServerStatusSnapshot, error) {
 	if path == "" {
 		return nil, nil
@@ -41,6 +42,7 @@ func loadMcpStatusStore(path string) (map[string]McpServerStatusSnapshot, error)
 	return out, nil
 }
 
+// saveMcpStatusStore implements the save mcp status store operation.
 func saveMcpStatusStore(path string, snapshots []McpServerStatusSnapshot) error {
 	if path == "" {
 		return nil

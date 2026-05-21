@@ -169,6 +169,7 @@ func (r *TaskRegistry) CreateFromPacketWithRoute(objective, scopePath string, ro
 	return task, nil
 }
 
+// TaskRegistry.createInternal implements the create internal operation for the TaskRegistry receiver.
 func (r *TaskRegistry) createInternal(prompt string, description *string, teamID *string) *Task {
 	r.counter++
 	ts := time.Now().Unix()
@@ -190,6 +191,7 @@ func (r *TaskRegistry) createInternal(prompt string, description *string, teamID
 	return task
 }
 
+// copyTaskRoute implements the copy task route operation.
 func copyTaskRoute(route map[string]interface{}) map[string]interface{} {
 	if len(route) == 0 {
 		return nil

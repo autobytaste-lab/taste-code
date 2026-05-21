@@ -11,6 +11,7 @@ type SSEEvent struct {
 	Data  any    `json:"data"`
 }
 
+// WriteSSE writes data for sse.
 func WriteSSE(w http.ResponseWriter, event string, data any) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	payload, err := json.Marshal(data)

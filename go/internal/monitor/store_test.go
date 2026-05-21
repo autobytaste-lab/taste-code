@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// TestStoreUpsertsRuntimeAndListsSummary verifies the behavior covered by store upserts
+// runtime and lists summary.
 func TestStoreUpsertsRuntimeAndListsSummary(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()
@@ -31,6 +33,8 @@ func TestStoreUpsertsRuntimeAndListsSummary(t *testing.T) {
 	}
 }
 
+// TestStoreRecordsSnapshotAndEvents verifies the behavior covered by store records snapshot
+// and events.
 func TestStoreRecordsSnapshotAndEvents(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()
@@ -76,6 +80,8 @@ func TestStoreRecordsSnapshotAndEvents(t *testing.T) {
 	}
 }
 
+// TestStoreListsEventDurationMeasurements verifies the behavior covered by store lists event
+// duration measurements.
 func TestStoreListsEventDurationMeasurements(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()
@@ -111,6 +117,7 @@ func TestStoreListsEventDurationMeasurements(t *testing.T) {
 	}
 }
 
+// TestStoreSumsLLMTokenUsage verifies the behavior covered by store sums llm token usage.
 func TestStoreSumsLLMTokenUsage(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()
@@ -160,6 +167,7 @@ func TestStoreSumsLLMTokenUsage(t *testing.T) {
 	}
 }
 
+// TestStoreRetentionDeletesOldRows verifies the behavior covered by store retention deletes old rows.
 func TestStoreRetentionDeletesOldRows(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()
@@ -190,6 +198,7 @@ func TestStoreRetentionDeletesOldRows(t *testing.T) {
 	}
 }
 
+// openTestStore implements the open test store operation.
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
 	store, err := OpenStore(filepath.Join(t.TempDir(), "monitor.sqlite"))

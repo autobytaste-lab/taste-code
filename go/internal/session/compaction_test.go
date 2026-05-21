@@ -7,6 +7,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestShouldCompact verifies the behavior covered by should compact.
 func TestShouldCompact(t *testing.T) {
 	cfg := DefaultCompactionConfig()
 
@@ -37,6 +38,7 @@ func TestShouldCompact(t *testing.T) {
 	}
 }
 
+// TestEstimateTokens verifies the behavior covered by estimate tokens.
 func TestEstimateTokens(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("Hello world"),
@@ -70,6 +72,7 @@ func TestEstimateTokens(t *testing.T) {
 	}
 }
 
+// TestCompactSession verifies the behavior covered by compact session.
 func TestCompactSession(t *testing.T) {
 	cfg := CompactionConfig{
 		PreserveRecentMessages: 1,
@@ -107,6 +110,7 @@ func TestCompactSession(t *testing.T) {
 	}
 }
 
+// TestCompactSessionTooFewMessages verifies the behavior covered by compact session too few messages.
 func TestCompactSessionTooFewMessages(t *testing.T) {
 	cfg := DefaultCompactionConfig()
 	sess := New()
@@ -121,6 +125,7 @@ func TestCompactSessionTooFewMessages(t *testing.T) {
 	}
 }
 
+// TestCompactSessionBelowThreshold verifies the behavior covered by compact session below threshold.
 func TestCompactSessionBelowThreshold(t *testing.T) {
 	cfg := CompactionConfig{PreserveRecentMessages: 8, MaxEstimatedTokens: 100_000} // very high threshold
 	sess := New()
@@ -137,6 +142,8 @@ func TestCompactSessionBelowThreshold(t *testing.T) {
 	}
 }
 
+// TestCompactSessionPreservesSystemPrompt verifies the behavior covered by compact session
+// preserves system prompt.
 func TestCompactSessionPreservesSystemPrompt(t *testing.T) {
 	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
 	sess := New()
@@ -159,6 +166,7 @@ func TestCompactSessionPreservesSystemPrompt(t *testing.T) {
 	}
 }
 
+// TestGenerateRichSummary verifies the behavior covered by generate rich summary.
 func TestGenerateRichSummary(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("What is Go?"),
@@ -182,6 +190,7 @@ func TestGenerateRichSummary(t *testing.T) {
 	}
 }
 
+// TestTruncateSummary verifies the behavior covered by truncate summary.
 func TestTruncateSummary(t *testing.T) {
 	short := truncateSummary("hello", 10)
 	if short != "hello" {
@@ -203,6 +212,7 @@ func TestTruncateSummary(t *testing.T) {
 	}
 }
 
+// TestDefaultCompactionConfig verifies the behavior covered by default compaction config.
 func TestDefaultCompactionConfig(t *testing.T) {
 	cfg := DefaultCompactionConfig()
 	if cfg.PreserveRecentMessages != 8 {
@@ -213,6 +223,7 @@ func TestDefaultCompactionConfig(t *testing.T) {
 	}
 }
 
+// TestCompactSessionMultipleTimes verifies the behavior covered by compact session multiple times.
 func TestCompactSessionMultipleTimes(t *testing.T) {
 	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
 	sess := New()
@@ -257,6 +268,8 @@ func TestCompactSessionMultipleTimes(t *testing.T) {
 	}
 }
 
+// TestCompactSessionWithPlanPreservesSelectedRanges verifies the behavior covered by compact
+// session with plan preserves selected ranges.
 func TestCompactSessionWithPlanPreservesSelectedRanges(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("old billing checkout context"))
@@ -300,6 +313,8 @@ func TestCompactSessionWithPlanPreservesSelectedRanges(t *testing.T) {
 	}
 }
 
+// TestCompactSessionWithPlanDoesNotSplitToolPairs verifies the behavior covered by compact
+// session with plan does not split tool pairs.
 func TestCompactSessionWithPlanDoesNotSplitToolPairs(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("old context"))
@@ -328,6 +343,7 @@ func TestCompactSessionWithPlanDoesNotSplitToolPairs(t *testing.T) {
 	}
 }
 
+// messagesText implements the messages text operation.
 func messagesText(messages []types.ConversationMessage) string {
 	var b strings.Builder
 	for _, msg := range messages {
@@ -337,6 +353,7 @@ func messagesText(messages []types.ConversationMessage) string {
 	return b.String()
 }
 
+// sessionHasToolUse implements the session has tool use operation.
 func sessionHasToolUse(sess *Session, id string) bool {
 	for _, msg := range sess.Messages {
 		for _, block := range msg.Blocks {
@@ -348,6 +365,7 @@ func sessionHasToolUse(sess *Session, id string) bool {
 	return false
 }
 
+// sessionHasToolResult implements the session has tool result operation.
 func sessionHasToolResult(sess *Session, id string) bool {
 	for _, msg := range sess.Messages {
 		for _, block := range msg.Blocks {

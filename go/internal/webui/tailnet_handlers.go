@@ -10,6 +10,7 @@ import (
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 )
 
+// Server.handleTailnetStatus implements the handle tailnet status operation for the Server receiver.
 func (s *Server) handleTailnetStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -22,6 +23,7 @@ func (s *Server) handleTailnetStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// Server.handleTailnetDevices implements the handle tailnet devices operation for the Server receiver.
 func (s *Server) handleTailnetDevices(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -39,6 +41,7 @@ func (s *Server) handleTailnetDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"devices": devices})
 }
 
+// Server.handleTailnetDevice implements the handle tailnet device operation for the Server receiver.
 func (s *Server) handleTailnetDevice(w http.ResponseWriter, r *http.Request) {
 	parts := splitTailnetPath(strings.TrimPrefix(r.URL.Path, "/api/tailscale/devices/"))
 	if len(parts) == 0 {
@@ -90,6 +93,8 @@ func (s *Server) handleTailnetDevice(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleTailnetSetDeviceAuthorized implements the handle tailnet set device authorized
+// operation for the Server receiver.
 func (s *Server) handleTailnetSetDeviceAuthorized(w http.ResponseWriter, r *http.Request, deviceID string) {
 	var req tailnetDeviceAuthorizedRequest
 	if !decodeTailnetJSON(w, r, &req) {
@@ -113,6 +118,8 @@ func (s *Server) handleTailnetSetDeviceAuthorized(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetDeleteDevice implements the handle tailnet delete device operation for
+// the Server receiver.
 func (s *Server) handleTailnetDeleteDevice(w http.ResponseWriter, r *http.Request, deviceID string) {
 	req := tailnetConfirmationRequest{}
 	if !decodeOptionalTailnetJSON(w, r, &req) {
@@ -132,6 +139,8 @@ func (s *Server) handleTailnetDeleteDevice(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetRenameDevice implements the handle tailnet rename device operation for
+// the Server receiver.
 func (s *Server) handleTailnetRenameDevice(w http.ResponseWriter, r *http.Request, deviceID string) {
 	var req tailnetRenameDeviceRequest
 	if !decodeTailnetJSON(w, r, &req) {
@@ -151,6 +160,8 @@ func (s *Server) handleTailnetRenameDevice(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetSetDeviceTags implements the handle tailnet set device tags operation
+// for the Server receiver.
 func (s *Server) handleTailnetSetDeviceTags(w http.ResponseWriter, r *http.Request, deviceID string) {
 	var req tailnetSetDeviceTagsRequest
 	if !decodeTailnetJSON(w, r, &req) {
@@ -174,6 +185,8 @@ func (s *Server) handleTailnetSetDeviceTags(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetSetDeviceKey implements the handle tailnet set device key operation for
+// the Server receiver.
 func (s *Server) handleTailnetSetDeviceKey(w http.ResponseWriter, r *http.Request, deviceID string) {
 	var req tailnetSetDeviceKeyRequest
 	if !decodeTailnetJSON(w, r, &req) {
@@ -197,6 +210,8 @@ func (s *Server) handleTailnetSetDeviceKey(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetSetDeviceRoutes implements the handle tailnet set device routes
+// operation for the Server receiver.
 func (s *Server) handleTailnetSetDeviceRoutes(w http.ResponseWriter, r *http.Request, deviceID string) {
 	var req tailnetSetDeviceRoutesRequest
 	if !decodeTailnetJSON(w, r, &req) {
@@ -220,6 +235,7 @@ func (s *Server) handleTailnetSetDeviceRoutes(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetUsers implements the handle tailnet users operation for the Server receiver.
 func (s *Server) handleTailnetUsers(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -237,6 +253,7 @@ func (s *Server) handleTailnetUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"users": users})
 }
 
+// Server.handleTailnetUser implements the handle tailnet user operation for the Server receiver.
 func (s *Server) handleTailnetUser(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -259,6 +276,7 @@ func (s *Server) handleTailnetUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, user)
 }
 
+// Server.handleTailnetKeys implements the handle tailnet keys operation for the Server receiver.
 func (s *Server) handleTailnetKeys(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -281,6 +299,7 @@ func (s *Server) handleTailnetKeys(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleTailnetKey implements the handle tailnet key operation for the Server receiver.
 func (s *Server) handleTailnetKey(w http.ResponseWriter, r *http.Request) {
 	keyID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/tailscale/keys/"), "/")
 	if keyID == "" {
@@ -309,6 +328,8 @@ func (s *Server) handleTailnetKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetCreateAuthKey implements the handle tailnet create auth key operation
+// for the Server receiver.
 func (s *Server) handleTailnetCreateAuthKey(w http.ResponseWriter, r *http.Request) {
 	var req tailnetCreateAuthKeyRequest
 	if !decodeTailnetJSON(w, r, &req) {
@@ -336,6 +357,7 @@ func (s *Server) handleTailnetCreateAuthKey(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, key)
 }
 
+// Server.handleTailnetPolicy implements the handle tailnet policy operation for the Server receiver.
 func (s *Server) handleTailnetPolicy(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -357,6 +379,8 @@ func (s *Server) handleTailnetPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleTailnetSetPolicy implements the handle tailnet set policy operation for the
+// Server receiver.
 func (s *Server) handleTailnetSetPolicy(w http.ResponseWriter, r *http.Request) {
 	var req tailnetSetPolicyRequest
 	if !decodeTailnetJSON(w, r, &req) {
@@ -376,6 +400,8 @@ func (s *Server) handleTailnetSetPolicy(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// Server.handleTailnetPolicyPreview implements the handle tailnet policy preview operation for
+// the Server receiver.
 func (s *Server) handleTailnetPolicyPreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -403,6 +429,8 @@ func (s *Server) handleTailnetPolicyPreview(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, preview)
 }
 
+// Server.handleTailnetSettings implements the handle tailnet settings operation for the Server
+// receiver.
 func (s *Server) handleTailnetSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -420,6 +448,8 @@ func (s *Server) handleTailnetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, settings)
 }
 
+// Server.tailnetAdminOrUnavailable implements the tailnet admin or unavailable operation for
+// the Server receiver.
 func (s *Server) tailnetAdminOrUnavailable(w http.ResponseWriter) (tailnetpkg.AdminReader, bool) {
 	if s.cfg.TailnetAdmin == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "tailscale admin API is not configured"})
@@ -428,6 +458,8 @@ func (s *Server) tailnetAdminOrUnavailable(w http.ResponseWriter) (tailnetpkg.Ad
 	return s.cfg.TailnetAdmin, true
 }
 
+// Server.tailnetAdminWriterOrUnavailable implements the tailnet admin writer or unavailable
+// operation for the Server receiver.
 func (s *Server) tailnetAdminWriterOrUnavailable(w http.ResponseWriter) (tailnetpkg.AdminWriter, bool) {
 	if s.cfg.TailnetAdmin == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "tailscale admin API is not configured"})
@@ -441,6 +473,7 @@ func (s *Server) tailnetAdminWriterOrUnavailable(w http.ResponseWriter) (tailnet
 	return writer, true
 }
 
+// safeTailnetError implements the safe tailnet error operation.
 func safeTailnetError(err error) string {
 	if err == nil {
 		return ""
@@ -448,6 +481,7 @@ func safeTailnetError(err error) string {
 	return tailnetpkg.SafeAdminErrorMessage(err)
 }
 
+// tailnetErrorHTTPStatus implements the tailnet error http status operation.
 func tailnetErrorHTTPStatus(err error) int {
 	status := tailnetpkg.AdminErrorHTTPStatus(err)
 	if status == http.StatusOK {
@@ -466,6 +500,8 @@ type tailnetConfirmationRequest struct {
 	Confirmation string `json:"confirmation,omitempty"`
 }
 
+// tailnetConfirmationRequest.confirmation implements the confirmation operation for the
+// tailnetConfirmationRequest receiver.
 func (r tailnetConfirmationRequest) confirmation() string {
 	if strings.TrimSpace(r.Confirm) != "" {
 		return r.Confirm
@@ -514,6 +550,7 @@ type tailnetSetPolicyRequest struct {
 	ETag   string `json:"etag"`
 }
 
+// decodeTailnetJSON implements the decode tailnet json operation.
 func decodeTailnetJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	if err := json.NewDecoder(r.Body).Decode(out); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
@@ -522,6 +559,7 @@ func decodeTailnetJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
+// decodeOptionalTailnetJSON implements the decode optional tailnet json operation.
 func decodeOptionalTailnetJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	if r.Body == nil {
 		return true
@@ -534,6 +572,7 @@ func decodeOptionalTailnetJSON(w http.ResponseWriter, r *http.Request, out any) 
 	return false
 }
 
+// requireTailnetConfirmation implements the require tailnet confirmation operation.
 func requireTailnetConfirmation(w http.ResponseWriter, r *http.Request, bodyConfirmation string, expected string) bool {
 	confirmation := strings.TrimSpace(r.Header.Get(tailnetConfirmationHeader))
 	if confirmation == "" {
@@ -549,6 +588,7 @@ func requireTailnetConfirmation(w http.ResponseWriter, r *http.Request, bodyConf
 	return false
 }
 
+// splitTailnetPath implements the split tailnet path operation.
 func splitTailnetPath(path string) []string {
 	raw := strings.Split(strings.Trim(path, "/"), "/")
 	parts := make([]string, 0, len(raw))

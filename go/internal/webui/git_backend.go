@@ -22,6 +22,7 @@ type turnGitSnapshot struct {
 	PreTurnWorkingTree []gitpkg.ChangedFile
 }
 
+// captureTurnGitSnapshot implements the capture turn git snapshot operation.
 func captureTurnGitSnapshot(ctx context.Context, cwd string) turnGitSnapshot {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -39,6 +40,7 @@ func captureTurnGitSnapshot(ctx context.Context, cwd string) turnGitSnapshot {
 	}
 }
 
+// finishTurnGitSnapshot implements the finish turn git snapshot operation.
 func finishTurnGitSnapshot(ctx context.Context, snapshot turnGitSnapshot) *turnSummaryDTO {
 	if strings.TrimSpace(snapshot.CWD) == "" || strings.TrimSpace(snapshot.StartRef) == "" {
 		return nil
@@ -57,6 +59,7 @@ func finishTurnGitSnapshot(ctx context.Context, snapshot turnGitSnapshot) *turnS
 	return dto
 }
 
+// turnSummaryFromGit implements the turn summary from git operation.
 func turnSummaryFromGit(summary gitpkg.DiffSummary, diff string, truncated bool) *turnSummaryDTO {
 	files := make([]turnChangedFileDTO, 0, len(summary.Files))
 	for _, file := range summary.Files {
@@ -78,6 +81,7 @@ func turnSummaryFromGit(summary gitpkg.DiffSummary, diff string, truncated bool)
 	}
 }
 
+// workspaceTurnGitDiff implements the workspace turn git diff operation.
 func workspaceTurnGitDiff(ctx context.Context, cwd string, startRef string, preTurnWorkingTree []gitpkg.ChangedFile) (gitpkg.DiffSummary, string, bool, error) {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(startRef) == "" {
 		return gitpkg.DiffSummary{}, "", false, fmt.Errorf("turn git snapshot is not configured")
@@ -142,6 +146,7 @@ func workspaceTurnGitDiff(ctx context.Context, cwd string, startRef string, preT
 	return summary, diff, false, firstErr
 }
 
+// trackedTurnDiffPaths implements the tracked turn diff paths operation.
 func trackedTurnDiffPaths(files []gitpkg.ChangedFile) []string {
 	seen := map[string]bool{}
 	var paths []string
@@ -160,12 +165,14 @@ func trackedTurnDiffPaths(files []gitpkg.ChangedFile) []string {
 	return paths
 }
 
+// gitCombinedOutput implements the git combined output operation.
 func gitCombinedOutput(ctx context.Context, cwd string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = cwd
 	return cmd.CombinedOutput()
 }
 
+// workspaceGitDiff implements the workspace git diff operation.
 func workspaceGitDiff(ctx context.Context, cwd string) (gitpkg.DiffSummary, string, bool, error) {
 	if strings.TrimSpace(cwd) == "" {
 		return gitpkg.DiffSummary{}, "", false, fmt.Errorf("workspace cwd is not configured")
@@ -225,6 +232,7 @@ func workspaceGitDiff(ctx context.Context, cwd string) (gitpkg.DiffSummary, stri
 	return summary, diff, false, firstErr
 }
 
+// gitUntrackedDiffSection implements the git untracked diff section operation.
 func gitUntrackedDiffSection(ctx context.Context, root string, files []gitpkg.ChangedFile) string {
 	var paths []string
 	for _, file := range files {
@@ -270,6 +278,7 @@ func gitUntrackedDiffSection(ctx context.Context, root string, files []gitpkg.Ch
 	return out.String()
 }
 
+// workspaceGitStatus implements the workspace git status operation.
 func workspaceGitStatus(ctx context.Context, cwd string) (gitStatusResponse, error) {
 	root, err := gitOutput(ctx, cwd, "rev-parse", "--show-toplevel")
 	resp := gitStatusResponse{Branches: []gitBranchDTO{}}
@@ -293,6 +302,7 @@ func workspaceGitStatus(ctx context.Context, cwd string) (gitStatusResponse, err
 	return resp, nil
 }
 
+// gitOutput implements the git output operation.
 func gitOutput(ctx context.Context, cwd string, args ...string) (string, error) {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -316,6 +326,7 @@ func gitOutput(ctx context.Context, cwd string, args ...string) (string, error) 
 	return text, nil
 }
 
+// gitOutputString implements the git output string operation.
 func gitOutputString(ctx context.Context, cwd string, args ...string) string {
 	out, err := gitOutput(ctx, cwd, args...)
 	if err != nil {
@@ -324,6 +335,7 @@ func gitOutputString(ctx context.Context, cwd string, args ...string) string {
 	return out
 }
 
+// validateGitBranchName implements the validate git branch name operation.
 func validateGitBranchName(ctx context.Context, cwd string, branch string) error {
 	if branch == "" {
 		return fmt.Errorf("branch is required")
@@ -337,6 +349,7 @@ func validateGitBranchName(ctx context.Context, cwd string, branch string) error
 	return nil
 }
 
+// checkoutGitBranch implements the checkout git branch operation.
 func checkoutGitBranch(ctx context.Context, cwd string, branch string) error {
 	branch = strings.TrimSpace(branch)
 	if gitRefExists(ctx, cwd, "refs/heads/"+branch) {
@@ -359,6 +372,7 @@ func checkoutGitBranch(ctx context.Context, cwd string, branch string) error {
 	return err
 }
 
+// runWorkspaceGitAction implements the run workspace git action operation.
 func runWorkspaceGitAction(ctx context.Context, cwd string, req gitActionRequest) (string, string, error) {
 	root, err := gitOutput(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -380,6 +394,7 @@ func runWorkspaceGitAction(ctx context.Context, cwd string, req gitActionRequest
 	}
 }
 
+// applyWorkspaceGitPatch implements the apply workspace git patch operation.
 func applyWorkspaceGitPatch(ctx context.Context, cwd string, patch string, reverse bool) (string, error) {
 	if strings.TrimSpace(patch) == "" {
 		return "", fmt.Errorf("patch is required")
@@ -407,6 +422,7 @@ func applyWorkspaceGitPatch(ctx context.Context, cwd string, patch string, rever
 	return output, nil
 }
 
+// commitWorkspaceChanges implements the commit workspace changes operation.
 func commitWorkspaceChanges(ctx context.Context, root string, message string) (string, string, error) {
 	if strings.TrimSpace(gitOutputString(ctx, root, "status", "--porcelain=v1")) == "" {
 		return "", "Working tree clean", nil
@@ -427,6 +443,7 @@ func commitWorkspaceChanges(ctx context.Context, root string, message string) (s
 	return message, out, nil
 }
 
+// pushWorkspaceBranch implements the push workspace branch operation.
 func pushWorkspaceBranch(ctx context.Context, root string) (string, string, error) {
 	branch := strings.TrimSpace(gitOutputString(ctx, root, "branch", "--show-current"))
 	if branch == "" {
@@ -444,6 +461,7 @@ func pushWorkspaceBranch(ctx context.Context, root string) (string, string, erro
 	return "", out, nil
 }
 
+// mergeWorkspaceDefaultBranch implements the merge workspace default branch operation.
 func mergeWorkspaceDefaultBranch(ctx context.Context, root string, target string) (string, string, error) {
 	if target == "" {
 		target = workspaceDefaultBranchRef(ctx, root)
@@ -465,6 +483,7 @@ func mergeWorkspaceDefaultBranch(ctx context.Context, root string, target string
 	return "", out, nil
 }
 
+// createWorkspaceTag implements the create workspace tag operation.
 func createWorkspaceTag(ctx context.Context, root string, tag string, message string) (string, string, error) {
 	if tag == "" {
 		tag = time.Now().Format("v2006.01.02-150405")
@@ -485,6 +504,7 @@ func createWorkspaceTag(ctx context.Context, root string, tag string, message st
 	return message, out, nil
 }
 
+// generateWorkspaceCommitMessage implements the generate workspace commit message operation.
 func generateWorkspaceCommitMessage(ctx context.Context, root string) string {
 	out := strings.TrimSpace(gitOutputString(ctx, root, "diff", "--cached", "--name-only"))
 	if out == "" {
@@ -504,6 +524,7 @@ func generateWorkspaceCommitMessage(ctx context.Context, root string) string {
 	return fmt.Sprintf("chore: update %s and related files", area)
 }
 
+// commitAreaFromPath implements the commit area from path operation.
 func commitAreaFromPath(path string) string {
 	path = strings.Trim(filepath.ToSlash(path), "/")
 	if path == "" {
@@ -516,6 +537,7 @@ func commitAreaFromPath(path string) string {
 	return parts[0]
 }
 
+// workspaceDefaultBranchRef implements the workspace default branch ref operation.
 func workspaceDefaultBranchRef(ctx context.Context, root string) string {
 	for _, ref := range []string{"origin/HEAD", "refs/remotes/origin/HEAD"} {
 		out := strings.TrimSpace(gitOutputString(ctx, root, "symbolic-ref", "--short", ref))
@@ -531,6 +553,7 @@ func workspaceDefaultBranchRef(ctx context.Context, root string) string {
 	return ""
 }
 
+// gitRefExists implements the git ref exists operation.
 func gitRefExists(ctx context.Context, cwd string, ref string) bool {
 	if strings.TrimSpace(ref) == "" {
 		return false
@@ -539,6 +562,7 @@ func gitRefExists(ctx context.Context, cwd string, ref string) bool {
 	return err == nil
 }
 
+// remoteTrackingLocalName implements the remote tracking local name operation.
 func remoteTrackingLocalName(branch string) string {
 	branch = strings.TrimSpace(branch)
 	remote, local, ok := strings.Cut(branch, "/")
@@ -552,6 +576,7 @@ func remoteTrackingLocalName(branch string) string {
 	return local
 }
 
+// gitBranchList implements the git branch list operation.
 func gitBranchList(ctx context.Context, cwd string, current string) []gitBranchDTO {
 	format := "%(refname:short)%09%(refname)%09%(HEAD)%09%(upstream:short)%09%(objectname:short)%09%(subject)%09%(committerdate:relative)"
 	out := gitOutputString(ctx, cwd, "for-each-ref", "--sort=-committerdate", "--format="+format, "refs/heads", "refs/remotes")
@@ -605,6 +630,7 @@ func gitBranchList(ctx context.Context, cwd string, current string) []gitBranchD
 	return branches
 }
 
+// gitAheadBehind implements the git ahead behind operation.
 func gitAheadBehind(ctx context.Context, cwd string, upstream string) (int, int) {
 	upstream = strings.TrimSpace(upstream)
 	if upstream == "" {
@@ -620,6 +646,7 @@ func gitAheadBehind(ctx context.Context, cwd string, upstream string) (int, int)
 	return ahead, behind
 }
 
+// gitWorkspaceChangeStats implements the git workspace change stats operation.
 func gitWorkspaceChangeStats(ctx context.Context, cwd string) (bool, int, int, int) {
 	status := gitOutputString(ctx, cwd, "status", "--porcelain=v1")
 	changed := map[string]bool{}
@@ -662,6 +689,7 @@ func gitWorkspaceChangeStats(ctx context.Context, cwd string) (bool, int, int, i
 	return strings.TrimSpace(status) != "", len(changed), added, removed
 }
 
+// gitReviewChangeStats implements the git review change stats operation.
 func gitReviewChangeStats(ctx context.Context, cwd string) (bool, int, int, int) {
 	summary, err := gitpkg.ReviewDiffSummary(ctx, cwd)
 	if err != nil {
@@ -678,6 +706,7 @@ func gitReviewChangeStats(ctx context.Context, cwd string) (bool, int, int, int)
 	return len(summary.Files) > 0, len(summary.Files), added, removed
 }
 
+// gitReviewCommentsPath implements the git review comments path operation.
 func gitReviewCommentsPath(cwd string) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -686,6 +715,7 @@ func gitReviewCommentsPath(cwd string) string {
 	return filepath.Join(cwd, ".tastecode", "review-comments.json")
 }
 
+// readGitReviewComments implements the read git review comments operation.
 func readGitReviewComments(cwd string) ([]gitReviewComment, error) {
 	path := gitReviewCommentsPath(cwd)
 	data, err := os.ReadFile(path)
@@ -708,6 +738,7 @@ func readGitReviewComments(cwd string) ([]gitReviewComment, error) {
 	return normalizeGitReviewComments(wrapped.Comments), nil
 }
 
+// appendGitReviewComment implements the append git review comment operation.
 func appendGitReviewComment(cwd string, comment gitReviewComment) ([]gitReviewComment, error) {
 	comments, err := readGitReviewComments(cwd)
 	if err != nil {
@@ -728,6 +759,7 @@ func appendGitReviewComment(cwd string, comment gitReviewComment) ([]gitReviewCo
 	return comments, nil
 }
 
+// normalizeGitReviewComments implements the normalize git review comments operation.
 func normalizeGitReviewComments(comments []gitReviewComment) []gitReviewComment {
 	out := make([]gitReviewComment, 0, len(comments))
 	for _, comment := range comments {

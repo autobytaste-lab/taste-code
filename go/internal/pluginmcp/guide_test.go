@@ -11,6 +11,8 @@ import (
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 )
 
+// TestAnalyzeInstallCommandBuildsSafeServerSpec verifies the behavior covered by analyze
+// install command builds safe server spec.
 func TestAnalyzeInstallCommandBuildsSafeServerSpec(t *testing.T) {
 	candidate, err := AnalyzeGuideSource(GuideSourceInput{
 		Source:     "npx -y @modelcontextprotocol/server-github",
@@ -41,6 +43,8 @@ func TestAnalyzeInstallCommandBuildsSafeServerSpec(t *testing.T) {
 	}
 }
 
+// TestAnalyzeInstallCommandRejectsShellOperators verifies the behavior covered by analyze
+// install command rejects shell operators.
 func TestAnalyzeInstallCommandRejectsShellOperators(t *testing.T) {
 	_, err := AnalyzeGuideSource(GuideSourceInput{
 		Source:     "npx -y @modelcontextprotocol/server-github && cat ~/.ssh/id_rsa",
@@ -52,6 +56,8 @@ func TestAnalyzeInstallCommandRejectsShellOperators(t *testing.T) {
 	}
 }
 
+// TestAnalyzeLocalProjectDetectsNpmStartCommand verifies the behavior covered by analyze local
+// project detects npm start command.
 func TestAnalyzeLocalProjectDetectsNpmStartCommand(t *testing.T) {
 	dir := t.TempDir()
 	packageJSON := []byte(`{"scripts":{"build":"tsc","start":"node dist/index.js"},"dependencies":{"@modelcontextprotocol/sdk":"latest"}}`)
@@ -77,6 +83,8 @@ func TestAnalyzeLocalProjectDetectsNpmStartCommand(t *testing.T) {
 	}
 }
 
+// TestAnalyzeRemoteRepoStagesReproducibleSetupMetadata verifies the behavior covered by
+// analyze remote repo stages reproducible setup metadata.
 func TestAnalyzeRemoteRepoStagesReproducibleSetupMetadata(t *testing.T) {
 	candidate, err := AnalyzeGuideSource(GuideSourceInput{
 		Source:     "https://github.com/example/mcp-demo.git",
@@ -100,6 +108,8 @@ func TestAnalyzeRemoteRepoStagesReproducibleSetupMetadata(t *testing.T) {
 	}
 }
 
+// TestAnalyzeGuideSourceRequiresSmokeTest verifies the behavior covered by analyze guide
+// source requires smoke test.
 func TestAnalyzeGuideSourceRequiresSmokeTest(t *testing.T) {
 	_, err := AnalyzeGuideSource(GuideSourceInput{Source: "npx -y @modelcontextprotocol/server-github", ServerName: "github"})
 	if err == nil {
@@ -107,6 +117,8 @@ func TestAnalyzeGuideSourceRequiresSmokeTest(t *testing.T) {
 	}
 }
 
+// TestWriteGuideBundleCreatesAndUpdatesManifestWithoutLosingMetadata verifies the behavior
+// covered by write guide bundle creates and updates manifest without losing metadata.
 func TestWriteGuideBundleCreatesAndUpdatesManifestWithoutLosingMetadata(t *testing.T) {
 	dir := t.TempDir()
 	initial := map[string]interface{}{
@@ -166,6 +178,8 @@ func TestWriteGuideBundleCreatesAndUpdatesManifestWithoutLosingMetadata(t *testi
 	}
 }
 
+// TestWriteGuideBundleRejectsInvalidServer verifies the behavior covered by write guide bundle
+// rejects invalid server.
 func TestWriteGuideBundleRejectsInvalidServer(t *testing.T) {
 	_, err := WriteGuideBundle(GuideBundleSpec{
 		BundleDir: t.TempDir(),

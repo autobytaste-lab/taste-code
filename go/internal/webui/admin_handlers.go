@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// Server.handleRuntimePprof implements the handle runtime pprof operation for the Server receiver.
 func (s *Server) handleRuntimePprof(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(s.cfg.RuntimePprofToken) == "" || bearerToken(r) != strings.TrimSpace(s.cfg.RuntimePprofToken) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)

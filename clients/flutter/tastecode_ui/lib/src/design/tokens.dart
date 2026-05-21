@@ -22,9 +22,9 @@ const tcRed = Color(0xffff6b8a);
 const tcYellow = Color(0xfff0d35a);
 
 const tcLightBlue = Color(0xff2563eb);
-const tcLightAppBackground = Color(0xfff5f6f8);
+const tcLightAppBackground = Color(0xffffffff);
 const tcLightSurface = Color(0xfaffffff);
-const tcLightConversationBackground = Color(0xfff8f9fb);
+const tcLightConversationBackground = Color(0xffffffff);
 const tcLightSidebarBackground = Color(0xffeef1f4);
 const tcLightLine = Color(0xffd4d9df);
 const tcLightText = Color(0xff111111);
@@ -197,6 +197,13 @@ extension TasteCodeAdaptiveColors on TasteCodePalette {
       darkPanels ? toolDoneText : const Color(0xff6b7280);
   Color get neutralSelectedFill => selectedFill;
   Color get neutralSelectedBorder => selectedBorder;
+
+  Color get rightPanelTabForeground =>
+      darkPanels ? muted : const Color(0xff4b5563);
+  Color get rightPanelTabSelectedForeground =>
+      darkPanels ? text : const Color(0xff111111);
+  Color get rightPanelTabSelectedFill =>
+      darkPanels ? const Color(0xff242426) : const Color(0xffe7ebf0);
 }
 
 const tcTerminalBackground = Color(0xff0b0e14);

@@ -7,10 +7,12 @@ import (
 	"time"
 )
 
+// strPtr implements the str ptr operation.
 func strPtr(s string) *string {
 	return &s
 }
 
+// sampleRequest implements the sample request operation.
 func sampleRequest(text string) *MessageRequest {
 	return &MessageRequest{
 		Model:     "claude-3-7-sonnet-latest",
@@ -21,6 +23,7 @@ func sampleRequest(text string) *MessageRequest {
 	}
 }
 
+// sampleResponse implements the sample response operation.
 func sampleResponse(cacheReadInputTokens, outputTokens uint32, text string) *MessageResponse {
 	return &MessageResponse{
 		ID:   "msg_test",
@@ -41,6 +44,7 @@ func sampleResponse(cacheReadInputTokens, outputTokens uint32, text string) *Mes
 	}
 }
 
+// TestCompletionTTLIsFiveMinutes verifies the behavior covered by completion ttl is five minutes.
 func TestCompletionTTLIsFiveMinutes(t *testing.T) {
 	if defaultCompletionTTL != 5*time.Minute {
 		t.Errorf("expected 5 minutes, got %v", defaultCompletionTTL)
@@ -51,6 +55,8 @@ func TestCompletionTTLIsFiveMinutes(t *testing.T) {
 	}
 }
 
+// TestPathBuilderSanitizesSessionIdentifier verifies the behavior covered by path builder
+// sanitizes session identifier.
 func TestPathBuilderSanitizesSessionIdentifier(t *testing.T) {
 	paths := ForSession("session:/with spaces")
 	sessionDirName := filepath.Base(paths.SessionDir)
@@ -68,6 +74,8 @@ func TestPathBuilderSanitizesSessionIdentifier(t *testing.T) {
 	}
 }
 
+// TestRequestFingerprintDrivesUnexpectedBreakDetection verifies the behavior covered by
+// request fingerprint drives unexpected break detection.
 func TestRequestFingerprintDrivesUnexpectedBreakDetection(t *testing.T) {
 	request := sampleRequest("same")
 	previous := trackedPromptStateFromUsage(request, &Usage{
@@ -89,6 +97,8 @@ func TestRequestFingerprintDrivesUnexpectedBreakDetection(t *testing.T) {
 	}
 }
 
+// TestChangedPromptMarksBreakAsExpected verifies the behavior covered by changed prompt marks
+// break as expected.
 func TestChangedPromptMarksBreakAsExpected(t *testing.T) {
 	previousRequest := sampleRequest("first")
 	currentRequest := sampleRequest("second")
@@ -108,6 +118,8 @@ func TestChangedPromptMarksBreakAsExpected(t *testing.T) {
 	}
 }
 
+// TestCompletionCacheRoundTripPersistsRecentResponse verifies the behavior covered by
+// completion cache round trip persists recent response.
 func TestCompletionCacheRoundTripPersistsRecentResponse(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)
@@ -155,6 +167,8 @@ func TestCompletionCacheRoundTripPersistsRecentResponse(t *testing.T) {
 	}
 }
 
+// TestDistinctRequestsDoNotCollideInCompletionCache verifies the behavior covered by distinct
+// requests do not collide in completion cache.
 func TestDistinctRequestsDoNotCollideInCompletionCache(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)
@@ -172,6 +186,8 @@ func TestDistinctRequestsDoNotCollideInCompletionCache(t *testing.T) {
 	}
 }
 
+// TestExpiredCompletionEntriesAreNotReused verifies the behavior covered by expired completion
+// entries are not reused.
 func TestExpiredCompletionEntriesAreNotReused(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)
@@ -199,6 +215,7 @@ func TestExpiredCompletionEntriesAreNotReused(t *testing.T) {
 	}
 }
 
+// TestSanitizePathCapsLongValues verifies the behavior covered by sanitize path caps long values.
 func TestSanitizePathCapsLongValues(t *testing.T) {
 	longValue := make([]byte, 200)
 	for i := range longValue {
@@ -210,6 +227,8 @@ func TestSanitizePathCapsLongValues(t *testing.T) {
 	}
 }
 
+// TestRequestHashesAreVersionedAndStable verifies the behavior covered by request hashes are
+// versioned and stable.
 func TestRequestHashesAreVersionedAndStable(t *testing.T) {
 	request := sampleRequest("stable")
 	first := requestHashHex(request)
@@ -222,6 +241,8 @@ func TestRequestHashesAreVersionedAndStable(t *testing.T) {
 	}
 }
 
+// TestCacheBreakMinDropBelowThreshold verifies the behavior covered by cache break min drop
+// below threshold.
 func TestCacheBreakMinDropBelowThreshold(t *testing.T) {
 	request := sampleRequest("same")
 	previous := trackedPromptStateFromUsage(request, &Usage{
@@ -237,6 +258,8 @@ func TestCacheBreakMinDropBelowThreshold(t *testing.T) {
 	}
 }
 
+// TestCacheBreakFingerprintVersionChange verifies the behavior covered by cache break
+// fingerprint version change.
 func TestCacheBreakFingerprintVersionChange(t *testing.T) {
 	request := sampleRequest("same")
 	previous := trackedPromptStateFromUsage(request, &Usage{
@@ -256,6 +279,7 @@ func TestCacheBreakFingerprintVersionChange(t *testing.T) {
 	}
 }
 
+// TestRecordUsageWithoutCompletion verifies the behavior covered by record usage without completion.
 func TestRecordUsageWithoutCompletion(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)
@@ -285,6 +309,7 @@ func TestRecordUsageWithoutCompletion(t *testing.T) {
 	}
 }
 
+// TestNoCacheBreakOnFirstRecord verifies the behavior covered by no cache break on first record.
 func TestNoCacheBreakOnFirstRecord(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)
@@ -300,6 +325,8 @@ func TestNoCacheBreakOnFirstRecord(t *testing.T) {
 	}
 }
 
+// TestExpectedInvalidationOnModelChange verifies the behavior covered by expected invalidation
+// on model change.
 func TestExpectedInvalidationOnModelChange(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)
@@ -330,6 +357,8 @@ func TestExpectedInvalidationOnModelChange(t *testing.T) {
 	}
 }
 
+// TestUnexpectedCacheBreakStableFingerprint verifies the behavior covered by unexpected cache
+// break stable fingerprint.
 func TestUnexpectedCacheBreakStableFingerprint(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)
@@ -355,6 +384,7 @@ func TestUnexpectedCacheBreakStableFingerprint(t *testing.T) {
 	}
 }
 
+// TestCacheBreakTTLExpiry verifies the behavior covered by cache break ttl expiry.
 func TestCacheBreakTTLExpiry(t *testing.T) {
 	request := sampleRequest("same")
 	previous := trackedPromptStateFromUsage(request, &Usage{
@@ -375,6 +405,7 @@ func TestCacheBreakTTLExpiry(t *testing.T) {
 	}
 }
 
+// TestStableHashBytes verifies the behavior covered by stable hash bytes.
 func TestStableHashBytes(t *testing.T) {
 	// FNV-1a hash is deterministic
 	h1 := stableHashBytes([]byte("hello"))
@@ -388,6 +419,7 @@ func TestStableHashBytes(t *testing.T) {
 	}
 }
 
+// TestHashSerializable verifies the behavior covered by hash serializable.
 func TestHashSerializable(t *testing.T) {
 	h1 := hashSerializable("hello")
 	h2 := hashSerializable("hello")
@@ -400,6 +432,7 @@ func TestHashSerializable(t *testing.T) {
 	}
 }
 
+// TestForSessionCreatesUniquePaths verifies the behavior covered by for session creates unique paths.
 func TestForSessionCreatesUniquePaths(t *testing.T) {
 	tempRoot := t.TempDir()
 	os.Setenv("CLAUDE_CONFIG_HOME", tempRoot)

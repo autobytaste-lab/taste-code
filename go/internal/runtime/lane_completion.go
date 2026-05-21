@@ -40,6 +40,7 @@ const (
 	LaneBlockerWorkspaceMismatch
 )
 
+// LaneBlocker.String returns the string representation used for display and logging.
 func (b LaneBlocker) String() string {
 	switch b {
 	case LaneBlockerNone:
@@ -75,6 +76,7 @@ const (
 	ReviewStatusInProgress
 )
 
+// ReviewStatus.String returns the string representation used for display and logging.
 func (r ReviewStatus) String() string {
 	switch r {
 	case ReviewStatusPending:
@@ -99,6 +101,7 @@ const (
 	DiffScopeMinimal
 )
 
+// DiffScope.String returns the string representation used for display and logging.
 func (d DiffScope) String() string {
 	switch d {
 	case DiffScopeUnscoped:
@@ -136,6 +139,7 @@ const (
 	PolicyActionAutoMerge
 )
 
+// PolicyAction.String returns the string representation used for display and logging.
 func (a PolicyAction) String() string {
 	switch a {
 	case PolicyActionNone:

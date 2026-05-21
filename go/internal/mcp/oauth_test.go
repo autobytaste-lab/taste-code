@@ -14,6 +14,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// TestMcpOAuthBeginAndExchangePersistsToken verifies the behavior covered by mcp o auth begin
+// and exchange persists token.
 func TestMcpOAuthBeginAndExchangePersistsToken(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	var issuedCodeVerifier string
@@ -96,6 +98,8 @@ func TestMcpOAuthBeginAndExchangePersistsToken(t *testing.T) {
 	}
 }
 
+// TestMcpOAuthExchangeCanResolvePendingLoginByState verifies the behavior covered by mcp o
+// auth exchange can resolve pending login by state.
 func TestMcpOAuthExchangeCanResolvePendingLoginByState(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	var serverURL string
@@ -159,6 +163,8 @@ func TestMcpOAuthExchangeCanResolvePendingLoginByState(t *testing.T) {
 	}
 }
 
+// TestMcpOAuthBeginDiscoversXAAGitHubMetadata verifies the behavior covered by mcp o auth
+// begin discovers xaa git hub metadata.
 func TestMcpOAuthBeginDiscoversXAAGitHubMetadata(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("GITHUB_MCP_OAUTH_CLIENT_ID", "tastecode-client")
@@ -203,6 +209,8 @@ func TestMcpOAuthBeginDiscoversXAAGitHubMetadata(t *testing.T) {
 	}
 }
 
+// TestMcpOAuthHeadersUsedForWebSocketServers verifies the behavior covered by mcp o auth
+// headers used for web socket servers.
 func TestMcpOAuthHeadersUsedForWebSocketServers(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(mcpOAuthTokenPath("cloudflare")), 0o700); err != nil {
@@ -239,6 +247,8 @@ func TestMcpOAuthHeadersUsedForWebSocketServers(t *testing.T) {
 	}
 }
 
+// TestMergedMcpOAuthHeadersFallsBackToGitHubEnvToken verifies the behavior covered by merged
+// mcp o auth headers falls back to git hub env token.
 func TestMergedMcpOAuthHeadersFallsBackToGitHubEnvToken(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
@@ -253,6 +263,8 @@ func TestMergedMcpOAuthHeadersFallsBackToGitHubEnvToken(t *testing.T) {
 	}
 }
 
+// TestMergedMcpOAuthHeadersPreservesExplicitAuthorization verifies the behavior covered by
+// merged mcp o auth headers preserves explicit authorization.
 func TestMergedMcpOAuthHeadersPreservesExplicitAuthorization(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
@@ -266,6 +278,8 @@ func TestMergedMcpOAuthHeadersPreservesExplicitAuthorization(t *testing.T) {
 	}
 }
 
+// TestMergedMcpOAuthHeadersUsesStoredOAuthBeforeGitHubEnvToken verifies the behavior covered
+// by merged mcp o auth headers uses stored o auth before git hub env token.
 func TestMergedMcpOAuthHeadersUsesStoredOAuthBeforeGitHubEnvToken(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
@@ -288,6 +302,9 @@ func TestMergedMcpOAuthHeadersUsesStoredOAuthBeforeGitHubEnvToken(t *testing.T) 
 	}
 }
 
+// TestMergedMcpOAuthHeadersEmptyExplicitAuthorizationDoesNotBlockFallback verifies the
+// behavior covered by merged mcp o auth headers empty explicit authorization does not block
+// fallback.
 func TestMergedMcpOAuthHeadersEmptyExplicitAuthorizationDoesNotBlockFallback(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
@@ -301,6 +318,8 @@ func TestMergedMcpOAuthHeadersEmptyExplicitAuthorizationDoesNotBlockFallback(t *
 	}
 }
 
+// TestMergedMcpOAuthHeadersGenericMCPServerTokenFallback verifies the behavior covered by
+// merged mcp o auth headers generic mcp server token fallback.
 func TestMergedMcpOAuthHeadersGenericMCPServerTokenFallback(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("MCP_FANCY_SERVER_TOKEN", "generic-token")
@@ -311,6 +330,8 @@ func TestMergedMcpOAuthHeadersGenericMCPServerTokenFallback(t *testing.T) {
 	}
 }
 
+// TestMergedMcpOAuthHeadersGitHubTokenDoesNotLeakToOtherServers verifies the behavior covered
+// by merged mcp o auth headers git hub token does not leak to other servers.
 func TestMergedMcpOAuthHeadersGitHubTokenDoesNotLeakToOtherServers(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("GITHUB_MCP_TOKEN", "env-mcp-token")
@@ -321,6 +342,8 @@ func TestMergedMcpOAuthHeadersGitHubTokenDoesNotLeakToOtherServers(t *testing.T)
 	}
 }
 
+// TestMcpAuthEnvNamesNormalizesServerName verifies the behavior covered by mcp auth env names
+// normalizes server name.
 func TestMcpAuthEnvNamesNormalizesServerName(t *testing.T) {
 	names := mcpAuthEnvNames("Firecrawl Local")
 	want := []string{"MCP_FIRECRAWL_LOCAL_TOKEN", "FIRECRAWL_LOCAL_MCP_TOKEN"}
@@ -334,6 +357,7 @@ func TestMcpAuthEnvNamesNormalizesServerName(t *testing.T) {
 	}
 }
 
+// writeOAuthTestJSON implements the write o auth test json operation.
 func writeOAuthTestJSON(t *testing.T, w http.ResponseWriter, value interface{}) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")

@@ -23,6 +23,7 @@ func tempDir(t *testing.T) string {
 	return dir
 }
 
+// persistSessionViaStore implements the persist session via store operation.
 func persistSessionViaStore(t *testing.T, store *SessionStore, text string) *Session {
 	t.Helper()
 	sess := New().WithWorkspaceRoot(store.workspaceRoot)
@@ -37,12 +38,14 @@ func persistSessionViaStore(t *testing.T, store *SessionStore, text string) *Ses
 	return sess
 }
 
+// rotatedFixturePath implements the rotated fixture path operation.
 func rotatedFixturePath(handle SessionHandle, timestamp uint64) string {
 	ext := filepath.Ext(handle.Path)
 	base := handle.Path[:len(handle.Path)-len(ext)]
 	return fmt.Sprintf("%s.rot-%d.jsonl", base, timestamp)
 }
 
+// saveSessionFixture implements the save session fixture operation.
 func saveSessionFixture(t *testing.T, sess *Session, path string) {
 	t.Helper()
 	previousPath := sess.PersistencePath()
@@ -53,6 +56,7 @@ func saveSessionFixture(t *testing.T, sess *Session, path string) {
 	sess.WithPersistencePath(previousPath)
 }
 
+// waitNextMillisecond implements the wait next millisecond operation.
 func waitNextMillisecond() {
 	start := time.Now().UnixMilli()
 	for time.Now().UnixMilli() <= start {
@@ -60,6 +64,7 @@ func waitNextMillisecond() {
 	}
 }
 
+// summaryByID implements the summary by id operation.
 func summaryByID(t *testing.T, summaries []ManagedSessionSummary, id string) ManagedSessionSummary {
 	t.Helper()
 	for _, s := range summaries {
@@ -82,6 +87,8 @@ func TestWorkspaceFingerprintDeterministic(t *testing.T) {
 	}
 }
 
+// TestWorkspaceFingerprintDiffersPerPath verifies the behavior covered by workspace
+// fingerprint differs per path.
 func TestWorkspaceFingerprintDiffersPerPath(t *testing.T) {
 	fpA := workspaceFingerprint("/tmp/worktree-alpha")
 	fpB := workspaceFingerprint("/tmp/worktree-beta")
@@ -90,6 +97,7 @@ func TestWorkspaceFingerprintDiffersPerPath(t *testing.T) {
 	}
 }
 
+// TestWorkspaceFingerprintLength verifies the behavior covered by workspace fingerprint length.
 func TestWorkspaceFingerprintLength(t *testing.T) {
 	fp := workspaceFingerprint("/tmp/test")
 	if len(fp) != 16 {
@@ -141,6 +149,8 @@ func TestSessionStoreFromCwdIsolatesSessionsByWorkspace(t *testing.T) {
 	}
 }
 
+// TestSessionStoreFromDataDirNamespacesByWorkspace verifies the behavior covered by session
+// store from data dir namespaces by workspace.
 func TestSessionStoreFromDataDirNamespacesByWorkspace(t *testing.T) {
 	base := tempDir(t)
 	dataDir := filepath.Join(base, "global-data")
@@ -209,6 +219,8 @@ func TestCreatesAndListsManagedSessions(t *testing.T) {
 	}
 }
 
+// TestListSessionsGroupsRotatedBackupsWithCanonicalSession verifies the behavior covered by
+// list sessions groups rotated backups with canonical session.
 func TestListSessionsGroupsRotatedBackupsWithCanonicalSession(t *testing.T) {
 	root := tempDir(t)
 	store := mustFromCwd(t, root)
@@ -252,6 +264,8 @@ func TestListSessionsGroupsRotatedBackupsWithCanonicalSession(t *testing.T) {
 	}
 }
 
+// TestLoadSessionMergesRotatedAndActiveMessages verifies the behavior covered by load session
+// merges rotated and active messages.
 func TestLoadSessionMergesRotatedAndActiveMessages(t *testing.T) {
 	root := tempDir(t)
 	store := mustFromCwd(t, root)
@@ -344,6 +358,8 @@ func TestResolvesLatestAliasAndLoadsSession(t *testing.T) {
 	}
 }
 
+// TestLatestAliasIgnoresRotatedBackupAsSeparateSession verifies the behavior covered by latest
+// alias ignores rotated backup as separate session.
 func TestLatestAliasIgnoresRotatedBackupAsSeparateSession(t *testing.T) {
 	root := tempDir(t)
 	store := mustFromCwd(t, root)
@@ -458,6 +474,8 @@ func TestSessionStoreRejectsLegacySessionFromOtherWorkspace(t *testing.T) {
 	}
 }
 
+// TestSessionStoreLoadsSafeLegacySessionFromSameWorkspace verifies the behavior covered by
+// session store loads safe legacy session from same workspace.
 func TestSessionStoreLoadsSafeLegacySessionFromSameWorkspace(t *testing.T) {
 	base := tempDir(t)
 	store := mustFromCwd(t, base)
@@ -482,6 +500,8 @@ func TestSessionStoreLoadsSafeLegacySessionFromSameWorkspace(t *testing.T) {
 	}
 }
 
+// TestSessionStoreLoadsUnboundLegacySessionFromSameWorkspace verifies the behavior covered by
+// session store loads unbound legacy session from same workspace.
 func TestSessionStoreLoadsUnboundLegacySessionFromSameWorkspace(t *testing.T) {
 	base := tempDir(t)
 	store := mustFromCwd(t, base)
@@ -648,6 +668,7 @@ func TestSessionControlErrorWorkspaceMismatch(t *testing.T) {
 	}
 }
 
+// TestSessionControlErrorWithWrap verifies the behavior covered by session control error with wrap.
 func TestSessionControlErrorWithWrap(t *testing.T) {
 	err := &SessionControlError{
 		Kind: SessionControlErrorIO,
@@ -711,6 +732,8 @@ func TestLatestSessionNoSessions(t *testing.T) {
 	}
 }
 
+// TestLoadSessionSkipsCorruptRotatedBackup verifies the behavior covered by load session skips
+// corrupt rotated backup.
 func TestLoadSessionSkipsCorruptRotatedBackup(t *testing.T) {
 	root := tempDir(t)
 	store := mustFromCwd(t, root)
@@ -751,6 +774,8 @@ func TestLoadSessionSkipsCorruptRotatedBackup(t *testing.T) {
 	}
 }
 
+// TestLoadSessionByExplicitRotatedPathLoadsThatFileOnly verifies the behavior covered by load
+// session by explicit rotated path loads that file only.
 func TestLoadSessionByExplicitRotatedPathLoadsThatFileOnly(t *testing.T) {
 	root := tempDir(t)
 	store := mustFromCwd(t, root)
@@ -795,6 +820,8 @@ func mustFromCwd(t *testing.T, cwd string) *SessionStore {
 	return store
 }
 
+// TestSessionStoreListSessionsSkipsRotatedFiles verifies the behavior covered by session store
+// list sessions skips rotated files.
 func TestSessionStoreListSessionsSkipsRotatedFiles(t *testing.T) {
 	workspace := tempDir(t)
 	store, err := FromCwd(workspace)
@@ -830,6 +857,8 @@ func TestSessionStoreListSessionsSkipsRotatedFiles(t *testing.T) {
 	}
 }
 
+// TestSessionStoreSaveSessionPrunesOldHistory verifies the behavior covered by session store
+// save session prunes old history.
 func TestSessionStoreSaveSessionPrunesOldHistory(t *testing.T) {
 	workspace := tempDir(t)
 	store, err := FromCwd(workspace)

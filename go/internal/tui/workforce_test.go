@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestWorkforceEventParsesTeamOrchestration verifies the behavior covered by workforce event
+// parses team orchestration.
 func TestWorkforceEventParsesTeamOrchestration(t *testing.T) {
 	output := `{
 		"team_id":"team-a",

@@ -10,6 +10,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 )
 
+// saveManagedSessionWithRetention implements the save managed session with retention operation.
 func saveManagedSessionWithRetention(store *session.SessionStore, sess *session.Session, handle session.SessionHandle) error {
 	if store == nil || sess == nil {
 		if sess != nil {
@@ -19,6 +20,8 @@ func saveManagedSessionWithRetention(store *session.SessionStore, sess *session.
 	}
 	return store.SaveSession(sess, handle)
 }
+
+// saveSessionWithRepository implements the save session with repository operation.
 func saveSessionWithRepository(repo persist.Repository, handle persist.SessionHandle, sess *session.Session) error {
 	if repo == nil || sess == nil {
 		if sess != nil && strings.TrimSpace(sess.PersistencePath()) != "" {
@@ -34,12 +37,16 @@ func saveSessionWithRepository(repo persist.Repository, handle persist.SessionHa
 	}
 	return repo.SaveSnapshot(context.Background(), handle, sess)
 }
+
+// appendSessionRepositoryOption implements the append session repository option operation.
 func appendSessionRepositoryOption(options []runtimepkg.Option, repo persist.Repository, handle persist.SessionHandle) []runtimepkg.Option {
 	if repo == nil {
 		return options
 	}
 	return append(options, runtimepkg.WithSessionRepository(repo, handle))
 }
+
+// legacySessionHandleFromPersist implements the legacy session handle from persist operation.
 func legacySessionHandleFromPersist(handle persist.SessionHandle) session.SessionHandle {
 	legacy := session.SessionHandle{ID: strings.TrimSpace(handle.ID)}
 	if handle.Backend == persist.BackendJSONL {
@@ -50,12 +57,16 @@ func legacySessionHandleFromPersist(handle persist.SessionHandle) session.Sessio
 	}
 	return legacy
 }
+
+// sessionURIForDisplay implements the session uri for display operation.
 func sessionURIForDisplay(handle persist.SessionHandle, legacyPath string) string {
 	if handle.Backend == persist.BackendJSONL && strings.TrimSpace(legacyPath) != "" {
 		return strings.TrimSpace(legacyPath)
 	}
 	return strings.TrimSpace(handle.URI)
 }
+
+// sessionRefFromReference implements the session ref from reference operation.
 func sessionRefFromReference(reference string, backend string) persist.SessionRef {
 	reference = strings.TrimSpace(reference)
 	if reference == "" {
@@ -69,9 +80,13 @@ func sessionRefFromReference(reference string, backend string) persist.SessionRe
 	}
 	return persist.SessionRef{ID: reference}
 }
+
+// looksLikeSessionPath implements the looks like session path operation.
 func looksLikeSessionPath(reference string) bool {
 	return strings.ContainsAny(reference, `/\`) || strings.HasSuffix(reference, ".jsonl") || strings.HasSuffix(reference, ".json")
 }
+
+// isLatestSessionReference implements the is latest session reference operation.
 func isLatestSessionReference(reference string) bool {
 	switch strings.ToLower(strings.TrimSpace(reference)) {
 	case "latest", "last", "recent":
@@ -80,6 +95,8 @@ func isLatestSessionReference(reference string) bool {
 		return false
 	}
 }
+
+// managedSummariesFromPersist implements the managed summaries from persist operation.
 func managedSummariesFromPersist(summaries []persist.SessionSummary) []session.ManagedSessionSummary {
 	out := make([]session.ManagedSessionSummary, 0, len(summaries))
 	for _, summary := range summaries {
@@ -94,6 +111,8 @@ func managedSummariesFromPersist(summaries []persist.SessionSummary) []session.M
 	}
 	return out
 }
+
+// sessionForkParentID implements the session fork parent id operation.
 func sessionForkParentID(sess *session.Session) string {
 	if sess == nil || sess.ForkInfo == nil {
 		return ""

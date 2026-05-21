@@ -49,6 +49,7 @@ func RepoRoot(ctx context.Context, cwd string) (string, error) {
 	return filepath.Clean(strings.TrimSpace(out)), nil
 }
 
+// gitOutputAt implements the git output at operation.
 func gitOutputAt(ctx context.Context, cwd string, args ...string) (string, error) {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -72,6 +73,7 @@ func gitOutputAt(ctx context.Context, cwd string, args ...string) (string, error
 	return text, nil
 }
 
+// gitOutputStringAt implements the git output string at operation.
 func gitOutputStringAt(ctx context.Context, cwd string, args ...string) string {
 	out, err := gitOutputAt(ctx, cwd, args...)
 	if err != nil {
@@ -80,6 +82,7 @@ func gitOutputStringAt(ctx context.Context, cwd string, args ...string) string {
 	return out
 }
 
+// parseNameStatus implements the parse name status operation.
 func parseNameStatus(output string) []ChangedFile {
 	var files []ChangedFile
 	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
@@ -108,6 +111,7 @@ func parseNameStatus(output string) []ChangedFile {
 	return files
 }
 
+// parseNumstat implements the parse numstat operation.
 func parseNumstat(output string) []ChangedFile {
 	var files []ChangedFile
 	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
@@ -132,6 +136,7 @@ func parseNumstat(output string) []ChangedFile {
 	return files
 }
 
+// normalizeStatus implements the normalize status operation.
 func normalizeStatus(status string) string {
 	if status == "" {
 		return "modified"
@@ -156,6 +161,7 @@ func normalizeStatus(status string) string {
 	}
 }
 
+// normalizeBraceRenamePath implements the normalize brace rename path operation.
 func normalizeBraceRenamePath(path string) string {
 	if idx := strings.LastIndex(path, " => "); idx >= 0 {
 		path = path[idx+4:]
@@ -164,6 +170,7 @@ func normalizeBraceRenamePath(path string) string {
 	return path
 }
 
+// mergeChangedFiles implements the merge changed files operation.
 func mergeChangedFiles(groups ...[]ChangedFile) []ChangedFile {
 	merged := map[string]ChangedFile{}
 	for _, group := range groups {
@@ -248,6 +255,7 @@ func TurnDiffSummarySince(ctx context.Context, cwd, startRef, endRef string, pre
 	return DiffSummary{RepoRoot: root, BaseRef: startRef, HeadRef: endRef, Files: files}, nil
 }
 
+// filterPreTurnWorkingTree implements the filter pre turn working tree operation.
 func filterPreTurnWorkingTree(files []ChangedFile, preTurn []ChangedFile) []ChangedFile {
 	if len(files) == 0 || len(preTurn) == 0 {
 		return files
@@ -269,6 +277,7 @@ func filterPreTurnWorkingTree(files []ChangedFile, preTurn []ChangedFile) []Chan
 	return out
 }
 
+// untrackedChangedFiles implements the untracked changed files operation.
 func untrackedChangedFiles(ctx context.Context, cwd string) []ChangedFile {
 	out := gitOutputStringAt(ctx, cwd, "ls-files", "--others", "--exclude-standard")
 	var files []ChangedFile
@@ -341,6 +350,7 @@ func ResolveDefaultBranch(ctx context.Context, cwd string) (string, error) {
 	return "", fmt.Errorf("default branch not found")
 }
 
+// workingTreeFiles implements the working tree files operation.
 func workingTreeFiles(ctx context.Context, root, baseRef string) []ChangedFile {
 	unstagedNames := gitOutputStringAt(ctx, root, "diff", "--name-status", baseRef, "--")
 	unstagedStats := gitOutputStringAt(ctx, root, "diff", "--numstat", baseRef, "--")

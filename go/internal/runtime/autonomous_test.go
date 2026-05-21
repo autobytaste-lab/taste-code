@@ -10,6 +10,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// TestAutonomousStartCreatesDefaultCoworkTeam verifies the behavior covered by autonomous
+// start creates default cowork team.
 func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
@@ -74,6 +76,8 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	waitForRuntimeTeamOrchestrationTerminal(t, got.TeamID)
 }
 
+// TestAutonomousCustomLanesAndStatus verifies the behavior covered by autonomous custom lanes
+// and status.
 func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
@@ -116,6 +120,8 @@ func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	waitForRuntimeTeamOrchestrationTerminal(t, started.TeamID)
 }
 
+// TestAutonomousLanePromptGuidesKnowledgeGraphUse verifies the behavior covered by autonomous
+// lane prompt guides knowledge graph use.
 func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {
 	prompt := autonomousLanePrompt("ship feature", "review", "review final changes", "verification")
 	for _, want := range []string{"knowledge_graph_status", "knowledge_graph_update", "knowledge_graph_architecture", "knowledge_graph_related_context", "knowledge_graph_review_context", "QA and review lanes", "concrete evidence", "unverified critical requirement"} {
@@ -125,6 +131,8 @@ func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {
 	}
 }
 
+// TestAutonomousDefaultLanesCarryRoutingResponsibilities verifies the behavior covered by
+// autonomous default lanes carry routing responsibilities.
 func TestAutonomousDefaultLanesCarryRoutingResponsibilities(t *testing.T) {
 	lanes := buildAutonomousLanes(autonomousInput{Objective: "ship feature", LaneCount: 5})
 	if len(lanes) < 5 {
@@ -144,6 +152,8 @@ func TestAutonomousDefaultLanesCarryRoutingResponsibilities(t *testing.T) {
 	}
 }
 
+// TestAutonomousLanesCarryProviderRouting verifies the behavior covered by autonomous lanes
+// carry provider routing.
 func TestAutonomousLanesCarryProviderRouting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()

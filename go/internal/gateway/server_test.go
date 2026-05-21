@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestServerHealthAndAuthenticatedProjectFlow verifies the behavior covered by server health
+// and authenticated project flow.
 func TestServerHealthAndAuthenticatedProjectFlow(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()
@@ -63,6 +65,8 @@ func TestServerHealthAndAuthenticatedProjectFlow(t *testing.T) {
 	}
 }
 
+// TestServerRejectsUnauthenticatedProjectCreate verifies the behavior covered by server
+// rejects unauthenticated project create.
 func TestServerRejectsUnauthenticatedProjectCreate(t *testing.T) {
 	repo := NewMemoryRepository()
 	now := time.Unix(1700000000, 0).UTC()

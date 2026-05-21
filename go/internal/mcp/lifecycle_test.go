@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// TestLifecycle_New verifies the behavior covered by lifecycle new.
 func TestLifecycle_New(t *testing.T) {
 	l := NewLifecycle()
 	if l == nil {
@@ -24,6 +25,7 @@ func TestLifecycle_New(t *testing.T) {
 	}
 }
 
+// TestLifecycle_Transition verifies the behavior covered by lifecycle transition.
 func TestLifecycle_Transition(t *testing.T) {
 	l := NewLifecycle()
 	l.Transition(StateRunning, PhaseReady)
@@ -39,6 +41,7 @@ func TestLifecycle_Transition(t *testing.T) {
 	}
 }
 
+// TestLifecycle_RecordError verifies the behavior covered by lifecycle record error.
 func TestLifecycle_RecordError(t *testing.T) {
 	l := NewLifecycle()
 	serverName := "test-server"
@@ -58,6 +61,7 @@ func TestLifecycle_RecordError(t *testing.T) {
 	}
 }
 
+// TestLifecycle_RecordError_Degraded verifies the behavior covered by lifecycle record error degraded.
 func TestLifecycle_RecordError_Degraded(t *testing.T) {
 	l := NewLifecycle()
 	serverName := "test-server"
@@ -73,6 +77,7 @@ func TestLifecycle_RecordError_Degraded(t *testing.T) {
 	}
 }
 
+// TestLifecycle_AddTool verifies the behavior covered by lifecycle add tool.
 func TestLifecycle_AddTool(t *testing.T) {
 	l := NewLifecycle()
 	if l.ToolCount() != 0 {
@@ -88,6 +93,7 @@ func TestLifecycle_AddTool(t *testing.T) {
 	}
 }
 
+// TestLifecycle_AddResource verifies the behavior covered by lifecycle add resource.
 func TestLifecycle_AddResource(t *testing.T) {
 	l := NewLifecycle()
 	if l.ResourceCount() != 0 {
@@ -102,6 +108,7 @@ func TestLifecycle_AddResource(t *testing.T) {
 	}
 }
 
+// TestLifecycle_Summary verifies the behavior covered by lifecycle summary.
 func TestLifecycle_Summary(t *testing.T) {
 	l := NewLifecycle()
 	l.Transition(StateRunning, PhaseReady)
@@ -131,6 +138,7 @@ func TestLifecycle_Summary(t *testing.T) {
 	}
 }
 
+// TestLifecycle_MarshalJSON verifies the behavior covered by lifecycle marshal json.
 func TestLifecycle_MarshalJSON(t *testing.T) {
 	l := NewLifecycle()
 	data, err := l.MarshalJSON()
@@ -142,6 +150,7 @@ func TestLifecycle_MarshalJSON(t *testing.T) {
 	}
 }
 
+// TestLifecycle_AllPhases verifies the behavior covered by lifecycle all phases.
 func TestLifecycle_AllPhases(t *testing.T) {
 	phases := AllPhases()
 	if len(phases) != 11 {
@@ -160,6 +169,7 @@ func TestLifecycle_AllPhases(t *testing.T) {
 	}
 }
 
+// TestLifecycle_Phase_String verifies the behavior covered by lifecycle phase string.
 func TestLifecycle_Phase_String(t *testing.T) {
 	tests := []struct {
 		phase McpLifecyclePhase
@@ -186,6 +196,7 @@ func TestLifecycle_Phase_String(t *testing.T) {
 	}
 }
 
+// TestNewErrorSurface verifies the behavior covered by new error surface.
 func TestNewErrorSurface(t *testing.T) {
 	serverName := "test-server"
 	err := NewErrorSurface(PhaseToolDiscovery, &serverName, "failed to list tools", map[string]string{"limit": "100"}, false)
@@ -204,6 +215,7 @@ func TestNewErrorSurface(t *testing.T) {
 	}
 }
 
+// TestErrorSurface_String verifies the behavior covered by error surface string.
 func TestErrorSurface_String(t *testing.T) {
 	serverName := "my-server"
 	err := NewErrorSurface(PhaseInvocation, &serverName, "timeout", nil, true)
@@ -218,6 +230,8 @@ func TestErrorSurface_String(t *testing.T) {
 	}
 }
 
+// TestErrorSurface_String_NoServerName verifies the behavior covered by error surface string
+// no server name.
 func TestErrorSurface_String_NoServerName(t *testing.T) {
 	err := NewErrorSurface(PhaseShutdown, nil, "graceful shutdown", nil, false)
 	s := err.String()
@@ -226,6 +240,7 @@ func TestErrorSurface_String_NoServerName(t *testing.T) {
 	}
 }
 
+// TestLifecycle_ConcurrentAccess verifies the behavior covered by lifecycle concurrent access.
 func TestLifecycle_ConcurrentAccess(t *testing.T) {
 	l := NewLifecycle()
 
@@ -266,6 +281,7 @@ func TestLifecycle_ConcurrentAccess(t *testing.T) {
 	}
 }
 
+// TestLifecycle_State_Transitions verifies the behavior covered by lifecycle state transitions.
 func TestLifecycle_State_Transitions(t *testing.T) {
 	l := NewLifecycle()
 
@@ -287,6 +303,7 @@ func TestLifecycle_State_Transitions(t *testing.T) {
 	}
 }
 
+// TestLifecycle_IsRunning_Degraded verifies the behavior covered by lifecycle is running degraded.
 func TestLifecycle_IsRunning_Degraded(t *testing.T) {
 	l := NewLifecycle()
 	l.Transition(StateDegraded, PhaseErrorSurfacing)
@@ -311,6 +328,8 @@ func TestValidator_PhaseDisplayMatchesSerdeName(t *testing.T) {
 	}
 }
 
+// TestValidator_StartupPathToCleanup verifies the behavior covered by validator startup path
+// to cleanup.
 func TestValidator_StartupPathToCleanup(t *testing.T) {
 	v := NewLifecycleValidator()
 	phases := []McpLifecyclePhase{
@@ -342,6 +361,8 @@ func TestValidator_StartupPathToCleanup(t *testing.T) {
 	}
 }
 
+// TestValidator_SkipResourceDiscoveryToReady verifies the behavior covered by validator skip
+// resource discovery to ready.
 func TestValidator_SkipResourceDiscoveryToReady(t *testing.T) {
 	v := NewLifecycleValidator()
 	for _, phase := range []McpLifecyclePhase{
@@ -365,6 +386,7 @@ func TestValidator_SkipResourceDiscoveryToReady(t *testing.T) {
 	}
 }
 
+// TestValidator_ValidTransitions verifies the behavior covered by validator valid transitions.
 func TestValidator_ValidTransitions(t *testing.T) {
 	valid := []struct {
 		from, to McpLifecyclePhase
@@ -397,6 +419,8 @@ func TestValidator_ValidTransitions(t *testing.T) {
 	}
 }
 
+// TestValidator_InvalidTransitionRecordsFailure verifies the behavior covered by validator
+// invalid transition records failure.
 func TestValidator_InvalidTransitionRecordsFailure(t *testing.T) {
 	v := NewLifecycleValidator()
 	v.RunPhase(PhaseConfigLoad)
@@ -430,6 +454,7 @@ func TestValidator_InvalidTransitionRecordsFailure(t *testing.T) {
 	}
 }
 
+// TestValidator_FailurePerPhase verifies the behavior covered by validator failure per phase.
 func TestValidator_FailurePerPhase(t *testing.T) {
 	v := NewLifecycleValidator()
 
@@ -451,6 +476,8 @@ func TestValidator_FailurePerPhase(t *testing.T) {
 	}
 }
 
+// TestValidator_TimeoutPreservesDuration verifies the behavior covered by validator timeout
+// preserves duration.
 func TestValidator_TimeoutPreservesDuration(t *testing.T) {
 	v := NewLifecycleValidator()
 	waited := 250 * time.Millisecond
@@ -485,6 +512,8 @@ func TestValidator_TimeoutPreservesDuration(t *testing.T) {
 	}
 }
 
+// TestValidator_DegradedReportMissingTools verifies the behavior covered by validator degraded
+// report missing tools.
 func TestValidator_DegradedReportMissingTools(t *testing.T) {
 	failed := []McpFailedServer{{
 		ServerName: "broken",
@@ -513,6 +542,8 @@ func TestValidator_DegradedReportMissingTools(t *testing.T) {
 	}
 }
 
+// TestValidator_RecoverableFailureAllowsShutdown verifies the behavior covered by validator
+// recoverable failure allows shutdown.
 func TestValidator_RecoverableFailureAllowsShutdown(t *testing.T) {
 	v := NewLifecycleValidator()
 	for _, phase := range []McpLifecyclePhase{
@@ -544,6 +575,8 @@ func TestValidator_RecoverableFailureAllowsShutdown(t *testing.T) {
 	}
 }
 
+// TestValidator_NonRecoverableFailureRejectsResume verifies the behavior covered by validator
+// non recoverable failure rejects resume.
 func TestValidator_NonRecoverableFailureRejectsResume(t *testing.T) {
 	v := NewLifecycleValidator()
 	for _, phase := range []McpLifecyclePhase{
@@ -579,6 +612,8 @@ func TestValidator_NonRecoverableFailureRejectsResume(t *testing.T) {
 	}
 }
 
+// TestValidator_RecoverableFailureAllowsResume verifies the behavior covered by validator
+// recoverable failure allows resume.
 func TestValidator_RecoverableFailureAllowsResume(t *testing.T) {
 	v := NewLifecycleValidator()
 	for _, phase := range []McpLifecyclePhase{
@@ -605,6 +640,7 @@ func TestValidator_RecoverableFailureAllowsResume(t *testing.T) {
 	}
 }
 
+// TestValidator_ErrorSurfaceDisplay verifies the behavior covered by validator error surface display.
 func TestValidator_ErrorSurfaceDisplay(t *testing.T) {
 	serverName := "alpha"
 	err := NewErrorSurface(PhaseSpawnConnect, &serverName, "process exited early", map[string]string{"exit_code": "1"}, true)
@@ -624,6 +660,7 @@ func TestValidator_ErrorSurfaceDisplay(t *testing.T) {
 	}
 }
 
+// strPtr implements the str ptr operation.
 func strPtr(s string) *string {
 	return &s
 }

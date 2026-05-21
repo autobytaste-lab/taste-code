@@ -45,6 +45,8 @@ func TestReadsAndWritesFiles(t *testing.T) {
 	}
 }
 
+// TestReadFileClampsInvalidOffsetAndLimit verifies the behavior covered by read file clamps
+// invalid offset and limit.
 func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
 	path := tempFile(t, "read-invalid-range.txt")
 	fops := NewFileOps(filepath.Dir(path))
@@ -69,6 +71,7 @@ func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
 	}
 }
 
+// TestEditsFileContents verifies the behavior covered by edits file contents.
 func TestEditsFileContents(t *testing.T) {
 	// Rust: edits_file_contents
 	path := tempFile(t, "edit.txt")
@@ -117,6 +120,7 @@ func TestRejectsBinaryFiles(t *testing.T) {
 	}
 }
 
+// TestRejectsOversizedWrites verifies the behavior covered by rejects oversized writes.
 func TestRejectsOversizedWrites(t *testing.T) {
 	// Rust: rejects_oversized_writes
 	path := tempFile(t, "oversize-write.txt")
@@ -213,6 +217,8 @@ func TestDetectsSymlinkEscape(t *testing.T) {
 	}
 }
 
+// TestRejectsWriteThroughSymlinkDirectory verifies the behavior covered by rejects write
+// through symlink directory.
 func TestRejectsWriteThroughSymlinkDirectory(t *testing.T) {
 	workspace := t.TempDir()
 	outsideDir := t.TempDir()
@@ -242,6 +248,7 @@ func TestGlobsAndGrepsDirectory(t *testing.T) {
 	file := filepath.Join(dir, "demo.go")
 	content := `package main
 
+// main is the executable entry point for this command.
 func main() {
 	println("hello");
 }
@@ -276,6 +283,8 @@ func main() {
 	}
 }
 
+// TestGrepSearchOffsetPastResultsReturnsEmpty verifies the behavior covered by grep search
+// offset past results returns empty.
 func TestGrepSearchOffsetPastResultsReturnsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	fops := NewFileOps(dir)
@@ -302,6 +311,8 @@ func TestGrepSearchOffsetPastResultsReturnsEmpty(t *testing.T) {
 	}
 }
 
+// TestGrepSearchSkipsHeavyGeneratedDirectories verifies the behavior covered by grep search
+// skips heavy generated directories.
 func TestGrepSearchSkipsHeavyGeneratedDirectories(t *testing.T) {
 	dir := t.TempDir()
 	fops := NewFileOps(dir)
@@ -340,6 +351,7 @@ func TestExpandBracesNoBraces(t *testing.T) {
 	}
 }
 
+// TestExpandBracesSingleGroup verifies the behavior covered by expand braces single group.
 func TestExpandBracesSingleGroup(t *testing.T) {
 	// Rust: expand_braces_single_group
 	result := expandBraces("Assets/**/*.{cs,uxml,uss}")
@@ -350,6 +362,7 @@ func TestExpandBracesSingleGroup(t *testing.T) {
 	}
 }
 
+// TestExpandBracesNested verifies the behavior covered by expand braces nested.
 func TestExpandBracesNested(t *testing.T) {
 	// Rust: expand_braces_nested
 	result := expandBraces("src/{a,b}.{rs,toml}")
@@ -360,6 +373,7 @@ func TestExpandBracesNested(t *testing.T) {
 	}
 }
 
+// TestExpandBracesUnmatched verifies the behavior covered by expand braces unmatched.
 func TestExpandBracesUnmatched(t *testing.T) {
 	// Rust: expand_braces_unmatched
 	result := expandBraces("foo.{bar")

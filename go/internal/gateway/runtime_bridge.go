@@ -65,6 +65,7 @@ type MemoryRuntimeBridge struct {
 	subscribers map[SessionID]map[chan RuntimeEvent]struct{}
 }
 
+// NewMemoryRuntimeBridge constructs and returns memory runtime bridge.
 func NewMemoryRuntimeBridge(clock Clock) *MemoryRuntimeBridge {
 	if clock == nil {
 		clock = time.Now
@@ -76,12 +77,14 @@ func NewMemoryRuntimeBridge(clock Clock) *MemoryRuntimeBridge {
 	}
 }
 
+// MemoryRuntimeBridge.SetToolExecutor sets tool executor for the MemoryRuntimeBridge receiver.
 func (b *MemoryRuntimeBridge) SetToolExecutor(executor GatewayToolExecutor) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.executor = executor
 }
 
+// MemoryRuntimeBridge.StartSession starts session for the MemoryRuntimeBridge receiver.
 func (b *MemoryRuntimeBridge) StartSession(_ context.Context, projectID ProjectID, initialPrompt string) (RuntimeSessionView, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -92,6 +95,8 @@ func (b *MemoryRuntimeBridge) StartSession(_ context.Context, projectID ProjectI
 	return session, nil
 }
 
+// MemoryRuntimeBridge.SendMessage implements the send message operation for the
+// MemoryRuntimeBridge receiver.
 func (b *MemoryRuntimeBridge) SendMessage(_ context.Context, sessionID SessionID, text string) (RuntimeEvent, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -107,6 +112,8 @@ func (b *MemoryRuntimeBridge) SendMessage(_ context.Context, sessionID SessionID
 	return event, nil
 }
 
+// MemoryRuntimeBridge.ExecuteTool implements the execute tool operation for the
+// MemoryRuntimeBridge receiver.
 func (b *MemoryRuntimeBridge) ExecuteTool(ctx context.Context, sessionID SessionID, toolName string, input string) (ToolExecutionResult, error) {
 	b.mu.Lock()
 	session, ok := b.sessions[sessionID]
@@ -130,6 +137,8 @@ func (b *MemoryRuntimeBridge) ExecuteTool(ctx context.Context, sessionID Session
 	return result, nil
 }
 
+// MemoryRuntimeBridge.Subscribe implements the subscribe operation for the MemoryRuntimeBridge
+// receiver.
 func (b *MemoryRuntimeBridge) Subscribe(ctx context.Context, sessionID SessionID) (<-chan RuntimeEvent, func()) {
 	ch := make(chan RuntimeEvent, 8)
 	b.mu.Lock()
@@ -155,6 +164,8 @@ func (b *MemoryRuntimeBridge) Subscribe(ctx context.Context, sessionID SessionID
 	return ch, cancel
 }
 
+// MemoryRuntimeBridge.publishLocked implements the publish locked operation for the
+// MemoryRuntimeBridge receiver.
 func (b *MemoryRuntimeBridge) publishLocked(event RuntimeEvent) {
 	for ch := range b.subscribers[event.SessionID] {
 		select {

@@ -54,6 +54,8 @@ func setupSessionFile(t *testing.T) (sessionPath string, cleanup func()) {
 	return path, func() { os.RemoveAll(tmpDir) }
 }
 
+// TestMainDispatchIncludesDoctorAction verifies the behavior covered by main dispatch includes
+// doctor action.
 func TestMainDispatchIncludesDoctorAction(t *testing.T) {
 	data, err := os.ReadFile("main.go")
 	if err != nil {
@@ -65,6 +67,8 @@ func TestMainDispatchIncludesDoctorAction(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsPrintsGroupedIssues verifies the behavior covered by run diagnostics
+// prints grouped issues.
 func TestRunDiagnosticsPrintsGroupedIssues(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -109,6 +113,8 @@ func TestRunDiagnosticsPrintsGroupedIssues(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsMissingSessionPrintsHelpfulMessage verifies the behavior covered by run
+// diagnostics missing session prints helpful message.
 func TestRunDiagnosticsMissingSessionPrintsHelpfulMessage(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -129,6 +135,8 @@ func TestRunDiagnosticsMissingSessionPrintsHelpfulMessage(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsWithoutSessionListsAvailableSessions verifies the behavior covered by run
+// diagnostics without session lists available sessions.
 func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -152,6 +160,8 @@ func TestRunDiagnosticsWithoutSessionListsAvailableSessions(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsReportAllPrintsAllIssues verifies the behavior covered by run diagnostics
+// report all prints all issues.
 func TestRunDiagnosticsReportAllPrintsAllIssues(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -237,6 +247,8 @@ func TestRunDiagnosticsReportAllPrintsAllIssues(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsFindsWorkspaceFlutterDiagnostics verifies the behavior covered by run
+// diagnostics finds workspace flutter diagnostics.
 func TestRunDiagnosticsFindsWorkspaceFlutterDiagnostics(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", filepath.Join(tmpDir, "home"))
@@ -294,6 +306,8 @@ func TestRunDiagnosticsFindsWorkspaceFlutterDiagnostics(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsJSONPrintsSummary verifies the behavior covered by run diagnostics json
+// prints summary.
 func TestRunDiagnosticsJSONPrintsSummary(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -322,6 +336,8 @@ func TestRunDiagnosticsJSONPrintsSummary(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsAgentAllowStartsPlanningAgent verifies the behavior covered by run
+// diagnostics agent allow starts planning agent.
 func TestRunDiagnosticsAgentAllowStartsPlanningAgent(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -369,6 +385,8 @@ func TestRunDiagnosticsAgentAllowStartsPlanningAgent(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsFixAllowStartsAgentAndWritesStatus verifies the behavior covered by run
+// diagnostics fix allow starts agent and writes status.
 func TestRunDiagnosticsFixAllowStartsAgentAndWritesStatus(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -432,6 +450,8 @@ func TestRunDiagnosticsFixAllowStartsAgentAndWritesStatus(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsAgentAutoUsesOnlyAvailableSession verifies the behavior covered by run
+// diagnostics agent auto uses only available session.
 func TestRunDiagnosticsAgentAutoUsesOnlyAvailableSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -461,6 +481,8 @@ func TestRunDiagnosticsAgentAutoUsesOnlyAvailableSession(t *testing.T) {
 	}
 }
 
+// TestRunDiagnosticsAgentAutoWithMultipleSessionsAsksForSession verifies the behavior covered
+// by run diagnostics agent auto with multiple sessions asks for session.
 func TestRunDiagnosticsAgentAutoWithMultipleSessionsAsksForSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -482,6 +504,8 @@ func TestRunDiagnosticsAgentAutoWithMultipleSessionsAsksForSession(t *testing.T)
 	}
 }
 
+// TestRunDiagnosticsAgentAutoSelectsWorkspaceIssueSession verifies the behavior covered by run
+// diagnostics agent auto selects workspace issue session.
 func TestRunDiagnosticsAgentAutoSelectsWorkspaceIssueSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", tmpDir)
@@ -537,6 +561,7 @@ func TestRunDiagnosticsAgentAutoSelectsWorkspaceIssueSession(t *testing.T) {
 	}
 }
 
+// writeDiagnosticsSummaryForTest implements the write diagnostics summary for test operation.
 func writeDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summary runtimepkg.ToolErrorDiagnosticsSummary) {
 	t.Helper()
 	dir := filepath.Join(root, ".tastecode", "doctor", sessionID)
@@ -552,6 +577,8 @@ func writeDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summar
 	}
 }
 
+// writeWorkspaceDiagnosticsSummaryForTest implements the write workspace diagnostics summary
+// for test operation.
 func writeWorkspaceDiagnosticsSummaryForTest(t *testing.T, root, sessionID string, summary runtimepkg.ToolErrorDiagnosticsSummary) {
 	t.Helper()
 	dir := filepath.Join(root, ".tastecode", "diagnostics", sessionID)
@@ -567,6 +594,7 @@ func writeWorkspaceDiagnosticsSummaryForTest(t *testing.T, root, sessionID strin
 	}
 }
 
+// waitForDiagnosticsAgentForTest implements the wait for diagnostics agent for test operation.
 func waitForDiagnosticsAgentForTest(t *testing.T, done <-chan struct{}) {
 	t.Helper()
 	select {
@@ -576,6 +604,7 @@ func waitForDiagnosticsAgentForTest(t *testing.T, done <-chan struct{}) {
 	}
 }
 
+// captureStdoutForTest implements the capture stdout for test operation.
 func captureStdoutForTest(t *testing.T, fn func()) string {
 	t.Helper()
 	orig := os.Stdout
@@ -596,6 +625,8 @@ func captureStdoutForTest(t *testing.T, fn func()) string {
 	return string(data)
 }
 
+// TestHandleDirectFileRequestCreatesFile verifies the behavior covered by handle direct file
+// request creates file.
 func TestHandleDirectFileRequestCreatesFile(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -618,6 +649,7 @@ func TestHandleDirectFileRequestCreatesFile(t *testing.T) {
 	}
 }
 
+// TestParseGSDDiscoveryPrompt verifies the behavior covered by parse gsd discovery prompt.
 func TestParseGSDDiscoveryPrompt(t *testing.T) {
 	output := `GSD new project
   Mode            interactive discovery
@@ -640,6 +672,8 @@ func TestParseGSDDiscoveryPrompt(t *testing.T) {
 	}
 }
 
+// TestBuildGSDQuestionAgentPromptUsesRenderedContext verifies the behavior covered by build
+// gsd question agent prompt uses rendered context.
 func TestBuildGSDQuestionAgentPromptUsesRenderedContext(t *testing.T) {
 	rendered := `GSD new project
   Objective seed  Build a CLI notes app
@@ -674,6 +708,8 @@ func TestBuildGSDQuestionAgentPromptUsesRenderedContext(t *testing.T) {
 	}
 }
 
+// TestParseGeneratedGSDDiscoveryPrompt verifies the behavior covered by parse generated gsd
+// discovery prompt.
 func TestParseGeneratedGSDDiscoveryPrompt(t *testing.T) {
 	got, ok := parseGeneratedGSDDiscoveryPrompt(`{"question":"Which capture workflow should v1 optimize first?","recommended_answers":["Quick terminal capture with tags","Search notes by project and keyword","Sync notes across workspaces"]}`)
 	if !ok {
@@ -687,6 +723,8 @@ func TestParseGeneratedGSDDiscoveryPrompt(t *testing.T) {
 	}
 }
 
+// TestRemoveStaticGSDDiscoveryLinesRemovesQuestionAndRecommendations verifies the behavior
+// covered by remove static gsd discovery lines removes question and recommendations.
 func TestRemoveStaticGSDDiscoveryLinesRemovesQuestionAndRecommendations(t *testing.T) {
 	rendered := `GSD new project
   Objective seed  Build a CLI notes app
@@ -707,6 +745,7 @@ func TestRemoveStaticGSDDiscoveryLinesRemovesQuestionAndRecommendations(t *testi
 	}
 }
 
+// TestCleanGeneratedGSDQuestion verifies the behavior covered by clean generated gsd question.
 func TestCleanGeneratedGSDQuestion(t *testing.T) {
 	got := cleanGeneratedGSDQuestion("`- Which users should the CLI notes app serve first?`")
 	want := "Which users should the CLI notes app serve first?"
@@ -715,12 +754,16 @@ func TestCleanGeneratedGSDQuestion(t *testing.T) {
 	}
 }
 
+// TestEmptyGeneratedGSDQuestionStaysEmptyForRetry verifies the behavior covered by empty
+// generated gsd question stays empty for retry.
 func TestEmptyGeneratedGSDQuestionStaysEmptyForRetry(t *testing.T) {
 	if got := cleanGeneratedGSDQuestion(" \n\t "); got != "" {
 		t.Fatalf("empty generated question should stay empty for retry handling, got %q", got)
 	}
 }
 
+// TestSanitizeGSDDiscoveryOutputHidesStaticAsk verifies the behavior covered by sanitize gsd
+// discovery output hides static ask.
 func TestSanitizeGSDDiscoveryOutputHidesStaticAsk(t *testing.T) {
 	output := `GSD new project
   Ask             Static fallback question?
@@ -735,6 +778,8 @@ func TestSanitizeGSDDiscoveryOutputHidesStaticAsk(t *testing.T) {
 	}
 }
 
+// TestGenerateGSDDiscoveryQuestionWaitsAfterEmptyProviderResponse verifies the behavior
+// covered by generate gsd discovery question waits after empty provider response.
 func TestGenerateGSDDiscoveryQuestionWaitsAfterEmptyProviderResponse(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	calls := 0
@@ -781,6 +826,8 @@ func TestGenerateGSDDiscoveryQuestionWaitsAfterEmptyProviderResponse(t *testing.
 	}
 }
 
+// TestPluginManagerDiscoversProjectPluginFromNestedCWD verifies the behavior covered by plugin
+// manager discovers project plugin from nested cwd.
 func TestPluginManagerDiscoversProjectPluginFromNestedCWD(t *testing.T) {
 	project := t.TempDir()
 	nested := filepath.Join(project, "cmd", "tastecode")
@@ -821,6 +868,8 @@ func TestPluginManagerDiscoversProjectPluginFromNestedCWD(t *testing.T) {
 	}
 }
 
+// TestPluginManagerDiscoversGoSubdirPluginFromRepoRootCWD verifies the behavior covered by
+// plugin manager discovers go subdir plugin from repo root cwd.
 func TestPluginManagerDiscoversGoSubdirPluginFromRepoRootCWD(t *testing.T) {
 	project := t.TempDir()
 	pluginRoot := filepath.Join(project, "go", "plugins", "demo")
@@ -836,6 +885,8 @@ func TestPluginManagerDiscoversGoSubdirPluginFromRepoRootCWD(t *testing.T) {
 	}
 }
 
+// TestPluginManagerDiscoversInstalledBundledPluginFallback verifies the behavior covered by
+// plugin manager discovers installed bundled plugin fallback.
 func TestPluginManagerDiscoversInstalledBundledPluginFallback(t *testing.T) {
 	project := t.TempDir()
 	configHome := filepath.Join(project, ".tastecode")
@@ -852,6 +903,7 @@ func TestPluginManagerDiscoversInstalledBundledPluginFallback(t *testing.T) {
 	}
 }
 
+// writeTestPlugin implements the write test plugin operation.
 func writeTestPlugin(t *testing.T, pluginRoot string, name string, toolName string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(pluginRoot, "tools"), 0755); err != nil {
@@ -878,6 +930,8 @@ func writeTestPlugin(t *testing.T, pluginRoot string, name string, toolName stri
 	}
 }
 
+// TestHandleDirectFileRequestRejectsReadOnly verifies the behavior covered by handle direct
+// file request rejects read only.
 func TestHandleDirectFileRequestRejectsReadOnly(t *testing.T) {
 	handled, _, err := handleDirectFileRequest(context.Background(), t.TempDir(), config.PermissionReadOnly, "create readme.txt file with content hello")
 	if !handled {
@@ -888,6 +942,8 @@ func TestHandleDirectFileRequestRejectsReadOnly(t *testing.T) {
 	}
 }
 
+// TestResolveAskUserQuestionAnswerMapsNumericOption verifies the behavior covered by resolve
+// ask user question answer maps numeric option.
 func TestResolveAskUserQuestionAnswerMapsNumericOption(t *testing.T) {
 	options := []string{"local", "global"}
 	if got := resolveAskUserQuestionAnswer("2", options); got != "global" {
@@ -904,6 +960,7 @@ func TestResolveAskUserQuestionAnswerMapsNumericOption(t *testing.T) {
 	}
 }
 
+// TestNormalizeGSDModeShortcut verifies the behavior covered by normalize gsd mode shortcut.
 func TestNormalizeGSDModeShortcut(t *testing.T) {
 	tests := []struct {
 		input string
@@ -926,6 +983,7 @@ func TestNormalizeGSDModeShortcut(t *testing.T) {
 	}
 }
 
+// TestShouldRunGSDAutonomousLive verifies the behavior covered by should run gsd autonomous live.
 func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	output := `GSD autonomous start
   Run             gsd-1
@@ -951,6 +1009,8 @@ func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	}
 }
 
+// TestSuppressGSDStaticTUIOutputOnlyForInteractiveGSDPrompts verifies the behavior covered by
+// suppress gsd static tui output only for interactive gsd prompts.
 func TestSuppressGSDStaticTUIOutputOnlyForInteractiveGSDPrompts(t *testing.T) {
 	interactivePrompt := `GSD new project
   Mode            interactive discovery
@@ -971,6 +1031,7 @@ func TestSuppressGSDStaticTUIOutputOnlyForInteractiveGSDPrompts(t *testing.T) {
 	}
 }
 
+// TestShouldRunGSDImproveLive verifies the behavior covered by should run gsd improve live.
 func TestShouldRunGSDImproveLive(t *testing.T) {
 	output := `GSD improve
   Mode            autonomous_improve
@@ -992,6 +1053,7 @@ func TestShouldRunGSDImproveLive(t *testing.T) {
 	}
 }
 
+// TestShouldRunGSDWebsiteCopyLive verifies the behavior covered by should run gsd website copy live.
 func TestShouldRunGSDWebsiteCopyLive(t *testing.T) {
 	output := `GSD website copy
   Mode            implement
@@ -1013,6 +1075,7 @@ func TestShouldRunGSDWebsiteCopyLive(t *testing.T) {
 	}
 }
 
+// TestShouldRunGSDDebugLive verifies the behavior covered by should run gsd debug live.
 func TestShouldRunGSDDebugLive(t *testing.T) {
 	output := `GSD debug
   Mode            start
@@ -1033,6 +1096,7 @@ func TestShouldRunGSDDebugLive(t *testing.T) {
 	}
 }
 
+// TestShouldRunGSDCodebaseMapLive verifies the behavior covered by should run gsd codebase map live.
 func TestShouldRunGSDCodebaseMapLive(t *testing.T) {
 	output := `GSD codebase explore
   Workspace       /tmp/project
@@ -1057,6 +1121,7 @@ func TestShouldRunGSDCodebaseMapLive(t *testing.T) {
 	}
 }
 
+// TestShouldRunDoctorLive verifies the behavior covered by should run doctor live.
 func TestShouldRunDoctorLive(t *testing.T) {
 	output := `Doctor
   Summary          4 ok, 1 warnings, 0 failures
@@ -1090,6 +1155,7 @@ Session diagnostics
 	}
 }
 
+// TestBuildDoctorLivePrompt verifies the behavior covered by build doctor live prompt.
 func TestBuildDoctorLivePrompt(t *testing.T) {
 	output := `Session diagnostics
   Session          session-123
@@ -1111,6 +1177,8 @@ func TestBuildDoctorLivePrompt(t *testing.T) {
 	}
 }
 
+// TestWebChatSlashCommandPathRunsDoctorLive verifies the behavior covered by web chat slash
+// command path runs doctor live.
 func TestWebChatSlashCommandPathRunsDoctorLive(t *testing.T) {
 	data, err := os.ReadFile("web_chat.go")
 	if err != nil {
@@ -1123,6 +1191,7 @@ func TestWebChatSlashCommandPathRunsDoctorLive(t *testing.T) {
 	}
 }
 
+// TestShouldRunSuperpowerLive verifies the behavior covered by should run superpower live.
 func TestShouldRunSuperpowerLive(t *testing.T) {
 	output := `{"ok":true,"skill":{"name":"systematic-debugging","prompt":"Use systematic debugging now."}}`
 	if !shouldRunSuperpowerLive(`/superpower run systematic-debugging "login fails"`, output) {
@@ -1139,6 +1208,8 @@ func TestShouldRunSuperpowerLive(t *testing.T) {
 	}
 }
 
+// TestShouldRunSuperpowerLiveWithRenderedPluginOutput verifies the behavior covered by should
+// run superpower live with rendered plugin output.
 func TestShouldRunSuperpowerLiveWithRenderedPluginOutput(t *testing.T) {
 	output := `Plugin tool: superpower
   Plugin          superpower@bundled
@@ -1165,6 +1236,8 @@ func TestShouldRunSuperpowerLiveWithRenderedPluginOutput(t *testing.T) {
 	}
 }
 
+// TestBuildSuperpowerLivePromptUsesSkillPrompt verifies the behavior covered by build
+// superpower live prompt uses skill prompt.
 func TestBuildSuperpowerLivePromptUsesSkillPrompt(t *testing.T) {
 	output := `{"ok":true,"skill":{"name":"test-driven-development","prompt":"Use TDD. Task/context: add retry logic"}}`
 	prompt := buildSuperpowerLivePrompt(`/superpower run test-driven-development "add retry logic"`, output)
@@ -1183,6 +1256,8 @@ func TestBuildSuperpowerLivePromptUsesSkillPrompt(t *testing.T) {
 	}
 }
 
+// TestBuildGSDCodebaseMapLivePrompt verifies the behavior covered by build gsd codebase map
+// live prompt.
 func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
 	prompt := buildGSDCodebaseMapLivePrompt("/gsd map --focus arch", "GSD codebase explore\n  Codebase map    /tmp/project/.planning/codebase")
 	for _, want := range []string{
@@ -1201,6 +1276,8 @@ func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
 	}
 }
 
+// TestBuildGSDWebsiteCopyLivePrompt verifies the behavior covered by build gsd website copy
+// live prompt.
 func TestBuildGSDWebsiteCopyLivePrompt(t *testing.T) {
 	prompt := buildGSDWebsiteCopyLivePrompt(`/gsd copy https://example.com pricing`, "GSD website copy\n  Source URL      https://example.com\n  Copy dir        /tmp/copy")
 	for _, want := range []string{
@@ -1222,6 +1299,7 @@ func TestBuildGSDWebsiteCopyLivePrompt(t *testing.T) {
 	}
 }
 
+// TestBuildGSDDebugLivePrompt verifies the behavior covered by build gsd debug live prompt.
 func TestBuildGSDDebugLivePrompt(t *testing.T) {
 	prompt := buildGSDDebugLivePrompt(`/gsd debug "home page return 404"`, "GSD debug\n  Issue           home page return 404")
 	for _, want := range []string{
@@ -1240,6 +1318,7 @@ func TestBuildGSDDebugLivePrompt(t *testing.T) {
 	}
 }
 
+// TestBuildGSDImproveLivePrompt verifies the behavior covered by build gsd improve live prompt.
 func TestBuildGSDImproveLivePrompt(t *testing.T) {
 	prompt := buildGSDImproveLivePrompt(`/gsd improve "Find the next best improvement"`, "GSD improve\n  Improve dir     /tmp/improve")
 	for _, want := range []string{
@@ -1260,6 +1339,7 @@ func TestBuildGSDImproveLivePrompt(t *testing.T) {
 	}
 }
 
+// TestBuildGSDAutonomousLivePrompt verifies the behavior covered by build gsd autonomous live prompt.
 func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
 	prompt := buildGSDAutonomousLivePrompt("/gsd start", "GSD autonomous start\n  Phase dir       /tmp/phase")
 	for _, want := range []string{
@@ -1283,6 +1363,8 @@ func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
 	}
 }
 
+// TestEstimatedTUIContextWindowIncludesSlashOutput verifies the behavior covered by estimated
+// tui context window includes slash output.
 func TestEstimatedTUIContextWindowIncludesSlashOutput(t *testing.T) {
 	got := estimatedTUIContextWindow(nil, "unknown-local-model", 40)
 	if got.Used != 11 {
@@ -1293,6 +1375,7 @@ func TestEstimatedTUIContextWindowIncludesSlashOutput(t *testing.T) {
 	}
 }
 
+// TestParseAskUserQuestionInput verifies the behavior covered by parse ask user question input.
 func TestParseAskUserQuestionInput(t *testing.T) {
 	params, err := parseAskUserQuestionInput(`{"question":"Pick one","options":["a","b"]}`)
 	if err != nil {
@@ -1311,6 +1394,8 @@ func TestParseAskUserQuestionInput(t *testing.T) {
 	}
 }
 
+// TestRuntimeMaxIterationsUsesConfigOrMaximumDefault verifies the behavior covered by runtime
+// max iterations uses config or maximum default.
 func TestRuntimeMaxIterationsUsesConfigOrMaximumDefault(t *testing.T) {
 	cfg := &config.RuntimeFeatureConfig{MaxIterations: 12}
 	if got := runtimeMaxIterations(cfg); got != 12 {
@@ -1321,6 +1406,8 @@ func TestRuntimeMaxIterationsUsesConfigOrMaximumDefault(t *testing.T) {
 	}
 }
 
+// TestRuntimeAutoCompactionThresholdUsesConfigOrDefault verifies the behavior covered by
+// runtime auto compaction threshold uses config or default.
 func TestRuntimeAutoCompactionThresholdUsesConfigOrDefault(t *testing.T) {
 	cfg := &config.RuntimeFeatureConfig{
 		Compaction: config.CompactionConfig{InputTokenThreshold: 42_000},
@@ -1333,6 +1420,8 @@ func TestRuntimeAutoCompactionThresholdUsesConfigOrDefault(t *testing.T) {
 	}
 }
 
+// TestRuntimeParallelismConfigUsesPerformanceConfig verifies the behavior covered by runtime
+// parallelism config uses performance config.
 func TestRuntimeParallelismConfigUsesPerformanceConfig(t *testing.T) {
 	enabled := true
 	cfg := &config.RuntimeFeatureConfig{
@@ -1348,6 +1437,8 @@ func TestRuntimeParallelismConfigUsesPerformanceConfig(t *testing.T) {
 	}
 }
 
+// TestUnstreamedAssistantOutputKeepsShortFinalMessage verifies the behavior covered by
+// unstreamed assistant output keeps short final message.
 func TestUnstreamedAssistantOutputKeepsShortFinalMessage(t *testing.T) {
 	got := unstreamedAssistantOutput([]string{"I will inspect the page.", "ok"}, []string{"I will inspect the page."})
 	if got != "ok" {
@@ -1355,6 +1446,8 @@ func TestUnstreamedAssistantOutputKeepsShortFinalMessage(t *testing.T) {
 	}
 }
 
+// TestUnstreamedAssistantOutputSuppressesAlreadyStreamedShortMessage verifies the behavior
+// covered by unstreamed assistant output suppresses already streamed short message.
 func TestUnstreamedAssistantOutputSuppressesAlreadyStreamedShortMessage(t *testing.T) {
 	got := unstreamedAssistantOutput([]string{"ok"}, []string{"ok"})
 	if got != "" {
@@ -1362,6 +1455,8 @@ func TestUnstreamedAssistantOutputSuppressesAlreadyStreamedShortMessage(t *testi
 	}
 }
 
+// TestUnstreamedAssistantOutputHandlesDuplicateShortMessagesInOrder verifies the behavior
+// covered by unstreamed assistant output handles duplicate short messages in order.
 func TestUnstreamedAssistantOutputHandlesDuplicateShortMessagesInOrder(t *testing.T) {
 	got := unstreamedAssistantOutput([]string{"ok", "ok"}, []string{"ok"})
 	if got != "ok" {
@@ -1369,6 +1464,8 @@ func TestUnstreamedAssistantOutputHandlesDuplicateShortMessagesInOrder(t *testin
 	}
 }
 
+// TestTUIPermissionPrompterAllowsEscalationViaAskPrompt verifies the behavior covered by tui
+// permission prompter allows escalation via ask prompt.
 func TestTUIPermissionPrompterAllowsEscalationViaAskPrompt(t *testing.T) {
 	var question string
 	prompter := &tuiPermissionPrompter{
@@ -1396,6 +1493,8 @@ func TestTUIPermissionPrompterAllowsEscalationViaAskPrompt(t *testing.T) {
 	}
 }
 
+// TestTUIPermissionPrompterDeniesWhenPromptUnavailable verifies the behavior covered by tui
+// permission prompter denies when prompt unavailable.
 func TestTUIPermissionPrompterDeniesWhenPromptUnavailable(t *testing.T) {
 	prompter := &tuiPermissionPrompter{}
 	decision := prompter.Decide(&runtimepkg.PermissionRequest{
@@ -1412,18 +1511,24 @@ func TestTUIPermissionPrompterDeniesWhenPromptUnavailable(t *testing.T) {
 	}
 }
 
+// TestContextWindowMaxForRegisteredQwopusModel verifies the behavior covered by context window
+// max for registered qwopus model.
 func TestContextWindowMaxForRegisteredQwopusModel(t *testing.T) {
 	if got := contextWindowMaxForModel("qwopus3.6-27B-v1-preview"); got != 256_000 {
 		t.Fatalf("contextWindowMaxForModel qwopus = %d, want 256000", got)
 	}
 }
 
+// TestContextWindowMaxForUnknownModelDefaultsTo256K verifies the behavior covered by context
+// window max for unknown model defaults to 256 k.
 func TestContextWindowMaxForUnknownModelDefaultsTo256K(t *testing.T) {
 	if got := contextWindowMaxForModel("custom-openai-model"); got != 256_000 {
 		t.Fatalf("contextWindowMaxForModel unknown = %d, want 256000", got)
 	}
 }
 
+// TestMcpServerConfigsFromConfigIncludesDefaultMCPServers verifies the behavior covered by mcp
+// server configs from config includes default mcp servers.
 func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
 	cfg, err := config.LoadFromDir(t.TempDir())
@@ -1508,6 +1613,8 @@ type mcpServerConfigSummary struct {
 	headersHelper string
 }
 
+// TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub verifies the behavior covered by mcp
+// server configs from config falls back to default git hub.
 func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
 	servers := mcpServerConfigsFromConfig(config.McpConfigCollection{})
 	if len(servers) != 1 {
@@ -1524,6 +1631,8 @@ func TestMcpServerConfigsFromConfigFallsBackToDefaultGitHub(t *testing.T) {
 	}
 }
 
+// TestMcpServerConfigsFromConfigSupportsRemoteOAuth verifies the behavior covered by mcp
+// server configs from config supports remote o auth.
 func TestMcpServerConfigsFromConfigSupportsRemoteOAuth(t *testing.T) {
 	oauthClientID := "client-id"
 	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
@@ -1558,6 +1667,8 @@ func TestMcpServerConfigsFromConfigSupportsRemoteOAuth(t *testing.T) {
 	}
 }
 
+// TestMcpServerConfigsFromConfigSupportsRemoteHTTPWithoutOAuth verifies the behavior covered
+// by mcp server configs from config supports remote http without o auth.
 func TestMcpServerConfigsFromConfigSupportsRemoteHTTPWithoutOAuth(t *testing.T) {
 	helper := "printf '{\"X-Dynamic\":\"yes\"}'"
 	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
@@ -1588,6 +1699,8 @@ func TestMcpServerConfigsFromConfigSupportsRemoteHTTPWithoutOAuth(t *testing.T) 
 	}
 }
 
+// TestMcpServerConfigsFromConfigPreservesSSETransport verifies the behavior covered by mcp
+// server configs from config preserves sse transport.
 func TestMcpServerConfigsFromConfigPreservesSSETransport(t *testing.T) {
 	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
 		"remote": {
@@ -1610,6 +1723,8 @@ func TestMcpServerConfigsFromConfigPreservesSSETransport(t *testing.T) {
 	}
 }
 
+// TestMcpServerConfigsFromConfigSupportsWebSocket verifies the behavior covered by mcp server
+// configs from config supports web socket.
 func TestMcpServerConfigsFromConfigSupportsWebSocket(t *testing.T) {
 	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
 		"remote": {
@@ -1635,6 +1750,8 @@ func TestMcpServerConfigsFromConfigSupportsWebSocket(t *testing.T) {
 	}
 }
 
+// TestMcpServerConfigsFromConfigSupportsManagedProxy verifies the behavior covered by mcp
+// server configs from config supports managed proxy.
 func TestMcpServerConfigsFromConfigSupportsManagedProxy(t *testing.T) {
 	collection := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
 		"proxy": {
@@ -1660,6 +1777,9 @@ func TestMcpServerConfigsFromConfigSupportsManagedProxy(t *testing.T) {
 	}
 }
 
+// TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers verifies the
+// behavior covered by mcp server configs from runtime config appends only enabled plugin mcp
+// servers.
 func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *testing.T) {
 	root := t.TempDir()
 	externalDir := filepath.Join(root, "external")
@@ -1729,6 +1849,7 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	}
 }
 
+// TestRegisterLspServersFromConfig verifies the behavior covered by register lsp servers from config.
 func TestRegisterLspServersFromConfig(t *testing.T) {
 	reg := runtimepkg.GetLspRegistry()
 	defer reg.Disconnect("go")
@@ -1778,6 +1899,8 @@ func TestRegisterLspServersFromConfig(t *testing.T) {
 	}
 }
 
+// TestRegisterDefaultLspServersDiscoversInstalledCommands verifies the behavior covered by
+// register default lsp servers discovers installed commands.
 func TestRegisterDefaultLspServersDiscoversInstalledCommands(t *testing.T) {
 	reg := runtimepkg.GetLspRegistry()
 	for _, language := range []string{"go", "rust", "typescript", "javascript", "python", "lua"} {
@@ -1820,6 +1943,8 @@ func TestRegisterDefaultLspServersDiscoversInstalledCommands(t *testing.T) {
 	}
 }
 
+// TestRegisterDefaultLspServersDiscoversProjectLocalTypeScriptServer verifies the behavior
+// covered by register default lsp servers discovers project local type script server.
 func TestRegisterDefaultLspServersDiscoversProjectLocalTypeScriptServer(t *testing.T) {
 	reg := runtimepkg.GetLspRegistry()
 	for _, language := range []string{"go", "rust", "typescript", "javascript", "python", "lua"} {
@@ -1853,6 +1978,8 @@ func TestRegisterDefaultLspServersDiscoversProjectLocalTypeScriptServer(t *testi
 	}
 }
 
+// TestRegisterDefaultLspServersDiscoversGoplsFromGOBIN verifies the behavior covered by
+// register default lsp servers discovers gopls from gobin.
 func TestRegisterDefaultLspServersDiscoversGoplsFromGOBIN(t *testing.T) {
 	reg := runtimepkg.GetLspRegistry()
 	reg.Disconnect("go")
@@ -1889,6 +2016,7 @@ func TestRegisterDefaultLspServersDiscoversGoplsFromGOBIN(t *testing.T) {
 	}
 }
 
+// containsString implements the contains string operation.
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {
@@ -2092,6 +2220,7 @@ func TestInitCommand_ClauMdContent(t *testing.T) {
 	}
 }
 
+// assertFileExists implements the assert file exists operation.
 func assertFileExists(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Stat(path); os.IsNotExist(err) {
@@ -2106,6 +2235,7 @@ func TestPrintVersion_Text(t *testing.T) {
 	printVersion(0) // OutputText = 0 via cli.OutputFormat
 }
 
+// TestPrintVersion_JSON verifies the behavior covered by print version json.
 func TestPrintVersion_JSON(t *testing.T) {
 	output := captureStdout(func() {
 		printVersion(1)
@@ -2136,6 +2266,7 @@ func TestPrintStatus_Text(t *testing.T) {
 	}
 }
 
+// TestPrintStatus_JSON verifies the behavior covered by print status json.
 func TestPrintStatus_JSON(t *testing.T) {
 	output := captureStdout(func() {
 		printStatus("claude-opus-4-6", 1, 1) // workspace-write, json format
@@ -2169,6 +2300,7 @@ func TestPrintSandboxStatus_Text(t *testing.T) {
 	}
 }
 
+// TestPrintSandboxStatus_JSON verifies the behavior covered by print sandbox status json.
 func TestPrintSandboxStatus_JSON(t *testing.T) {
 	output := captureStdout(func() {
 		printSandboxStatus(1)
@@ -2185,6 +2317,8 @@ func TestPrintSandboxStatus_JSON(t *testing.T) {
 	}
 }
 
+// TestPrintSandboxStatusUsesProjectConfig verifies the behavior covered by print sandbox
+// status uses project config.
 func TestPrintSandboxStatusUsesProjectConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2260,6 +2394,7 @@ func TestRunDoctor_Text(t *testing.T) {
 	}
 }
 
+// TestRunDoctor_JSON verifies the behavior covered by run doctor json.
 func TestRunDoctor_JSON(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -2307,6 +2442,7 @@ func TestPrintAcpStatus_Text(t *testing.T) {
 	}
 }
 
+// TestPrintAcpStatus_JSON verifies the behavior covered by print acp status json.
 func TestPrintAcpStatus_JSON(t *testing.T) {
 	output := captureStdout(func() {
 		printAcpStatus(1)
@@ -2323,6 +2459,7 @@ func TestPrintAcpStatus_JSON(t *testing.T) {
 	}
 }
 
+// TestRunAcpxCommandHelp_Text verifies the behavior covered by run acpx command help text.
 func TestRunAcpxCommandHelp_Text(t *testing.T) {
 	output := captureStdout(func() {
 		if err := runAcpxCommand([]string{"help"}, 0); err != nil {
@@ -2334,6 +2471,7 @@ func TestRunAcpxCommandHelp_Text(t *testing.T) {
 	}
 }
 
+// TestRunAcpxCommandHelp_JSON verifies the behavior covered by run acpx command help json.
 func TestRunAcpxCommandHelp_JSON(t *testing.T) {
 	output := captureStdout(func() {
 		if err := runAcpxCommand(nil, 1); err != nil {
@@ -2349,6 +2487,7 @@ func TestRunAcpxCommandHelp_JSON(t *testing.T) {
 	}
 }
 
+// TestAcpxReplSlashArgs verifies the behavior covered by acpx repl slash args.
 func TestAcpxReplSlashArgs(t *testing.T) {
 	plan, err := acpxpkg.BuildReplPlan([]string{"codex", "-s", "debug"})
 	if err != nil {
@@ -2374,6 +2513,8 @@ func TestAcpxReplSlashArgs(t *testing.T) {
 	}
 }
 
+// TestRunAcpxReplHelpDoesNotRequireTTY verifies the behavior covered by run acpx repl help
+// does not require tty.
 func TestRunAcpxReplHelpDoesNotRequireTTY(t *testing.T) {
 	output := captureStdout(func() {
 		if err := runAcpxRepl([]string{"--help"}, 0); err != nil {
@@ -2403,6 +2544,7 @@ func TestRunWorkerState_NotFound(t *testing.T) {
 	}
 }
 
+// TestRunWorkerState_Text verifies the behavior covered by run worker state text.
 func TestRunWorkerState_Text(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2423,6 +2565,7 @@ func TestRunWorkerState_Text(t *testing.T) {
 	}
 }
 
+// TestRunWorkerState_JSON verifies the behavior covered by run worker state json.
 func TestRunWorkerState_JSON(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2443,6 +2586,7 @@ func TestRunWorkerState_JSON(t *testing.T) {
 	}
 }
 
+// TestRunWorkerState_InvalidJSON verifies the behavior covered by run worker state invalid json.
 func TestRunWorkerState_InvalidJSON(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2480,6 +2624,7 @@ func TestJsonString(t *testing.T) {
 	}
 }
 
+// TestJsonString_EscapesQuotes verifies the behavior covered by json string escapes quotes.
 func TestJsonString_EscapesQuotes(t *testing.T) {
 	sayHi := `say "hi"`
 	got := jsonString(sayHi)
@@ -2513,6 +2658,8 @@ func TestFindConfigDir_WithTastecodeDir(t *testing.T) {
 	}
 }
 
+// TestFindConfigDir_FallsBackToHome verifies the behavior covered by find config dir falls
+// back to home.
 func TestFindConfigDir_FallsBackToHome(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2542,6 +2689,7 @@ func TestDetectGitRepo_InGitRepo(t *testing.T) {
 	}
 }
 
+// TestDetectGitRepo_InSubdirectory verifies the behavior covered by detect git repo in subdirectory.
 func TestDetectGitRepo_InSubdirectory(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.MkdirAll(filepath.Join(tmpDir, ".git"), 0755)
@@ -2557,6 +2705,7 @@ func TestDetectGitRepo_InSubdirectory(t *testing.T) {
 	}
 }
 
+// TestDetectGitRepo_NotInGitRepo verifies the behavior covered by detect git repo not in git repo.
 func TestDetectGitRepo_NotInGitRepo(t *testing.T) {
 	tmpDir := t.TempDir()
 	// No .git directory.
@@ -2566,6 +2715,7 @@ func TestDetectGitRepo_NotInGitRepo(t *testing.T) {
 	}
 }
 
+// TestDetectGitRepo_GitFallback verifies the behavior covered by detect git repo git fallback.
 func TestDetectGitRepo_GitFallback(t *testing.T) {
 	// This test uses the current workspace which IS a git repo.
 	cwd, _ := os.Getwd()
@@ -2589,6 +2739,7 @@ func TestDetectProjectType_Rust(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_Go verifies the behavior covered by detect project type go.
 func TestDetectProjectType_Go(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module test\n"), 0644)
@@ -2598,6 +2749,7 @@ func TestDetectProjectType_Go(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_Node verifies the behavior covered by detect project type node.
 func TestDetectProjectType_Node(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "package.json"), []byte(`{}`), 0644)
@@ -2607,6 +2759,7 @@ func TestDetectProjectType_Node(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_Python verifies the behavior covered by detect project type python.
 func TestDetectProjectType_Python(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "pyproject.toml"), []byte("[project]\nname = \"test\""), 0644)
@@ -2616,6 +2769,8 @@ func TestDetectProjectType_Python(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_PythonSetupPy verifies the behavior covered by detect project type
+// python setup py.
 func TestDetectProjectType_PythonSetupPy(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "setup.py"), []byte("from setuptools import setup\n"), 0644)
@@ -2625,6 +2780,7 @@ func TestDetectProjectType_PythonSetupPy(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_JavaMaven verifies the behavior covered by detect project type java maven.
 func TestDetectProjectType_JavaMaven(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "pom.xml"), []byte(`<project></project>`), 0644)
@@ -2634,6 +2790,7 @@ func TestDetectProjectType_JavaMaven(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_JavaGradle verifies the behavior covered by detect project type java gradle.
 func TestDetectProjectType_JavaGradle(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "build.gradle"), []byte(`plugins {}`), 0644)
@@ -2643,6 +2800,7 @@ func TestDetectProjectType_JavaGradle(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_Ruby verifies the behavior covered by detect project type ruby.
 func TestDetectProjectType_Ruby(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "Gemfile"), []byte(`source 'https://rubygems.org'`), 0644)
@@ -2652,6 +2810,7 @@ func TestDetectProjectType_Ruby(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_Unknown verifies the behavior covered by detect project type unknown.
 func TestDetectProjectType_Unknown(t *testing.T) {
 	tmpDir := t.TempDir()
 	// No project files.
@@ -2661,6 +2820,7 @@ func TestDetectProjectType_Unknown(t *testing.T) {
 	}
 }
 
+// TestDetectProjectType_Priority verifies the behavior covered by detect project type priority.
 func TestDetectProjectType_Priority(t *testing.T) {
 	// Rust takes priority over Go when both exist.
 	tmpDir := t.TempDir()
@@ -2683,6 +2843,7 @@ func TestFileExists_True(t *testing.T) {
 	}
 }
 
+// TestFileExists_False verifies the behavior covered by file exists false.
 func TestFileExists_False(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "nope.txt")
@@ -2705,6 +2866,7 @@ func TestListSessions_NoSessions(t *testing.T) {
 	}
 }
 
+// TestListSessions_WithSession verifies the behavior covered by list sessions with session.
 func TestListSessions_WithSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	sessDir := filepath.Join(tmpDir, ".tastecode")
@@ -2724,6 +2886,7 @@ func TestListSessions_WithSession(t *testing.T) {
 	}
 }
 
+// TestListSessions_ParseError verifies the behavior covered by list sessions parse error.
 func TestListSessions_ParseError(t *testing.T) {
 	tmpDir := t.TempDir()
 	sessDir := filepath.Join(tmpDir, ".tastecode")
@@ -2808,6 +2971,8 @@ func TestHandleInitCommand_NewDir(t *testing.T) {
 	}
 }
 
+// TestRunSkillsCommandListsAndShowsProjectSkills verifies the behavior covered by run skills
+// command lists and shows project skills.
 func TestRunSkillsCommandListsAndShowsProjectSkills(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("HOME", filepath.Join(tmpDir, "home"))
@@ -2846,6 +3011,7 @@ func TestRunSkillsCommandListsAndShowsProjectSkills(t *testing.T) {
 	}
 }
 
+// TestHandleInitCommand_InGitRepo verifies the behavior covered by handle init command in git repo.
 func TestHandleInitCommand_InGitRepo(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2867,6 +3033,7 @@ func TestHandleInitCommand_InGitRepo(t *testing.T) {
 	}
 }
 
+// TestHandleInitCommand_Idempotent verifies the behavior covered by handle init command idempotent.
 func TestHandleInitCommand_Idempotent(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2902,6 +3069,7 @@ func TestHandleInitCommand_Idempotent(t *testing.T) {
 	}
 }
 
+// TestHandleInitCommand_GoProject verifies the behavior covered by handle init command go project.
 func TestHandleInitCommand_GoProject(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2934,6 +3102,7 @@ func writeReplConfig(t *testing.T, dir string, baseURL string) {
 	}
 }
 
+// withStdin implements the with stdin operation.
 func withStdin(t *testing.T, input string, fn func()) {
 	t.Helper()
 	oldStdin := os.Stdin
@@ -2955,6 +3124,7 @@ func withStdin(t *testing.T, input string, fn func()) {
 	fn()
 }
 
+// replSessionFiles implements the repl session files operation.
 func replSessionFiles(t *testing.T, dir string) []string {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join(dir, ".tastecode", "sessions", "*", "*.jsonl"))
@@ -2964,6 +3134,8 @@ func replSessionFiles(t *testing.T, dir string) []string {
 	return matches
 }
 
+// TestRunRepl_ExitPersistsManagedSession verifies the behavior covered by run repl exit
+// persists managed session.
 func TestRunRepl_ExitPersistsManagedSession(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -2990,6 +3162,8 @@ func TestRunRepl_ExitPersistsManagedSession(t *testing.T) {
 	}
 }
 
+// TestRunRepl_HelpSlashCommandDoesNotCallProvider verifies the behavior covered by run repl
+// help slash command does not call provider.
 func TestRunRepl_HelpSlashCommandDoesNotCallProvider(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3018,6 +3192,8 @@ func TestRunRepl_HelpSlashCommandDoesNotCallProvider(t *testing.T) {
 	}
 }
 
+// TestRunRepl_UserPromptRunsConversationAndPersists verifies the behavior covered by run repl
+// user prompt runs conversation and persists.
 func TestRunRepl_UserPromptRunsConversationAndPersists(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3061,6 +3237,8 @@ func TestRunRepl_UserPromptRunsConversationAndPersists(t *testing.T) {
 	}
 }
 
+// TestLoadPromptRepositorySessionImportsLegacyIntoSQLite verifies the behavior covered by load
+// prompt repository session imports legacy into sq lite.
 func TestLoadPromptRepositorySessionImportsLegacyIntoSQLite(t *testing.T) {
 	cwd := t.TempDir()
 	configDir := filepath.Join(cwd, ".tastecode")
@@ -3128,6 +3306,7 @@ func TestResumeSession_Text(t *testing.T) {
 	}
 }
 
+// TestResumeSession_JSON verifies the behavior covered by resume session json.
 func TestResumeSession_JSON(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3152,6 +3331,7 @@ func TestResumeSession_JSON(t *testing.T) {
 	}
 }
 
+// TestResumeSession_Latest verifies the behavior covered by resume session latest.
 func TestResumeSession_Latest(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3171,6 +3351,7 @@ func TestResumeSession_Latest(t *testing.T) {
 	}
 }
 
+// TestResumeSession_Last verifies the behavior covered by resume session last.
 func TestResumeSession_Last(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3190,6 +3371,7 @@ func TestResumeSession_Last(t *testing.T) {
 	}
 }
 
+// TestResumeSession_WithCommands verifies the behavior covered by resume session with commands.
 func TestResumeSession_WithCommands(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3213,6 +3395,8 @@ func TestResumeSession_WithCommands(t *testing.T) {
 	}
 }
 
+// TestResumeSession_LoadsSQLiteConfiguredSessionByID verifies the behavior covered by resume
+// session loads sq lite configured session by id.
 func TestResumeSession_LoadsSQLiteConfiguredSessionByID(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -3278,6 +3462,7 @@ func TestExportSession_TextToStdout(t *testing.T) {
 	}
 }
 
+// TestExportSession_ToFile verifies the behavior covered by export session to file.
 func TestExportSession_ToFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3314,6 +3499,7 @@ func TestExportSession_ToFile(t *testing.T) {
 	}
 }
 
+// TestExportSession_JSONToFile verifies the behavior covered by export session json to file.
 func TestExportSession_JSONToFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3339,6 +3525,7 @@ func TestExportSession_JSONToFile(t *testing.T) {
 	}
 }
 
+// TestExportSession_JSONToStdout verifies the behavior covered by export session json to stdout.
 func TestExportSession_JSONToStdout(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3367,6 +3554,8 @@ func TestExportSession_JSONToStdout(t *testing.T) {
 	}
 }
 
+// TestExportSession_ToolUseInExport verifies the behavior covered by export session tool use
+// in export.
 func TestExportSession_ToolUseInExport(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3396,6 +3585,7 @@ func TestExportSession_ToolUseInExport(t *testing.T) {
 	}
 }
 
+// TestExportSession_ToolResultError verifies the behavior covered by export session tool result error.
 func TestExportSession_ToolResultError(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3417,6 +3607,7 @@ func TestExportSession_ToolResultError(t *testing.T) {
 	}
 }
 
+// TestExportSession_ExportLatest verifies the behavior covered by export session export latest.
 func TestExportSession_ExportLatest(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3440,6 +3631,7 @@ func TestExportSession_ExportLatest(t *testing.T) {
 	}
 }
 
+// TestExportSession_ExportLast verifies the behavior covered by export session export last.
 func TestExportSession_ExportLast(t *testing.T) {
 	tmpDir := t.TempDir()
 	origWd, _ := os.Getwd()
@@ -3460,6 +3652,8 @@ func TestExportSession_ExportLast(t *testing.T) {
 	}
 }
 
+// TestExportSession_ExportsSQLiteSessionAsJSONL verifies the behavior covered by export
+// session exports sq lite session as jsonl.
 func TestExportSession_ExportsSQLiteSessionAsJSONL(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -3505,6 +3699,8 @@ func TestExportSession_ExportsSQLiteSessionAsJSONL(t *testing.T) {
 	}
 }
 
+// TestSessionPersistenceCommandMigratesJSONLToSQLite verifies the behavior covered by session
+// persistence command migrates jsonl to sq lite.
 func TestSessionPersistenceCommandMigratesJSONLToSQLite(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -3546,6 +3742,8 @@ func TestSessionPersistenceCommandMigratesJSONLToSQLite(t *testing.T) {
 	}
 }
 
+// TestSessionPersistenceCommandRestoresSQLiteToJSONL verifies the behavior covered by session
+// persistence command restores sq lite to jsonl.
 func TestSessionPersistenceCommandRestoresSQLiteToJSONL(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -3620,6 +3818,8 @@ func TestHandleSessionCommand_NoArgs(t *testing.T) {
 	}
 }
 
+// TestHandleSessionCommand_UnknownSubcommand verifies the behavior covered by handle session
+// command unknown subcommand.
 func TestHandleSessionCommand_UnknownSubcommand(t *testing.T) {
 	savedArgs := os.Args
 	os.Args = []string{"tastecode-go", "session", "delete"}
@@ -3634,6 +3834,8 @@ func TestHandleSessionCommand_UnknownSubcommand(t *testing.T) {
 	}
 }
 
+// TestHandleSessionCommand_List_NoSessions verifies the behavior covered by handle session
+// command list no sessions.
 func TestHandleSessionCommand_List_NoSessions(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
@@ -3658,6 +3860,8 @@ func TestHandleSessionCommand_List_NoSessions(t *testing.T) {
 	}
 }
 
+// TestHandleSessionCommand_Load_AbsolutePath verifies the behavior covered by handle session
+// command load absolute path.
 func TestHandleSessionCommand_Load_AbsolutePath(t *testing.T) {
 	savedArgs := os.Args
 	tmpDir := t.TempDir()
@@ -3676,6 +3880,8 @@ func TestHandleSessionCommand_Load_AbsolutePath(t *testing.T) {
 	}
 }
 
+// TestHandleSessionCommand_List_WithSessions verifies the behavior covered by handle session
+// command list with sessions.
 func TestHandleSessionCommand_List_WithSessions(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
@@ -3730,6 +3936,8 @@ func TestHandleConfigCommand_Default(t *testing.T) {
 	}
 }
 
+// TestHandleConfigCommand_NoSettings verifies the behavior covered by handle config command no
+// settings.
 func TestHandleConfigCommand_NoSettings(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
@@ -3756,6 +3964,8 @@ func TestHandleConfigCommand_NoSettings(t *testing.T) {
 	}
 }
 
+// TestHandleConfigCommand_WithBaseURL verifies the behavior covered by handle config command
+// with base url.
 func TestHandleConfigCommand_WithBaseURL(t *testing.T) {
 	origWd, _ := os.Getwd()
 	tmpDir := t.TempDir()
@@ -3826,6 +4036,8 @@ func captureStdout(fn func(), t *testing.T) string {
 	return string(data)
 }
 
+// TestDoctorMCPCommandChecksTreatsCloudflareHTTPAsRemoteEndpoint verifies the behavior covered
+// by doctor mcp command checks treats cloudflare http as remote endpoint.
 func TestDoctorMCPCommandChecksTreatsCloudflareHTTPAsRemoteEndpoint(t *testing.T) {
 	t.Setenv("CLOUDFLARE_API_TOKEN", "")
 	helpers := `printf '{"Authorization":"Bearer %s"}' "$CLOUDFLARE_API_TOKEN"`
@@ -3873,6 +4085,7 @@ func TestDoctorMCPCommandChecksTreatsCloudflareHTTPAsRemoteEndpoint(t *testing.T
 	}
 }
 
+// TestGatewayCommandRecognized verifies the behavior covered by gateway command recognized.
 func TestGatewayCommandRecognized(t *testing.T) {
 	args := []string{"tastecode", "gateway", "--addr", "127.0.0.1:0"}
 	mode, addr := classifyGatewayCommandForTest(args)
@@ -3884,6 +4097,7 @@ func TestGatewayCommandRecognized(t *testing.T) {
 	}
 }
 
+// TestNewGatewaySuperpowerService verifies the behavior covered by new gateway superpower service.
 func TestNewGatewaySuperpowerService(t *testing.T) {
 	repo := gatewaypkg.NewMemoryRepository()
 	now := time.Unix(1700000000, 0).UTC()
@@ -3893,6 +4107,9 @@ func TestNewGatewaySuperpowerService(t *testing.T) {
 		t.Fatalf("expected superpower service")
 	}
 }
+
+// TestMonitorAgentConfigFromFeatureConfig verifies the behavior covered by monitor agent
+// config from feature config.
 func TestMonitorAgentConfigFromFeatureConfig(t *testing.T) {
 	feature := config.RuntimeFeatureConfig{
 		Monitor: config.MonitorConfig{
@@ -3914,6 +4131,8 @@ func TestMonitorAgentConfigFromFeatureConfig(t *testing.T) {
 	}
 }
 
+// TestMonitorAgentConfigDisabledWhenIncomplete verifies the behavior covered by monitor agent
+// config disabled when incomplete.
 func TestMonitorAgentConfigDisabledWhenIncomplete(t *testing.T) {
 	feature := config.RuntimeFeatureConfig{Monitor: config.MonitorConfig{Enabled: true, Token: "secret"}}
 	_, ok := monitorAgentConfigFromFeature(feature, "/tmp/work", "anthropic", "claude")
@@ -3922,6 +4141,8 @@ func TestMonitorAgentConfigDisabledWhenIncomplete(t *testing.T) {
 	}
 }
 
+// TestStartTailnetMonitorServerServesCoordinatorHandler verifies the behavior covered by start
+// tailnet monitor server serves coordinator handler.
 func TestStartTailnetMonitorServerServesCoordinatorHandler(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -3972,6 +4193,8 @@ func TestStartTailnetMonitorServerServesCoordinatorHandler(t *testing.T) {
 	}
 }
 
+// TestTailnetRuntimeConfigFromFeature verifies the behavior covered by tailnet runtime config
+// from feature.
 func TestTailnetRuntimeConfigFromFeature(t *testing.T) {
 	cfg, ok := tailnetRuntimeConfigFromFeature(config.TailscaleConfig{
 		Enabled:         true,
@@ -3995,6 +4218,8 @@ func TestTailnetRuntimeConfigFromFeature(t *testing.T) {
 	}
 }
 
+// TestTailnetRuntimeConfigPreservesExplicitFunnelPort verifies the behavior covered by tailnet
+// runtime config preserves explicit funnel port.
 func TestTailnetRuntimeConfigPreservesExplicitFunnelPort(t *testing.T) {
 	cfg, ok := tailnetRuntimeConfigFromFeature(config.TailscaleConfig{
 		Enabled:         true,
@@ -4010,6 +4235,8 @@ func TestTailnetRuntimeConfigPreservesExplicitFunnelPort(t *testing.T) {
 	}
 }
 
+// TestTailnetRuntimeConfigDefaultsHostnameAndStateDir verifies the behavior covered by tailnet
+// runtime config defaults hostname and state dir.
 func TestTailnetRuntimeConfigDefaultsHostnameAndStateDir(t *testing.T) {
 	cfg, ok := tailnetRuntimeConfigFromFeature(config.TailscaleConfig{Enabled: true, ListenPort: 8765}, "/tmp/work")
 	if !ok {
@@ -4023,6 +4250,8 @@ func TestTailnetRuntimeConfigDefaultsHostnameAndStateDir(t *testing.T) {
 	}
 }
 
+// TestTailnetAdminConfigFromFeature verifies the behavior covered by tailnet admin config from
+// feature.
 func TestTailnetAdminConfigFromFeature(t *testing.T) {
 	adminCfg, ok := tailnetAdminConfigFromFeature(config.TailscaleConfig{
 		AdminAPI: config.TailscaleAdminAPIConfig{
@@ -4045,6 +4274,7 @@ func TestTailnetAdminConfigFromFeature(t *testing.T) {
 	}
 }
 
+// TestRuntimePprofTokenFromFeature verifies the behavior covered by runtime pprof token from feature.
 func TestRuntimePprofTokenFromFeature(t *testing.T) {
 	feature := config.RuntimeFeatureConfig{Monitor: config.MonitorConfig{Enabled: true, Token: " secret "}}
 	if got := runtimePprofTokenFromFeature(feature); got != "secret" {

@@ -156,6 +156,8 @@ func LatestToolResult(rawBody string) (string, bool) {
 	return latestToolResult(rawBody)
 }
 
+// MockAnthropicService.handleRequest implements the handle request operation for the
+// MockAnthropicService receiver.
 func (m *MockAnthropicService) handleRequest(w http.ResponseWriter, r *http.Request) {
 	// Read the full body
 	bodyBytes, err := io.ReadAll(r.Body)
@@ -426,6 +428,7 @@ func toolResultsByNamed(rawBody string) map[string]string {
 
 const defaultModel = "claude-sonnet-4-6"
 
+// requestIDFor implements the request id for operation.
 func requestIDFor(s Scenario) string {
 	switch s {
 	case ScenarioStreamingText:
@@ -457,11 +460,13 @@ func requestIDFor(s Scenario) string {
 	}
 }
 
+// uniqueMessageID implements the unique message id operation.
 func uniqueMessageID() string {
 	nanos := time.Now().UnixNano()
 	return fmt.Sprintf("msg_%d", nanos)
 }
 
+// usageJSON implements the usage json operation.
 func usageJSON(inputTokens, outputTokens uint32) string {
 	return fmt.Sprintf(
 		`{"input_tokens":%d,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":%d}`,
@@ -469,6 +474,7 @@ func usageJSON(inputTokens, outputTokens uint32) string {
 	)
 }
 
+// appendSSE implements the append sse operation.
 func appendSSE(buf *strings.Builder, event string, payload string) {
 	buf.WriteString("event: ")
 	buf.WriteString(event)
@@ -478,6 +484,7 @@ func appendSSE(buf *strings.Builder, event string, payload string) {
 	buf.WriteString("\n\n")
 }
 
+// streamingTextSSE implements the streaming text sse operation.
 func streamingTextSSE() string {
 	var buf strings.Builder
 	msgID := "msg_streaming_text"
@@ -498,6 +505,7 @@ func streamingTextSSE() string {
 	return buf.String()
 }
 
+// toolUseSSE implements the tool use sse operation.
 func toolUseSSE(toolID, toolName, jsonChunk string) string {
 	var buf strings.Builder
 	msgID := "msg_" + toolID
@@ -520,6 +528,7 @@ func toolUseSSE(toolID, toolName, jsonChunk string) string {
 	return buf.String()
 }
 
+// toolUsesSSE implements the tool uses sse operation.
 func toolUsesSSE(uses []struct{ id, name, chunks string }) string {
 	var buf strings.Builder
 	firstID := "msg_tool_use"
@@ -549,10 +558,12 @@ func toolUsesSSE(uses []struct{ id, name, chunks string }) string {
 	return buf.String()
 }
 
+// finalTextSSE implements the final text sse operation.
 func finalTextSSE(text string) string {
 	return finalTextSSEWithUsage(text, 14, 7)
 }
 
+// finalTextSSEWithUsage implements the final text sse with usage operation.
 func finalTextSSEWithUsage(text string, inputTokens, outputTokens uint32) string {
 	var buf strings.Builder
 	msgID := uniqueMessageID()
@@ -574,6 +585,7 @@ func finalTextSSEWithUsage(text string, inputTokens, outputTokens uint32) string
 	return buf.String()
 }
 
+// textMessageResponse implements the text message response operation.
 func textMessageResponse(id, text string, inputTokens, outputTokens uint32) string {
 	content := fmt.Sprintf(`[{"type":"text","text":"%s"}]`,
 		strings.ReplaceAll(text, `"`, `\"`))
@@ -813,6 +825,7 @@ func buildMessageResponse(scenario Scenario, rawBody string) string {
 	}
 }
 
+// toolMessageResponse implements the tool message response operation.
 func toolMessageResponse(id, toolID, toolName, inputJSON string) string {
 	content := fmt.Sprintf(
 		`[{"type":"tool_use","id":"%s","name":"%s","input":%s}]`,
@@ -822,6 +835,7 @@ func toolMessageResponse(id, toolID, toolName, inputJSON string) string {
 		id, content, defaultModel, usageJSON(10, 3))
 }
 
+// multiToolMessageResponse implements the multi tool message response operation.
 func multiToolMessageResponse(id, rawBody string) string {
 	results := toolResultsByNamed(rawBody)
 	readOutput, hasRead := results["read_file"]
@@ -868,6 +882,7 @@ func extractReadContent(toolOutput string) string {
 	return rest[:endQuote]
 }
 
+// extractNumMatches implements the extract num matches operation.
 func extractNumMatches(toolOutput string) int {
 	// Look for numMatches field
 	start := strings.Index(toolOutput, `"numMatches"`)
@@ -906,6 +921,7 @@ func extractNumMatches(toolOutput string) int {
 	return n
 }
 
+// extractFilePath implements the extract file path operation.
 func extractFilePath(toolOutput string) string {
 	start := strings.Index(toolOutput, `"filePath"`)
 	if start < 0 {
@@ -932,6 +948,7 @@ func extractFilePath(toolOutput string) string {
 	return rest[:endQuote]
 }
 
+// extractBashStdout implements the extract bash stdout operation.
 func extractBashStdout(toolOutput string) string {
 	start := strings.Index(toolOutput, `"stdout"`)
 	if start < 0 {
@@ -955,6 +972,7 @@ func extractBashStdout(toolOutput string) string {
 	return rest[:endQuote]
 }
 
+// extractPluginMessage implements the extract plugin message operation.
 func extractPluginMessage(toolOutput string) string {
 	// Look for "input":{"message":"..."}
 	start := strings.Index(toolOutput, `"message"`)

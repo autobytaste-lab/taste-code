@@ -53,6 +53,7 @@ void main() {
       final summary = ConversationSummary.fromChat(chat, active: true);
 
       expect(item.preview, 'latest response');
+      expect(item.promptSummary, 'first prompt');
       expect(item.updatedAt, latest);
       expect(summary.preview, 'latest response');
       expect(summary.updatedAt, latest);
@@ -3558,7 +3559,8 @@ Selected browser element context:
 
     final notice = formatRuntimeCompactionNotice(compaction);
     expect(notice, contains('context compacted'));
-    expect(notice, contains('reason: emergency threshold compact'));
+    expect(notice, isNot(contains('reason:')));
+    expect(notice, isNot(contains('emergency threshold compact')));
     expect(notice, contains('120k -> 32k'));
     expect(notice, contains('removed 3 messages'));
     expect(notice, contains('continuing'));

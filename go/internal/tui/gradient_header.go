@@ -106,6 +106,7 @@ func (s *StreamingToolHeader) Header() string {
 	return GradientToolHeader(s.displayName, "", s.frame)
 }
 
+// absInt implements the abs int operation.
 func absInt(n int) int {
 	if n < 0 {
 		return -n

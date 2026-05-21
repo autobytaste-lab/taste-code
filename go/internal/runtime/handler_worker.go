@@ -30,6 +30,7 @@ type workerCreateParams struct {
 	PreferredCapabilities []string `json:"preferred_capabilities,omitempty"`
 }
 
+// handleWorkerCreate implements the handle worker create operation.
 func handleWorkerCreate(input string) (string, error) {
 	var params workerCreateParams
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -49,6 +50,7 @@ func handleWorkerCreate(input string) (string, error) {
 	return toJSON(worker)
 }
 
+// handleWorkerGet implements the handle worker get operation.
 func handleWorkerGet(input string) (string, error) {
 	var params struct {
 		WorkerID string `json:"worker_id"`
@@ -66,6 +68,7 @@ func handleWorkerGet(input string) (string, error) {
 	return toJSON(worker)
 }
 
+// resolveWorkerModelRoute implements the resolve worker model route operation.
 func resolveWorkerModelRoute(params workerCreateParams) (*WorkerModelRoute, error) {
 	cfg, err := config.LoadFromDir(params.Cwd)
 	if err != nil {
@@ -98,6 +101,7 @@ func resolveWorkerModelRoute(params workerCreateParams) (*WorkerModelRoute, erro
 	return workerModelRouteFromDecision(decision), nil
 }
 
+// workerModelRouteFromDecision implements the worker model route from decision operation.
 func workerModelRouteFromDecision(decision modelrouting.RouteDecision) *WorkerModelRoute {
 	route := &WorkerModelRoute{
 		RequiredCapabilities:  capabilityStrings(decision.RequiredCapabilities),
@@ -123,6 +127,7 @@ func workerModelRouteFromDecision(decision modelrouting.RouteDecision) *WorkerMo
 	return route
 }
 
+// handleWorkerObserve implements the handle worker observe operation.
 func handleWorkerObserve(input string) (string, error) {
 	var params struct {
 		WorkerID   string `json:"worker_id"`
@@ -141,6 +146,7 @@ func handleWorkerObserve(input string) (string, error) {
 	return toJSON(worker)
 }
 
+// handleWorkerResolveTrust implements the handle worker resolve trust operation.
 func handleWorkerResolveTrust(input string) (string, error) {
 	var params struct {
 		WorkerID string `json:"worker_id"`
@@ -158,6 +164,7 @@ func handleWorkerResolveTrust(input string) (string, error) {
 	return toJSON(worker)
 }
 
+// handleWorkerAwaitReady implements the handle worker await ready operation.
 func handleWorkerAwaitReady(input string) (string, error) {
 	var params struct {
 		WorkerID string `json:"worker_id"`
@@ -175,6 +182,7 @@ func handleWorkerAwaitReady(input string) (string, error) {
 	return toJSON(snapshot)
 }
 
+// handleWorkerSendPrompt implements the handle worker send prompt operation.
 func handleWorkerSendPrompt(input string) (string, error) {
 	var params struct {
 		WorkerID    string             `json:"worker_id"`
@@ -198,6 +206,7 @@ func handleWorkerSendPrompt(input string) (string, error) {
 	return toJSON(worker)
 }
 
+// handleWorkerRestart implements the handle worker restart operation.
 func handleWorkerRestart(input string) (string, error) {
 	var params struct {
 		WorkerID string `json:"worker_id"`
@@ -215,6 +224,7 @@ func handleWorkerRestart(input string) (string, error) {
 	return toJSON(worker)
 }
 
+// handleWorkerTerminate implements the handle worker terminate operation.
 func handleWorkerTerminate(input string) (string, error) {
 	var params struct {
 		WorkerID string `json:"worker_id"`
@@ -232,6 +242,7 @@ func handleWorkerTerminate(input string) (string, error) {
 	return toJSON(worker)
 }
 
+// handleWorkerObserveCompletion implements the handle worker observe completion operation.
 func handleWorkerObserveCompletion(input string) (string, error) {
 	var params struct {
 		WorkerID     string `json:"worker_id"`

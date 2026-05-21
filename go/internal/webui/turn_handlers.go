@@ -17,6 +17,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
+// Server.handleTurn implements the handle turn operation for the Server receiver.
 func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -105,6 +106,8 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Server.handleChatTurnStream implements the handle chat turn stream operation for the Server
+// receiver.
 func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *streamWriter, workspaceRoot string, start time.Time) {
 	chatID := strings.TrimSpace(req.ChatID)
 	if chatID == "" {
@@ -137,6 +140,7 @@ func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *
 	}
 }
 
+// Server.chatTurnHub implements the chat turn hub operation for the Server receiver.
 func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot string, start time.Time) (*turnEventHub, bool) {
 	key := turnContextKey(chatID)
 	s.turnCancelMu.Lock()
@@ -163,6 +167,7 @@ func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot strin
 	return hub, true
 }
 
+// Server.runChatTurn implements the run chat turn operation for the Server receiver.
 func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, turnID uint64, chatID string, workspaceRoot string, req turnRequest, hub *turnEventHub, start time.Time) {
 	defer cancel()
 	defer hub.Close()
@@ -209,6 +214,7 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, tur
 	})
 }
 
+// Server.handleWorkforce implements the handle workforce operation for the Server receiver.
 func (s *Server) handleWorkforce(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -222,10 +228,13 @@ func (s *Server) handleWorkforce(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, workforceFromTUI(*workforce))
 }
 
+// Server.currentWorkforce implements the current workforce operation for the Server receiver.
 func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent {
 	return s.currentWorkforceForWorkspace(s.requestWorkspaceRoot(r))
 }
 
+// Server.currentWorkforceForWorkspace implements the current workforce for workspace operation
+// for the Server receiver.
 func (s *Server) currentWorkforceForWorkspace(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
 	if s.cfg.WorkforceStatus != nil {
 		if workforce := s.cfg.WorkforceStatus(); workforce != nil {
@@ -237,10 +246,14 @@ func (s *Server) currentWorkforceForWorkspace(workspaceRoot string) *tui.BubbleR
 	return s.workforceFromTeamListRoot(workspaceRoot)
 }
 
+// Server.workforceFromTeamList implements the workforce from team list operation for the
+// Server receiver.
 func (s *Server) workforceFromTeamList(r *http.Request) *tui.BubbleREPLWorkforceEvent {
 	return s.workforceFromTeamListRoot(s.requestWorkspaceRoot(r))
 }
 
+// Server.workforceFromTeamListRoot implements the workforce from team list root operation for
+// the Server receiver.
 func (s *Server) workforceFromTeamListRoot(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
 	if strings.TrimSpace(workspaceRoot) == "" {
 		return nil
@@ -256,6 +269,8 @@ func (s *Server) workforceFromTeamListRoot(workspaceRoot string) *tui.BubbleREPL
 	return event
 }
 
+// Server.handleWorkforceLedgerPrune implements the handle workforce ledger prune operation for
+// the Server receiver.
 func (s *Server) handleWorkforceLedgerPrune(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -329,6 +344,8 @@ func (s *Server) handleWorkforceLedgerPrune(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// Server.handleWorkforceSnapshot implements the handle workforce snapshot operation for the
+// Server receiver.
 func (s *Server) handleWorkforceSnapshot(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -361,6 +378,7 @@ func (s *Server) handleWorkforceSnapshot(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// workforceLedgerSnapshot implements the workforce ledger snapshot operation.
 func workforceLedgerSnapshot(filter workledger.Filter, workspaceRoot string) ([]workledger.Event, workledger.Snapshot, error) {
 	events, err := workledger.Replay(filter)
 	if err != nil {
@@ -373,6 +391,7 @@ func workforceLedgerSnapshot(filter workledger.Filter, workspaceRoot string) ([]
 	return events, snapshot, nil
 }
 
+// parsePositiveQueryInt implements the parse positive query int operation.
 func parsePositiveQueryInt(r *http.Request, key string, fallback int) int {
 	if r == nil {
 		return fallback
@@ -386,6 +405,8 @@ func parsePositiveQueryInt(r *http.Request, key string, fallback int) int {
 	return fallback
 }
 
+// Server.handleWorkforceEvents implements the handle workforce events operation for the Server
+// receiver.
 func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -425,11 +446,14 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// wantsWorkforceLedgerReplay implements the wants workforce ledger replay operation.
 func wantsWorkforceLedgerReplay(r *http.Request) bool {
 	value := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("replay")))
 	return value == "1" || value == "true" || value == "json" || value == "ledger"
 }
 
+// Server.handleWorkforceLedgerReplay implements the handle workforce ledger replay operation
+// for the Server receiver.
 func (s *Server) handleWorkforceLedgerReplay(w http.ResponseWriter, r *http.Request) {
 	workspaceRoot := s.requestWorkspaceRoot(r)
 	if strings.TrimSpace(workspaceRoot) == "" {
@@ -456,6 +480,7 @@ func (s *Server) handleWorkforceLedgerReplay(w http.ResponseWriter, r *http.Requ
 	})
 }
 
+// workforcePubSub.Subscribe implements the subscribe operation for the workforcePubSub receiver.
 func (h *workforcePubSub) Subscribe(workspaceRoot string) (<-chan streamEvent, func()) {
 	if h == nil {
 		ch := make(chan streamEvent)
@@ -499,6 +524,7 @@ func (h *workforcePubSub) Subscribe(workspaceRoot string) (<-chan streamEvent, f
 	return ch, unsubscribe
 }
 
+// workforcePubSub.runTopic implements the run topic operation for the workforcePubSub receiver.
 func (h *workforcePubSub) runTopic(ctx context.Context, key string) {
 	h.publishCurrent(key)
 	interval := workforcePubSubInterval
@@ -517,6 +543,8 @@ func (h *workforcePubSub) runTopic(ctx context.Context, key string) {
 	}
 }
 
+// workforcePubSub.publishCurrent implements the publish current operation for the
+// workforcePubSub receiver.
 func (h *workforcePubSub) publishCurrent(key string) {
 	h.mu.Lock()
 	topic := h.topics[key]
@@ -561,6 +589,8 @@ func (h *workforcePubSub) publishCurrent(key string) {
 	}
 }
 
+// workforcePubSub.markNewCompletedTeamsLocked implements the mark new completed teams locked
+// operation for the workforcePubSub receiver.
 func (h *workforcePubSub) markNewCompletedTeamsLocked(topic *workforceTopic, teams []tui.BubbleREPLTeamStatus) []tui.BubbleREPLTeamStatus {
 	if h == nil || topic == nil {
 		return nil
@@ -584,6 +614,7 @@ func (h *workforcePubSub) markNewCompletedTeamsLocked(topic *workforceTopic, tea
 	return completed
 }
 
+// normalizeCompletedWorkforceTeam implements the normalize completed workforce team operation.
 func normalizeCompletedWorkforceTeam(team tui.BubbleREPLTeamStatus) tui.BubbleREPLTeamStatus {
 	team.TeamID = strings.TrimSpace(team.TeamID)
 	team.Name = strings.TrimSpace(team.Name)
@@ -650,6 +681,7 @@ func normalizeCompletedWorkforceTeam(team tui.BubbleREPLTeamStatus) tui.BubbleRE
 	return team
 }
 
+// workforceTeamComplete implements the workforce team complete operation.
 func workforceTeamComplete(team tui.BubbleREPLTeamStatus) bool {
 	switch strings.ToLower(strings.TrimSpace(team.Orchestration.Status)) {
 	case "waiting", "recovering", "merging", "verifying", "synthesizing":
@@ -671,6 +703,7 @@ func workforceTeamComplete(team tui.BubbleREPLTeamStatus) bool {
 	return true
 }
 
+// workforceTeamCompletionFingerprint implements the workforce team completion fingerprint operation.
 func workforceTeamCompletionFingerprint(team tui.BubbleREPLTeamStatus) string {
 	parts := []string{team.TeamID, team.Status, fmt.Sprint(len(team.Agents))}
 	parts = append(parts,
@@ -689,6 +722,7 @@ func workforceTeamCompletionFingerprint(team tui.BubbleREPLTeamStatus) string {
 	return strings.Join(parts, "\x00")
 }
 
+// Server.handleTurnStop implements the handle turn stop operation for the Server receiver.
 func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -710,6 +744,7 @@ func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "not_running"})
 }
 
+// Server.beginTurnContext implements the begin turn context operation for the Server receiver.
 func (s *Server) beginTurnContext(parent context.Context, chatID string) (context.Context, func()) {
 	key := turnContextKey(chatID)
 	if parent == nil {
@@ -734,6 +769,7 @@ func (s *Server) beginTurnContext(parent context.Context, chatID string) (contex
 	return ctx, finish
 }
 
+// Server.finishChatTurn implements the finish chat turn operation for the Server receiver.
 func (s *Server) finishChatTurn(chatID string, turnID uint64) {
 	key := turnContextKey(chatID)
 	s.turnCancelMu.Lock()
@@ -756,6 +792,7 @@ func (s *Server) finishChatTurn(chatID string, turnID uint64) {
 	})
 }
 
+// Server.cancelTurn implements the cancel turn operation for the Server receiver.
 func (s *Server) cancelTurn(chatID string) bool {
 	key := turnContextKey(chatID)
 	s.turnCancelMu.Lock()
@@ -771,6 +808,7 @@ func (s *Server) cancelTurn(chatID string) bool {
 	return true
 }
 
+// turnContextKey implements the turn context key operation.
 func turnContextKey(chatID string) string {
 	key := strings.TrimSpace(chatID)
 	if key == "" {
@@ -779,6 +817,7 @@ func turnContextKey(chatID string) string {
 	return key
 }
 
+// startTurnStreamHeartbeat implements the start turn stream heartbeat operation.
 func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started time.Time) func() {
 	interval := turnStreamHeartbeatInterval
 	if interval <= 0 {
@@ -810,6 +849,7 @@ func startTurnStreamHeartbeat(ctx context.Context, writer *streamWriter, started
 	}
 }
 
+// startTurnHubHeartbeat implements the start turn hub heartbeat operation.
 func startTurnHubHeartbeat(ctx context.Context, hub *turnEventHub, started time.Time) func() {
 	interval := turnStreamHeartbeatInterval
 	if interval <= 0 || hub == nil {
@@ -841,6 +881,7 @@ func startTurnHubHeartbeat(ctx context.Context, hub *turnEventHub, started time.
 	}
 }
 
+// Server.handleAsk implements the handle ask operation for the Server receiver.
 func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -876,6 +917,7 @@ func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.convertStreamEvent implements the convert stream event operation for the Server receiver.
 func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEvent {
 	events := make([]streamEvent, 0, 8)
 	if event.Text != "" {
@@ -922,6 +964,7 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 	return events
 }
 
+// Server.registerAsk implements the register ask operation for the Server receiver.
 func (s *Server) registerAsk(reply chan<- string) string {
 	s.askMu.Lock()
 	defer s.askMu.Unlock()

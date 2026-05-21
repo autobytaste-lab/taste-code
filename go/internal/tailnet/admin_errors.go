@@ -18,6 +18,7 @@ type AdminError struct {
 	Err     error  `json:"-"`
 }
 
+// AdminError.Error returns the error message for this error value.
 func (e *AdminError) Error() string {
 	if e == nil {
 		return ""
@@ -28,6 +29,7 @@ func (e *AdminError) Error() string {
 	return e.Message
 }
 
+// AdminError.Unwrap exposes the wrapped error for standard errors.Unwrap handling.
 func (e *AdminError) Unwrap() error {
 	if e == nil {
 		return nil
@@ -35,6 +37,7 @@ func (e *AdminError) Unwrap() error {
 	return e.Err
 }
 
+// SafeAdminErrorMessage implements the safe admin error message operation.
 func SafeAdminErrorMessage(err error) string {
 	if err == nil {
 		return ""
@@ -42,6 +45,7 @@ func SafeAdminErrorMessage(err error) string {
 	return adminErrorFrom(err).Message
 }
 
+// AdminErrorHTTPStatus implements the admin error http status operation.
 func AdminErrorHTTPStatus(err error) int {
 	if err == nil {
 		return http.StatusOK
@@ -53,6 +57,7 @@ func AdminErrorHTTPStatus(err error) int {
 	return status
 }
 
+// normalizeAdminError implements the normalize admin error operation.
 func normalizeAdminError(err error) error {
 	if err == nil {
 		return nil
@@ -60,18 +65,22 @@ func normalizeAdminError(err error) error {
 	return adminErrorFrom(err)
 }
 
+// adminUnavailableError implements the admin unavailable error operation.
 func adminUnavailableError(message string) error {
 	return &AdminError{Code: "admin_unavailable", Message: message, Status: http.StatusServiceUnavailable}
 }
 
+// adminValidationError implements the admin validation error operation.
 func adminValidationError(message string) error {
 	return &AdminError{Code: "validation_error", Message: message, Status: http.StatusBadRequest}
 }
 
+// adminPreconditionError implements the admin precondition error operation.
 func adminPreconditionError(code string, message string) error {
 	return &AdminError{Code: code, Message: message, Status: http.StatusPreconditionRequired}
 }
 
+// adminErrorFrom implements the admin error from operation.
 func adminErrorFrom(err error) *AdminError {
 	if err == nil {
 		return nil
@@ -114,6 +123,7 @@ func adminErrorFrom(err error) *AdminError {
 	}
 }
 
+// adminErrorCodeForStatus implements the admin error code for status operation.
 func adminErrorCodeForStatus(status int) string {
 	switch status {
 	case http.StatusUnauthorized:
@@ -142,6 +152,7 @@ var tailnetSecretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)Basic\s+[A-Za-z0-9._~+/=-]+`),
 }
 
+// redactTailnetSecrets implements the redact tailnet secrets operation.
 func redactTailnetSecrets(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {

@@ -48,6 +48,7 @@ type RuntimeSessionResult struct {
 	Identity RuntimeIdentity    `json:"identity"`
 }
 
+// NewAuthService constructs and returns auth service.
 func NewAuthService(repo Repository, clock Clock) *AuthService {
 	if clock == nil {
 		clock = time.Now
@@ -55,6 +56,7 @@ func NewAuthService(repo Repository, clock Clock) *AuthService {
 	return &AuthService{repo: repo, clock: clock, pairings: map[string]PairingSession{}}
 }
 
+// AuthService.BootstrapOwner implements the bootstrap owner operation for the AuthService receiver.
 func (s *AuthService) BootstrapOwner(ctx context.Context) (LocalUser, error) {
 	if owner, ok, err := s.repo.GetOwner(ctx); err != nil || ok {
 		return owner, err
@@ -63,6 +65,7 @@ func (s *AuthService) BootstrapOwner(ctx context.Context) (LocalUser, error) {
 	return owner, s.repo.SaveOwner(ctx, owner)
 }
 
+// AuthService.StartPairing starts pairing for the AuthService receiver.
 func (s *AuthService) StartPairing(_ context.Context, ownerID OwnerID, label string) (PairingSession, error) {
 	label = strings.TrimSpace(label)
 	if label == "" {
@@ -81,6 +84,7 @@ func (s *AuthService) StartPairing(_ context.Context, ownerID OwnerID, label str
 	return session, nil
 }
 
+// AuthService.CompletePairing implements the complete pairing operation for the AuthService receiver.
 func (s *AuthService) CompletePairing(ctx context.Context, pairingID, code string) (string, PairedDevice, error) {
 	s.mu.Lock()
 	session, ok := s.pairings[pairingID]
@@ -113,6 +117,7 @@ func (s *AuthService) CompletePairing(ctx context.Context, pairingID, code strin
 	return credential, device, nil
 }
 
+// AuthService.ValidateCredential validates credential for the AuthService receiver.
 func (s *AuthService) ValidateCredential(ctx context.Context, credential string) (PairedDevice, bool, error) {
 	hash := hashCredential(credential)
 	devices, err := s.repo.ListDevices(ctx)
@@ -129,6 +134,7 @@ func (s *AuthService) ValidateCredential(ctx context.Context, credential string)
 	return PairedDevice{}, false, nil
 }
 
+// AuthService.RevokeDevice implements the revoke device operation for the AuthService receiver.
 func (s *AuthService) RevokeDevice(ctx context.Context, id DeviceID) error {
 	device, ok, err := s.repo.GetDevice(ctx, id)
 	if err != nil {
@@ -142,6 +148,8 @@ func (s *AuthService) RevokeDevice(ctx context.Context, id DeviceID) error {
 	return s.repo.SaveDevice(ctx, device)
 }
 
+// AuthService.UpsertExternalIdentity implements the upsert external identity operation for the
+// AuthService receiver.
 func (s *AuthService) UpsertExternalIdentity(ctx context.Context, input ExternalIdentityInput) (RuntimeUser, RuntimeIdentity, error) {
 	input.ProviderSubject = strings.TrimSpace(input.ProviderSubject)
 	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
@@ -226,6 +234,7 @@ func (s *AuthService) UpsertExternalIdentity(ctx context.Context, input External
 	return user, identity, nil
 }
 
+// AuthService.CreateRuntimeAuthSession creates runtime auth session for the AuthService receiver.
 func (s *AuthService) CreateRuntimeAuthSession(ctx context.Context, user RuntimeUser, identity RuntimeIdentity, userAgent, remoteAddr string, ttl time.Duration) (RuntimeSessionResult, error) {
 	if ttl <= 0 {
 		ttl = 24 * time.Hour
@@ -239,6 +248,7 @@ func (s *AuthService) CreateRuntimeAuthSession(ctx context.Context, user Runtime
 	return RuntimeSessionResult{Token: token, Session: session, User: user, Identity: identity}, nil
 }
 
+// AuthService.ValidateRuntimeAuthSession validates runtime auth session for the AuthService receiver.
 func (s *AuthService) ValidateRuntimeAuthSession(ctx context.Context, token string) (RuntimeAuthSession, bool, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -257,6 +267,8 @@ func (s *AuthService) ValidateRuntimeAuthSession(ctx context.Context, token stri
 	return session, true, nil
 }
 
+// AuthService.RevokeRuntimeAuthSession implements the revoke runtime auth session operation
+// for the AuthService receiver.
 func (s *AuthService) RevokeRuntimeAuthSession(ctx context.Context, token string) error {
 	session, ok, err := s.repo.GetRuntimeAuthSessionByTokenHash(ctx, hashCredential(token))
 	if err != nil {
@@ -270,11 +282,13 @@ func (s *AuthService) RevokeRuntimeAuthSession(ctx context.Context, token string
 	return s.repo.SaveRuntimeAuthSession(ctx, session)
 }
 
+// hashCredential implements the hash credential operation.
 func hashCredential(credential string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(credential)))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+// randomToken implements the random token operation.
 func randomToken(bytesLen int) string {
 	buf := make([]byte, bytesLen)
 	if _, err := rand.Read(buf); err != nil {

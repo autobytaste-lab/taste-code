@@ -24,6 +24,7 @@ const (
 	TrustDeny                               // Explicitly deny
 )
 
+// TrustPolicy.String returns the string representation used for display and logging.
 func (p TrustPolicy) String() string {
 	switch p {
 	case TrustAutoTrust:
@@ -51,15 +52,18 @@ type TrustConfig struct {
 	Denied      []string
 }
 
+// NewTrustConfig constructs and returns trust config.
 func NewTrustConfig() *TrustConfig {
 	return &TrustConfig{}
 }
 
+// TrustConfig.Allowlist implements the allowlist operation for the TrustConfig receiver.
 func (c *TrustConfig) Allowlist(path string) *TrustConfig {
 	c.Allowlisted = append(c.Allowlisted, path)
 	return c
 }
 
+// TrustConfig.Deny implements the deny operation for the TrustConfig receiver.
 func (c *TrustConfig) Deny(path string) *TrustConfig {
 	c.Denied = append(c.Denied, path)
 	return c
@@ -77,6 +81,7 @@ type TrustResolver struct {
 	config *TrustConfig
 }
 
+// NewTrustResolver constructs and returns trust resolver.
 func NewTrustResolver(config *TrustConfig) *TrustResolver {
 	return &TrustResolver{config: config}
 }
@@ -162,12 +167,14 @@ func PathMatchesTrustedRoot(cwd, trustedRoot string) bool {
 	return pathMatches(cwd, normalizePath(trustedRoot))
 }
 
+// pathMatches implements the path matches operation.
 func pathMatches(candidate, root string) bool {
 	candidate = normalizePath(candidate)
 	root = normalizePath(root)
 	return candidate == root || strings.HasPrefix(candidate, root+string(filepath.Separator)) || strings.HasPrefix(candidate, root+"/")
 }
 
+// normalizePath implements the normalize path operation.
 func normalizePath(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {

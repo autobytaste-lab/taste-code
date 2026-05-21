@@ -11,6 +11,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 )
 
+// TestPluginRegistry_AddAndGet verifies the behavior covered by plugin registry add and get.
 func TestPluginRegistry_AddAndGet(t *testing.T) {
 	reg := NewPluginRegistry()
 
@@ -37,6 +38,7 @@ func TestPluginRegistry_AddAndGet(t *testing.T) {
 	}
 }
 
+// TestPluginRegistry_Remove verifies the behavior covered by plugin registry remove.
 func TestPluginRegistry_Remove(t *testing.T) {
 	reg := NewPluginRegistry()
 	p := &RegisteredPlugin{Metadata: PluginMetadata{ID: "remove-me"}}
@@ -50,6 +52,7 @@ func TestPluginRegistry_Remove(t *testing.T) {
 	}
 }
 
+// TestPluginRegistry_EnabledPlugins verifies the behavior covered by plugin registry enabled plugins.
 func TestPluginRegistry_EnabledPlugins(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Active: true})
@@ -62,6 +65,8 @@ func TestPluginRegistry_EnabledPlugins(t *testing.T) {
 	}
 }
 
+// TestPluginRegistry_AggregatedHooks verifies the behavior covered by plugin registry
+// aggregated hooks.
 func TestPluginRegistry_AggregatedHooks(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{
@@ -82,6 +87,7 @@ func TestPluginRegistry_AggregatedHooks(t *testing.T) {
 	}
 }
 
+// TestPluginRegistry_ToolConflict verifies the behavior covered by plugin registry tool conflict.
 func TestPluginRegistry_ToolConflict(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{
@@ -98,6 +104,8 @@ func TestPluginRegistry_ToolConflict(t *testing.T) {
 	}
 }
 
+// TestPluginToolFailureIncludesStdoutWhenStderrEmpty verifies the behavior covered by plugin
+// tool failure includes stdout when stderr empty.
 func TestPluginToolFailureIncludesStdoutWhenStderrEmpty(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "tool.sh")
@@ -120,6 +128,8 @@ func TestPluginToolFailureIncludesStdoutWhenStderrEmpty(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersAllowsRequiredLiteralNonSecrets verifies the behavior covered by
+// validate plugin mcp servers allows required literal non secrets.
 func TestValidatePluginMcpServersAllowsRequiredLiteralNonSecrets(t *testing.T) {
 	servers := map[string]PluginMcpServerSpec{
 		"tiktok": {
@@ -141,6 +151,9 @@ func TestValidatePluginMcpServersAllowsRequiredLiteralNonSecrets(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersRejectsRequiredLiteralNonSecretsWithoutValue verifies the
+// behavior covered by validate plugin mcp servers rejects required literal non secrets without
+// value.
 func TestValidatePluginMcpServersRejectsRequiredLiteralNonSecretsWithoutValue(t *testing.T) {
 	servers := map[string]PluginMcpServerSpec{
 		"demo": {
@@ -162,6 +175,8 @@ func TestValidatePluginMcpServersRejectsRequiredLiteralNonSecretsWithoutValue(t 
 	}
 }
 
+// TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths verifies the behavior
+// covered by plugin manager enabled mcp server configs resolve plugin relative paths.
 func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testing.T) {
 	dir := t.TempDir()
 	toolsDir := filepath.Join(dir, "tools")
@@ -221,6 +236,7 @@ func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testi
 	}
 }
 
+// TestFindManifestPath verifies the behavior covered by find manifest path.
 func TestFindManifestPath(t *testing.T) {
 	dir := t.TempDir()
 
@@ -246,6 +262,7 @@ func TestFindManifestPath(t *testing.T) {
 	}
 }
 
+// TestPluginTool_Execute verifies the behavior covered by plugin tool execute.
 func TestPluginTool_Execute(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "echo.sh")
@@ -268,6 +285,7 @@ func TestPluginTool_Execute(t *testing.T) {
 	}
 }
 
+// TestPluginLoadFailure_Error verifies the behavior covered by plugin load failure error.
 func TestPluginLoadFailure_Error(t *testing.T) {
 	f := &PluginLoadFailure{
 		PluginRoot: "/tmp/plugin",
@@ -281,6 +299,8 @@ func TestPluginLoadFailure_Error(t *testing.T) {
 	}
 }
 
+// TestPluginManifest_RightSidebarActionExecution verifies the behavior covered by plugin
+// manifest right sidebar action execution.
 func TestPluginManifest_RightSidebarActionExecution(t *testing.T) {
 	var manifest PluginManifest
 	data := []byte(`{
@@ -324,6 +344,8 @@ func TestPluginManifest_RightSidebarActionExecution(t *testing.T) {
 	}
 }
 
+// TestBundledGitHubManifest_RightSidebarActionExecution verifies the behavior covered by
+// bundled git hub manifest right sidebar action execution.
 func TestBundledGitHubManifest_RightSidebarActionExecution(t *testing.T) {
 	manifestPath := filepath.Join("..", "..", "plugins", "github", "plugin.json")
 	data, err := os.ReadFile(manifestPath)
@@ -377,6 +399,7 @@ func TestBundledGitHubManifest_RightSidebarActionExecution(t *testing.T) {
 	}
 }
 
+// TestPluginManifest_Validation verifies the behavior covered by plugin manifest validation.
 func TestPluginManifest_Validation(t *testing.T) {
 	cfg := NewManagerConfig("")
 
@@ -420,6 +443,8 @@ func TestPluginManifest_Validation(t *testing.T) {
 	}
 }
 
+// TestPluginManagerDiscoversRustStyleManifestAndEnabledTools verifies the behavior covered by
+// plugin manager discovers rust style manifest and enabled tools.
 func TestPluginManagerDiscoversRustStyleManifestAndEnabledTools(t *testing.T) {
 	root := t.TempDir()
 	externalDir := filepath.Join(root, "external")
@@ -473,6 +498,8 @@ func TestPluginManagerDiscoversRustStyleManifestAndEnabledTools(t *testing.T) {
 	}
 }
 
+// TestPluginManagerEnabledMCPServerConfigsOnlyIncludesEnabledPlugins verifies the behavior
+// covered by plugin manager enabled mcp server configs only includes enabled plugins.
 func TestPluginManagerEnabledMCPServerConfigsOnlyIncludesEnabledPlugins(t *testing.T) {
 	root := t.TempDir()
 	externalDir := filepath.Join(root, "external")
@@ -547,6 +574,8 @@ func TestPluginManagerEnabledMCPServerConfigsOnlyIncludesEnabledPlugins(t *testi
 	}
 }
 
+// TestPluginManagerExternalDefaultsDisabled verifies the behavior covered by plugin manager
+// external defaults disabled.
 func TestPluginManagerExternalDefaultsDisabled(t *testing.T) {
 	root := t.TempDir()
 	externalDir := filepath.Join(root, "external")
@@ -575,6 +604,8 @@ func TestPluginManagerExternalDefaultsDisabled(t *testing.T) {
 	}
 }
 
+// TestPluginManagerInitializeMarksFailedAndHidesTools verifies the behavior covered by plugin
+// manager initialize marks failed and hides tools.
 func TestPluginManagerInitializeMarksFailedAndHidesTools(t *testing.T) {
 	root := t.TempDir()
 	externalDir := filepath.Join(root, "external")
@@ -626,6 +657,8 @@ func TestPluginManagerInitializeMarksFailedAndHidesTools(t *testing.T) {
 	}
 }
 
+// TestPluginManagerInitializeHealthyAndCleanupStopped verifies the behavior covered by plugin
+// manager initialize healthy and cleanup stopped.
 func TestPluginManagerInitializeHealthyAndCleanupStopped(t *testing.T) {
 	root := t.TempDir()
 	externalDir := filepath.Join(root, "external")
@@ -675,6 +708,8 @@ func TestPluginManagerInitializeHealthyAndCleanupStopped(t *testing.T) {
 	}
 }
 
+// TestPluginManagerInstallAndUninstallLocalPlugin verifies the behavior covered by plugin
+// manager install and uninstall local plugin.
 func TestPluginManagerInstallAndUninstallLocalPlugin(t *testing.T) {
 	root := t.TempDir()
 	sourceRoot := filepath.Join(root, "source", "demo")
@@ -725,6 +760,8 @@ func TestPluginManagerInstallAndUninstallLocalPlugin(t *testing.T) {
 	}
 }
 
+// TestPluginManagerUpdateFromRegistryPreservesEnabledState verifies the behavior covered by
+// plugin manager update from registry preserves enabled state.
 func TestPluginManagerUpdateFromRegistryPreservesEnabledState(t *testing.T) {
 	root := t.TempDir()
 	v1Root := filepath.Join(root, "sources", "v1", "demo")
@@ -780,6 +817,8 @@ func TestPluginManagerUpdateFromRegistryPreservesEnabledState(t *testing.T) {
 	}
 }
 
+// TestPluginManagerUninstallRefusesExternalDirectory verifies the behavior covered by plugin
+// manager uninstall refuses external directory.
 func TestPluginManagerUninstallRefusesExternalDirectory(t *testing.T) {
 	root := t.TempDir()
 	externalDir := filepath.Join(root, "external")
@@ -805,6 +844,7 @@ func TestPluginManagerUninstallRefusesExternalDirectory(t *testing.T) {
 	}
 }
 
+// TestPluginSummary verifies the behavior covered by plugin summary.
 func TestPluginSummary(t *testing.T) {
 	p := &RegisteredPlugin{
 		Metadata: PluginMetadata{Name: "Test", Version: "1.0"},
@@ -816,6 +856,7 @@ func TestPluginSummary(t *testing.T) {
 	}
 }
 
+// TestPluginHooks_IsEmpty verifies the behavior covered by plugin hooks is empty.
 func TestPluginHooks_IsEmpty(t *testing.T) {
 	h := PluginHooks{}
 	if !h.IsEmpty() {
@@ -828,6 +869,7 @@ func TestPluginHooks_IsEmpty(t *testing.T) {
 	}
 }
 
+// TestPluginLifecycle_IsEmpty verifies the behavior covered by plugin lifecycle is empty.
 func TestPluginLifecycle_IsEmpty(t *testing.T) {
 	l := PluginLifecycle{}
 	if !l.IsEmpty() {
@@ -840,6 +882,8 @@ func TestPluginLifecycle_IsEmpty(t *testing.T) {
 	}
 }
 
+// TestPluginTool_Execute_InvalidCommand verifies the behavior covered by plugin tool execute
+// invalid command.
 func TestPluginTool_Execute_InvalidCommand(t *testing.T) {
 	tool := &PluginTool{
 		Name:    "bad",
@@ -851,6 +895,7 @@ func TestPluginTool_Execute_InvalidCommand(t *testing.T) {
 	}
 }
 
+// TestResolveEntry verifies the behavior covered by resolve entry.
 func TestResolveEntry(t *testing.T) {
 	root := "/tmp/plugin"
 
@@ -867,6 +912,7 @@ func TestResolveEntry(t *testing.T) {
 	}
 }
 
+// TestPluginRegistry_Summaries verifies the behavior covered by plugin registry summaries.
 func TestPluginRegistry_Summaries(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}, Active: true})
@@ -878,6 +924,7 @@ func TestPluginRegistry_Summaries(t *testing.T) {
 	}
 }
 
+// TestPluginRegistry_Plugins verifies the behavior covered by plugin registry plugins.
 func TestPluginRegistry_Plugins(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "a"}})
@@ -889,6 +936,7 @@ func TestPluginRegistry_Plugins(t *testing.T) {
 	}
 }
 
+// TestPluginRegistry_Contains verifies the behavior covered by plugin registry contains.
 func TestPluginRegistry_Contains(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{Metadata: PluginMetadata{ID: "exists"}})
@@ -901,6 +949,7 @@ func TestPluginRegistry_Contains(t *testing.T) {
 	}
 }
 
+// TestAggregatedTools verifies the behavior covered by aggregated tools.
 func TestAggregatedTools(t *testing.T) {
 	reg := NewPluginRegistry()
 	reg.Add(&RegisteredPlugin{
@@ -921,6 +970,7 @@ func TestAggregatedTools(t *testing.T) {
 	}
 }
 
+// TestPluginTool_Execute_WithInput verifies the behavior covered by plugin tool execute with input.
 func TestPluginTool_Execute_WithInput(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "cat.sh")
@@ -942,6 +992,7 @@ func TestPluginTool_Execute_WithInput(t *testing.T) {
 	}
 }
 
+// TestPluginManifest_JSON verifies the behavior covered by plugin manifest json.
 func TestPluginManifest_JSON(t *testing.T) {
 	data := []byte(`{
 		"name": "test-plugin",
@@ -970,6 +1021,8 @@ func TestPluginManifest_JSON(t *testing.T) {
 	}
 }
 
+// TestPluginManifestRustStyleHooksAndLifecycleKeys verifies the behavior covered by plugin
+// manifest rust style hooks and lifecycle keys.
 func TestPluginManifestRustStyleHooksAndLifecycleKeys(t *testing.T) {
 	data := []byte(`{
 		"name": "rust-style",
@@ -997,6 +1050,9 @@ func TestPluginManifestRustStyleHooksAndLifecycleKeys(t *testing.T) {
 	}
 }
 
+// TestPluginManifestValidationRejectsInvalidPermissionsAndMissingPathCommands verifies the
+// behavior covered by plugin manifest validation rejects invalid permissions and missing path
+// commands.
 func TestPluginManifestValidationRejectsInvalidPermissionsAndMissingPathCommands(t *testing.T) {
 	root := t.TempDir()
 	badPermission := filepath.Join(root, "bad-permission")
@@ -1022,6 +1078,8 @@ func TestPluginManifestValidationRejectsInvalidPermissionsAndMissingPathCommands
 	}
 }
 
+// TestPluginManifestParsesMcpServers verifies the behavior covered by plugin manifest parses
+// mcp servers.
 func TestPluginManifestParsesMcpServers(t *testing.T) {
 	var manifest PluginManifest
 	err := json.Unmarshal([]byte(`{
@@ -1074,6 +1132,8 @@ func TestPluginManifestParsesMcpServers(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersRequiresSmokeTests verifies the behavior covered by validate
+// plugin mcp servers requires smoke tests.
 func TestValidatePluginMcpServersRequiresSmokeTests(t *testing.T) {
 	manifest := PluginManifest{
 		Name: "demo",
@@ -1087,6 +1147,8 @@ func TestValidatePluginMcpServersRequiresSmokeTests(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersRejectsEmbeddedSecretValue verifies the behavior covered by
+// validate plugin mcp servers rejects embedded secret value.
 func TestValidatePluginMcpServersRejectsEmbeddedSecretValue(t *testing.T) {
 	manifest := PluginManifest{
 		Name: "demo",
@@ -1107,6 +1169,8 @@ func TestValidatePluginMcpServersRejectsEmbeddedSecretValue(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersAllowsNonSecretEnvValue verifies the behavior covered by
+// validate plugin mcp servers allows non secret env value.
 func TestValidatePluginMcpServersAllowsNonSecretEnvValue(t *testing.T) {
 	manifest := PluginManifest{
 		Name: "demo",
@@ -1126,6 +1190,8 @@ func TestValidatePluginMcpServersAllowsNonSecretEnvValue(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersAllowsRemoteHTTP verifies the behavior covered by validate
+// plugin mcp servers allows remote http.
 func TestValidatePluginMcpServersAllowsRemoteHTTP(t *testing.T) {
 	manifest := PluginManifest{
 		Name: "demo",
@@ -1143,6 +1209,8 @@ func TestValidatePluginMcpServersAllowsRemoteHTTP(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersRejectsSecretEnvValue verifies the behavior covered by validate
+// plugin mcp servers rejects secret env value.
 func TestValidatePluginMcpServersRejectsSecretEnvValue(t *testing.T) {
 	manifest := PluginManifest{
 		Name: "demo",
@@ -1163,6 +1231,8 @@ func TestValidatePluginMcpServersRejectsSecretEnvValue(t *testing.T) {
 	}
 }
 
+// TestValidatePluginMcpServersRejectsUnsupportedTransport verifies the behavior covered by
+// validate plugin mcp servers rejects unsupported transport.
 func TestValidatePluginMcpServersRejectsUnsupportedTransport(t *testing.T) {
 	manifest := PluginManifest{
 		Name: "demo",
@@ -1179,6 +1249,8 @@ func TestValidatePluginMcpServersRejectsUnsupportedTransport(t *testing.T) {
 	}
 }
 
+// TestPluginMcpRuntimeServerNameIsStable verifies the behavior covered by plugin mcp runtime
+// server name is stable.
 func TestPluginMcpRuntimeServerNameIsStable(t *testing.T) {
 	got := PluginMcpRuntimeServerName("GitHub Tools@External", "github api")
 	if got != "GitHub_Tools_External__github_api" {
@@ -1186,6 +1258,8 @@ func TestPluginMcpRuntimeServerNameIsStable(t *testing.T) {
 	}
 }
 
+// TestLoadPluginDirectoryCopiesMcpServers verifies the behavior covered by load plugin
+// directory copies mcp servers.
 func TestLoadPluginDirectoryCopiesMcpServers(t *testing.T) {
 	root := t.TempDir()
 	pluginRoot := filepath.Join(root, "demo")
@@ -1224,6 +1298,8 @@ func TestLoadPluginDirectoryCopiesMcpServers(t *testing.T) {
 	}
 }
 
+// TestPluginManagerSummariesIncludeMCPConnectClients verifies the behavior covered by plugin
+// manager summaries include mcp connect clients.
 func TestPluginManagerSummariesIncludeMCPConnectClients(t *testing.T) {
 	dir := t.TempDir()
 	registry := mcpconnect.NewRegistry(filepath.Join(dir, "clients.json"))
@@ -1263,6 +1339,8 @@ func TestPluginManagerSummariesIncludeMCPConnectClients(t *testing.T) {
 	}
 }
 
+// TestBundledTikTokPluginIsVisibleInSummaries verifies the behavior covered by bundled tik tok
+// plugin is visible in summaries.
 func TestBundledTikTokPluginIsVisibleInSummaries(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

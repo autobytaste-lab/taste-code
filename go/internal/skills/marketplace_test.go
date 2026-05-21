@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestMarketplaceCatalogScansClaudePluginManifestAndSkills verifies the behavior covered by
+// marketplace catalog scans claude plugin manifest and skills.
 func TestMarketplaceCatalogScansClaudePluginManifestAndSkills(t *testing.T) {
 	workspace := t.TempDir()
 	repo := makeMarketplaceFixtureRepo(t)
@@ -42,6 +44,8 @@ func TestMarketplaceCatalogScansClaudePluginManifestAndSkills(t *testing.T) {
 	}
 }
 
+// TestMarketplaceInstallCopiesWholeSkillDirectoryToTasteCodeSkills verifies the behavior
+// covered by marketplace install copies whole skill directory to taste code skills.
 func TestMarketplaceInstallCopiesWholeSkillDirectoryToTasteCodeSkills(t *testing.T) {
 	workspace := t.TempDir()
 	repo := makeMarketplaceFixtureRepo(t)
@@ -88,6 +92,8 @@ func TestMarketplaceInstallCopiesWholeSkillDirectoryToTasteCodeSkills(t *testing
 	t.Fatalf("installed skill not listed: %#v", entries)
 }
 
+// TestMarketplaceInstallRejectsExistingWithoutForce verifies the behavior covered by
+// marketplace install rejects existing without force.
 func TestMarketplaceInstallRejectsExistingWithoutForce(t *testing.T) {
 	workspace := t.TempDir()
 	repo := makeMarketplaceFixtureRepo(t)
@@ -105,6 +111,7 @@ func TestMarketplaceInstallRejectsExistingWithoutForce(t *testing.T) {
 	}
 }
 
+// makeMarketplaceFixtureRepo implements the make marketplace fixture repo operation.
 func makeMarketplaceFixtureRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -142,6 +149,7 @@ description: A simple skill
 	return root
 }
 
+// writeFixtureFile implements the write fixture file operation.
 func writeFixtureFile(t *testing.T, path string, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

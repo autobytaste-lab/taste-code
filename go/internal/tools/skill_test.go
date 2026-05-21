@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestExecuteSkillUsesSharedProjectResolver verifies the behavior covered by execute skill
+// uses shared project resolver.
 func TestExecuteSkillUsesSharedProjectResolver(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("HOME", filepath.Join(workspace, "home"))

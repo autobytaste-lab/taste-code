@@ -99,6 +99,8 @@ type SuperpowerBlockResult struct {
 	NextRequired string `json:"next_required,omitempty"`
 }
 
+// NewBundledBrainstormingSuperpowerState constructs and returns bundled brainstorming
+// superpower state.
 func NewBundledBrainstormingSuperpowerState() SuperpowerState {
 	now := uint64(time.Now().UnixMilli())
 	state := SuperpowerState{
@@ -121,6 +123,7 @@ func NewBundledBrainstormingSuperpowerState() SuperpowerState {
 	return state
 }
 
+// NewTransformerSuperpowerState constructs and returns transformer superpower state.
 func NewTransformerSuperpowerState(requirement string) SuperpowerState {
 	state := NewBundledBrainstormingSuperpowerState()
 	state.Mode = SuperpowerModeTransformer
@@ -142,10 +145,13 @@ func NewTransformerSuperpowerState(requirement string) SuperpowerState {
 	return state
 }
 
+// SuperpowerState.IsActive reports whether active for the SuperpowerState receiver.
 func (s SuperpowerState) IsActive() bool {
 	return s.Active && s.Status != SuperpowerStatusInactive && s.Status != SuperpowerStatusCleared
 }
 
+// SuperpowerState.PublicStatus implements the public status operation for the SuperpowerState
+// receiver.
 func (s SuperpowerState) PublicStatus() SuperpowerPublicStatus {
 	if s.Status == "" {
 		s.Status = SuperpowerStatusInactive
@@ -153,6 +159,8 @@ func (s SuperpowerState) PublicStatus() SuperpowerPublicStatus {
 	return s
 }
 
+// SuperpowerState.MarkMilestone implements the mark milestone operation for the
+// SuperpowerState receiver.
 func (s *SuperpowerState) MarkMilestone(milestone SuperpowerMilestone) {
 	if s == nil || !s.Active {
 		return
@@ -165,10 +173,14 @@ func (s *SuperpowerState) MarkMilestone(milestone SuperpowerMilestone) {
 	s.recomputeBrainstormingGate()
 }
 
+// SuperpowerState.MilestoneComplete implements the milestone complete operation for the
+// SuperpowerState receiver.
 func (s SuperpowerState) MilestoneComplete(milestone SuperpowerMilestone) bool {
 	return s.Milestones != nil && s.Milestones[milestone]
 }
 
+// SuperpowerState.transformerSpecReadyForAutoClear implements the transformer spec ready for
+// auto clear operation for the SuperpowerState receiver.
 func (s SuperpowerState) transformerSpecReadyForAutoClear() bool {
 	return s.Mode == SuperpowerModeTransformer &&
 		s.AutoClearSpecGate &&
@@ -177,6 +189,8 @@ func (s SuperpowerState) transformerSpecReadyForAutoClear() bool {
 		s.MilestoneComplete(MilestoneSpecSelfReviewed)
 }
 
+// SuperpowerState.recomputeBrainstormingGate implements the recompute brainstorming gate
+// operation for the SuperpowerState receiver.
 func (s *SuperpowerState) recomputeBrainstormingGate() {
 	if s.Gate != SuperpowerGateBrainstorming {
 		return
@@ -228,6 +242,7 @@ var superpowerSpecPathPattern = regexp.MustCompile(`(?:^|[\"\s])((?:\.?/?[A-Za-z
 var gitCommitHashPattern = regexp.MustCompile(`(?i)\[[^\]]*\s([0-9a-f]{7,40})\]|\b([0-9a-f]{7,40})\b`)
 var approvalTextPattern = regexp.MustCompile(`(?i)\b(approved|approve|looks good|lgtm|yes[,! ]+proceed|proceed|ship it)\b`)
 
+// SuperpowerState.InferFromToolResult infers from tool result for the SuperpowerState receiver.
 func (s *SuperpowerState) InferFromToolResult(toolName, input, output string) bool {
 	if s == nil || !s.IsActive() {
 		return false
@@ -271,6 +286,7 @@ func (s *SuperpowerState) InferFromToolResult(toolName, input, output string) bo
 	return changed
 }
 
+// SuperpowerState.InferFromUserText infers from user text for the SuperpowerState receiver.
 func (s *SuperpowerState) InferFromUserText(text string) bool {
 	if s == nil || !s.IsActive() || strings.TrimSpace(text) == "" {
 		return false
@@ -285,6 +301,7 @@ func (s *SuperpowerState) InferFromUserText(text string) bool {
 	return true
 }
 
+// extractSuperpowerSpecPath implements the extract superpower spec path operation.
 func extractSuperpowerSpecPath(text string) string {
 	match := superpowerSpecPathPattern.FindStringSubmatch(text)
 	if len(match) < 2 {
@@ -295,6 +312,7 @@ func extractSuperpowerSpecPath(text string) string {
 	return path
 }
 
+// extractGitCommitHash implements the extract git commit hash operation.
 func extractGitCommitHash(text string) string {
 	match := gitCommitHashPattern.FindStringSubmatch(text)
 	for i := 1; i < len(match); i++ {
@@ -305,6 +323,8 @@ func extractGitCommitHash(text string) string {
 	return ""
 }
 
+// SuperpowerState.CheckAssistantText implements the check assistant text operation for the
+// SuperpowerState receiver.
 func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
 	if !s.IsActive() || !s.Blocked || strings.TrimSpace(text) == "" {
 		return SuperpowerBlockResult{}
@@ -320,6 +340,8 @@ func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
 	return SuperpowerBlockResult{}
 }
 
+// SuperpowerState.CheckToolAllowed implements the check tool allowed operation for the
+// SuperpowerState receiver.
 func (s SuperpowerState) CheckToolAllowed(toolName, input string, activeModes ...PermissionMode) SuperpowerBlockResult {
 	for _, mode := range activeModes {
 		if mode == PermissionDangerFull || mode == PermissionAllow {
@@ -344,6 +366,7 @@ func (s SuperpowerState) CheckToolAllowed(toolName, input string, activeModes ..
 	return SuperpowerBlockResult{}
 }
 
+// isImplementationTool implements the is implementation tool operation.
 func isImplementationTool(name string) bool {
 	switch name {
 	case "write_file", "edit_file", "notebook_edit", "bash", "agent", "team_create", "autonomous", "automation", "task_create", "run_task_packet", "worker_create":
@@ -353,6 +376,7 @@ func isImplementationTool(name string) bool {
 	}
 }
 
+// isAllowedBrainstormingTool implements the is allowed brainstorming tool operation.
 func isAllowedBrainstormingTool(name, input string) bool {
 	switch name {
 	case "todo_write", "read_file", "grep_search", "glob_search", "web_fetch", "web_search":
@@ -367,6 +391,8 @@ func isAllowedBrainstormingTool(name, input string) bool {
 	}
 }
 
+// SuperpowerState.ToSessionState implements the to session state operation for the
+// SuperpowerState receiver.
 func (s SuperpowerState) ToSessionState() *sessionpkg.SuperpowerState {
 	milestones := map[string]bool{}
 	for key, value := range s.Milestones {
@@ -397,6 +423,7 @@ func (s SuperpowerState) ToSessionState() *sessionpkg.SuperpowerState {
 	}
 }
 
+// SuperpowerStateFromSession implements the superpower state from session operation.
 func SuperpowerStateFromSession(in *sessionpkg.SuperpowerState) SuperpowerState {
 	if in == nil {
 		return SuperpowerState{Status: SuperpowerStatusInactive}

@@ -12,6 +12,7 @@ import (
 // thinking trace is dumped after the collapsed summary.
 var ThinkingTraceExpanded atomic.Bool
 
+// init performs package initialization before normal execution starts.
 func init() {
 	ThinkingTraceExpanded.Store(false)
 }
@@ -147,6 +148,8 @@ func (s *StreamingThinking) FinalizeIfActive() error {
 	return nil
 }
 
+// StreamingThinking.redrawLine implements the redraw line operation for the StreamingThinking
+// receiver.
 func (s *StreamingThinking) redrawLine(_ interface{}, initial string) error {
 	if s.started == nil {
 		return nil
@@ -177,6 +180,7 @@ func (s *StreamingThinking) redrawLine(_ interface{}, initial string) error {
 	return nil
 }
 
+// StreamingThinking.reset implements the reset operation for the StreamingThinking receiver.
 func (s *StreamingThinking) reset() {
 	s.active = false
 	s.buffer.Reset()

@@ -472,6 +472,7 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 	return nil
 }
 
+// JsonlTelemetrySink.Flush implements the flush operation for the JsonlTelemetrySink receiver.
 func (s *JsonlTelemetrySink) Flush() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -495,6 +496,8 @@ func (s *JsonlTelemetrySink) Close() error {
 	return nil
 }
 
+// JsonlTelemetrySink.flushLocked implements the flush locked operation for the
+// JsonlTelemetrySink receiver.
 func (s *JsonlTelemetrySink) flushLocked(syncFile bool) error {
 	if s.writer != nil {
 		if err := s.writer.Flush(); err != nil {

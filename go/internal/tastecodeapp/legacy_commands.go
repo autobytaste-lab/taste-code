@@ -10,6 +10,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
+// runChat implements the run chat operation.
 func runChat() {
 	// Find config directory
 	configDir := findConfigDir()
@@ -94,6 +95,8 @@ func runChat() {
 		}
 	}
 }
+
+// handleSessionCommand implements the handle session command operation.
 func handleSessionCommand() {
 	configDir := findConfigDir()
 	sessionPath := filepath.Join(configDir, "session.jsonl")
@@ -121,6 +124,8 @@ func handleSessionCommand() {
 		fmt.Println("Unknown session command. Use 'list' or 'load'.")
 	}
 }
+
+// handleConfigCommand implements the handle config command operation.
 func handleConfigCommand() {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -152,6 +157,8 @@ func handleConfigCommand() {
 	}
 	fmt.Println("\nConfiguration is valid.")
 }
+
+// findConfigDir implements the find config dir operation.
 func findConfigDir() string {
 	// Check for .tastecode directory in current working directory
 	cwd, _ := os.Getwd()
@@ -168,6 +175,8 @@ func findConfigDir() string {
 
 	return cwd
 }
+
+// listSessions implements the list sessions operation.
 func listSessions(configDir string) {
 	sessionDir := filepath.Join(configDir, ".tastecode")
 	entries, err := os.ReadDir(sessionDir)

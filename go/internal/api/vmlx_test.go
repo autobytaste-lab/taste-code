@@ -12,6 +12,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestClientVMLXDefaultsToChatCompletionsWithoutAuth verifies the behavior covered by client
+// vmlx defaults to chat completions without auth.
 func TestClientVMLXDefaultsToChatCompletionsWithoutAuth(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	t.Setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
@@ -81,6 +83,8 @@ func TestClientVMLXDefaultsToChatCompletionsWithoutAuth(t *testing.T) {
 	}
 }
 
+// TestFetchProviderModelsForVMLXEndpoint verifies the behavior covered by fetch provider
+// models for vmlx endpoint.
 func TestFetchProviderModelsForVMLXEndpoint(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	var gotPath string
@@ -116,6 +120,8 @@ func TestFetchProviderModelsForVMLXEndpoint(t *testing.T) {
 	}
 }
 
+// TestCheckHealthForVMLXIncludesClientVersion verifies the behavior covered by check health
+// for vmlx includes client version.
 func TestCheckHealthForVMLXIncludesClientVersion(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	var gotPath string

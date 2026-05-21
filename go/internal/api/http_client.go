@@ -103,6 +103,7 @@ func BuildHTTPClientOrDefault() *http.Client {
 	return client
 }
 
+// resolveProxyURLs implements the resolve proxy ur ls operation.
 func resolveProxyURLs(config ProxyConfig) (httpURL, httpsURL string) {
 	if config.ProxyURL != "" {
 		return config.ProxyURL, config.ProxyURL
@@ -110,6 +111,7 @@ func resolveProxyURLs(config ProxyConfig) (httpURL, httpsURL string) {
 	return config.HTTPProxy, config.HTTPSProxy
 }
 
+// parseNoProxy implements the parse no proxy operation.
 func parseNoProxy(noProxy string) *url.URL {
 	if noProxy == "" {
 		return nil
@@ -121,6 +123,7 @@ func parseNoProxy(noProxy string) *url.URL {
 	return &url.URL{Scheme: "http", Host: noProxy}
 }
 
+// buildNoProxyFilter implements the build no proxy filter operation.
 func buildNoProxyFilter(noProxy string) func(*http.Request) (*url.URL, error) {
 	if noProxy == "" {
 		return http.ProxyFromEnvironment
@@ -160,6 +163,7 @@ func buildNoProxyFilter(noProxy string) func(*http.Request) (*url.URL, error) {
 	}
 }
 
+// firstNonEmpty implements the first non empty operation.
 func firstNonEmpty(keys ...string) string {
 	for _, key := range keys {
 		val := os.Getenv(key)

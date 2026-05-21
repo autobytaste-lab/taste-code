@@ -10,9 +10,12 @@ import (
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 )
 
+// formatConnectedLine implements the format connected line operation.
 func formatConnectedLine(model, provider string) string {
 	return fmt.Sprintf("Connected: %s via %s", model, provider)
 }
+
+// checkProviderHealth implements the check provider health operation.
 func checkProviderHealth(parent context.Context, client *api.Client) (string, string) {
 	if client == nil {
 		return "unavailable", "api client is nil"
@@ -24,6 +27,8 @@ func checkProviderHealth(parent context.Context, client *api.Client) (string, st
 	}
 	return "connected", ""
 }
+
+// runtimePermissionMode implements the runtime permission mode operation.
 func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode {
 	switch mode {
 	case config.PermissionReadOnly:
@@ -36,6 +41,8 @@ func runtimePermissionMode(mode config.PermissionMode) runtimepkg.PermissionMode
 		return runtimepkg.PermissionDangerFull
 	}
 }
+
+// configPermissionModeFromRuntime implements the config permission mode from runtime operation.
 func configPermissionModeFromRuntime(mode runtimepkg.PermissionMode) config.PermissionMode {
 	switch mode {
 	case runtimepkg.PermissionReadOnly:
@@ -46,18 +53,24 @@ func configPermissionModeFromRuntime(mode runtimepkg.PermissionMode) config.Perm
 		return config.PermissionDangerFullAccess
 	}
 }
+
+// runtimeMaxIterations implements the runtime max iterations operation.
 func runtimeMaxIterations(cfg *config.RuntimeFeatureConfig) int {
 	if cfg != nil && cfg.MaxIterations > 0 {
 		return cfg.MaxIterations
 	}
 	return runtimepkg.DefaultMaxIterations()
 }
+
+// runtimeAutoCompactionThreshold implements the runtime auto compaction threshold operation.
 func runtimeAutoCompactionThreshold(cfg *config.RuntimeFeatureConfig) uint32 {
 	if cfg != nil && cfg.Compaction.InputTokenThreshold > 0 {
 		return uint32(cfg.Compaction.InputTokenThreshold)
 	}
 	return runtimepkg.DefaultAutoCompactionThreshold()
 }
+
+// runtimeParallelismConfig implements the runtime parallelism config operation.
 func runtimeParallelismConfig(cfg *config.RuntimeFeatureConfig) runtimepkg.ParallelismConfig {
 	if cfg == nil {
 		return runtimepkg.DetectParallelism()

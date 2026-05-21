@@ -108,6 +108,7 @@ type normalizedSummary struct {
 	RemovedDuplicateLines int
 }
 
+// normalizeLines implements the normalize lines operation.
 func normalizeLines(summary string, maxLineChars int) normalizedSummary {
 	seen := make(map[string]bool)
 	var lines []string
@@ -136,6 +137,7 @@ func normalizeLines(summary string, maxLineChars int) normalizedSummary {
 	}
 }
 
+// selectLineIndexes implements the select line indexes operation.
 func selectLineIndexes(lines []string, budget SummaryCompressionBudget) []int {
 	selected := make(map[int]bool)
 
@@ -169,6 +171,7 @@ func selectLineIndexes(lines []string, budget SummaryCompressionBudget) []int {
 	return result
 }
 
+// pushLineWithBudget implements the push line with budget operation.
 func pushLineWithBudget(lines *[]string, line string, budget SummaryCompressionBudget) {
 	candidateLines := make([]string, len(*lines)+1)
 	copy(candidateLines, *lines)
@@ -179,6 +182,7 @@ func pushLineWithBudget(lines *[]string, line string, budget SummaryCompressionB
 	}
 }
 
+// joinedCharCount implements the joined char count operation.
 func joinedCharCount(lines []string) int {
 	total := 0
 	for _, l := range lines {
@@ -188,6 +192,7 @@ func joinedCharCount(lines []string) int {
 	return total
 }
 
+// linePriority implements the line priority operation.
 func linePriority(line string) int {
 	if line == "Summary:" || line == "Conversation summary:" || isCoreDetail(line) {
 		return 0
@@ -201,6 +206,7 @@ func linePriority(line string) int {
 	return 3
 }
 
+// isCoreDetail implements the is core detail operation.
 func isCoreDetail(line string) bool {
 	prefixes := []string{
 		"- Scope:",
@@ -220,19 +226,23 @@ func isCoreDetail(line string) bool {
 	return false
 }
 
+// isSectionHeader implements the is section header operation.
 func isSectionHeader(line string) bool {
 	return len(line) > 0 && line[len(line)-1] == ':'
 }
 
+// omissionNotice implements the omission notice operation.
 func omissionNotice(omittedLines int) string {
 	return "- … " + itoa(omittedLines) + " additional line(s) omitted."
 }
 
+// collapseInlineWhitespace implements the collapse inline whitespace operation.
 func collapseInlineWhitespace(line string) string {
 	parts := strings.Fields(line)
 	return strings.Join(parts, " ")
 }
 
+// truncateLine implements the truncate line operation.
 func truncateLine(line string, maxChars int) string {
 	if maxChars == 0 || len([]rune(line)) <= maxChars {
 		return line
@@ -245,6 +255,7 @@ func truncateLine(line string, maxChars int) string {
 	return truncated
 }
 
+// itoa implements the itoa operation.
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

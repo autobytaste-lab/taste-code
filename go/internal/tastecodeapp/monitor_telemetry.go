@@ -14,6 +14,7 @@ type multiTelemetrySink struct {
 	sinks []runtimepkg.TelemetrySink
 }
 
+// multiTelemetrySink.Record implements the record operation for the multiTelemetrySink receiver.
 func (s multiTelemetrySink) Record(event runtimepkg.TelemetryEvent) error {
 	var firstErr error
 	for _, sink := range s.sinks {
@@ -32,6 +33,7 @@ type monitorTelemetrySink struct {
 	workspace string
 }
 
+// monitorTelemetrySink.Record implements the record operation for the monitorTelemetrySink receiver.
 func (s monitorTelemetrySink) Record(event runtimepkg.TelemetryEvent) error {
 	if s.agent == nil {
 		return nil
@@ -61,6 +63,7 @@ type runtimeTelemetryHandle struct {
 
 type runtimeTelemetryOptionsProvider func(*session.Session, *logger.Logger, string) []runtimepkg.Option
 
+// telemetryOptionsForSession implements the telemetry options for session operation.
 func telemetryOptionsForSession(provider runtimeTelemetryOptionsProvider, sess *session.Session, monitor *logger.Logger, workspace string) []runtimepkg.Option {
 	if provider == nil {
 		return nil
@@ -68,6 +71,7 @@ func telemetryOptionsForSession(provider runtimeTelemetryOptionsProvider, sess *
 	return provider(sess, monitor, workspace)
 }
 
+// newRuntimeTelemetryHandle implements the new runtime telemetry handle operation.
 func newRuntimeTelemetryHandle(sess *session.Session, monitor *logger.Logger, agent *monitorpkg.Agent, workspace string) runtimeTelemetryHandle {
 	if sess == nil {
 		return runtimeTelemetryHandle{}
@@ -101,6 +105,8 @@ func newRuntimeTelemetryHandle(sess *session.Session, monitor *logger.Logger, ag
 	}
 }
 
+// runtimeTelemetryHandle.Options implements the options operation for the
+// runtimeTelemetryHandle receiver.
 func (h runtimeTelemetryHandle) Options() []runtimepkg.Option {
 	if len(h.options) == 0 {
 		return nil
@@ -108,6 +114,7 @@ func (h runtimeTelemetryHandle) Options() []runtimepkg.Option {
 	return append([]runtimepkg.Option(nil), h.options...)
 }
 
+// runtimeTelemetryHandle.Close closes resources used by close for the runtimeTelemetryHandle receiver.
 func (h *runtimeTelemetryHandle) Close() {
 	if h == nil {
 		return
@@ -121,6 +128,7 @@ func (h *runtimeTelemetryHandle) Close() {
 	h.closers = nil
 }
 
+// monitorPayloadFromTelemetryEvent implements the monitor payload from telemetry event operation.
 func monitorPayloadFromTelemetryEvent(event runtimepkg.TelemetryEvent, workspace string) (string, monitorpkg.EventPayload, bool) {
 	if event.SessionTraceRecord == nil {
 		return "", monitorpkg.EventPayload{}, false
@@ -128,6 +136,7 @@ func monitorPayloadFromTelemetryEvent(event runtimepkg.TelemetryEvent, workspace
 	return monitorPayloadFromSessionTrace(*event.SessionTraceRecord, workspace)
 }
 
+// monitorPayloadFromSessionTrace implements the monitor payload from session trace operation.
 func monitorPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, workspace string) (string, monitorpkg.EventPayload, bool) {
 	if strings.TrimSpace(record.Name) == "" {
 		return "", monitorpkg.EventPayload{}, false
@@ -167,6 +176,7 @@ func monitorPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, worksp
 	return monitorMessageTypeForTrace(record.Name), payload, true
 }
 
+// monitorMessageTypeForTrace implements the monitor message type for trace operation.
 func monitorMessageTypeForTrace(name string) string {
 	switch name {
 	case "tool_execution_started", "tool_execution_finished", "permission_decision", "hook_result", "mcp_request_finished":
@@ -181,6 +191,7 @@ func monitorMessageTypeForTrace(name string) string {
 	}
 }
 
+// diagnosticPayloadFromSessionTrace implements the diagnostic payload from session trace operation.
 func diagnosticPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, workspace string) (monitorpkg.EventPayload, bool) {
 	if record.Name != "tool_execution_finished" {
 		return monitorpkg.EventPayload{}, false
@@ -214,6 +225,7 @@ func diagnosticPayloadFromSessionTrace(record runtimepkg.SessionTraceRecord, wor
 	return payload, true
 }
 
+// safeMonitorTraceAttributes implements the safe monitor trace attributes operation.
 func safeMonitorTraceAttributes(attrs map[string]interface{}) map[string]any {
 	if len(attrs) == 0 {
 		return nil
@@ -238,6 +250,7 @@ func safeMonitorTraceAttributes(attrs map[string]interface{}) map[string]any {
 	return safe
 }
 
+// shouldDropMonitorTraceAttribute implements the should drop monitor trace attribute operation.
 func shouldDropMonitorTraceAttribute(key string) bool {
 	switch key {
 	case "user_input", "raw_input", "raw_output", "failure_output", "input", "output", "prompt", "content", "text":
@@ -247,6 +260,7 @@ func shouldDropMonitorTraceAttribute(key string) bool {
 	}
 }
 
+// stringAttribute implements the string attribute operation.
 func stringAttribute(attrs map[string]any, key string) (string, bool) {
 	value, ok := attrs[key]
 	if !ok {
@@ -259,6 +273,7 @@ func stringAttribute(attrs map[string]any, key string) (string, bool) {
 	return text, true
 }
 
+// boolAttribute implements the bool attribute operation.
 func boolAttribute(attrs map[string]any, key string) (bool, bool) {
 	value, ok := attrs[key]
 	if !ok {
@@ -268,6 +283,7 @@ func boolAttribute(attrs map[string]any, key string) (bool, bool) {
 	return v, ok
 }
 
+// isMonitorWarningOutcome implements the is monitor warning outcome operation.
 func isMonitorWarningOutcome(outcome string) bool {
 	switch strings.ToLower(strings.TrimSpace(outcome)) {
 	case "cancel", "deny", "fail":
@@ -277,6 +293,7 @@ func isMonitorWarningOutcome(outcome string) bool {
 	}
 }
 
+// timeFromUnixMillis implements the time from unix millis operation.
 func timeFromUnixMillis(ms int64) time.Time {
 	if ms <= 0 {
 		return time.Time{}
@@ -284,6 +301,7 @@ func timeFromUnixMillis(ms int64) time.Time {
 	return time.Unix(0, ms*int64(time.Millisecond)).UTC()
 }
 
+// truncateMonitorMessage implements the truncate monitor message operation.
 func truncateMonitorMessage(text string) string {
 	text = strings.TrimSpace(text)
 	const max = 512

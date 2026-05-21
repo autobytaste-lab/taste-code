@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// TestModelRoutingPreviewTools verifies the behavior covered by model routing preview tools.
 func TestModelRoutingPreviewTools(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
@@ -97,6 +98,8 @@ func TestModelRoutingPreviewTools(t *testing.T) {
 	}
 }
 
+// TestTeamCreateRoutesAgentModelsWhenConfigured verifies the behavior covered by team create
+// routes agent models when configured.
 func TestTeamCreateRoutesAgentModelsWhenConfigured(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -183,6 +186,8 @@ func TestTeamCreateRoutesAgentModelsWhenConfigured(t *testing.T) {
 	waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
 }
 
+// TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled verifies the behavior covered by
+// team create uses configured default model when routing disabled.
 func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -263,6 +268,8 @@ func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 	waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
 }
 
+// TestDirectAgentRoutingUsesGSDResponsibilityAliases verifies the behavior covered by direct
+// agent routing uses gsd responsibility aliases.
 func TestDirectAgentRoutingUsesGSDResponsibilityAliases(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
@@ -288,6 +295,8 @@ func TestDirectAgentRoutingUsesGSDResponsibilityAliases(t *testing.T) {
 	}
 }
 
+// TestWorkerRouteMetadataPersistsThroughPromptReceiptAndStateFile verifies the behavior
+// covered by worker route metadata persists through prompt receipt and state file.
 func TestWorkerRouteMetadataPersistsThroughPromptReceiptAndStateFile(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
@@ -343,6 +352,8 @@ func TestWorkerRouteMetadataPersistsThroughPromptReceiptAndStateFile(t *testing.
 	}
 }
 
+// TestRunTaskPacketPersistsRouteMetadata verifies the behavior covered by run task packet
+// persists route metadata.
 func TestRunTaskPacketPersistsRouteMetadata(t *testing.T) {
 	workspace := writeRuntimeRoutingSettings(t)
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
@@ -380,6 +391,8 @@ func TestRunTaskPacketPersistsRouteMetadata(t *testing.T) {
 	}
 }
 
+// TestConcurrentTeamCreateRoutesDeterministically verifies the behavior covered by concurrent
+// team create routes deterministically.
 func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -473,6 +486,7 @@ func TestConcurrentTeamCreateRoutesDeterministically(t *testing.T) {
 	}
 }
 
+// waitForRuntimeAgentManifestStatus implements the wait for runtime agent manifest status operation.
 func waitForRuntimeAgentManifestStatus(t *testing.T, manifestFile string, want string) {
 	t.Helper()
 	if err := waitRuntimeAgentManifestStatus(manifestFile, want); err != nil {
@@ -480,6 +494,7 @@ func waitForRuntimeAgentManifestStatus(t *testing.T, manifestFile string, want s
 	}
 }
 
+// waitRuntimeAgentManifestStatus implements the wait runtime agent manifest status operation.
 func waitRuntimeAgentManifestStatus(manifestFile string, want string) error {
 	deadline := time.Now().Add(time.Second)
 	for {
@@ -497,6 +512,8 @@ func waitRuntimeAgentManifestStatus(manifestFile string, want string) error {
 	}
 }
 
+// waitForRuntimeTeamOrchestrationTerminal implements the wait for runtime team orchestration
+// terminal operation.
 func waitForRuntimeTeamOrchestrationTerminal(t *testing.T, teamID string) {
 	t.Helper()
 	if err := waitForRuntimeTeamOrchestrationTerminalByRegistry(defaultTeamRegistry, teamID, 5*time.Second); err != nil {
@@ -504,6 +521,8 @@ func waitForRuntimeTeamOrchestrationTerminal(t *testing.T, teamID string) {
 	}
 }
 
+// waitForRuntimeTeamOrchestrationTerminalByRegistry implements the wait for runtime team
+// orchestration terminal by registry operation.
 func waitForRuntimeTeamOrchestrationTerminalByRegistry(registry *TeamRegistry, teamID string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -524,6 +543,8 @@ func waitForRuntimeTeamOrchestrationTerminalByRegistry(registry *TeamRegistry, t
 	}
 }
 
+// TestModelRegistryStatusHealthCheckUsesCache verifies the behavior covered by model registry
+// status health check uses cache.
 func TestModelRegistryStatusHealthCheckUsesCache(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
@@ -577,6 +598,8 @@ func TestModelRegistryStatusHealthCheckUsesCache(t *testing.T) {
 	}
 }
 
+// TestModelRegistryStatusHealthCheckPreservesNamedProviderConnectivity verifies the behavior
+// covered by model registry status health check preserves named provider connectivity.
 func TestModelRegistryStatusHealthCheckPreservesNamedProviderConnectivity(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
@@ -624,6 +647,7 @@ func TestModelRegistryStatusHealthCheckPreservesNamedProviderConnectivity(t *tes
 	}
 }
 
+// writeRuntimeRoutingSettings implements the write runtime routing settings operation.
 func writeRuntimeRoutingSettings(t *testing.T) string {
 	t.Helper()
 	workspace := t.TempDir()
@@ -694,6 +718,7 @@ func writeRuntimeRoutingSettings(t *testing.T) string {
 	return workspace
 }
 
+// statusHasProvider implements the status has provider operation.
 func statusHasProvider(providers []struct {
 	ID      string `json:"id"`
 	BaseURL string `json:"base_url"`
@@ -706,6 +731,7 @@ func statusHasProvider(providers []struct {
 	return false
 }
 
+// statusHasModel implements the status has model operation.
 func statusHasModel(models []struct {
 	ID    string `json:"id"`
 	Model string `json:"model"`
@@ -718,6 +744,7 @@ func statusHasModel(models []struct {
 	return false
 }
 
+// stringPtrValue implements the string ptr value operation.
 func stringPtrValue(value *string) string {
 	if value == nil {
 		return ""
@@ -725,6 +752,7 @@ func stringPtrValue(value *string) string {
 	return *value
 }
 
+// statusProviderHealthCached implements the status provider health cached operation.
 func statusProviderHealthCached(t *testing.T, raw string, id string, cached bool) bool {
 	t.Helper()
 	var status struct {

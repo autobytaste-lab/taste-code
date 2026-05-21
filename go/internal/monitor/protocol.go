@@ -40,6 +40,7 @@ type Envelope struct {
 	Payload   json.RawMessage `json:"payload"`
 }
 
+// Envelope.Validate validates validate for the Envelope receiver.
 func (e Envelope) Validate(maxPayloadBytes int) error {
 	if e.Version != ProtocolVersion {
 		return fmt.Errorf("unsupported monitor protocol version: %d", e.Version)

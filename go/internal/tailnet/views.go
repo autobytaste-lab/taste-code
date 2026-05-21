@@ -79,6 +79,7 @@ type TailnetSettingsView struct {
 	HTTPSEnabled                           bool   `json:"httpsEnabled"`
 }
 
+// deviceView implements the device view operation.
 func deviceView(device tailscale.Device) DeviceView {
 	return DeviceView{
 		ID:                        device.ID,
@@ -104,6 +105,7 @@ func deviceView(device tailscale.Device) DeviceView {
 	}
 }
 
+// userView implements the user view operation.
 func userView(user tailscale.User) UserView {
 	return UserView{
 		ID:                 user.ID,
@@ -120,6 +122,7 @@ func userView(user tailscale.User) UserView {
 	}
 }
 
+// keyView implements the key view operation.
 func keyView(key tailscale.Key) KeyView {
 	return KeyView{
 		ID:          key.ID,
@@ -139,6 +142,7 @@ func keyView(key tailscale.Key) KeyView {
 	}
 }
 
+// tailnetSettingsView implements the tailnet settings view operation.
 func tailnetSettingsView(settings tailscale.TailnetSettings) TailnetSettingsView {
 	return TailnetSettingsView{
 		ACLsExternallyManagedOn:                settings.ACLsExternallyManagedOn,
@@ -155,6 +159,7 @@ func tailnetSettingsView(settings tailscale.TailnetSettings) TailnetSettingsView
 	}
 }
 
+// timePtr implements the time ptr operation.
 func timePtr(value time.Time) *time.Time {
 	if value.IsZero() {
 		return nil
@@ -163,6 +168,7 @@ func timePtr(value time.Time) *time.Time {
 	return &value
 }
 
+// tailscaleTimePtr implements the tailscale time ptr operation.
 func tailscaleTimePtr(value *tailscale.Time) *time.Time {
 	if value == nil {
 		return nil

@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+// TestSearchWebExtractsAndFiltersResults verifies the behavior covered by search web extracts
+// and filters results.
 func TestSearchWebExtractsAndFiltersResults(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/search" || r.URL.Query().Get("q") != "rust web search" {
@@ -45,6 +47,8 @@ func TestSearchWebExtractsAndFiltersResults(t *testing.T) {
 	}
 }
 
+// TestSearchWebGenericLinksDedupeAndInvalidBaseURL verifies the behavior covered by search web
+// generic links dedupe and invalid base url.
 func TestSearchWebGenericLinksDedupeAndInvalidBaseURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/fallback" || r.URL.Query().Get("q") != "generic links" {
@@ -79,6 +83,7 @@ func TestSearchWebGenericLinksDedupeAndInvalidBaseURL(t *testing.T) {
 	}
 }
 
+// TestFetchURLLimitsResponseBody verifies the behavior covered by fetch url limits response body.
 func TestFetchURLLimitsResponseBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("x", maxWebResponseBytes+1024)))

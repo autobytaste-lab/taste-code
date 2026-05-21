@@ -5,6 +5,9 @@ import 'package:tastecode_ui/src/tastecode_ui.dart';
 void main() {
   test('light palette uses neutral focused and secondary text colors', () {
     expect(tasteCodeLightPalette.brightness, Brightness.light);
+    expect(tasteCodeLightPalette.appBackground, const Color(0xffffffff));
+    expect(tasteCodeLightPalette.conversationBackground,
+        const Color(0xffffffff));
     expect(tasteCodeLightPalette.text, const Color(0xff111111));
     expect(tasteCodeLightPalette.conversationText, const Color(0xff111111));
     expect(tasteCodeLightPalette.muted, const Color(0xff4b5563));
@@ -24,6 +27,24 @@ void main() {
         tasteCodeLightPalette.headerBrandBackground, const Color(0xffe7ebf0));
     expect(tasteCodeDarkPanelsPalette.headerBrandBackground,
         tasteCodeDarkPanelsPalette.yellow);
+  });
+
+  test('light adaptive right-panel tab colors use readable light chrome', () {
+    expect(
+        tasteCodeLightPalette.rightPanelTabForeground, const Color(0xff4b5563));
+    expect(tasteCodeLightPalette.rightPanelTabSelectedForeground,
+        const Color(0xff111111));
+    expect(tasteCodeLightPalette.rightPanelTabSelectedFill,
+        const Color(0xffe7ebf0));
+  });
+
+  test('dark adaptive right-panel tab colors keep existing dark chrome', () {
+    expect(tasteCodeDarkPanelsPalette.rightPanelTabForeground,
+        tasteCodeDarkPanelsPalette.muted);
+    expect(tasteCodeDarkPanelsPalette.rightPanelTabSelectedForeground,
+        tasteCodeDarkPanelsPalette.text);
+    expect(tasteCodeDarkPanelsPalette.rightPanelTabSelectedFill,
+        const Color(0xff242426));
   });
 
   test('light theme applies neutral text and icon defaults', () {

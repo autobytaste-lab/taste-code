@@ -16,6 +16,7 @@ import (
 	sqlitesession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
 )
 
+// Server.handleSettings implements the handle settings operation for the Server receiver.
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -83,6 +84,8 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleSessionPersistence implements the handle session persistence operation for the
+// Server receiver.
 func (s *Server) handleSessionPersistence(w http.ResponseWriter, r *http.Request) {
 	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
 	if !workspaceOK {
@@ -109,6 +112,8 @@ func (s *Server) handleSessionPersistence(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// Server.handleSettingsValidate implements the handle settings validate operation for the
+// Server receiver.
 func (s *Server) handleSettingsValidate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -141,6 +146,7 @@ func (s *Server) handleSettingsValidate(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, settingsValidationResponse{OK: len(errors) == 0, Errors: errors})
 }
 
+// Server.handleSettingsReset implements the handle settings reset operation for the Server receiver.
 func (s *Server) handleSettingsReset(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -170,6 +176,7 @@ func (s *Server) handleSettingsReset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.settingsResponse())
 }
 
+// Server.settingsResponse implements the settings response operation for the Server receiver.
 func (s *Server) settingsResponse() settingsResponse {
 	var view *config.WorkspaceSettingsView
 	if loaded, err := config.LoadWorkspaceSettingsView(s.cfg.CWD); err == nil {
@@ -178,6 +185,8 @@ func (s *Server) settingsResponse() settingsResponse {
 	return s.settingsResponseFromWorkspaceView(view)
 }
 
+// Server.settingsResponseFromWorkspaceView implements the settings response from workspace
+// view operation for the Server receiver.
 func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSettingsView) settingsResponse {
 	resp := settingsResponse{
 		WebUI:          normalizeWebUISettings(s.cfg.Settings),
@@ -210,6 +219,7 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 	return resp
 }
 
+// Server.saveRawSettings implements the save raw settings operation for the Server receiver.
 func (s *Server) saveRawSettings(raw string, scope string) error {
 	var settings map[string]interface{}
 	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
@@ -258,6 +268,7 @@ func (s *Server) saveRawSettings(raw string, scope string) error {
 	return nil
 }
 
+// formatSettingsValidationErrors implements the format settings validation errors operation.
 func formatSettingsValidationErrors(errors []config.SettingsValidationError) string {
 	parts := make([]string, 0, len(errors))
 	for _, err := range errors {
@@ -270,6 +281,7 @@ func formatSettingsValidationErrors(errors []config.SettingsValidationError) str
 	return strings.Join(parts, "; ")
 }
 
+// Server.settingsDirForScope implements the settings dir for scope operation for the Server receiver.
 func (s *Server) settingsDirForScope(scope string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(scope)) {
 	case "", "project", "workspace":
@@ -281,10 +293,13 @@ func (s *Server) settingsDirForScope(scope string) (string, error) {
 	}
 }
 
+// Server.userSettingsDir implements the user settings dir operation for the Server receiver.
 func (s *Server) userSettingsDir() string {
 	return webUIConfigHome(s.cfg.ConfigHome)
 }
 
+// Server.currentPermissionMode implements the current permission mode operation for the Server
+// receiver.
 func (s *Server) currentPermissionMode() string {
 	mode, err := config.ParsePermissionMode(s.cfg.PermissionMode)
 	if err != nil {
@@ -293,6 +308,8 @@ func (s *Server) currentPermissionMode() string {
 	return mode.String()
 }
 
+// Server.sessionPersistenceConfig implements the session persistence config operation for the
+// Server receiver.
 func (s *Server) sessionPersistenceConfig(workspaceRoot string) config.SessionPersistenceConfig {
 	cfg := config.DefaultSessionPersistenceConfig()
 	loader := config.NewConfigLoader(workspaceRoot, s.userSettingsDir())
@@ -311,10 +328,14 @@ func (s *Server) sessionPersistenceConfig(workspaceRoot string) config.SessionPe
 	return cfg
 }
 
+// Server.sessionPersistenceStatus implements the session persistence status operation for the
+// Server receiver.
 func (s *Server) sessionPersistenceStatus(ctx context.Context, workspaceRoot string) sessionPersistenceStatusResponse {
 	return s.sessionPersistenceStatusForSQLitePath(ctx, workspaceRoot, "")
 }
 
+// Server.sessionPersistenceStatusForSQLitePath implements the session persistence status for
+// sq lite path operation for the Server receiver.
 func (s *Server) sessionPersistenceStatusForSQLitePath(ctx context.Context, workspaceRoot string, sqlitePath string) sessionPersistenceStatusResponse {
 	cfg := s.sessionPersistenceConfig(workspaceRoot)
 	resolver := configured.NewResolver(cfg, workspaceRoot)
@@ -362,6 +383,7 @@ func (s *Server) sessionPersistenceStatusForSQLitePath(ctx context.Context, work
 	return resp
 }
 
+// countSessionRepository implements the count session repository operation.
 func countSessionRepository(ctx context.Context, open func() (persist.Repository, func(), error), workspaceRoot string) (int, string) {
 	repo, closeRepo, err := open()
 	if closeRepo != nil {
@@ -377,6 +399,8 @@ func countSessionRepository(ctx context.Context, open func() (persist.Repository
 	return len(summaries), ""
 }
 
+// Server.runSessionPersistenceAction implements the run session persistence action operation
+// for the Server receiver.
 func (s *Server) runSessionPersistenceAction(ctx context.Context, workspaceRoot string, req sessionPersistenceActionRequest) (sessionPersistenceActionResponse, error) {
 	cfg := s.sessionPersistenceConfig(workspaceRoot)
 	sqlitePath := sessionPersistenceSQLitePath(workspaceRoot, cfg, req.SQLitePath)
@@ -438,6 +462,7 @@ func (s *Server) runSessionPersistenceAction(ctx context.Context, workspaceRoot 
 	}
 }
 
+// sessionPersistenceSQLitePath implements the session persistence sq lite path operation.
 func sessionPersistenceSQLitePath(workspaceRoot string, cfg config.SessionPersistenceConfig, override string) string {
 	override = strings.TrimSpace(override)
 	if override != "" {
@@ -446,6 +471,7 @@ func sessionPersistenceSQLitePath(workspaceRoot string, cfg config.SessionPersis
 	return configured.NewResolver(cfg, workspaceRoot).SQLitePath(workspaceRoot)
 }
 
+// Server.requestWorkspaceRoot implements the request workspace root operation for the Server receiver.
 func (s *Server) requestWorkspaceRoot(r *http.Request) string {
 	root := ""
 	if r != nil {
@@ -464,6 +490,8 @@ func (s *Server) requestWorkspaceRoot(r *http.Request) string {
 	return strings.TrimSpace(s.cfg.CWD)
 }
 
+// Server.requestChatHistoryWorkspaceRoot implements the request chat history workspace root
+// operation for the Server receiver.
 func (s *Server) requestChatHistoryWorkspaceRoot(r *http.Request) (string, bool) {
 	root := ""
 	explicit := false

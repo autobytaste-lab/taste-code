@@ -52,6 +52,19 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
             final t = _controller.value;
             final gradientBegin = Alignment(-1.0 + t * 0.7, -0.25);
             final gradientEnd = Alignment(0.45 + t * 0.7, 0.28);
+            final welcomeGradientColors = context.tcPalette.darkPanels
+                ? const [
+                    Color(0xffd8dee9),
+                    Colors.white,
+                    Color(0xfff7f9fc),
+                    Color(0xffcfd7e6),
+                  ]
+                : const [
+                    Color(0xff374151),
+                    Color(0xff111827),
+                    Color(0xff4b5563),
+                    Color(0xff374151),
+                  ];
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -72,12 +85,7 @@ class _NewChatWelcomeBannerState extends State<_NewChatWelcomeBanner>
                       return LinearGradient(
                         begin: gradientBegin,
                         end: gradientEnd,
-                        colors: const [
-                          Color(0xffd8dee9),
-                          Colors.white,
-                          Color(0xfff7f9fc),
-                          Color(0xffcfd7e6),
-                        ],
+                        colors: welcomeGradientColors,
                         stops: const [0, 0.36, 0.68, 1],
                       ).createShader(bounds);
                     },

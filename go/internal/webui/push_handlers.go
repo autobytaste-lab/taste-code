@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// Server.emitPushEvent implements the emit push event operation for the Server receiver.
 func (s *Server) emitPushEvent(ctx context.Context, event pushEvent) {
 	s.pushMu.Lock()
 	registered := s.pushStatus.Registered && strings.TrimSpace(s.pushDeviceToken) != ""
@@ -34,6 +35,7 @@ func (s *Server) emitPushEvent(ctx context.Context, event pushEvent) {
 	s.pushMu.Unlock()
 }
 
+// Server.handlePushRegister implements the handle push register operation for the Server receiver.
 func (s *Server) handlePushRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -66,6 +68,7 @@ func (s *Server) handlePushRegister(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// Server.handlePushStatus implements the handle push status operation for the Server receiver.
 func (s *Server) handlePushStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -77,6 +80,7 @@ func (s *Server) handlePushStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// Server.setPushError implements the set push error operation for the Server receiver.
 func (s *Server) setPushError(err error) {
 	s.pushMu.Lock()
 	defer s.pushMu.Unlock()

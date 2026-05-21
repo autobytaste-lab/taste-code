@@ -65,6 +65,7 @@ type CodexOAuthFileStatus struct {
 	ExpiresAt       time.Time `json:"expiresAt,omitempty"`
 }
 
+// CodexOAuthDefaultTokenPath implements the codex o auth default token path operation.
 func CodexOAuthDefaultTokenPath() string {
 	if codexHome := strings.TrimSpace(os.Getenv("CODEX_HOME")); codexHome != "" {
 		return filepath.Join(expandHome(codexHome), "auth.json")
@@ -75,6 +76,7 @@ func CodexOAuthDefaultTokenPath() string {
 	return filepath.Join(".codex", "auth.json")
 }
 
+// CodexOAuthStatus implements the codex o auth status operation.
 func CodexOAuthStatus(path string) CodexOAuthFileStatus {
 	path = resolveCodexOAuthTokenPath(path)
 	status := CodexOAuthFileStatus{Path: path}
@@ -96,6 +98,7 @@ func CodexOAuthStatus(path string) CodexOAuthFileStatus {
 	return status
 }
 
+// RefreshCodexOAuthTokenFile implements the refresh codex o auth token file operation.
 func RefreshCodexOAuthTokenFile(path string) (CodexOAuthFileStatus, error) {
 	path = resolveCodexOAuthTokenPath(path)
 	creds, err := readCodexOAuthCredentialsFile(path)
@@ -121,6 +124,7 @@ func RefreshCodexOAuthTokenFile(path string) (CodexOAuthFileStatus, error) {
 	return CodexOAuthStatus(path), nil
 }
 
+// LoginCodexOAuth implements the login codex o auth operation.
 func LoginCodexOAuth(ctx context.Context, opts CodexOAuthLoginOptions) (CodexOAuthLoginResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -173,6 +177,7 @@ func LoginCodexOAuth(ctx context.Context, opts CodexOAuthLoginOptions) (CodexOAu
 	return CodexOAuthLoginResult{TokenPath: tokenPath, AccountID: creds.AccountID, ExpiresAt: codexOAuthExpiry(creds)}, nil
 }
 
+// readCodexOAuthAccessTokenFile implements the read codex o auth access token file operation.
 func readCodexOAuthAccessTokenFile(path string) string {
 	creds, err := readCodexOAuthCredentialsFile(path)
 	if err != nil {
@@ -198,6 +203,7 @@ func readCodexOAuthAccessTokenFile(path string) string {
 	return refreshed.AccessToken
 }
 
+// readCodexOAuthAccountIDFile implements the read codex o auth account id file operation.
 func readCodexOAuthAccountIDFile(path string) string {
 	creds, err := readCodexOAuthCredentialsFile(path)
 	if err != nil {
@@ -206,6 +212,7 @@ func readCodexOAuthAccountIDFile(path string) string {
 	return strings.TrimSpace(creds.AccountID)
 }
 
+// readCodexOAuthCredentialsFile implements the read codex o auth credentials file operation.
 func readCodexOAuthCredentialsFile(path string) (codexOAuthCredentials, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -222,6 +229,7 @@ func readCodexOAuthCredentialsFile(path string) (codexOAuthCredentials, error) {
 	return codexOAuthCredentialsFromMap(root), nil
 }
 
+// codexOAuthCredentialsFromMap implements the codex o auth credentials from map operation.
 func codexOAuthCredentialsFromMap(root map[string]interface{}) codexOAuthCredentials {
 	access := firstStringAtPath(root,
 		[]string{"tokens", "access_token"},
@@ -276,6 +284,7 @@ func codexOAuthCredentialsFromMap(root map[string]interface{}) codexOAuthCredent
 	}
 }
 
+// validCodexOAuthCredentials implements the valid codex o auth credentials operation.
 func validCodexOAuthCredentials(creds codexOAuthCredentials) bool {
 	token := strings.TrimSpace(creds.AccessToken)
 	if token == "" {
@@ -290,6 +299,7 @@ func validCodexOAuthCredentials(creds codexOAuthCredentials) bool {
 	return true
 }
 
+// refreshCodexOAuthAccessToken implements the refresh codex o auth access token operation.
 func refreshCodexOAuthAccessToken(refreshToken string) (codexOAuthCredentials, error) {
 	refreshToken = strings.TrimSpace(refreshToken)
 	if refreshToken == "" {
@@ -344,6 +354,7 @@ func refreshCodexOAuthAccessToken(refreshToken string) (codexOAuthCredentials, e
 	}, nil
 }
 
+// writeCodexOAuthCredentialsFile implements the write codex o auth credentials file operation.
 func writeCodexOAuthCredentialsFile(path string, creds codexOAuthCredentials) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -375,6 +386,7 @@ func writeCodexOAuthCredentialsFile(path string, creds codexOAuthCredentials) er
 	return os.WriteFile(path, encoded, mode)
 }
 
+// mergeCodexOAuthCredentials implements the merge codex o auth credentials operation.
 func mergeCodexOAuthCredentials(root map[string]interface{}, creds codexOAuthCredentials) {
 	if root == nil {
 		return
@@ -405,6 +417,7 @@ func mergeCodexOAuthCredentials(root map[string]interface{}, creds codexOAuthCre
 	}
 }
 
+// firstStringAtPath implements the first string at path operation.
 func firstStringAtPath(root map[string]interface{}, paths ...[]string) string {
 	for _, path := range paths {
 		if value := stringAtPath(root, path...); value != "" {
@@ -414,6 +427,7 @@ func firstStringAtPath(root map[string]interface{}, paths ...[]string) string {
 	return ""
 }
 
+// firstTimeAtPath implements the first time at path operation.
 func firstTimeAtPath(root map[string]interface{}, paths ...[]string) time.Time {
 	for _, path := range paths {
 		if value, ok := valueAtPath(root, path...); ok {
@@ -425,6 +439,7 @@ func firstTimeAtPath(root map[string]interface{}, paths ...[]string) time.Time {
 	return time.Time{}
 }
 
+// valueAtPath implements the value at path operation.
 func valueAtPath(root map[string]interface{}, path ...string) (interface{}, bool) {
 	var current interface{} = root
 	for _, key := range path {
@@ -440,6 +455,7 @@ func valueAtPath(root map[string]interface{}, path ...string) (interface{}, bool
 	return current, true
 }
 
+// timeFromOAuthValue implements the time from o auth value operation.
 func timeFromOAuthValue(value interface{}) (time.Time, bool) {
 	switch v := value.(type) {
 	case float64:
@@ -471,6 +487,7 @@ func timeFromOAuthValue(value interface{}) (time.Time, bool) {
 	}
 }
 
+// timeFromOAuthNumber implements the time from o auth number operation.
 func timeFromOAuthNumber(value float64) (time.Time, bool) {
 	if value <= 0 {
 		return time.Time{}, false
@@ -481,6 +498,7 @@ func timeFromOAuthNumber(value float64) (time.Time, bool) {
 	return time.Unix(int64(value), 0), true
 }
 
+// setPreferredString implements the set preferred string operation.
 func setPreferredString(target map[string]interface{}, value string, candidates []string, fallback string) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -496,6 +514,7 @@ func setPreferredString(target map[string]interface{}, value string, candidates 
 	target[key] = value
 }
 
+// setPreferredNumber implements the set preferred number operation.
 func setPreferredNumber(target map[string]interface{}, value float64, candidates []string, fallback string) {
 	if value <= 0 {
 		return
@@ -510,6 +529,7 @@ func setPreferredNumber(target map[string]interface{}, value float64, candidates
 	target[key] = value
 }
 
+// codexOAuthAccountID implements the codex o auth account id operation.
 func codexOAuthAccountID(accessToken string) string {
 	payload, ok := decodeJWTMap(accessToken)
 	if !ok {
@@ -523,6 +543,7 @@ func codexOAuthAccountID(accessToken string) string {
 	return strings.TrimSpace(accountID)
 }
 
+// decodeJWTMap implements the decode jwt map operation.
 func decodeJWTMap(token string) (map[string]interface{}, bool) {
 	parts := strings.Split(strings.TrimSpace(token), ".")
 	if len(parts) < 2 {
@@ -555,6 +576,7 @@ type codexOAuthCallbackResult struct {
 	Err  error
 }
 
+// resolveCodexOAuthTokenPath implements the resolve codex o auth token path operation.
 func resolveCodexOAuthTokenPath(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -563,6 +585,7 @@ func resolveCodexOAuthTokenPath(path string) string {
 	return expandHome(path)
 }
 
+// codexOAuthExpiry implements the codex o auth expiry operation.
 func codexOAuthExpiry(creds codexOAuthCredentials) time.Time {
 	if exp, ok := jwtExpiry(creds.AccessToken); ok {
 		return exp
@@ -570,6 +593,7 @@ func codexOAuthExpiry(creds codexOAuthCredentials) time.Time {
 	return creds.ExpiresAt
 }
 
+// newCodexOAuthPKCE implements the new codex o auth pkce operation.
 func newCodexOAuthPKCE() (codexOAuthPKCE, error) {
 	randomBytes := make([]byte, 32)
 	if _, err := rand.Read(randomBytes); err != nil {
@@ -583,6 +607,7 @@ func newCodexOAuthPKCE() (codexOAuthPKCE, error) {
 	}, nil
 }
 
+// newCodexOAuthState implements the new codex o auth state operation.
 func newCodexOAuthState() (string, error) {
 	randomBytes := make([]byte, 16)
 	if _, err := rand.Read(randomBytes); err != nil {
@@ -591,6 +616,7 @@ func newCodexOAuthState() (string, error) {
 	return hex.EncodeToString(randomBytes), nil
 }
 
+// buildCodexOAuthAuthorizeURL implements the build codex o auth authorize url operation.
 func buildCodexOAuthAuthorizeURL(challenge, state, originator string) string {
 	values := url.Values{}
 	values.Set("response_type", "code")
@@ -606,6 +632,7 @@ func buildCodexOAuthAuthorizeURL(challenge, state, originator string) string {
 	return openAICodexOAuthAuthorizeURL + "?" + values.Encode()
 }
 
+// startCodexOAuthCallbackServer implements the start codex o auth callback server operation.
 func startCodexOAuthCallbackServer(state string) (<-chan codexOAuthCallbackResult, func(), error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:1455")
 	if err != nil {
@@ -654,6 +681,7 @@ func startCodexOAuthCallbackServer(state string) (<-chan codexOAuthCallbackResul
 	return results, closeFn, nil
 }
 
+// waitForCodexOAuthCode implements the wait for codex o auth code operation.
 func waitForCodexOAuthCode(ctx context.Context, callbackCh <-chan codexOAuthCallbackResult, callbackErr error, delay time.Duration, state string, prompt func(string) (string, error)) (string, error) {
 	if callbackCh != nil {
 		timer := time.NewTimer(delay)
@@ -691,6 +719,7 @@ func waitForCodexOAuthCode(ctx context.Context, callbackCh <-chan codexOAuthCall
 	return code, nil
 }
 
+// parseCodexOAuthAuthorizationInput implements the parse codex o auth authorization input operation.
 func parseCodexOAuthAuthorizationInput(input string) (code string, state string) {
 	value := strings.TrimSpace(input)
 	if value == "" {
@@ -712,6 +741,8 @@ func parseCodexOAuthAuthorizationInput(input string) (code string, state string)
 	return value, ""
 }
 
+// exchangeCodexOAuthAuthorizationCode implements the exchange codex o auth authorization code
+// operation.
 func exchangeCodexOAuthAuthorizationCode(code, verifier string) (codexOAuthCredentials, error) {
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")

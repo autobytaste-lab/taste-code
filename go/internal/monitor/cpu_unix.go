@@ -12,6 +12,7 @@ type processCPUSampler struct {
 	lastCPU  time.Duration
 }
 
+// processCPUSampler.Percent implements the percent operation for the processCPUSampler receiver.
 func (s *processCPUSampler) Percent() float64 {
 	now := time.Now()
 	cpu, ok := processCPUTime()
@@ -33,6 +34,7 @@ func (s *processCPUSampler) Percent() float64 {
 	return (cpuDelta.Seconds() / wallDelta.Seconds()) * 100
 }
 
+// processCPUTime implements the process cpu time operation.
 func processCPUTime() (time.Duration, bool) {
 	var usage syscall.Rusage
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
@@ -41,6 +43,7 @@ func processCPUTime() (time.Duration, bool) {
 	return timevalDuration(usage.Utime) + timevalDuration(usage.Stime), true
 }
 
+// timevalDuration implements the timeval duration operation.
 func timevalDuration(tv syscall.Timeval) time.Duration {
 	return time.Duration(tv.Sec)*time.Second + time.Duration(tv.Usec)*time.Microsecond
 }

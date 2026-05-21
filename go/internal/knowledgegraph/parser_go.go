@@ -22,6 +22,7 @@ type graphBuilder struct {
 	fileHashes map[string]string
 }
 
+// graphBuilder.parseGoFile implements the parse go file operation for the graphBuilder receiver.
 func (b *graphBuilder) parseGoFile(path string) error {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
@@ -134,6 +135,7 @@ func (b *graphBuilder) parseGoFile(path string) error {
 	return nil
 }
 
+// graphBuilder.addFileOnly implements the add file only operation for the graphBuilder receiver.
 func (b *graphBuilder) addFileOnly(path string, language string) {
 	hash, _ := fileHash(path)
 	b.fileHashes[path] = hash
@@ -148,6 +150,7 @@ func (b *graphBuilder) addFileOnly(path string, language string) {
 	})
 }
 
+// graphBuilder.addCallEdges implements the add call edges operation for the graphBuilder receiver.
 func (b *graphBuilder) addCallEdges(fset *token.FileSet, path string, source string, body *ast.BlockStmt) {
 	if body == nil {
 		return
@@ -166,6 +169,7 @@ func (b *graphBuilder) addCallEdges(fset *token.FileSet, path string, source str
 	})
 }
 
+// graphBuilder.addNode implements the add node operation for the graphBuilder receiver.
 func (b *graphBuilder) addNode(node Node) Node {
 	if existing, ok := b.nodeByQN[node.QualifiedName]; ok {
 		return existing
@@ -177,6 +181,7 @@ func (b *graphBuilder) addNode(node Node) Node {
 	return node
 }
 
+// graphBuilder.addEdge implements the add edge operation for the graphBuilder receiver.
 func (b *graphBuilder) addEdge(kind, source, target, path string, line int, confidence float64, tier string) {
 	if confidence == 0 {
 		confidence = 1
@@ -202,6 +207,7 @@ func (b *graphBuilder) addEdge(kind, source, target, path string, line int, conf
 	})
 }
 
+// goTypeKind implements the go type kind operation.
 func goTypeKind(expr ast.Expr) string {
 	switch expr.(type) {
 	case *ast.StructType:
@@ -213,10 +219,12 @@ func goTypeKind(expr ast.Expr) string {
 	}
 }
 
+// typeSignature implements the type signature operation.
 func typeSignature(ts *ast.TypeSpec) string {
 	return fmt.Sprintf("type %s %s", ts.Name.Name, goTypeKind(ts.Type))
 }
 
+// funcSignature implements the func signature operation.
 func funcSignature(fn *ast.FuncDecl) string {
 	name := fn.Name.Name
 	if fn.Recv != nil && len(fn.Recv.List) > 0 {
@@ -227,6 +235,7 @@ func funcSignature(fn *ast.FuncDecl) string {
 	return "func " + name
 }
 
+// receiverName implements the receiver name operation.
 func receiverName(expr ast.Expr) string {
 	switch v := expr.(type) {
 	case *ast.Ident:
@@ -238,6 +247,7 @@ func receiverName(expr ast.Expr) string {
 	}
 }
 
+// callTarget implements the call target operation.
 func callTarget(expr ast.Expr) string {
 	switch v := expr.(type) {
 	case *ast.Ident:
@@ -252,6 +262,7 @@ func callTarget(expr ast.Expr) string {
 	}
 }
 
+// isGoTestFunction implements the is go test function operation.
 func isGoTestFunction(path, name string) bool {
 	if !strings.HasSuffix(path, "_test.go") {
 		return false
@@ -262,6 +273,7 @@ func isGoTestFunction(path, name string) bool {
 		strings.HasPrefix(name, "Example")
 }
 
+// positionLine implements the position line operation.
 func positionLine(fset *token.FileSet, pos token.Pos) int {
 	if !pos.IsValid() {
 		return 0
@@ -269,10 +281,12 @@ func positionLine(fset *token.FileSet, pos token.Pos) int {
 	return fset.Position(pos).Line
 }
 
+// fileLineEnd implements the file line end operation.
 func fileLineEnd(fset *token.FileSet, file *ast.File) int {
 	return positionLine(fset, file.End())
 }
 
+// displayPath implements the display path operation.
 func displayPath(root, path string) string {
 	if rel, err := filepath.Rel(root, path); err == nil {
 		return rel

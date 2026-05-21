@@ -902,12 +902,14 @@ type superpowerProjectEvent struct {
 	State     map[string]any `json:"state"`
 }
 
+// newSuperpowerPubSub implements the new superpower pub sub operation.
 func newSuperpowerPubSub() *superpowerPubSub {
 	return &superpowerPubSub{
 		subscribers: make(map[string]map[chan superpowerProjectEvent]struct{}),
 	}
 }
 
+// superpowerPubSub.Subscribe implements the subscribe operation for the superpowerPubSub receiver.
 func (h *superpowerPubSub) Subscribe(projectID string) (<-chan superpowerProjectEvent, func()) {
 	if h == nil {
 		ch := make(chan superpowerProjectEvent)
@@ -939,6 +941,7 @@ func (h *superpowerPubSub) Subscribe(projectID string) (<-chan superpowerProject
 	return ch, unsubscribe
 }
 
+// superpowerPubSub.Publish implements the publish operation for the superpowerPubSub receiver.
 func (h *superpowerPubSub) Publish(projectID string, state map[string]any) {
 	if h == nil {
 		return
@@ -959,6 +962,7 @@ func (h *superpowerPubSub) Publish(projectID string, state map[string]any) {
 	}
 }
 
+// superpowerPubSub.PublishAll implements the publish all operation for the superpowerPubSub receiver.
 func (h *superpowerPubSub) PublishAll(stateForProject func(projectID string) map[string]any) {
 	if h == nil || stateForProject == nil {
 		return
@@ -980,6 +984,7 @@ func (h *superpowerPubSub) PublishAll(stateForProject func(projectID string) map
 	}
 }
 
+// newWorkforcePubSub implements the new workforce pub sub operation.
 func newWorkforcePubSub(provider func(workspaceRoot string) *tui.BubbleREPLWorkforceEvent, onCompleted func(workspaceRoot string, team tui.BubbleREPLTeamStatus)) *workforcePubSub {
 	return &workforcePubSub{
 		provider:    provider,

@@ -11,6 +11,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 )
 
+// handleModelRegistryStatusBuiltin implements the handle model registry status builtin operation.
 func handleModelRegistryStatusBuiltin(input string) (string, error) {
 	var params struct {
 		Cwd             string `json:"cwd,omitempty"`
@@ -88,6 +89,7 @@ func handleModelRegistryStatusBuiltin(input string) (string, error) {
 	})
 }
 
+// handleModelRoutePreviewBuiltin implements the handle model route preview builtin operation.
 func handleModelRoutePreviewBuiltin(input string) (string, error) {
 	var params struct {
 		Cwd                   string   `json:"cwd,omitempty"`
@@ -150,6 +152,7 @@ func handleModelRoutePreviewBuiltin(input string) (string, error) {
 	})
 }
 
+// loadRoutingConfig implements the load routing config operation.
 func loadRoutingConfig(cwd string) (*config.RuntimeConfig, string, error) {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -166,6 +169,7 @@ func loadRoutingConfig(cwd string) (*config.RuntimeConfig, string, error) {
 	return cfg, cwd, nil
 }
 
+// routeDecisionOutput implements the route decision output operation.
 func routeDecisionOutput(decision modelrouting.RouteDecision) map[string]interface{} {
 	return map[string]interface{}{
 		"model_entry_id":         decision.ModelEntryID,
@@ -192,6 +196,7 @@ func routeDecisionOutput(decision modelrouting.RouteDecision) map[string]interfa
 	}
 }
 
+// routingPolicyOutput implements the routing policy output operation.
 func routingPolicyOutput(policy modelrouting.RoutingPolicy) map[string]interface{} {
 	responsibilities := map[string][]string{}
 	for responsibility, models := range policy.Responsibilities {
@@ -208,6 +213,7 @@ func routingPolicyOutput(policy modelrouting.RoutingPolicy) map[string]interface
 	}
 }
 
+// providerManagersOutput implements the provider managers output operation.
 func providerManagersOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
 	main := mainProviderManagerOutput(cfg, reg)
 	sub := subAgentProviderManagerOutput(cfg, reg)
@@ -217,6 +223,7 @@ func providerManagersOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry
 	}
 }
 
+// mainProviderManagerOutput implements the main provider manager output operation.
 func mainProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
 	provider := ""
 	model := ""
@@ -270,6 +277,7 @@ func mainProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.Regis
 	}
 }
 
+// subAgentProviderManagerOutput implements the sub agent provider manager output operation.
 func subAgentProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
 	policy := reg.Policy
 	defaultsProvider := ""
@@ -294,6 +302,7 @@ func subAgentProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.R
 	}
 }
 
+// subAgentProviderManagerSelectedBy implements the sub agent provider manager selected by operation.
 func subAgentProviderManagerSelectedBy(policy modelrouting.RoutingPolicy) string {
 	if policy.Enabled {
 		return "model_router"
@@ -301,6 +310,7 @@ func subAgentProviderManagerSelectedBy(policy modelrouting.RoutingPolicy) string
 	return "configured_default"
 }
 
+// responsibilityRoutesOutput implements the responsibility routes output operation.
 func responsibilityRoutesOutput(policy modelrouting.RoutingPolicy, reg modelrouting.Registry) map[string][]map[string]interface{} {
 	routes := map[string][]map[string]interface{}{}
 	responsibilities := make([]string, 0, len(policy.Responsibilities))
@@ -334,6 +344,7 @@ func responsibilityRoutesOutput(policy modelrouting.RoutingPolicy, reg modelrout
 	return routes
 }
 
+// diagnosticsOutput implements the diagnostics output operation.
 func diagnosticsOutput(diagnostics modelrouting.Diagnostics) []map[string]string {
 	if len(diagnostics) == 0 {
 		return nil
@@ -349,6 +360,7 @@ func diagnosticsOutput(diagnostics modelrouting.Diagnostics) []map[string]string
 	return out
 }
 
+// responsibilityStrings implements the responsibility strings operation.
 func responsibilityStrings(values []modelrouting.AgentResponsibility) []string {
 	if len(values) == 0 {
 		return nil
@@ -363,6 +375,7 @@ func responsibilityStrings(values []modelrouting.AgentResponsibility) []string {
 	return out
 }
 
+// decodeLooseJSON implements the decode loose json operation.
 func decodeLooseJSON(input string, target interface{}) error {
 	input = strings.TrimSpace(input)
 	if input == "" {

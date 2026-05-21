@@ -17,6 +17,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// writeAgentManifestForTeamTest implements the write agent manifest for team test operation.
 func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg *string) {
 	t.Helper()
 	path, err := tools.AgentManifestPath(agentID)
@@ -42,6 +43,7 @@ func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg 
 	}
 }
 
+// writeTeamProviderSettings implements the write team provider settings operation.
 func writeTeamProviderSettings(t *testing.T, workspaceDir, provider string) {
 	t.Helper()
 	settingsDir := filepath.Join(workspaceDir, ".tastecode")
@@ -54,6 +56,7 @@ func writeTeamProviderSettings(t *testing.T, workspaceDir, provider string) {
 	}
 }
 
+// resetTeamCreateTestRegistries implements the reset team create test registries operation.
 func resetTeamCreateTestRegistries(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
@@ -61,6 +64,8 @@ func resetTeamCreateTestRegistries(t *testing.T) {
 	defaultTeamRegistry = NewTeamRegistry()
 }
 
+// TestTeamGetAggregatesCompletedAgentManifests verifies the behavior covered by team get
+// aggregates completed agent manifests.
 func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -88,6 +93,8 @@ func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
 	}
 }
 
+// TestTeamRegistryPersistsTeamsAcrossRegistryInstances verifies the behavior covered by team
+// registry persists teams across registry instances.
 func TestTeamRegistryPersistsTeamsAcrossRegistryInstances(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	registry := NewTeamRegistry()
@@ -121,6 +128,8 @@ func TestTeamRegistryPersistsTeamsAcrossRegistryInstances(t *testing.T) {
 	}
 }
 
+// TestTeamRegistryPersistsOrchestrationState verifies the behavior covered by team registry
+// persists orchestration state.
 func TestTeamRegistryPersistsOrchestrationState(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	registry := NewTeamRegistry()
@@ -143,6 +152,8 @@ func TestTeamRegistryPersistsOrchestrationState(t *testing.T) {
 	}
 }
 
+// TestTeamGetKeepsStatusRunningWhileOrchestrationActive verifies the behavior covered by team
+// get keeps status running while orchestration active.
 func TestTeamGetKeepsStatusRunningWhileOrchestrationActive(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -169,6 +180,9 @@ func TestTeamGetKeepsStatusRunningWhileOrchestrationActive(t *testing.T) {
 	}
 }
 
+// TestTeamGetKeepsCompletedStatusWhenCoordinationFailsAfterAgentsComplete verifies the
+// behavior covered by team get keeps completed status when coordination fails after agents
+// complete.
 func TestTeamGetKeepsCompletedStatusWhenCoordinationFailsAfterAgentsComplete(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -197,6 +211,8 @@ func TestTeamGetKeepsCompletedStatusWhenCoordinationFailsAfterAgentsComplete(t *
 	}
 }
 
+// TestTeamDeleteCancelsRunningAgents verifies the behavior covered by team delete cancels
+// running agents.
 func TestTeamDeleteCancelsRunningAgents(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -251,6 +267,8 @@ func TestTeamDeleteCancelsRunningAgents(t *testing.T) {
 	}
 }
 
+// TestTeamCleanupDeletesAgentFilesWhenRequested verifies the behavior covered by team cleanup
+// deletes agent files when requested.
 func TestTeamCleanupDeletesAgentFilesWhenRequested(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -290,6 +308,8 @@ func TestTeamCleanupDeletesAgentFilesWhenRequested(t *testing.T) {
 	}
 }
 
+// TestTeamGetIncludesAgentConversationPreview verifies the behavior covered by team get
+// includes agent conversation preview.
 func TestTeamGetIncludesAgentConversationPreview(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -327,6 +347,8 @@ func TestTeamGetIncludesAgentConversationPreview(t *testing.T) {
 	}
 }
 
+// TestTeamGetIncludesLiveAgentConversationPreviewBeforeSessionSave verifies the behavior
+// covered by team get includes live agent conversation preview before session save.
 func TestTeamGetIncludesLiveAgentConversationPreviewBeforeSessionSave(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -365,6 +387,8 @@ func TestTeamGetIncludesLiveAgentConversationPreviewBeforeSessionSave(t *testing
 	}
 }
 
+// TestTeamGetIncludesAgentResultSummary verifies the behavior covered by team get includes
+// agent result summary.
 func TestTeamGetIncludesAgentResultSummary(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -400,6 +424,8 @@ func TestTeamGetIncludesAgentResultSummary(t *testing.T) {
 	}
 }
 
+// TestTeamGetAggregatesFailedAndMissingAgentManifests verifies the behavior covered by team
+// get aggregates failed and missing agent manifests.
 func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -420,6 +446,8 @@ func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	}
 }
 
+// TestRuntimeAgentFailureImmediatelyMarksManifestFailed verifies the behavior covered by
+// runtime agent failure immediately marks manifest failed.
 func TestRuntimeAgentFailureImmediatelyMarksManifestFailed(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -455,6 +483,8 @@ func TestRuntimeAgentFailureImmediatelyMarksManifestFailed(t *testing.T) {
 	}
 }
 
+// TestRuntimeAgentFailureWritesConversationPreview verifies the behavior covered by runtime
+// agent failure writes conversation preview.
 func TestRuntimeAgentFailureWritesConversationPreview(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -495,6 +525,8 @@ func TestRuntimeAgentFailureWritesConversationPreview(t *testing.T) {
 	}
 }
 
+// TestTeamGetKeepsRunningTeamRunningWhenManifestTemporarilyMissing verifies the behavior
+// covered by team get keeps running team running when manifest temporarily missing.
 func TestTeamGetKeepsRunningTeamRunningWhenManifestTemporarilyMissing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -514,6 +546,8 @@ func TestTeamGetKeepsRunningTeamRunningWhenManifestTemporarilyMissing(t *testing
 	}
 }
 
+// TestTeamListRecoversFailedRegistryWhenAgentsAreStillRunning verifies the behavior covered by
+// team list recovers failed registry when agents are still running.
 func TestTeamListRecoversFailedRegistryWhenAgentsAreStillRunning(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -542,6 +576,8 @@ func TestTeamListRecoversFailedRegistryWhenAgentsAreStillRunning(t *testing.T) {
 	}
 }
 
+// TestTeamGetTreatsWorkingAgentStatusAsRunning verifies the behavior covered by team get
+// treats working agent status as running.
 func TestTeamGetTreatsWorkingAgentStatusAsRunning(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -561,6 +597,8 @@ func TestTeamGetTreatsWorkingAgentStatusAsRunning(t *testing.T) {
 	}
 }
 
+// TestTeamListReturnsAggregatedTeamSnapshots verifies the behavior covered by team list
+// returns aggregated team snapshots.
 func TestTeamListReturnsAggregatedTeamSnapshots(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -592,6 +630,8 @@ func TestTeamListReturnsAggregatedTeamSnapshots(t *testing.T) {
 	}
 }
 
+// TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider verifies the behavior covered by
+// team create blank lane inherits chat composer default provider.
 func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
 	workspaceDir := t.TempDir()
@@ -644,6 +684,8 @@ func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
 	}
 }
 
+// TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider verifies the behavior covered by
+// team create blank lane inherits workspace default provider.
 func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
 	workspaceDir := t.TempDir()
@@ -685,6 +727,8 @@ func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 	}
 }
 
+// TestTeamCreateBlankLaneInheritsGlobalCodexDefaultProvider verifies the behavior covered by
+// team create blank lane inherits global codex default provider.
 func TestTeamCreateBlankLaneInheritsGlobalCodexDefaultProvider(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
 	workspaceDir := t.TempDir()
@@ -739,6 +783,8 @@ func TestTeamCreateBlankLaneInheritsGlobalCodexDefaultProvider(t *testing.T) {
 	}
 }
 
+// TestTeamCreateExplicitLaneProviderWinsOverWorkspaceDefault verifies the behavior covered by
+// team create explicit lane provider wins over workspace default.
 func TestTeamCreateExplicitLaneProviderWinsOverWorkspaceDefault(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
 	workspaceDir := t.TempDir()
@@ -778,6 +824,8 @@ func TestTeamCreateExplicitLaneProviderWinsOverWorkspaceDefault(t *testing.T) {
 	}
 }
 
+// TestTeamCreateWithoutWorkspaceDefaultProviderKeepsBlankProvider verifies the behavior
+// covered by team create without workspace default provider keeps blank provider.
 func TestTeamCreateWithoutWorkspaceDefaultProviderKeepsBlankProvider(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
 	workspaceDir := t.TempDir()
@@ -827,6 +875,8 @@ func TestTeamCreateWithoutWorkspaceDefaultProviderKeepsBlankProvider(t *testing.
 	}
 }
 
+// TestTeamCreateHonorsIsolationWhenWorkspaceDirProvided verifies the behavior covered by team
+// create honors isolation when workspace dir provided.
 func TestTeamCreateHonorsIsolationWhenWorkspaceDirProvided(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -887,6 +937,8 @@ func TestTeamCreateHonorsIsolationWhenWorkspaceDirProvided(t *testing.T) {
 	waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
 }
 
+// TestTeamDeleteCleansManagedAgentWorktrees verifies the behavior covered by team delete
+// cleans managed agent worktrees.
 func TestTeamDeleteCleansManagedAgentWorktrees(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -957,6 +1009,8 @@ func TestTeamDeleteCleansManagedAgentWorktrees(t *testing.T) {
 	}
 }
 
+// TestTeamCreateBuildsAgentsFromPlanningRoadmap verifies the behavior covered by team create
+// builds agents from planning roadmap.
 func TestTeamCreateBuildsAgentsFromPlanningRoadmap(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -1012,6 +1066,8 @@ func TestTeamCreateBuildsAgentsFromPlanningRoadmap(t *testing.T) {
 	}
 }
 
+// TestTeamCreatePlanningPhaseFilter verifies the behavior covered by team create planning
+// phase filter.
 func TestTeamCreatePlanningPhaseFilter(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()

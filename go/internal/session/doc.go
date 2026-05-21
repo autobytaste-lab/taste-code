@@ -2,6 +2,19 @@
 // isolated session storage. Sessions are stored as JSONL files with per-worktree
 // fingerprinting so parallel TasteCode instances never collide.
 //
+// The package owns the lifecycle of a conversation transcript: creating session
+// IDs, appending messages, repairing malformed tool blocks, rotating oversized
+// JSONL files, compacting long histories, exporting transcripts, resolving
+// workspace-scoped session references for CLI commands, and preserving recovery
+// backups before destructive context-reduction steps.
+//
+// Context backups are stored inside the workspace rather than the global session
+// directory so a project carries its own recovery points when context compaction
+// removes messages from the active transcript.
+//
+// Session todos are also session-scoped by default, preventing one conversation
+// in a workspace from overwriting another conversation's task list.
+//
 // On-disk layout:
 //
 //	<data_dir>/sessions/<workspace_hash>/<session_id>.jsonl

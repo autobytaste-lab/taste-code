@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+// TestProjectServiceRegistersAndBlocksPathEscape verifies the behavior covered by project
+// service registers and blocks path escape.
 func TestProjectServiceRegistersAndBlocksPathEscape(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()

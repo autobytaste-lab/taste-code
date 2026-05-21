@@ -43,6 +43,7 @@ type ClerkVerifier struct {
 	fetchedAt  time.Time
 }
 
+// NewClerkVerifier constructs and returns clerk verifier.
 func NewClerkVerifier(cfg ClerkVerifierConfig, client *http.Client, clock Clock) *ClerkVerifier {
 	if client == nil {
 		client = http.DefaultClient
@@ -59,6 +60,7 @@ func NewClerkVerifier(cfg ClerkVerifierConfig, client *http.Client, clock Clock)
 	return &ClerkVerifier{cfg: cfg, httpClient: client, clock: clock, keys: map[string]*rsa.PublicKey{}}
 }
 
+// ClerkVerifier.Verify implements the verify operation for the ClerkVerifier receiver.
 func (v *ClerkVerifier) Verify(ctx context.Context, token string) (ClerkClaims, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -98,6 +100,7 @@ func (v *ClerkVerifier) Verify(ctx context.Context, token string) (ClerkClaims, 
 	return payload.normalizedClaims(), nil
 }
 
+// decodeJWTPart implements the decode jwt part operation.
 func decodeJWTPart(part string, out any) error {
 	data, err := base64.RawURLEncoding.DecodeString(part)
 	if err != nil {
@@ -106,6 +109,7 @@ func decodeJWTPart(part string, out any) error {
 	return json.Unmarshal(data, out)
 }
 
+// verifyRS256 implements the verify r 256 operation.
 func verifyRS256(signingInput, signature string, key *rsa.PublicKey) error {
 	sig, err := base64.RawURLEncoding.DecodeString(signature)
 	if err != nil {
@@ -115,6 +119,7 @@ func verifyRS256(signingInput, signature string, key *rsa.PublicKey) error {
 	return rsa.VerifyPKCS1v15(key, crypto.SHA256, hash[:], sig)
 }
 
+// ClerkVerifier.keyForID implements the key for id operation for the ClerkVerifier receiver.
 func (v *ClerkVerifier) keyForID(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -137,6 +142,8 @@ func (v *ClerkVerifier) keyForID(ctx context.Context, kid string) (*rsa.PublicKe
 	return nil, fmt.Errorf("clerk jwks key %q not found", kid)
 }
 
+// ClerkVerifier.refreshKeysLocked implements the refresh keys locked operation for the
+// ClerkVerifier receiver.
 func (v *ClerkVerifier) refreshKeysLocked(ctx context.Context) error {
 	jwksURL := strings.TrimSpace(v.cfg.JWKSURL)
 	if jwksURL == "" {
@@ -197,6 +204,8 @@ func (v *ClerkVerifier) refreshKeysLocked(ctx context.Context) error {
 	return nil
 }
 
+// ClerkVerifier.validatePayload implements the validate payload operation for the
+// ClerkVerifier receiver.
 func (v *ClerkVerifier) validatePayload(payload clerkJWTPayload) error {
 	if strings.TrimSpace(payload.Subject) == "" {
 		return errors.New("clerk token subject missing")
@@ -224,6 +233,7 @@ func (v *ClerkVerifier) validatePayload(payload clerkJWTPayload) error {
 	return nil
 }
 
+// containsString implements the contains string operation.
 func containsString(values []string, needle string) bool {
 	needle = strings.TrimSpace(needle)
 	for _, value := range values {
@@ -236,6 +246,7 @@ func containsString(values []string, needle string) bool {
 
 type stringList []string
 
+// stringList.UnmarshalJSON unmarshals json for the stringList receiver.
 func (s *stringList) UnmarshalJSON(data []byte) error {
 	var one string
 	if err := json.Unmarshal(data, &one); err == nil {
@@ -250,6 +261,7 @@ func (s *stringList) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// stringList.contains implements the contains operation for the stringList receiver.
 func (s stringList) contains(value string) bool {
 	for _, item := range s {
 		if strings.TrimSpace(item) == value {
@@ -278,6 +290,8 @@ type clerkJWTPayload struct {
 	OrgSlug       string     `json:"org_slug"`
 }
 
+// clerkJWTPayload.normalizedClaims implements the normalized claims operation for the
+// clerkJWTPayload receiver.
 func (p clerkJWTPayload) normalizedClaims() ClerkClaims {
 	name := strings.TrimSpace(p.Name)
 	if name == "" {

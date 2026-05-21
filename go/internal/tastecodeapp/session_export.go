@@ -47,6 +47,8 @@ func resumeSession(sessionPath string, commands []string, format cli.OutputForma
 		fmt.Printf("  Would execute: %s\n", cmd)
 	}
 }
+
+// loadSessionForResume implements the load session for resume operation.
 func loadSessionForResume(cwd string, sessionReference string) (*session.Session, persist.SessionHandle, string, error) {
 	reference := strings.TrimSpace(sessionReference)
 	if reference == "" {
@@ -98,6 +100,8 @@ func loadSessionForResume(cwd string, sessionReference string) (*session.Session
 	}
 	return nil, persist.SessionHandle{}, "", err
 }
+
+// loadSessionForExport implements the load session for export operation.
 func loadSessionForExport(cwd string, sessionReference string) (*session.Session, persist.SessionHandle, string, error) {
 	if sess, path, ok := loadLegacySessionReference(sessionReference); ok {
 		return sess, persist.SessionHandle{ID: sess.SessionID, WorkspaceRoot: sess.WorkspaceRoot(), Backend: persist.BackendJSONL, URI: path, Metadata: map[string]string{"path": path}}, path, nil
@@ -126,6 +130,8 @@ func loadSessionForExport(cwd string, sessionReference string) (*session.Session
 	}
 	return loaded.Session, loaded.Handle, source, nil
 }
+
+// loadLegacySessionReference implements the load legacy session reference operation.
 func loadLegacySessionReference(sessionReference string) (*session.Session, string, bool) {
 	configDir := findConfigDir()
 	resolvedPath := strings.TrimSpace(sessionReference)
@@ -154,6 +160,8 @@ func loadLegacySessionReference(sessionReference string) (*session.Session, stri
 	}
 	return sess, resolvedPath, true
 }
+
+// latestLegacySessionPath implements the latest legacy session path operation.
 func latestLegacySessionPath(dir string) (string, bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

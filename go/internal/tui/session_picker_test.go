@@ -21,6 +21,7 @@ func TestFilterByTitle(t *testing.T) {
 	}
 }
 
+// TestFilterByID verifies the behavior covered by filter by id.
 func TestFilterByID(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -31,6 +32,7 @@ func TestFilterByID(t *testing.T) {
 	}
 }
 
+// TestFilterEmptyReturnsAll verifies the behavior covered by filter empty returns all.
 func TestFilterEmptyReturnsAll(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc", Title: "test", LastUpdated: "now", MessageCount: 1},
@@ -41,6 +43,7 @@ func TestFilterEmptyReturnsAll(t *testing.T) {
 	}
 }
 
+// TestFilterNoMatchReturnsEmpty verifies the behavior covered by filter no match returns empty.
 func TestFilterNoMatchReturnsEmpty(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc", Title: "test", LastUpdated: "now", MessageCount: 1},
@@ -64,6 +67,7 @@ func TestTruncateLongString(t *testing.T) {
 	}
 }
 
+// TestTruncateShortString verifies the behavior covered by truncate short string.
 func TestTruncateShortString(t *testing.T) {
 	s := "hello"
 	truncated := TruncateStr(s, 10)
@@ -72,6 +76,7 @@ func TestTruncateShortString(t *testing.T) {
 	}
 }
 
+// TestTruncateExactLength verifies the behavior covered by truncate exact length.
 func TestTruncateExactLength(t *testing.T) {
 	s := "hello"
 	truncated := TruncateStr(s, 5)
@@ -89,6 +94,7 @@ func TestSessionPickerEmpty(t *testing.T) {
 	}
 }
 
+// TestSessionPickerSelected verifies the behavior covered by session picker selected.
 func TestSessionPickerSelected(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -104,6 +110,7 @@ func TestSessionPickerSelected(t *testing.T) {
 	}
 }
 
+// TestSessionPickerNavigation verifies the behavior covered by session picker navigation.
 func TestSessionPickerNavigation(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -126,6 +133,7 @@ func TestSessionPickerNavigation(t *testing.T) {
 	}
 }
 
+// TestSessionPickerMoveUpAtTop verifies the behavior covered by session picker move up at top.
 func TestSessionPickerMoveUpAtTop(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -137,6 +145,8 @@ func TestSessionPickerMoveUpAtTop(t *testing.T) {
 	}
 }
 
+// TestSessionPickerMoveDownAtBottom verifies the behavior covered by session picker move down
+// at bottom.
 func TestSessionPickerMoveDownAtBottom(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -148,6 +158,7 @@ func TestSessionPickerMoveDownAtBottom(t *testing.T) {
 	}
 }
 
+// TestSessionPickerFilter verifies the behavior covered by session picker filter.
 func TestSessionPickerFilter(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -167,6 +178,8 @@ func TestSessionPickerFilter(t *testing.T) {
 	}
 }
 
+// TestSessionPickerFilterResetsCursor verifies the behavior covered by session picker filter
+// resets cursor.
 func TestSessionPickerFilterResetsCursor(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -180,6 +193,8 @@ func TestSessionPickerFilterResetsCursor(t *testing.T) {
 	}
 }
 
+// TestSessionPickerRenderWithFilter verifies the behavior covered by session picker render
+// with filter.
 func TestSessionPickerRenderWithFilter(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abc123", Title: "Fix auth bug", LastUpdated: "2h ago", MessageCount: 10},
@@ -200,6 +215,8 @@ func TestSessionPickerRenderWithFilter(t *testing.T) {
 	}
 }
 
+// TestSessionPickerRenderTruncatesLongID verifies the behavior covered by session picker
+// render truncates long id.
 func TestSessionPickerRenderTruncatesLongID(t *testing.T) {
 	sessions := []SessionEntry{
 		{ID: "abcdef1234567890", Title: "Short", LastUpdated: "now", MessageCount: 1},
@@ -228,6 +245,7 @@ func TestGradientHeaderRender(t *testing.T) {
 	}
 }
 
+// TestGradientHeaderNoSubtitle verifies the behavior covered by gradient header no subtitle.
 func TestGradientHeaderNoSubtitle(t *testing.T) {
 	h := NewGradientHeader("Title", "", 40)
 	rendered := h.Render()
@@ -239,6 +257,7 @@ func TestGradientHeaderNoSubtitle(t *testing.T) {
 	}
 }
 
+// TestGradientHeaderDefaultWidth verifies the behavior covered by gradient header default width.
 func TestGradientHeaderDefaultWidth(t *testing.T) {
 	h := NewGradientHeader("Title", "", 0)
 	rendered := h.Render()

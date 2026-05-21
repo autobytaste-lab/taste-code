@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// Query implements the query operation.
 func Query(root, query string) (QueryResult, error) {
 	graph, err := LoadGraphDefault(root)
 	if err != nil {
@@ -59,6 +60,7 @@ func Query(root, query string) (QueryResult, error) {
 	return result, nil
 }
 
+// Impact implements the impact operation.
 func Impact(root string, files []string, symbols []string, depth int) (ImpactResult, error) {
 	graph, err := LoadGraphDefault(root)
 	if err != nil {
@@ -160,6 +162,7 @@ func Impact(root string, files []string, symbols []string, depth int) (ImpactRes
 	return result, nil
 }
 
+// ReviewContextFor implements the review context for operation.
 func ReviewContextFor(root string, files []string, symbols []string, depth int, maxFiles int) (ReviewContext, error) {
 	impact, err := Impact(root, files, symbols, depth)
 	if err != nil {
@@ -185,6 +188,7 @@ func ReviewContextFor(root string, files []string, symbols []string, depth int, 
 	return ctx, nil
 }
 
+// compactImpactForContext implements the compact impact for context operation.
 func compactImpactForContext(impact ImpactResult, suggestedReads []string, maxNodes int, maxEdges int) ImpactResult {
 	if maxNodes <= 0 {
 		maxNodes = 96
@@ -243,6 +247,7 @@ func compactImpactForContext(impact ImpactResult, suggestedReads []string, maxNo
 	return compact
 }
 
+// kgMinInt implements the kg min int operation.
 func kgMinInt(a, b int) int {
 	if a < b {
 		return a
@@ -250,10 +255,12 @@ func kgMinInt(a, b int) int {
 	return b
 }
 
+// RelatedContextFor implements the related context for operation.
 func RelatedContextFor(root, query string, maxResults int, maxFiles int) (RelatedContext, error) {
 	return RelatedContextForWithOptions(root, query, maxResults, maxFiles, RelatedContextOptions{})
 }
 
+// RelatedContextForWithOptions implements the related context for with options operation.
 func RelatedContextForWithOptions(root, query string, maxResults int, maxFiles int, options RelatedContextOptions) (RelatedContext, error) {
 	matches, err := Search(root, query, maxResults)
 	if err != nil {
@@ -275,6 +282,7 @@ func RelatedContextForWithOptions(root, query string, maxResults int, maxFiles i
 	return relatedContextFromMatches(root, query, matches, maxResults, maxFiles, modes, warnings)
 }
 
+// relatedContextFromMatches implements the related context from matches operation.
 func relatedContextFromMatches(root, query string, matches []SearchResult, maxResults int, maxFiles int, modes []string, warnings []string) (RelatedContext, error) {
 	graph, err := LoadGraphDefault(root)
 	if err != nil {
@@ -327,6 +335,7 @@ func relatedContextFromMatches(root, query string, matches []SearchResult, maxRe
 	return ctx, nil
 }
 
+// mergeRelatedMatches implements the merge related matches operation.
 func mergeRelatedMatches(lexical []SearchResult, semantic []SearchResult, limit int) []SearchResult {
 	if limit <= 0 {
 		limit = 20
@@ -392,6 +401,7 @@ func mergeRelatedMatches(lexical []SearchResult, semantic []SearchResult, limit 
 	return results
 }
 
+// dedupeModes implements the dedupe modes operation.
 func dedupeModes(modes []string) []string {
 	seen := map[string]bool{}
 	deduped := []string{}
@@ -406,6 +416,7 @@ func dedupeModes(modes []string) []string {
 	return deduped
 }
 
+// ArchitectureOverviewFor implements the architecture overview for operation.
 func ArchitectureOverviewFor(root string, maxCommunities int, maxHubs int) (ArchitectureOverview, error) {
 	graph, err := LoadGraphDefault(root)
 	if err != nil {
@@ -445,6 +456,7 @@ type graphIndex struct {
 	allNodes   []Node
 }
 
+// newGraphIndex implements the new graph index operation.
 func newGraphIndex(graph *Graph) *graphIndex {
 	index := &graphIndex{
 		nodes:      map[string]Node{},
@@ -480,6 +492,7 @@ func newGraphIndex(graph *Graph) *graphIndex {
 	return index
 }
 
+// graphIndex.resolve implements the resolve operation for the graphIndex receiver.
 func (i *graphIndex) resolve(query string, limit int) []Node {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
@@ -519,6 +532,7 @@ func (i *graphIndex) resolve(query string, limit int) []Node {
 	return nodes
 }
 
+// graphIndex.resolveFile implements the resolve file operation for the graphIndex receiver.
 func (i *graphIndex) resolveFile(path string) []Node {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -534,32 +548,38 @@ func (i *graphIndex) resolveFile(path string) []Node {
 	return results
 }
 
+// graphIndex.outgoing implements the outgoing operation for the graphIndex receiver.
 func (i *graphIndex) outgoing(qn, kind string) []Edge {
 	return filterEdgesByKind(i.out[qn], kind)
 }
 
+// graphIndex.incoming implements the incoming operation for the graphIndex receiver.
 func (i *graphIndex) incoming(qn, kind string) []Edge {
 	return filterEdgesByKind(i.in[qn], kind)
 }
 
+// graphIndex.children implements the children operation for the graphIndex receiver.
 func (i *graphIndex) children(qn string) []Node {
 	nodes := append([]Node(nil), i.contains[qn]...)
 	sortNodes(nodes)
 	return nodes
 }
 
+// graphIndex.neighbors implements the neighbors operation for the graphIndex receiver.
 func (i *graphIndex) neighbors(qn string) []Edge {
 	edges := append([]Edge{}, i.out[qn]...)
 	edges = append(edges, i.in[qn]...)
 	return edges
 }
 
+// graphIndex.relatedTests implements the related tests operation for the graphIndex receiver.
 func (i *graphIndex) relatedTests(node Node) []Node {
 	tests := append([]Node(nil), i.testsByDir[filepath.Dir(node.FilePath)]...)
 	sortNodes(tests)
 	return tests
 }
 
+// filterEdgesByKind implements the filter edges by kind operation.
 func filterEdgesByKind(edges []Edge, kind string) []Edge {
 	filtered := []Edge{}
 	for _, edge := range edges {
@@ -570,6 +590,7 @@ func filterEdgesByKind(edges []Edge, kind string) []Edge {
 	return filtered
 }
 
+// rankImpactFiles implements the rank impact files operation.
 func rankImpactFiles(nodes []Node, distances map[string]int, seeds map[string]bool) []ImpactFile {
 	files := map[string]*ImpactFile{}
 	for _, node := range nodes {
@@ -617,12 +638,14 @@ func rankImpactFiles(nodes []Node, distances map[string]int, seeds map[string]bo
 	return results
 }
 
+// sortNodes implements the sort nodes operation.
 func sortNodes(nodes []Node) {
 	sort.Slice(nodes, func(i, j int) bool {
 		return nodes[i].QualifiedName < nodes[j].QualifiedName
 	})
 }
 
+// sortEdges implements the sort edges operation.
 func sortEdges(edges []Edge) {
 	sort.Slice(edges, func(i, j int) bool {
 		if edges[i].Kind == edges[j].Kind {
@@ -635,6 +658,7 @@ func sortEdges(edges []Edge) {
 	})
 }
 
+// containsString implements the contains string operation.
 func containsString(values []string, target string) bool {
 	for _, value := range values {
 		if value == target {
@@ -644,6 +668,7 @@ func containsString(values []string, target string) bool {
 	return false
 }
 
+// architectureCommunities implements the architecture communities operation.
 func architectureCommunities(graph *Graph, limit int) []GraphCommunity {
 	type mutableCommunity struct {
 		name       string
@@ -713,6 +738,7 @@ func architectureCommunities(graph *Graph, limit int) []GraphCommunity {
 	return results
 }
 
+// architectureHubs implements the architecture hubs operation.
 func architectureHubs(graph *Graph, index *graphIndex, limit int) []GraphHub {
 	degrees := map[string]*GraphHub{}
 	for _, edge := range graph.Edges {
@@ -753,6 +779,7 @@ func architectureHubs(graph *Graph, index *graphIndex, limit int) []GraphHub {
 	return hubs
 }
 
+// architectureEntryPoints implements the architecture entry points operation.
 func architectureEntryPoints(graph *Graph) []Node {
 	entryNames := map[string]bool{"main": true, "handler": true, "server": true, "app": true, "index": true}
 	entries := []Node{}
@@ -776,6 +803,7 @@ func architectureEntryPoints(graph *Graph) []Node {
 	return entries
 }
 
+// communityName implements the community name operation.
 func communityName(root, filePath string) string {
 	rel := displayPath(root, filePath)
 	parts := strings.Split(filepath.ToSlash(rel), "/")

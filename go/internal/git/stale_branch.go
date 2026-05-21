@@ -53,6 +53,7 @@ const (
 	ActionMergeForward
 )
 
+// formatMissingFixes implements the format missing fixes operation.
 func formatMissingFixes(fixes []string) string {
 	if len(fixes) == 0 {
 		return "(none)"
@@ -114,6 +115,7 @@ func ApplyPolicy(freshness *StaleBranchInfo, policy StaleBranchPolicy) (StaleBra
 	}
 }
 
+// staleMessage implements the stale message operation.
 func staleMessage(info *StaleBranchInfo, policy StaleBranchPolicy) string {
 	switch info.Freshness {
 	case FreshnessStale:
@@ -284,6 +286,7 @@ func (i *StaleBranchInfo) DaysBehind() int {
 	return days
 }
 
+// revListCount implements the rev list count operation.
 func revListCount(a, b, repoPath string) int {
 	output, err := gitExecIn(repoPath, "rev-list", "--count", fmt.Sprintf("%s..%s", b, a))
 	if err != nil {
@@ -295,6 +298,7 @@ func revListCount(a, b, repoPath string) int {
 	return count
 }
 
+// missingFixSubjects implements the missing fix subjects operation.
 func missingFixSubjects(a, b, repoPath string) []string {
 	output, err := gitExecIn(repoPath, "log", "--format=%s", fmt.Sprintf("%s..%s", b, a))
 	if err != nil {
@@ -310,6 +314,7 @@ func missingFixSubjects(a, b, repoPath string) []string {
 	return subjects
 }
 
+// gitExec implements the git exec operation.
 func gitExec(args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	output, err := cmd.CombinedOutput()
@@ -319,6 +324,7 @@ func gitExec(args ...string) (string, error) {
 	return string(output), nil
 }
 
+// gitExecIn implements the git exec in operation.
 func gitExecIn(repoPath string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = repoPath

@@ -19,6 +19,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// projectChatHistoryFromFile implements the project chat history from file operation.
 func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 	data, err := os.Open(path)
 	if err != nil {
@@ -91,6 +92,8 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 	}, true
 }
 
+// Server.loadChatHistoryConversation implements the load chat history conversation operation
+// for the Server receiver.
 func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string) (chatConversationResponse, bool, error) {
 	logicalID := canonicalChatHistoryID(chatID)
 	if logicalID == "" {
@@ -138,6 +141,7 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 	}, true, nil
 }
 
+// chatModelRouteFromSession implements the chat model route from session operation.
 func chatModelRouteFromSession(sess *sessionpkg.Session) ChatModelRoute {
 	if sess == nil {
 		return ChatModelRoute{}
@@ -149,6 +153,7 @@ func chatModelRouteFromSession(sess *sessionpkg.Session) ChatModelRoute {
 	return ChatModelRoute{Model: model}
 }
 
+// canonicalChatHistoryID implements the canonical chat history id operation.
 func canonicalChatHistoryID(chatID string) string {
 	id := strings.TrimSpace(chatID)
 	for _, ext := range []string{".jsonl", ".json"} {
@@ -175,6 +180,7 @@ func canonicalChatHistoryID(chatID string) string {
 	return strings.TrimSpace(id)
 }
 
+// chatHistoryTitleFromSession implements the chat history title from session operation.
 func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fallback string) string {
 	if sess == nil {
 		return strings.TrimSpace(fallback)
@@ -194,6 +200,8 @@ func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fal
 	return strings.TrimSpace(fallback)
 }
 
+// Server.chatHistoryRepository implements the chat history repository operation for the Server
+// receiver.
 func (s *Server) chatHistoryRepository(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
 	if s.cfg.SessionRepository != nil {
@@ -202,6 +210,7 @@ func (s *Server) chatHistoryRepository(ctx context.Context, workspaceRoot string
 	return jsonlsession.FromCwd(workspaceRoot)
 }
 
+// Server.chatHistorySummaries implements the chat history summaries operation for the Server receiver.
 func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string) ([]chatHistoryDTO, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
 	repo, err := s.chatHistoryRepository(ctx, workspaceRoot)
@@ -222,14 +231,23 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 			continue
 		}
 		item, ok := chatHistoryDTOFromSummary(summary)
-		if !ok {
+		if !ok || strings.TrimSpace(item.Preview) == "" {
 			loaded, loadErr := repo.Load(ctx, persist.SessionRef{ID: summary.ID})
 			if loadErr != nil {
+				if ok {
+					s.storeCachedChatHistoryDTO(workspaceRoot, summary, item)
+					history = append(history, item)
+				}
 				continue
 			}
-			item, ok = chatHistoryDTOFromSession(summary, loaded.Session)
-			if !ok {
-				continue
+			loadedItem, loadedOK := chatHistoryDTOFromSession(summary, loaded.Session)
+			if !loadedOK {
+				if !ok {
+					continue
+				}
+			} else {
+				item = loadedItem
+				ok = true
 			}
 		}
 		s.storeCachedChatHistoryDTO(workspaceRoot, summary, item)
@@ -263,6 +281,8 @@ type cachedChatSummary struct {
 	updatedAt   time.Time
 }
 
+// Server.cachedChatHistoryDTO implements the cached chat history dto operation for the Server
+// receiver.
 func (s *Server) cachedChatHistoryDTO(workspaceRoot string, summary persist.SessionSummary) (chatHistoryDTO, bool) {
 	if s == nil {
 		return chatHistoryDTO{}, false
@@ -281,6 +301,8 @@ func (s *Server) cachedChatHistoryDTO(workspaceRoot string, summary persist.Sess
 	return cached.summary, true
 }
 
+// Server.storeCachedChatHistoryDTO implements the store cached chat history dto operation for
+// the Server receiver.
 func (s *Server) storeCachedChatHistoryDTO(workspaceRoot string, summary persist.SessionSummary, dto chatHistoryDTO) {
 	if s == nil {
 		return
@@ -301,6 +323,8 @@ func (s *Server) storeCachedChatHistoryDTO(workspaceRoot string, summary persist
 	}
 }
 
+// Server.retainChatSummaryCache implements the retain chat summary cache operation for the
+// Server receiver.
 func (s *Server) retainChatSummaryCache(workspaceRoot string, summaries []persist.SessionSummary) {
 	if s == nil {
 		return
@@ -328,6 +352,8 @@ func (s *Server) retainChatSummaryCache(workspaceRoot string, summaries []persis
 	}
 }
 
+// Server.invalidateChatSummaryCache implements the invalidate chat summary cache operation for
+// the Server receiver.
 func (s *Server) invalidateChatSummaryCache(workspaceRoot string, sessionID string) {
 	if s == nil {
 		return
@@ -347,6 +373,7 @@ func (s *Server) invalidateChatSummaryCache(workspaceRoot string, sessionID stri
 	}
 }
 
+// chatSummaryCacheKeyFor implements the chat summary cache key for operation.
 func chatSummaryCacheKeyFor(workspaceRoot string, sessionID string) chatSummaryCacheKey {
 	return chatSummaryCacheKey{
 		workspaceRoot: cleanChatSummaryWorkspaceRoot(workspaceRoot),
@@ -354,6 +381,7 @@ func chatSummaryCacheKeyFor(workspaceRoot string, sessionID string) chatSummaryC
 	}
 }
 
+// cleanChatSummaryWorkspaceRoot implements the clean chat summary workspace root operation.
 func cleanChatSummaryWorkspaceRoot(workspaceRoot string) string {
 	workspaceRoot = strings.TrimSpace(workspaceRoot)
 	if workspaceRoot == "" {
@@ -362,6 +390,7 @@ func cleanChatSummaryWorkspaceRoot(workspaceRoot string) string {
 	return filepath.Clean(workspaceRoot)
 }
 
+// chatSummaryCacheFingerprint implements the chat summary cache fingerprint operation.
 func chatSummaryCacheFingerprint(summary persist.SessionSummary) string {
 	parent := ""
 	if summary.ParentSessionID != nil {
@@ -389,12 +418,10 @@ func chatSummaryCacheFingerprint(summary persist.SessionSummary) string {
 	}, "\x00")
 }
 
+// chatHistoryDTOFromSummary implements the chat history dto from summary operation.
 func chatHistoryDTOFromSummary(summary persist.SessionSummary) (chatHistoryDTO, bool) {
 	title := chatHistorySummaryTitle(summary.Title, summary.ID)
 	preview := strings.TrimSpace(summary.Preview)
-	if title == "" && preview != "" {
-		title = compactHistoryText(preview, 72)
-	}
 	if title == "" {
 		return chatHistoryDTO{}, false
 	}
@@ -432,6 +459,8 @@ func chatHistoryDTOFromSummary(summary persist.SessionSummary) (chatHistoryDTO, 
 	}, true
 }
 
+// Server.activeChatHistorySessionID implements the active chat history session id operation
+// for the Server receiver.
 func (s *Server) activeChatHistorySessionID(workspaceRoot string) string {
 	if filepath.Clean(workspaceRoot) != filepath.Clean(strings.TrimSpace(s.cfg.CWD)) {
 		return ""
@@ -442,6 +471,7 @@ func (s *Server) activeChatHistorySessionID(workspaceRoot string) string {
 	return sessionIDFromPath(strings.TrimSpace(s.cfg.AutosavePath))
 }
 
+// chatHistoryDTO.updatedTime implements the updated time operation for the chatHistoryDTO receiver.
 func (dto chatHistoryDTO) updatedTime() time.Time {
 	if parsed, ok := parseHistoryTimestamp(dto.Updated); ok {
 		return parsed
@@ -452,6 +482,7 @@ func (dto chatHistoryDTO) updatedTime() time.Time {
 	return time.Time{}
 }
 
+// chatHistoryDTO.createdTime implements the created time operation for the chatHistoryDTO receiver.
 func (dto chatHistoryDTO) createdTime() time.Time {
 	if parsed, ok := parseHistoryTimestamp(dto.CreatedAt); ok {
 		return parsed
@@ -462,6 +493,7 @@ func (dto chatHistoryDTO) createdTime() time.Time {
 	return time.Time{}
 }
 
+// parseHistoryTimestamp implements the parse history timestamp operation.
 func parseHistoryTimestamp(value string) (time.Time, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -478,6 +510,7 @@ func parseHistoryTimestamp(value string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// chatHistoryDTOFromSession implements the chat history dto from session operation.
 func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.Session) (chatHistoryDTO, bool) {
 	title := chatHistorySummaryTitle(summary.Title, summary.ID)
 	preview := strings.TrimSpace(summary.Preview)
@@ -507,8 +540,8 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 			}
 		}
 	}
-	if title == "" && preview != "" {
-		title = compactHistoryText(preview, 72)
+	if title == "" {
+		return chatHistoryDTO{}, false
 	}
 	if updatedAt == "" && summary.UpdatedAtMS > 0 {
 		updatedAt = timestampMSRFC3339(summary.UpdatedAtMS)
@@ -542,6 +575,7 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 	}, true
 }
 
+// chatHistorySummaryTitle implements the chat history summary title operation.
 func chatHistorySummaryTitle(title string, sessionID string) string {
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -553,6 +587,7 @@ func chatHistorySummaryTitle(title string, sessionID string) string {
 	return title
 }
 
+// timestampMSRFC3339 implements the timestamp msrf 3339 operation.
 func timestampMSRFC3339(ms uint64) string {
 	if ms == 0 {
 		return ""
@@ -560,6 +595,8 @@ func timestampMSRFC3339(ms uint64) string {
 	return time.UnixMilli(int64(ms)).Format(time.RFC3339)
 }
 
+// Server.resolveChatHistoryHandle implements the resolve chat history handle operation for the
+// Server receiver.
 func (s *Server) resolveChatHistoryHandle(ctx context.Context, chatID string, workspaceRoot string) (persist.SessionHandle, bool, error) {
 	logicalID := canonicalChatHistoryID(chatID)
 	if logicalID == "" {
@@ -586,6 +623,8 @@ func (s *Server) resolveChatHistoryHandle(ctx context.Context, chatID string, wo
 	return persist.SessionHandle{}, false, nil
 }
 
+// Server.archiveProjectChatHistory implements the archive project chat history operation for
+// the Server receiver.
 func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
 	repo, err := s.chatHistoryRepository(context.Background(), workspaceRoot)
@@ -608,6 +647,8 @@ func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 	return archived, nil
 }
 
+// Server.archiveChatHistoryPath implements the archive chat history path operation for the
+// Server receiver.
 func (s *Server) archiveChatHistoryPath(workspaceRoot string, path string) (string, error) {
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
 	root := filepath.Join(workspaceRoot, ".tastecode", "sessions")
@@ -619,6 +660,7 @@ func (s *Server) archiveChatHistoryPath(workspaceRoot string, path string) (stri
 	return archiveFile(path, target)
 }
 
+// archiveFile implements the archive file operation.
 func archiveFile(source string, target string) (string, error) {
 	target = uniqueArchivePath(target)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -636,6 +678,7 @@ func archiveFile(source string, target string) (string, error) {
 	return target, nil
 }
 
+// uniqueArchivePath implements the unique archive path operation.
 func uniqueArchivePath(path string) string {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return path
@@ -654,6 +697,7 @@ func uniqueArchivePath(path string) string {
 	}
 }
 
+// copyFile implements the copy file operation.
 func copyFile(source string, target string) error {
 	in, err := os.Open(source)
 	if err != nil {
@@ -677,6 +721,7 @@ func copyFile(source string, target string) error {
 	return nil
 }
 
+// sessionIDFromPath implements the session id from path operation.
 func sessionIDFromPath(path string) string {
 	base := filepath.Base(strings.TrimSpace(path))
 	ext := filepath.Ext(base)
@@ -686,6 +731,7 @@ func sessionIDFromPath(path string) string {
 	return strings.TrimSpace(base)
 }
 
+// chatMessagesFromSession implements the chat messages from session operation.
 func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 	if sess == nil {
 		return []chatMessageDTO{}
@@ -710,6 +756,7 @@ func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 	return messages
 }
 
+// chatAttachmentsFromMessage implements the chat attachments from message operation.
 func chatAttachmentsFromMessage(message types.ConversationMessage) []ChatAttachment {
 	attachments := make([]ChatAttachment, 0)
 	for _, block := range message.Blocks {
@@ -749,6 +796,7 @@ func chatAttachmentsFromMessage(message types.ConversationMessage) []ChatAttachm
 	return attachments
 }
 
+// timestampAnyToRFC3339 implements the timestamp any to rf 3339 operation.
 func timestampAnyToRFC3339(value interface{}) string {
 	millis := uint64(0)
 	switch typed := value.(type) {
@@ -783,6 +831,7 @@ func timestampAnyToRFC3339(value interface{}) string {
 	return time.UnixMilli(int64(millis)).UTC().Format(time.RFC3339Nano)
 }
 
+// messageTextContent implements the message text content operation.
 func messageTextContent(message map[string]interface{}) string {
 	blocks, ok := message["blocks"].([]interface{})
 	if !ok {
@@ -806,6 +855,7 @@ func messageTextContent(message map[string]interface{}) string {
 	return out.String()
 }
 
+// compactHistoryText implements the compact history text operation.
 func compactHistoryText(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if limit <= 0 || len(text) <= limit {
@@ -817,6 +867,7 @@ func compactHistoryText(text string, limit int) string {
 	return strings.TrimSpace(text[:limit-3]) + "..."
 }
 
+// _stringFromAny implements the string from any operation.
 func _stringFromAny(value interface{}) string {
 	if value == nil {
 		return ""
@@ -827,6 +878,7 @@ func _stringFromAny(value interface{}) string {
 	return fmt.Sprint(value)
 }
 
+// urlPathUnescape implements the url path unescape operation.
 func urlPathUnescape(value string) (string, error) {
 	return url.PathUnescape(value)
 }

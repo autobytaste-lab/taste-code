@@ -201,6 +201,7 @@ func (p *permissionPolicy) AuthorizeWithContext(toolName, input string, ctx *Per
 	return DenyOutcome(reason)
 }
 
+// permissionPolicy.isAllowed implements the is allowed operation for the permissionPolicy receiver.
 func (p *permissionPolicy) isAllowed(currentMode, requiredMode PermissionMode) bool {
 	if currentMode == PermissionAllow {
 		return true
@@ -208,6 +209,8 @@ func (p *permissionPolicy) isAllowed(currentMode, requiredMode PermissionMode) b
 	return currentMode.modeLevel() >= requiredMode.modeLevel()
 }
 
+// permissionPolicy.requiredModeFor implements the required mode for operation for the
+// permissionPolicy receiver.
 func (p *permissionPolicy) requiredModeFor(toolName string) PermissionMode {
 	if mode, ok := p.toolRequirements[toolName]; ok {
 		return mode
@@ -262,7 +265,10 @@ type PermissionRule struct {
 	matcher RuleMatcher
 }
 
-func (r *PermissionRule) Raw() string  { return r.raw }
+// PermissionRule.Raw implements the raw operation for the PermissionRule receiver.
+func (r *PermissionRule) Raw() string { return r.raw }
+
+// PermissionRule.Tool implements the tool operation for the PermissionRule receiver.
 func (r *PermissionRule) Tool() string { return r.tool }
 
 // RuleMatcher defines how a rule matches input.
@@ -272,14 +278,17 @@ type RuleMatcher interface {
 
 type anyMatcher struct{}
 
+// anyMatcher.Matches implements the matches operation for the anyMatcher receiver.
 func (m anyMatcher) Matches(_ string) bool { return true }
 
 type exactMatcher struct{ value string }
 
+// exactMatcher.Matches implements the matches operation for the exactMatcher receiver.
 func (m exactMatcher) Matches(subject string) bool { return subject == m.value }
 
 type prefixMatcher struct{ prefix string }
 
+// prefixMatcher.Matches implements the matches operation for the prefixMatcher receiver.
 func (m prefixMatcher) Matches(subject string) bool { return strings.HasPrefix(subject, m.prefix) }
 
 // parsePermissionRule parses a rule string like "bash(git:*)" into a PermissionRule.
@@ -305,6 +314,7 @@ func parsePermissionRule(raw string) PermissionRule {
 	}
 }
 
+// PermissionRule.Matches implements the matches operation for the PermissionRule receiver.
 func (r *PermissionRule) Matches(toolName, input string) bool {
 	if r.tool != toolName {
 		return false
@@ -313,6 +323,7 @@ func (r *PermissionRule) Matches(toolName, input string) bool {
 	return r.matcher.Matches(subject)
 }
 
+// parseMatcher implements the parse matcher operation.
 func parseMatcher(content string) RuleMatcher {
 	content = strings.TrimSpace(content)
 	if content == "" || content == "*" {
@@ -351,6 +362,7 @@ func unescapeRuleContent(s string) string {
 	return string(result)
 }
 
+// findFirstUnescaped implements the find first unescaped operation.
 func findFirstUnescaped(s string, needle byte) int {
 	escaped := false
 	for i, c := range s {
@@ -366,6 +378,7 @@ func findFirstUnescaped(s string, needle byte) int {
 	return -1
 }
 
+// findLastUnescaped implements the find last unescaped operation.
 func findLastUnescaped(s string, needle byte) int {
 	type charPos struct {
 		idx int

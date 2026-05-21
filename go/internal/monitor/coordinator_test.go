@@ -11,6 +11,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// TestCoordinatorRejectsMissingToken verifies the behavior covered by coordinator rejects
+// missing token.
 func TestCoordinatorRejectsMissingToken(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
 	rec := httptest.NewRecorder()
@@ -21,6 +23,8 @@ func TestCoordinatorRejectsMissingToken(t *testing.T) {
 	}
 }
 
+// TestCoordinatorAcceptsRuntimeHelloAndListsRuntime verifies the behavior covered by
+// coordinator accepts runtime hello and lists runtime.
 func TestCoordinatorAcceptsRuntimeHelloAndListsRuntime(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
 	server := httptest.NewServer(coord)
@@ -63,6 +67,8 @@ func TestCoordinatorAcceptsRuntimeHelloAndListsRuntime(t *testing.T) {
 	}
 }
 
+// TestCoordinatorRecordsSnapshotAndEvents verifies the behavior covered by coordinator records
+// snapshot and events.
 func TestCoordinatorRecordsSnapshotAndEvents(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime", Workspace: "/workspace/project-a"})}); err != nil {
@@ -101,6 +107,8 @@ func TestCoordinatorRecordsSnapshotAndEvents(t *testing.T) {
 	}
 }
 
+// TestCoordinatorServesPrometheusMetrics verifies the behavior covered by coordinator serves
+// prometheus metrics.
 func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime", Workspace: "/workspace/project-a"})}); err != nil {
@@ -145,6 +153,8 @@ func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 	}
 }
 
+// TestCoordinatorRedactsStoredMonitorEvents verifies the behavior covered by coordinator
+// redacts stored monitor events.
 func TestCoordinatorRedactsStoredMonitorEvents(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
 	if err := coord.handleEnvelope(Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", Sequence: 1, SentAt: time.Now().UTC(), Type: MessageRuntimeHello, Payload: mustRawMessage(t, RuntimeHelloPayload{Name: "Runtime"})}); err != nil {
@@ -180,6 +190,7 @@ func TestCoordinatorRedactsStoredMonitorEvents(t *testing.T) {
 	}
 }
 
+// TestCoordinatorPprofIsOptIn verifies the behavior covered by coordinator pprof is opt in.
 func TestCoordinatorPprofIsOptIn(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
 	req := httptest.NewRequest(http.MethodGet, "/admin/monitor/debug/pprof/goroutine?debug=1", nil)
@@ -199,6 +210,7 @@ func TestCoordinatorPprofIsOptIn(t *testing.T) {
 	}
 }
 
+// newTestCoordinator implements the new test coordinator operation.
 func newTestCoordinator(t *testing.T, token string) *Coordinator {
 	t.Helper()
 	store := openTestStore(t)
@@ -206,6 +218,8 @@ func newTestCoordinator(t *testing.T, token string) *Coordinator {
 	return NewCoordinator(CoordinatorConfig{Store: store, AdminToken: token, MaxPayloadBytes: 64 * 1024})
 }
 
+// TestCoordinatorServesDashboardHTML verifies the behavior covered by coordinator serves
+// dashboard html.
 func TestCoordinatorServesDashboardHTML(t *testing.T) {
 	coord := newTestCoordinator(t, "secret")
 	req := httptest.NewRequest(http.MethodGet, "/admin/monitor", nil)

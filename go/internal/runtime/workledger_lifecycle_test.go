@@ -9,6 +9,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
+// installRuntimeWorkLedgerForTest implements the install runtime work ledger for test operation.
 func installRuntimeWorkLedgerForTest(t *testing.T) *workledger.Ledger {
 	t.Helper()
 	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
@@ -17,6 +18,8 @@ func installRuntimeWorkLedgerForTest(t *testing.T) *workledger.Ledger {
 	return ledger
 }
 
+// TestTeamCleanupAndDeleteRecordWorkLedgerEvents verifies the behavior covered by team cleanup
+// and delete record work ledger events.
 func TestTeamCleanupAndDeleteRecordWorkLedgerEvents(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	ledger := installRuntimeWorkLedgerForTest(t)
@@ -47,6 +50,8 @@ func TestTeamCleanupAndDeleteRecordWorkLedgerEvents(t *testing.T) {
 	}
 }
 
+// TestMarkTeamOrchestrationFailedRecordsWorkLedgerEvent verifies the behavior covered by mark
+// team orchestration failed records work ledger event.
 func TestMarkTeamOrchestrationFailedRecordsWorkLedgerEvent(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	ledger := installRuntimeWorkLedgerForTest(t)
@@ -73,6 +78,8 @@ func TestMarkTeamOrchestrationFailedRecordsWorkLedgerEvent(t *testing.T) {
 	}
 }
 
+// TestWorkLedgerBuiltinReturnsSnapshotForLifecycleEvents verifies the behavior covered by work
+// ledger builtin returns snapshot for lifecycle events.
 func TestWorkLedgerBuiltinReturnsSnapshotForLifecycleEvents(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	ledger := installRuntimeWorkLedgerForTest(t)
@@ -104,6 +111,7 @@ func TestWorkLedgerBuiltinReturnsSnapshotForLifecycleEvents(t *testing.T) {
 	}
 }
 
+// TestWorkLedgerPruneBuiltinDryRun verifies the behavior covered by work ledger prune builtin dry run.
 func TestWorkLedgerPruneBuiltinDryRun(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	ledger := installRuntimeWorkLedgerForTest(t)

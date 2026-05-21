@@ -11,6 +11,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// Client.providerBearerToken implements the provider bearer token operation for the Client receiver.
 func (c *Client) providerBearerToken() string {
 	if c == nil {
 		return ""
@@ -37,6 +38,7 @@ func (c *Client) providerBearerToken() string {
 	}
 }
 
+// Client.providerAPIKey implements the provider api key operation for the Client receiver.
 func (c *Client) providerAPIKey() string {
 	if c == nil {
 		return ""
@@ -63,6 +65,7 @@ func (c *Client) providerAPIKey() string {
 	return strings.TrimSpace(os.Getenv(envName))
 }
 
+// Client.providerOAuthToken implements the provider o auth token operation for the Client receiver.
 func (c *Client) providerOAuthToken() string {
 	if c == nil || c.provider != config.ProviderOpenAI {
 		return ""
@@ -89,6 +92,8 @@ func (c *Client) providerOAuthToken() string {
 	return ""
 }
 
+// Client.shouldUseOpenAIOAuth implements the should use open aio auth operation for the Client
+// receiver.
 func (c *Client) shouldUseOpenAIOAuth() bool {
 	if strings.TrimSpace(c.authMode) != "" ||
 		strings.TrimSpace(c.oauthProvider) != "" ||
@@ -99,11 +104,14 @@ func (c *Client) shouldUseOpenAIOAuth() bool {
 	return isOfficialOpenAIBaseURL(c.baseURL)
 }
 
+// isOfficialOpenAIBaseURL implements the is official open ai base url operation.
 func isOfficialOpenAIBaseURL(baseURL string) bool {
 	baseURL = strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
 	return baseURL == "https://api.openai.com" || baseURL == "https://api.openai.com/v1"
 }
 
+// Client.shouldUseCodexOAuthTokenFile implements the should use codex o auth token file
+// operation for the Client receiver.
 func (c *Client) shouldUseCodexOAuthTokenFile(path string) bool {
 	provider := strings.ToLower(strings.TrimSpace(c.oauthProvider))
 	switch provider {
@@ -124,12 +132,15 @@ func (c *Client) shouldUseCodexOAuthTokenFile(path string) bool {
 	return looksLikeCodexAuthPath(path)
 }
 
+// looksLikeCodexAuthPath implements the looks like codex auth path operation.
 func looksLikeCodexAuthPath(path string) bool {
 	path = filepath.ToSlash(strings.ToLower(strings.TrimSpace(path)))
 	return strings.HasSuffix(path, "/auth.json") &&
 		(strings.Contains(path, "/.codex/") || strings.Contains(path, "/codex/"))
 }
 
+// Client.oauthTokenEnvCandidates implements the oauth token env candidates operation for the
+// Client receiver.
 func (c *Client) oauthTokenEnvCandidates() []string {
 	envs := []string{}
 	if env := strings.TrimSpace(c.oauthTokenEnv); env != "" {
@@ -145,6 +156,8 @@ func (c *Client) oauthTokenEnvCandidates() []string {
 	return uniqueNonEmptyStrings(envs)
 }
 
+// Client.oauthTokenPathCandidates implements the oauth token path candidates operation for the
+// Client receiver.
 func (c *Client) oauthTokenPathCandidates() []string {
 	paths := []string{}
 	if path := strings.TrimSpace(c.oauthTokenPath); path != "" {
@@ -162,6 +175,7 @@ func (c *Client) oauthTokenPathCandidates() []string {
 	return uniqueNonEmptyStrings(paths)
 }
 
+// readOAuthAccessTokenFile implements the read o auth access token file operation.
 func readOAuthAccessTokenFile(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -190,6 +204,7 @@ func readOAuthAccessTokenFile(path string) string {
 	return ""
 }
 
+// stringAtPath implements the string at path operation.
 func stringAtPath(root map[string]interface{}, path ...string) string {
 	var current interface{} = root
 	for _, key := range path {
@@ -203,6 +218,7 @@ func stringAtPath(root map[string]interface{}, path ...string) string {
 	return strings.TrimSpace(value)
 }
 
+// validOAuthBearerToken implements the valid o auth bearer token operation.
 func validOAuthBearerToken(token string) bool {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -215,6 +231,7 @@ func validOAuthBearerToken(token string) bool {
 	return time.Now().Before(exp.Add(-30 * time.Second))
 }
 
+// jwtExpiry implements the jwt expiry operation.
 func jwtExpiry(token string) (time.Time, bool) {
 	parts := strings.Split(token, ".")
 	if len(parts) < 2 {
@@ -233,6 +250,7 @@ func jwtExpiry(token string) (time.Time, bool) {
 	return time.Unix(claims.Exp, 0), true
 }
 
+// normalizedAuthMode implements the normalized auth mode operation.
 func normalizedAuthMode(value string) string {
 	mode := strings.ToLower(strings.TrimSpace(value))
 	switch mode {
@@ -243,6 +261,7 @@ func normalizedAuthMode(value string) string {
 	}
 }
 
+// expandHome implements the expand home operation.
 func expandHome(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "~" || strings.HasPrefix(path, "~/") {
@@ -256,6 +275,7 @@ func expandHome(path string) string {
 	return path
 }
 
+// uniqueNonEmptyStrings implements the unique non empty strings operation.
 func uniqueNonEmptyStrings(values []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(values))

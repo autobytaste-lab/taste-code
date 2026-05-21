@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestMcpServerManagerAddAndRemovePluginOwnedServer verifies the behavior covered by mcp
+// server manager add and remove plugin owned server.
 func TestMcpServerManagerAddAndRemovePluginOwnedServer(t *testing.T) {
 	manager := NewMcpServerManager(nil, 1000, 1000)
 	cfg := ServerConfig{Name: "demo__echo", Transport: "stdio", Command: "node", Args: []string{"server.js"}}
@@ -23,6 +25,8 @@ func TestMcpServerManagerAddAndRemovePluginOwnedServer(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerAddManagedServerRejectsDuplicate verifies the behavior covered by mcp
+// server manager add managed server rejects duplicate.
 func TestMcpServerManagerAddManagedServerRejectsDuplicate(t *testing.T) {
 	manager := NewMcpServerManager([]ServerConfig{{Name: "demo", Command: "node"}}, 1000, 1000)
 	err := manager.AddManagedServerConfig(ServerConfig{Name: "demo", Command: "node"})

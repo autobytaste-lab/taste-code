@@ -32,6 +32,7 @@ const (
 	ToolSourceConditional                   // Conditionally included tools
 )
 
+// ToolSource.String returns the string representation used for display and logging.
 func (s ToolSource) String() string {
 	switch s {
 	case ToolSourceBase:
@@ -48,10 +49,12 @@ type ToolRegistry struct {
 	entries []ToolManifestEntry
 }
 
+// NewToolRegistry constructs and returns tool registry.
 func NewToolRegistry(entries []ToolManifestEntry) *ToolRegistry {
 	return &ToolRegistry{entries: entries}
 }
 
+// ToolRegistry.Entries implements the entries operation for the ToolRegistry receiver.
 func (r *ToolRegistry) Entries() []ToolManifestEntry {
 	if r == nil {
 		return nil
@@ -98,6 +101,7 @@ type GlobalToolRegistry struct {
 	enforcer     *PermissionEnforcer
 }
 
+// NewGlobalToolRegistry constructs and returns global tool registry.
 func NewGlobalToolRegistry() *GlobalToolRegistry {
 	return &GlobalToolRegistry{
 		pluginTools:  nil,
@@ -259,6 +263,7 @@ func (r *GlobalToolRegistry) Definitions(allowedTools *map[string]struct{}) []To
 	return result
 }
 
+// apiToolDefinitions implements the api tool definitions operation.
 func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
 	result := make([]api.ToolDef, 0, len(defs))
 	for _, def := range defs {
@@ -275,6 +280,7 @@ func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
 	return result
 }
 
+// marshaledAPIToolSchema implements the marshaled api tool schema operation.
 func marshaledAPIToolSchema(def ToolDefinition) (json.RawMessage, error) {
 	if isMVPToolName(def.Name) {
 		if cached, ok := builtinAPIToolSchemaCache.Load(def.Name); ok {
@@ -387,6 +393,8 @@ func (r *GlobalToolRegistry) Search(query string, maxResults int) ToolSearchOutp
 	}
 }
 
+// GlobalToolRegistry.searchableToolSpecs implements the searchable tool specs operation for
+// the GlobalToolRegistry receiver.
 func (r *GlobalToolRegistry) searchableToolSpecs() []SearchableToolSpec {
 	var specs []SearchableToolSpec
 
@@ -452,6 +460,7 @@ func NormalizeToolName(value string) string {
 	return strings.ToLower(value)
 }
 
+// hasKey implements the has key operation.
 func hasKey(m map[string]struct{}, key string) bool {
 	_, ok := m[key]
 	return ok

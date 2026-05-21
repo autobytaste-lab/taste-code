@@ -14,6 +14,7 @@ const (
 	DefaultVMLXClientVersion = "tastecode-go"
 )
 
+// shouldPreferVMLXAPI implements the should prefer vmlxapi operation.
 func shouldPreferVMLXAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpointConfig) bool {
 	if cfg == nil {
 		return false
@@ -27,6 +28,7 @@ func shouldPreferVMLXAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpoi
 	return false
 }
 
+// valueLooksVMLX implements the value looks vmlx operation.
 func valueLooksVMLX(value string) bool {
 	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "_", "-")) {
 	case "vmlx", "mlx-studio", "mlxstudio":
@@ -36,6 +38,7 @@ func valueLooksVMLX(value string) bool {
 	}
 }
 
+// vmlxBaseURLEnvValue implements the vmlx base url env value operation.
 func vmlxBaseURLEnvValue() string {
 	for _, env := range []string{"VMLX_BASE_URL", "MLX_STUDIO_BASE_URL"} {
 		if value := strings.TrimSpace(os.Getenv(env)); value != "" {

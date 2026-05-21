@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// TestRunnerExecutesIndependentJobsInParallelAndMergesDeterministically verifies the behavior
+// covered by runner executes independent jobs in parallel and merges deterministically.
 func TestRunnerExecutesIndependentJobsInParallelAndMergesDeterministically(t *testing.T) {
 	root := t.TempDir()
 	started := make(chan struct{}, 2)
@@ -51,6 +53,8 @@ func TestRunnerExecutesIndependentJobsInParallelAndMergesDeterministically(t *te
 	}
 }
 
+// TestRunnerReturnsPartialSnapshotForNonCriticalFailure verifies the behavior covered by
+// runner returns partial snapshot for non critical failure.
 func TestRunnerReturnsPartialSnapshotForNonCriticalFailure(t *testing.T) {
 	root := t.TempDir()
 	runner := NewRunner(Options{
@@ -76,6 +80,7 @@ func TestRunnerReturnsPartialSnapshotForNonCriticalFailure(t *testing.T) {
 	}
 }
 
+// TestRunnerCacheAndInvalidate verifies the behavior covered by runner cache and invalidate.
 func TestRunnerCacheAndInvalidate(t *testing.T) {
 	root := t.TempDir()
 	var calls int32
@@ -105,6 +110,8 @@ func TestRunnerCacheAndInvalidate(t *testing.T) {
 	}
 }
 
+// TestDefaultFileInventorySkipsIgnoredDirectoriesAndCountsLanguages verifies the behavior
+// covered by default file inventory skips ignored directories and counts languages.
 func TestDefaultFileInventorySkipsIgnoredDirectoriesAndCountsLanguages(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".git"), 0755); err != nil {

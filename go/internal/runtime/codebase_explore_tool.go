@@ -100,6 +100,7 @@ type codebaseExploreGraphInfo struct {
 	SuggestedReads   []string `json:"suggested_reads,omitempty"`
 }
 
+// handleCodebaseExploreBuiltin implements the handle codebase explore builtin operation.
 func handleCodebaseExploreBuiltin(input string) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -108,6 +109,8 @@ func handleCodebaseExploreBuiltin(input string) (string, error) {
 	return handleCodebaseExploreWithRoot(context.Background(), input, cwd)
 }
 
+// toolExecutor.handleCodebaseExplore implements the handle codebase explore operation for the
+// toolExecutor receiver.
 func (t *toolExecutor) handleCodebaseExplore(ctx context.Context, input string) (string, error) {
 	baseDir := ""
 	if t != nil {
@@ -123,6 +126,7 @@ func (t *toolExecutor) handleCodebaseExplore(ctx context.Context, input string) 
 	return handleCodebaseExploreWithRoot(ctx, input, baseDir)
 }
 
+// handleCodebaseExploreWithRoot implements the handle codebase explore with root operation.
 func handleCodebaseExploreWithRoot(ctx context.Context, input string, defaultRoot string) (string, error) {
 	params, warnings, err := parseCodebaseExploreInput(input)
 	if err != nil {
@@ -194,6 +198,7 @@ func handleCodebaseExploreWithRoot(ctx context.Context, input string, defaultRoo
 	return toJSON(output)
 }
 
+// parseCodebaseExploreInput implements the parse codebase explore input operation.
 func parseCodebaseExploreInput(input string) (codebaseExploreInput, []string, error) {
 	var params codebaseExploreInput
 	trimmed := strings.TrimSpace(input)
@@ -207,6 +212,7 @@ func parseCodebaseExploreInput(input string) (codebaseExploreInput, []string, er
 	return params, nil, nil
 }
 
+// resolveCodebaseExploreRoot implements the resolve codebase explore root operation.
 func resolveCodebaseExploreRoot(params codebaseExploreInput, defaultRoot string) (string, error) {
 	base := strings.TrimSpace(defaultRoot)
 	if base == "" {
@@ -249,6 +255,7 @@ func resolveCodebaseExploreRoot(params codebaseExploreInput, defaultRoot string)
 	return candidateAbs, nil
 }
 
+// normalizeCodebaseExploreFocus implements the normalize codebase explore focus operation.
 func normalizeCodebaseExploreFocus(value string) (string, []string) {
 	focus := strings.ToLower(strings.TrimSpace(value))
 	if focus == "" {
@@ -268,6 +275,7 @@ func normalizeCodebaseExploreFocus(value string) (string, []string) {
 	}
 }
 
+// normalizeCodebaseExploreScopes implements the normalize codebase explore scopes operation.
 func normalizeCodebaseExploreScopes(root string, paths []string) ([]string, []string) {
 	var scopes []string
 	var warnings []string
@@ -325,6 +333,7 @@ func normalizeCodebaseExploreScopes(root string, paths []string) ([]string, []st
 	return scopes, warnings
 }
 
+// filterExploreFiles implements the filter explore files operation.
 func filterExploreFiles(files []explorer.FileInfo, scopes []string) []explorer.FileInfo {
 	filtered := make([]explorer.FileInfo, 0, len(files))
 	for _, file := range files {
@@ -335,6 +344,7 @@ func filterExploreFiles(files []explorer.FileInfo, scopes []string) []explorer.F
 	return filtered
 }
 
+// buildCodebaseExploreCoverage implements the build codebase explore coverage operation.
 func buildCodebaseExploreCoverage(root string, snapshot *explorer.CodebaseSnapshot, files []explorer.FileInfo, scopes []string) codebaseExploreCoverage {
 	languages := map[string]int{}
 	for _, file := range files {
@@ -400,6 +410,7 @@ func buildCodebaseExploreCoverage(root string, snapshot *explorer.CodebaseSnapsh
 	return coverage
 }
 
+// detectCodebaseExploreEntryPoints implements the detect codebase explore entry points operation.
 func detectCodebaseExploreEntryPoints(root string, files []explorer.FileInfo, limit int) []codebaseExploreEvidence {
 	var entryPoints []codebaseExploreEvidence
 	for _, file := range files {
@@ -421,6 +432,7 @@ func detectCodebaseExploreEntryPoints(root string, files []explorer.FileInfo, li
 	return entryPoints
 }
 
+// inferCodebaseExploreCommands implements the infer codebase explore commands operation.
 func inferCodebaseExploreCommands(root string, configs []explorer.ConfigInfo) []string {
 	commands := []string{}
 	hasConfig := func(name string) bool {
@@ -446,6 +458,7 @@ func inferCodebaseExploreCommands(root string, configs []explorer.ConfigInfo) []
 	return dedupeStrings(commands)
 }
 
+// packageJSONCommands implements the package json commands operation.
 func packageJSONCommands(path string) []string {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -469,6 +482,7 @@ func packageJSONCommands(path string) []string {
 	return commands
 }
 
+// scanCodebaseExploreRisks implements the scan codebase explore risks operation.
 func scanCodebaseExploreRisks(root string, files []explorer.FileInfo, limit int) []codebaseExploreRisk {
 	if limit <= 0 {
 		limit = maxCodebaseExploreRisks
@@ -516,6 +530,7 @@ func scanCodebaseExploreRisks(root string, files []explorer.FileInfo, limit int)
 	return risks
 }
 
+// collectCodebaseExploreGraph implements the collect codebase explore graph operation.
 func collectCodebaseExploreGraph(root string, objective string, maxFiles int) (*codebaseExploreGraphInfo, []string, []string) {
 	stats, err := knowledgegraph.Status(root)
 	if err != nil {
@@ -552,6 +567,7 @@ func collectCodebaseExploreGraph(root string, objective string, maxFiles int) (*
 	return info, info.SuggestedReads, related.Warnings
 }
 
+// rankCodebaseExploreReads implements the rank codebase explore reads operation.
 func rankCodebaseExploreReads(root string, files []explorer.FileInfo, objective string, focus string, maxFiles int, entryPoints []codebaseExploreEvidence, risks []codebaseExploreRisk, graphReads []string, includeSnippets bool) []codebaseExploreRead {
 	entrySet := evidencePathSet(entryPoints)
 	riskSet := riskPathSet(risks)
@@ -649,6 +665,7 @@ func rankCodebaseExploreReads(root string, files []explorer.FileInfo, objective 
 	return candidates
 }
 
+// buildCodebaseExploreEvidence implements the build codebase explore evidence operation.
 func buildCodebaseExploreEvidence(root string, coverage codebaseExploreCoverage, entryPoints []codebaseExploreEvidence, commands []string, graphReads []string, limit int) []codebaseExploreEvidence {
 	var evidence []codebaseExploreEvidence
 	evidence = append(evidence, coverage.Configs...)
@@ -675,6 +692,7 @@ func buildCodebaseExploreEvidence(root string, coverage codebaseExploreCoverage,
 	return evidence
 }
 
+// summarizeCodebaseExplore implements the summarize codebase explore operation.
 func summarizeCodebaseExplore(root string, focus string, scopes []string, coverage codebaseExploreCoverage, reads []codebaseExploreRead, risks []codebaseExploreRisk, graph *codebaseExploreGraphInfo) string {
 	scopeText := "workspace"
 	if len(scopes) > 0 {
@@ -704,6 +722,7 @@ func summarizeCodebaseExplore(root string, focus string, scopes []string, covera
 	)
 }
 
+// codebaseExploreNextSteps implements the codebase explore next steps operation.
 func codebaseExploreNextSteps(graph *codebaseExploreGraphInfo, reads []codebaseExploreRead, risks []codebaseExploreRisk, coverage codebaseExploreCoverage) []string {
 	var steps []string
 	if len(reads) > 0 {
@@ -724,6 +743,7 @@ func codebaseExploreNextSteps(graph *codebaseExploreGraphInfo, reads []codebaseE
 	return steps
 }
 
+// matchesCodebaseExploreScope implements the matches codebase explore scope operation.
 func matchesCodebaseExploreScope(rel string, scopes []string) bool {
 	rel = filepath.ToSlash(strings.TrimPrefix(filepath.Clean(rel), "./"))
 	for _, scope := range scopes {
@@ -735,6 +755,7 @@ func matchesCodebaseExploreScope(rel string, scopes []string) bool {
 	return false
 }
 
+// pathWithinRoot implements the path within root operation.
 func pathWithinRoot(path string, root string) bool {
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
@@ -743,6 +764,7 @@ func pathWithinRoot(path string, root string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
+// normalizeExploreRelPath implements the normalize explore rel path operation.
 func normalizeExploreRelPath(root string, path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -762,6 +784,7 @@ func normalizeExploreRelPath(root string, path string) string {
 	return path
 }
 
+// codebaseEntryPointReason implements the codebase entry point reason operation.
 func codebaseEntryPointReason(rel string) string {
 	rel = filepath.ToSlash(rel)
 	base := filepath.Base(rel)
@@ -789,6 +812,7 @@ func codebaseEntryPointReason(rel string) string {
 	return ""
 }
 
+// isWorkspaceManifest implements the is workspace manifest operation.
 func isWorkspaceManifest(rel string) bool {
 	switch filepath.ToSlash(rel) {
 	case "go.mod", "go.work", "package.json", "Cargo.toml", "pyproject.toml", "requirements.txt", "pnpm-lock.yaml", "package-lock.json", "yarn.lock":
@@ -798,6 +822,7 @@ func isWorkspaceManifest(rel string) bool {
 	}
 }
 
+// isTestPath implements the is test path operation.
 func isTestPath(rel string) bool {
 	rel = strings.ToLower(filepath.ToSlash(rel))
 	return strings.HasSuffix(rel, "_test.go") ||
@@ -807,6 +832,7 @@ func isTestPath(rel string) bool {
 		strings.Contains(rel, "/test/")
 }
 
+// isArchitecturePath implements the is architecture path operation.
 func isArchitecturePath(rel string) bool {
 	rel = filepath.ToSlash(rel)
 	return strings.HasPrefix(rel, "cmd/") ||
@@ -817,6 +843,7 @@ func isArchitecturePath(rel string) bool {
 		strings.Contains(rel, "/runtime")
 }
 
+// isTextLikeExploreFile implements the is text like explore file operation.
 func isTextLikeExploreFile(rel string) bool {
 	switch strings.ToLower(filepath.Ext(rel)) {
 	case ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".py", ".md", ".json", ".toml", ".yaml", ".yml", ".txt", ".sh":
@@ -826,6 +853,7 @@ func isTextLikeExploreFile(rel string) bool {
 	}
 }
 
+// riskKindForLine implements the risk kind for line operation.
 func riskKindForLine(line string) string {
 	upper := strings.ToUpper(line)
 	for _, kind := range []string{"FIXME", "TODO", "HACK", "XXX"} {
@@ -836,6 +864,7 @@ func riskKindForLine(line string) string {
 	return ""
 }
 
+// evidencePathSet implements the evidence path set operation.
 func evidencePathSet(values []codebaseExploreEvidence) map[string]bool {
 	set := map[string]bool{}
 	for _, value := range values {
@@ -846,6 +875,7 @@ func evidencePathSet(values []codebaseExploreEvidence) map[string]bool {
 	return set
 }
 
+// riskPathSet implements the risk path set operation.
 func riskPathSet(values []codebaseExploreRisk) map[string]bool {
 	set := map[string]bool{}
 	for _, value := range values {
@@ -856,6 +886,7 @@ func riskPathSet(values []codebaseExploreRisk) map[string]bool {
 	return set
 }
 
+// stringSet implements the string set operation.
 func stringSet(values []string) map[string]bool {
 	set := map[string]bool{}
 	for _, value := range values {
@@ -867,6 +898,7 @@ func stringSet(values []string) map[string]bool {
 	return set
 }
 
+// objectiveTerms implements the objective terms operation.
 func objectiveTerms(value string) []string {
 	seen := map[string]bool{}
 	var terms []string
@@ -882,6 +914,7 @@ func objectiveTerms(value string) []string {
 	return terms
 }
 
+// matchesObjectiveTerms implements the matches objective terms operation.
 func matchesObjectiveTerms(path string, terms []string) bool {
 	lower := strings.ToLower(path)
 	for _, term := range terms {
@@ -892,6 +925,7 @@ func matchesObjectiveTerms(path string, terms []string) bool {
 	return false
 }
 
+// recentFileCutoff implements the recent file cutoff operation.
 func recentFileCutoff(files []explorer.FileInfo) time.Time {
 	if len(files) == 0 {
 		return time.Time{}
@@ -908,6 +942,7 @@ func recentFileCutoff(files []explorer.FileInfo) time.Time {
 	return recent[index-1].ModTime
 }
 
+// readExploreSnippet implements the read explore snippet operation.
 func readExploreSnippet(root string, rel string, lineHint int) string {
 	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 	if err != nil || len(data) == 0 || len(data) > 1_000_000 {
@@ -939,6 +974,7 @@ func readExploreSnippet(root string, rel string, lineHint int) string {
 	return snippet
 }
 
+// languageSummary implements the language summary operation.
 func languageSummary(languages map[string]int, limit int) string {
 	if len(languages) == 0 {
 		return "unknown"
@@ -967,6 +1003,7 @@ func languageSummary(languages map[string]int, limit int) string {
 	return strings.Join(parts, ", ")
 }
 
+// trimExploreLine implements the trim explore line operation.
 func trimExploreLine(value string, limit int) string {
 	value = strings.TrimSpace(value)
 	if limit <= 0 || len(value) <= limit {
@@ -975,6 +1012,7 @@ func trimExploreLine(value string, limit int) string {
 	return strings.TrimSpace(value[:limit]) + "..."
 }
 
+// sortExploreEvidence implements the sort explore evidence operation.
 func sortExploreEvidence(values []codebaseExploreEvidence) {
 	sort.Slice(values, func(i, j int) bool {
 		if values[i].Path == values[j].Path {
@@ -987,6 +1025,7 @@ func sortExploreEvidence(values []codebaseExploreEvidence) {
 	})
 }
 
+// dedupeStrings implements the dedupe strings operation.
 func dedupeStrings(values []string) []string {
 	seen := map[string]bool{}
 	result := make([]string, 0, len(values))

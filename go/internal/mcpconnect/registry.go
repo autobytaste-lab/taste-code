@@ -34,10 +34,12 @@ type Registry struct {
 	path string
 }
 
+// NewRegistry constructs and returns registry.
 func NewRegistry(path string) *Registry {
 	return &Registry{path: path}
 }
 
+// EntryFromProposal implements the entry from proposal operation.
 func EntryFromProposal(proposal Proposal) ClientEntry {
 	return ClientEntry{
 		ID:               proposal.PluginID,
@@ -52,6 +54,7 @@ func EntryFromProposal(proposal Proposal) ClientEntry {
 	}
 }
 
+// Registry.List lists list for the Registry receiver.
 func (r *Registry) List() ([]ClientEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -63,6 +66,7 @@ func (r *Registry) List() ([]ClientEntry, error) {
 	return entries, nil
 }
 
+// Registry.Get returns get for the Registry receiver.
 func (r *Registry) Get(id string) (ClientEntry, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -78,6 +82,7 @@ func (r *Registry) Get(id string) (ClientEntry, bool, error) {
 	return ClientEntry{}, false, nil
 }
 
+// Registry.Upsert implements the upsert operation for the Registry receiver.
 func (r *Registry) Upsert(entry ClientEntry) (ClientEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -107,6 +112,7 @@ func (r *Registry) Upsert(entry ClientEntry) (ClientEntry, error) {
 	return entry, r.saveLocked(entries)
 }
 
+// Registry.MarkTested implements the mark tested operation for the Registry receiver.
 func (r *Registry) MarkTested(id string, status ClientStatus, result string, tools, resources int) (ClientEntry, error) {
 	entry, ok, err := r.Get(id)
 	if err != nil {
@@ -129,6 +135,7 @@ func (r *Registry) MarkTested(id string, status ClientStatus, result string, too
 	return r.Upsert(entry)
 }
 
+// Registry.loadLocked implements the load locked operation for the Registry receiver.
 func (r *Registry) loadLocked() ([]ClientEntry, error) {
 	raw, err := os.ReadFile(r.path)
 	if os.IsNotExist(err) {
@@ -144,6 +151,7 @@ func (r *Registry) loadLocked() ([]ClientEntry, error) {
 	return entries, nil
 }
 
+// Registry.saveLocked implements the save locked operation for the Registry receiver.
 func (r *Registry) saveLocked(entries []ClientEntry) error {
 	if err := os.MkdirAll(filepath.Dir(r.path), 0755); err != nil {
 		return fmt.Errorf("create mcp connect registry dir: %w", err)
@@ -158,6 +166,7 @@ func (r *Registry) saveLocked(entries []ClientEntry) error {
 	return os.WriteFile(r.path, buf.Bytes(), 0644)
 }
 
+// redactSecretText implements the redact secret text operation.
 func redactSecretText(text string) string {
 	if strings.TrimSpace(text) == "" {
 		return text

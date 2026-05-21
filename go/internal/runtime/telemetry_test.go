@@ -10,6 +10,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestSessionTracerRecordsContextCompaction verifies the behavior covered by session tracer
+// records context compaction.
 func TestSessionTracerRecordsContextCompaction(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -53,6 +55,8 @@ func TestSessionTracerRecordsContextCompaction(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsProviderContextProjection verifies the behavior covered by session
+// tracer records provider context projection.
 func TestSessionTracerRecordsProviderContextProjection(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -75,6 +79,8 @@ func TestSessionTracerRecordsProviderContextProjection(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsTurnFailureStage verifies the behavior covered by session tracer
+// records turn failure stage.
 func TestSessionTracerRecordsTurnFailureStage(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -100,6 +106,8 @@ func TestSessionTracerRecordsTurnFailureStage(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsToolDuration verifies the behavior covered by session tracer records
+// tool duration.
 func TestSessionTracerRecordsToolDuration(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -122,6 +130,8 @@ func TestSessionTracerRecordsToolDuration(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsMCPRequestDuration verifies the behavior covered by session tracer
+// records mcp request duration.
 func TestSessionTracerRecordsMCPRequestDuration(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -156,6 +166,7 @@ func TestSessionTracerRecordsMCPRequestDuration(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsLLMUsage verifies the behavior covered by session tracer records llm usage.
 func TestSessionTracerRecordsLLMUsage(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -183,6 +194,8 @@ func TestSessionTracerRecordsLLMUsage(t *testing.T) {
 	}
 }
 
+// TestConversationRuntimeRecordsFeatureTelemetry verifies the behavior covered by conversation
+// runtime records feature telemetry.
 func TestConversationRuntimeRecordsFeatureTelemetry(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -207,6 +220,8 @@ func TestConversationRuntimeRecordsFeatureTelemetry(t *testing.T) {
 	}
 }
 
+// TestRecordPreflightCompactionEventWritesSessionTrace verifies the behavior covered by record
+// preflight compaction event writes session trace.
 func TestRecordPreflightCompactionEventWritesSessionTrace(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -236,6 +251,8 @@ func TestRecordPreflightCompactionEventWritesSessionTrace(t *testing.T) {
 	}
 }
 
+// TestJsonlTelemetrySinkFlushesBufferedRecords verifies the behavior covered by jsonl
+// telemetry sink flushes buffered records.
 func TestJsonlTelemetrySinkFlushesBufferedRecords(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.jsonl")
 	sink, err := NewJsonlTelemetrySink(path)
@@ -265,6 +282,8 @@ func TestJsonlTelemetrySinkFlushesBufferedRecords(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsHTTPRequestDuration verifies the behavior covered by session tracer
+// records http request duration.
 func TestSessionTracerRecordsHTTPRequestDuration(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)
@@ -287,6 +306,8 @@ func TestSessionTracerRecordsHTTPRequestDuration(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsSessionSaveDuration verifies the behavior covered by session tracer
+// records session save duration.
 func TestSessionTracerRecordsSessionSaveDuration(t *testing.T) {
 	sink := NewMemoryTelemetrySink()
 	tracer := NewSessionTracer("session-1", sink)

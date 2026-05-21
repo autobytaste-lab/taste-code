@@ -25,6 +25,7 @@ type CatalogError struct {
 	Metadata   map[string]string
 }
 
+// CatalogError.Error returns the error message for this error value.
 func (e CatalogError) Error() string {
 	if strings.TrimSpace(e.Message) != "" {
 		return e.Message
@@ -38,6 +39,7 @@ func (e CatalogError) Error() string {
 	return "marketplace catalog error"
 }
 
+// newCatalogError implements the new catalog error operation.
 func newCatalogError(code, message, stage string, err error) CatalogError {
 	out := CatalogError{Code: code, Message: message, Stage: stage}
 	if err != nil {
@@ -62,6 +64,7 @@ type MarketplaceCatalog struct {
 	Cached    bool                  `json:"cached,omitempty"`
 }
 
+// FetchMarketplaceCatalog implements the fetch marketplace catalog operation.
 func FetchMarketplaceCatalog(ctx context.Context, options MarketplaceCatalogOptions) (MarketplaceCatalog, error) {
 	sourceURL := strings.TrimSpace(options.URL)
 	if sourceURL == "" {
@@ -123,6 +126,7 @@ func FetchMarketplaceCatalog(ctx context.Context, options MarketplaceCatalogOpti
 	return catalog, nil
 }
 
+// ParseMarketplaceCatalog parses input for marketplace catalog.
 func ParseMarketplaceCatalog(data []byte) (MarketplaceCatalog, error) {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
@@ -161,6 +165,7 @@ func ParseMarketplaceCatalog(data []byte) (MarketplaceCatalog, error) {
 	return MarketplaceCatalog{Templates: out}, nil
 }
 
+// cachedMarketplaceCatalog implements the cached marketplace catalog operation.
 func cachedMarketplaceCatalog(path, sourceURL string, ttl time.Duration) (MarketplaceCatalog, bool) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -184,6 +189,7 @@ func cachedMarketplaceCatalog(path, sourceURL string, ttl time.Duration) (Market
 	return catalog, true
 }
 
+// writeMarketplaceCatalogCache implements the write marketplace catalog cache operation.
 func writeMarketplaceCatalogCache(path string, catalog MarketplaceCatalog) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err

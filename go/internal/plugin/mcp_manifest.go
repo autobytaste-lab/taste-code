@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// ValidatePluginMcpServers validates plugin mcp servers.
 func ValidatePluginMcpServers(pluginID string, servers map[string]PluginMcpServerSpec) error {
 	for declaredName, server := range servers {
 		name := strings.TrimSpace(declaredName)
@@ -48,6 +49,7 @@ func ValidatePluginMcpServers(pluginID string, servers map[string]PluginMcpServe
 	return nil
 }
 
+// validatePluginMcpSecrets implements the validate plugin mcp secrets operation.
 func validatePluginMcpSecrets(pluginID, serverName, location string, values map[string]PluginMcpSecretSpec) error {
 	for key, spec := range values {
 		if strings.TrimSpace(key) == "" {
@@ -69,10 +71,12 @@ func validatePluginMcpSecrets(pluginID, serverName, location string, values map[
 	return nil
 }
 
+// PluginMcpRuntimeServerName implements the plugin mcp runtime server name operation.
 func PluginMcpRuntimeServerName(pluginID, declaredName string) string {
 	return sanitizePluginMcpName(pluginID) + "__" + sanitizePluginMcpName(declaredName)
 }
 
+// sanitizePluginMcpName implements the sanitize plugin mcp name operation.
 func sanitizePluginMcpName(value string) string {
 	value = strings.TrimSpace(value)
 	var b strings.Builder

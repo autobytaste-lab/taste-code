@@ -42,6 +42,7 @@ type replSubmitOptions struct {
 	RunAssistantTurn           func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 }
 
+// newReplSubmitHandler implements the new repl submit handler operation.
 func newReplSubmitHandler(options replSubmitOptions) func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 	return func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 		input = strings.TrimSpace(input)
@@ -140,6 +141,7 @@ func newReplSubmitHandler(options replSubmitOptions) func(context.Context, strin
 	}
 }
 
+// normalizeGSDModeShortcut implements the normalize gsd mode shortcut operation.
 func normalizeGSDModeShortcut(input string) (string, bool) {
 	fields := strings.Fields(strings.TrimSpace(input))
 	if len(fields) != 2 {
@@ -156,6 +158,7 @@ func normalizeGSDModeShortcut(input string) (string, bool) {
 	return "", false
 }
 
+// currentSubmitSession implements the current submit session operation.
 func currentSubmitSession(sessionRef **session.Session) *session.Session {
 	if sessionRef == nil {
 		return nil
@@ -163,6 +166,7 @@ func currentSubmitSession(sessionRef **session.Session) *session.Session {
 	return *sessionRef
 }
 
+// currentSubmitMonitor implements the current submit monitor operation.
 func currentSubmitMonitor(monitorRef **logger.Logger) *logger.Logger {
 	if monitorRef == nil {
 		return nil

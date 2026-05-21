@@ -50,6 +50,7 @@ func ExecuteREPL(ctx context.Context, input ReplInput) (*ReplOutput, error) {
 	return executeREPLWithRuntime(ctx, input, rt)
 }
 
+// executeREPLWithRuntime implements the execute repl with runtime operation.
 func executeREPLWithRuntime(ctx context.Context, input ReplInput, rt *replRuntime) (*ReplOutput, error) {
 	if strings.TrimSpace(input.Code) == "" {
 		return nil, errors.New("code must not be empty")

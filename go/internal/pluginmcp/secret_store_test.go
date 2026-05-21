@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestFileSecretStoreRoundTripUsesPrivatePermissions verifies the behavior covered by file
+// secret store round trip uses private permissions.
 func TestFileSecretStoreRoundTripUsesPrivatePermissions(t *testing.T) {
 	path := SecretStorePath(filepath.Join(t.TempDir(), ".tastecode"))
 	values := map[string]string{

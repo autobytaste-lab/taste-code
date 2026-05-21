@@ -18,6 +18,7 @@ type replAssistantTurnOptions struct {
 	ActivateEmit func(tui.BubbleREPLEmit) func()
 }
 
+// runAssistantTurnFor implements the run assistant turn for operation.
 func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLEmit, turnRT *runtimepkg.ConversationRuntime, turnMonitor *logger.Logger, turnSession *session.Session, options replAssistantTurnOptions) (tui.BubbleREPLSubmitResult, error) {
 	sysPrompt := ""
 	if options.SystemPrompt != nil {

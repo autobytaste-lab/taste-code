@@ -16,10 +16,13 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// init performs package initialization before normal execution starts.
 func init() {
 	defaultTeamOrchestrate = func(context.Context, *TeamRegistry, Team, teamOrchestratorOptions) {}
 }
 
+// TestTeamCreateStartsTeamOrchestrator verifies the behavior covered by team create starts
+// team orchestrator.
 func TestTeamCreateStartsTeamOrchestrator(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -73,6 +76,8 @@ func TestTeamCreateStartsTeamOrchestrator(t *testing.T) {
 	}
 }
 
+// TestTeamCreatePhasedWorkflowWaitsForImplementationBeforeQAReview verifies the behavior
+// covered by team create phased workflow waits for implementation before qa review.
 func TestTeamCreatePhasedWorkflowWaitsForImplementationBeforeQAReview(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -168,6 +173,8 @@ func TestTeamCreatePhasedWorkflowWaitsForImplementationBeforeQAReview(t *testing
 	}
 }
 
+// TestTeamOrchestrateRetriesExistingTeam verifies the behavior covered by team orchestrate
+// retries existing team.
 func TestTeamOrchestrateRetriesExistingTeam(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -216,6 +223,8 @@ func TestTeamOrchestrateRetriesExistingTeam(t *testing.T) {
 	}
 }
 
+// TestTeamOrchestratorSpawnsBackupAgentForFailedLane verifies the behavior covered by team
+// orchestrator spawns backup agent for failed lane.
 func TestTeamOrchestratorSpawnsBackupAgentForFailedLane(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
@@ -283,6 +292,8 @@ func TestTeamOrchestratorSpawnsBackupAgentForFailedLane(t *testing.T) {
 	}
 }
 
+// TestMergeTeamAgentPolicyDefaultsToAuto verifies the behavior covered by merge team agent
+// policy defaults to auto.
 func TestMergeTeamAgentPolicyDefaultsToAuto(t *testing.T) {
 	if got := teamAgentMergePolicy(nil); got != "auto" {
 		t.Fatalf("nil agent merge policy = %q, want auto", got)
@@ -299,6 +310,8 @@ func TestMergeTeamAgentPolicyDefaultsToAuto(t *testing.T) {
 	}
 }
 
+// TestMergeTeamAgentWorktreesSkipsReadOnlyLaneWhenParentDirty verifies the behavior covered by
+// merge team agent worktrees skips read only lane when parent dirty.
 func TestMergeTeamAgentWorktreesSkipsReadOnlyLaneWhenParentDirty(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -352,6 +365,8 @@ func TestMergeTeamAgentWorktreesSkipsReadOnlyLaneWhenParentDirty(t *testing.T) {
 	}
 }
 
+// TestMergeTeamAgentWorktreesAutoSkipsNoDiffBranchWhenParentDirty verifies the behavior
+// covered by merge team agent worktrees auto skips no diff branch when parent dirty.
 func TestMergeTeamAgentWorktreesAutoSkipsNoDiffBranchWhenParentDirty(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -403,6 +418,8 @@ func TestMergeTeamAgentWorktreesAutoSkipsNoDiffBranchWhenParentDirty(t *testing.
 	}
 }
 
+// TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge verifies the behavior covered by
+// merge team agent worktrees commits dirty worktree before merge.
 func TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -473,6 +490,8 @@ func TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge(t *testing.T) {
 	}
 }
 
+// TestTeamOrchestratorVerifiesAfterAllWorktreesMerged verifies the behavior covered by team
+// orchestrator verifies after all worktrees merged.
 func TestTeamOrchestratorVerifiesAfterAllWorktreesMerged(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -578,6 +597,8 @@ func TestTeamOrchestratorVerifiesAfterAllWorktreesMerged(t *testing.T) {
 	}
 }
 
+// TestTeamOrchestratorCompletesWhenPostMergeVerificationFails verifies the behavior covered by
+// team orchestrator completes when post merge verification fails.
 func TestTeamOrchestratorCompletesWhenPostMergeVerificationFails(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -677,6 +698,8 @@ func TestTeamOrchestratorCompletesWhenPostMergeVerificationFails(t *testing.T) {
 	}
 }
 
+// TestConfiguredTeamPostMergeCommandWinsOverDiscovery verifies the behavior covered by
+// configured team post merge command wins over discovery.
 func TestConfiguredTeamPostMergeCommandWinsOverDiscovery(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")
@@ -700,6 +723,8 @@ func TestConfiguredTeamPostMergeCommandWinsOverDiscovery(t *testing.T) {
 	}
 }
 
+// TestTeamOrchestrationReportSynthesizesAgentResults verifies the behavior covered by team
+// orchestration report synthesizes agent results.
 func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
 	storeDir := t.TempDir()
 	registry := &TeamRegistry{storeDir: storeDir}
@@ -746,6 +771,8 @@ func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
 	}
 }
 
+// TestStartTeamOrchestratorCancelsPreviousRunForSameTeam verifies the behavior covered by
+// start team orchestrator cancels previous run for same team.
 func TestStartTeamOrchestratorCancelsPreviousRunForSameTeam(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()

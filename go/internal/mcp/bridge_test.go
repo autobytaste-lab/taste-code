@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// TestNewMcpBridge verifies the behavior covered by new mcp bridge.
 func TestNewMcpBridge(t *testing.T) {
 	bridge := NewMcpBridge()
 	if bridge == nil {
@@ -16,6 +17,7 @@ func TestNewMcpBridge(t *testing.T) {
 	}
 }
 
+// TestRegisterAndGetServer verifies the behavior covered by register and get server.
 func TestRegisterAndGetServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	state := &McpServerState{
@@ -35,6 +37,7 @@ func TestRegisterAndGetServer(t *testing.T) {
 	}
 }
 
+// TestUnregister verifies the behavior covered by unregister.
 func TestUnregister(t *testing.T) {
 	bridge := NewMcpBridge()
 	state := &McpServerState{
@@ -51,6 +54,7 @@ func TestUnregister(t *testing.T) {
 	}
 }
 
+// TestFindServerForTool verifies the behavior covered by find server for tool.
 func TestFindServerForTool(t *testing.T) {
 	bridge := NewMcpBridge()
 	state := &McpServerState{
@@ -71,6 +75,7 @@ func TestFindServerForTool(t *testing.T) {
 	}
 }
 
+// TestGetAllServers verifies the behavior covered by get all servers.
 func TestGetAllServers(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{ServerName: "server1", Status: StatusConnected})
@@ -90,6 +95,7 @@ func TestGetAllServers(t *testing.T) {
 	}
 }
 
+// TestIsStale verifies the behavior covered by is stale.
 func TestIsStale(t *testing.T) {
 	bridge := NewMcpBridge()
 
@@ -123,6 +129,7 @@ func TestIsStale(t *testing.T) {
 	}
 }
 
+// TestToolCount verifies the behavior covered by tool count.
 func TestToolCount(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -141,6 +148,7 @@ func TestToolCount(t *testing.T) {
 	}
 }
 
+// TestStatusReport verifies the behavior covered by status report.
 func TestStatusReport(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -172,6 +180,7 @@ func TestStatusReport(t *testing.T) {
 	}
 }
 
+// TestMcpToolName verifies the behavior covered by mcp tool name.
 func TestMcpToolName(t *testing.T) {
 	name := McpToolName("github", "search")
 	if name != "github::search" {
@@ -179,6 +188,7 @@ func TestMcpToolName(t *testing.T) {
 	}
 }
 
+// TestParseMcpToolName verifies the behavior covered by parse mcp tool name.
 func TestParseMcpToolName(t *testing.T) {
 	server, tool, ok := ParseMcpToolName("github::search")
 	if !ok || server != "github" || tool != "search" {
@@ -196,6 +206,7 @@ func TestParseMcpToolName(t *testing.T) {
 	}
 }
 
+// TestConnectionStatus_String verifies the behavior covered by connection status string.
 func TestConnectionStatus_String(t *testing.T) {
 	tests := []struct {
 		status McpConnectionStatus
@@ -216,6 +227,7 @@ func TestConnectionStatus_String(t *testing.T) {
 	}
 }
 
+// TestRegister_UpdatesExisting verifies the behavior covered by register updates existing.
 func TestRegister_UpdatesExisting(t *testing.T) {
 	bridge := NewMcpBridge()
 	state1 := &McpServerState{
@@ -252,6 +264,7 @@ func TestRegister_UpdatesExisting(t *testing.T) {
 	}
 }
 
+// TestMcpResourceInfo verifies the behavior covered by mcp resource info.
 func TestMcpResourceInfo(t *testing.T) {
 	res := McpResourceInfo{
 		URI:         "file:///test.txt",
@@ -265,6 +278,7 @@ func TestMcpResourceInfo(t *testing.T) {
 	}
 }
 
+// TestMcpToolInfo verifies the behavior covered by mcp tool info.
 func TestMcpToolInfo(t *testing.T) {
 	tool := McpToolInfo{
 		Name:        "search",
@@ -277,6 +291,7 @@ func TestMcpToolInfo(t *testing.T) {
 	}
 }
 
+// TestMcpServerState verifies the behavior covered by mcp server state.
 func TestMcpServerState(t *testing.T) {
 	state := &McpServerState{
 		ServerName:   "test",
@@ -317,6 +332,8 @@ func TestRegisterAndRetrieveServer(t *testing.T) {
 	}
 }
 
+// TestListResourcesFromConnectedServer verifies the behavior covered by list resources from
+// connected server.
 func TestListResourcesFromConnectedServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -337,6 +354,8 @@ func TestListResourcesFromConnectedServer(t *testing.T) {
 	}
 }
 
+// TestListResourcesRejectsDisconnectedServer verifies the behavior covered by list resources
+// rejects disconnected server.
 func TestListResourcesRejectsDisconnectedServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -350,6 +369,7 @@ func TestListResourcesRejectsDisconnectedServer(t *testing.T) {
 	}
 }
 
+// TestReadResource verifies the behavior covered by read resource.
 func TestReadResource(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -374,6 +394,8 @@ func TestReadResource(t *testing.T) {
 	}
 }
 
+// TestReadResourceRejectsDisconnectedServer verifies the behavior covered by read resource
+// rejects disconnected server.
 func TestReadResourceRejectsDisconnectedServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -388,6 +410,7 @@ func TestReadResourceRejectsDisconnectedServer(t *testing.T) {
 	}
 }
 
+// TestListToolsFromConnectedServer verifies the behavior covered by list tools from connected server.
 func TestListToolsFromConnectedServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -410,6 +433,8 @@ func TestListToolsFromConnectedServer(t *testing.T) {
 	}
 }
 
+// TestListToolsRejectsDisconnectedServer verifies the behavior covered by list tools rejects
+// disconnected server.
 func TestListToolsRejectsDisconnectedServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -426,6 +451,8 @@ func TestListToolsRejectsDisconnectedServer(t *testing.T) {
 	}
 }
 
+// TestListToolsRejectsMissingServer verifies the behavior covered by list tools rejects
+// missing server.
 func TestListToolsRejectsMissingServer(t *testing.T) {
 	bridge := NewMcpBridge()
 
@@ -438,6 +465,8 @@ func TestListToolsRejectsMissingServer(t *testing.T) {
 	}
 }
 
+// TestGetServerReturnsNoneForMissing verifies the behavior covered by get server returns none
+// for missing.
 func TestGetServerReturnsNoneForMissing(t *testing.T) {
 	bridge := NewMcpBridge()
 
@@ -447,6 +476,7 @@ func TestGetServerReturnsNoneForMissing(t *testing.T) {
 	}
 }
 
+// TestSetAuthStatusAndDisconnect verifies the behavior covered by set auth status and disconnect.
 func TestSetAuthStatusAndDisconnect(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -475,6 +505,8 @@ func TestSetAuthStatusAndDisconnect(t *testing.T) {
 	}
 }
 
+// TestRejectsOperationsOnMissingServer verifies the behavior covered by rejects operations on
+// missing server.
 func TestRejectsOperationsOnMissingServer(t *testing.T) {
 	bridge := NewMcpBridge()
 
@@ -492,6 +524,8 @@ func TestRejectsOperationsOnMissingServer(t *testing.T) {
 	}
 }
 
+// TestUpsertOverwritesExistingServer verifies the behavior covered by upsert overwrites
+// existing server.
 func TestUpsertOverwritesExistingServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -521,6 +555,7 @@ func TestUpsertOverwritesExistingServer(t *testing.T) {
 	}
 }
 
+// TestDisconnectMissingReturnsNone verifies the behavior covered by disconnect missing returns none.
 func TestDisconnectMissingReturnsNone(t *testing.T) {
 	bridge := NewMcpBridge()
 
@@ -530,6 +565,7 @@ func TestDisconnectMissingReturnsNone(t *testing.T) {
 	}
 }
 
+// TestLenAndIsEmptyTransitions verifies the behavior covered by len and is empty transitions.
 func TestLenAndIsEmptyTransitions(t *testing.T) {
 	bridge := NewMcpBridge()
 
@@ -554,6 +590,8 @@ func TestLenAndIsEmptyTransitions(t *testing.T) {
 	}
 }
 
+// TestEvictStaleRemovesDisconnectedServersBeyondTTL verifies the behavior covered by evict
+// stale removes disconnected servers beyond ttl.
 func TestEvictStaleRemovesDisconnectedServersBeyondTTL(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -583,6 +621,8 @@ func TestEvictStaleRemovesDisconnectedServersBeyondTTL(t *testing.T) {
 	}
 }
 
+// TestEvictStalePreservesConnectedAndConnecting verifies the behavior covered by evict stale
+// preserves connected and connecting.
 func TestEvictStalePreservesConnectedAndConnecting(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{ServerName: "connected", Status: StatusConnected, RegisteredAt: mcpNowUnix()})
@@ -598,6 +638,8 @@ func TestEvictStalePreservesConnectedAndConnecting(t *testing.T) {
 	}
 }
 
+// TestEvictStaleDefaultUses30minTTL verifies the behavior covered by evict stale default uses
+// 30 min ttl.
 func TestEvictStaleDefaultUses30minTTL(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -613,6 +655,7 @@ func TestEvictStaleDefaultUses30minTTL(t *testing.T) {
 	}
 }
 
+// TestServerStateHasRegisteredAt verifies the behavior covered by server state has registered at.
 func TestServerStateHasRegisteredAt(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{ServerName: "srv", Status: StatusConnected})
@@ -625,6 +668,8 @@ func TestServerStateHasRegisteredAt(t *testing.T) {
 	}
 }
 
+// TestListResourcesRejectsMissingServer verifies the behavior covered by list resources
+// rejects missing server.
 func TestListResourcesRejectsMissingServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	_, err := bridge.ListResources("missing")
@@ -633,6 +678,8 @@ func TestListResourcesRejectsMissingServer(t *testing.T) {
 	}
 }
 
+// TestReadResourceRejectsMissingServer verifies the behavior covered by read resource rejects
+// missing server.
 func TestReadResourceRejectsMissingServer(t *testing.T) {
 	bridge := NewMcpBridge()
 	_, err := bridge.ReadResource("missing", "uri")
@@ -641,6 +688,8 @@ func TestReadResourceRejectsMissingServer(t *testing.T) {
 	}
 }
 
+// TestConnectionStatusDisplayAllVariants verifies the behavior covered by connection status
+// display all variants.
 func TestConnectionStatusDisplayAllVariants(t *testing.T) {
 	tests := []struct {
 		status McpConnectionStatus
@@ -660,6 +709,8 @@ func TestConnectionStatusDisplayAllVariants(t *testing.T) {
 	}
 }
 
+// TestListServersReturnsAllRegistered verifies the behavior covered by list servers returns
+// all registered.
 func TestListServersReturnsAllRegistered(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{ServerName: "alpha", Status: StatusConnected})
@@ -692,6 +743,8 @@ func TestMcpToolBridge_CallToolServerNotFound(t *testing.T) {
 	}
 }
 
+// TestMcpToolBridge_CallToolServerNotConnected verifies the behavior covered by mcp tool
+// bridge call tool server not connected.
 func TestMcpToolBridge_CallToolServerNotConnected(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -708,6 +761,8 @@ func TestMcpToolBridge_CallToolServerNotConnected(t *testing.T) {
 	}
 }
 
+// TestMcpToolBridge_CallToolToolNotFound verifies the behavior covered by mcp tool bridge call
+// tool tool not found.
 func TestMcpToolBridge_CallToolToolNotFound(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{
@@ -724,6 +779,7 @@ func TestMcpToolBridge_CallToolToolNotFound(t *testing.T) {
 	}
 }
 
+// TestMcpToolBridge_ServerCount verifies the behavior covered by mcp tool bridge server count.
 func TestMcpToolBridge_ServerCount(t *testing.T) {
 	bridge := NewMcpBridge()
 	bridge.Register(&McpServerState{ServerName: "srv1", Status: StatusConnected})
@@ -739,6 +795,7 @@ func TestMcpToolBridge_ServerCount(t *testing.T) {
 	}
 }
 
+// TestMcpToolBridge_IsEmpty verifies the behavior covered by mcp tool bridge is empty.
 func TestMcpToolBridge_IsEmpty(t *testing.T) {
 	bridge := NewMcpBridge()
 	manager := NewServerManager(nil)

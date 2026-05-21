@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// nowSecs implements the now secs operation.
 func nowSecs() uint64 {
 	return uint64(time.Now().Unix())
 }
@@ -28,6 +29,7 @@ const (
 	Mcpcleanup                                      // cleanup
 )
 
+// McpLifecyclePhase.String returns the string representation used for display and logging.
 func (p McpLifecyclePhase) String() string {
 	switch p {
 	case McpConfigLoad:
@@ -76,6 +78,7 @@ type McpErrorSurface struct {
 	Timestamp   uint64            `json:"timestamp"`
 }
 
+// newMcpErrorSurface implements the new mcp error surface operation.
 func newMcpErrorSurface(phase McpLifecyclePhase, serverName *string, message string, context map[string]string, recoverable bool) McpErrorSurface {
 	return McpErrorSurface{
 		Phase:       phase,
@@ -87,10 +90,12 @@ func newMcpErrorSurface(phase McpLifecyclePhase, serverName *string, message str
 	}
 }
 
+// McpErrorSurface.Error returns the error message for this error value.
 func (e McpErrorSurface) Error() string {
 	return e.String()
 }
 
+// McpErrorSurface.String returns the string representation used for display and logging.
 func (e McpErrorSurface) String() string {
 	var parts []string
 	parts = append(parts, fmt.Sprintf("MCP lifecycle error during %s: %s", e.Phase, e.Message))
@@ -106,6 +111,7 @@ func (e McpErrorSurface) String() string {
 	return joinStrings(parts)
 }
 
+// joinStrings implements the join strings operation.
 func joinStrings(parts []string) string {
 	result := parts[0]
 	for _, p := range parts[1:] {
@@ -123,14 +129,17 @@ type McpPhaseResult struct {
 	Waited   time.Duration     `json:"waited,omitempty"`
 }
 
+// newSuccessResult implements the new success result operation.
 func newSuccessResult(phase McpLifecyclePhase, duration time.Duration) McpPhaseResult {
 	return McpPhaseResult{Kind: "success", Phase: phase, Duration: duration}
 }
 
+// newFailureResult implements the new failure result operation.
 func newFailureResult(phase McpLifecyclePhase, err McpErrorSurface) McpPhaseResult {
 	return McpPhaseResult{Kind: "failure", Phase: phase, Error: &err}
 }
 
+// newTimeoutResult implements the new timeout result operation.
 func newTimeoutResult(phase McpLifecyclePhase, waited time.Duration, err McpErrorSurface) McpPhaseResult {
 	return McpPhaseResult{Kind: "timeout", Phase: phase, Waited: waited, Error: &err}
 }
@@ -143,6 +152,7 @@ type McpLifecycleState struct {
 	phaseResults    []McpPhaseResult
 }
 
+// newMcpLifecycleState implements the new mcp lifecycle state operation.
 func newMcpLifecycleState() *McpLifecycleState {
 	return &McpLifecycleState{
 		phaseErrors:     make(map[McpLifecyclePhase][]McpErrorSurface),
@@ -150,22 +160,31 @@ func newMcpLifecycleState() *McpLifecycleState {
 	}
 }
 
+// McpLifecycleState.CurrentPhase implements the current phase operation for the
+// McpLifecycleState receiver.
 func (s *McpLifecycleState) CurrentPhase() *McpLifecyclePhase {
 	return s.currentPhase
 }
 
+// McpLifecycleState.ErrorsForPhase implements the errors for phase operation for the
+// McpLifecycleState receiver.
 func (s *McpLifecycleState) ErrorsForPhase(phase McpLifecyclePhase) []McpErrorSurface {
 	return s.phaseErrors[phase]
 }
 
+// McpLifecycleState.Results implements the results operation for the McpLifecycleState receiver.
 func (s *McpLifecycleState) Results() []McpPhaseResult {
 	return s.phaseResults
 }
 
+// McpLifecycleState.PhaseTimestamps implements the phase timestamps operation for the
+// McpLifecycleState receiver.
 func (s *McpLifecycleState) PhaseTimestamps() map[McpLifecyclePhase]uint64 {
 	return s.phaseTimestamps
 }
 
+// McpLifecycleState.PhaseTimestamp implements the phase timestamp operation for the
+// McpLifecycleState receiver.
 func (s *McpLifecycleState) PhaseTimestamp(phase McpLifecyclePhase) *uint64 {
 	if ts, ok := s.phaseTimestamps[phase]; ok {
 		return &ts
@@ -173,19 +192,27 @@ func (s *McpLifecycleState) PhaseTimestamp(phase McpLifecyclePhase) *uint64 {
 	return nil
 }
 
+// McpLifecycleState.recordPhase implements the record phase operation for the
+// McpLifecycleState receiver.
 func (s *McpLifecycleState) recordPhase(phase McpLifecyclePhase) {
 	s.currentPhase = &phase
 	s.phaseTimestamps[phase] = nowSecs()
 }
 
+// McpLifecycleState.recordError implements the record error operation for the
+// McpLifecycleState receiver.
 func (s *McpLifecycleState) recordError(err McpErrorSurface) {
 	s.phaseErrors[err.Phase] = append(s.phaseErrors[err.Phase], err)
 }
 
+// McpLifecycleState.recordResult implements the record result operation for the
+// McpLifecycleState receiver.
 func (s *McpLifecycleState) recordResult(result McpPhaseResult) {
 	s.phaseResults = append(s.phaseResults, result)
 }
 
+// McpLifecycleState.canResumeAfterError implements the can resume after error operation for
+// the McpLifecycleState receiver.
 func (s *McpLifecycleState) canResumeAfterError() bool {
 	if len(s.phaseResults) == 0 {
 		return false
@@ -214,6 +241,7 @@ type McpDegradedReport struct {
 	MissingTools   []string          `json:"missing_tools"`
 }
 
+// NewMcpDegradedReport constructs and returns mcp degraded report.
 func NewMcpDegradedReport(
 	workingServers, availableTools, expectedTools []string,
 	failedServers []McpFailedServer,
@@ -257,12 +285,14 @@ type McpLifecycleValidator struct {
 	state *McpLifecycleState
 }
 
+// NewMcpLifecycleValidator constructs and returns mcp lifecycle validator.
 func NewMcpLifecycleValidator() *McpLifecycleValidator {
 	return &McpLifecycleValidator{
 		state: newMcpLifecycleState(),
 	}
 }
 
+// McpLifecycleValidator.State implements the state operation for the McpLifecycleValidator receiver.
 func (v *McpLifecycleValidator) State() *McpLifecycleState {
 	return v.state
 }

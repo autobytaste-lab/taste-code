@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestMemoryRepositoryOwnerDeviceProjectAudit verifies the behavior covered by memory
+// repository owner device project audit.
 func TestMemoryRepositoryOwnerDeviceProjectAudit(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()
@@ -60,6 +62,8 @@ func TestMemoryRepositoryOwnerDeviceProjectAudit(t *testing.T) {
 	}
 }
 
+// TestMemoryRepositorySavesProjectSuperpowerState verifies the behavior covered by memory
+// repository saves project superpower state.
 func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()

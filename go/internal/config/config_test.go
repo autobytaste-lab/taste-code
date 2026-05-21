@@ -8,6 +8,7 @@ import (
 	"testing"
 )
 
+// TestProviderString verifies the behavior covered by provider string.
 func TestProviderString(t *testing.T) {
 	tests := []struct {
 		provider Provider
@@ -26,6 +27,7 @@ func TestProviderString(t *testing.T) {
 	}
 }
 
+// TestParseProvider verifies the behavior covered by parse provider.
 func TestParseProvider(t *testing.T) {
 	tests := []struct {
 		input string
@@ -65,6 +67,7 @@ func TestParseProvider(t *testing.T) {
 	}
 }
 
+// TestPermissionModeString verifies the behavior covered by permission mode string.
 func TestPermissionModeString(t *testing.T) {
 	tests := []struct {
 		mode PermissionMode
@@ -82,6 +85,7 @@ func TestPermissionModeString(t *testing.T) {
 	}
 }
 
+// TestParsePermissionMode verifies the behavior covered by parse permission mode.
 func TestParsePermissionMode(t *testing.T) {
 	tests := []struct {
 		input string
@@ -118,6 +122,7 @@ func TestParsePermissionMode(t *testing.T) {
 	}
 }
 
+// TestMcpTransportString verifies the behavior covered by mcp transport string.
 func TestMcpTransportString(t *testing.T) {
 	tests := []struct {
 		transport McpTransport
@@ -138,6 +143,7 @@ func TestMcpTransportString(t *testing.T) {
 	}
 }
 
+// TestConfigSourceString verifies the behavior covered by config source string.
 func TestConfigSourceString(t *testing.T) {
 	tests := []struct {
 		source ConfigSource
@@ -155,6 +161,7 @@ func TestConfigSourceString(t *testing.T) {
 	}
 }
 
+// TestMcpConfigCollectionGet verifies the behavior covered by mcp config collection get.
 func TestMcpConfigCollectionGet(t *testing.T) {
 	coll := &McpConfigCollection{
 		Servers: map[string]ScopedMcpServerConfig{
@@ -177,6 +184,7 @@ func TestMcpConfigCollectionGet(t *testing.T) {
 	}
 }
 
+// TestRuntimeHookConfigMerge verifies the behavior covered by runtime hook config merge.
 func TestRuntimeHookConfigMerge(t *testing.T) {
 	base := &RuntimeHookConfig{
 		PreToolUse:  []string{"cmd1"},
@@ -204,6 +212,7 @@ func TestRuntimeHookConfigMerge(t *testing.T) {
 	}
 }
 
+// TestRuntimePluginConfig verifies the behavior covered by runtime plugin config.
 func TestRuntimePluginConfig(t *testing.T) {
 	cfg := &RuntimePluginConfig{
 		EnabledPlugins: map[string]bool{
@@ -228,6 +237,7 @@ func TestRuntimePluginConfig(t *testing.T) {
 	}
 }
 
+// TestRuntimeMCPProviderConfig verifies the behavior covered by runtime mcp provider config.
 func TestRuntimeMCPProviderConfig(t *testing.T) {
 	cfg := &RuntimeMCPProviderConfig{
 		EnabledProviders: map[string]bool{
@@ -259,6 +269,7 @@ func TestRuntimeMCPProviderConfig(t *testing.T) {
 	}
 }
 
+// TestSetPluginStateInSettings verifies the behavior covered by set plugin state in settings.
 func TestSetPluginStateInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -308,6 +319,8 @@ func TestSetPluginStateInSettings(t *testing.T) {
 	}
 }
 
+// TestSetMCPProviderStateInSettings verifies the behavior covered by set mcp provider state in
+// settings.
 func TestSetMCPProviderStateInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -350,6 +363,8 @@ func TestSetMCPProviderStateInSettings(t *testing.T) {
 	}
 }
 
+// TestSetMCPProviderApprovalPolicyInSettings verifies the behavior covered by set mcp provider
+// approval policy in settings.
 func TestSetMCPProviderApprovalPolicyInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -381,6 +396,8 @@ func TestSetMCPProviderApprovalPolicyInSettings(t *testing.T) {
 	}
 }
 
+// TestSetMCPInstalledProviderInSettings verifies the behavior covered by set mcp installed
+// provider in settings.
 func TestSetMCPInstalledProviderInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -411,6 +428,8 @@ func TestSetMCPInstalledProviderInSettings(t *testing.T) {
 	}
 }
 
+// TestSetProviderSelectionInSettings verifies the behavior covered by set provider selection
+// in settings.
 func TestSetProviderSelectionInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -489,6 +508,8 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 	}
 }
 
+// TestSetPlanModeInSettingsRestoresPreviousPermissionMode verifies the behavior covered by set
+// plan mode in settings restores previous permission mode.
 func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -554,6 +575,7 @@ func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
 	}
 }
 
+// TestCompactionConfigIsEmpty verifies the behavior covered by compaction config is empty.
 func TestCompactionConfigIsEmpty(t *testing.T) {
 	tests := []struct {
 		name string
@@ -575,6 +597,8 @@ func TestCompactionConfigIsEmpty(t *testing.T) {
 	}
 }
 
+// TestProviderFallbackConfigIsEmpty verifies the behavior covered by provider fallback config
+// is empty.
 func TestProviderFallbackConfigIsEmpty(t *testing.T) {
 	tests := []struct {
 		name string
@@ -594,6 +618,8 @@ func TestProviderFallbackConfigIsEmpty(t *testing.T) {
 	}
 }
 
+// TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode verifies the behavior
+// covered by set plan mode in settings defaults to danger full access when no previous mode.
 func TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -626,6 +652,7 @@ func TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode(t *te
 	}
 }
 
+// TestRuntimeConfigValidate verifies the behavior covered by runtime config validate.
 func TestRuntimeConfigValidate(t *testing.T) {
 	cfg := &RuntimeConfig{
 		FeatureConfig: RuntimeFeatureConfig{},
@@ -656,6 +683,7 @@ func TestRuntimeConfigValidate(t *testing.T) {
 	}
 }
 
+// TestRuntimeConfigGet verifies the behavior covered by runtime config get.
 func TestRuntimeConfigGet(t *testing.T) {
 	cfg := &RuntimeConfig{
 		Merged: map[string]interface{}{
@@ -680,6 +708,7 @@ func TestRuntimeConfigGet(t *testing.T) {
 	}
 }
 
+// TestRuntimeConfigAsJSON verifies the behavior covered by runtime config as json.
 func TestRuntimeConfigAsJSON(t *testing.T) {
 	cfg := &RuntimeConfig{
 		Merged: map[string]interface{}{"key": "value"},
@@ -696,6 +725,8 @@ func TestRuntimeConfigAsJSON(t *testing.T) {
 	}
 }
 
+// TestModelRegistryParsesCompactContextWindowSpellings verifies the behavior covered by model
+// registry parses compact context window spellings.
 func TestModelRegistryParsesCompactContextWindowSpellings(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -735,6 +766,8 @@ func TestModelRegistryParsesCompactContextWindowSpellings(t *testing.T) {
 	}
 }
 
+// TestValidateRejectsCompactContextWindowAboveContextWindow verifies the behavior covered by
+// validate rejects compact context window above context window.
 func TestValidateRejectsCompactContextWindowAboveContextWindow(t *testing.T) {
 	enabled := true
 	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{
@@ -758,6 +791,7 @@ func TestValidateRejectsCompactContextWindowAboveContextWindow(t *testing.T) {
 	}
 }
 
+// TestLoadFromDir verifies the behavior covered by load from dir.
 func TestLoadFromDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -927,6 +961,8 @@ func TestLoadFromDir(t *testing.T) {
 	}
 }
 
+// TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema verifies the behavior
+// covered by parse config file with validation accepts agent model routing schema.
 func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.T) {
 	_, result, err := ParseConfigFileWithValidation([]byte(`{
 		"defaultProvider": "openai",
@@ -971,6 +1007,8 @@ func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.
 	}
 }
 
+// TestRuntimeConfigValidateDefaultsAuthConfig verifies the behavior covered by runtime config
+// validate defaults auth config.
 func TestRuntimeConfigValidateDefaultsAuthConfig(t *testing.T) {
 	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{}}
 	if err := cfg.Validate(); err != nil {
@@ -990,6 +1028,8 @@ func TestRuntimeConfigValidateDefaultsAuthConfig(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirParsesManagedAuthConfig verifies the behavior covered by load from dir parses
+// managed auth config.
 func TestLoadFromDirParsesManagedAuthConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -1035,6 +1075,8 @@ func TestLoadFromDirParsesManagedAuthConfig(t *testing.T) {
 	}
 }
 
+// TestParseConfigFileWithValidationAcceptsManagedAuthSchema verifies the behavior covered by
+// parse config file with validation accepts managed auth schema.
 func TestParseConfigFileWithValidationAcceptsManagedAuthSchema(t *testing.T) {
 	_, result, err := ParseConfigFileWithValidation([]byte(`{
 		"auth": {
@@ -1060,6 +1102,7 @@ func TestParseConfigFileWithValidationAcceptsManagedAuthSchema(t *testing.T) {
 	}
 }
 
+// TestLoadFromDir_NoFile verifies the behavior covered by load from dir no file.
 func TestLoadFromDir_NoFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := isolateConfigHome(t)
@@ -1187,6 +1230,7 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirParsesLspServers verifies the behavior covered by load from dir parses lsp servers.
 func TestLoadFromDirParsesLspServers(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -1230,6 +1274,8 @@ func TestLoadFromDirParsesLspServers(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirParsesWebUISettings verifies the behavior covered by load from dir parses web
+// ui settings.
 func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -1261,6 +1307,8 @@ func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirParsesSessionPersistenceSettings verifies the behavior covered by load from
+// dir parses session persistence settings.
 func TestLoadFromDirParsesSessionPersistenceSettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -1288,6 +1336,8 @@ func TestLoadFromDirParsesSessionPersistenceSettings(t *testing.T) {
 	}
 }
 
+// TestSetWebUIInSettingsPreservesUnrelatedKeys verifies the behavior covered by set web ui in
+// settings preserves unrelated keys.
 func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	tmpDir := t.TempDir()
 	settingsDir := filepath.Join(tmpDir, ".tastecode")
@@ -1331,6 +1381,8 @@ func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	}
 }
 
+// TestSetPermissionModeInSettingsPreservesUnrelatedKeys verifies the behavior covered by set
+// permission mode in settings preserves unrelated keys.
 func TestSetPermissionModeInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	tmpDir := t.TempDir()
 	settingsDir := filepath.Join(tmpDir, ".tastecode")
@@ -1362,6 +1414,8 @@ func TestSetPermissionModeInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirDoesNotOverwriteExistingUserSettings verifies the behavior covered by load
+// from dir does not overwrite existing user settings.
 func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := isolateConfigHome(t)
@@ -1390,6 +1444,8 @@ func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirOpenAIBaseURLSettingsWinOverEnv verifies the behavior covered by load from
+// dir open ai base url settings win over env.
 func TestLoadFromDirOpenAIBaseURLSettingsWinOverEnv(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
@@ -1415,6 +1471,8 @@ func TestLoadFromDirOpenAIBaseURLSettingsWinOverEnv(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirLocalProviderBaseURLSettingsWinOverEnv verifies the behavior covered by load
+// from dir local provider base url settings win over env.
 func TestLoadFromDirLocalProviderBaseURLSettingsWinOverEnv(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
@@ -1440,6 +1498,8 @@ func TestLoadFromDirLocalProviderBaseURLSettingsWinOverEnv(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv verifies the behavior covered by load
+// from dir codex base url ignores open ai base url env.
 func TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
@@ -1465,6 +1525,7 @@ func TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv(t *testing.T) {
 	}
 }
 
+// TestLoadFromDir_EmptyFile verifies the behavior covered by load from dir empty file.
 func TestLoadFromDir_EmptyFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -1480,6 +1541,7 @@ func TestLoadFromDir_EmptyFile(t *testing.T) {
 	}
 }
 
+// TestLoadFromDir_InvalidJSON verifies the behavior covered by load from dir invalid json.
 func TestLoadFromDir_InvalidJSON(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -1492,6 +1554,7 @@ func TestLoadFromDir_InvalidJSON(t *testing.T) {
 	}
 }
 
+// TestConfigLoaderDiscover verifies the behavior covered by config loader discover.
 func TestConfigLoaderDiscover(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -1515,6 +1578,8 @@ func TestConfigLoaderDiscover(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirLoadsDefaultUserConfigHome verifies the behavior covered by load from dir
+// loads default user config home.
 func TestLoadFromDirLoadsDefaultUserConfigHome(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
@@ -1553,6 +1618,7 @@ func TestLoadFromDirLoadsDefaultUserConfigHome(t *testing.T) {
 	}
 }
 
+// TestConfigLoaderDefaultFor verifies the behavior covered by config loader default for.
 func TestConfigLoaderDefaultFor(t *testing.T) {
 	l := &ConfigLoader{}
 	result := l.DefaultFor("/test/dir")
@@ -1564,6 +1630,7 @@ func TestConfigLoaderDefaultFor(t *testing.T) {
 	}
 }
 
+// TestDeepMerge verifies the behavior covered by deep merge.
 func TestDeepMerge(t *testing.T) {
 	target := map[string]interface{}{
 		"key1": "value1",
@@ -1600,6 +1667,7 @@ func TestDeepMerge(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_Stdio verifies the behavior covered by parse mcp server config stdio.
 func TestParseMcpServerConfig_Stdio(t *testing.T) {
 	obj := map[string]interface{}{
 		"command": "echo",
@@ -1623,6 +1691,7 @@ func TestParseMcpServerConfig_Stdio(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_HTTP verifies the behavior covered by parse mcp server config http.
 func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	clientID := "client-123"
 	obj := map[string]interface{}{
@@ -1658,6 +1727,7 @@ func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_WS verifies the behavior covered by parse mcp server config ws.
 func TestParseMcpServerConfig_WS(t *testing.T) {
 	obj := map[string]interface{}{
 		"url":  "ws://localhost:3000/ws",
@@ -1671,6 +1741,7 @@ func TestParseMcpServerConfig_WS(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_SDK verifies the behavior covered by parse mcp server config sdk.
 func TestParseMcpServerConfig_SDK(t *testing.T) {
 	obj := map[string]interface{}{
 		"type": "sdk",
@@ -1687,6 +1758,8 @@ func TestParseMcpServerConfig_SDK(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_ManagedProxy verifies the behavior covered by parse mcp server
+// config managed proxy.
 func TestParseMcpServerConfig_ManagedProxy(t *testing.T) {
 	obj := map[string]interface{}{
 		"type": "claudeai-proxy",
@@ -1704,6 +1777,7 @@ func TestParseMcpServerConfig_ManagedProxy(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_Invalid verifies the behavior covered by parse mcp server config invalid.
 func TestParseMcpServerConfig_Invalid(t *testing.T) {
 	cfg := parseMcpServerConfig("test", "not-a-map", "/path")
 	if cfg != nil {
@@ -1711,6 +1785,7 @@ func TestParseMcpServerConfig_Invalid(t *testing.T) {
 	}
 }
 
+// TestParseHooks verifies the behavior covered by parse hooks.
 func TestParseHooks(t *testing.T) {
 	hooks := map[string]interface{}{
 		"pre_tool_use":          []interface{}{"cmd1", "cmd2"},
@@ -1745,6 +1820,7 @@ func TestParseHooks(t *testing.T) {
 	}
 }
 
+// TestParsePermissionRules verifies the behavior covered by parse permission rules.
 func TestParsePermissionRules(t *testing.T) {
 	perms := map[string]interface{}{
 		"allow": []interface{}{"bash", "file_read"},
@@ -1770,6 +1846,7 @@ func TestParsePermissionRules(t *testing.T) {
 	}
 }
 
+// TestParsePluginConfig verifies the behavior covered by parse plugin config.
 func TestParsePluginConfig(t *testing.T) {
 	plugins := map[string]interface{}{
 		"enabled": map[string]interface{}{
@@ -1797,6 +1874,7 @@ func TestParsePluginConfig(t *testing.T) {
 	}
 }
 
+// TestParseMCPProviderConfig verifies the behavior covered by parse mcp provider config.
 func TestParseMCPProviderConfig(t *testing.T) {
 	cfg := parseMCPProviderConfig(map[string]interface{}{
 		"enabled": map[string]interface{}{
@@ -1836,6 +1914,8 @@ func TestParseMCPProviderConfig(t *testing.T) {
 	}
 }
 
+// TestParsePluginConfigRustStyleKeys verifies the behavior covered by parse plugin config rust
+// style keys.
 func TestParsePluginConfigRustStyleKeys(t *testing.T) {
 	cfg := parsePluginConfig(map[string]interface{}{
 		"enabled": map[string]interface{}{
@@ -1867,6 +1947,7 @@ func TestParsePluginConfigRustStyleKeys(t *testing.T) {
 	}
 }
 
+// TestParseSandboxConfig verifies the behavior covered by parse sandbox config.
 func TestParseSandboxConfig(t *testing.T) {
 	sb := map[string]interface{}{
 		"enabled":                true,
@@ -1900,6 +1981,8 @@ func TestParseSandboxConfig(t *testing.T) {
 	}
 }
 
+// TestParseSandboxConfigCamelCaseKeys verifies the behavior covered by parse sandbox config
+// camel case keys.
 func TestParseSandboxConfigCamelCaseKeys(t *testing.T) {
 	sb := map[string]interface{}{
 		"enabled":               true,
@@ -1927,6 +2010,7 @@ func TestParseSandboxConfigCamelCaseKeys(t *testing.T) {
 	}
 }
 
+// TestParseProviderFallbacks verifies the behavior covered by parse provider fallbacks.
 func TestParseProviderFallbacks(t *testing.T) {
 	pf := map[string]interface{}{
 		"primary":   "claude-3-opus",
@@ -1948,6 +2032,7 @@ func TestParseProviderFallbacks(t *testing.T) {
 	}
 }
 
+// TestContains verifies the behavior covered by contains.
 func TestContains(t *testing.T) {
 	slice := []string{"a", "b", "c"}
 	if !contains(slice, "b") {
@@ -1961,6 +2046,7 @@ func TestContains(t *testing.T) {
 	}
 }
 
+// TestDefaultConfigHome verifies the behavior covered by default config home.
 func TestDefaultConfigHome(t *testing.T) {
 	// Test with custom config home
 	os.Setenv("TASTECODE_CONFIG_HOME", "/custom/config")
@@ -1986,9 +2072,14 @@ func isolateConfigHome(t *testing.T) string {
 	return configHome
 }
 
-func strPtr(s string) *string                  { return &s }
+// strPtr implements the str ptr operation.
+func strPtr(s string) *string { return &s }
+
+// ptrPerm implements the ptr perm operation.
 func ptrPerm(p PermissionMode) *PermissionMode { return &p }
 
+// TestLoadFromDirParsesMonitorSettings verifies the behavior covered by load from dir parses
+// monitor settings.
 func TestLoadFromDirParsesMonitorSettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := filepath.Join(tmpDir, "home")
@@ -2029,6 +2120,8 @@ func TestLoadFromDirParsesMonitorSettings(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirParsesTailscaleSettings verifies the behavior covered by load from dir parses
+// tailscale settings.
 func TestLoadFromDirParsesTailscaleSettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := filepath.Join(tmpDir, "home")
@@ -2090,6 +2183,8 @@ func TestLoadFromDirParsesTailscaleSettings(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirAppliesTailscaleEnvOverrides verifies the behavior covered by load from dir
+// applies tailscale env overrides.
 func TestLoadFromDirAppliesTailscaleEnvOverrides(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := filepath.Join(tmpDir, "home")
@@ -2118,6 +2213,8 @@ func TestLoadFromDirAppliesTailscaleEnvOverrides(t *testing.T) {
 	}
 }
 
+// TestValidateSettingsJSONSemanticErrors verifies the behavior covered by validate settings
+// json semantic errors.
 func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 	errors := ValidateSettingsJSON(`{
 		"permissionMode": "invalid",
@@ -2175,12 +2272,16 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 	}
 }
 
+// TestValidateSettingsJSONAcceptsDefaultSettings verifies the behavior covered by validate
+// settings json accepts default settings.
 func TestValidateSettingsJSONAcceptsDefaultSettings(t *testing.T) {
 	if errors := ValidateSettingsJSON(DefaultSettingsJSON); len(errors) != 0 {
 		t.Fatalf("default settings validation errors: %+v", errors)
 	}
 }
 
+// TestUpsertGlobalMCPServerPreservesUnrelatedSettings verifies the behavior covered by upsert
+// global mcp server preserves unrelated settings.
 func TestUpsertGlobalMCPServerPreservesUnrelatedSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	initial := []byte(`{

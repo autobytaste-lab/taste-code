@@ -75,21 +75,28 @@ type UserMessage struct {
 	Text string
 }
 
+// UserMessage.isInputAction implements the is input action operation for the UserMessage receiver.
 func (*UserMessage) isInputAction() {}
 
 // CompactCommand triggers session compaction.
 type CompactCommand struct{}
 
+// CompactCommand.isInputAction implements the is input action operation for the CompactCommand
+// receiver.
 func (*CompactCommand) isInputAction() {}
 
 // SessionNewCommand creates a new session.
 type SessionNewCommand struct{}
 
+// SessionNewCommand.isInputAction implements the is input action operation for the
+// SessionNewCommand receiver.
 func (*SessionNewCommand) isInputAction() {}
 
 // SessionListCommand lists available sessions.
 type SessionListCommand struct{}
 
+// SessionListCommand.isInputAction implements the is input action operation for the
+// SessionListCommand receiver.
 func (*SessionListCommand) isInputAction() {}
 
 // SessionCommand handles general session operations.
@@ -97,16 +104,20 @@ type SessionCommand struct {
 	Action string // "show", "new", "list"
 }
 
+// SessionCommand.isInputAction implements the is input action operation for the SessionCommand
+// receiver.
 func (*SessionCommand) isInputAction() {}
 
 // HelpCommand shows help information.
 type HelpCommand struct{}
 
+// HelpCommand.isInputAction implements the is input action operation for the HelpCommand receiver.
 func (*HelpCommand) isInputAction() {}
 
 // QuitCommand exits the application.
 type QuitCommand struct{}
 
+// QuitCommand.isInputAction implements the is input action operation for the QuitCommand receiver.
 func (*QuitCommand) isInputAction() {}
 
 // ReadInteractiveLine reads a single line from stdin interactively.

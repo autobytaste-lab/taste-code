@@ -4,6 +4,7 @@ import (
 	"testing"
 )
 
+// TestStaleBranchInfo_DaysBehind verifies the behavior covered by stale branch info days behind.
 func TestStaleBranchInfo_DaysBehind(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -30,6 +31,7 @@ func TestStaleBranchInfo_DaysBehind(t *testing.T) {
 	}
 }
 
+// TestIsStaleWithinThreshold verifies the behavior covered by is stale within threshold.
 func TestIsStaleWithinThreshold(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -73,6 +75,7 @@ func TestIsStaleWithinThreshold(t *testing.T) {
 	}
 }
 
+// TestStaleBranchInfo_Structure verifies the behavior covered by stale branch info structure.
 func TestStaleBranchInfo_Structure(t *testing.T) {
 	info := &StaleBranchInfo{
 		Freshness:     FreshnessStale,
@@ -95,6 +98,7 @@ func TestStaleBranchInfo_Structure(t *testing.T) {
 	}
 }
 
+// TestStaleBranchInfo_Diverged verifies the behavior covered by stale branch info diverged.
 func TestStaleBranchInfo_Diverged(t *testing.T) {
 	info := &StaleBranchInfo{
 		Freshness:     FreshnessDiverged,
@@ -111,6 +115,7 @@ func TestStaleBranchInfo_Diverged(t *testing.T) {
 	}
 }
 
+// TestStaleBranchPolicy_Values verifies the behavior covered by stale branch policy values.
 func TestStaleBranchPolicy_Values(t *testing.T) {
 	if StalePolicyNone != 0 {
 		t.Error("StalePolicyNone should be iota=0")
@@ -129,6 +134,7 @@ func TestStaleBranchPolicy_Values(t *testing.T) {
 	}
 }
 
+// TestApplyPolicy_FreshBranch verifies the behavior covered by apply policy fresh branch.
 func TestApplyPolicy_FreshBranch(t *testing.T) {
 	info := &StaleBranchInfo{Freshness: FreshnessFresh}
 	action, msg := ApplyPolicy(info, StalePolicyWarnOnly)
@@ -142,6 +148,7 @@ func TestApplyPolicy_FreshBranch(t *testing.T) {
 	}
 }
 
+// TestApplyPolicy_StaleBranch verifies the behavior covered by apply policy stale branch.
 func TestApplyPolicy_StaleBranch(t *testing.T) {
 	info := &StaleBranchInfo{
 		Freshness:     FreshnessStale,
@@ -176,6 +183,7 @@ func TestApplyPolicy_StaleBranch(t *testing.T) {
 	}
 }
 
+// TestApplyPolicy_DivergedBranch verifies the behavior covered by apply policy diverged branch.
 func TestApplyPolicy_DivergedBranch(t *testing.T) {
 	info := &StaleBranchInfo{
 		Freshness:     FreshnessDiverged,
@@ -198,6 +206,7 @@ func TestApplyPolicy_DivergedBranch(t *testing.T) {
 	}
 }
 
+// TestFormatMissingFixes verifies the behavior covered by format missing fixes.
 func TestFormatMissingFixes(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -219,6 +228,7 @@ func TestFormatMissingFixes(t *testing.T) {
 	}
 }
 
+// TestCheckFreshness_Fresh verifies the behavior covered by check freshness fresh.
 func TestCheckFreshness_Fresh(t *testing.T) {
 	info := checkFreshnessIn("topic", "main", ".")
 	if info.Freshness != FreshnessFresh {
@@ -226,6 +236,7 @@ func TestCheckFreshness_Fresh(t *testing.T) {
 	}
 }
 
+// TestCheckFreshness_Stale verifies the behavior covered by check freshness stale.
 func TestCheckFreshness_Stale(t *testing.T) {
 	// This test would need a real git repo with diverged branches.
 	// For now, just verify the function doesn't panic.
@@ -235,6 +246,7 @@ func TestCheckFreshness_Stale(t *testing.T) {
 	}
 }
 
+// TestCheckFreshness_Diverged verifies the behavior covered by check freshness diverged.
 func TestCheckFreshness_Diverged(t *testing.T) {
 	// Same as above — would need real git repo.
 	info := checkFreshnessIn("topic", "main", ".")
@@ -243,6 +255,7 @@ func TestCheckFreshness_Diverged(t *testing.T) {
 	}
 }
 
+// TestDetectStaleBranch_NoUpstream verifies the behavior covered by detect stale branch no upstream.
 func TestDetectStaleBranch_NoUpstream(t *testing.T) {
 	info, err := DetectStaleBranch()
 	if err != nil {
@@ -262,10 +275,12 @@ func TestDetectStaleBranch_NoUpstream(t *testing.T) {
 	}
 }
 
+// contains implements the contains operation.
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsHelper(s, substr))
 }
 
+// containsHelper implements the contains helper operation.
 func containsHelper(s, substr string) bool {
 	for i := 0; i <= len(s)-len(substr); i++ {
 		if s[i:i+len(substr)] == substr {

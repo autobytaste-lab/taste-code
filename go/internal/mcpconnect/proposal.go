@@ -64,6 +64,7 @@ type ProposalInput struct {
 	PageText  string
 }
 
+// stableID implements the stable id operation.
 func stableID(prefix, value string) string {
 	s := strings.ToLower(strings.TrimSpace(value))
 	s = strings.TrimPrefix(s, "https://")
@@ -90,6 +91,7 @@ func stableID(prefix, value string) string {
 	return prefix + clean
 }
 
+// redactedJSON implements the redacted json operation.
 func redactedJSON(value any) string {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
@@ -108,6 +110,7 @@ func redactedJSON(value any) string {
 	return out
 }
 
+// normalizeURL implements the normalize url operation.
 func normalizeURL(raw string) (string, *url.URL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {

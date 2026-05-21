@@ -24,6 +24,7 @@ type MarketplaceError struct {
 	Metadata   map[string]string
 }
 
+// MarketplaceError.Error returns the error message for this error value.
 func (e MarketplaceError) Error() string {
 	if strings.TrimSpace(e.Message) != "" {
 		return e.Message
@@ -37,6 +38,7 @@ func (e MarketplaceError) Error() string {
 	return "marketplace template error"
 }
 
+// newMarketplaceError implements the new marketplace error operation.
 func newMarketplaceError(code, message, field string) MarketplaceError {
 	return MarketplaceError{Code: code, Message: message, Field: field, Stage: "template_render"}
 }
@@ -87,6 +89,7 @@ type MarketplaceRenderResult struct {
 
 var marketplacePlaceholderRE = regexp.MustCompile(`\{\{\s*([A-Za-z0-9_.-]+)(?:@([A-Za-z0-9_.-]+))?(?:::(.*?))?\s*\}\}`)
 
+// RenderMarketplaceTemplate renders output for marketplace template.
 func RenderMarketplaceTemplate(input MarketplaceRenderInput) (MarketplaceRenderResult, error) {
 	template := normalizeMarketplaceTemplate(input.Template)
 	if err := validateMarketplaceTemplate(template); err != nil {
@@ -130,6 +133,7 @@ func RenderMarketplaceTemplate(input MarketplaceRenderInput) (MarketplaceRenderR
 	}, nil
 }
 
+// MarketplaceTemplateParameters implements the marketplace template parameters operation.
 func MarketplaceTemplateParameters(template MarketplaceTemplate) []MarketplaceParameter {
 	template = normalizeMarketplaceTemplate(template)
 	seen := map[string]MarketplaceParameter{}
@@ -202,6 +206,7 @@ func MarketplaceTemplateParameters(template MarketplaceTemplate) []MarketplacePa
 	return out
 }
 
+// normalizeMarketplaceTemplate implements the normalize marketplace template operation.
 func normalizeMarketplaceTemplate(template MarketplaceTemplate) MarketplaceTemplate {
 	template.Key = strings.TrimSpace(template.Key)
 	template.Name = strings.TrimSpace(template.Name)
@@ -220,6 +225,8 @@ func normalizeMarketplaceTemplate(template MarketplaceTemplate) MarketplaceTempl
 	return normalizeMarketplaceTemplateCompatibility(template)
 }
 
+// normalizeMarketplaceTemplateCompatibility implements the normalize marketplace template
+// compatibility operation.
 func normalizeMarketplaceTemplateCompatibility(template MarketplaceTemplate) MarketplaceTemplate {
 	if isGitHubMarketplaceTemplate(template) {
 		return normalizeGitHubMarketplaceTemplate(template)
@@ -246,6 +253,7 @@ func normalizeMarketplaceTemplateCompatibility(template MarketplaceTemplate) Mar
 	return template
 }
 
+// isGitHubMarketplaceTemplate implements the is git hub marketplace template operation.
 func isGitHubMarketplaceTemplate(template MarketplaceTemplate) bool {
 	key := strings.ToLower(strings.TrimSpace(template.Key))
 	name := strings.ToLower(strings.TrimSpace(template.Name))
@@ -268,6 +276,7 @@ func isGitHubMarketplaceTemplate(template MarketplaceTemplate) bool {
 	return false
 }
 
+// normalizeGitHubMarketplaceTemplate implements the normalize git hub marketplace template operation.
 func normalizeGitHubMarketplaceTemplate(template MarketplaceTemplate) MarketplaceTemplate {
 	if strings.TrimSpace(template.Key) == "" {
 		template.Key = "github"
@@ -295,6 +304,7 @@ func normalizeGitHubMarketplaceTemplate(template MarketplaceTemplate) Marketplac
 	return template
 }
 
+// isFFmpegMarketplaceTemplate implements the is f fmpeg marketplace template operation.
 func isFFmpegMarketplaceTemplate(template MarketplaceTemplate) bool {
 	key := strings.ToLower(strings.TrimSpace(template.Key))
 	name := strings.ToLower(strings.TrimSpace(template.Name))
@@ -306,6 +316,7 @@ func isFFmpegMarketplaceTemplate(template MarketplaceTemplate) bool {
 	return strings.Contains(homepage, "video-creator/ffmpeg-mcp") || strings.Contains(source, "video-creator/ffmpeg-mcp")
 }
 
+// validateMarketplaceTemplate implements the validate marketplace template operation.
 func validateMarketplaceTemplate(template MarketplaceTemplate) error {
 	hasCommand := strings.TrimSpace(template.Command) != ""
 	hasURL := strings.TrimSpace(template.URL) != ""
@@ -336,6 +347,7 @@ func validateMarketplaceTemplate(template MarketplaceTemplate) error {
 	return nil
 }
 
+// missingMarketplaceParameters implements the missing marketplace parameters operation.
 func missingMarketplaceParameters(parameters []MarketplaceParameter, values map[string]string) []MarketplaceParameter {
 	var missing []MarketplaceParameter
 	for _, param := range parameters {
@@ -349,6 +361,7 @@ func missingMarketplaceParameters(parameters []MarketplaceParameter, values map[
 	return missing
 }
 
+// marketplaceReplacements implements the marketplace replacements operation.
 func marketplaceReplacements(parameters []MarketplaceParameter, values, secretEnv map[string]string, preview bool) map[string]string {
 	replacements := map[string]string{}
 	for _, param := range parameters {
@@ -372,6 +385,7 @@ func marketplaceReplacements(parameters []MarketplaceParameter, values, secretEn
 	return replacements
 }
 
+// renderMarketplaceTemplate implements the render marketplace template operation.
 func renderMarketplaceTemplate(template MarketplaceTemplate, replacements map[string]string) MarketplaceTemplate {
 	render := func(value string) string {
 		return marketplacePlaceholderRE.ReplaceAllStringFunc(value, func(match string) string {
@@ -403,6 +417,7 @@ func renderMarketplaceTemplate(template MarketplaceTemplate, replacements map[st
 	return rendered
 }
 
+// renderMarketplaceStringMap implements the render marketplace string map operation.
 func renderMarketplaceStringMap(values map[string]string, render func(string) string) map[string]string {
 	if len(values) == 0 {
 		return nil
@@ -418,6 +433,7 @@ func renderMarketplaceStringMap(values map[string]string, render func(string) st
 	return out
 }
 
+// marketplaceServerConfigs implements the marketplace server configs operation.
 func marketplaceServerConfigs(template MarketplaceTemplate) (map[string]any, config.McpServerConfig, mcppkg.ServerConfig, error) {
 	serverKey := marketplaceServerKey(template)
 	if strings.TrimSpace(template.Command) != "" {
@@ -456,6 +472,7 @@ func marketplaceServerConfigs(template MarketplaceTemplate) (map[string]any, con
 	return settings, runtime, manager, nil
 }
 
+// marketplaceCommandAndArgs implements the marketplace command and args operation.
 func marketplaceCommandAndArgs(command string, args []string) (string, []string, error) {
 	if strings.ContainsAny(command, "\n\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
 		apiErr := newMarketplaceError("template_unsafe_command", "Marketplace command contains unsupported shell operators.", "command")
@@ -475,6 +492,7 @@ func marketplaceCommandAndArgs(command string, args []string) (string, []string,
 	return fields[0], fields[1:], nil
 }
 
+// splitMarketplaceFields implements the split marketplace fields operation.
 func splitMarketplaceFields(value string) ([]string, error) {
 	var fields []string
 	var current strings.Builder
@@ -523,6 +541,7 @@ func splitMarketplaceFields(value string) ([]string, error) {
 	return fields, nil
 }
 
+// marketplaceStdioFraming implements the marketplace stdio framing operation.
 func marketplaceStdioFraming(template MarketplaceTemplate) string {
 	if isFFmpegMarketplaceTemplate(template) {
 		return "line"
@@ -530,6 +549,7 @@ func marketplaceStdioFraming(template MarketplaceTemplate) string {
 	return ""
 }
 
+// marketplaceRemoteTransport implements the marketplace remote transport operation.
 func marketplaceRemoteTransport(template MarketplaceTemplate) string {
 	transport := strings.ToLower(strings.TrimSpace(template.Transport))
 	switch transport {
@@ -545,6 +565,7 @@ func marketplaceRemoteTransport(template MarketplaceTemplate) string {
 	}
 }
 
+// marketplaceServerKey implements the marketplace server key operation.
 func marketplaceServerKey(template MarketplaceTemplate) string {
 	key := strings.TrimSpace(template.Key)
 	if key == "" {
@@ -559,6 +580,7 @@ func marketplaceServerKey(template MarketplaceTemplate) string {
 	return sanitizeID(key)
 }
 
+// marketplaceParamSecret implements the marketplace param secret operation.
 func marketplaceParamSecret(typ string) bool {
 	switch strings.ToLower(strings.TrimSpace(typ)) {
 	case "secret", "token", "password", "api_key", "apikey", "bearer":
@@ -568,6 +590,7 @@ func marketplaceParamSecret(typ string) bool {
 	}
 }
 
+// marketplaceParamLooksSecret implements the marketplace param looks secret operation.
 func marketplaceParamLooksSecret(name, description, envKey string) bool {
 	for _, value := range []string{name, description, envKey} {
 		value = strings.ToLower(strings.TrimSpace(value))
@@ -581,6 +604,8 @@ func marketplaceParamLooksSecret(name, description, envKey string) bool {
 	return false
 }
 
+// defaultMarketplaceSecretEnvWithHint implements the default marketplace secret env with hint
+// operation.
 func defaultMarketplaceSecretEnvWithHint(name, envKey string) string {
 	envKey = strings.TrimSpace(envKey)
 	if envKey != "" {
@@ -589,6 +614,7 @@ func defaultMarketplaceSecretEnvWithHint(name, envKey string) string {
 	return defaultMarketplaceSecretEnv(name)
 }
 
+// defaultMarketplaceSecretEnv implements the default marketplace secret env operation.
 func defaultMarketplaceSecretEnv(name string) string {
 	var b strings.Builder
 	lastUnderscore := false
@@ -611,6 +637,7 @@ func defaultMarketplaceSecretEnv(name string) string {
 	return out
 }
 
+// cloneMarketplaceStringMap implements the clone marketplace string map operation.
 func cloneMarketplaceStringMap(values map[string]string) map[string]string {
 	if len(values) == 0 {
 		return nil
@@ -625,6 +652,7 @@ func cloneMarketplaceStringMap(values map[string]string) map[string]string {
 	return out
 }
 
+// cloneMarketplaceMapAny implements the clone marketplace map any operation.
 func cloneMarketplaceMapAny(values map[string]string) map[string]any {
 	if len(values) == 0 {
 		return nil
@@ -639,6 +667,7 @@ func cloneMarketplaceMapAny(values map[string]string) map[string]any {
 	return out
 }
 
+// redactedMarketplaceJSON implements the redacted marketplace json operation.
 func redactedMarketplaceJSON(value any) string {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)

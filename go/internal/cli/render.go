@@ -163,10 +163,12 @@ const (
 	colorCyan   = "\033[36m"
 )
 
+// colorize implements the colorize operation.
 func colorize(text string, color string) string {
 	return color + text + colorReset
 }
 
+// truncateString implements the truncate string operation.
 func truncateString(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
@@ -177,4 +179,5 @@ func truncateString(s string, maxLen int) string {
 // Ensure ExitCommand exists (referenced in RenderSlashCommand).
 type ExitCommand struct{}
 
+// ExitCommand.isInputAction implements the is input action operation for the ExitCommand receiver.
 func (*ExitCommand) isInputAction() {}

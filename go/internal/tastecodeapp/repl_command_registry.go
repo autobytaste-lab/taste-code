@@ -44,6 +44,7 @@ type rootCommandRegistryOptions struct {
 	SwitchProvider      func(commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error)
 }
 
+// newRootCommandRegistry implements the new root command registry operation.
 func newRootCommandRegistry(options rootCommandRegistryOptions) *commandspkg.CommandRegistry {
 	return commandspkg.NewCommandRegistry(&commandspkg.CommandContext{
 		PermissionMode:      runtimePermissionMode(options.currentMode()),
@@ -109,6 +110,8 @@ func newRootCommandRegistry(options rootCommandRegistryOptions) *commandspkg.Com
 	})
 }
 
+// rootCommandRegistryOptions.loadSession implements the load session operation for the
+// rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) loadSession(reference string) (*session.Session, string, error) {
 	if err := saveSessionWithRepository(o.SessionRepository, *o.SessionHandle, o.currentSession()); err != nil {
 		return nil, "", fmt.Errorf("save current session: %w", err)
@@ -161,6 +164,8 @@ func (o rootCommandRegistryOptions) loadSession(reference string) (*session.Sess
 	return o.currentSession(), sessionURIForDisplay(*o.SessionHandle, o.Handle.Path), nil
 }
 
+// rootCommandRegistryOptions.forkSession implements the fork session operation for the
+// rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) forkSession(branchName string) (*session.Session, string, error) {
 	if err := saveSessionWithRepository(o.SessionRepository, *o.SessionHandle, o.currentSession()); err != nil {
 		return nil, "", fmt.Errorf("save current session: %w", err)
@@ -208,6 +213,8 @@ func (o rootCommandRegistryOptions) forkSession(branchName string) (*session.Ses
 	return o.currentSession(), sessionURIForDisplay(*o.SessionHandle, o.Handle.Path), nil
 }
 
+// rootCommandRegistryOptions.currentClient implements the current client operation for the
+// rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) currentClient() *api.Client {
 	if o.Client == nil {
 		return nil
@@ -215,6 +222,8 @@ func (o rootCommandRegistryOptions) currentClient() *api.Client {
 	return o.Client()
 }
 
+// rootCommandRegistryOptions.currentSession implements the current session operation for the
+// rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) currentSession() *session.Session {
 	if o.Session == nil {
 		return nil
@@ -222,6 +231,8 @@ func (o rootCommandRegistryOptions) currentSession() *session.Session {
 	return *o.Session
 }
 
+// rootCommandRegistryOptions.currentRuntime implements the current runtime operation for the
+// rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) currentRuntime() *runtimepkg.ConversationRuntime {
 	if o.Runtime == nil {
 		return nil
@@ -229,6 +240,8 @@ func (o rootCommandRegistryOptions) currentRuntime() *runtimepkg.ConversationRun
 	return *o.Runtime
 }
 
+// rootCommandRegistryOptions.currentMode implements the current mode operation for the
+// rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) currentMode() config.PermissionMode {
 	if o.Mode == nil {
 		return config.PermissionDangerFullAccess
@@ -236,6 +249,8 @@ func (o rootCommandRegistryOptions) currentMode() config.PermissionMode {
 	return *o.Mode
 }
 
+// rootCommandRegistryOptions.currentMonitor implements the current monitor operation for the
+// rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) currentMonitor() *logger.Logger {
 	if o.Monitor == nil {
 		return nil
@@ -243,6 +258,8 @@ func (o rootCommandRegistryOptions) currentMonitor() *logger.Logger {
 	return *o.Monitor
 }
 
+// rootCommandRegistryOptions.refreshTelemetry implements the refresh telemetry operation for
+// the rootCommandRegistryOptions receiver.
 func (o rootCommandRegistryOptions) refreshTelemetry(sess *session.Session, monitor *logger.Logger) []runtimepkg.Option {
 	if o.RefreshTelemetry == nil {
 		return nil

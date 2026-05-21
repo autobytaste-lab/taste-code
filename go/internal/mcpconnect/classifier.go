@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// BuildProposal builds the data needed by proposal.
 func BuildProposal(input ProposalInput) (Proposal, error) {
 	source, parsed, err := normalizeURL(input.SourceURL)
 	if err != nil {
@@ -18,6 +19,7 @@ func BuildProposal(input ProposalInput) (Proposal, error) {
 	return docsProposal(source, input.PageText)
 }
 
+// isGitHubRepoURL implements the is git hub repo url operation.
 func isGitHubRepoURL(u *url.URL) bool {
 	host := strings.ToLower(u.Hostname())
 	if host != "github.com" {
@@ -27,6 +29,7 @@ func isGitHubRepoURL(u *url.URL) bool {
 	return len(parts) >= 2 && parts[0] != "" && parts[1] != ""
 }
 
+// githubProposal implements the github proposal operation.
 func githubProposal(source string, u *url.URL) Proposal {
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	repo := parts[0] + "/" + strings.TrimSuffix(parts[1], "/Users/dev/autobytaste/taste-code/.git")
@@ -60,6 +63,7 @@ func githubProposal(source string, u *url.URL) Proposal {
 	}
 }
 
+// docsProposal implements the docs proposal operation.
 func docsProposal(source, pageText string) (Proposal, error) {
 	endpoint := findRemoteMCPEndpoint(pageText)
 	if endpoint == "" {
@@ -90,16 +94,19 @@ func docsProposal(source, pageText string) (Proposal, error) {
 	}, nil
 }
 
+// findRemoteMCPEndpoint implements the find remote mcp endpoint operation.
 func findRemoteMCPEndpoint(text string) string {
 	re := regexp.MustCompile(`https://[^\s"'<>]+/(?:mcp|sse)(?:/)?`)
 	return strings.TrimRight(re.FindString(text), "`.,)")
 }
 
+// looksLocalOnly implements the looks local only operation.
 func looksLocalOnly(text string) bool {
 	lower := strings.ToLower(text)
 	return strings.Contains(lower, "npx ") || strings.Contains(lower, "uvx ") || strings.Contains(lower, "docker run") || strings.Contains(lower, "stdio")
 }
 
+// authFromDocs implements the auth from docs operation.
 func authFromDocs(text string) AuthRequirement {
 	lower := strings.ToLower(text)
 	if strings.Contains(lower, "oauth") || strings.Contains(lower, ".well-known/oauth") {
@@ -111,6 +118,7 @@ func authFromDocs(text string) AuthRequirement {
 	return AuthRequirement{Summary: "No explicit credentials detected."}
 }
 
+// displayNameForEndpoint implements the display name for endpoint operation.
 func displayNameForEndpoint(endpoint string) string {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Hostname() == "" {

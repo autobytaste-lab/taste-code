@@ -79,6 +79,7 @@ type webChatManager struct {
 	chats map[string]*webChatRuntime
 }
 
+// newWebChatManager implements the new web chat manager operation.
 func newWebChatManager(options webChatManagerOptions) *webChatManager {
 	return &webChatManager{
 		webChatManagerOptions: options,
@@ -86,6 +87,7 @@ func newWebChatManager(options webChatManagerOptions) *webChatManager {
 	}
 }
 
+// webChatManager.Close closes resources used by close for the webChatManager receiver.
 func (m *webChatManager) Close() {
 	if m == nil {
 		return
@@ -103,6 +105,7 @@ func (m *webChatManager) Close() {
 	}
 }
 
+// webChatManager.ResolveWorkspaceRoot resolves workspace root for the webChatManager receiver.
 func (m *webChatManager) ResolveWorkspaceRoot(requested string) string {
 	if m == nil {
 		return ""
@@ -121,6 +124,8 @@ func (m *webChatManager) ResolveWorkspaceRoot(requested string) string {
 	return filepath.Clean(requested)
 }
 
+// webChatManager.TodoStorePath implements the todo store path operation for the webChatManager
+// receiver.
 func (m *webChatManager) TodoStorePath(chatID string, workspaceRoot string) (string, error) {
 	chatID = strings.TrimSpace(chatID)
 	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
@@ -137,6 +142,8 @@ func (m *webChatManager) TodoStorePath(chatID string, workspaceRoot string) (str
 	return session.TodoStorePath(workspaceRoot, state.session.SessionID, "")
 }
 
+// webChatManager.LogSessionForChat implements the log session for chat operation for the
+// webChatManager receiver.
 func (m *webChatManager) LogSessionForChat(chatID string, workspaceRoot string) (string, error) {
 	chatID = strings.TrimSpace(chatID)
 	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
@@ -153,6 +160,8 @@ func (m *webChatManager) LogSessionForChat(chatID string, workspaceRoot string) 
 	return state.session.SessionID, nil
 }
 
+// webChatManager.PersistWorkforceTeamCompletion implements the persist workforce team
+// completion operation for the webChatManager receiver.
 func (m *webChatManager) PersistWorkforceTeamCompletion(workspaceRoot string, team tui.BubbleREPLTeamStatus) {
 	if m == nil {
 		return
@@ -175,6 +184,8 @@ func (m *webChatManager) PersistWorkforceTeamCompletion(workspaceRoot string, te
 	}
 }
 
+// webChatManager.persistWorkforceTeamCompletionForState implements the persist workforce team
+// completion for state operation for the webChatManager receiver.
 func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRuntime, teamID string, messageText string) {
 	if state == nil || state.session == nil {
 		return
@@ -207,6 +218,8 @@ func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRu
 	}
 }
 
+// formatWorkforceTeamCompletionMessage implements the format workforce team completion message
+// operation.
 func formatWorkforceTeamCompletionMessage(team tui.BubbleREPLTeamStatus) string {
 	teamID := strings.TrimSpace(team.TeamID)
 	if teamID == "" {
@@ -250,6 +263,8 @@ func formatWorkforceTeamCompletionMessage(team tui.BubbleREPLTeamStatus) string 
 	return strings.Join(lines, "\n")
 }
 
+// webChatManager.SuperpowerStatusForChat implements the superpower status for chat operation
+// for the webChatManager receiver.
 func (m *webChatManager) SuperpowerStatusForChat(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus {
 	state := m.Get(chatID, workspaceRoot)
 	state.mu.Lock()
@@ -260,6 +275,7 @@ func (m *webChatManager) SuperpowerStatusForChat(chatID string, workspaceRoot st
 	return state.runtime.SuperpowerState().PublicStatus()
 }
 
+// webChatManager.SetSuperpowerForChat sets superpower for chat for the webChatManager receiver.
 func (m *webChatManager) SetSuperpowerForChat(chatID string, workspaceRoot string, superpowerState runtimepkg.SuperpowerState) {
 	state := m.Get(chatID, workspaceRoot)
 	state.mu.Lock()
@@ -269,6 +285,7 @@ func (m *webChatManager) SetSuperpowerForChat(chatID string, workspaceRoot strin
 	}
 }
 
+// webChatManager.Submit implements the submit operation for the webChatManager receiver.
 func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoot string, input string, route webui.ChatModelRoute, attachments []webui.ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 	input = strings.TrimSpace(input)
 	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
@@ -378,6 +395,8 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 	return result, err
 }
 
+// persistPluginAttachmentsOnLatestUserMessage implements the persist plugin attachments on
+// latest user message operation.
 func persistPluginAttachmentsOnLatestUserMessage(sess *session.Session, attachments []webui.ChatAttachment) bool {
 	if sess == nil || len(attachments) == 0 {
 		return false
@@ -410,6 +429,7 @@ func persistPluginAttachmentsOnLatestUserMessage(sess *session.Session, attachme
 	return false
 }
 
+// pluginAttachmentBlocks implements the plugin attachment blocks operation.
 func pluginAttachmentBlocks(attachments []webui.ChatAttachment) []types.ContentBlock {
 	blocks := make([]types.ContentBlock, 0, len(attachments))
 	for _, attachment := range attachments {
@@ -434,6 +454,8 @@ func pluginAttachmentBlocks(attachments []webui.ChatAttachment) []types.ContentB
 	return blocks
 }
 
+// webChatManager.refreshChatRoute implements the refresh chat route operation for the
+// webChatManager receiver.
 func (m *webChatManager) refreshChatRoute(state *webChatRuntime, route webui.ChatModelRoute) {
 	if m == nil || state == nil || state.session == nil {
 		return
@@ -476,6 +498,8 @@ func (m *webChatManager) refreshChatRoute(state *webChatRuntime, route webui.Cha
 	state.commandRegistry = m.newCommandRegistry(state, workspaceRoot, webPluginTools, chatAskHandler, chatPermissionPrompter)
 }
 
+// webChatManager.RefreshProviderForChats implements the refresh provider for chats operation
+// for the webChatManager receiver.
 func (m *webChatManager) RefreshProviderForChats(result commandspkg.ProviderSwitchResult) {
 	if m == nil {
 		return
@@ -525,6 +549,8 @@ func (m *webChatManager) RefreshProviderForChats(result commandspkg.ProviderSwit
 	}
 }
 
+// webChatManager.RefreshPermissionPolicy implements the refresh permission policy operation
+// for the webChatManager receiver.
 func (m *webChatManager) RefreshPermissionPolicy() {
 	if m == nil {
 		return
@@ -538,10 +564,12 @@ func (m *webChatManager) RefreshPermissionPolicy() {
 	}
 }
 
+// webChatManager.Get returns get for the webChatManager receiver.
 func (m *webChatManager) Get(chatID string, workspaceRoot string) *webChatRuntime {
 	return m.GetWithRoute(chatID, workspaceRoot, webui.ChatModelRoute{})
 }
 
+// webChatManager.GetWithRoute returns with route for the webChatManager receiver.
 func (m *webChatManager) GetWithRoute(chatID string, workspaceRoot string, route webui.ChatModelRoute) *webChatRuntime {
 	chatID = normalizeWebChatID(chatID)
 	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
@@ -577,6 +605,7 @@ func (m *webChatManager) GetWithRoute(chatID string, workspaceRoot string, route
 	return state
 }
 
+// webChatManager.getExisting implements the get existing operation for the webChatManager receiver.
 func (m *webChatManager) getExisting(chatID string, workspaceRoot string) *webChatRuntime {
 	if m == nil {
 		return nil
@@ -587,6 +616,7 @@ func (m *webChatManager) getExisting(chatID string, workspaceRoot string) *webCh
 	return m.chats[key]
 }
 
+// webChatManager.newRuntime implements the new runtime operation for the webChatManager receiver.
 func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatStore *session.SessionStore, chatRepo persist.Repository, loaded *persist.LoadedSession, route webui.ChatModelRoute) *webChatRuntime {
 	client, normalizedRoute := m.clientForRoute(route)
 	var chatSession *session.Session
@@ -664,6 +694,8 @@ func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatSto
 	return state
 }
 
+// webChatManager.newCommandRegistry implements the new command registry operation for the
+// webChatManager receiver.
 func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot string, webPluginTools []runtimepkg.PluginTool, chatAskHandler runtimepkg.AskUserQuestionHandler, chatPermissionPrompter runtimepkg.PermissionPrompter) *commandspkg.CommandRegistry {
 	client := state.client
 	if client == nil {
@@ -815,6 +847,8 @@ func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot
 	})
 }
 
+// webChatManager.askHandlerForState implements the ask handler for state operation for the
+// webChatManager receiver.
 func (m *webChatManager) askHandlerForState(state *webChatRuntime) runtimepkg.AskUserQuestionHandler {
 	return runtimepkg.AskUserQuestionHandler(func(ctx context.Context, input string) (string, error) {
 		state.emitMu.Lock()
@@ -827,6 +861,8 @@ func (m *webChatManager) askHandlerForState(state *webChatRuntime) runtimepkg.As
 	})
 }
 
+// webChatManager.prompterForState implements the prompter for state operation for the
+// webChatManager receiver.
 func (m *webChatManager) prompterForState(state *webChatRuntime) *tuiPermissionPrompter {
 	return &tuiPermissionPrompter{
 		emit: func() tui.BubbleREPLEmit {
@@ -837,6 +873,8 @@ func (m *webChatManager) prompterForState(state *webChatRuntime) *tuiPermissionP
 	}
 }
 
+// webChatManager.loadPersistedReference implements the load persisted reference operation for
+// the webChatManager receiver.
 func (m *webChatManager) loadPersistedReference(chatID string, workspaceRoot string) string {
 	if m.RuntimeStore == nil {
 		return ""
@@ -852,6 +890,8 @@ func (m *webChatManager) loadPersistedReference(chatID string, workspaceRoot str
 	return strings.TrimSpace(reference)
 }
 
+// webChatManager.persistReference implements the persist reference operation for the
+// webChatManager receiver.
 func (m *webChatManager) persistReference(chatID string, workspaceRoot string, state *webChatRuntime) {
 	if m.RuntimeStore == nil || state == nil || state.session == nil {
 		return
@@ -871,14 +911,19 @@ func (m *webChatManager) persistReference(chatID string, workspaceRoot string, s
 	}
 }
 
+// webChatManager.chatKey implements the chat key operation for the webChatManager receiver.
 func (m *webChatManager) chatKey(chatID string, workspaceRoot string) string {
 	return filepath.Clean(workspaceRoot) + "\x00" + normalizeWebChatID(chatID)
 }
 
+// webChatManager.sessionMapKey implements the session map key operation for the webChatManager
+// receiver.
 func (m *webChatManager) sessionMapKey(chatID string, workspaceRoot string) string {
 	return filepath.Clean(workspaceRoot) + "\x00" + normalizeWebChatID(chatID)
 }
 
+// webChatManager.rootSessionID implements the root session id operation for the webChatManager
+// receiver.
 func (m *webChatManager) rootSessionID() string {
 	if m.RootSessionID == nil {
 		return ""
@@ -886,6 +931,8 @@ func (m *webChatManager) rootSessionID() string {
 	return strings.TrimSpace(m.RootSessionID())
 }
 
+// webChatManager.currentClient implements the current client operation for the webChatManager
+// receiver.
 func (m *webChatManager) currentClient() *api.Client {
 	if m.Client == nil {
 		return nil
@@ -893,6 +940,8 @@ func (m *webChatManager) currentClient() *api.Client {
 	return m.Client()
 }
 
+// webChatManager.clientForRoute implements the client for route operation for the
+// webChatManager receiver.
 func (m *webChatManager) clientForRoute(route webui.ChatModelRoute) (*api.Client, webui.ChatModelRoute) {
 	if m == nil {
 		return nil, normalizeChatModelRoute(route)
@@ -975,6 +1024,7 @@ func (m *webChatManager) clientForRoute(route webui.ChatModelRoute) (*api.Client
 	return client, route
 }
 
+// normalizeChatModelRoute implements the normalize chat model route operation.
 func normalizeChatModelRoute(route webui.ChatModelRoute) webui.ChatModelRoute {
 	return webui.ChatModelRoute{
 		ProviderID:     strings.TrimSpace(route.ProviderID),
@@ -985,10 +1035,12 @@ func normalizeChatModelRoute(route webui.ChatModelRoute) webui.ChatModelRoute {
 	}
 }
 
+// chatModelRouteIsEmpty implements the chat model route is empty operation.
 func chatModelRouteIsEmpty(route webui.ChatModelRoute) bool {
 	return route.ProviderID == "" && route.ProviderLabel == "" && route.Model == "" && route.BaseURL == "" && route.ModelProfileID == ""
 }
 
+// defaultEndpointForProviderRoute implements the default endpoint for provider route operation.
 func defaultEndpointForProviderRoute(providerID string, route webui.ChatModelRoute) config.ProviderEndpointConfig {
 	switch normalizeProviderChoiceID(providerID) {
 	case "codex":
@@ -1004,6 +1056,7 @@ func defaultEndpointForProviderRoute(providerID string, route webui.ChatModelRou
 	}
 }
 
+// webChatManager.currentMode implements the current mode operation for the webChatManager receiver.
 func (m *webChatManager) currentMode() config.PermissionMode {
 	if m.Mode == nil {
 		return config.PermissionDangerFullAccess
@@ -1011,6 +1064,7 @@ func (m *webChatManager) currentMode() config.PermissionMode {
 	return *m.Mode
 }
 
+// webChatManager.mainMonitor implements the main monitor operation for the webChatManager receiver.
 func (m *webChatManager) mainMonitor() *logger.Logger {
 	if m.MainMonitor == nil {
 		return nil
@@ -1018,6 +1072,7 @@ func (m *webChatManager) mainMonitor() *logger.Logger {
 	return m.MainMonitor()
 }
 
+// webChatManager.log implements the log operation for the webChatManager receiver.
 func (m *webChatManager) log() *logger.Logger {
 	if m.ProcessMonitor != nil {
 		return m.ProcessMonitor
@@ -1025,6 +1080,8 @@ func (m *webChatManager) log() *logger.Logger {
 	return logger.Default()
 }
 
+// webChatManager.rootPluginTools implements the root plugin tools operation for the
+// webChatManager receiver.
 func (m *webChatManager) rootPluginTools() []runtimepkg.PluginTool {
 	if m.RootPluginTools == nil {
 		return nil
@@ -1032,6 +1089,8 @@ func (m *webChatManager) rootPluginTools() []runtimepkg.PluginTool {
 	return m.RootPluginTools()
 }
 
+// webChatManager.rootPluginToolProvider implements the root plugin tool provider operation for
+// the webChatManager receiver.
 func (m *webChatManager) rootPluginToolProvider() func() []runtimepkg.PluginTool {
 	if m.RootPluginToolProvider != nil {
 		return m.RootPluginToolProvider
@@ -1039,6 +1098,7 @@ func (m *webChatManager) rootPluginToolProvider() func() []runtimepkg.PluginTool
 	return m.rootPluginTools
 }
 
+// normalizeWebChatID implements the normalize web chat id operation.
 func normalizeWebChatID(chatID string) string {
 	chatID = strings.TrimSpace(chatID)
 	if chatID == "" {

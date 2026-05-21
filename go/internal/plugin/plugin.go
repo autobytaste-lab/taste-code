@@ -23,6 +23,7 @@ const (
 	External PluginKind = "external"
 )
 
+// PluginKind.String returns the string representation used for display and logging.
 func (k PluginKind) String() string { return string(k) }
 
 // PermissionLevel represents the permission required by a plugin.
@@ -34,6 +35,7 @@ const (
 	DangerFullAccess PermissionLevel = "danger-full-access"
 )
 
+// PermissionLevel.String returns the string representation used for display and logging.
 func (p PermissionLevel) String() string { return string(p) }
 
 // PluginMetadata holds plugin identification info.
@@ -55,6 +57,7 @@ type PluginHooks struct {
 	PostToolUseFailure []string `json:"post_tool_use_failure"`
 }
 
+// PluginHooks.UnmarshalJSON unmarshals json for the PluginHooks receiver.
 func (h *PluginHooks) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		PreToolUseSnake         []string `json:"pre_tool_use"`
@@ -73,6 +76,7 @@ func (h *PluginHooks) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// PluginHooks.IsEmpty reports whether empty for the PluginHooks receiver.
 func (h *PluginHooks) IsEmpty() bool {
 	return len(h.PreToolUse) == 0 && len(h.PostToolUse) == 0 && len(h.PostToolUseFailure) == 0
 }
@@ -83,6 +87,7 @@ type PluginLifecycle struct {
 	Shutdown []string `json:"shutdown"`
 }
 
+// PluginLifecycle.UnmarshalJSON unmarshals json for the PluginLifecycle receiver.
 func (l *PluginLifecycle) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		InitLower     []string `json:"init"`
@@ -98,6 +103,7 @@ func (l *PluginLifecycle) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// PluginLifecycle.IsEmpty reports whether empty for the PluginLifecycle receiver.
 func (l *PluginLifecycle) IsEmpty() bool {
 	return len(l.Init) == 0 && len(l.Shutdown) == 0
 }
@@ -115,6 +121,7 @@ const (
 	PluginStateStopped      PluginState = "stopped"
 )
 
+// PluginState.String returns the string representation used for display and logging.
 func (s PluginState) String() string {
 	if s == "" {
 		return string(PluginStateUnconfigured)
@@ -137,6 +144,7 @@ type PluginUIManifest struct {
 	RightSidebarTabs []PluginRightSidebarTabManifest `json:"rightSidebarTabs,omitempty"`
 }
 
+// PluginUIManifest.IsEmpty reports whether empty for the PluginUIManifest receiver.
 func (ui PluginUIManifest) IsEmpty() bool {
 	return len(ui.RightSidebarTabs) == 0
 }
@@ -230,6 +238,7 @@ type PluginMcpServerSpec struct {
 	InsidersHeader  string                         `json:"insidersHeader,omitempty"`
 }
 
+// PluginManifest.UnmarshalJSON unmarshals json for the PluginManifest receiver.
 func (m *PluginManifest) UnmarshalJSON(data []byte) error {
 	type alias PluginManifest
 	var raw struct {
@@ -246,6 +255,7 @@ func (m *PluginManifest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// PluginToolManifest.UnmarshalJSON unmarshals json for the PluginToolManifest receiver.
 func (m *PluginToolManifest) UnmarshalJSON(data []byte) error {
 	type alias PluginToolManifest
 	var raw struct {
@@ -284,10 +294,17 @@ type RegisteredPlugin struct {
 	LastTransition int64
 }
 
-func (p *RegisteredPlugin) Name() string        { return p.Metadata.ID }
+// RegisteredPlugin.Name implements the name operation for the RegisteredPlugin receiver.
+func (p *RegisteredPlugin) Name() string { return p.Metadata.ID }
+
+// RegisteredPlugin.Description implements the description operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) Description() string { return p.Metadata.Description }
-func (p *RegisteredPlugin) Version() string     { return p.Metadata.Version }
-func (p *RegisteredPlugin) Enabled() bool       { return p.Active }
+
+// RegisteredPlugin.Version implements the version operation for the RegisteredPlugin receiver.
+func (p *RegisteredPlugin) Version() string { return p.Metadata.Version }
+
+// RegisteredPlugin.Enabled implements the enabled operation for the RegisteredPlugin receiver.
+func (p *RegisteredPlugin) Enabled() bool { return p.Active }
 
 // OnHook is a no-op for registered plugins — they use hooks from the manifest instead.
 func (p *RegisteredPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
@@ -328,10 +345,12 @@ func (p *RegisteredPlugin) Cleanup() error {
 	return nil
 }
 
+// RegisteredPlugin.Summary implements the summary operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) Summary() PluginSummary {
 	return PluginSummary{Metadata: p.Metadata, ID: p.Metadata.ID, Name: p.Metadata.Name, Version: p.Metadata.Version, Description: p.Metadata.Description, Kind: p.Metadata.Kind, Root: p.Metadata.Root, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition, UI: p.UI}
 }
 
+// RegisteredPlugin.Runnable runs nable for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) Runnable() bool {
 	if !p.Active {
 		return false
@@ -344,6 +363,7 @@ func (p *RegisteredPlugin) Runnable() bool {
 	}
 }
 
+// RegisteredPlugin.state implements the state operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) state() PluginState {
 	if p.State == "" {
 		return PluginStateUnconfigured
@@ -351,6 +371,7 @@ func (p *RegisteredPlugin) state() PluginState {
 	return p.State
 }
 
+// RegisteredPlugin.markState implements the mark state operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) markState(state PluginState, err string) {
 	p.State = state
 	p.LastError = err
@@ -401,6 +422,7 @@ type PluginTool struct {
 	Root        string
 }
 
+// PluginTool.Execute implements the execute operation for the PluginTool receiver.
 func (t *PluginTool) Execute(input map[string]interface{}) (string, error) {
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
@@ -409,10 +431,13 @@ func (t *PluginTool) Execute(input map[string]interface{}) (string, error) {
 	return t.ExecuteJSON(string(inputJSON))
 }
 
+// PluginTool.ExecuteJSON implements the execute json operation for the PluginTool receiver.
 func (t *PluginTool) ExecuteJSON(inputJSON string) (string, error) {
 	return t.ExecuteJSONWithWorkspace(inputJSON, "")
 }
 
+// PluginTool.ExecuteJSONWithWorkspace implements the execute json with workspace operation for
+// the PluginTool receiver.
 func (t *PluginTool) ExecuteJSONWithWorkspace(inputJSON string, workspace string) (string, error) {
 	inputJSON = strings.TrimSpace(inputJSON)
 	if inputJSON == "" {
@@ -481,6 +506,7 @@ type PluginError struct {
 	Message string
 }
 
+// PluginError.Error returns the error message for this error value.
 func (e *PluginError) Error() string { return e.Message }
 
 var (
@@ -496,6 +522,7 @@ type PluginRegistry struct {
 	failures []PluginLoadFailure
 }
 
+// NewPluginRegistry constructs and returns plugin registry.
 func NewPluginRegistry() *PluginRegistry {
 	return &PluginRegistry{
 		plugins: make(map[string]*RegisteredPlugin),
@@ -670,6 +697,7 @@ type PluginLoadFailure struct {
 	Err        error
 }
 
+// PluginLoadFailure.Error returns the error message for this error value.
 func (f *PluginLoadFailure) Error() string {
 	return fmt.Sprintf("failed to load %s plugin from `%s` (source: %s): %v", f.Kind, f.PluginRoot, f.Source, f.Err)
 }
@@ -684,6 +712,7 @@ type PluginManagerConfig struct {
 	RegistryPath   string
 }
 
+// NewPluginManagerConfig constructs and returns plugin manager config.
 func NewPluginManagerConfig(configHome string) *PluginManagerConfig {
 	return &PluginManagerConfig{
 		ConfigHome:     configHome,

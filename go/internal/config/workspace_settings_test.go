@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestDefaultSettingsJSONIncludesTeamAgentDefaults verifies the behavior covered by default
+// settings json includes team agent defaults.
 func TestDefaultSettingsJSONIncludesTeamAgentDefaults(t *testing.T) {
 	var settings map[string]any
 	if err := json.Unmarshal([]byte(DefaultSettingsJSON), &settings); err != nil {
@@ -47,6 +49,8 @@ func TestDefaultSettingsJSONIncludesTeamAgentDefaults(t *testing.T) {
 	}
 }
 
+// TestLoadWorkspaceSettingsViewDefaultsTeamAgentWhenAbsent verifies the behavior covered by
+// load workspace settings view defaults team agent when absent.
 func TestLoadWorkspaceSettingsViewDefaultsTeamAgentWhenAbsent(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")
@@ -81,6 +85,8 @@ func TestLoadWorkspaceSettingsViewDefaultsTeamAgentWhenAbsent(t *testing.T) {
 	}
 }
 
+// TestLoadWorkspaceSettingsViewRedactsSecrets verifies the behavior covered by load workspace
+// settings view redacts secrets.
 func TestLoadWorkspaceSettingsViewRedactsSecrets(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")
@@ -113,6 +119,8 @@ func TestLoadWorkspaceSettingsViewRedactsSecrets(t *testing.T) {
 	}
 }
 
+// TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets verifies the behavior
+// covered by save workspace settings patch preserves unknown and rejects secrets.
 func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")
@@ -192,6 +200,8 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	}
 }
 
+// TestValidateWorkspaceSettingsPatchRejectsInvalidValues verifies the behavior covered by
+// validate workspace settings patch rejects invalid values.
 func TestValidateWorkspaceSettingsPatchRejectsInvalidValues(t *testing.T) {
 	_, err := ValidateWorkspaceSettingsPatch(WorkspaceSettingsPatch{
 		Settings: WorkspaceSettingsBody{

@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 )
 
+// handleReplSlashCommand implements the handle repl slash command operation.
 func handleReplSlashCommand(
 	input string,
 	store *session.SessionStore,
@@ -170,6 +171,8 @@ func handleReplSlashCommand(
 
 	return "", false
 }
+
+// optionalCommandArgs implements the optional command args operation.
 func optionalCommandArgs(args string) string {
 	if strings.TrimSpace(args) == "" {
 		return ""

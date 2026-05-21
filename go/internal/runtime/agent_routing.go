@@ -10,6 +10,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// routeAgentInputForWorkspace implements the route agent input for workspace operation.
 func routeAgentInputForWorkspace(input *tools.AgentInput, workspaceDir string) []string {
 	if input == nil {
 		return nil
@@ -54,6 +55,7 @@ func routeAgentInputForWorkspace(input *tools.AgentInput, workspaceDir string) [
 	return warnings
 }
 
+// ptrValue implements the ptr value operation.
 func ptrValue(value *string) string {
 	if value == nil {
 		return ""

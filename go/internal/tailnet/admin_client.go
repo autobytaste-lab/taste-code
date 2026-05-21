@@ -84,6 +84,7 @@ type AdminReadWriter interface {
 	AdminWriter
 }
 
+// NewAdminClient constructs and returns admin client.
 func NewAdminClient(cfg AdminConfig) (*AdminClient, error) {
 	if !cfg.Enabled {
 		return nil, adminUnavailableError("tailscale admin API is disabled")
@@ -120,10 +121,12 @@ func NewAdminClient(cfg AdminConfig) (*AdminClient, error) {
 	return &AdminClient{client: client, auditSink: cfg.AuditSink}, nil
 }
 
+// AdminClient.ListDevices lists devices for the AdminClient receiver.
 func (c *AdminClient) ListDevices(ctx context.Context) ([]tailscale.Device, error) {
 	return c.ListDevicesWithOptions(ctx, DeviceListOptions{})
 }
 
+// AdminClient.ListDevicesWithOptions lists devices with options for the AdminClient receiver.
 func (c *AdminClient) ListDevicesWithOptions(ctx context.Context, options DeviceListOptions) ([]tailscale.Device, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -146,6 +149,7 @@ func (c *AdminClient) ListDevicesWithOptions(ctx context.Context, options Device
 	return devices, nil
 }
 
+// AdminClient.ListDeviceViews lists device views for the AdminClient receiver.
 func (c *AdminClient) ListDeviceViews(ctx context.Context) ([]DeviceView, error) {
 	devices, err := c.ListDevices(ctx)
 	if err != nil {
@@ -158,6 +162,7 @@ func (c *AdminClient) ListDeviceViews(ctx context.Context) ([]DeviceView, error)
 	return out, nil
 }
 
+// AdminClient.GetDevice returns device for the AdminClient receiver.
 func (c *AdminClient) GetDevice(ctx context.Context, deviceID string) (*tailscale.Device, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -173,6 +178,7 @@ func (c *AdminClient) GetDevice(ctx context.Context, deviceID string) (*tailscal
 	return device, nil
 }
 
+// AdminClient.GetDeviceView returns device view for the AdminClient receiver.
 func (c *AdminClient) GetDeviceView(ctx context.Context, deviceID string) (*DeviceView, error) {
 	device, err := c.GetDevice(ctx, deviceID)
 	if err != nil {
@@ -182,10 +188,12 @@ func (c *AdminClient) GetDeviceView(ctx context.Context, deviceID string) (*Devi
 	return &view, nil
 }
 
+// AdminClient.ListUsers lists users for the AdminClient receiver.
 func (c *AdminClient) ListUsers(ctx context.Context) ([]tailscale.User, error) {
 	return c.ListUsersWithOptions(ctx, UserListOptions{})
 }
 
+// AdminClient.ListUsersWithOptions lists users with options for the AdminClient receiver.
 func (c *AdminClient) ListUsersWithOptions(ctx context.Context, options UserListOptions) ([]tailscale.User, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -207,6 +215,7 @@ func (c *AdminClient) ListUsersWithOptions(ctx context.Context, options UserList
 	return users, nil
 }
 
+// AdminClient.ListUserViews lists user views for the AdminClient receiver.
 func (c *AdminClient) ListUserViews(ctx context.Context) ([]UserView, error) {
 	users, err := c.ListUsers(ctx)
 	if err != nil {
@@ -219,6 +228,7 @@ func (c *AdminClient) ListUserViews(ctx context.Context) ([]UserView, error) {
 	return out, nil
 }
 
+// AdminClient.GetUser returns user for the AdminClient receiver.
 func (c *AdminClient) GetUser(ctx context.Context, userID string) (*tailscale.User, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -234,6 +244,7 @@ func (c *AdminClient) GetUser(ctx context.Context, userID string) (*tailscale.Us
 	return user, nil
 }
 
+// AdminClient.GetUserView returns user view for the AdminClient receiver.
 func (c *AdminClient) GetUserView(ctx context.Context, userID string) (*UserView, error) {
 	user, err := c.GetUser(ctx, userID)
 	if err != nil {
@@ -243,6 +254,7 @@ func (c *AdminClient) GetUserView(ctx context.Context, userID string) (*UserView
 	return &view, nil
 }
 
+// AdminClient.ListKeys lists keys for the AdminClient receiver.
 func (c *AdminClient) ListKeys(ctx context.Context, all bool) ([]tailscale.Key, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -254,6 +266,7 @@ func (c *AdminClient) ListKeys(ctx context.Context, all bool) ([]tailscale.Key, 
 	return keys, nil
 }
 
+// AdminClient.ListKeyViews lists key views for the AdminClient receiver.
 func (c *AdminClient) ListKeyViews(ctx context.Context, all bool) ([]KeyView, error) {
 	keys, err := c.ListKeys(ctx, all)
 	if err != nil {
@@ -266,6 +279,7 @@ func (c *AdminClient) ListKeyViews(ctx context.Context, all bool) ([]KeyView, er
 	return out, nil
 }
 
+// AdminClient.GetRawPolicy returns raw policy for the AdminClient receiver.
 func (c *AdminClient) GetRawPolicy(ctx context.Context) (*RawPolicyView, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -277,6 +291,7 @@ func (c *AdminClient) GetRawPolicy(ctx context.Context) (*RawPolicyView, error) 
 	return &RawPolicyView{HuJSON: raw.HuJSON, ETag: raw.ETag}, nil
 }
 
+// AdminClient.GetTailnetSettings returns tailnet settings for the AdminClient receiver.
 func (c *AdminClient) GetTailnetSettings(ctx context.Context) (*TailnetSettingsView, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -289,6 +304,7 @@ func (c *AdminClient) GetTailnetSettings(ctx context.Context) (*TailnetSettingsV
 	return &view, nil
 }
 
+// AdminClient.SetDeviceAuthorized sets device authorized for the AdminClient receiver.
 func (c *AdminClient) SetDeviceAuthorized(ctx context.Context, deviceID string, authorized bool) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -304,6 +320,7 @@ func (c *AdminClient) SetDeviceAuthorized(ctx context.Context, deviceID string, 
 	return nil
 }
 
+// AdminClient.DeleteDevice deletes device for the AdminClient receiver.
 func (c *AdminClient) DeleteDevice(ctx context.Context, deviceID string) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -319,6 +336,7 @@ func (c *AdminClient) DeleteDevice(ctx context.Context, deviceID string) error {
 	return nil
 }
 
+// AdminClient.RenameDevice implements the rename device operation for the AdminClient receiver.
 func (c *AdminClient) RenameDevice(ctx context.Context, deviceID string, name string) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -338,6 +356,7 @@ func (c *AdminClient) RenameDevice(ctx context.Context, deviceID string, name st
 	return nil
 }
 
+// AdminClient.SetDeviceTags sets device tags for the AdminClient receiver.
 func (c *AdminClient) SetDeviceTags(ctx context.Context, deviceID string, tags []string) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -359,6 +378,7 @@ func (c *AdminClient) SetDeviceTags(ctx context.Context, deviceID string, tags [
 	return nil
 }
 
+// AdminClient.SetDeviceKeyExpiryDisabled sets device key expiry disabled for the AdminClient receiver.
 func (c *AdminClient) SetDeviceKeyExpiryDisabled(ctx context.Context, deviceID string, disabled bool) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -374,6 +394,7 @@ func (c *AdminClient) SetDeviceKeyExpiryDisabled(ctx context.Context, deviceID s
 	return nil
 }
 
+// AdminClient.SetDeviceSubnetRoutes sets device subnet routes for the AdminClient receiver.
 func (c *AdminClient) SetDeviceSubnetRoutes(ctx context.Context, deviceID string, routes []string) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -395,6 +416,7 @@ func (c *AdminClient) SetDeviceSubnetRoutes(ctx context.Context, deviceID string
 	return nil
 }
 
+// AdminClient.CreateAuthKeyView creates auth key view for the AdminClient receiver.
 func (c *AdminClient) CreateAuthKeyView(ctx context.Context, request AuthKeyCreateRequest) (*KeyView, error) {
 	if err := c.requireClient(); err != nil {
 		return nil, err
@@ -426,6 +448,7 @@ func (c *AdminClient) CreateAuthKeyView(ctx context.Context, request AuthKeyCrea
 	return &view, nil
 }
 
+// AdminClient.DeleteKey deletes key for the AdminClient receiver.
 func (c *AdminClient) DeleteKey(ctx context.Context, keyID string) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -441,6 +464,7 @@ func (c *AdminClient) DeleteKey(ctx context.Context, keyID string) error {
 	return nil
 }
 
+// AdminClient.SetRawPolicy sets raw policy for the AdminClient receiver.
 func (c *AdminClient) SetRawPolicy(ctx context.Context, huJSON string, expectedETag string) error {
 	if err := c.requireClient(); err != nil {
 		return err
@@ -459,6 +483,7 @@ func (c *AdminClient) SetRawPolicy(ctx context.Context, huJSON string, expectedE
 	return nil
 }
 
+// AdminClient.requireClient implements the require client operation for the AdminClient receiver.
 func (c *AdminClient) requireClient() error {
 	if c == nil || c.client == nil {
 		return adminUnavailableError("tailscale admin client is nil")
@@ -466,6 +491,7 @@ func (c *AdminClient) requireClient() error {
 	return nil
 }
 
+// AdminClient.emitAudit implements the emit audit operation for the AdminClient receiver.
 func (c *AdminClient) emitAudit(ctx context.Context, action string, targetID string, metadata map[string]string) {
 	if c == nil || c.auditSink == nil {
 		return
@@ -479,6 +505,7 @@ func (c *AdminClient) emitAudit(ctx context.Context, action string, targetID str
 	c.auditSink(ctx, event)
 }
 
+// cleanRequiredTailnetValue implements the clean required tailnet value operation.
 func cleanRequiredTailnetValue(value string, name string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -490,6 +517,7 @@ func cleanRequiredTailnetValue(value string, name string) (string, error) {
 	return value, nil
 }
 
+// cleanUniqueTailnetValues implements the clean unique tailnet values operation.
 func cleanUniqueTailnetValues(values []string) []string {
 	out := make([]string, 0, len(values))
 	seen := make(map[string]bool, len(values))
@@ -504,6 +532,7 @@ func cleanUniqueTailnetValues(values []string) []string {
 	return out
 }
 
+// cleanDeviceFilters implements the clean device filters operation.
 func cleanDeviceFilters(filters map[string][]string) map[string][]string {
 	out := map[string][]string{}
 	for key, values := range filters {
@@ -520,6 +549,7 @@ func cleanDeviceFilters(filters map[string][]string) map[string][]string {
 	return out
 }
 
+// cleanScopes implements the clean scopes operation.
 func cleanScopes(scopes []string) []string {
 	out := make([]string, 0, len(scopes))
 	for _, scope := range scopes {

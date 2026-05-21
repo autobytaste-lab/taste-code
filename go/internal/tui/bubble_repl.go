@@ -367,6 +367,7 @@ type bubbleAnimationTickMsg time.Time
 
 const workforcePollInterval = 2 * time.Second
 
+// bubbleREPLProgramOptions implements the bubble repl program options operation.
 func bubbleREPLProgramOptions() []tea.ProgramOption {
 	// Do not enable Bubble Tea mouse tracking here. Terminal mouse tracking
 	// captures drag events, which prevents the terminal emulator from scanning
@@ -375,6 +376,7 @@ func bubbleREPLProgramOptions() []tea.ProgramOption {
 	return []tea.ProgramOption{tea.WithAltScreen()}
 }
 
+// newBubbleREPLModel implements the new bubble repl model operation.
 func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLSubmit) bubbleREPLModel {
 	return bubbleREPLModel{
 		ctx:              ctx,
@@ -395,10 +397,12 @@ func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit Bubble
 	}
 }
 
+// bubbleREPLModel.Init implements the init operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) Init() tea.Cmd {
 	return bubbleAnimationTickCmd()
 }
 
+// bubbleREPLModel.Update updates update for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case bubbleAnimationTickMsg:
@@ -747,6 +751,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// isBubbleMouseEscapeKey implements the is bubble mouse escape key operation.
 func isBubbleMouseEscapeKey(msg tea.KeyMsg) bool {
 	if msg.Type == tea.KeyRunes {
 		return isBubbleMouseEscapeSequence(string(msg.Runes))
@@ -754,6 +759,7 @@ func isBubbleMouseEscapeKey(msg tea.KeyMsg) bool {
 	return isBubbleMouseEscapeSequence(msg.String())
 }
 
+// isBubbleMouseEscapeSequence implements the is bubble mouse escape sequence operation.
 func isBubbleMouseEscapeSequence(seq string) bool {
 	if seq == "" {
 		return false
@@ -784,6 +790,8 @@ func isBubbleMouseEscapeSequence(seq string) bool {
 	return false
 }
 
+// bubbleREPLModel.recallPromptHistory implements the recall prompt history operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) recallPromptHistory(direction int) {
 	if len(m.promptHistory) == 0 {
 		return
@@ -817,6 +825,8 @@ func (m *bubbleREPLModel) recallPromptHistory(direction int) {
 	}
 }
 
+// bubbleREPLModel.rememberPrompt implements the remember prompt operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) rememberPrompt(prompt string) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
@@ -828,11 +838,14 @@ func (m *bubbleREPLModel) rememberPrompt(prompt string) {
 	m.resetPromptHistoryNavigation()
 }
 
+// bubbleREPLModel.resetPromptHistoryNavigation implements the reset prompt history navigation
+// operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) resetPromptHistoryNavigation() {
 	m.promptHistoryPos = -1
 	m.promptHistoryDraft = ""
 }
 
+// bubbleREPLModel.insertRunes implements the insert runes operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) insertRunes(runes []rune) {
 	next := make([]rune, 0, len(m.input)+len(runes))
 	next = append(next, m.input[:m.cursor]...)
@@ -842,6 +855,8 @@ func (m *bubbleREPLModel) insertRunes(runes []rune) {
 	m.cursor += len(runes)
 }
 
+// bubbleREPLModel.enqueueInput implements the enqueue input operation for the bubbleREPLModel
+// receiver.
 func (m *bubbleREPLModel) enqueueInput(submitted string, display string) {
 	submitted = strings.TrimSpace(submitted)
 	display = strings.TrimSpace(display)
@@ -861,6 +876,8 @@ func (m *bubbleREPLModel) enqueueInput(submitted string, display string) {
 	m.copyNotice = fmt.Sprintf("queued %d", len(m.queuedInputs))
 }
 
+// bubbleREPLModel.startSubmittedTurn implements the start submitted turn operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText string) tea.Cmd {
 	submittedText = strings.TrimSpace(submittedText)
 	displayText = strings.TrimSpace(displayText)
@@ -891,10 +908,14 @@ func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText s
 	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.cfg.CWD, m.streamCh), waitBubbleStreamCmd(m.ctx, m.streamCh))
 }
 
+// bubbleREPLModel.afterTurnCmd implements the after turn cmd operation for the bubbleREPLModel
+// receiver.
 func (m *bubbleREPLModel) afterTurnCmd() tea.Cmd {
 	return tea.Batch(m.startNextQueuedTurn(), m.workforcePollCmd())
 }
 
+// bubbleREPLModel.workforcePollCmd implements the workforce poll cmd operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) workforcePollCmd() tea.Cmd {
 	if !m.shouldPollWorkforce() {
 		return nil
@@ -902,6 +923,8 @@ func (m bubbleREPLModel) workforcePollCmd() tea.Cmd {
 	return bubbleWorkforcePollCmd(m.cfg.WorkforceStatus)
 }
 
+// bubbleREPLModel.shouldPollWorkforce implements the should poll workforce operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) shouldPollWorkforce() bool {
 	if m.cfg.WorkforceStatus == nil {
 		return false
@@ -910,6 +933,8 @@ func (m bubbleREPLModel) shouldPollWorkforce() bool {
 	return teams > 0 || agents > 0
 }
 
+// bubbleREPLModel.startNextQueuedTurn implements the start next queued turn operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) startNextQueuedTurn() tea.Cmd {
 	if m.busy || m.askPrompt != nil || len(m.queuedInputs) == 0 {
 		return nil
@@ -925,6 +950,8 @@ type bubbleImageMarker struct {
 	Path string
 }
 
+// prepareBubblePromptWithImageMarkers implements the prepare bubble prompt with image markers
+// operation.
 func prepareBubblePromptWithImageMarkers(input string) (submitted string, display string) {
 	text, markers := extractBubbleImageMarkers(input)
 	if len(markers) == 0 {
@@ -963,6 +990,7 @@ func prepareBubblePromptWithImageMarkers(input string) (submitted string, displa
 	return strings.TrimSpace(submitted), strings.TrimSpace(display)
 }
 
+// extractBubbleImageMarkers implements the extract bubble image markers operation.
 func extractBubbleImageMarkers(input string) (string, []bubbleImageMarker) {
 	fields := strings.Fields(input)
 	if len(fields) == 0 {
@@ -984,6 +1012,7 @@ func extractBubbleImageMarkers(input string) (string, []bubbleImageMarker) {
 	return strings.TrimSpace(strings.Join(kept, " ")), markers
 }
 
+// bubbleImageMarkerPath implements the bubble image marker path operation.
 func bubbleImageMarkerPath(field string) (string, bool) {
 	for _, prefix := range []string{"@image:", "@image="} {
 		if strings.HasPrefix(field, prefix) {
@@ -994,6 +1023,8 @@ func bubbleImageMarkerPath(field string) (string, bool) {
 	return "", false
 }
 
+// bubbleREPLModel.prepareClipboardCopy implements the prepare clipboard copy operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) prepareClipboardCopy(text string, label string) tea.Cmd {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
@@ -1004,6 +1035,8 @@ func (m *bubbleREPLModel) prepareClipboardCopy(text string, label string) tea.Cm
 	return copyTextToClipboardCmd(text, label)
 }
 
+// bubbleREPLModel.latestCopyableText implements the latest copyable text operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) latestCopyableText() string {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		entry := m.history[i]
@@ -1024,6 +1057,8 @@ func (m bubbleREPLModel) latestCopyableText() string {
 	return ""
 }
 
+// bubbleREPLModel.transcriptCopyText implements the transcript copy text operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) transcriptCopyText() string {
 	var out strings.Builder
 	for _, entry := range m.history {
@@ -1049,6 +1084,8 @@ func (m bubbleREPLModel) transcriptCopyText() string {
 	return strings.TrimRight(out.String(), "\n")
 }
 
+// bubbleREPLModel.copyCommandText implements the copy command text operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) copyCommandText(command string) string {
 	switch copyCommandScope(command) {
 	case "all":
@@ -1058,11 +1095,13 @@ func (m bubbleREPLModel) copyCommandText(command string) string {
 	}
 }
 
+// isBubbleCopyCommand implements the is bubble copy command operation.
 func isBubbleCopyCommand(command string) bool {
 	fields := strings.Fields(strings.TrimSpace(command))
 	return len(fields) > 0 && strings.EqualFold(fields[0], "/copy")
 }
 
+// copyCommandScope implements the copy command scope operation.
 func copyCommandScope(command string) string {
 	fields := strings.Fields(strings.TrimSpace(command))
 	if len(fields) < 2 {
@@ -1076,6 +1115,7 @@ func copyCommandScope(command string) string {
 	}
 }
 
+// copyCommandLabel implements the copy command label operation.
 func copyCommandLabel(command string) string {
 	if copyCommandScope(command) == "all" {
 		return "conversation"
@@ -1083,6 +1123,7 @@ func copyCommandLabel(command string) string {
 	return "output"
 }
 
+// copyTextToClipboardCmd implements the copy text to clipboard cmd operation.
 func copyTextToClipboardCmd(text string, label string) tea.Cmd {
 	return func() tea.Msg {
 		err := copyTextToSystemClipboard(text)
@@ -1090,6 +1131,7 @@ func copyTextToClipboardCmd(text string, label string) tea.Cmd {
 	}
 }
 
+// copyTextToSystemClipboard implements the copy text to system clipboard operation.
 func copyTextToSystemClipboard(text string) error {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
@@ -1114,6 +1156,7 @@ type clipboardCommand struct {
 	Args []string
 }
 
+// runFirstClipboardCommand implements the run first clipboard command operation.
 func runFirstClipboardCommand(commands []clipboardCommand, text string) error {
 	var failures []string
 	for _, candidate := range commands {
@@ -1130,6 +1173,7 @@ func runFirstClipboardCommand(commands []clipboardCommand, text string) error {
 	return errors.New(strings.Join(failures, "; "))
 }
 
+// runClipboardCommand implements the run clipboard command operation.
 func runClipboardCommand(candidate clipboardCommand, text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -1149,6 +1193,7 @@ func runClipboardCommand(candidate clipboardCommand, text string) error {
 	return nil
 }
 
+// submitBubbleCmd implements the submit bubble cmd operation.
 func submitBubbleCmd(ctx context.Context, submit BubbleREPLSubmit, input string, cwd string) tea.Cmd {
 	return func() tea.Msg {
 		started := time.Now()
@@ -1160,6 +1205,7 @@ func submitBubbleCmd(ctx context.Context, submit BubbleREPLSubmit, input string,
 	}
 }
 
+// startBubbleSubmitCmd implements the start bubble submit cmd operation.
 func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input string, cwd string, streamCh chan tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		go func() {
@@ -1226,6 +1272,7 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 	}
 }
 
+// sendBubbleStreamMsg implements the send bubble stream msg operation.
 func sendBubbleStreamMsg(ctx context.Context, streamCh chan<- tea.Msg, msg tea.Msg) bool {
 	select {
 	case <-ctx.Done():
@@ -1235,6 +1282,7 @@ func sendBubbleStreamMsg(ctx context.Context, streamCh chan<- tea.Msg, msg tea.M
 	}
 }
 
+// waitBubbleStreamCmd implements the wait bubble stream cmd operation.
 func waitBubbleStreamCmd(ctx context.Context, streamCh <-chan tea.Msg) tea.Cmd {
 	if streamCh == nil {
 		return nil
@@ -1252,12 +1300,14 @@ func waitBubbleStreamCmd(ctx context.Context, streamCh <-chan tea.Msg) tea.Cmd {
 	}
 }
 
+// bubbleAnimationTickCmd implements the bubble animation tick cmd operation.
 func bubbleAnimationTickCmd() tea.Cmd {
 	return tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
 		return bubbleAnimationTickMsg(t)
 	})
 }
 
+// bubbleWorkforcePollCmd implements the bubble workforce poll cmd operation.
 func bubbleWorkforcePollCmd(provider func() *BubbleREPLWorkforceEvent) tea.Cmd {
 	return func() tea.Msg {
 		if provider == nil {
@@ -1271,6 +1321,7 @@ func bubbleWorkforcePollCmd(provider func() *BubbleREPLWorkforceEvent) tea.Cmd {
 	}
 }
 
+// bubbleREPLModel.View implements the view operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) View() string {
 	if m.shouldShowRightPanel() {
 		return m.rightPanelLayoutView()
@@ -1278,6 +1329,8 @@ func (m bubbleREPLModel) View() string {
 	return fitViewport(appStyle.Render(m.mainColumnView(false)), m.width, m.height)
 }
 
+// bubbleREPLModel.mainColumnView implements the main column view operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) mainColumnView(panelActive bool) string {
 	var b strings.Builder
 	b.WriteString(appStyle.Render(m.header()))
@@ -1298,6 +1351,8 @@ func (m bubbleREPLModel) mainColumnView(panelActive bool) string {
 	return b.String()
 }
 
+// bubbleREPLModel.rightPanelLayoutView implements the right panel layout view operation for
+// the bubbleREPLModel receiver.
 func (m bubbleREPLModel) rightPanelLayoutView() string {
 	panelWidth := m.rightPanelWidth()
 	gutterWidth := 1
@@ -1317,6 +1372,8 @@ func (m bubbleREPLModel) rightPanelLayoutView() string {
 	return fitViewport(joined, m.width, m.height)
 }
 
+// bubbleREPLModel.shouldShowRightPanel implements the should show right panel operation for
+// the bubbleREPLModel receiver.
 func (m bubbleREPLModel) shouldShowRightPanel() bool {
 	if m.width < 110 || m.height < 16 {
 		return false
@@ -1324,10 +1381,14 @@ func (m bubbleREPLModel) shouldShowRightPanel() bool {
 	return m.hasWorkforceState()
 }
 
+// bubbleREPLModel.hasWorkforceState implements the has workforce state operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) hasWorkforceState() bool {
 	return len(m.workforceTeams) > 0 || len(m.workforceAgents) > 0
 }
 
+// bubbleREPLModel.rightPanelWidth implements the right panel width operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) rightPanelWidth() int {
 	width := m.width / 3
 	if width < 32 {
@@ -1339,6 +1400,8 @@ func (m bubbleREPLModel) rightPanelWidth() int {
 	return width
 }
 
+// bubbleREPLModel.rightPanelView implements the right panel view operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) rightPanelView(width, height int) string {
 	switch m.rightPanelTab {
 	case bubbleRightPanelTabTeamAgents:
@@ -1348,6 +1411,8 @@ func (m bubbleREPLModel) rightPanelView(width, height int) string {
 	}
 }
 
+// bubbleREPLModel.teamAgentsTabView implements the team agents tab view operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) teamAgentsTabView(width, height int) string {
 	if width < 20 {
 		width = 20
@@ -1411,10 +1476,12 @@ func (m bubbleREPLModel) teamAgentsTabView(width, height int) string {
 	return panelBoxStyle(width).Render(strings.Join(lines, "\n"))
 }
 
+// panelBoxStyle implements the panel box style operation.
 func panelBoxStyle(width int) lipgloss.Style {
 	return lipgloss.NewStyle().Width(max(1, width-2)).Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#9EA1A8")).Padding(0, 1)
 }
 
+// bubbleREPLModel.header implements the header operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) header() string {
 	title := titleStyle.Render("TasteCode") + mutedStyle.Render(" v0.1.0")
 	modelLine := mutedStyle.Render(defaultString(m.cfg.Model, "unknown model") + " • " + defaultString(m.cfg.Provider, "provider"))
@@ -1433,6 +1500,7 @@ func (m bubbleREPLModel) header() string {
 	return fitMultiline(lipgloss.JoinHorizontal(lipgloss.Top, logo, "  ", body), max(1, m.width))
 }
 
+// pixelRobotTigerLogo implements the pixel robot tiger logo operation.
 func pixelRobotTigerLogo() string {
 	pattern := []string{
 		"         ",
@@ -1461,6 +1529,7 @@ func pixelRobotTigerLogo() string {
 	return strings.Join(lines, "\n")
 }
 
+// bubbleREPLModel.historyView implements the history view operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) historyView() string {
 	lines := m.historyLines()
 	visible := m.visibleHistoryLines()
@@ -1481,6 +1550,8 @@ func (m bubbleREPLModel) historyView() string {
 	return strings.Join(lines[scroll:scroll+visible], "\n")
 }
 
+// bubbleREPLModel.historyLines implements the history lines operation for the bubbleREPLModel
+// receiver.
 func (m bubbleREPLModel) historyLines() []string {
 	var lines []string
 	for i := 0; i < len(m.history); i++ {
@@ -1514,6 +1585,8 @@ func (m bubbleREPLModel) historyLines() []string {
 	return lines
 }
 
+// bubbleREPLModel.activeMainContentStatus implements the active main content status operation
+// for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) activeMainContentStatus() string {
 	if !m.busy || m.askPrompt != nil {
 		return ""
@@ -1532,6 +1605,7 @@ func (m bubbleREPLModel) activeMainContentStatus() string {
 	return ""
 }
 
+// activeMainContentStatusSuffix implements the active main content status suffix operation.
 func activeMainContentStatusSuffix(m bubbleREPLModel) string {
 	if metrics := formatLLMDecodeMetrics(m.llmPromptTime, m.llmTTFT, m.llmDecodeTime, m.llmTokenSpeed, m.llmOutputTokens); metrics != "" {
 		return mutedStyle.Render(" · ") + providerStatusStyle.Render(metrics)
@@ -1542,6 +1616,7 @@ func activeMainContentStatusSuffix(m bubbleREPLModel) string {
 	return ""
 }
 
+// renderActiveMainContentStatusLine implements the render active main content status line operation.
 func renderActiveMainContentStatusLine(phase string, frame int, suffix string, width int) string {
 	label := "  " + animatedPhaseLabel(phase, frame)
 	labelWidth := visibleRuneLen(label)
@@ -1564,6 +1639,7 @@ func renderActiveMainContentStatusLine(phase string, frame int, suffix string, w
 	return label + fitLine(suffix, width-labelWidth)
 }
 
+// bubbleREPLModel.footer implements the footer operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) footer() string {
 	input := string(m.input)
 	if m.cursor >= 0 && m.cursor <= len([]rune(input)) {
@@ -1648,6 +1724,8 @@ func (m bubbleREPLModel) footer() string {
 	return strings.Join(lines, "\n")
 }
 
+// bubbleREPLModel.queuedInputLines implements the queued input lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) queuedInputLines() []string {
 	if len(m.queuedInputs) == 0 {
 		return nil
@@ -1668,6 +1746,8 @@ func (m bubbleREPLModel) queuedInputLines() []string {
 	return lines
 }
 
+// bubbleREPLModel.askPromptLines implements the ask prompt lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) askPromptLines() []string {
 	if m.askPrompt == nil {
 		return nil
@@ -1715,6 +1795,8 @@ type slashSuggestion struct {
 	Hint    string
 }
 
+// bubbleREPLModel.slashSuggestions implements the slash suggestions operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 	if m.busy || m.askPrompt != nil {
 		return nil
@@ -1754,6 +1836,8 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 	return suggestions
 }
 
+// bubbleREPLModel.slashSuggestionLines implements the slash suggestion lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) slashSuggestionLines() []string {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1785,6 +1869,8 @@ func (m bubbleREPLModel) slashSuggestionLines() []string {
 	return lines
 }
 
+// bubbleREPLModel.moveSlashSelection implements the move slash selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) moveSlashSelection(delta int) bool {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1800,6 +1886,8 @@ func (m *bubbleREPLModel) moveSlashSelection(delta int) bool {
 	return true
 }
 
+// bubbleREPLModel.acceptSlashSuggestion implements the accept slash suggestion operation for
+// the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) acceptSlashSuggestion() bool {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1820,6 +1908,8 @@ func (m *bubbleREPLModel) acceptSlashSuggestion() bool {
 	return true
 }
 
+// bubbleREPLModel.clampSlashSelection implements the clamp slash selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) clampSlashSelection() {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1834,6 +1924,8 @@ func (m *bubbleREPLModel) clampSlashSelection() {
 	}
 }
 
+// bubbleREPLModel.moveAskSelection implements the move ask selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) moveAskSelection(delta int) bool {
 	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
 		return false
@@ -1848,6 +1940,8 @@ func (m *bubbleREPLModel) moveAskSelection(delta int) bool {
 	return true
 }
 
+// bubbleREPLModel.toggleAskSelection implements the toggle ask selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) toggleAskSelection() {
 	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
 		return
@@ -1867,6 +1961,8 @@ func (m *bubbleREPLModel) toggleAskSelection() {
 	m.askMultiSelected[selected] = true
 }
 
+// bubbleREPLModel.selectedAskAnswer implements the selected ask answer operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) selectedAskAnswer() string {
 	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
 		return ""
@@ -1892,6 +1988,8 @@ func (m bubbleREPLModel) selectedAskAnswer() string {
 	return strings.TrimSpace(m.askPrompt.Options[selected])
 }
 
+// bubbleREPLModel.providerStatus implements the provider status operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) providerStatus() string {
 	provider := defaultString(m.cfg.Provider, "provider")
 	if m.finish != "" {
@@ -1903,6 +2001,8 @@ func (m bubbleREPLModel) providerStatus() string {
 	return fmt.Sprintf("%s connected", provider)
 }
 
+// bubbleREPLModel.providerStatusRenderStyle implements the provider status render style
+// operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) providerStatusRenderStyle() lipgloss.Style {
 	if m.finish != "" {
 		return providerDoneStatusStyle
@@ -1910,6 +2010,8 @@ func (m bubbleREPLModel) providerStatusRenderStyle() lipgloss.Style {
 	return providerStatusStyle
 }
 
+// bubbleREPLModel.activePhaseLabel implements the active phase label operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) activePhaseLabel() string {
 	if !m.busy {
 		return ""
@@ -1923,6 +2025,8 @@ func (m bubbleREPLModel) activePhaseLabel() string {
 	return "Thinking"
 }
 
+// bubbleREPLModel.runningToolPhase implements the running tool phase operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) runningToolPhase() string {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		entry := m.history[i]
@@ -1933,6 +2037,8 @@ func (m bubbleREPLModel) runningToolPhase() string {
 	return ""
 }
 
+// bubbleREPLModel.contextWindowFooterLines implements the context window footer lines
+// operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) contextWindowFooterLines() []string {
 	if m.ctxUsed == 0 && m.ctxMax == 0 {
 		return nil
@@ -1960,6 +2066,7 @@ func (m bubbleREPLModel) contextWindowFooterLines() []string {
 	return lines
 }
 
+// contextWindowStyle implements the context window style operation.
 func contextWindowStyle(percent uint32) lipgloss.Style {
 	if percent >= 90 {
 		return contextDangerStyle
@@ -1970,6 +2077,7 @@ func contextWindowStyle(percent uint32) lipgloss.Style {
 	return contextOKStyle
 }
 
+// contextProgressBar implements the context progress bar operation.
 func contextProgressBar(used, maxTokens uint32, width int) string {
 	if width <= 0 {
 		width = 10
@@ -1990,6 +2098,8 @@ func contextProgressBar(used, maxTokens uint32, width int) string {
 	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
 }
 
+// bubbleREPLModel.appendStreamingAssistant implements the append streaming assistant operation
+// for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 	if m.lastHistoryRole() == "tool" {
 		m.currentToolLoop = 0
@@ -2016,6 +2126,8 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 	m.turnSummaryIndex = idx
 }
 
+// bubbleREPLModel.appendSystemNotice implements the append system notice operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) appendSystemNotice(content string) {
 	entry := bubbleEntry{Role: "system", Content: content}
 	idx := m.streamingAssistantIndex()
@@ -2031,6 +2143,8 @@ func (m *bubbleREPLModel) appendSystemNotice(content string) {
 	}
 }
 
+// bubbleREPLModel.appendToolEntries implements the append tool entries operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duration time.Duration) {
 	if len(tools) == 0 {
 		return
@@ -2041,6 +2155,8 @@ func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duratio
 	}
 }
 
+// bubbleREPLModel.upsertToolEntry implements the upsert tool entry operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration time.Duration) {
 	loopID := m.currentToolLoop
 	if existingLoopID := m.toolLoopIDForUse(tool.ToolUseID); existingLoopID != 0 {
@@ -2052,6 +2168,8 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 	m.upsertToolEntryInLoop(tool, duration, loopID)
 }
 
+// bubbleREPLModel.upsertToolEntryInLoop implements the upsert tool entry in loop operation for
+// the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, duration time.Duration, loopID int) {
 	if m.hasStreamingAssistant() {
 		if m.streamingAssistantContentEmpty() {
@@ -2119,6 +2237,8 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 	m.markParallelRunningTools()
 }
 
+// bubbleREPLModel.toolLoopIDForUse implements the tool loop id for use operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) toolLoopIDForUse(toolUseID string) int {
 	if strings.TrimSpace(toolUseID) == "" {
 		return 0
@@ -2132,6 +2252,8 @@ func (m bubbleREPLModel) toolLoopIDForUse(toolUseID string) int {
 	return 0
 }
 
+// bubbleREPLModel.ensureToolLoopID implements the ensure tool loop id operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) ensureToolLoopID() int {
 	if m.currentToolLoop == 0 {
 		m.currentToolLoop = m.nextToolLoopID()
@@ -2139,6 +2261,8 @@ func (m *bubbleREPLModel) ensureToolLoopID() int {
 	return m.currentToolLoop
 }
 
+// bubbleREPLModel.nextToolLoopID implements the next tool loop id operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) nextToolLoopID() int {
 	maxID := m.currentToolLoop
 	for _, entry := range m.history {
@@ -2149,6 +2273,8 @@ func (m bubbleREPLModel) nextToolLoopID() int {
 	return maxID + 1
 }
 
+// bubbleREPLModel.lastHistoryRole implements the last history role operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) lastHistoryRole() string {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		if m.history[i].Role != "" {
@@ -2158,10 +2284,12 @@ func (m bubbleREPLModel) lastHistoryRole() string {
 	return ""
 }
 
+// sameToolLoop implements the same tool loop operation.
 func sameToolLoop(a, b bubbleEntry) bool {
 	return toolLoopIDForGrouping(a) == toolLoopIDForGrouping(b)
 }
 
+// toolLoopIDForGrouping implements the tool loop id for grouping operation.
 func toolLoopIDForGrouping(entry bubbleEntry) int {
 	if entry.ToolLoopID != 0 {
 		return entry.ToolLoopID
@@ -2169,6 +2297,7 @@ func toolLoopIDForGrouping(entry bubbleEntry) int {
 	return -1
 }
 
+// collectTurnDiff implements the collect turn diff operation.
 func collectTurnDiff(ctx context.Context, cwd string, startRef string, preTurnWorkingTree []gitpkg.ChangedFile) *gitpkg.DiffSummary {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(startRef) == "" {
 		return nil
@@ -2184,6 +2313,8 @@ func collectTurnDiff(ctx context.Context, cwd string, startRef string, preTurnWo
 	return &summary
 }
 
+// bubbleREPLModel.applyTurnDiffSummary implements the apply turn diff summary operation for
+// the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) applyTurnDiffSummary(summary *gitpkg.DiffSummary) {
 	if summary == nil || len(summary.Files) == 0 {
 		return
@@ -2197,6 +2328,8 @@ func (m *bubbleREPLModel) applyTurnDiffSummary(summary *gitpkg.DiffSummary) {
 	m.applyTurnChangedFilesToSummary()
 }
 
+// bubbleREPLModel.completeEmptyStreamingAssistantWithChangedFiles implements the complete
+// empty streaming assistant with changed files operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) completeEmptyStreamingAssistantWithChangedFiles(duration time.Duration, finish string) bool {
 	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 {
 		return false
@@ -2229,6 +2362,7 @@ func (m *bubbleREPLModel) completeEmptyStreamingAssistantWithChangedFiles(durati
 	return true
 }
 
+// changedFilesAssistantSummary implements the changed files assistant summary operation.
 func changedFilesAssistantSummary(files []string, stats []changedFileSummary) string {
 	stats = normalizeChangedFileSummaries(stats, files)
 	count := len(stats)
@@ -2245,6 +2379,8 @@ func changedFilesAssistantSummary(files []string, stats []changedFileSummary) st
 	return fmt.Sprintf("Turn completed with %d changed %s.", count, label)
 }
 
+// bubbleREPLModel.recordChangedFilesFromToolEntry implements the record changed files from
+// tool entry operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) recordChangedFilesFromToolEntry(entry bubbleEntry) {
 	if entry.Running || entry.IsError {
 		return
@@ -2256,6 +2392,8 @@ func (m *bubbleREPLModel) recordChangedFilesFromToolEntry(entry bubbleEntry) {
 	m.applyTurnChangedFilesToSummary()
 }
 
+// bubbleREPLModel.applyTurnChangedFilesToSummary implements the apply turn changed files to
+// summary operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) applyTurnChangedFilesToSummary() {
 	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 && len(m.turnPreviewImages) == 0 {
 		return
@@ -2279,6 +2417,8 @@ func (m *bubbleREPLModel) applyTurnChangedFilesToSummary() {
 	m.history[idx].PreviewImages = append([]string(nil), m.turnPreviewImages...)
 }
 
+// bubbleREPLModel.rebuildTurnChangedFilesFromHistory implements the rebuild turn changed files
+// from history operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) rebuildTurnChangedFilesFromHistory() {
 	start := 0
 	for i := len(m.history) - 1; i >= 0; i-- {
@@ -2305,6 +2445,8 @@ func (m *bubbleREPLModel) rebuildTurnChangedFilesFromHistory() {
 	m.turnChangedFiles = changedFilePathsFromSummaries(stats)
 }
 
+// bubbleREPLModel.markParallelRunningTools implements the mark parallel running tools
+// operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) markParallelRunningTools() {
 	count := m.runningToolCount()
 	if count < 2 {
@@ -2321,6 +2463,8 @@ func (m *bubbleREPLModel) markParallelRunningTools() {
 	}
 }
 
+// bubbleREPLModel.runningToolCount implements the running tool count operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) runningToolCount() int {
 	count := 0
 	for _, entry := range m.history {
@@ -2331,6 +2475,8 @@ func (m bubbleREPLModel) runningToolCount() int {
 	return count
 }
 
+// bubbleREPLModel.mergeWorkforceEvent implements the merge workforce event operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) mergeWorkforceEvent(event BubbleREPLWorkforceEvent) {
 	if m.workforceTeams == nil {
 		m.workforceTeams = map[string]BubbleREPLTeamStatus{}
@@ -2362,6 +2508,8 @@ func (m *bubbleREPLModel) mergeWorkforceEvent(event BubbleREPLWorkforceEvent) {
 	}
 }
 
+// bubbleREPLModel.activeWorkforceCounts implements the active workforce counts operation for
+// the bubbleREPLModel receiver.
 func (m bubbleREPLModel) activeWorkforceCounts() (int, int) {
 	activeTeams := 0
 	activeAgents := 0
@@ -2396,6 +2544,8 @@ func (m bubbleREPLModel) activeWorkforceCounts() (int, int) {
 	return activeTeams, activeAgents
 }
 
+// bubbleREPLModel.workforceFooterLines implements the workforce footer lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) workforceFooterLines() []string {
 	teams := m.sortedWorkforceTeams()
 	agents := m.sortedStandaloneWorkforceAgents()
@@ -2456,6 +2606,8 @@ func (m bubbleREPLModel) workforceFooterLines() []string {
 	return lines
 }
 
+// bubbleREPLModel.liveWorkforceView implements the live workforce view operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) liveWorkforceView() string {
 	teams := m.sortedWorkforceTeams()
 	agents := m.sortedStandaloneWorkforceAgents()
@@ -2550,6 +2702,8 @@ func (m bubbleREPLModel) liveWorkforceView() string {
 	return strings.Join(lines, "\n")
 }
 
+// bubbleREPLModel.liveWorkforceLineBudget implements the live workforce line budget operation
+// for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) liveWorkforceLineBudget() int {
 	if m.height <= 0 {
 		return 16
@@ -2564,6 +2718,8 @@ func (m bubbleREPLModel) liveWorkforceLineBudget() int {
 	return budget
 }
 
+// bubbleREPLModel.sortedWorkforceTeams implements the sorted workforce teams operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) sortedWorkforceTeams() []BubbleREPLTeamStatus {
 	if len(m.workforceTeams) == 0 {
 		return nil
@@ -2583,6 +2739,8 @@ func (m bubbleREPLModel) sortedWorkforceTeams() []BubbleREPLTeamStatus {
 	return teams
 }
 
+// bubbleREPLModel.sortedStandaloneWorkforceAgents implements the sorted standalone workforce
+// agents operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) sortedStandaloneWorkforceAgents() []BubbleREPLAgentStatus {
 	if len(m.workforceAgents) == 0 {
 		return nil
@@ -2614,10 +2772,14 @@ func (m bubbleREPLModel) sortedStandaloneWorkforceAgents() []BubbleREPLAgentStat
 	return agents
 }
 
+// bubbleREPLModel.hasStreamingAssistant implements the has streaming assistant operation for
+// the bubbleREPLModel receiver.
 func (m bubbleREPLModel) hasStreamingAssistant() bool {
 	return m.streamingAssistantIndex() >= 0
 }
 
+// bubbleREPLModel.streamingAssistantIndex implements the streaming assistant index operation
+// for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) streamingAssistantIndex() int {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		entry := m.history[i]
@@ -2631,11 +2793,14 @@ func (m bubbleREPLModel) streamingAssistantIndex() int {
 	return -1
 }
 
+// bubbleREPLModel.streamingAssistantContentEmpty implements the streaming assistant content
+// empty operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) streamingAssistantContentEmpty() bool {
 	idx := m.streamingAssistantIndex()
 	return idx >= 0 && strings.TrimSpace(m.history[idx].Content) == ""
 }
 
+// isAssistantContinuationDelta implements the is assistant continuation delta operation.
 func isAssistantContinuationDelta(delta string) bool {
 	if delta == "" {
 		return false
@@ -2648,6 +2813,8 @@ func isAssistantContinuationDelta(delta string) bool {
 	return first == 0 || !unicode.IsUpper(first)
 }
 
+// bubbleREPLModel.latestAssistantBeforeTrailingToolsIndex implements the latest assistant
+// before trailing tools index operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) latestAssistantBeforeTrailingToolsIndex() int {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		switch m.history[i].Role {
@@ -2666,6 +2833,8 @@ func (m bubbleREPLModel) latestAssistantBeforeTrailingToolsIndex() int {
 	return -1
 }
 
+// bubbleREPLModel.mergeStreamingAssistantOutput implements the merge streaming assistant
+// output operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 	idx := m.streamingAssistantIndex()
 	if idx < 0 {
@@ -2690,6 +2859,8 @@ func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 	m.history[idx].Content = current + "\n" + output
 }
 
+// bubbleREPLModel.updateTokenSpeed implements the update token speed operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
 	if speed.OutputTokens == 0 && speed.TokensPerSecond == 0 && speed.PromptProcessingTime == 0 && speed.TimeToFirstToken == 0 && speed.DecodeTime == 0 {
 		m.llmOutputTokens = 0
@@ -2730,6 +2901,8 @@ func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
 	}
 }
 
+// bubbleREPLModel.removeEmptyStreamingAssistant implements the remove empty streaming
+// assistant operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) removeEmptyStreamingAssistant() {
 	idx := m.streamingAssistantIndex()
 	if idx < 0 || strings.TrimSpace(m.history[idx].Content) != "" {
@@ -2743,6 +2916,8 @@ func (m *bubbleREPLModel) removeEmptyStreamingAssistant() {
 	}
 }
 
+// bubbleREPLModel.updateContextWindow implements the update context window operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWindow) {
 	if contextWindow.Used > 0 || contextWindow.Max > 0 {
 		m.ctxUsed = contextWindow.Used
@@ -2752,6 +2927,8 @@ func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWin
 	}
 }
 
+// bubbleREPLModel.updateSuperpowerStatus implements the update superpower status operation for
+// the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) updateSuperpowerStatus(status *runtimepkg.SuperpowerPublicStatus) {
 	if status == nil {
 		return
@@ -2760,6 +2937,8 @@ func (m *bubbleREPLModel) updateSuperpowerStatus(status *runtimepkg.SuperpowerPu
 	m.superpowerStatus = &copy
 }
 
+// bubbleREPLModel.superpowerFooterLine implements the superpower footer line operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) superpowerFooterLine() string {
 	if m.superpowerStatus == nil || !m.superpowerStatus.Active {
 		return ""
@@ -2778,6 +2957,8 @@ func (m bubbleREPLModel) superpowerFooterLine() string {
 	return label + " · " + state
 }
 
+// bubbleREPLModel.updateProviderInfo implements the update provider info operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) updateProviderInfo(info *BubbleREPLProviderInfo) {
 	if info == nil {
 		return
@@ -2796,6 +2977,8 @@ func (m *bubbleREPLModel) updateProviderInfo(info *BubbleREPLProviderInfo) {
 	}
 }
 
+// bubbleREPLModel.finishStreamingAssistant implements the finish streaming assistant operation
+// for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finish string) {
 	idx := m.streamingAssistantIndex()
 	if idx < 0 {
@@ -2816,12 +2999,15 @@ func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finis
 	}
 }
 
+// bubbleREPLModel.scrollBy implements the scroll by operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollBy(delta int) {
 	m.scroll += delta
 	m.clampScroll()
 	m.followTail = m.isScrolledToBottom()
 }
 
+// bubbleREPLModel.scrollAfterHistoryChange implements the scroll after history change
+// operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollAfterHistoryChange() {
 	if m.followTail {
 		m.scrollToBottom()
@@ -2830,6 +3016,8 @@ func (m *bubbleREPLModel) scrollAfterHistoryChange() {
 	m.clampScroll()
 }
 
+// bubbleREPLModel.scrollToBottom implements the scroll to bottom operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollToBottom() {
 	lines := len(m.historyLines())
 	visible := m.visibleHistoryLines()
@@ -2840,6 +3028,7 @@ func (m *bubbleREPLModel) scrollToBottom() {
 	m.followTail = true
 }
 
+// bubbleREPLModel.clampScroll implements the clamp scroll operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) clampScroll() {
 	lines := len(m.historyLines())
 	visible := m.visibleHistoryLines()
@@ -2855,6 +3044,8 @@ func (m *bubbleREPLModel) clampScroll() {
 	}
 }
 
+// bubbleREPLModel.isScrolledToBottom implements the is scrolled to bottom operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) isScrolledToBottom() bool {
 	lines := len(m.historyLines())
 	visible := m.visibleHistoryLines()
@@ -2865,6 +3056,8 @@ func (m bubbleREPLModel) isScrolledToBottom() bool {
 	return m.scroll >= maxScroll
 }
 
+// bubbleREPLModel.visibleHistoryLines implements the visible history lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) visibleHistoryLines() int {
 	visible := m.height - m.staticChromeHeight()
 	if status := m.activeMainContentStatus(); status != "" {
@@ -2879,6 +3072,8 @@ func (m bubbleREPLModel) visibleHistoryLines() int {
 	return visible
 }
 
+// bubbleREPLModel.staticChromeHeight implements the static chrome height operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) staticChromeHeight() int {
 	// View renders the startup/header banner, then a newline, then the history,
 	// then a newline before the footer. Use the actual rendered heights instead
@@ -2887,6 +3082,7 @@ func (m bubbleREPLModel) staticChromeHeight() int {
 	return renderedLineHeight(m.header()) + 1 + renderedLineHeight(m.footer()) + 1
 }
 
+// renderedLineHeight implements the rendered line height operation.
 func renderedLineHeight(s string) int {
 	if s == "" {
 		return 0
@@ -2894,6 +3090,7 @@ func renderedLineHeight(s string) int {
 	return lipgloss.Height(s)
 }
 
+// visibleHistoryLines implements the visible history lines operation.
 func visibleHistoryLines(height int) int {
 	visible := height - 10
 	if visible < 1 {

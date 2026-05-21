@@ -7,6 +7,7 @@ import (
 	"syscall"
 )
 
+// isolateCommandTerminal implements the isolate command terminal operation.
 func isolateCommandTerminal(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// backupIDFromPath implements the backup id from path operation.
 func backupIDFromPath(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -19,6 +20,8 @@ func backupIDFromPath(path string) string {
 	base := filepath.Base(path)
 	return strings.TrimSuffix(base, filepath.Ext(base))
 }
+
+// uint32FromNonNegativeInt implements the uint 32 from non negative int operation.
 func uint32FromNonNegativeInt(value int) uint32 {
 	if value <= 0 {
 		return 0
@@ -30,12 +33,16 @@ func uint32FromNonNegativeInt(value int) uint32 {
 	}
 	return uint32(asUint)
 }
+
+// estimateTextTokens implements the estimate text tokens operation.
 func estimateTextTokens(charCount int) int {
 	if charCount <= 0 {
 		return 0
 	}
 	return charCount/4 + 1
 }
+
+// saturatingAddUint32 implements the saturating add uint 32 operation.
 func saturatingAddUint32(a, b uint32) uint32 {
 	sum := uint64(a) + uint64(b)
 	if sum > uint64(^uint32(0)) {
@@ -43,12 +50,16 @@ func saturatingAddUint32(a, b uint32) uint32 {
 	}
 	return uint32(sum)
 }
+
+// maxUint32 implements the max uint 32 operation.
 func maxUint32(a, b uint32) uint32 {
 	if a > b {
 		return a
 	}
 	return b
 }
+
+// assistantSummaryTexts implements the assistant summary texts operation.
 func assistantSummaryTexts(summary *types.TurnSummary) []string {
 	if summary == nil {
 		return nil
@@ -62,6 +73,8 @@ func assistantSummaryTexts(summary *types.TurnSummary) []string {
 	}
 	return texts
 }
+
+// unstreamedAssistantOutput implements the unstreamed assistant output operation.
 func unstreamedAssistantOutput(summaryTexts []string, streamedTexts []string) string {
 	used := make([]bool, len(streamedTexts))
 	var out strings.Builder
@@ -76,6 +89,8 @@ func unstreamedAssistantOutput(summaryTexts []string, streamedTexts []string) st
 	}
 	return strings.TrimRight(out.String(), "\n")
 }
+
+// assistantTextWasStreamed implements the assistant text was streamed operation.
 func assistantTextWasStreamed(text string, streamedTexts []string, used []bool) bool {
 	target := normalizeAssistantTextForMatch(text)
 	if target == "" {
@@ -90,9 +105,13 @@ func assistantTextWasStreamed(text string, streamedTexts []string, used []bool) 
 	}
 	return false
 }
+
+// normalizeAssistantTextForMatch implements the normalize assistant text for match operation.
 func normalizeAssistantTextForMatch(text string) string {
 	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 }
+
+// tuiToolBlocks implements the tui tool blocks operation.
 func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlock {
 	var blocks []tui.BubbleREPLToolBlock
 	for _, msg := range messages {
@@ -113,6 +132,8 @@ func tuiToolBlocks(messages []types.ConversationMessage) []tui.BubbleREPLToolBlo
 	}
 	return blocks
 }
+
+// imagePathsFromConversationMessage implements the image paths from conversation message operation.
 func imagePathsFromConversationMessage(msg types.ConversationMessage) []string {
 	var paths []string
 	for _, block := range msg.Blocks {
@@ -122,6 +143,8 @@ func imagePathsFromConversationMessage(msg types.ConversationMessage) []string {
 	}
 	return paths
 }
+
+// emitWorkforceEventsFromToolBlocks implements the emit workforce events from tool blocks operation.
 func emitWorkforceEventsFromToolBlocks(blocks []tui.BubbleREPLToolBlock, emit tui.BubbleREPLEmit) {
 	if emit == nil {
 		return
@@ -132,6 +155,8 @@ func emitWorkforceEventsFromToolBlocks(blocks []tui.BubbleREPLToolBlock, emit tu
 		}
 	}
 }
+
+// tuiWorkforceStatusProvider implements the tui workforce status provider operation.
 func tuiWorkforceStatusProvider(cwd string) func() *tui.BubbleREPLWorkforceEvent {
 	return func() *tui.BubbleREPLWorkforceEvent {
 		executor := runtimepkg.NewToolExecutor(cwd)
@@ -146,6 +171,8 @@ func tuiWorkforceStatusProvider(cwd string) func() *tui.BubbleREPLWorkforceEvent
 		return event
 	}
 }
+
+// printLegacyToolBlocks implements the print legacy tool blocks operation.
 func printLegacyToolBlocks(tools []tui.BubbleREPLToolBlock) {
 	for _, tool := range tools {
 		name := strings.TrimSpace(tool.Name)
@@ -162,6 +189,8 @@ func printLegacyToolBlocks(tools []tui.BubbleREPLToolBlock) {
 		}
 	}
 }
+
+// askUserQuestionViaTUI implements the ask user question via tui operation.
 func askUserQuestionViaTUI(ctx context.Context, input string, emit tui.BubbleREPLEmit) (string, error) {
 	params, err := parseAskUserQuestionInput(input)
 	if err != nil {

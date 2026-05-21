@@ -8,6 +8,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// LoadRegistry loads data for registry.
 func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 	reg := Registry{
 		Providers: map[string]ProviderEndpoint{},
@@ -108,6 +109,7 @@ func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 	return reg, diagnostics
 }
 
+// routingPolicyFromConfig implements the routing policy from config operation.
 func routingPolicyFromConfig(cfg config.AgentModelRoutingConfig) RoutingPolicy {
 	policy := RoutingPolicy{
 		Enabled:               cfg.Enabled,
@@ -142,6 +144,7 @@ func routingPolicyFromConfig(cfg config.AgentModelRoutingConfig) RoutingPolicy {
 	return policy
 }
 
+// buildModelEntry implements the build model entry operation.
 func buildModelEntry(id, providerID, model string, cfg config.ModelRegistryEntryConfig, source string, runtimeCfg *config.RuntimeConfig) ModelEntry {
 	contextWindow, maxOutputTokens := modelLimitDefaults(model)
 	if cfg.ContextWindow > 0 {
@@ -184,6 +187,7 @@ func buildModelEntry(id, providerID, model string, cfg config.ModelRegistryEntry
 	}
 }
 
+// inferredCapabilities implements the inferred capabilities operation.
 func inferredCapabilities(model string, cfg *config.RuntimeConfig) []api.ModelCapability {
 	caps := api.CapabilitiesForModel(model).Capabilities
 	if cfg == nil || len(cfg.FeatureConfig.ModelCapabilities) == 0 {
@@ -195,6 +199,7 @@ func inferredCapabilities(model string, cfg *config.RuntimeConfig) []api.ModelCa
 	return caps
 }
 
+// lookupCapabilityOverride implements the lookup capability override operation.
 func lookupCapabilityOverride(overrides map[string]config.ModelCapabilityOverride, model string) (config.ModelCapabilityOverride, bool) {
 	keys := []string{model, api.ResolveModelAlias(model), api.StripRoutingPrefix(api.ResolveModelAlias(model))}
 	for _, key := range keys {
@@ -207,6 +212,7 @@ func lookupCapabilityOverride(overrides map[string]config.ModelCapabilityOverrid
 	return config.ModelCapabilityOverride{}, false
 }
 
+// defaultScoresForModel implements the default scores for model operation.
 func defaultScoresForModel(model string) (quality, speed, cost int) {
 	lower := strings.ToLower(model)
 	switch {

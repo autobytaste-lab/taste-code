@@ -310,6 +310,7 @@ func (m *CronManager) save() error {
 	return m.saveLocked()
 }
 
+// CronManager.saveLocked implements the save locked operation for the CronManager receiver.
 func (m *CronManager) saveLocked() error {
 	if m.storePath == "" {
 		return nil
@@ -333,6 +334,7 @@ func (m *CronManager) saveLocked() error {
 	return os.WriteFile(m.storePath, data, 0644)
 }
 
+// cloneCronEntry implements the clone cron entry operation.
 func cloneCronEntry(entry *CronEntry) *CronEntry {
 	if entry == nil {
 		return nil

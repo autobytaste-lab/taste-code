@@ -27,14 +27,17 @@ const (
 	agentDoctorDiagnosticsToolName          = "agent"
 )
 
+// init performs package initialization before normal execution starts.
 func init() {
 	installRuntimeAgentRunner()
 }
 
+// installRuntimeAgentRunner implements the install runtime agent runner operation.
 func installRuntimeAgentRunner() func() {
 	return tools.InstallAgentJobRunner(runRuntimeBackedAgent)
 }
 
+// runRuntimeBackedAgent implements the run runtime backed agent operation.
 func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	if job == nil {
 		return fmt.Errorf("agent job is nil")
@@ -118,6 +121,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 }
 
+// failRuntimeBackedAgent implements the fail runtime backed agent operation.
 func failRuntimeBackedAgent(workspaceDir string, job *tools.AgentJob, cause error) error {
 	writeAgentFailureConversationPreview(job, cause)
 	if job != nil {
@@ -127,6 +131,7 @@ func failRuntimeBackedAgent(workspaceDir string, job *tools.AgentJob, cause erro
 	return cause
 }
 
+// runRuntimeBackedAgentWithClient implements the run runtime backed agent with client operation.
 func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
 	updateAgentCurrentActivity(&job.Manifest, "starting runtime")
 	logger.Default().Debug("runtime agent client ready",
@@ -260,6 +265,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	return nil
 }
 
+// writeAgentLiveConversationPreview implements the write agent live conversation preview operation.
 func writeAgentLiveConversationPreview(path string, lines []teamAgentConversationLine) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -316,6 +322,7 @@ func writeAgentLiveConversationPreview(path string, lines []teamAgentConversatio
 	)
 }
 
+// newAgentDoctorDiagnosticsRecorder implements the new agent doctor diagnostics recorder operation.
 func newAgentDoctorDiagnosticsRecorder(workspaceDir string, job *tools.AgentJob) *ToolErrorDiagnosticsRecorder {
 	sessionID := agentDoctorDiagnosticsSessionID(job)
 	if sessionID == "" {
@@ -328,6 +335,7 @@ func newAgentDoctorDiagnosticsRecorder(workspaceDir string, job *tools.AgentJob)
 	})
 }
 
+// recordRuntimeAgentDoctorFailure implements the record runtime agent doctor failure operation.
 func recordRuntimeAgentDoctorFailure(workspaceDir string, job *tools.AgentJob, cause error) {
 	if job == nil || cause == nil || strings.TrimSpace(cause.Error()) == "" {
 		return
@@ -357,6 +365,7 @@ func recordRuntimeAgentDoctorFailure(workspaceDir string, job *tools.AgentJob, c
 	}
 }
 
+// agentDoctorDiagnosticsSessionID implements the agent doctor diagnostics session id operation.
 func agentDoctorDiagnosticsSessionID(job *tools.AgentJob) string {
 	if job == nil {
 		return ""
@@ -364,6 +373,7 @@ func agentDoctorDiagnosticsSessionID(job *tools.AgentJob) string {
 	return strings.TrimSpace(job.Manifest.AgentID)
 }
 
+// agentDoctorDiagnosticsToolUseID implements the agent doctor diagnostics tool use id operation.
 func agentDoctorDiagnosticsToolUseID(job *tools.AgentJob) string {
 	sessionID := agentDoctorDiagnosticsSessionID(job)
 	if sessionID == "" {
@@ -372,6 +382,8 @@ func agentDoctorDiagnosticsToolUseID(job *tools.AgentJob) string {
 	return sessionID
 }
 
+// agentDoctorDiagnosticsWorkspaceRoot implements the agent doctor diagnostics workspace root
+// operation.
 func agentDoctorDiagnosticsWorkspaceRoot(workspaceDir string, job *tools.AgentJob) string {
 	if root := strings.TrimSpace(workspaceDir); root != "" {
 		return root
@@ -387,6 +399,7 @@ func agentDoctorDiagnosticsWorkspaceRoot(workspaceDir string, job *tools.AgentJo
 	return ""
 }
 
+// agentDoctorDiagnosticsInput implements the agent doctor diagnostics input operation.
 func agentDoctorDiagnosticsInput(workspaceDir string, job *tools.AgentJob) string {
 	if job == nil {
 		return ""
@@ -421,6 +434,7 @@ func agentDoctorDiagnosticsInput(workspaceDir string, job *tools.AgentJob) strin
 	return string(data)
 }
 
+// agentDoctorDiagnosticsOutput implements the agent doctor diagnostics output operation.
 func agentDoctorDiagnosticsOutput(job *tools.AgentJob) string {
 	if job == nil {
 		return ""
@@ -438,6 +452,8 @@ func agentDoctorDiagnosticsOutput(job *tools.AgentJob) string {
 	return strings.Join(parts, "\n")
 }
 
+// writeAgentFailureConversationPreview implements the write agent failure conversation preview
+// operation.
 func writeAgentFailureConversationPreview(job *tools.AgentJob, cause error) {
 	if job == nil || strings.TrimSpace(job.Manifest.ManifestFile) == "" || strings.TrimSpace(job.Manifest.AgentID) == "" {
 		return
@@ -459,6 +475,7 @@ func writeAgentFailureConversationPreview(job *tools.AgentJob, cause error) {
 	writeAgentLiveConversationPreview(path, lines)
 }
 
+// logRuntimeAgentProgressEvent implements the log runtime agent progress event operation.
 func logRuntimeAgentProgressEvent(agentID string, event types.AssistantEvent, streamedChars int) {
 	switch event.Type {
 	case types.EventMessageStart, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventToolUse, types.EventToolResult, types.EventMessageStop, types.EventAutoCompaction, "error":
@@ -484,6 +501,7 @@ func logRuntimeAgentProgressEvent(agentID string, event types.AssistantEvent, st
 	logger.Default().Debug("runtime agent progress event", args...)
 }
 
+// updateAgentActivityFromEvent implements the update agent activity from event operation.
 func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.AssistantEvent) {
 	if manifest == nil {
 		return
@@ -524,6 +542,7 @@ func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.Assis
 	}
 }
 
+// updateAgentCurrentActivity implements the update agent current activity operation.
 func updateAgentCurrentActivity(manifest *tools.AgentOutput, activity string) {
 	if manifest == nil {
 		return
@@ -552,6 +571,7 @@ func updateAgentCurrentActivity(manifest *tools.AgentOutput, activity string) {
 	)
 }
 
+// markRuntimeAgentFailed implements the mark runtime agent failed operation.
 func markRuntimeAgentFailed(manifest *tools.AgentOutput, cause error) {
 	if manifest == nil {
 		return
@@ -618,6 +638,7 @@ type agentRunAttempt struct {
 	Capabilities   []string
 }
 
+// agentRunAttempts implements the agent run attempts operation.
 func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []agentRunAttempt {
 	manifestModel := stringPtrTrim(manifest.Model)
 	primary := agentRunAttempt{
@@ -690,6 +711,7 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 	return attempts
 }
 
+// implicitAgentFallbackAttempts implements the implicit agent fallback attempts operation.
 func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.AgentOutput, primary agentRunAttempt) []agentRunAttempt {
 	if strings.EqualFold(stringPtrTrim(manifest.SelectedBy), "explicit") {
 		return nil
@@ -754,6 +776,7 @@ func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.Age
 	return attempts
 }
 
+// missingEntryCapabilities implements the missing entry capabilities operation.
 func missingEntryCapabilities(have []api.ModelCapability, required []api.ModelCapability) []api.ModelCapability {
 	if len(required) == 0 {
 		return nil
@@ -774,6 +797,7 @@ func missingEntryCapabilities(have []api.ModelCapability, required []api.ModelCa
 	return missing
 }
 
+// agentAttemptKey implements the agent attempt key operation.
 func agentAttemptKey(attempt agentRunAttempt) string {
 	return strings.Join([]string{
 		strings.ToLower(strings.TrimSpace(attempt.Provider)),
@@ -782,6 +806,7 @@ func agentAttemptKey(attempt agentRunAttempt) string {
 	}, "\x00")
 }
 
+// agentModelSwitchGuidance implements the agent model switch guidance operation.
 func agentModelSwitchGuidance(cfg *config.RuntimeConfig, manifest tools.AgentOutput, attempts []agentRunAttempt) string {
 	reg, _ := modelrouting.LoadRegistry(cfg)
 	models := availableAgentModelChoices(reg, manifest, attempts)
@@ -797,6 +822,7 @@ func agentModelSwitchGuidance(cfg *config.RuntimeConfig, manifest tools.AgentOut
 	return b.String()
 }
 
+// availableAgentModelChoices implements the available agent model choices operation.
 func availableAgentModelChoices(reg modelrouting.Registry, manifest tools.AgentOutput, attempts []agentRunAttempt) []string {
 	attempted := map[string]bool{}
 	for _, attempt := range attempts {
@@ -843,6 +869,7 @@ func availableAgentModelChoices(reg modelrouting.Registry, manifest tools.AgentO
 	return choices
 }
 
+// applyProviderEndpointToAttempt implements the apply provider endpoint to attempt operation.
 func applyProviderEndpointToAttempt(attempt agentRunAttempt, provider modelrouting.ProviderEndpoint) agentRunAttempt {
 	routeProvider := modelrouting.ProviderConfigName(provider)
 	if attempt.Provider == "" || (strings.EqualFold(strings.TrimSpace(attempt.Provider), provider.Provider.String()) && !strings.EqualFold(routeProvider, provider.Provider.String())) {
@@ -860,6 +887,7 @@ func applyProviderEndpointToAttempt(attempt agentRunAttempt, provider modelrouti
 	return attempt
 }
 
+// applyAgentRunAttempt implements the apply agent run attempt operation.
 func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *config.RuntimeConfig {
 	if cfg == nil {
 		cfg = &config.RuntimeConfig{}
@@ -893,6 +921,7 @@ func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *c
 	return &copyCfg
 }
 
+// missingAgentRequiredCapabilities implements the missing agent required capabilities operation.
 func missingAgentRequiredCapabilities(client *api.Client, attempt agentRunAttempt) []string {
 	required := parseRouteCapabilities(attempt.Required)
 	if len(required) == 0 {
@@ -919,6 +948,7 @@ func missingAgentRequiredCapabilities(client *api.Client, attempt agentRunAttemp
 	return missing
 }
 
+// recordAgentFallbackAttempt implements the record agent fallback attempt operation.
 func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAttempt, cause error) {
 	if manifest == nil {
 		return
@@ -946,6 +976,7 @@ func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAtt
 	_ = tools.SaveAgentManifest(manifest)
 }
 
+// stringPtrTrim implements the string ptr trim operation.
 func stringPtrTrim(value *string) string {
 	if value == nil {
 		return ""
@@ -953,6 +984,7 @@ func stringPtrTrim(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
+// cfgValue implements the cfg value operation.
 func cfgValue(cfg *config.RuntimeConfig, pick func(config.RuntimeFeatureConfig) string) string {
 	if cfg == nil {
 		return ""
@@ -966,6 +998,8 @@ type agentRunTracker struct {
 	mutatingToolRun bool
 }
 
+// agentRunTracker.observeEvent implements the observe event operation for the agentRunTracker
+// receiver.
 func (t *agentRunTracker) observeEvent(event types.AssistantEvent) {
 	if t == nil {
 		return
@@ -979,6 +1013,7 @@ func (t *agentRunTracker) observeEvent(event types.AssistantEvent) {
 	t.mu.Unlock()
 }
 
+// agentRunTracker.markTool implements the mark tool operation for the agentRunTracker receiver.
 func (t *agentRunTracker) markTool(toolName string) {
 	if t == nil {
 		return
@@ -992,6 +1027,7 @@ func (t *agentRunTracker) markTool(toolName string) {
 	t.mu.Unlock()
 }
 
+// agentRunTracker.canFallback implements the can fallback operation for the agentRunTracker receiver.
 func (t *agentRunTracker) canFallback() bool {
 	if t == nil {
 		return true
@@ -1006,6 +1042,8 @@ type mutationTrackingToolExecutor struct {
 	tracker *agentRunTracker
 }
 
+// mutationTrackingToolExecutor.Execute implements the execute operation for the
+// mutationTrackingToolExecutor receiver.
 func (e *mutationTrackingToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	if e != nil && e.tracker != nil {
 		e.tracker.markTool(toolName)
@@ -1016,6 +1054,7 @@ func (e *mutationTrackingToolExecutor) Execute(ctx context.Context, toolName str
 	return e.inner.Execute(ctx, toolName, input)
 }
 
+// allowedToolNamesForAgentJob implements the allowed tool names for agent job operation.
 func allowedToolNamesForAgentJob(allowed map[string]struct{}) []string {
 	if len(allowed) == 0 {
 		return nil
@@ -1034,6 +1073,7 @@ func allowedToolNamesForAgentJob(allowed map[string]struct{}) []string {
 	return names
 }
 
+// turnSummaryText implements the turn summary text operation.
 func turnSummaryText(summary *types.TurnSummary) string {
 	if summary == nil {
 		return ""
@@ -1052,6 +1092,7 @@ func turnSummaryText(summary *types.TurnSummary) string {
 	return b.String()
 }
 
+// appendAgentResult implements the append agent result operation.
 func appendAgentResult(outputFile, result string) error {
 	if strings.TrimSpace(outputFile) == "" {
 		return nil

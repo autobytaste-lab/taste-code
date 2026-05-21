@@ -11,6 +11,7 @@ const redactedValue = "[REDACTED]"
 var secretAssignmentPattern = regexp.MustCompile(`(?i)\b(api[_-]?key|authorization|bearer|password|secret|token)\b\s*[:=]\s*([^\s,;]+)`)
 var bearerTokenPattern = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`)
 
+// redactMonitorEnvelopePayload implements the redact monitor envelope payload operation.
 func redactMonitorEnvelopePayload(env Envelope) Envelope {
 	switch env.Type {
 	case MessageSessionEvent, MessageTurnEvent, MessageToolEvent, MessageDiagnosticEvent, MessageLogEvent:
@@ -19,6 +20,7 @@ func redactMonitorEnvelopePayload(env Envelope) Envelope {
 	return env
 }
 
+// redactMonitorPayload implements the redact monitor payload operation.
 func redactMonitorPayload(payload json.RawMessage) json.RawMessage {
 	var event EventPayload
 	if err := json.Unmarshal(payload, &event); err == nil && event.Kind != "" {
@@ -43,6 +45,7 @@ func redactMonitorPayload(payload json.RawMessage) json.RawMessage {
 	return data
 }
 
+// redactAttributes implements the redact attributes operation.
 func redactAttributes(attrs map[string]any) map[string]any {
 	if attrs == nil {
 		return nil
@@ -51,6 +54,7 @@ func redactAttributes(attrs map[string]any) map[string]any {
 	return redacted
 }
 
+// redactAny implements the redact any operation.
 func redactAny(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -76,6 +80,7 @@ func redactAny(value any) any {
 	}
 }
 
+// redactString implements the redact string operation.
 func redactString(value string) string {
 	if value == "" {
 		return value
@@ -84,6 +89,7 @@ func redactString(value string) string {
 	return secretAssignmentPattern.ReplaceAllString(value, "$1="+redactedValue)
 }
 
+// isSecretKey implements the is secret key operation.
 func isSecretKey(key string) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "-", "_"), " ", "_"))
 	return strings.Contains(normalized, "token") ||
@@ -93,6 +99,7 @@ func isSecretKey(key string) bool {
 		normalized == "authorization"
 }
 
+// isTelemetryTokenCountKey implements the is telemetry token count key operation.
 func isTelemetryTokenCountKey(key string, value any) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "-", "_"), " ", "_"))
 	if !(strings.HasSuffix(normalized, "_tokens") ||

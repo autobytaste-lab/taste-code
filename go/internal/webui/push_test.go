@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestPushEventPayloadAllowsOnlyMetadata verifies the behavior covered by push event payload
+// allows only metadata.
 func TestPushEventPayloadAllowsOnlyMetadata(t *testing.T) {
 	event := pushEvent{
 		Type:      pushEventApprovalNeeded,
@@ -31,6 +33,8 @@ func TestPushEventPayloadAllowsOnlyMetadata(t *testing.T) {
 	}
 }
 
+// TestPushEventNormalizesUnknownMessage verifies the behavior covered by push event normalizes
+// unknown message.
 func TestPushEventNormalizesUnknownMessage(t *testing.T) {
 	event := pushEvent{
 		Type:    pushEventRuntimeFailed,

@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestTodoStorePathIsScopedBySession verifies the behavior covered by todo store path is
+// scoped by session.
 func TestTodoStorePathIsScopedBySession(t *testing.T) {
 	root := t.TempDir()
 
@@ -19,6 +21,8 @@ func TestTodoStorePathIsScopedBySession(t *testing.T) {
 	}
 }
 
+// TestTodoStorePathFallsBackToPersistenceID verifies the behavior covered by todo store path
+// falls back to persistence id.
 func TestTodoStorePathFallsBackToPersistenceID(t *testing.T) {
 	root := t.TempDir()
 
@@ -33,6 +37,8 @@ func TestTodoStorePathFallsBackToPersistenceID(t *testing.T) {
 	}
 }
 
+// TestTodoStorePathLegacyFallbackWithoutSession verifies the behavior covered by todo store
+// path legacy fallback without session.
 func TestTodoStorePathLegacyFallbackWithoutSession(t *testing.T) {
 	root := t.TempDir()
 

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 )
 
+// formatCookedDuration implements the format cooked duration operation.
 func formatCookedDuration(d time.Duration) string {
 	if d <= 0 {
 		return "0ms"
@@ -21,6 +22,7 @@ func formatCookedDuration(d time.Duration) string {
 	return fmt.Sprintf("%ds", int(d.Round(time.Second).Seconds()))
 }
 
+// assistantSpeedSuffix implements the assistant speed suffix operation.
 func assistantSpeedSuffix(entry bubbleEntry) string {
 	metrics := formatLLMDecodeMetrics(entry.PromptTime, entry.TTFT, entry.DecodeTime, entry.TokenSpeed, entry.OutputTokens)
 	if metrics == "" {
@@ -29,6 +31,7 @@ func assistantSpeedSuffix(entry bubbleEntry) string {
 	return " · " + metrics
 }
 
+// formatLLMDecodeMetrics implements the format llm decode metrics operation.
 func formatLLMDecodeMetrics(promptTime, ttft, decodeTime time.Duration, tokensPerSecond float64, outputTokens uint32) string {
 	var parts []string
 	if promptTime > 0 {
@@ -40,6 +43,7 @@ func formatLLMDecodeMetrics(promptTime, ttft, decodeTime time.Duration, tokensPe
 	return strings.Join(parts, " · ")
 }
 
+// formatTokenSpeed implements the format token speed operation.
 func formatTokenSpeed(tokensPerSecond float64) string {
 	if tokensPerSecond <= 0 {
 		return ""
@@ -54,6 +58,7 @@ func formatTokenSpeed(tokensPerSecond float64) string {
 	}
 }
 
+// formatCompactionNotice implements the format compaction notice operation.
 func formatCompactionNotice(event BubbleREPLCompactionEvent) string {
 	var parts []string
 	parts = append(parts, "context compacted")
@@ -78,6 +83,7 @@ func formatCompactionNotice(event BubbleREPLCompactionEvent) string {
 	return strings.Join(parts, " · ")
 }
 
+// formatCompactCount implements the format compact count operation.
 func formatCompactCount(value uint64) string {
 	switch {
 	case value >= 1_000_000:
@@ -89,6 +95,7 @@ func formatCompactCount(value uint64) string {
 	}
 }
 
+// summarizeToolInput implements the summarize tool input operation.
 func summarizeToolInput(input string) string {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
@@ -109,6 +116,7 @@ func summarizeToolInput(input string) string {
 	return fitLine(trimmed, 120)
 }
 
+// statusMarker implements the status marker operation.
 func statusMarker(frame int) string {
 	if positiveMod(frame, 2) == 0 {
 		return "*"
@@ -116,6 +124,7 @@ func statusMarker(frame int) string {
 	return "✱"
 }
 
+// positiveMod implements the positive mod operation.
 func positiveMod(value int, divisor int) int {
 	if divisor <= 0 {
 		return 0
@@ -127,6 +136,7 @@ func positiveMod(value int, divisor int) int {
 	return result
 }
 
+// permissionFooterText implements the permission footer text operation.
 func permissionFooterText(mode string) string {
 	switch mode {
 	case "danger_full_access":
@@ -142,6 +152,7 @@ func permissionFooterText(mode string) string {
 	}
 }
 
+// defaultString implements the default string operation.
 func defaultString(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback
@@ -149,6 +160,7 @@ func defaultString(value, fallback string) string {
 	return value
 }
 
+// wrapText implements the wrap text operation.
 func wrapText(text string, width int) []string {
 	if width <= 0 {
 		width = 80
@@ -176,6 +188,7 @@ func wrapText(text string, width int) []string {
 	return out
 }
 
+// fitViewport implements the fit viewport operation.
 func fitViewport(view string, width int, height int) string {
 	if width <= 0 {
 		width = 80
@@ -194,6 +207,7 @@ func fitViewport(view string, width int, height int) string {
 	return strings.Join(lines, "\n")
 }
 
+// fitLine implements the fit line operation.
 func fitLine(line string, width int) string {
 	if width <= 0 {
 		width = 80
@@ -207,6 +221,7 @@ func fitLine(line string, width int) string {
 	return truncateVisibleRunes(line, width-1) + "~"
 }
 
+// fitMultiline implements the fit multiline operation.
 func fitMultiline(text string, width int) string {
 	if text == "" {
 		return ""
@@ -221,10 +236,12 @@ func fitMultiline(text string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
+// wrapFooterLine implements the wrap footer line operation.
 func wrapFooterLine(line string, width int) []string {
 	return wrapVisibleLine(line, width)
 }
 
+// wrapVisibleLine implements the wrap visible line operation.
 func wrapVisibleLine(line string, width int) []string {
 	if width <= 0 {
 		width = 80
@@ -254,6 +271,7 @@ func wrapVisibleLine(line string, width int) []string {
 	return lines
 }
 
+// splitVisibleLineAtWidth implements the split visible line at width operation.
 func splitVisibleLineAtWidth(s string, width int) (string, string) {
 	if width <= 0 {
 		return "", s
@@ -282,6 +300,7 @@ func splitVisibleLineAtWidth(s string, width int) (string, string) {
 	return chunk.String(), ""
 }
 
+// ansiEscapeSequenceEnd implements the ansi escape sequence end operation.
 func ansiEscapeSequenceEnd(s string, start int) (int, bool) {
 	if start < 0 || start >= len(s) || s[start] != '\x1b' {
 		return start, false
@@ -309,6 +328,7 @@ func ansiEscapeSequenceEnd(s string, start int) (int, bool) {
 	}
 }
 
+// ansiStringTerminatorEnd implements the ansi string terminator end operation.
 func ansiStringTerminatorEnd(s string, start int) int {
 	for i := start; i < len(s); i++ {
 		if s[i] == '\a' {
@@ -321,10 +341,12 @@ func ansiStringTerminatorEnd(s string, start int) int {
 	return len(s)
 }
 
+// isANSIFinalByte implements the is ansi final byte operation.
 func isANSIFinalByte(b byte) bool {
 	return b >= 0x40 && b <= 0x7e
 }
 
+// visibleRuneLen implements the visible rune len operation.
 func visibleRuneLen(s string) int {
 	count := 0
 	for i := 0; i < len(s); {
@@ -344,6 +366,7 @@ func visibleRuneLen(s string) int {
 	return count
 }
 
+// truncateVisibleRunes implements the truncate visible runes operation.
 func truncateVisibleRunes(s string, width int) string {
 	if width <= 0 {
 		return ""
@@ -372,6 +395,7 @@ func truncateVisibleRunes(s string, width int) string {
 	return b.String()
 }
 
+// shortenMiddle implements the shorten middle operation.
 func shortenMiddle(s string, width int) string {
 	runes := []rune(s)
 	if width <= 0 || len(runes) <= width {
@@ -385,6 +409,7 @@ func shortenMiddle(s string, width int) string {
 	return string(runes[:left]) + "~" + string(runes[len(runes)-right:])
 }
 
+// max implements the max operation.
 func max(a, b int) int {
 	if a > b {
 		return a

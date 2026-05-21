@@ -131,7 +131,7 @@ class _MessageView extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10),
                         decoration: BoxDecoration(
-                          color: context.tcPalette.softGrey,
+                          color: context.tcPalette.sidebarBackground,
                           borderRadius: BorderRadius.circular(18),
                         ),
                         child: Column(
@@ -186,33 +186,47 @@ class _MessageView extends StatelessWidget {
             summary: turnSummary,
           )
         : null;
-    final renderedElementWidgets = displayElements.isEmpty
-        ? <Widget>[]
-        : _buildConversationElementWidgets(
-            displayElements,
-            messageRevealKey: message,
-            onAnswerAsk: onAnswerAsk,
-            onStopTurn: onStopTurn,
-            selectableText: message.turnDone,
+    final completedToolTurnSummaryOnly = !isUser &&
+        message.turnDone &&
+        (hasToolActivity || message.tools.isNotEmpty);
+    final completedToolTurnActivity = completedToolTurnSummaryOnly
+        ? buildTurnActivitySummaryDisplay(
+            tools: message.tools.values.toList(growable: false),
+            summary: turnSummary,
             workspacePath: workspacePath,
-            runtimeBaseUrl: runtimeBaseUrl,
-            onShowArtifactInReview: onShowArtifactInReview,
-            onOpenBrowserTarget: onOpenBrowserTarget,
-            onOpenArtifact: onOpenArtifact,
-            isLatestAssistant: isLatestAssistant,
-            assistantText: message.text,
-            assistantSummaryText: copyText,
-            turnSummary: hasToolActivity ? turnSummary : null,
-            turnChangeControls: turnChangeControls,
-            dedupeRepeatedText: message.usesLMStudioConversationDisplay,
-            suppressAssistantText: false,
-            renderReasoningBlocks: message.usesLMStudioConversationDisplay,
-            showAssistantTextInTurnSummary: false,
-            allowExpandedToolDetails: true,
-            deferRichContent: isLatestAssistant &&
-                !message.turnDone &&
-                deferLatestAssistantRichContent,
-          );
+          )
+        : null;
+    final renderCompletedToolTurnSummaryOnly =
+        completedToolTurnActivity != null &&
+            completedToolTurnActivity.hasActivity;
+    final renderedElementWidgets =
+        renderCompletedToolTurnSummaryOnly || displayElements.isEmpty
+            ? <Widget>[]
+            : _buildConversationElementWidgets(
+                displayElements,
+                messageRevealKey: message,
+                onAnswerAsk: onAnswerAsk,
+                onStopTurn: onStopTurn,
+                selectableText: message.turnDone,
+                workspacePath: workspacePath,
+                runtimeBaseUrl: runtimeBaseUrl,
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenBrowserTarget: onOpenBrowserTarget,
+                onOpenArtifact: onOpenArtifact,
+                isLatestAssistant: isLatestAssistant,
+                assistantText: message.text,
+                assistantSummaryText: copyText,
+                turnSummary: hasToolActivity ? turnSummary : null,
+                turnChangeControls: turnChangeControls,
+                dedupeRepeatedText: message.usesLMStudioConversationDisplay,
+                suppressAssistantText: false,
+                renderReasoningBlocks: message.usesLMStudioConversationDisplay,
+                showAssistantTextInTurnSummary: false,
+                allowExpandedToolDetails: true,
+                deferRichContent: isLatestAssistant &&
+                    !message.turnDone &&
+                    deferLatestAssistantRichContent,
+              );
     return _MessageTimestampOnHover(
       message: message,
       alignment: CrossAxisAlignment.start,
@@ -244,7 +258,22 @@ class _MessageView extends StatelessWidget {
                     ),
                 ],
               ),
-              if (renderedElementWidgets.isNotEmpty) ...[
+              if (renderCompletedToolTurnSummaryOnly) ...[
+                const SizedBox(height: 10),
+                _TurnActivitySummary(
+                  display: completedToolTurnActivity!,
+                  onStopRunningTool: onStopTurn,
+                  turnChangeControls: turnChangeControls,
+                  assistantText: message.text,
+                  assistantPreviewText: '',
+                  allowExpandedDetails: false,
+                  workspacePath: workspacePath,
+                  runtimeBaseUrl: runtimeBaseUrl,
+                  onShowArtifactInReview: onShowArtifactInReview,
+                  onOpenBrowserTarget: onOpenBrowserTarget,
+                  onOpenArtifact: onOpenArtifact,
+                ),
+              ] else if (renderedElementWidgets.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 ...renderedElementWidgets,
               ] else if (!message.turnDone && displayElements.isEmpty) ...[
@@ -261,7 +290,9 @@ class _MessageView extends StatelessWidget {
                 const SizedBox(height: 12),
                 _WorkforceProgressBlock(workforce: message.workforce!),
               ],
-              if (fileOnlyActivity != null && fileOnlyActivity.hasActivity) ...[
+              if (!renderCompletedToolTurnSummaryOnly &&
+                  fileOnlyActivity != null &&
+                  fileOnlyActivity.hasActivity) ...[
                 const SizedBox(height: 12),
                 _TurnActivitySummary(
                   display: fileOnlyActivity,

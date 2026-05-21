@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// TestStoreSessionDir verifies the behavior covered by store session dir.
 func TestStoreSessionDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	store := NewStore(tmpDir)
@@ -29,6 +30,7 @@ func TestStoreSessionDir(t *testing.T) {
 	}
 }
 
+// TestStoreSessionFile verifies the behavior covered by store session file.
 func TestStoreSessionFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	store := NewStore(tmpDir)
@@ -49,6 +51,7 @@ func TestStoreSessionFile(t *testing.T) {
 	}
 }
 
+// TestStoreListSessions verifies the behavior covered by store list sessions.
 func TestStoreListSessions(t *testing.T) {
 	tmpDir := t.TempDir()
 	store := NewStore(tmpDir)
@@ -103,6 +106,7 @@ func TestStoreListSessions(t *testing.T) {
 	}
 }
 
+// TestStoreWorkspaceIsolation verifies the behavior covered by store workspace isolation.
 func TestStoreWorkspaceIsolation(t *testing.T) {
 	tmpDir := t.TempDir()
 	store := NewStore(tmpDir)
@@ -126,6 +130,7 @@ func TestStoreWorkspaceIsolation(t *testing.T) {
 	}
 }
 
+// TestStoreEnsureDir verifies the behavior covered by store ensure dir.
 func TestStoreEnsureDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	store := NewStore(tmpDir)

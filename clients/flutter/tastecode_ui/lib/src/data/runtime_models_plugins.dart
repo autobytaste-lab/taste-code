@@ -1239,6 +1239,11 @@ class ProjectChatHistoryItem {
   final ChatModelRoute modelRoute;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  String get promptSummary {
+    final summary = title.trim().isNotEmpty ? title.trim() : preview.trim();
+    return summary.isEmpty ? 'Chat history' : summary;
+  }
 }
 
 class ChatHistoryMutationResult {

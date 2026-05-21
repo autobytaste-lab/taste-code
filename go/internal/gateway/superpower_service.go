@@ -36,6 +36,7 @@ type SuperpowerService struct {
 	subscribers map[ProjectID]map[chan SuperpowerEvent]struct{}
 }
 
+// NewSuperpowerService constructs and returns superpower service.
 func NewSuperpowerService(repo SuperpowerRepository, catalog *SuperpowerCatalog, audit *AuditService, clock Clock) *SuperpowerService {
 	if catalog == nil {
 		catalog = NewBundledSuperpowerCatalog()
@@ -46,6 +47,7 @@ func NewSuperpowerService(repo SuperpowerRepository, catalog *SuperpowerCatalog,
 	return &SuperpowerService{repo: repo, catalog: catalog, audit: audit, clock: clock, subscribers: map[ProjectID]map[chan SuperpowerEvent]struct{}{}}
 }
 
+// SuperpowerService.GetProjectState returns project state for the SuperpowerService receiver.
 func (s *SuperpowerService) GetProjectState(ctx context.Context, projectID ProjectID) (SuperpowerProjectState, error) {
 	state, ok, err := s.repo.GetSuperpowerState(ctx, projectID)
 	if err != nil {
@@ -61,10 +63,13 @@ func (s *SuperpowerService) GetProjectState(ctx context.Context, projectID Proje
 	return state, nil
 }
 
+// SuperpowerService.StartProjectWorkflow starts project workflow for the SuperpowerService receiver.
 func (s *SuperpowerService) StartProjectWorkflow(ctx context.Context, projectID ProjectID, skill, args string) (SuperpowerProjectState, error) {
 	return s.StartProjectWorkflowWithMode(ctx, projectID, skill, args, "")
 }
 
+// SuperpowerService.StartProjectWorkflowWithMode starts project workflow with mode for the
+// SuperpowerService receiver.
 func (s *SuperpowerService) StartProjectWorkflowWithMode(ctx context.Context, projectID ProjectID, skill, args, requestedMode string) (SuperpowerProjectState, error) {
 	trimmedSkill := strings.TrimSpace(skill)
 	requirement := strings.TrimSpace(args)
@@ -124,6 +129,7 @@ func (s *SuperpowerService) StartProjectWorkflowWithMode(ctx context.Context, pr
 	return state, nil
 }
 
+// SuperpowerService.RunProjectSkill runs project skill for the SuperpowerService receiver.
 func (s *SuperpowerService) RunProjectSkill(ctx context.Context, projectID ProjectID, skill, args string) (SuperpowerProjectState, error) {
 	trimmed := strings.TrimSpace(skill)
 	if trimmed == "brainstorming" {
@@ -143,6 +149,8 @@ func (s *SuperpowerService) RunProjectSkill(ctx context.Context, projectID Proje
 	return SuperpowerProjectState{}, SuperpowerValidationError{Code: "superpower_skill_unsupported", Message: "requested Superpower skill is not bundled or supported in v1"}
 }
 
+// SuperpowerService.RequestMilestone implements the request milestone operation for the
+// SuperpowerService receiver.
 func (s *SuperpowerService) RequestMilestone(ctx context.Context, projectID ProjectID, req SuperpowerMilestoneRequest) (SuperpowerProjectState, error) {
 	state, err := s.GetProjectState(ctx, projectID)
 	if err != nil {
@@ -184,10 +192,14 @@ func (s *SuperpowerService) RequestMilestone(ctx context.Context, projectID Proj
 	return state, nil
 }
 
+// SuperpowerService.ApproveUserReview implements the approve user review operation for the
+// SuperpowerService receiver.
 func (s *SuperpowerService) ApproveUserReview(ctx context.Context, projectID ProjectID, note string) (SuperpowerProjectState, error) {
 	return s.RequestMilestone(ctx, projectID, SuperpowerMilestoneRequest{Milestone: "user_review_approved", Note: note})
 }
 
+// SuperpowerService.SubscribeProject implements the subscribe project operation for the
+// SuperpowerService receiver.
 func (s *SuperpowerService) SubscribeProject(ctx context.Context, projectID ProjectID) (<-chan SuperpowerEvent, func()) {
 	ch := make(chan SuperpowerEvent, 8)
 	s.mu.Lock()
@@ -212,6 +224,7 @@ func (s *SuperpowerService) SubscribeProject(ctx context.Context, projectID Proj
 	return ch, cancel
 }
 
+// SuperpowerService.publish implements the publish operation for the SuperpowerService receiver.
 func (s *SuperpowerService) publish(projectID ProjectID, typ string, state SuperpowerProjectState) {
 	event := SuperpowerEvent{Type: typ, ProjectID: projectID, State: cloneSuperpowerState(state), CreatedAt: s.clock().UTC()}
 	s.mu.Lock()
@@ -224,6 +237,8 @@ func (s *SuperpowerService) publish(projectID ProjectID, typ string, state Super
 	}
 }
 
+// SuperpowerService.recordAudit implements the record audit operation for the
+// SuperpowerService receiver.
 func (s *SuperpowerService) recordAudit(ctx context.Context, projectID ProjectID, action, target, result string) {
 	if s.audit == nil {
 		return
@@ -231,6 +246,7 @@ func (s *SuperpowerService) recordAudit(ctx context.Context, projectID ProjectID
 	_, _ = s.audit.Record(ctx, AuditEvent{Type: AuditSuperpowerOperation, ProjectID: projectID, Target: target, Result: result, Details: map[string]any{"action": action}})
 }
 
+// missingPrerequisites implements the missing prerequisites operation.
 func missingPrerequisites(state SuperpowerProjectState, prerequisites []string) []string {
 	missing := []string{}
 	for _, prerequisite := range prerequisites {
@@ -241,6 +257,7 @@ func missingPrerequisites(state SuperpowerProjectState, prerequisites []string) 
 	return missing
 }
 
+// hasEvidence implements the has evidence operation.
 func hasEvidence(milestone string, req SuperpowerMilestoneRequest) bool {
 	switch milestone {
 	case "spec_written":
@@ -255,6 +272,7 @@ func hasEvidence(milestone string, req SuperpowerMilestoneRequest) bool {
 	}
 }
 
+// recomputeSuperpowerState implements the recompute superpower state operation.
 func recomputeSuperpowerState(state *SuperpowerProjectState, workflow SuperpowerWorkflow) {
 	if state.Mode == "transformer" && state.AutoClearSpecGate && state.Milestones["spec_written"] && state.Milestones["spec_committed"] && state.Milestones["spec_self_reviewed"] {
 		state.Milestones["user_review_approved"] = true
@@ -288,8 +306,11 @@ func recomputeSuperpowerState(state *SuperpowerProjectState, workflow Superpower
 	}
 }
 
+// SuperpowerValidationError.Error returns the error message for this error value.
 func (e SuperpowerValidationError) Error() string { return e.Message }
 
+// SuperpowerValidationError.GatewayError implements the gateway error operation for the
+// SuperpowerValidationError receiver.
 func (e SuperpowerValidationError) GatewayError(requestID string) GatewayError {
 	return GatewayError{Code: e.Code, Message: e.Message, RequestID: requestID, Details: map[string]any{"milestone": e.Milestone, "missing_prerequisites": e.MissingPrerequisites}}
 }

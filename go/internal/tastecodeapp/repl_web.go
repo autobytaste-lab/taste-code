@@ -50,6 +50,7 @@ type replWebUIOptions struct {
 	StartCloudflareTunnel func(context.Context, string, *os.File) (string, func(), error)
 }
 
+// runWebUI implements the run web ui operation.
 func runWebUI(ctx context.Context, options replWebUIOptions) error {
 	cfg := options.RuntimeConfig
 	if cfg == nil {
@@ -149,6 +150,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 	})
 }
 
+// replPublicTunnelStarter implements the repl public tunnel starter operation.
 func replPublicTunnelStarter(webOptions *replWebOptions, startCloudflareTunnel func(context.Context, string, *os.File) (string, func(), error)) func(string) (string, func(), error) {
 	if webOptions == nil || (!webOptions.CloudflareTunnel && !webOptions.AutoTunnel) {
 		return nil
@@ -175,6 +177,7 @@ func replPublicTunnelStarter(webOptions *replWebOptions, startCloudflareTunnel f
 	}
 }
 
+// webProviderChoices implements the web provider choices operation.
 func webProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialLocalBaseURL string, initialLocalModel string) []webui.ProviderChoice {
 	choices := replProviderChoices(cfg, client, initialLocalBaseURL, initialLocalModel)
 	out := make([]webui.ProviderChoice, 0, len(choices))
@@ -198,6 +201,7 @@ func webProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialLo
 	return out
 }
 
+// codexOAuthLoginForWeb implements the codex o auth login for web operation.
 func codexOAuthLoginForWeb(ctx context.Context) (webui.ProviderAuthResult, error) {
 	result, err := api.LoginCodexOAuth(ctx, api.CodexOAuthLoginOptions{
 		Originator:          "tastecode-ui",
@@ -216,6 +220,7 @@ func codexOAuthLoginForWeb(ctx context.Context) (webui.ProviderAuthResult, error
 	}, nil
 }
 
+// startFirecrawlLocalService implements the start firecrawl local service operation.
 func startFirecrawlLocalService(ctx context.Context, cwd string) {
 	if strings.TrimSpace(cwd) == "" {
 		if current, err := os.Getwd(); err == nil {

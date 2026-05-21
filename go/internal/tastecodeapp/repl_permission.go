@@ -17,6 +17,7 @@ type tuiPermissionPrompter struct {
 	emit   func() tui.BubbleREPLEmit
 }
 
+// tuiPermissionPrompter.Decide implements the decide operation for the tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) Decide(req *runtimepkg.PermissionRequest) runtimepkg.PermissionPromptDecision {
 	if p == nil || req == nil {
 		return runtimepkg.PromptDeny
@@ -46,34 +47,56 @@ func (p *tuiPermissionPrompter) Decide(req *runtimepkg.PermissionRequest) runtim
 		return runtimepkg.PromptDeny
 	}
 }
+
+// tuiPermissionPrompter.GetDeniedReason returns denied reason for the tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) GetDeniedReason() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.denied
 }
+
+// tuiPermissionPrompter.setDenied implements the set denied operation for the
+// tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) setDenied(reason string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.denied = reason
 }
+
+// tuiPermissionPrompter.FormatDenyReason formats deny reason for the tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) FormatDenyReason(toolName, ruleRaw string) string {
 	return "Permission to use " + toolName + " has been denied by rule '" + ruleRaw + "'"
 }
+
+// tuiPermissionPrompter.FormatHookDenied formats hook denied for the tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) FormatHookDenied(toolName string) string {
 	return "tool '" + toolName + "' denied by hook"
 }
+
+// tuiPermissionPrompter.FormatHookAskReason formats hook ask reason for the
+// tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) FormatHookAskReason(toolName string) string {
 	return "tool '" + toolName + "' requires approval due to hook guidance"
 }
+
+// tuiPermissionPrompter.FormatAskReason formats ask reason for the tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) FormatAskReason(toolName, ruleRaw string) string {
 	return "tool '" + toolName + "' requires approval due to ask rule '" + ruleRaw + "'"
 }
+
+// tuiPermissionPrompter.FormatEscalationReason formats escalation reason for the
+// tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) FormatEscalationReason(toolName, currentMode, requiredMode string) string {
 	return "tool '" + toolName + "' requires approval to escalate from " + currentMode + " to " + requiredMode
 }
+
+// tuiPermissionPrompter.FormatDefaultDenied formats default denied for the
+// tuiPermissionPrompter receiver.
 func (p *tuiPermissionPrompter) FormatDefaultDenied(toolName, requiredMode, currentMode string) string {
 	return "tool '" + toolName + "' requires " + requiredMode + " permission; current mode is " + currentMode
 }
+
+// permissionPromptQuestion implements the permission prompt question operation.
 func permissionPromptQuestion(req *runtimepkg.PermissionRequest) string {
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {
@@ -86,6 +109,8 @@ func permissionPromptQuestion(req *runtimepkg.PermissionRequest) string {
 		runtimePermissionModeLabel(req.RequiredMode),
 	)
 }
+
+// runtimePermissionModeLabel implements the runtime permission mode label operation.
 func runtimePermissionModeLabel(mode runtimepkg.PermissionMode) string {
 	switch mode {
 	case runtimepkg.PermissionReadOnly:
@@ -108,6 +133,7 @@ type askUserQuestionParams struct {
 	Options  []string `json:"options,omitempty"`
 }
 
+// parseAskUserQuestionInput implements the parse ask user question input operation.
 func parseAskUserQuestionInput(input string) (askUserQuestionParams, error) {
 	var params askUserQuestionParams
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -118,6 +144,8 @@ func parseAskUserQuestionInput(input string) (askUserQuestionParams, error) {
 	}
 	return params, nil
 }
+
+// resolveAskUserQuestionAnswer implements the resolve ask user question answer operation.
 func resolveAskUserQuestionAnswer(answer string, options []string) string {
 	answer = strings.TrimSpace(answer)
 	if len(options) == 0 {
@@ -144,6 +172,8 @@ func resolveAskUserQuestionAnswer(answer string, options []string) string {
 	}
 	return answer
 }
+
+// toJSONString implements the to json string operation.
 func toJSONString(value interface{}) (string, error) {
 	data, err := json.Marshal(value)
 	if err != nil {

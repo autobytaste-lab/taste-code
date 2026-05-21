@@ -13,6 +13,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
 
+// replTUIProviderInfo implements the repl tui provider info operation.
 func replTUIProviderInfo(cfg *config.RuntimeConfig, client *api.Client) *tui.BubbleREPLProviderInfo {
 	if client == nil {
 		return nil
@@ -27,6 +28,8 @@ func replTUIProviderInfo(cfg *config.RuntimeConfig, client *api.Client) *tui.Bub
 		ContextMax: contextWindowMaxForModel(client.Model()),
 	}
 }
+
+// replProviderChoices implements the repl provider choices operation.
 func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialLocalBaseURL string, initialLocalModel string) []commandspkg.ProviderChoice {
 	activeProvider := ""
 	activeModel := ""
@@ -178,6 +181,9 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 	}
 	return choices
 }
+
+// providerConversationDisplayForEndpoint implements the provider conversation display for
+// endpoint operation.
 func providerConversationDisplayForEndpoint(id string, endpoint config.ProviderEndpointConfig) string {
 	if display := strings.TrimSpace(endpoint.ConversationDisplay); display != "" {
 		return display
@@ -190,12 +196,16 @@ func providerConversationDisplayForEndpoint(id string, endpoint config.ProviderE
 	}
 	return "auto"
 }
+
+// choiceModelForActive implements the choice model for active operation.
 func choiceModelForActive(active bool, activeModel string, fallback string) string {
 	if active {
 		return firstNonEmptyString(activeModel, fallback)
 	}
 	return fallback
 }
+
+// providerLabelFromFeature implements the provider label from feature operation.
 func providerLabelFromFeature(feature config.RuntimeFeatureConfig) string {
 	auth := strings.ToLower(strings.TrimSpace(feature.Auth))
 	oauthProvider := strings.ToLower(strings.TrimSpace(feature.OAuthProvider))
@@ -214,6 +224,8 @@ func providerLabelFromFeature(feature config.RuntimeFeatureConfig) string {
 	}
 	return ""
 }
+
+// normalizeProviderChoiceID implements the normalize provider choice id operation.
 func normalizeProviderChoiceID(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "chatgpt", "openai-codex", "openai_codex":
@@ -229,6 +241,7 @@ func normalizeProviderChoiceID(value string) string {
 	}
 }
 
+// valueLooksVMLXProvider implements the value looks vmlx provider operation.
 func valueLooksVMLXProvider(value string) bool {
 	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "_", "-")) {
 	case "vmlx", "mlx-studio", "mlxstudio":
@@ -237,6 +250,8 @@ func valueLooksVMLXProvider(value string) bool {
 		return false
 	}
 }
+
+// preferredLocalBaseURL implements the preferred local base url operation.
 func preferredLocalBaseURL(values ...string) string {
 	for _, value := range values {
 		value = strings.TrimSpace(value)
@@ -251,6 +266,8 @@ func preferredLocalBaseURL(values ...string) string {
 	}
 	return "http://localhost:1234/v1"
 }
+
+// baseURLLooksLocal implements the base url looks local operation.
 func baseURLLooksLocal(value string) bool {
 	host := baseURLHost(value)
 	if host == "" {
@@ -269,6 +286,8 @@ func baseURLLooksLocal(value string) bool {
 	}
 	return false
 }
+
+// baseURLHost implements the base url host operation.
 func baseURLHost(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	value = strings.TrimPrefix(value, "http://")
@@ -285,6 +304,8 @@ func baseURLHost(value string) string {
 	}
 	return strings.TrimSpace(value)
 }
+
+// preferredLocalModel implements the preferred local model operation.
 func preferredLocalModel(model string) string {
 	model = strings.TrimSpace(model)
 	if model != "" && localModelLooksLocal(model) {
@@ -292,6 +313,8 @@ func preferredLocalModel(model string) string {
 	}
 	return "qwopus3.6-27b-v1-preview"
 }
+
+// localModelLooksLocal implements the local model looks local operation.
 func localModelLooksLocal(model string) bool {
 	model = strings.ToLower(strings.TrimSpace(model))
 	if model == "" {
@@ -310,6 +333,8 @@ func localModelLooksLocal(model string) bool {
 	}
 	return true
 }
+
+// firstNonEmptyString implements the first non empty string operation.
 func firstNonEmptyString(values ...string) string {
 	for _, value := range values {
 		if value = strings.TrimSpace(value); value != "" {
@@ -318,15 +343,21 @@ func firstNonEmptyString(values ...string) string {
 	}
 	return ""
 }
+
+// stringPtrValue implements the string ptr value operation.
 func stringPtrValue(value *string) string {
 	if value == nil {
 		return ""
 	}
 	return strings.TrimSpace(*value)
 }
+
+// boolPtr implements the bool ptr operation.
 func boolPtr(value bool) *bool {
 	return &value
 }
+
+// cloneProviderEndpointConfigMap implements the clone provider endpoint config map operation.
 func cloneProviderEndpointConfigMap(values map[string]config.ProviderEndpointConfig) map[string]config.ProviderEndpointConfig {
 	cloned := make(map[string]config.ProviderEndpointConfig, len(values))
 	for key, value := range values {
@@ -334,6 +365,8 @@ func cloneProviderEndpointConfigMap(values map[string]config.ProviderEndpointCon
 	}
 	return cloned
 }
+
+// setBaseURLEnvForProviderType implements the set base url env for provider type operation.
 func setBaseURLEnvForProviderType(providerType string, baseURL string) {
 	providerType = strings.ToLower(strings.TrimSpace(providerType))
 	var provider config.Provider

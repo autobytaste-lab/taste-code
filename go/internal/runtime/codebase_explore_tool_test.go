@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestCodebaseExploreRecommendsTaskRelevantFiles verifies the behavior covered by codebase
+// explore recommends task relevant files.
 func TestCodebaseExploreRecommendsTaskRelevantFiles(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
@@ -36,6 +38,7 @@ func TestCodebaseExploreRecommendsTaskRelevantFiles(t *testing.T) {
 	}
 }
 
+// TestCodebaseExplorePathScope verifies the behavior covered by codebase explore path scope.
 func TestCodebaseExplorePathScope(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
@@ -56,6 +59,8 @@ func TestCodebaseExplorePathScope(t *testing.T) {
 	}
 }
 
+// TestToolExecutorCodebaseExploreUsesWorkspaceRootAndAlias verifies the behavior covered by
+// tool executor codebase explore uses workspace root and alias.
 func TestToolExecutorCodebaseExploreUsesWorkspaceRootAndAlias(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
@@ -85,6 +90,8 @@ func TestToolExecutorCodebaseExploreUsesWorkspaceRootAndAlias(t *testing.T) {
 	}
 }
 
+// TestCodebaseExploreRejectsRootOutsideWorkspace verifies the behavior covered by codebase
+// explore rejects root outside workspace.
 func TestCodebaseExploreRejectsRootOutsideWorkspace(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	workspace := t.TempDir()
@@ -96,6 +103,7 @@ func TestCodebaseExploreRejectsRootOutsideWorkspace(t *testing.T) {
 	}
 }
 
+// runCodebaseExploreTestTool implements the run codebase explore test tool operation.
 func runCodebaseExploreTestTool(t *testing.T, root string, input string) codebaseExploreOutput {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -111,6 +119,7 @@ func runCodebaseExploreTestTool(t *testing.T, root string, input string) codebas
 	return output
 }
 
+// writeExploreTestFile implements the write explore test file operation.
 func writeExploreTestFile(t *testing.T, root string, rel string, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
@@ -122,6 +131,7 @@ func writeExploreTestFile(t *testing.T, root string, rel string, content string)
 	}
 }
 
+// exploreReadsContain implements the explore reads contain operation.
 func exploreReadsContain(reads []codebaseExploreRead, path string) bool {
 	for _, read := range reads {
 		if read.Path == path {
@@ -131,6 +141,7 @@ func exploreReadsContain(reads []codebaseExploreRead, path string) bool {
 	return false
 }
 
+// exploreRisksContain implements the explore risks contain operation.
 func exploreRisksContain(risks []codebaseExploreRisk, path string, kind string) bool {
 	for _, risk := range risks {
 		if risk.Path == path && risk.Kind == kind {
@@ -140,6 +151,7 @@ func exploreRisksContain(risks []codebaseExploreRisk, path string, kind string) 
 	return false
 }
 
+// exploreStringSliceContains implements the explore string slice contains operation.
 func exploreStringSliceContains(values []string, needle string) bool {
 	for _, value := range values {
 		if value == needle {

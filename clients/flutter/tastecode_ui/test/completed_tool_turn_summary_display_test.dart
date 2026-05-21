@@ -31,37 +31,46 @@ ChatMessage _completedToolMessage({
 }
 
 void main() {
-  testWidgets(
-    'completed assistant tool turn keeps full conversation chat visible',
-    (tester) async {
-      final message = _completedToolMessage();
+  testWidgets('completed assistant tool turn shows only compact summary', (
+    tester,
+  ) async {
+    final message = _completedToolMessage();
 
-      await tester.pumpWidget(ConversationMessageTestHarness(message: message));
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining('FULL ASSISTANT MESSAGE remains visible'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('FINAL ASSISTANT MESSAGE remains visible'),
-        findsOneWidget,
-      );
-      expect(
-          find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('turn-activity-assistant-summary')),
-        findsNothing,
-      );
-    },
-  );
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(
+      find.textContaining('FULL ASSISTANT MESSAGE remains visible'),
+      findsNothing,
+    );
+    expect(
+      find.textContaining('FINAL ASSISTANT MESSAGE remains visible'),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('turn-activity-assistant-summary')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
 
-  testWidgets('completed assistant tool turn shows long final answer fully',
-      (tester) async {
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+  });
+
+  testWidgets('completed assistant tool turn hides long final answer details', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(800, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    const tail = 'LAST SENTENCE MUST BE VISIBLE WITHOUT TRUNCATION.';
+    const tail = 'LAST SENTENCE MUST BE HIDDEN IN SUMMARY ONLY MODE.';
     final longFinalText =
         '${List.filled(80, 'Detailed final answer').join(' ')} $tail';
     final message = _completedToolMessage(finalText: longFinalText);
@@ -69,9 +78,9 @@ void main() {
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pumpAndSettle();
 
-    expect(find.text(longFinalText), findsOneWidget);
-    expect(find.textContaining(tail), findsOneWidget);
-    expect(find.textContaining('...'), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.text(longFinalText), findsNothing);
+    expect(find.textContaining(tail), findsNothing);
   });
 
   testWidgets('running assistant tool turn keeps live mixed rendering',
@@ -105,6 +114,33 @@ void main() {
       find.textContaining('Plain assistant response remains visible'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('light mode hides tool success and failure details from users',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(_tool(
+      isError: true,
+      output: 'RAW_TOOL_RESULT should stay hidden from end users',
+    ));
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('success', findRichText: true), findsNothing);
+    expect(find.textContaining('failed', findRichText: true), findsNothing);
+    expect(find.textContaining('fail', findRichText: true), findsNothing);
+    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+        findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+        findsNothing);
   });
 
   test('completed tool turn copy text keeps assistant conversation text', () {

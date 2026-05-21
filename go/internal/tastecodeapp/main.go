@@ -13,6 +13,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 )
 
+// Main implements the main operation.
 func Main(args []string) {
 	monitor, logErr := logger.InitFromEnv()
 	if logErr != nil {

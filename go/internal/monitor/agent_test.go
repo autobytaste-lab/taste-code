@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// TestAgentDisabledWithoutConfig verifies the behavior covered by agent disabled without config.
 func TestAgentDisabledWithoutConfig(t *testing.T) {
 	agent := NewAgent(AgentConfig{})
 	if agent.Enabled() {
@@ -18,6 +19,7 @@ func TestAgentDisabledWithoutConfig(t *testing.T) {
 	}
 }
 
+// TestAgentBuildsHelloAndSnapshot verifies the behavior covered by agent builds hello and snapshot.
 func TestAgentBuildsHelloAndSnapshot(t *testing.T) {
 	agent := NewAgent(AgentConfig{
 		CoordinatorURL:   "ws://example.invalid",
@@ -60,6 +62,8 @@ func TestAgentBuildsHelloAndSnapshot(t *testing.T) {
 	}
 }
 
+// TestAgentQueuesMonitorEventsAndReportsDrops verifies the behavior covered by agent queues
+// monitor events and reports drops.
 func TestAgentQueuesMonitorEventsAndReportsDrops(t *testing.T) {
 	agent := NewAgent(AgentConfig{
 		CoordinatorURL: "ws://example.invalid",
@@ -99,6 +103,8 @@ func TestAgentQueuesMonitorEventsAndReportsDrops(t *testing.T) {
 	}
 }
 
+// TestAgentRejectsUnsupportedEventType verifies the behavior covered by agent rejects
+// unsupported event type.
 func TestAgentRejectsUnsupportedEventType(t *testing.T) {
 	agent := NewAgent(AgentConfig{CoordinatorURL: "ws://example.invalid", Token: "secret", RuntimeID: "runtime-1"})
 	if agent.RecordEvent(MessageRuntimeHello, EventPayload{Kind: "bad"}) {
@@ -106,6 +112,8 @@ func TestAgentRejectsUnsupportedEventType(t *testing.T) {
 	}
 }
 
+// TestAgentStreamsHelloToCoordinator verifies the behavior covered by agent streams hello to
+// coordinator.
 func TestAgentStreamsHelloToCoordinator(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
 	received := make(chan Envelope, 1)
@@ -142,6 +150,8 @@ func TestAgentStreamsHelloToCoordinator(t *testing.T) {
 	}
 }
 
+// TestAgentStreamsQueuedEventToCoordinator verifies the behavior covered by agent streams
+// queued event to coordinator.
 func TestAgentStreamsQueuedEventToCoordinator(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
 	received := make(chan Envelope, 2)

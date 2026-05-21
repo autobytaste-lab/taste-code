@@ -45,10 +45,12 @@ type ManagerTester struct {
 	manager *mcppkg.McpServerManager
 }
 
+// NewManagerTester constructs and returns manager tester.
 func NewManagerTester(manager *mcppkg.McpServerManager) *ManagerTester {
 	return &ManagerTester{manager: manager}
 }
 
+// ManagerTester.Test verifies the behavior covered by test for the ManagerTester receiver.
 func (t *ManagerTester) Test(serverKey string) ConnectionResult {
 	if t == nil || t.manager == nil {
 		return ConnectionResult{Status: StatusFailed, Message: "MCP manager is not configured"}
@@ -83,6 +85,7 @@ func (t *ManagerTester) Test(serverKey string) ConnectionResult {
 	return ConnectionResult{Status: StatusConnected, Message: "connected", ToolCount: toolCount, ResourceCount: resourceCount}
 }
 
+// missingEnvVarsFromError implements the missing env vars from error operation.
 func missingEnvVarsFromError(message string) []string {
 	re := regexp.MustCompile(`\$\{?([A-Z][A-Z0-9_]{2,})\}?`)
 	seen := map[string]bool{}
@@ -97,6 +100,7 @@ func missingEnvVarsFromError(message string) []string {
 	return out
 }
 
+// NewService constructs and returns service.
 func NewService(cfg ServiceConfig) *Service {
 	registry := cfg.Registry
 	if registry == nil {
@@ -110,6 +114,7 @@ func NewService(cfg ServiceConfig) *Service {
 	}
 }
 
+// Service.Propose implements the propose operation for the Service receiver.
 func (s *Service) Propose(input ProposalInput) (Proposal, string, error) {
 	proposal, err := BuildProposal(input)
 	if err != nil {
@@ -122,6 +127,7 @@ func (s *Service) Propose(input ProposalInput) (Proposal, string, error) {
 	return proposal, token, nil
 }
 
+// Service.Confirm implements the confirm operation for the Service receiver.
 func (s *Service) Confirm(token string) (ClientEntry, error) {
 	s.mu.Lock()
 	proposal, ok := s.proposals[token]
@@ -138,6 +144,7 @@ func (s *Service) Confirm(token string) (ClientEntry, error) {
 	return s.registry.Upsert(EntryFromProposal(proposal))
 }
 
+// Service.Connect implements the connect operation for the Service receiver.
 func (s *Service) Connect(id string) (ClientEntry, error) {
 	entry, ok, err := s.registry.Get(id)
 	if err != nil {
@@ -162,6 +169,7 @@ func (s *Service) Connect(id string) (ClientEntry, error) {
 	return s.registry.MarkTested(entry.ID, result.Status, message, result.ToolCount, result.ResourceCount)
 }
 
+// ServerConfigFromEntry implements the server config from entry operation.
 func ServerConfigFromEntry(entry ClientEntry) (mcppkg.ServerConfig, bool) {
 	serverKey := strings.TrimSpace(entry.ServerKey)
 	if serverKey == "" {
@@ -190,6 +198,7 @@ func ServerConfigFromEntry(entry ClientEntry) (mcppkg.ServerConfig, bool) {
 	return mcppkg.ServerConfig{}, false
 }
 
+// Proposal.serverConfigMap implements the server config map operation for the Proposal receiver.
 func (p Proposal) serverConfigMap() map[string]any {
 	out := map[string]any{"type": p.Transport.Type}
 	if p.Transport.URL != "" {
@@ -210,6 +219,7 @@ func (p Proposal) serverConfigMap() map[string]any {
 	return out
 }
 
+// serverConfigFromTransportSummary implements the server config from transport summary operation.
 func serverConfigFromTransportSummary(serverKey, summary string) (mcppkg.ServerConfig, bool) {
 	fields := strings.Fields(strings.TrimSpace(summary))
 	if len(fields) == 0 {
@@ -243,6 +253,7 @@ func serverConfigFromTransportSummary(serverKey, summary string) (mcppkg.ServerC
 	return cfg, true
 }
 
+// firstEntryString implements the first entry string operation.
 func firstEntryString(values map[string]any, keys ...string) string {
 	for _, key := range keys {
 		if value, ok := values[key]; ok {
@@ -254,6 +265,7 @@ func firstEntryString(values map[string]any, keys ...string) string {
 	return ""
 }
 
+// entryStringSlice implements the entry string slice operation.
 func entryStringSlice(value any) []string {
 	switch v := value.(type) {
 	case []string:
@@ -273,6 +285,7 @@ func entryStringSlice(value any) []string {
 	}
 }
 
+// entryStringMap implements the entry string map operation.
 func entryStringMap(value any) map[string]string {
 	switch v := value.(type) {
 	case map[string]string:
@@ -298,6 +311,7 @@ func entryStringMap(value any) map[string]string {
 	}
 }
 
+// randomToken implements the random token operation.
 func randomToken() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {

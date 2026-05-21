@@ -22,7 +22,7 @@ class _TasteCodeNewChatLanding extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: palette.darkPanels
               ? [palette.appBackground, palette.conversationBackground]
-              : const [Color(0xffffffff), Color(0xffeef7ff)],
+              : const [Color(0xffffffff), Color(0xffffffff)],
         ),
       ),
       child: LayoutBuilder(

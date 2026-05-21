@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// TestDotEnvValue verifies the behavior covered by dot env value.
 func TestDotEnvValue(t *testing.T) {
 	t.Run("from environment variable", func(t *testing.T) {
 		os.Setenv("DOTENV_TEST_KEY", "env-value")
@@ -170,6 +171,7 @@ KEY2=value2`
 	})
 }
 
+// TestReadEnvFile verifies the behavior covered by read env file.
 func TestReadEnvFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	envContent := `KEY1=value1
@@ -202,6 +204,7 @@ KEY2="value with spaces"
 	}
 }
 
+// TestParseDotenv verifies the behavior covered by parse dotenv.
 func TestParseDotenv(t *testing.T) {
 	// Matching Rust test: parse_dotenv_extracts_keys_handles_comments_quotes_and_export_prefix
 	body := `# this is a comment
@@ -243,6 +246,7 @@ NO_EQUALS_LINE
 	}
 }
 
+// TestLoadDotenvFile verifies the behavior covered by load dotenv file.
 func TestLoadDotenvFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	envPath := filepath.Join(tmpDir, ".env")

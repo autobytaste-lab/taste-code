@@ -171,6 +171,7 @@ func (c *LSPClient) dispatch(ctx context.Context, method string, params map[stri
 	return c.dispatchOneShot(ctx, method, params)
 }
 
+// LSPClient.dispatchOneShot implements the dispatch one shot operation for the LSPClient receiver.
 func (c *LSPClient) dispatchOneShot(ctx context.Context, method string, params map[string]interface{}) ([]map[string]interface{}, error) {
 	if c.cmdPath == "" {
 		return nil, fmt.Errorf("language server command path not configured")
@@ -269,6 +270,8 @@ func (c *LSPClient) dispatchOneShot(ctx context.Context, method string, params m
 	return results, nil
 }
 
+// LSPClient.dispatchPersistent implements the dispatch persistent operation for the LSPClient
+// receiver.
 func (c *LSPClient) dispatchPersistent(ctx context.Context, method string, params map[string]interface{}) ([]map[string]interface{}, error) {
 	if c.cmdPath == "" {
 		return nil, fmt.Errorf("language server command path not configured")
@@ -312,6 +315,8 @@ func (c *LSPClient) dispatchPersistent(ctx context.Context, method string, param
 	return lspResultToMaps(response.Result)
 }
 
+// LSPClient.ensurePersistentStartedLocked implements the ensure persistent started locked
+// operation for the LSPClient receiver.
 func (c *LSPClient) ensurePersistentStartedLocked(ctx context.Context, params map[string]interface{}) error {
 	if c.initialized && c.cmd != nil && c.stdin != nil && c.reader != nil {
 		return nil
@@ -374,6 +379,8 @@ func (c *LSPClient) ensurePersistentStartedLocked(ctx context.Context, params ma
 	return nil
 }
 
+// LSPClient.nextRequestIDLocked implements the next request id locked operation for the
+// LSPClient receiver.
 func (c *LSPClient) nextRequestIDLocked() int {
 	if c.nextID <= 0 {
 		c.nextID = 1
@@ -390,6 +397,7 @@ func (c *LSPClient) Close() error {
 	return c.closeLocked()
 }
 
+// LSPClient.closeLocked implements the close locked operation for the LSPClient receiver.
 func (c *LSPClient) closeLocked() error {
 	if c.stdin != nil && c.initialized {
 		id := c.nextRequestIDLocked()
@@ -410,6 +418,7 @@ func (c *LSPClient) closeLocked() error {
 	return nil
 }
 
+// writeLSPMessage implements the write lsp message operation.
 func writeLSPMessage(w io.Writer, msg lspJSONRPCMessage) error {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -422,10 +431,12 @@ func writeLSPMessage(w io.Writer, msg lspJSONRPCMessage) error {
 	return err
 }
 
+// readLSPResponse implements the read lsp response operation.
 func readLSPResponse(ctx context.Context, reader *bufio.Reader, id int) (*lspJSONRPCMessage, error) {
 	return readLSPResponseWithHandler(ctx, reader, id, nil)
 }
 
+// readLSPResponseWithHandler implements the read lsp response with handler operation.
 func readLSPResponseWithHandler(ctx context.Context, reader *bufio.Reader, id int, handler LSPNotificationHandler) (*lspJSONRPCMessage, error) {
 	for {
 		msg, err := readLSPMessage(ctx, reader)
@@ -441,6 +452,7 @@ func readLSPResponseWithHandler(ctx context.Context, reader *bufio.Reader, id in
 	}
 }
 
+// readLSPMessage implements the read lsp message operation.
 func readLSPMessage(ctx context.Context, reader *bufio.Reader) (*lspJSONRPCMessage, error) {
 	type result struct {
 		msg *lspJSONRPCMessage
@@ -460,6 +472,7 @@ func readLSPMessage(ctx context.Context, reader *bufio.Reader) (*lspJSONRPCMessa
 	}
 }
 
+// readLSPMessageBlocking implements the read lsp message blocking operation.
 func readLSPMessageBlocking(reader *bufio.Reader) (*lspJSONRPCMessage, error) {
 	contentLength := -1
 	for {
@@ -499,6 +512,7 @@ func readLSPMessageBlocking(reader *bufio.Reader) (*lspJSONRPCMessage, error) {
 	return &msg, nil
 }
 
+// messageIDMatches implements the message id matches operation.
 func messageIDMatches(got interface{}, expected int) bool {
 	switch v := got.(type) {
 	case float64:
@@ -516,6 +530,7 @@ func messageIDMatches(got interface{}, expected int) bool {
 	}
 }
 
+// lspResultToMaps implements the lsp result to maps operation.
 func lspResultToMaps(raw json.RawMessage) ([]map[string]interface{}, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
@@ -551,6 +566,7 @@ func lspResultToMaps(raw json.RawMessage) ([]map[string]interface{}, error) {
 	return nil, fmt.Errorf("unexpected LSP result shape")
 }
 
+// rootURIFromParams implements the root uri from params operation.
 func rootURIFromParams(params map[string]interface{}) interface{} {
 	textDocument, ok := params["textDocument"].(map[string]string)
 	if !ok {
@@ -572,6 +588,7 @@ func rootURIFromParams(params map[string]interface{}) interface{} {
 	return root.String()
 }
 
+// stderrSuffix implements the stderr suffix operation.
 func stderrSuffix(stderr string) string {
 	stderr = strings.TrimSpace(stderr)
 	if stderr == "" {
@@ -580,6 +597,7 @@ func stderrSuffix(stderr string) string {
 	return ": " + stderr
 }
 
+// waitForLanguageServerExit implements the wait for language server exit operation.
 func waitForLanguageServerExit(cmd *exec.Cmd, timeout time.Duration) {
 	done := make(chan struct{})
 	go func() {

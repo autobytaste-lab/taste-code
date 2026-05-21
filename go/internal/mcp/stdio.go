@@ -26,6 +26,7 @@ const (
 	StateDegraded // Server is running but responses are delayed/missing
 )
 
+// State.String returns the string representation used for display and logging.
 func (s State) String() string {
 	switch s {
 	case StateNew:
@@ -264,6 +265,7 @@ func (c *Client) readResponses(ctx context.Context) {
 	}
 }
 
+// Client.sendRequest implements the send request operation for the Client receiver.
 func (c *Client) sendRequest(msg Message) error {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -282,23 +284,27 @@ func (c *Client) sendRequest(msg Message) error {
 
 var idCounter int
 
+// nextID implements the next id operation.
 func nextID() int {
 	idCounter++
 	return idCounter
 }
 
+// intPtr implements the int ptr operation.
 func intPtr(v int) *int { return &v }
 
 type respCallback struct {
 	ch chan Message
 }
 
+// respWithCallback implements the resp with callback operation.
 func respWithCallback(id int, ch chan Message) Message {
 	// This is a simplified approach — in production you'd track pending requests
 	// by ID and route responses accordingly.
 	return Message{ID: intPtr(id)}
 }
 
+// stdioCommandArgs implements the stdio command args operation.
 func stdioCommandArgs(args []string) []string {
 	return append([]string(nil), args...)
 }

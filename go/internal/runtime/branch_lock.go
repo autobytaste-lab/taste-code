@@ -65,6 +65,7 @@ func DetectBranchLockCollisions(intents []BranchLockIntent) []BranchLockCollisio
 	return deduped
 }
 
+// branchLockCollisionEqual implements the branch lock collision equal operation.
 func branchLockCollisionEqual(a, b BranchLockCollision) bool {
 	if a.Branch != b.Branch || a.Module != b.Module || len(a.LaneIDs) != len(b.LaneIDs) {
 		return false
@@ -77,6 +78,7 @@ func branchLockCollisionEqual(a, b BranchLockCollision) bool {
 	return true
 }
 
+// overlappingModules implements the overlapping modules operation.
 func overlappingModules(left, right []string) []string {
 	var overlaps []string
 	for _, l := range left {
@@ -96,14 +98,17 @@ func overlappingModules(left, right []string) []string {
 	return deduped
 }
 
+// modulesOverlap implements the modules overlap operation.
 func modulesOverlap(left, right string) bool {
 	return left == right || startsWithSlash(left, right) || startsWithSlash(right, left)
 }
 
+// startsWithSlash implements the starts with slash operation.
 func startsWithSlash(prefix, full string) bool {
 	return len(full) > len(prefix)+1 && full[:len(prefix)+1] == prefix+"/"
 }
 
+// sharedScope implements the shared scope operation.
 func sharedScope(left, right string) string {
 	if startsWithSlash(right, left) || left == right {
 		return right

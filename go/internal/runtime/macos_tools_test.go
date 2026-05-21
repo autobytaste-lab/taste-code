@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestMacOSToolsRegisteredWithExpectedPermissions verifies the behavior covered by mac os
+// tools registered with expected permissions.
 func TestMacOSToolsRegisteredWithExpectedPermissions(t *testing.T) {
 	specs := mvpToolSpecsByName()
 	for _, name := range []string{"macos_system_profiler", "macos_spotlight_search", "macos_app_list", "macos_open"} {
@@ -29,6 +31,7 @@ func TestMacOSToolsRegisteredWithExpectedPermissions(t *testing.T) {
 	}
 }
 
+// TestMacOSToolsHostCompatibility verifies the behavior covered by mac os tools host compatibility.
 func TestMacOSToolsHostCompatibility(t *testing.T) {
 	for _, name := range []string{"macos_system_profiler", "macos_spotlight_search", "macos_app_list", "macos_open"} {
 		got := isHostCompatibleToolName(name)
@@ -39,6 +42,7 @@ func TestMacOSToolsHostCompatibility(t *testing.T) {
 	}
 }
 
+// TestMacOSToolAliasesNormalize verifies the behavior covered by mac os tool aliases normalize.
 func TestMacOSToolAliasesNormalize(t *testing.T) {
 	tests := map[string]string{
 		"macOSOpen":            "macos_open",
@@ -53,6 +57,7 @@ func TestMacOSToolAliasesNormalize(t *testing.T) {
 	}
 }
 
+// TestMacOSPathResolution verifies the behavior covered by mac os path resolution.
 func TestMacOSPathResolution(t *testing.T) {
 	base := t.TempDir()
 	got, err := resolveMacOSPath(base, "README.md")
@@ -65,6 +70,8 @@ func TestMacOSPathResolution(t *testing.T) {
 	}
 }
 
+// TestMacOSSystemProfilerDataTypeValidation verifies the behavior covered by mac os system
+// profiler data type validation.
 func TestMacOSSystemProfilerDataTypeValidation(t *testing.T) {
 	if !isSafeSystemProfilerDataType("SPHardwareDataType") {
 		t.Fatal("expected SPHardwareDataType to be valid")
@@ -74,6 +81,7 @@ func TestMacOSSystemProfilerDataTypeValidation(t *testing.T) {
 	}
 }
 
+// TestMacOSScreenRecordRegistered verifies the behavior covered by mac os screen record registered.
 func TestMacOSScreenRecordRegistered(t *testing.T) {
 	specs := mvpToolSpecsByName()
 	spec, ok := specs["macos_screen_record"]
@@ -93,6 +101,7 @@ func TestMacOSScreenRecordRegistered(t *testing.T) {
 	}
 }
 
+// TestMacOSScreenRecordHelpers verifies the behavior covered by mac os screen record helpers.
 func TestMacOSScreenRecordHelpers(t *testing.T) {
 	base := t.TempDir()
 	got, err := resolveMacOSRecordingOutputPath(base, "captures/demo")
@@ -111,6 +120,8 @@ func TestMacOSScreenRecordHelpers(t *testing.T) {
 	}
 }
 
+// TestMacOSVMServiceScreenshotRegistered verifies the behavior covered by mac osvm service
+// screenshot registered.
 func TestMacOSVMServiceScreenshotRegistered(t *testing.T) {
 	specs := mvpToolSpecsByName()
 	spec, ok := specs["macos_vm_service_screenshot"]
@@ -130,6 +141,8 @@ func TestMacOSVMServiceScreenshotRegistered(t *testing.T) {
 	}
 }
 
+// TestMacOSVMServiceScreenshotHelpers verifies the behavior covered by mac osvm service
+// screenshot helpers.
 func TestMacOSVMServiceScreenshotHelpers(t *testing.T) {
 	base := t.TempDir()
 	got, err := resolveMacOSVMScreenshotOutputPath(base, "captures/app")
@@ -166,6 +179,8 @@ func TestMacOSVMServiceScreenshotHelpers(t *testing.T) {
 	}
 }
 
+// TestNormalizeVMServiceWebSocketURI verifies the behavior covered by normalize vm service web
+// socket uri.
 func TestNormalizeVMServiceWebSocketURI(t *testing.T) {
 	tests := map[string]string{
 		"http://127.0.0.1:12345/abc=/":   "ws://127.0.0.1:12345/abc=/ws",
@@ -189,6 +204,8 @@ func TestNormalizeVMServiceWebSocketURI(t *testing.T) {
 	}
 }
 
+// TestExtractVMServiceScreenshotBase64 verifies the behavior covered by extract vm service
+// screenshot base 64.
 func TestExtractVMServiceScreenshotBase64(t *testing.T) {
 	for _, result := range []map[string]interface{}{
 		{"screenshot": "abc"},
@@ -210,6 +227,8 @@ func TestExtractVMServiceScreenshotBase64(t *testing.T) {
 	}
 }
 
+// TestMacOSVMServiceScreenshotImagePaths verifies the behavior covered by mac osvm service
+// screenshot image paths.
 func TestMacOSVMServiceScreenshotImagePaths(t *testing.T) {
 	base := t.TempDir()
 	shot := filepath.Join(base, "shot.png")

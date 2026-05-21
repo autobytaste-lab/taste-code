@@ -27,6 +27,7 @@ type EmbeddingConfig struct {
 	Dimensions int
 }
 
+// ConfigForRoot implements the config for root operation.
 func ConfigForRoot(root string) Config {
 	cfg := Config{Enabled: true}
 	root, err := ResolveRoot(root)
@@ -51,6 +52,7 @@ func ConfigForRoot(root string) Config {
 	return cfg
 }
 
+// configPathsForRoot implements the config paths for root operation.
 func configPathsForRoot(root string) []string {
 	paths := []string{}
 	if configHome := defaultConfigHome(); configHome != "" {
@@ -67,6 +69,7 @@ func configPathsForRoot(root string) []string {
 	return paths
 }
 
+// defaultConfigHome implements the default config home operation.
 func defaultConfigHome() string {
 	if home := strings.TrimSpace(os.Getenv("TASTECODE_CONFIG_HOME")); home != "" {
 		return home
@@ -77,6 +80,7 @@ func defaultConfigHome() string {
 	return ""
 }
 
+// applyKnowledgeGraphConfigMap implements the apply knowledge graph config map operation.
 func applyKnowledgeGraphConfigMap(cfg *Config, kg map[string]interface{}) {
 	if enabled, ok := kg["enabled"].(bool); ok {
 		cfg.Enabled = enabled
@@ -107,6 +111,7 @@ func applyKnowledgeGraphConfigMap(cfg *Config, kg map[string]interface{}) {
 	}
 }
 
+// applyEmbeddingConfigMap implements the apply embedding config map operation.
 func applyEmbeddingConfigMap(cfg *EmbeddingConfig, embeddings map[string]interface{}) {
 	if enabled, ok := embeddings["enabled"].(bool); ok {
 		cfg.Enabled = enabled
@@ -125,10 +130,12 @@ func applyEmbeddingConfigMap(cfg *EmbeddingConfig, embeddings map[string]interfa
 	}
 }
 
+// GraphEnabled implements the graph enabled operation.
 func GraphEnabled(root string) bool {
 	return ConfigForRoot(root).Enabled
 }
 
+// configuredGraphDir implements the configured graph dir operation.
 func configuredGraphDir(root string) string {
 	cfg := ConfigForRoot(root)
 	if strings.TrimSpace(cfg.StorageDir) == "" {
@@ -140,6 +147,7 @@ func configuredGraphDir(root string) string {
 	return filepath.Join(root, cfg.StorageDir)
 }
 
+// allowedLanguageSet implements the allowed language set operation.
 func allowedLanguageSet(root string) map[string]bool {
 	languages := ConfigForRoot(root).Languages
 	if len(languages) == 0 {
@@ -154,6 +162,7 @@ func allowedLanguageSet(root string) map[string]bool {
 	return allowed
 }
 
+// cleanLanguages implements the clean languages operation.
 func cleanLanguages(values []string) []string {
 	seen := map[string]bool{}
 	var cleaned []string
@@ -168,6 +177,7 @@ func cleanLanguages(values []string) []string {
 	return cleaned
 }
 
+// interfaceStringSlice implements the interface string slice operation.
 func interfaceStringSlice(values []interface{}) []string {
 	result := make([]string, 0, len(values))
 	for _, value := range values {
@@ -178,6 +188,7 @@ func interfaceStringSlice(values []interface{}) []string {
 	return result
 }
 
+// firstStringValue implements the first string value operation.
 func firstStringValue(values map[string]interface{}, keys ...string) string {
 	for _, key := range keys {
 		if value, ok := values[key].(string); ok {
@@ -189,6 +200,7 @@ func firstStringValue(values map[string]interface{}, keys ...string) string {
 	return ""
 }
 
+// intFromJSONValue implements the int from json value operation.
 func intFromJSONValue(value interface{}) (int, bool) {
 	switch n := value.(type) {
 	case int:
@@ -200,6 +212,7 @@ func intFromJSONValue(value interface{}) (int, bool) {
 	}
 }
 
+// firstNonEmpty implements the first non empty operation.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {

@@ -28,6 +28,7 @@ type Status struct {
 	LastError       string   `json:"lastError,omitempty"`
 }
 
+// DisabledStatus implements the disabled status operation.
 func DisabledStatus() Status {
 	return Status{Enabled: false, State: StateDisabled}
 }

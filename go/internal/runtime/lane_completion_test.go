@@ -4,6 +4,7 @@ import (
 	"testing"
 )
 
+// TestLaneBlockerString verifies the behavior covered by lane blocker string.
 func TestLaneBlockerString(t *testing.T) {
 	tests := []struct {
 		blocker  LaneBlocker
@@ -30,6 +31,7 @@ func TestLaneBlockerString(t *testing.T) {
 	}
 }
 
+// TestReviewStatusString verifies the behavior covered by review status string.
 func TestReviewStatusString(t *testing.T) {
 	tests := []struct {
 		status   ReviewStatus
@@ -51,6 +53,7 @@ func TestReviewStatusString(t *testing.T) {
 	}
 }
 
+// TestDiffScopeString verifies the behavior covered by diff scope string.
 func TestDiffScopeString(t *testing.T) {
 	tests := []struct {
 		scope    DiffScope
@@ -71,6 +74,7 @@ func TestDiffScopeString(t *testing.T) {
 	}
 }
 
+// TestPolicyActionString verifies the behavior covered by policy action string.
 func TestPolicyActionString(t *testing.T) {
 	tests := []struct {
 		action   PolicyAction
@@ -94,6 +98,8 @@ func TestPolicyActionString(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_AllConditionsMet verifies the behavior covered by detect lane
+// completion all conditions met.
 func TestDetectLaneCompletion_AllConditionsMet(t *testing.T) {
 	output := &AgentOutput{
 		AgentID:      "test-lane-1",
@@ -119,6 +125,8 @@ func TestDetectLaneCompletion_AllConditionsMet(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_CaseInsensitiveStatus verifies the behavior covered by detect lane
+// completion case insensitive status.
 func TestDetectLaneCompletion_CaseInsensitiveStatus(t *testing.T) {
 	tests := []struct {
 		status string
@@ -147,6 +155,8 @@ func TestDetectLaneCompletion_CaseInsensitiveStatus(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_ErrorPresent verifies the behavior covered by detect lane
+// completion error present.
 func TestDetectLaneCompletion_ErrorPresent(t *testing.T) {
 	errMsg := "Build failed"
 	output := &AgentOutput{
@@ -162,6 +172,8 @@ func TestDetectLaneCompletion_ErrorPresent(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_EmptyError verifies the behavior covered by detect lane completion
+// empty error.
 func TestDetectLaneCompletion_EmptyError(t *testing.T) {
 	errMsg := ""
 	output := &AgentOutput{
@@ -177,6 +189,8 @@ func TestDetectLaneCompletion_EmptyError(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_NullError verifies the behavior covered by detect lane completion
+// null error.
 func TestDetectLaneCompletion_NullError(t *testing.T) {
 	output := &AgentOutput{
 		AgentID:      "test-lane-1",
@@ -191,6 +205,8 @@ func TestDetectLaneCompletion_NullError(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_NotFinished verifies the behavior covered by detect lane completion
+// not finished.
 func TestDetectLaneCompletion_NotFinished(t *testing.T) {
 	output := &AgentOutput{
 		AgentID:      "test-lane-1",
@@ -204,6 +220,8 @@ func TestDetectLaneCompletion_NotFinished(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_CurrentBlocker verifies the behavior covered by detect lane
+// completion current blocker.
 func TestDetectLaneCompletion_CurrentBlocker(t *testing.T) {
 	blocker := "trust_gate"
 	output := &AgentOutput{
@@ -219,6 +237,8 @@ func TestDetectLaneCompletion_CurrentBlocker(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_EmptyCurrentBlocker verifies the behavior covered by detect lane
+// completion empty current blocker.
 func TestDetectLaneCompletion_EmptyCurrentBlocker(t *testing.T) {
 	blocker := ""
 	output := &AgentOutput{
@@ -234,6 +254,8 @@ func TestDetectLaneCompletion_EmptyCurrentBlocker(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_NullCurrentBlocker verifies the behavior covered by detect lane
+// completion null current blocker.
 func TestDetectLaneCompletion_NullCurrentBlocker(t *testing.T) {
 	output := &AgentOutput{
 		AgentID:        "test-lane-1",
@@ -248,6 +270,8 @@ func TestDetectLaneCompletion_NullCurrentBlocker(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_TestsNotGreen verifies the behavior covered by detect lane
+// completion tests not green.
 func TestDetectLaneCompletion_TestsNotGreen(t *testing.T) {
 	output := &AgentOutput{
 		AgentID:      "test-lane-1",
@@ -261,6 +285,8 @@ func TestDetectLaneCompletion_TestsNotGreen(t *testing.T) {
 	}
 }
 
+// TestDetectLaneCompletion_NotPushed verifies the behavior covered by detect lane completion
+// not pushed.
 func TestDetectLaneCompletion_NotPushed(t *testing.T) {
 	output := &AgentOutput{
 		AgentID:      "test-lane-1",
@@ -274,6 +300,8 @@ func TestDetectLaneCompletion_NotPushed(t *testing.T) {
 	}
 }
 
+// TestEvaluateCompletedLane_TriggersCloseout verifies the behavior covered by evaluate
+// completed lane triggers closeout.
 func TestEvaluateCompletedLane_TriggersCloseout(t *testing.T) {
 	context := &LaneContext{
 		LaneID:       "completed-lane",
@@ -305,6 +333,8 @@ func TestEvaluateCompletedLane_TriggersCloseout(t *testing.T) {
 	}
 }
 
+// TestEvaluateCompletedLane_NoActionsWhenNotComplete verifies the behavior covered by evaluate
+// completed lane no actions when not complete.
 func TestEvaluateCompletedLane_NoActionsWhenNotComplete(t *testing.T) {
 	context := &LaneContext{
 		LaneID:       "incomplete-lane",
@@ -321,6 +351,8 @@ func TestEvaluateCompletedLane_NoActionsWhenNotComplete(t *testing.T) {
 	}
 }
 
+// TestEvaluateCompletedLane_NoActionsWhenRed verifies the behavior covered by evaluate
+// completed lane no actions when red.
 func TestEvaluateCompletedLane_NoActionsWhenRed(t *testing.T) {
 	context := &LaneContext{
 		LaneID:       "red-lane",
@@ -342,6 +374,7 @@ func TestEvaluateCompletedLane_NoActionsWhenRed(t *testing.T) {
 	}
 }
 
+// TestIsLaneComplete verifies the behavior covered by is lane complete.
 func TestIsLaneComplete(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -420,6 +453,7 @@ func TestIsLaneComplete(t *testing.T) {
 	}
 }
 
+// TestGetLaneCompletionActions verifies the behavior covered by get lane completion actions.
 func TestGetLaneCompletionActions(t *testing.T) {
 	context := &LaneContext{
 		LaneID:       "completed-lane",
@@ -446,6 +480,8 @@ func TestGetLaneCompletionActions(t *testing.T) {
 	}
 }
 
+// TestGetLaneCompletionActions_NotComplete verifies the behavior covered by get lane
+// completion actions not complete.
 func TestGetLaneCompletionActions_NotComplete(t *testing.T) {
 	context := &LaneContext{
 		LaneID:       "incomplete-lane",
@@ -462,6 +498,8 @@ func TestGetLaneCompletionActions_NotComplete(t *testing.T) {
 	}
 }
 
+// TestLanePolicyEngine_EvaluateByPriority verifies the behavior covered by lane policy engine
+// evaluate by priority.
 func TestLanePolicyEngine_EvaluateByPriority(t *testing.T) {
 	engine := NewLanePolicyEngine([]LanePolicyRule{
 		NewLanePolicyRule(
@@ -501,6 +539,8 @@ func TestLanePolicyEngine_EvaluateByPriority(t *testing.T) {
 	}
 }
 
+// TestLanePolicyEngine_NoMatchingConditions verifies the behavior covered by lane policy
+// engine no matching conditions.
 func TestLanePolicyEngine_NoMatchingConditions(t *testing.T) {
 	engine := NewLanePolicyEngine([]LanePolicyRule{
 		NewLanePolicyRule(
@@ -526,6 +566,8 @@ func TestLanePolicyEngine_NoMatchingConditions(t *testing.T) {
 	}
 }
 
+// TestLanePolicyEngine_FreshBranchCondition verifies the behavior covered by lane policy
+// engine fresh branch condition.
 func TestLanePolicyEngine_FreshBranchCondition(t *testing.T) {
 	engine := NewLanePolicyEngine([]LanePolicyRule{
 		NewLanePolicyRule(
@@ -560,6 +602,8 @@ func TestLanePolicyEngine_FreshBranchCondition(t *testing.T) {
 	}
 }
 
+// TestLanePolicyEngine_ScopedDiffCondition verifies the behavior covered by lane policy engine
+// scoped diff condition.
 func TestLanePolicyEngine_ScopedDiffCondition(t *testing.T) {
 	engine := NewLanePolicyEngine([]LanePolicyRule{
 		NewLanePolicyRule(
@@ -601,6 +645,7 @@ func TestLanePolicyEngine_ScopedDiffCondition(t *testing.T) {
 	}
 }
 
+// TestNewLanePolicyRule verifies the behavior covered by new lane policy rule.
 func TestNewLanePolicyRule(t *testing.T) {
 	rule := NewLanePolicyRule(
 		"test-rule",
@@ -623,6 +668,7 @@ func TestNewLanePolicyRule(t *testing.T) {
 	}
 }
 
+// TestAgentOutput_JSONTags verifies the behavior covered by agent output json tags.
 func TestAgentOutput_JSONTags(t *testing.T) {
 	output := AgentOutput{
 		AgentID:      "test-123",
@@ -643,6 +689,7 @@ func TestAgentOutput_JSONTags(t *testing.T) {
 	}
 }
 
+// TestLaneContext_JSONTags verifies the behavior covered by lane context json tags.
 func TestLaneContext_JSONTags(t *testing.T) {
 	context := LaneContext{
 		LaneID:          "lane-abc",

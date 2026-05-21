@@ -24,6 +24,7 @@ type McpWebSocketClient struct {
 	conn *websocket.Conn
 }
 
+// NewMcpWebSocketClient constructs and returns mcp web socket client.
 func NewMcpWebSocketClient(serverName, url string, headers map[string]string, headersHelper string, timeoutMs uint64) *McpWebSocketClient {
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 	if timeout <= 0 {
@@ -42,6 +43,7 @@ func NewMcpWebSocketClient(serverName, url string, headers map[string]string, he
 	}
 }
 
+// McpWebSocketClient.Connect implements the connect operation for the McpWebSocketClient receiver.
 func (c *McpWebSocketClient) Connect(ctx context.Context) error {
 	if strings.TrimSpace(c.url) == "" {
 		return fmt.Errorf("remote MCP WebSocket URL is empty")
@@ -68,6 +70,7 @@ func (c *McpWebSocketClient) Connect(ctx context.Context) error {
 	return nil
 }
 
+// McpWebSocketClient.Call implements the call operation for the McpWebSocketClient receiver.
 func (c *McpWebSocketClient) Call(ctx context.Context, req JsonRpcRequest) (*JsonRpcResponse, error) {
 	conn, err := c.connection(ctx)
 	if err != nil {
@@ -103,6 +106,7 @@ func (c *McpWebSocketClient) Call(ctx context.Context, req JsonRpcRequest) (*Jso
 	}
 }
 
+// McpWebSocketClient.Notify implements the notify operation for the McpWebSocketClient receiver.
 func (c *McpWebSocketClient) Notify(ctx context.Context, notification JsonRpcNotification) error {
 	conn, err := c.connection(ctx)
 	if err != nil {
@@ -123,6 +127,7 @@ func (c *McpWebSocketClient) Notify(ctx context.Context, notification JsonRpcNot
 	return nil
 }
 
+// McpWebSocketClient.Close closes resources used by close for the McpWebSocketClient receiver.
 func (c *McpWebSocketClient) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -134,6 +139,8 @@ func (c *McpWebSocketClient) Close() error {
 	return err
 }
 
+// McpWebSocketClient.connection implements the connection operation for the McpWebSocketClient
+// receiver.
 func (c *McpWebSocketClient) connection(ctx context.Context) (*websocket.Conn, error) {
 	c.mu.Lock()
 	conn := c.conn
@@ -152,6 +159,8 @@ func (c *McpWebSocketClient) connection(ctx context.Context) (*websocket.Conn, e
 	return c.conn, nil
 }
 
+// McpWebSocketClient.resolvedHeaders implements the resolved headers operation for the
+// McpWebSocketClient receiver.
 func (c *McpWebSocketClient) resolvedHeaders(ctx context.Context) (map[string]string, error) {
 	headers := make(map[string]string, len(c.headers))
 	for key, value := range c.headers {

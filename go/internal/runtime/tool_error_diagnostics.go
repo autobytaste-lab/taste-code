@@ -171,6 +171,8 @@ func (r *ToolErrorDiagnosticsRecorder) RecordToolFailure(event ToolErrorDiagnost
 	return r.maybeNotifyThreshold(dir, summaryPath, reportPath, event, summary)
 }
 
+// ToolErrorDiagnosticsRecorder.maybeNotifyThreshold implements the maybe notify threshold
+// operation for the ToolErrorDiagnosticsRecorder receiver.
 func (r *ToolErrorDiagnosticsRecorder) maybeNotifyThreshold(dir, summaryPath, reportPath string, event ToolErrorDiagnosticEvent, summary ToolErrorDiagnosticsSummary) error {
 	threshold := r.notificationThreshold
 	if threshold <= 0 {
@@ -219,6 +221,8 @@ func (r *ToolErrorDiagnosticsRecorder) maybeNotifyThreshold(dir, summaryPath, re
 	return nil
 }
 
+// appendToolErrorDiagnosticNotification implements the append tool error diagnostic
+// notification operation.
 func appendToolErrorDiagnosticNotification(path string, notification ToolErrorDiagnosticNotification) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
@@ -235,6 +239,8 @@ func appendToolErrorDiagnosticNotification(path string, notification ToolErrorDi
 	return nil
 }
 
+// ToolErrorDiagnosticsRecorder.completeEvent implements the complete event operation for the
+// ToolErrorDiagnosticsRecorder receiver.
 func (r *ToolErrorDiagnosticsRecorder) completeEvent(event ToolErrorDiagnosticEvent) ToolErrorDiagnosticEvent {
 	if event.SessionID == "" {
 		event.SessionID = r.sessionID
@@ -267,6 +273,8 @@ func (r *ToolErrorDiagnosticsRecorder) completeEvent(event ToolErrorDiagnosticEv
 	return event
 }
 
+// ToolErrorDiagnosticsRecorder.dir implements the dir operation for the
+// ToolErrorDiagnosticsRecorder receiver.
 func (r *ToolErrorDiagnosticsRecorder) dir(sessionID string) string {
 	if root := strings.TrimSpace(r.diagnosticsRoot); root != "" {
 		return filepath.Join(root, sessionID)
@@ -277,6 +285,7 @@ func (r *ToolErrorDiagnosticsRecorder) dir(sessionID string) string {
 	return filepath.Join(r.workspaceRoot, ".tastecode", "doctor", sessionID)
 }
 
+// appendToolErrorDiagnosticEvent implements the append tool error diagnostic event operation.
 func appendToolErrorDiagnosticEvent(path string, event ToolErrorDiagnosticEvent) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
@@ -293,6 +302,7 @@ func appendToolErrorDiagnosticEvent(path string, event ToolErrorDiagnosticEvent)
 	return nil
 }
 
+// readToolErrorDiagnosticsSummary implements the read tool error diagnostics summary operation.
 func readToolErrorDiagnosticsSummary(path string) (ToolErrorDiagnosticsSummary, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -311,6 +321,7 @@ func readToolErrorDiagnosticsSummary(path string) (ToolErrorDiagnosticsSummary, 
 	return summary, nil
 }
 
+// upsertToolErrorDiagnosticIssue implements the upsert tool error diagnostic issue operation.
 func upsertToolErrorDiagnosticIssue(summary ToolErrorDiagnosticsSummary, event ToolErrorDiagnosticEvent) ToolErrorDiagnosticsSummary {
 	summary.SessionID = event.SessionID
 	summary.WorkspaceRoot = event.WorkspaceRoot
@@ -350,6 +361,7 @@ func upsertToolErrorDiagnosticIssue(summary ToolErrorDiagnosticsSummary, event T
 	return summary
 }
 
+// latestDiagnosticOutput implements the latest diagnostic output operation.
 func latestDiagnosticOutput(event ToolErrorDiagnosticEvent) string {
 	if event.FailureOutput != "" {
 		return event.FailureOutput
@@ -357,6 +369,7 @@ func latestDiagnosticOutput(event ToolErrorDiagnosticEvent) string {
 	return event.RawOutput
 }
 
+// appendBoundedExamples implements the append bounded examples operation.
 func appendBoundedExamples(examples []uint64, sequence uint64) []uint64 {
 	examples = append(examples, sequence)
 	if len(examples) <= 10 {
@@ -365,6 +378,7 @@ func appendBoundedExamples(examples []uint64, sequence uint64) []uint64 {
 	return append([]uint64(nil), examples[len(examples)-10:]...)
 }
 
+// writeToolErrorDiagnosticsSummary implements the write tool error diagnostics summary operation.
 func writeToolErrorDiagnosticsSummary(path string, summary ToolErrorDiagnosticsSummary) error {
 	data, err := json.MarshalIndent(summary, "", "  ")
 	if err != nil {
@@ -458,6 +472,7 @@ func WriteToolErrorDiagnosticsBugReport(path string, summary ToolErrorDiagnostic
 	return os.WriteFile(path, []byte(b.String()), 0644)
 }
 
+// sortToolErrorDiagnosticIssues implements the sort tool error diagnostic issues operation.
 func sortToolErrorDiagnosticIssues(issues []ToolErrorDiagnosticIssue) {
 	sort.SliceStable(issues, func(i, j int) bool {
 		if issues[i].Count == issues[j].Count {
@@ -467,6 +482,7 @@ func sortToolErrorDiagnosticIssues(issues []ToolErrorDiagnosticIssue) {
 	})
 }
 
+// writeReportField implements the write report field operation.
 func writeReportField(b *strings.Builder, label, value string) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -475,6 +491,7 @@ func writeReportField(b *strings.Builder, label, value string) {
 	fmt.Fprintf(b, "- %s: %s\n", label, compactReportValue(value, 500))
 }
 
+// compactReportValue implements the compact report value operation.
 func compactReportValue(value string, limit int) string {
 	value = strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 	if limit > 0 && len(value) > limit {
@@ -483,6 +500,7 @@ func compactReportValue(value string, limit int) string {
 	return value
 }
 
+// formatDiagnosticBytes implements the format diagnostic bytes operation.
 func formatDiagnosticBytes(value uint64) string {
 	const mib = 1024 * 1024
 	if value < mib {
@@ -491,6 +509,7 @@ func formatDiagnosticBytes(value uint64) string {
 	return fmt.Sprintf("%.1f MiB", float64(value)/mib)
 }
 
+// firstNonEmptyDiagnosticString implements the first non empty diagnostic string operation.
 func firstNonEmptyDiagnosticString(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -500,6 +519,7 @@ func firstNonEmptyDiagnosticString(values ...string) string {
 	return ""
 }
 
+// normalizeToolError implements the normalize tool error operation.
 func normalizeToolError(errText, workspaceRoot, sessionID string) string {
 	normalized := strings.TrimSpace(errText)
 	if workspaceRoot != "" {
@@ -530,10 +550,12 @@ var (
 	lineColumnPattern   = regexp.MustCompile(`:(\d+):(\d+)\b`)
 )
 
+// toolErrorFingerprint implements the tool error fingerprint operation.
 func toolErrorFingerprint(canonicalToolName, normalizedError string) string {
 	return strings.TrimSpace(canonicalToolName) + ":" + strings.TrimSpace(normalizedError)
 }
 
+// categorizeToolError implements the categorize tool error operation.
 func categorizeToolError(errText string) string {
 	lower := strings.ToLower(errText)
 	switch {

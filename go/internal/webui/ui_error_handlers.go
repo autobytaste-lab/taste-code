@@ -14,6 +14,7 @@ import (
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 )
 
+// Server.handleUIErrors implements the handle ui errors operation for the Server receiver.
 func (s *Server) handleUIErrors(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -41,6 +42,7 @@ func (s *Server) handleUIErrors(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.recordUIError implements the record ui error operation for the Server receiver.
 func (s *Server) recordUIError(req uiErrorRequest) (uiErrorDTO, error) {
 	timestamp := strings.TrimSpace(req.Timestamp)
 	if timestamp == "" {
@@ -83,6 +85,8 @@ func (s *Server) recordUIError(req uiErrorRequest) (uiErrorDTO, error) {
 	return entry, nil
 }
 
+// Server.uiErrorDiagnosticsSessionID implements the ui error diagnostics session id operation
+// for the Server receiver.
 func (s *Server) uiErrorDiagnosticsSessionID(chatID string) string {
 	if s == nil {
 		return "tastecode_ui"
@@ -96,6 +100,8 @@ func (s *Server) uiErrorDiagnosticsSessionID(chatID string) string {
 	return "tastecode_ui"
 }
 
+// Server.recordUIErrorDiagnostics implements the record ui error diagnostics operation for the
+// Server receiver.
 func (s *Server) recordUIErrorDiagnostics(entry uiErrorDTO) {
 	if s == nil || strings.TrimSpace(entry.Message) == "" {
 		return
@@ -134,6 +140,7 @@ func (s *Server) recordUIErrorDiagnostics(entry uiErrorDTO) {
 	}
 }
 
+// Server.peekUIErrors implements the peek ui errors operation for the Server receiver.
 func (s *Server) peekUIErrors() []uiErrorDTO {
 	if errors, _ := s.peekUIErrorsFromDiagnostics(50); len(errors) > 0 {
 		return errors
@@ -151,6 +158,8 @@ func (s *Server) peekUIErrors() []uiErrorDTO {
 	return append([]uiErrorDTO(nil), s.uiErrors...)
 }
 
+// Server.peekUIErrorsFromDiagnostics implements the peek ui errors from diagnostics operation
+// for the Server receiver.
 func (s *Server) peekUIErrorsFromDiagnostics(limit int) ([]uiErrorDTO, uint64) {
 	if s == nil || limit == 0 {
 		return nil, 0
@@ -203,6 +212,8 @@ func (s *Server) peekUIErrorsFromDiagnostics(limit int) ([]uiErrorDTO, uint64) {
 	return errors, maxSequence
 }
 
+// readUIErrorDiagnosticsDrainedThrough implements the read ui error diagnostics drained
+// through operation.
 func readUIErrorDiagnosticsDrainedThrough(dir string) (uint64, bool) {
 	data, err := os.ReadFile(filepath.Join(dir, "ui_errors_drained_through"))
 	if err != nil {
@@ -215,6 +226,8 @@ func readUIErrorDiagnosticsDrainedThrough(dir string) (uint64, bool) {
 	return value, true
 }
 
+// writeUIErrorDiagnosticsDrainedThrough implements the write ui error diagnostics drained
+// through operation.
 func writeUIErrorDiagnosticsDrainedThrough(dir string, sequence uint64) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		logger.Default().Error("webui.ui_error_diagnostics_drain_marker_dir_failed", err, "dir", dir)
@@ -225,6 +238,7 @@ func writeUIErrorDiagnosticsDrainedThrough(dir string, sequence uint64) {
 	}
 }
 
+// uiErrorDTOFromDiagnosticEvent implements the ui error dto from diagnostic event operation.
 func uiErrorDTOFromDiagnosticEvent(event runtimepkg.ToolErrorDiagnosticEvent) uiErrorDTO {
 	metadata := map[string]string{}
 	_ = json.Unmarshal([]byte(event.Input), &metadata)
@@ -246,6 +260,7 @@ func uiErrorDTOFromDiagnosticEvent(event runtimepkg.ToolErrorDiagnosticEvent) ui
 	}
 }
 
+// Server.drainUIErrorSummary implements the drain ui error summary operation for the Server receiver.
 func (s *Server) drainUIErrorSummary() *uiErrorSummaryDTO {
 	if errors, maxSequence := s.peekUIErrorsFromDiagnostics(50); len(errors) > 0 {
 		workspaceRoot := strings.TrimSpace(s.cfg.CWD)
@@ -276,6 +291,8 @@ func (s *Server) drainUIErrorSummary() *uiErrorSummaryDTO {
 	return summarizeUIErrors(errors)
 }
 
+// Server.discardLegacyUIErrors implements the discard legacy ui errors operation for the
+// Server receiver.
 func (s *Server) discardLegacyUIErrors() {
 	if s == nil {
 		return
@@ -291,6 +308,7 @@ func (s *Server) discardLegacyUIErrors() {
 	s.uiErrorMu.Unlock()
 }
 
+// runtimeUIErrorFromDTO implements the runtime ui error from dto operation.
 func runtimeUIErrorFromDTO(entry uiErrorDTO) runtimepkg.RuntimeUIErrorRecord {
 	return runtimepkg.RuntimeUIErrorRecord{
 		ID:        entry.ID,
@@ -306,6 +324,7 @@ func runtimeUIErrorFromDTO(entry uiErrorDTO) runtimepkg.RuntimeUIErrorRecord {
 	}
 }
 
+// uiErrorDTOFromRuntime implements the ui error dto from runtime operation.
 func uiErrorDTOFromRuntime(record runtimepkg.RuntimeUIErrorRecord) uiErrorDTO {
 	return uiErrorDTO{
 		ID:        record.ID,
@@ -321,6 +340,7 @@ func uiErrorDTOFromRuntime(record runtimepkg.RuntimeUIErrorRecord) uiErrorDTO {
 	}
 }
 
+// uiErrorDTOsFromRuntime implements the ui error dt os from runtime operation.
 func uiErrorDTOsFromRuntime(records []runtimepkg.RuntimeUIErrorRecord) []uiErrorDTO {
 	errors := make([]uiErrorDTO, 0, len(records))
 	for _, record := range records {
@@ -329,6 +349,7 @@ func uiErrorDTOsFromRuntime(records []runtimepkg.RuntimeUIErrorRecord) []uiError
 	return errors
 }
 
+// summarizeUIErrors implements the summarize ui errors operation.
 func summarizeUIErrors(errors []uiErrorDTO) *uiErrorSummaryDTO {
 	count := len(errors)
 	first := errors[0]
@@ -342,6 +363,7 @@ func summarizeUIErrors(errors []uiErrorDTO) *uiErrorSummaryDTO {
 	}
 }
 
+// plural implements the plural operation.
 func plural(count int) string {
 	if count == 1 {
 		return ""
@@ -349,6 +371,7 @@ func plural(count int) string {
 	return "s"
 }
 
+// truncateUIErrorField implements the truncate ui error field operation.
 func truncateUIErrorField(value string, limit int) string {
 	value = strings.TrimSpace(value)
 	if limit <= 0 || len(value) <= limit {

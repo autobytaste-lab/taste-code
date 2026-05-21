@@ -7,6 +7,8 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 )
 
+// TestLifecycleManagerApplyStateStartsAndRemovesProvider verifies the behavior covered by
+// lifecycle manager apply state starts and removes provider.
 func TestLifecycleManagerApplyStateStartsAndRemovesProvider(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager(nil, 0, 0)
 	lifecycle := LifecycleManager{
@@ -52,6 +54,8 @@ func TestLifecycleManagerApplyStateStartsAndRemovesProvider(t *testing.T) {
 	}
 }
 
+// TestLifecycleManagerApplyStateSkipsMissingSecrets verifies the behavior covered by lifecycle
+// manager apply state skips missing secrets.
 func TestLifecycleManagerApplyStateSkipsMissingSecrets(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager(nil, 0, 0)
 	calledResolver := false
@@ -85,6 +89,8 @@ func TestLifecycleManagerApplyStateSkipsMissingSecrets(t *testing.T) {
 	}
 }
 
+// TestLifecycleManagerRetryStartsActiveUnregisteredProvider verifies the behavior covered by
+// lifecycle manager retry starts active unregistered provider.
 func TestLifecycleManagerRetryStartsActiveUnregisteredProvider(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager(nil, 0, 0)
 	lifecycle := LifecycleManager{
@@ -107,6 +113,8 @@ func TestLifecycleManagerRetryStartsActiveUnregisteredProvider(t *testing.T) {
 	}
 }
 
+// TestLifecycleManagerRetrySkipsDisabledUnregisteredProvider verifies the behavior covered by
+// lifecycle manager retry skips disabled unregistered provider.
 func TestLifecycleManagerRetrySkipsDisabledUnregisteredProvider(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager(nil, 0, 0)
 	lifecycle := LifecycleManager{

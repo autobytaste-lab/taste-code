@@ -17,6 +17,7 @@ const (
 	DiagDeprecated
 )
 
+// DiagnosticKind.String returns the string representation used for display and logging.
 func (k DiagnosticKind) String() string {
 	switch k {
 	case DiagUnknownKey:
@@ -42,6 +43,7 @@ type ConfigDiagnostic struct {
 	Repl     string  // replacement for deprecated fields
 }
 
+// ConfigDiagnostic.String returns the string representation used for display and logging.
 func (d ConfigDiagnostic) String() string {
 	loc := ""
 	if d.Line > 0 {
@@ -68,10 +70,12 @@ type ValidationResult struct {
 	Warnings []ConfigDiagnostic
 }
 
+// ValidationResult.IsOK reports whether ok for the ValidationResult receiver.
 func (r *ValidationResult) IsOK() bool {
 	return len(r.Errors) == 0
 }
 
+// ValidationResult.merge implements the merge operation for the ValidationResult receiver.
 func (r *ValidationResult) merge(other ValidationResult) {
 	r.Errors = append(r.Errors, other.Errors...)
 	r.Warnings = append(r.Warnings, other.Warnings...)
@@ -91,6 +95,7 @@ const (
 	FieldTypeNumber
 )
 
+// FieldType.label implements the label operation for the FieldType receiver.
 func (ft FieldType) label() string {
 	switch ft {
 	case FieldTypeString:
@@ -139,6 +144,7 @@ func (ft FieldType) matches(jv *JsonValue) bool {
 	}
 }
 
+// jsonTypeLabel implements the json type label operation.
 func jsonTypeLabel(jv *JsonValue) string {
 	switch jv.Type {
 	case JsonNull:
@@ -461,6 +467,7 @@ func validateObjectKeys(obj map[string]JsonValue, knownFields []fieldSpec, prefi
 	return result
 }
 
+// suggestField implements the suggest field operation.
 func suggestField(input string, candidates []string) string {
 	inputLower := strings.ToLower(input)
 	best := ""
@@ -480,6 +487,7 @@ func suggestField(input string, candidates []string) string {
 	return ""
 }
 
+// simpleEditDistance implements the simple edit distance operation.
 func simpleEditDistance(left, right string) int {
 	if left == "" {
 		return len(right)
@@ -878,6 +886,7 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 	return errors
 }
 
+// validTailscaleTag implements the valid tailscale tag operation.
 func validTailscaleTag(tag string) bool {
 	tag = strings.TrimSpace(tag)
 	if !strings.HasPrefix(tag, "tag:") || len(tag) <= len("tag:") || len(tag) > 80 {
@@ -895,6 +904,7 @@ func validTailscaleTag(tag string) bool {
 	return true
 }
 
+// firstSettingsValue implements the first settings value operation.
 func firstSettingsValue(values map[string]interface{}, keys ...string) (interface{}, bool) {
 	for _, key := range keys {
 		if value, ok := values[key]; ok {
@@ -904,6 +914,7 @@ func firstSettingsValue(values map[string]interface{}, keys ...string) (interfac
 	return nil, false
 }
 
+// optionalNumber implements the optional number operation.
 func optionalNumber(values map[string]interface{}, key, field string, add func(string, string)) (float64, bool) {
 	raw, ok := values[key]
 	if !ok {
@@ -917,6 +928,7 @@ func optionalNumber(values map[string]interface{}, key, field string, add func(s
 	return n, true
 }
 
+// numberValue implements the number value operation.
 func numberValue(raw interface{}) (float64, bool) {
 	switch v := raw.(type) {
 	case float64:

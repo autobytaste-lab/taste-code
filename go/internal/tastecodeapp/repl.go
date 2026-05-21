@@ -30,6 +30,8 @@ type replWebOptions struct {
 func runRepl(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) {
 	runReplFrontend(model, allowedTools, mode, baseCommit, reasoningEffort, allowBroadCwd, theme, nil)
 }
+
+// runWeb implements the run web operation.
 func runWeb(action *cli.Web) {
 	if action == nil {
 		fmt.Fprintln(os.Stderr, "web action is required")
@@ -44,6 +46,8 @@ func runWeb(action *cli.Web) {
 		AutoTunnel:       action.AutoTunnel,
 	})
 }
+
+// runReplFrontend implements the run repl frontend operation.
 func runReplFrontend(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string, webOptions *replWebOptions) {
 	configSetup, errLabel, err := newReplConfigClientSetup(model, mode)
 	if err != nil {

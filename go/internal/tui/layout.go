@@ -283,6 +283,7 @@ func (h *HeaderInfo) Render() string {
 	return out.String()
 }
 
+// HeaderInfo.renderHeaderRow implements the render header row operation for the HeaderInfo receiver.
 func (h *HeaderInfo) renderHeaderRow(label, value string, maxWidth int) string {
 	line := fmt.Sprintf("  %s  %s", label, value)
 	display := line
@@ -297,6 +298,7 @@ func (h *HeaderInfo) renderHeaderRow(label, value string, maxWidth int) string {
 	return fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[37m%s\x1b[0m\x1b[90m │\x1b[0m\n", display)
 }
 
+// HeaderInfo.renderHeaderCol implements the render header col operation for the HeaderInfo receiver.
 func (h *HeaderInfo) renderHeaderCol(label, value string, colWidth int, isLeft bool) string {
 	paddedLabel := fmt.Sprintf("%-*s", colWidth-len([]rune(value)), label)
 	if isLeft {
@@ -462,6 +464,7 @@ func (b *BodyState) Render() string {
 	return out.String()
 }
 
+// plural implements the plural operation.
 func plural(n int) string {
 	if n == 1 {
 		return ""
@@ -551,6 +554,8 @@ func (f *FooterInfo) Render() string {
 	return out.String()
 }
 
+// FooterInfo.renderProgressBarInline implements the render progress bar inline operation for
+// the FooterInfo receiver.
 func (f *FooterInfo) renderProgressBarInline(width int) string {
 	if f.TokenBudget == nil {
 		return ""
@@ -602,6 +607,7 @@ func (f *FooterInfo) renderProgressBarInline(width int) string {
 	return out.String()
 }
 
+// FooterInfo.composeInfoLine implements the compose info line operation for the FooterInfo receiver.
 func (f *FooterInfo) composeInfoLine(maxWidth int) string {
 	total := f.TotalTokens()
 	costStr := formatUSDShort(f.CostUSD)

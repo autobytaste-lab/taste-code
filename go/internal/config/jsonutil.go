@@ -20,6 +20,7 @@ const (
 	JsonObject                 // object
 )
 
+// JsonType.String returns the string representation used for display and logging.
 func (t JsonType) String() string {
 	switch t {
 	case JsonNull:
@@ -50,6 +51,7 @@ type JsonError struct {
 	Message string
 }
 
+// JsonError.Error returns the error message for this error value.
 func (e *JsonError) Error() string { return e.Message }
 
 // NewJsonValue creates a JsonValue from any Go value.
@@ -327,6 +329,7 @@ func (j *JsonValue) Flatten(prefix string) map[string]string {
 	return result
 }
 
+// JsonValue.flattenInto implements the flatten into operation for the JsonValue receiver.
 func (j *JsonValue) flattenInto(result map[string]string, prefix string) {
 	switch j.Type {
 	case JsonObject:

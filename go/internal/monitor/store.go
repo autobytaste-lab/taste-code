@@ -83,6 +83,7 @@ type EventFilter struct {
 	Limit     int
 }
 
+// DefaultStorePath implements the default store path operation.
 func DefaultStorePath(root string) string {
 	if strings.TrimSpace(root) == "" {
 		root = "."
@@ -90,6 +91,7 @@ func DefaultStorePath(root string) string {
 	return filepath.Join(root, ".tastecode", "monitor.sqlite")
 }
 
+// OpenStore opens store.
 func OpenStore(path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, fmt.Errorf("monitor sqlite path is required")
@@ -109,6 +111,7 @@ func OpenStore(path string) (*Store, error) {
 	return store, nil
 }
 
+// Store.Close closes resources used by close for the Store receiver.
 func (s *Store) Close() error {
 	if s == nil || s.db == nil {
 		return nil
@@ -116,6 +119,7 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// Store.applySchema implements the apply schema operation for the Store receiver.
 func (s *Store) applySchema() error {
 	stmts := []string{
 		`PRAGMA journal_mode = WAL`,
@@ -132,6 +136,7 @@ func (s *Store) applySchema() error {
 	return nil
 }
 
+// Store.UpsertRuntime implements the upsert runtime operation for the Store receiver.
 func (s *Store) UpsertRuntime(runtimeID string, hello RuntimeHelloPayload, seenAt time.Time) error {
 	if strings.TrimSpace(runtimeID) == "" {
 		return fmt.Errorf("runtime id is required")
@@ -147,6 +152,7 @@ ON CONFLICT(runtime_id) DO UPDATE SET name = excluded.name, version = excluded.v
 	return err
 }
 
+// Store.MarkRuntimeStatus implements the mark runtime status operation for the Store receiver.
 func (s *Store) MarkRuntimeStatus(runtimeID, status string, seenAt time.Time) error {
 	if strings.TrimSpace(runtimeID) == "" {
 		return fmt.Errorf("runtime id is required")
@@ -158,6 +164,7 @@ func (s *Store) MarkRuntimeStatus(runtimeID, status string, seenAt time.Time) er
 	return err
 }
 
+// Store.RecordSnapshot implements the record snapshot operation for the Store receiver.
 func (s *Store) RecordSnapshot(runtimeID string, snapshot RuntimeSnapshotPayload, seenAt time.Time) error {
 	if strings.TrimSpace(runtimeID) == "" {
 		return fmt.Errorf("runtime id is required")
@@ -170,6 +177,7 @@ func (s *Store) RecordSnapshot(runtimeID string, snapshot RuntimeSnapshotPayload
 	return err
 }
 
+// Store.RecordEvent implements the record event operation for the Store receiver.
 func (s *Store) RecordEvent(env Envelope) error {
 	if err := env.Validate(0); err != nil {
 		return err
@@ -178,6 +186,7 @@ func (s *Store) RecordEvent(env Envelope) error {
 	return err
 }
 
+// Store.ListRuntimes lists runtimes for the Store receiver.
 func (s *Store) ListRuntimes() ([]RuntimeRecord, error) {
 	rows, err := s.db.Query(`SELECT runtime_id, name, version, host, workspace, labels_json, status, last_seen_at, latest_snapshot_json FROM monitor_runtimes ORDER BY runtime_id`)
 	if err != nil {
@@ -199,6 +208,7 @@ func (s *Store) ListRuntimes() ([]RuntimeRecord, error) {
 	return records, nil
 }
 
+// Store.GetRuntime returns runtime for the Store receiver.
 func (s *Store) GetRuntime(runtimeID string) (*RuntimeRecord, error) {
 	row := s.db.QueryRow(`SELECT runtime_id, name, version, host, workspace, labels_json, status, last_seen_at, latest_snapshot_json FROM monitor_runtimes WHERE runtime_id = ?`, runtimeID)
 	record, err := scanRuntime(row)
@@ -211,6 +221,7 @@ func (s *Store) GetRuntime(runtimeID string) (*RuntimeRecord, error) {
 	return &record, nil
 }
 
+// Store.ListEvents lists events for the Store receiver.
 func (s *Store) ListEvents(filter EventFilter) ([]EventRecord, error) {
 	limit := filter.Limit
 	if limit <= 0 || limit > 1000 {
@@ -255,6 +266,8 @@ func (s *Store) ListEvents(filter EventFilter) ([]EventRecord, error) {
 	return records, nil
 }
 
+// Store.CountEventsByRuntimeType implements the count events by runtime type operation for the
+// Store receiver.
 func (s *Store) CountEventsByRuntimeType() ([]EventTypeCount, error) {
 	rows, err := s.db.Query(`SELECT runtime_id, type, COUNT(*) FROM monitor_events GROUP BY runtime_id, type ORDER BY runtime_id, type`)
 	if err != nil {
@@ -276,6 +289,8 @@ func (s *Store) CountEventsByRuntimeType() ([]EventTypeCount, error) {
 	return counts, nil
 }
 
+// Store.CountEventsByRuntimeTypeKind implements the count events by runtime type kind
+// operation for the Store receiver.
 func (s *Store) CountEventsByRuntimeTypeKind() ([]EventKindCount, error) {
 	rows, err := s.db.Query(`SELECT runtime_id, type, payload_json FROM monitor_events ORDER BY runtime_id, type`)
 	if err != nil {
@@ -343,6 +358,7 @@ func (s *Store) CountEventsByRuntimeTypeKind() ([]EventKindCount, error) {
 	return result, nil
 }
 
+// Store.SumLLMTokenUsage implements the sum llm token usage operation for the Store receiver.
 func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
 	rows, err := s.db.Query(`SELECT e.runtime_id, COALESCE(r.workspace, ''), e.payload_json FROM monitor_events e LEFT JOIN monitor_runtimes r ON r.runtime_id = e.runtime_id ORDER BY e.runtime_id, e.sent_at`)
 	if err != nil {
@@ -420,6 +436,7 @@ func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
 	return result, nil
 }
 
+// Store.ListEventDurationMeasurements lists event duration measurements for the Store receiver.
 func (s *Store) ListEventDurationMeasurements() ([]EventDurationMeasurement, error) {
 	rows, err := s.db.Query(`SELECT runtime_id, type, payload_json FROM monitor_events ORDER BY runtime_id, type, sent_at`)
 	if err != nil {
@@ -458,6 +475,7 @@ func (s *Store) ListEventDurationMeasurements() ([]EventDurationMeasurement, err
 	return measurements, nil
 }
 
+// Store.CleanupBefore implements the cleanup before operation for the Store receiver.
 func (s *Store) CleanupBefore(cutoff time.Time) (int64, error) {
 	result, err := s.db.Exec(`DELETE FROM monitor_events WHERE sent_at < ?`, formatTime(cutoff))
 	if err != nil {
@@ -466,10 +484,12 @@ func (s *Store) CleanupBefore(cutoff time.Time) (int64, error) {
 	return result.RowsAffected()
 }
 
+// eventDurationMS implements the event duration ms operation.
 func eventDurationMS(attrs map[string]any) (float64, bool) {
 	return numericAttribute(attrs, "duration_ms", "durationMs")
 }
 
+// numericAttribute implements the numeric attribute operation.
 func numericAttribute(attrs map[string]any, keys ...string) (float64, bool) {
 	if attrs == nil {
 		return 0, false
@@ -502,6 +522,7 @@ func numericAttribute(attrs map[string]any, keys ...string) (float64, bool) {
 	}
 }
 
+// stringPayloadAttribute implements the string payload attribute operation.
 func stringPayloadAttribute(attrs map[string]any, key string) (string, bool) {
 	if attrs == nil {
 		return "", false
@@ -517,6 +538,7 @@ func stringPayloadAttribute(attrs map[string]any, key string) (string, bool) {
 	return strings.TrimSpace(text), strings.TrimSpace(text) != ""
 }
 
+// projectForTokenUsage implements the project for token usage operation.
 func projectForTokenUsage(eventWorkspace, runtimeWorkspace string) string {
 	project := strings.TrimSpace(eventWorkspace)
 	if project == "" {
@@ -528,6 +550,7 @@ func projectForTokenUsage(eventWorkspace, runtimeWorkspace string) string {
 	return filepath.Base(project)
 }
 
+// eventStatus implements the event status operation.
 func eventStatus(payload EventPayload) string {
 	if payload.Attributes != nil {
 		if isError, ok := payload.Attributes["is_error"].(bool); ok {
@@ -554,6 +577,7 @@ type runtimeScanner interface {
 	Scan(dest ...any) error
 }
 
+// scanRuntime implements the scan runtime operation.
 func scanRuntime(scanner runtimeScanner) (RuntimeRecord, error) {
 	var record RuntimeRecord
 	var labelsJSON string
@@ -578,6 +602,7 @@ func scanRuntime(scanner runtimeScanner) (RuntimeRecord, error) {
 	return record, nil
 }
 
+// nonNilStringMap implements the non nil string map operation.
 func nonNilStringMap(value map[string]string) map[string]string {
 	if value == nil {
 		return map[string]string{}
@@ -585,6 +610,7 @@ func nonNilStringMap(value map[string]string) map[string]string {
 	return value
 }
 
+// formatTime implements the format time operation.
 func formatTime(value time.Time) string {
 	if value.IsZero() {
 		value = time.Now().UTC()

@@ -110,6 +110,7 @@ type Response struct {
 	Failures  []Failure  `json:"failures,omitempty"`
 }
 
+// VisibleResponse implements the visible response operation.
 func VisibleResponse(response Response) Response {
 	if len(response.Providers) == 0 {
 		return response
@@ -124,6 +125,7 @@ func VisibleResponse(response Response) Response {
 	return response
 }
 
+// providerUserVisible implements the provider user visible operation.
 func providerUserVisible(provider Provider) bool {
 	if !provider.UserVisible && isTasteCodeOwnedProviderID(provider.ID) {
 		return false
@@ -131,6 +133,7 @@ func providerUserVisible(provider Provider) bool {
 	return true
 }
 
+// isTasteCodeOwnedProviderID implements the is taste code owned provider id operation.
 func isTasteCodeOwnedProviderID(id string) bool {
 	id = strings.ToLower(strings.TrimSpace(id))
 	return strings.HasPrefix(id, "tastecode") || strings.Contains(id, "@builtin")
@@ -144,6 +147,7 @@ type CompileInput struct {
 	SecretPresent  func(pluginID, serverName, key string) bool
 }
 
+// Compile implements the compile operation.
 func Compile(input CompileInput) Response {
 	snapshots := snapshotMap(input.MCPManager)
 	seenRuntime := map[string]struct{}{}
@@ -187,6 +191,7 @@ func Compile(input CompileInput) Response {
 	return Response{Providers: providers, Failures: failureDTOs(input.PluginFailures)}
 }
 
+// pluginProviders implements the plugin providers operation.
 func pluginProviders(plugin *pluginpkg.RegisteredPlugin, providerConfig config.RuntimeMCPProviderConfig, manager *mcppkg.McpServerManager, snapshots map[string]mcppkg.McpServerStatusSnapshot, secretPresent func(string, string, string) bool) []Provider {
 	if plugin == nil || len(plugin.McpServers) == 0 {
 		return nil
@@ -258,6 +263,7 @@ func pluginProviders(plugin *pluginpkg.RegisteredPlugin, providerConfig config.R
 	return providers
 }
 
+// mcpConnectProvider implements the mcp connect provider operation.
 func mcpConnectProvider(summary pluginpkg.PluginSummary, providerConfig config.RuntimeMCPProviderConfig, manager *mcppkg.McpServerManager, snapshots map[string]mcppkg.McpServerStatusSnapshot) Provider {
 	runtimeName := strings.TrimSpace(summary.MCPClient.ServerKey)
 	id := firstNonEmpty(summary.ID, summary.Metadata.ID)
@@ -305,6 +311,7 @@ func mcpConnectProvider(summary pluginpkg.PluginSummary, providerConfig config.R
 	}
 }
 
+// manualProviders implements the manual providers operation.
 func manualProviders(collection config.McpConfigCollection, providerConfig config.RuntimeMCPProviderConfig, manager *mcppkg.McpServerManager, snapshots map[string]mcppkg.McpServerStatusSnapshot, seenRuntime map[string]struct{}) []Provider {
 	if len(collection.Servers) == 0 {
 		return nil
@@ -376,6 +383,7 @@ func manualProviders(collection config.McpConfigCollection, providerConfig confi
 	return providers
 }
 
+// pluginMissingSecrets implements the plugin missing secrets operation.
 func pluginMissingSecrets(pluginID, declaredName string, spec pluginpkg.PluginMcpServerSpec, present func(string, string, string) bool) []MissingSecret {
 	var missing []MissingSecret
 	add := func(key string, secret pluginpkg.PluginMcpSecretSpec) {
@@ -401,6 +409,7 @@ func pluginMissingSecrets(pluginID, declaredName string, spec pluginpkg.PluginMc
 	return missing
 }
 
+// pluginDeclaredToolNames implements the plugin declared tool names operation.
 func pluginDeclaredToolNames(spec pluginpkg.PluginMcpServerSpec) []string {
 	set := map[string]struct{}{}
 	for _, smoke := range spec.SmokeTests {
@@ -418,6 +427,7 @@ func pluginDeclaredToolNames(spec pluginpkg.PluginMcpServerSpec) []string {
 	return names
 }
 
+// providerTools implements the provider tools operation.
 func providerTools(cached []mcppkg.ManagedMcpTool, serverName string) []Tool {
 	if len(cached) == 0 {
 		return nil
@@ -448,6 +458,7 @@ func providerTools(cached []mcppkg.ManagedMcpTool, serverName string) []Tool {
 	return tools
 }
 
+// cachedTools implements the cached tools operation.
 func cachedTools(manager *mcppkg.McpServerManager, names ...string) []mcppkg.ManagedMcpTool {
 	if manager == nil {
 		return nil
@@ -460,6 +471,7 @@ func cachedTools(manager *mcppkg.McpServerManager, names ...string) []mcppkg.Man
 	return nil
 }
 
+// providerPrompts implements the provider prompts operation.
 func providerPrompts(cached []mcppkg.McpPrompt, serverName string) []Prompt {
 	if len(cached) == 0 {
 		return nil
@@ -505,6 +517,7 @@ func providerPrompts(cached []mcppkg.McpPrompt, serverName string) []Prompt {
 	return prompts
 }
 
+// cachedPrompts implements the cached prompts operation.
 func cachedPrompts(manager *mcppkg.McpServerManager, names ...string) []mcppkg.McpPrompt {
 	if manager == nil {
 		return nil
@@ -517,6 +530,7 @@ func cachedPrompts(manager *mcppkg.McpServerManager, names ...string) []mcppkg.M
 	return nil
 }
 
+// providerResources implements the provider resources operation.
 func providerResources(cached []mcppkg.McpResource, serverName string) []Resource {
 	if len(cached) == 0 {
 		return nil
@@ -550,6 +564,7 @@ func providerResources(cached []mcppkg.McpResource, serverName string) []Resourc
 	return resources
 }
 
+// cachedResources implements the cached resources operation.
 func cachedResources(manager *mcppkg.McpServerManager, names ...string) []mcppkg.McpResource {
 	if manager == nil {
 		return nil
@@ -562,6 +577,7 @@ func cachedResources(manager *mcppkg.McpServerManager, names ...string) []mcppkg
 	return nil
 }
 
+// snapshotMap implements the snapshot map operation.
 func snapshotMap(manager *mcppkg.McpServerManager) map[string]mcppkg.McpServerStatusSnapshot {
 	out := map[string]mcppkg.McpServerStatusSnapshot{}
 	if manager == nil {
@@ -573,6 +589,7 @@ func snapshotMap(manager *mcppkg.McpServerManager) map[string]mcppkg.McpServerSt
 	return out
 }
 
+// firstSnapshot implements the first snapshot operation.
 func firstSnapshot(snapshots map[string]mcppkg.McpServerStatusSnapshot, names ...string) (mcppkg.McpServerStatusSnapshot, bool) {
 	for _, name := range names {
 		if snapshot, ok := snapshots[name]; ok {
@@ -582,6 +599,7 @@ func firstSnapshot(snapshots map[string]mcppkg.McpServerStatusSnapshot, names ..
 	return mcppkg.McpServerStatusSnapshot{}, false
 }
 
+// pluginTransport implements the plugin transport operation.
 func pluginTransport(spec pluginpkg.PluginMcpServerSpec) string {
 	transport := strings.TrimSpace(spec.Transport)
 	if transport == "" {
@@ -590,6 +608,7 @@ func pluginTransport(spec pluginpkg.PluginMcpServerSpec) string {
 	return transport
 }
 
+// pluginAuthType implements the plugin auth type operation.
 func pluginAuthType(spec pluginpkg.PluginMcpServerSpec) string {
 	if spec.OAuth != nil {
 		return "oauth"
@@ -603,6 +622,7 @@ func pluginAuthType(spec pluginpkg.PluginMcpServerSpec) string {
 	return "none"
 }
 
+// pluginAuthRequired implements the plugin auth required operation.
 func pluginAuthRequired(spec pluginpkg.PluginMcpServerSpec) bool {
 	if spec.OAuth != nil || strings.TrimSpace(spec.HeadersHelper) != "" {
 		return true
@@ -620,6 +640,7 @@ func pluginAuthRequired(spec pluginpkg.PluginMcpServerSpec) bool {
 	return false
 }
 
+// pluginConfigKeys implements the plugin config keys operation.
 func pluginConfigKeys(spec pluginpkg.PluginMcpServerSpec) []string {
 	set := map[string]struct{}{}
 	for key := range spec.Env {
@@ -640,6 +661,7 @@ func pluginConfigKeys(spec pluginpkg.PluginMcpServerSpec) []string {
 	return keys
 }
 
+// mcpConfigSummary implements the mcp config summary operation.
 func mcpConfigSummary(cfg config.McpServerConfig) (transport, command string, args []string, url, authType string, authRequired bool, configKeys []string) {
 	switch c := cfg.(type) {
 	case config.McpStdioServerConfig:
@@ -672,6 +694,7 @@ func mcpConfigSummary(cfg config.McpServerConfig) (transport, command string, ar
 	}
 }
 
+// failureDTOs implements the failure dt os operation.
 func failureDTOs(failures []pluginpkg.PluginLoadFailure) []Failure {
 	if len(failures) == 0 {
 		return nil
@@ -687,6 +710,7 @@ func failureDTOs(failures []pluginpkg.PluginLoadFailure) []Failure {
 	return out
 }
 
+// originForPluginKind implements the origin for plugin kind operation.
 func originForPluginKind(kind pluginpkg.PluginKind) Origin {
 	switch kind {
 	case pluginpkg.Builtin:
@@ -698,6 +722,8 @@ func originForPluginKind(kind pluginpkg.PluginKind) Origin {
 	}
 }
 
+// isTasteCodeOwnedBuiltinPluginProvider implements the is taste code owned builtin plugin
+// provider operation.
 func isTasteCodeOwnedBuiltinPluginProvider(plugin *pluginpkg.RegisteredPlugin) bool {
 	if plugin == nil {
 		return false
@@ -713,6 +739,7 @@ func isTasteCodeOwnedBuiltinPluginProvider(plugin *pluginpkg.RegisteredPlugin) b
 	return strings.HasPrefix(name, "tastecode") || strings.Contains(name, "tastecode")
 }
 
+// providerDisplayName implements the provider display name operation.
 func providerDisplayName(pluginName, declaredName string) string {
 	pluginName = strings.TrimSpace(pluginName)
 	declaredName = strings.TrimSpace(declaredName)
@@ -725,6 +752,7 @@ func providerDisplayName(pluginName, declaredName string) string {
 	return fmt.Sprintf("%s: %s", pluginName, declaredName)
 }
 
+// transportFromSummary implements the transport from summary operation.
 func transportFromSummary(summary string) string {
 	fields := strings.Fields(strings.TrimSpace(summary))
 	if len(fields) == 0 {
@@ -733,6 +761,7 @@ func transportFromSummary(summary string) string {
 	return fields[0]
 }
 
+// authTypeFromSummary implements the auth type from summary operation.
 func authTypeFromSummary(summary string) string {
 	if strings.TrimSpace(summary) == "" {
 		return "none"
@@ -740,6 +769,7 @@ func authTypeFromSummary(summary string) string {
 	return "credentials"
 }
 
+// normalizeStatus implements the normalize status operation.
 func normalizeStatus(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -762,6 +792,7 @@ func normalizeStatus(value string) string {
 	return strings.Trim(b.String(), "_")
 }
 
+// sortedStringMapKeys implements the sorted string map keys operation.
 func sortedStringMapKeys(values map[string]string) []string {
 	if len(values) == 0 {
 		return nil
@@ -776,6 +807,7 @@ func sortedStringMapKeys(values map[string]string) []string {
 	return keys
 }
 
+// sanitizeID implements the sanitize id operation.
 func sanitizeID(value string) string {
 	value = strings.TrimSpace(value)
 	var b strings.Builder
@@ -799,10 +831,12 @@ func sanitizeID(value string) string {
 	return cleaned
 }
 
+// ManualProviderID implements the manual provider id operation.
 func ManualProviderID(runtimeName string) string {
 	return "mcp:" + sanitizeID(runtimeName)
 }
 
+// firstNonEmpty implements the first non empty operation.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -812,6 +846,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// firstNonZero implements the first non zero operation.
 func firstNonZero(values ...int) int {
 	for _, value := range values {
 		if value != 0 {
@@ -821,6 +856,7 @@ func firstNonZero(values ...int) int {
 	return 0
 }
 
+// activeResourceCount implements the active resource count operation.
 func activeResourceCount(active bool, value int) int {
 	if !active {
 		return 0

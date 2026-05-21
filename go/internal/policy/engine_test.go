@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestNewPolicyEngine verifies the behavior covered by new policy engine.
 func TestNewPolicyEngine(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, []string{"rm -rf"}, []string{"/project"}, 100)
 	if e == nil {
@@ -15,6 +16,7 @@ func TestNewPolicyEngine(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineCheckOffMode verifies the behavior covered by policy engine check off mode.
 func TestPolicyEngineCheckOffMode(t *testing.T) {
 	e := NewPolicyEngine(ModeOff, nil, nil, 0)
 	decision := e.Check(ActionBashCommand, "ls -la")
@@ -26,6 +28,7 @@ func TestPolicyEngineCheckOffMode(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineCheckBashCommand verifies the behavior covered by policy engine check bash command.
 func TestPolicyEngineCheckBashCommand(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, []string{"rm -rf"}, nil, 0)
 
@@ -45,6 +48,7 @@ func TestPolicyEngineCheckBashCommand(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineCheckFileAccess verifies the behavior covered by policy engine check file access.
 func TestPolicyEngineCheckFileAccess(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, nil, []string{"/project"}, 0)
 
@@ -61,6 +65,7 @@ func TestPolicyEngineCheckFileAccess(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineCheckToolCall verifies the behavior covered by policy engine check tool call.
 func TestPolicyEngineCheckToolCall(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, nil, nil, 3)
 
@@ -77,6 +82,7 @@ func TestPolicyEngineCheckToolCall(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineAddRemoveRule verifies the behavior covered by policy engine add remove rule.
 func TestPolicyEngineAddRemoveRule(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
 
@@ -107,6 +113,7 @@ func TestPolicyEngineAddRemoveRule(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineSetMode verifies the behavior covered by policy engine set mode.
 func TestPolicyEngineSetMode(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
 	e.SetMode(ModeAudit)
@@ -124,6 +131,7 @@ func TestPolicyEngineSetMode(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineOnDecision verifies the behavior covered by policy engine on decision.
 func TestPolicyEngineOnDecision(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
 	var received []Decision
@@ -140,6 +148,7 @@ func TestPolicyEngineOnDecision(t *testing.T) {
 	}
 }
 
+// TestDefaultRules verifies the behavior covered by default rules.
 func TestDefaultRules(t *testing.T) {
 	rules := DefaultRules()
 	if len(rules) == 0 {
@@ -159,6 +168,7 @@ func TestDefaultRules(t *testing.T) {
 	}
 }
 
+// TestPolicyEngineEvaluateRules verifies the behavior covered by policy engine evaluate rules.
 func TestPolicyEngineEvaluateRules(t *testing.T) {
 	e := NewPolicyEngine(ModeEnforce, nil, nil, 0)
 
@@ -186,6 +196,7 @@ func TestPolicyEngineEvaluateRules(t *testing.T) {
 	}
 }
 
+// TestLanePolicy verifies the behavior covered by lane policy.
 func TestLanePolicy(t *testing.T) {
 	lp := NewLanePolicy()
 
@@ -241,6 +252,7 @@ func TestLanePolicy(t *testing.T) {
 	}
 }
 
+// TestLanePolicyInvalidSetCurrent verifies the behavior covered by lane policy invalid set current.
 func TestLanePolicyInvalidSetCurrent(t *testing.T) {
 	lp := NewLanePolicy()
 	err := lp.SetCurrentLane("nonexistent")
@@ -249,6 +261,7 @@ func TestLanePolicyInvalidSetCurrent(t *testing.T) {
 	}
 }
 
+// TestMatchesPattern verifies the behavior covered by matches pattern.
 func TestMatchesPattern(t *testing.T) {
 	tests := []struct {
 		pattern string
@@ -275,6 +288,7 @@ func TestMatchesPattern(t *testing.T) {
 	}
 }
 
+// TestSimpleGlobMatch verifies the behavior covered by simple glob match.
 func TestSimpleGlobMatch(t *testing.T) {
 	tests := []struct {
 		pattern string
@@ -298,6 +312,7 @@ func TestSimpleGlobMatch(t *testing.T) {
 	}
 }
 
+// TestOptionalString verifies the behavior covered by optional string.
 func TestOptionalString(t *testing.T) {
 	nilStr := optionalString("")
 	if nilStr != nil {
@@ -311,6 +326,7 @@ func TestOptionalString(t *testing.T) {
 	}
 }
 
+// optionalString implements the optional string operation.
 func optionalString(s string) *string {
 	if s == "" {
 		return nil

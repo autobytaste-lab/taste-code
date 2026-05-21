@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestShellHookRunnerProvidesRustStyleHookEnvironmentAndPayload verifies the behavior covered
+// by shell hook runner provides rust style hook environment and payload.
 func TestShellHookRunnerProvidesRustStyleHookEnvironmentAndPayload(t *testing.T) {
 	runner := NewShellHookRunner([]HookConfig{{
 		On: "pre_tool_use",
@@ -29,6 +31,8 @@ printf '%s|%s|%s' "$HOOK_EVENT" "$HOOK_TOOL_NAME" "$HOOK_TOOL_IS_ERROR"`,
 	}
 }
 
+// TestShellHookRunnerDenyUsesStdoutMessage verifies the behavior covered by shell hook runner
+// deny uses stdout message.
 func TestShellHookRunnerDenyUsesStdoutMessage(t *testing.T) {
 	runner := NewShellHookRunner([]HookConfig{{
 		On:      "post_tool_use_failure",

@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestCumulativeUsage_Add verifies the behavior covered by cumulative usage add.
 func TestCumulativeUsage_Add(t *testing.T) {
 	c := CumulativeUsage{}
 	c.Add(TokenUsage{InputTokens: 100, OutputTokens: 50, TotalTokens: 150})
@@ -18,6 +19,7 @@ func TestCumulativeUsage_Add(t *testing.T) {
 	}
 }
 
+// TestCumulativeUsage_Add_ZeroTotal verifies the behavior covered by cumulative usage add zero total.
 func TestCumulativeUsage_Add_ZeroTotal(t *testing.T) {
 	c := CumulativeUsage{}
 	c.Add(TokenUsage{InputTokens: 100, OutputTokens: 50}) // TotalTokens == 0
@@ -26,6 +28,8 @@ func TestCumulativeUsage_Add_ZeroTotal(t *testing.T) {
 	}
 }
 
+// TestCumulativeUsage_Add_CacheTokens verifies the behavior covered by cumulative usage add
+// cache tokens.
 func TestCumulativeUsage_Add_CacheTokens(t *testing.T) {
 	c := CumulativeUsage{}
 	c.Add(TokenUsage{
@@ -40,6 +44,7 @@ func TestCumulativeUsage_Add_CacheTokens(t *testing.T) {
 	}
 }
 
+// TestCumulativeUsage_IsZero verifies the behavior covered by cumulative usage is zero.
 func TestCumulativeUsage_IsZero(t *testing.T) {
 	c := CumulativeUsage{}
 	if !c.IsZero() {
@@ -52,6 +57,7 @@ func TestCumulativeUsage_IsZero(t *testing.T) {
 	}
 }
 
+// TestCumulativeUsage_JSONRoundTrip verifies the behavior covered by cumulative usage json round trip.
 func TestCumulativeUsage_JSONRoundTrip(t *testing.T) {
 	c := CumulativeUsage{
 		InputTokens:    500,
@@ -76,6 +82,8 @@ func TestCumulativeUsage_JSONRoundTrip(t *testing.T) {
 	}
 }
 
+// TestCumulativeUsage_JSONRoundTrip_NoCache verifies the behavior covered by cumulative usage
+// json round trip no cache.
 func TestCumulativeUsage_JSONRoundTrip_NoCache(t *testing.T) {
 	c := CumulativeUsage{
 		InputTokens:  100,
@@ -98,6 +106,7 @@ func TestCumulativeUsage_JSONRoundTrip_NoCache(t *testing.T) {
 	}
 }
 
+// TestTokenUsage_JSONRoundTrip verifies the behavior covered by token usage json round trip.
 func TestTokenUsage_JSONRoundTrip(t *testing.T) {
 	u := TokenUsage{
 		InputTokens:    200,
@@ -122,6 +131,8 @@ func TestTokenUsage_JSONRoundTrip(t *testing.T) {
 	}
 }
 
+// TestTokenUsage_JSONRoundTrip_NoCache verifies the behavior covered by token usage json round
+// trip no cache.
 func TestTokenUsage_JSONRoundTrip_NoCache(t *testing.T) {
 	u := TokenUsage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}
 
@@ -139,6 +150,7 @@ func TestTokenUsage_JSONRoundTrip_NoCache(t *testing.T) {
 	}
 }
 
+// TestCumulativeUsage_MultipleAdds verifies the behavior covered by cumulative usage multiple adds.
 func TestCumulativeUsage_MultipleAdds(t *testing.T) {
 	c := CumulativeUsage{}
 	for i := uint32(1); i <= 5; i++ {
@@ -149,6 +161,7 @@ func TestCumulativeUsage_MultipleAdds(t *testing.T) {
 	}
 }
 
+// TestCumulativeUsage_LargeValues verifies the behavior covered by cumulative usage large values.
 func TestCumulativeUsage_LargeValues(t *testing.T) {
 	c := CumulativeUsage{}
 	c.Add(TokenUsage{InputTokens: ^uint32(0), OutputTokens: ^uint32(0)})
