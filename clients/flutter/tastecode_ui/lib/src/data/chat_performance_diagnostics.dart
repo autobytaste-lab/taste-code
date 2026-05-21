@@ -372,12 +372,14 @@ class ChatPerformanceGovernor {
         : ChatPerformanceSnapshot.empty(activeChatId: snapshot.activeChatId);
     final policyDecision = policy.evaluate(safeSnapshot);
     final terminal = _eventFlushesImmediately(eventKind);
+    final progress = _eventIsProgress(eventKind);
+    final highPressureProgress =
+        chatActive && progress && policyDecision.relaxStreamFlushCadence;
     final notifyActive = chatActive;
     final notifySummaries = !chatActive ||
         terminal ||
-        eventKind == ChatPerformanceEventKind.tool ||
         eventKind == ChatPerformanceEventKind.ask ||
-        eventKind == ChatPerformanceEventKind.compaction;
+        (progress && !highPressureProgress);
     final delay = terminal
         ? Duration.zero
         : _boundedDelay(policyDecision.streamFlushDelay);
@@ -423,6 +425,23 @@ class ChatPerformanceGovernor {
       case ChatPerformanceEventKind.compaction:
       case ChatPerformanceEventKind.heartbeat:
       case ChatPerformanceEventKind.other:
+        return false;
+    }
+  }
+
+  bool _eventIsProgress(ChatPerformanceEventKind eventKind) {
+    switch (eventKind) {
+      case ChatPerformanceEventKind.tool:
+      case ChatPerformanceEventKind.reasoning:
+      case ChatPerformanceEventKind.compaction:
+      case ChatPerformanceEventKind.heartbeat:
+      case ChatPerformanceEventKind.other:
+        return true;
+      case ChatPerformanceEventKind.text:
+      case ChatPerformanceEventKind.ask:
+      case ChatPerformanceEventKind.done:
+      case ChatPerformanceEventKind.error:
+      case ChatPerformanceEventKind.stopped:
         return false;
     }
   }
