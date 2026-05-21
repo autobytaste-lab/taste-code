@@ -1082,7 +1082,7 @@ git commit -m "feat: simplify primary settings categories"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/sidebar_settings.dart`
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Update technical-section expectations for Advanced disclosures**
+- [x] **Step 1: Update technical-section expectations for Advanced disclosures**
 
 In `settings technical sections remain reachable through navigation`, update the Providers, Runtime, Remote Access, and Advanced expectations to:
 
@@ -1135,7 +1135,7 @@ expect(find.text('Advanced JSON'), findsOneWidget);
 expect(find.text('Add setting'), findsOneWidget);
 ```
 
-- [ ] **Step 2: Run the technical-section test and verify it fails**
+- [x] **Step 2: Run the technical-section test and verify it fails**
 
 Run:
 
@@ -1146,7 +1146,7 @@ flutter test test/widget_test.dart --plain-name "settings technical sections rem
 
 Expected: FAIL because the technical category bodies have not been refactored.
 
-- [ ] **Step 3: Refactor `_buildProvidersSettings()`**
+- [x] **Step 3: Refactor `_buildProvidersSettings()`**
 
 Wrap the existing `_ProviderSettingsPanel` in `_SettingsAdvancedDisclosure`. Add a visible provider summary card first.
 
@@ -1195,7 +1195,7 @@ Wrap the existing `_ProviderSettingsPanel` in `_SettingsAdvancedDisclosure`. Add
 
 If the exact existing provider builder uses different secret/model fetch names, preserve those existing arguments and only move the panel into the Advanced disclosure.
 
-- [ ] **Step 4: Refactor `_buildRuntimeSettings()`**
+- [x] **Step 4: Refactor `_buildRuntimeSettings()`**
 
 Make monitor enabled and session status common controls. Move text fields and session migration/restore into Advanced.
 
@@ -1260,7 +1260,7 @@ Make monitor enabled and session status common controls. Move text fields and se
   }
 ```
 
-- [ ] **Step 5: Refactor `_buildRemoteAccessSettings()`**
+- [x] **Step 5: Refactor `_buildRemoteAccessSettings()`**
 
 Keep Tailscale enabled/status common. Move the detailed Tailscale settings form, devices/users, policy preview, and admin fields into Advanced.
 
@@ -1325,7 +1325,7 @@ Keep Tailscale enabled/status common. Move the detailed Tailscale settings form,
 
 If the existing remote-access builder already computes `secrets` differently, keep the existing computation and only move detailed content into the disclosure. Remove or stop using `_buildTailscaleAdvancedSettingsSection()` if it becomes redundant.
 
-- [ ] **Step 6: Refactor `_buildAdvancedSettings()`**
+- [x] **Step 6: Refactor `_buildAdvancedSettings()`**
 
 Keep raw settings reachable without a collapsed wrapper, because the entire category is already Advanced. Add a common warning card above the existing raw JSON/tree editor.
 
@@ -1375,7 +1375,7 @@ Keep raw settings reachable without a collapsed wrapper, because the entire cate
 
 Preserve any raw editor details that have changed locally; the key requirement is to insert the `Raw settings editor` card before the existing `Advanced JSON` tree editor.
 
-- [ ] **Step 7: Run the technical-section test and verify it passes**
+- [x] **Step 7: Run the technical-section test and verify it passes**
 
 Run:
 
@@ -1386,7 +1386,7 @@ flutter test test/widget_test.dart --plain-name "settings technical sections rem
 
 Expected: PASS.
 
-- [ ] **Step 8: Commit Task 5**
+- [x] **Step 8: Commit Task 5**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
