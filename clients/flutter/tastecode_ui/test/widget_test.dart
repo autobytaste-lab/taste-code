@@ -448,8 +448,43 @@ void main() {
     expect(find.text('Superpower workflow'), findsOneWidget);
   });
 
+  test('settings source defines user-friendly IA categories', () {
+    final source =
+        io.File('lib/src/components/sidebar_settings.dart').readAsStringSync();
+
+    expect(source, contains('enum _SettingsCategory'));
+    for (final label in [
+      'Profile',
+      'Notifications',
+      'Security',
+      'Agents',
+      'Providers',
+      'Runtime',
+      'Remote Access',
+      'Advanced',
+    ]) {
+      expect(source, contains("'$label'"));
+    }
+  });
+
+  test('settings source defines progressive disclosure helper widgets', () {
+    final source =
+        io.File('lib/src/components/sidebar_settings.dart').readAsStringSync();
+
+    for (final symbol in [
+      'class _SettingsCategoryHero',
+      'class _SettingsSummaryGrid',
+      'class _SettingsSummaryTile',
+      'class _SettingsControlCard',
+      'class _SettingsAdvancedDisclosure',
+      'class _SettingsInlineSaveIndicator',
+    ]) {
+      expect(source, contains(symbol));
+    }
+  });
+
   testWidgets('settings opens as a right sidebar tab', (tester) async {
-    tester.view.physicalSize = const Size(1600, 2800);
+    tester.view.physicalSize = const Size(2400, 2800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -466,17 +501,175 @@ void main() {
     expect(find.byKey(const ValueKey('review-tab-close-Settings')),
         findsOneWidget);
     expect(find.text('TasteCode settings'), findsOneWidget);
-    expect(find.text('Team Agents'), findsWidgets);
-    expect(find.text('Model Routing'), findsWidgets);
-    expect(find.text('Monitor / Runtime'), findsWidgets);
-    expect(find.text('Advanced JSON'), findsWidgets);
-    expect(
-        find.textContaining('Changes apply after restarting'), findsOneWidget);
-    expect(find.text('Tailscale Remote Access'), findsOneWidget);
-    expect(find.text('Remote Access'), findsWidgets);
-    expect(find.text('Devices and Users'), findsOneWidget);
-    expect(find.text('Policy Preview'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-category-nav')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-category-content')),
+        findsOneWidget);
+    for (final label in [
+      'Profile',
+      'Notifications',
+      'Security',
+      'Agents',
+      'Providers',
+      'Runtime',
+      'Remote Access',
+      'Advanced',
+    ]) {
+      expect(find.byKey(ValueKey('settings-nav-$label')), findsOneWidget);
+    }
+    expect(find.text('Profile'), findsWidgets);
+    expect(find.text('Workspace identity and scope.'), findsOneWidget);
+    expect(find.text('Team Agents'), findsNothing);
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets(
+      'settings profile notifications and security sections switch content',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Settings').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Settings scope'), findsOneWidget);
+    expect(find.text('Settings path'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('settings-nav-Notifications')));
+    await pumpUiTick(tester);
+    expect(find.text('Status updates'), findsOneWidget);
+    expect(find.text('Provider controls'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('settings-nav-Security')));
+    await pumpUiTick(tester);
+    expect(find.text('Permission mode'), findsOneWidget);
+    expect(find.text('Cloud use'), findsOneWidget);
+    expect(find.text('Secrets'), findsOneWidget);
+  });
+
+  testWidgets('settings technical sections remain reachable through navigation',
+      (tester) async {
+    tester.view.physicalSize = const Size(2400, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Settings').first);
+    await pumpUiTick(tester);
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('settings-nav-Agents')));
+    await pumpUiTick(tester);
+    await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Agents'))) +
+            const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(find.text('Lane count'), findsOneWidget);
+    expect(find.text('Isolate workspace'), findsOneWidget);
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('settings-nav-Providers')));
+    await pumpUiTick(tester);
+    await tester.tapAt(tester
+            .getTopLeft(find.byKey(const ValueKey('settings-nav-Providers'))) +
+        const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(
+        find.byKey(const ValueKey('settings-providers-panel')), findsOneWidget);
+    expect(find.text('Model providers and keys.'), findsOneWidget);
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('settings-nav-Runtime')));
+    await pumpUiTick(tester);
+    await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Runtime'))) +
+            const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(find.text('Monitor'), findsOneWidget);
+    expect(find.text('Session persistence'), findsOneWidget);
+
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('settings-nav-Remote Access')));
+    await pumpUiTick(tester);
+    await tester.tapAt(tester.getTopLeft(
+            find.byKey(const ValueKey('settings-nav-Remote Access'))) +
+        const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(find.text('Remote Access'), findsWidgets);
+    expect(find.text('Tailnet access.'), findsOneWidget);
+    expect(find.text('Devices and Users'), findsOneWidget);
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('settings-nav-Advanced')));
+    await pumpUiTick(tester);
+    await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Advanced'))) +
+            const Offset(12, 12));
+    await pumpUiTick(tester);
+    expect(find.text('Advanced JSON'), findsOneWidget);
+    expect(find.text('Add setting'), findsOneWidget);
+  });
+
+  testWidgets(
+      'settings parse errors disable structured sections but keep advanced reachable',
+      (tester) async {
+    tester.view.physicalSize = const Size(2400, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(
+        api: TasteCodeApi(
+          baseUrl: 'http://runtime.test',
+          client: _ParseErrorSettingsClient(),
+        ),
+      ),
+    );
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Settings').first);
+    await pumpUiTick(tester);
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('settings-nav-Agents')));
+    await pumpUiTick(tester);
+    await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Agents'))) +
+            const Offset(12, 12));
+    await pumpUiTick(tester);
+
+    expect(find.textContaining('Settings JSON parse error'), findsOneWidget);
+    final saveButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Save changes'),
+    );
+    expect(saveButton.onPressed, isNull);
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('settings-nav-Advanced')));
+    await pumpUiTick(tester);
+    await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Advanced'))) +
+            const Offset(12, 12));
+    await pumpUiTick(tester);
+
+    expect(find.text('Advanced JSON'), findsOneWidget);
+    expect(find.text('Add setting'), findsOneWidget);
+    expect(find.textContaining('Settings JSON parse error'), findsOneWidget);
   });
 
   testWidgets('provider manager opens the provider settings page',
@@ -585,6 +778,13 @@ void main() {
     await pumpUiTick(tester);
     await tester.tap(find.byTooltip('Reload settings').last);
     await pumpUiTick(tester);
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('settings-nav-Remote Access')));
+    await pumpUiTick(tester);
+    await tester.tapAt(tester.getTopLeft(
+            find.byKey(const ValueKey('settings-nav-Remote Access'))) +
+        const Offset(12, 12));
+    await pumpUiTick(tester);
 
     await tester
         .ensureVisible(find.byTooltip('Refresh remote access status').first);
@@ -592,7 +792,7 @@ void main() {
     await tester.tap(find.byTooltip('Refresh remote access status').first);
     await pumpUiTick(tester);
 
-    expect(find.text('online'), findsOneWidget);
+    expect(find.text('online'), findsWidgets);
     expect(find.text('https://tastecode-dev.tailnet.ts.net'), findsWidgets);
     expect(find.text('https://login.tailscale.com/a/abc'), findsOneWidget);
 
@@ -1458,7 +1658,7 @@ void main() {
     expect(find.textContaining('compact automatically'), findsWidgets);
   });
 
-  testWidgets('finish event displays stop reason in chat', (tester) async {
+  testWidgets('finish event hides stop reason in chat', (tester) async {
     final client = _StreamingTurnClient(events: [
       {'type': 'start'},
       {'type': 'text', 'text': 'Partial answer before stop.'},
@@ -1485,7 +1685,7 @@ void main() {
     await pumpUiTick(tester);
 
     expect(find.textContaining('Partial answer before stop.'), findsWidgets);
-    expect(find.textContaining('stop reason: length'), findsWidgets);
+    expect(find.textContaining('stop reason: length'), findsNothing);
   });
 
   testWidgets('local provider displays final done answer after tool use',
@@ -1942,6 +2142,32 @@ class _LocalStreamingTurnClient extends _StreamingTurnClient {
         return _jsonResponse({
           'models': ['local-model'],
         });
+    }
+    return super.send(request);
+  }
+}
+
+class _ParseErrorSettingsClient extends _ChatHistoryClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.url.path == '/api/settings') {
+      return _jsonResponse({
+        'permissionMode': 'workspace-write',
+        'scope': 'user',
+        'path': '/repo/.tastecode/settings.json',
+        'parseError': 'unexpected token at line 2',
+        'settings': <String, Object?>{},
+        'workspace': {
+          'settings': <String, Object?>{},
+          'secrets': <String, Object?>{},
+        },
+      });
+    }
+    if (request.url.path == '/api/providers') {
+      return _jsonResponse({'providers': <Object>[]});
+    }
+    if (request.url.path == '/api/providers/models') {
+      return _jsonResponse({'models': <Object>[]});
     }
     return super.send(request);
   }
