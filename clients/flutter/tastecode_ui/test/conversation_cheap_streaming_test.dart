@@ -234,4 +234,26 @@ void main() {
     expect(find.byKey(const ValueKey('cheap-streaming-assistant-text')),
         findsNothing);
   });
+
+  testWidgets('running cheap text upgrades to rich markdown after completion',
+      (tester) async {
+    const text = '## Upgrade Heading\n\n- rendered after done';
+    final message = ChatMessage.assistant(text, turnDone: false);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+    ));
+    await tester.pump();
+
+    expect(find.textContaining('Upgrade Heading'), findsOneWidget);
+
+    message.markTurnDone();
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Upgrade Heading'), findsOneWidget);
+    expect(find.text('rendered after done'), findsOneWidget);
+  });
 }
