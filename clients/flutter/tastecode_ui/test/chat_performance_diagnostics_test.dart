@@ -359,6 +359,117 @@ void main() {}
       maxStreamFlushDelay: Duration(milliseconds: 160),
     );
 
+    test('active stream-only text avoids summary notifications under pressure',
+        () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-active-stream-only',
+        messageCount: 72,
+        userMessageCount: 36,
+        assistantMessageCount: 36,
+        totalRetainedTextChars: 90000,
+        activeAssistantTextChars: 18000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 1536,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 36,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: false,
+      );
+
+      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.notifySummaries, isFalse);
+      expect(decision.scrollAction, ChatPerformanceScrollAction.none);
+      expect(decision.streamFlushDelay, const Duration(milliseconds: 96));
+    });
+
+    test('high-pressure progress events coalesce summary work', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-progress',
+        messageCount: 72,
+        userMessageCount: 36,
+        assistantMessageCount: 36,
+        totalRetainedTextChars: 90000,
+        activeAssistantTextChars: 18000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 1536,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 36,
+      );
+
+      final toolDecision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.tool,
+        chatActive: true,
+        userNearBottom: true,
+      );
+      final heartbeatDecision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.heartbeat,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(toolDecision.notifyActiveConversation, isTrue);
+      expect(toolDecision.notifySummaries, isFalse);
+      expect(toolDecision.scrollAction, ChatPerformanceScrollAction.coalesce);
+      expect(heartbeatDecision.notifyActiveConversation, isTrue);
+      expect(heartbeatDecision.notifySummaries, isFalse);
+    });
+
+    test('ask and terminal events remain immediate under high pressure', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-immediate',
+        messageCount: 72,
+        userMessageCount: 36,
+        assistantMessageCount: 36,
+        totalRetainedTextChars: 90000,
+        activeAssistantTextChars: 18000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 1536,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 36,
+      );
+
+      for (final eventKind in [
+        ChatPerformanceEventKind.ask,
+        ChatPerformanceEventKind.done,
+        ChatPerformanceEventKind.error,
+        ChatPerformanceEventKind.stopped,
+      ]) {
+        final decision = governor.evaluate(
+          snapshot,
+          eventKind: eventKind,
+          chatActive: true,
+          userNearBottom: true,
+        );
+        expect(decision.flushPendingTextNow, isTrue, reason: eventKind.name);
+        expect(decision.streamFlushDelay, Duration.zero,
+            reason: eventKind.name);
+        expect(decision.notifyActiveConversation, isTrue,
+            reason: eventKind.name);
+        expect(decision.notifySummaries, isTrue, reason: eventKind.name);
+        expect(
+          decision.scrollAction,
+          ChatPerformanceScrollAction.followNow,
+          reason: eventKind.name,
+        );
+      }
+    });
+
     test('uses normal cadence for short active turns', () {
       const snapshot =
           ChatPerformanceSnapshot.empty(activeChatId: 'chat-short');
