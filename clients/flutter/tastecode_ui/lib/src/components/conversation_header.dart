@@ -27,7 +27,6 @@ class _Header extends StatelessWidget {
     required this.onToggleDeveloperLogs,
     required this.onTogglePaletteMode,
     required this.onOpenServerControl,
-    required this.onPairRuntime,
   });
 
   final String title;
@@ -54,7 +53,6 @@ class _Header extends StatelessWidget {
   final VoidCallback onToggleDeveloperLogs;
   final VoidCallback onTogglePaletteMode;
   final VoidCallback onOpenServerControl;
-  final VoidCallback onPairRuntime;
 
   @override
   Widget build(BuildContext context) {
@@ -192,26 +190,16 @@ class _Header extends StatelessWidget {
               _SuperpowerGateBadge(status: superpower!),
               const SizedBox(width: 8),
             ],
-            _HeaderIconButton(
-              tooltip: 'Server control',
-              icon: Icons.dns_outlined,
-              onPressed: onOpenServerControl,
-            ),
-            const SizedBox(width: 4),
-            _ServerStatusIndicator(
+            _ServerControlButton(
               online: serverOnline,
               detail: serverStatusDetail,
               onPressed: onOpenServerControl,
             ),
-            _HeaderIconButton(
-              tooltip: 'Pair mobile device',
-              icon: Icons.qr_code_2_outlined,
-              onPressed: onPairRuntime,
-            ),
+            const SizedBox(width: 4),
             _HeaderIconButton(
               tooltip: darkPanelsMode
-                  ? 'Switch to light mode'
-                  : 'Switch to dark panels mode',
+                  ? 'Light mode override — auto dark mode starts at 6 PM'
+                  : 'Dark mode override — auto light mode starts at 6 AM',
               icon: darkPanelsMode
                   ? Icons.light_mode_outlined
                   : Icons.dark_mode_outlined,
@@ -358,8 +346,8 @@ class _HeaderIconButton extends StatelessWidget {
   }
 }
 
-class _ServerStatusIndicator extends StatelessWidget {
-  const _ServerStatusIndicator({
+class _ServerControlButton extends StatelessWidget {
+  const _ServerControlButton({
     required this.online,
     required this.detail,
     required this.onPressed,
@@ -372,12 +360,15 @@ class _ServerStatusIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final color = online ? palette.green : palette.red;
+    final statusColor = online ? palette.green : palette.red;
     final label = online ? 'Server online' : 'Server offline';
-    final message = detail.trim().isEmpty ? label : '$label\n$detail';
+    final message = detail.trim().isEmpty
+        ? 'Server control\n$label'
+        : 'Server control\n$label\n$detail';
     final mobile = isMobileLayout(context);
     final size = mobile ? 30.0 : 24.0;
-    final dotSize = mobile ? 12.0 : 8.0;
+    final iconSize = mobile ? 18.0 : 15.0;
+    final dotSize = mobile ? 8.0 : 6.0;
     final radius = mobile ? 10.0 : 8.0;
     return Tooltip(
       message: message,
@@ -388,10 +379,33 @@ class _ServerStatusIndicator extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
+            color: statusColor.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(radius),
           ),
-          child: Icon(Icons.circle, size: dotSize, color: color),
+          child: Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              Icon(
+                Icons.dns_outlined,
+                size: iconSize,
+                color: palette.muted,
+              ),
+              Positioned(
+                right: mobile ? 5 : 4,
+                bottom: mobile ? 5 : 4,
+                child: Container(
+                  width: dotSize,
+                  height: dotSize,
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.surface, width: 1),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

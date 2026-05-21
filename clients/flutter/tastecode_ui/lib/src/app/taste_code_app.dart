@@ -17,15 +17,79 @@ class TasteCodeApp extends StatefulWidget {
 }
 
 class _TasteCodeAppState extends State<TasteCodeApp> {
-  bool _darkPanelsMode = false;
+  static const int _darkModeStartHour = 18;
+  static const int _darkModeEndHour = 6;
+
+  bool _darkPanelsMode = _darkPanelsModeForTimeline(DateTime.now());
+  Timer? _paletteTimelineTimer;
+
+  static bool _darkPanelsModeForTimeline(DateTime now) {
+    return now.hour >= _darkModeStartHour || now.hour < _darkModeEndHour;
+  }
+
+  static DateTime _nextPaletteTimelineChangeAfter(DateTime now) {
+    final dayStart = DateTime(now.year, now.month, now.day);
+    final lightStart = dayStart.add(const Duration(hours: _darkModeEndHour));
+    final darkStart = dayStart.add(const Duration(hours: _darkModeStartHour));
+    if (now.isBefore(lightStart)) {
+      return lightStart;
+    }
+    if (now.isBefore(darkStart)) {
+      return darkStart;
+    }
+    return dayStart
+        .add(const Duration(days: 1))
+        .add(const Duration(hours: _darkModeEndHour));
+  }
 
   TasteCodePalette get _palette =>
       _darkPanelsMode ? tasteCodeDarkPanelsPalette : tasteCodeLightPalette;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedulePaletteTimelineSync();
+  }
+
+  @override
+  void dispose() {
+    _paletteTimelineTimer?.cancel();
+    super.dispose();
+  }
 
   void _togglePaletteMode() {
     setState(() {
       _darkPanelsMode = !_darkPanelsMode;
     });
+    _schedulePaletteTimelineSync();
+  }
+
+  void _schedulePaletteTimelineSync() {
+    _paletteTimelineTimer?.cancel();
+    final now = DateTime.now();
+    final nextChange = _nextPaletteTimelineChangeAfter(now);
+    final delay = nextChange.difference(now);
+    _paletteTimelineTimer = Timer(
+      delay.isNegative || delay == Duration.zero
+          ? const Duration(minutes: 1)
+          : delay,
+      _syncPaletteModeWithTimeline,
+    );
+  }
+
+  void _syncPaletteModeWithTimeline() {
+    if (!mounted) {
+      return;
+    }
+    final timelineDarkPanelsMode = _darkPanelsModeForTimeline(DateTime.now());
+    if (timelineDarkPanelsMode == _darkPanelsMode) {
+      _schedulePaletteTimelineSync();
+      return;
+    }
+    setState(() {
+      _darkPanelsMode = timelineDarkPanelsMode;
+    });
+    _schedulePaletteTimelineSync();
   }
 
   @override

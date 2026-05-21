@@ -187,7 +187,6 @@ class _TasteCodeHomeShell extends StatelessWidget {
               onToggleDeveloperLogs: actions.onToggleDeveloperLogs,
               onTogglePaletteMode: actions.onTogglePaletteMode,
               onOpenServerControl: actions.onOpenServerControl,
-              onPairRuntime: actions.onPairRuntime,
             ),
             Expanded(
               child: LayoutBuilder(
