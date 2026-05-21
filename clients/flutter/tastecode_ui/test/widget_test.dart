@@ -255,6 +255,35 @@ void main() {
     expect(source, isNot(contains("? 'Provider Manager'")));
   });
 
+  test('provider settings source defines Brain tabs', () {
+    final source = io.File('lib/src/components/provider_settings_panel.dart')
+        .readAsStringSync();
+
+    expect(source, contains("'Provider'"));
+    expect(source, contains("'Agent Brains'"));
+    expect(source, contains('class _BrainTabButton'));
+  });
+
+  test('provider settings source reframes Agent Roles as Agent Brains', () {
+    final source = io.File('lib/src/components/provider_settings_panel.dart')
+        .readAsStringSync();
+
+    expect(source, contains("'Agent Brains'"));
+    expect(
+      source,
+      contains(
+        'Choose the default provider/model Brain for each team agent responsibility.',
+      ),
+    );
+    expect(source, isNot(contains("'Agent Roles'")));
+    expect(
+      source,
+      isNot(contains(
+        'Assign ordered model fallbacks to worker responsibilities.',
+      )),
+    );
+  });
+
   test('superpower mode injects brainstorming only for armed first input', () {
     expect(
       superpowerModePromptForInput(
@@ -821,10 +850,10 @@ void main() {
     await pumpUiTick(tester);
     await pumpUiTick(tester);
 
-    await tester.tap(find.text('Provider Manager').first);
+    await tester.tap(find.text('Brain').first);
     await pumpUiTick(tester);
 
-    expect(find.text('Provider Manager'), findsWidgets);
+    expect(find.text('Brain'), findsWidgets);
     expect(find.text('Search Providers...'), findsOneWidget);
     expect(find.text('API Key'), findsOneWidget);
     expect(find.text('Model List'), findsOneWidget);
@@ -843,10 +872,13 @@ void main() {
       api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
     );
 
-    await tester.tap(find.text('Provider Manager').first);
+    await tester.tap(find.text('Brain').first);
     await pumpUiTick(tester);
 
-    expect(find.text('Agent Roles'), findsOneWidget);
+    await tester.tap(find.text('Agent Brains').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Agent Brains'), findsWidgets);
     expect(find.text('Implement'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('agent-role-add-research')));
@@ -876,10 +908,11 @@ void main() {
       api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
     );
 
-    await tester.tap(find.text('Provider Manager').first);
+    await tester.tap(find.text('Brain').first);
     await pumpUiTick(tester);
 
-    await tester.tap(find.byKey(const ValueKey('provider-manager-provider-local')));
+    await tester
+        .tap(find.byKey(const ValueKey('provider-manager-provider-local')));
     await pumpUiTick(tester);
 
     await tester.dragUntilVisible(
@@ -926,10 +959,13 @@ void main() {
       api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
     );
 
-    await tester.tap(find.text('Provider Manager').first);
+    await tester.tap(find.text('Brain').first);
     await pumpUiTick(tester);
 
-    expect(find.text('Agent Roles'), findsOneWidget);
+    await tester.tap(find.text('Agent Brains').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Agent Brains'), findsWidgets);
     expect(find.text('Implement'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
     expect(find.text('Local · qwen3-coder'), findsOneWidget);
@@ -968,7 +1004,8 @@ void main() {
     });
   });
 
-  testWidgets('provider manager disables routing when managed roles are cleared',
+  testWidgets(
+      'provider manager disables routing when managed roles are cleared',
       (tester) async {
     final client = _ProviderManagerSettingsClient(agentModelRouting: {
       'enabled': true,
@@ -984,7 +1021,10 @@ void main() {
       api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
     );
 
-    await tester.tap(find.text('Provider Manager').first);
+    await tester.tap(find.text('Brain').first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Agent Brains').first);
     await pumpUiTick(tester);
 
     final removeImplement = find.byKey(
@@ -1031,7 +1071,10 @@ void main() {
       api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
     );
 
-    await tester.tap(find.text('Provider Manager').first);
+    await tester.tap(find.text('Brain').first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Agent Brains').first);
     await pumpUiTick(tester);
 
     final implementPicker =
