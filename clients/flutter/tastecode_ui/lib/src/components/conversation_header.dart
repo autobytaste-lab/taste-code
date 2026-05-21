@@ -72,6 +72,7 @@ class _Header extends StatelessWidget {
     final titleBarLabelSize = mobileLayout ? 12.0 : 11.0;
     final palette = context.tcPalette;
     final accent = darkPanelsMode ? palette.yellow : palette.text;
+    final brandBackground = palette.headerBrandBackground;
     return DragToMoveArea(
       child: Container(
         height: mobileLayout ? 54 : 38,
@@ -114,7 +115,7 @@ class _Header extends StatelessWidget {
                         BoxConstraints(minHeight: titleBarControlHeight),
                     padding: titleBarPillPadding,
                     decoration: BoxDecoration(
-                      color: accent,
+                      color: brandBackground,
                       borderRadius: BorderRadius.circular(titleBarPillRadius),
                     ),
                     child: Text(
