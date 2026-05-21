@@ -199,6 +199,30 @@ void main() {}
       expect(decision.streamFlushDelay, const Duration(milliseconds: 16));
     });
 
+    test('classifies 20 assistant turns as long conversation pressure', () {
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-20-assistant-turns',
+        messageCount: 41,
+        userMessageCount: 21,
+        assistantMessageCount: 20,
+        totalRetainedTextChars: 64000,
+        activeAssistantTextChars: 1200,
+        queuedInputCount: 0,
+        busy: false,
+        pendingStreamTextChars: 0,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 18,
+      );
+
+      final decision = policy.evaluate(snapshot);
+
+      expect(decision.pressure, ChatPerformancePressure.longConversation);
+      expect(decision.deferLatestAssistantRichContent, isFalse);
+      expect(decision.relaxStreamFlushCadence, isFalse);
+    });
+
     test('classifies retained text pressure as long conversation', () {
       const snapshot = ChatPerformanceSnapshot(
         activeChatId: 'chat-long',

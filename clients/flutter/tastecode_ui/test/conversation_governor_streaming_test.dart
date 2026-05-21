@@ -37,8 +37,49 @@ void main() {
         expect(decision.flushPendingTextNow, isTrue, reason: kind.name);
         expect(decision.streamFlushDelay, Duration.zero, reason: kind.name);
         expect(decision.notifyActiveConversation, isTrue, reason: kind.name);
+        expect(
+          decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.full,
+          reason: kind.name,
+        );
+        expect(decision.notifyActiveTurn, isFalse, reason: kind.name);
         expect(decision.notifySummaries, isTrue, reason: kind.name);
       }
+    });
+
+    test('high-pressure active progress uses active turn update scope', () {
+      const governor = ChatPerformanceGovernor();
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-active-progress',
+        messageCount: 41,
+        userMessageCount: 21,
+        assistantMessageCount: 20,
+        totalRetainedTextChars: 64000,
+        activeAssistantTextChars: 24000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 2048,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 2,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 36,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.tool,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.policy.pressure,
+          ChatPerformancePressure.streamingHighPressure);
+      expect(decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifyActiveTurn, isTrue);
+      expect(decision.notifySummaries, isFalse);
+      expect(decision.scrollAction, ChatPerformanceScrollAction.coalesce);
     });
   });
 }
