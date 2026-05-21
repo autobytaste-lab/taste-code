@@ -543,19 +543,26 @@ void main() {
     await tester.tap(find.text('Settings').first);
     await pumpUiTick(tester);
 
+    expect(find.byKey(const ValueKey('settings-hero-Profile')), findsOneWidget);
     expect(find.text('Settings scope'), findsOneWidget);
     expect(find.text('Settings path'), findsOneWidget);
+    expect(find.text('Advanced profile settings'), findsOneWidget);
+    expect(find.text('Raw scope and path details'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('settings-nav-Notifications')));
     await pumpUiTick(tester);
-    expect(find.text('Status updates'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-hero-Notifications')),
+        findsOneWidget);
     expect(find.text('Provider controls'), findsOneWidget);
+    expect(find.text('Advanced notification settings'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-nav-Security')));
     await pumpUiTick(tester);
+    expect(
+        find.byKey(const ValueKey('settings-hero-Security')), findsOneWidget);
     expect(find.text('Permission mode'), findsOneWidget);
     expect(find.text('Cloud use'), findsOneWidget);
-    expect(find.text('Secrets'), findsOneWidget);
+    expect(find.text('Advanced security settings'), findsOneWidget);
   });
 
   testWidgets('settings safe toggles show inline save feedback',
@@ -611,8 +618,15 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('settings-nav-Agents'))) +
             const Offset(12, 12));
     await pumpUiTick(tester);
-    expect(find.text('Lane count'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-hero-Agents')), findsOneWidget);
     expect(find.text('Isolate workspace'), findsOneWidget);
+    expect(find.text('Agent privacy'), findsOneWidget);
+    expect(find.text('Advanced agent settings'), findsOneWidget);
+    expect(find.text('Default Provider'), findsNothing);
+    await tester.tap(find.text('Advanced agent settings'));
+    await pumpUiTick(tester);
+    expect(find.text('Default Provider'), findsOneWidget);
+    expect(find.text('Lane count'), findsOneWidget);
 
     await tester
         .ensureVisible(find.byKey(const ValueKey('settings-nav-Providers')));
@@ -688,8 +702,11 @@ void main() {
     await pumpUiTick(tester);
 
     expect(find.textContaining('Settings JSON parse error'), findsOneWidget);
+    expect(find.text('Advanced agent settings'), findsOneWidget);
+    await tester.tap(find.text('Advanced agent settings'));
+    await pumpUiTick(tester);
     final saveButton = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Save changes'),
+      find.widgetWithText(FilledButton, 'Apply agent settings'),
     );
     expect(saveButton.onPressed, isNull);
 
