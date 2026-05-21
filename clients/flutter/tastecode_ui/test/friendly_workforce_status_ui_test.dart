@@ -135,6 +135,59 @@ void main() {
     expect(find.textContaining('openai · gpt-test'), findsOneWidget);
   });
 
+  testWidgets('partial workforce data keeps friendly loading fallback',
+      (tester) async {
+    final message = _assistantWithWorkforce(
+      RuntimeWorkforce(
+        source: 'test',
+        teams: [
+          RuntimeWorkforceTeam(
+            teamId: 'team-loading',
+            name: 'Loading Team',
+            status: 'running',
+            taskCount: 1,
+            agentCount: 3,
+            summary: RuntimeWorkforceSummary(
+              running: 1,
+              completed: 0,
+              failed: 0,
+              unknown: 2,
+            ),
+            orchestration: RuntimeWorkforceOrchestration(
+              status: 'waiting',
+              activity: '',
+              resultSummary: '',
+              resultFile: '',
+              error: '',
+              verificationStatus: '',
+              mergedCount: 0,
+              skippedCount: 0,
+            ),
+            agents: const [],
+          ),
+        ],
+        agents: const [],
+      ),
+    );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.text('Team is working'), findsOneWidget);
+    expect(find.text('3 agents · status details loading'), findsOneWidget);
+    expect(find.text('Builder'), findsNothing);
+    expect(find.text('Working'), findsNothing);
+    expect(find.text('View team details'), findsOneWidget);
+
+    await tester.tap(find.text('View team details'));
+    await tester.pump();
+
+    expect(find.text('Team details'), findsOneWidget);
+    expect(
+        find.text('Agent status details are still loading.'), findsOneWidget);
+    expect(find.text('Loading Team'), findsNothing);
+  });
+
   testWidgets('completed workforce remains visible as compact receipt',
       (tester) async {
     final message = _assistantWithWorkforce(
