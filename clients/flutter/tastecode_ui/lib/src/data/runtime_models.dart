@@ -452,11 +452,8 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
-    final byLiveState = _liveChatSortRank(a).compareTo(_liveChatSortRank(b));
-    if (byLiveState != 0) {
-      return byLiveState;
-    }
-    final byActivity = b.updatedAt.compareTo(a.updatedAt);
+    final byActivity =
+        _historySortActivityTime(b).compareTo(_historySortActivityTime(a));
     if (byActivity != 0) {
       return byActivity;
     }
@@ -473,14 +470,13 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
   return sorted;
 }
 
-int _liveChatSortRank(ProjectChatHistoryItem item) {
-  if (item.active && item.running) {
-    return 0;
-  }
-  if (item.running) {
-    return 1;
-  }
-  return 2;
+DateTime _historySortActivityTime(ProjectChatHistoryItem item) {
+  // Running conversations are updated frequently while tokens/tools stream in.
+  // Sorting those rows by updatedAt makes the sidebar jump during an active
+  // turn. Keep their list position anchored to their stable creation time until
+  // the conversation is no longer running; completed chats still sort by latest
+  // activity so fresh finished work can rise naturally.
+  return item.running ? item.createdAt : item.updatedAt;
 }
 
 int _localChatSortRank(ProjectChatHistoryItem item) {
@@ -2331,6 +2327,30 @@ class TasteCodeApi {
     return _string(body['content']);
   }
 
+  Future<String> openWorkspaceFile(
+    String path, {
+    String app = 'default',
+    String? cwd,
+  }) async {
+    final response = await _client
+        .post(
+          _uri('/api/file/open'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'path': path,
+            'app': app,
+            if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    final message = _string(body['message']);
+    return message.isEmpty ? 'Opened file' : message;
+  }
+
   Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory(
       {String? cwd}) async {
     final response =
@@ -3467,6 +3487,84 @@ class TasteCodeApi {
     return RuntimeWorkforce.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<WorkforceLedgerPruneResponse> pruneWorkforceLedger(
+    WorkforceLedgerPruneRequest request, {
+    int snapshotLimit = 500,
+  }) async {
+    final response = await _client.post(
+      _uri(_withQuery('/api/workforce/ledger/prune', {
+        if (snapshotLimit > 0) 'limit': '$snapshotLimit',
+      })),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(request.toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return WorkforceLedgerPruneResponse.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<RuntimeWorkforce> fetchWorkforceSnapshot({
+    String? cwd,
+    String? teamId,
+    String? agentId,
+    int limit = 500,
+  }) async {
+    final response =
+        await _client.get(_uri(_withQuery('/api/workforce/snapshot', {
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+      if ((teamId?.trim() ?? '').isNotEmpty) 'team_id': teamId!.trim(),
+      if ((agentId?.trim() ?? '').isNotEmpty) 'agent_id': agentId!.trim(),
+      if (limit > 0) 'limit': '$limit',
+    })));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    final body = _jsonMap(jsonDecode(response.body));
+    final snapshot = _jsonMap(body['snapshot']);
+    if (snapshot.isEmpty) {
+      return RuntimeWorkforce.fromJson(body);
+    }
+    final source = _string(body['source']).trim();
+    final agents = _list(snapshot['agents']).map(_jsonMap).toList();
+    final usedAgentIds = <String>{};
+    final teams = _list(snapshot['teams']).map((item) {
+      final team = Map<String, dynamic>.from(_jsonMap(item));
+      final teamId = _string(team['team_id'] ?? team['teamId'] ?? team['id']);
+      final teamAgentIds =
+          _stringList(team['agent_ids'] ?? team['agentIds']).toSet();
+      final teamAgents = agents.where((agent) {
+        final agentId =
+            _string(agent['agent_id'] ?? agent['agentId'] ?? agent['id']);
+        final agentTeamId = _string(agent['team_id'] ?? agent['teamId']);
+        final belongs = (teamId.isNotEmpty && agentTeamId == teamId) ||
+            (agentId.isNotEmpty && teamAgentIds.contains(agentId));
+        if (belongs && agentId.isNotEmpty) {
+          usedAgentIds.add(agentId);
+        }
+        return belongs;
+      }).toList();
+      if (teamAgents.isNotEmpty) {
+        team['agents'] = teamAgents;
+        team['agent_count'] = teamAgents.length;
+      }
+      return team;
+    }).toList();
+    final standaloneAgents = agents.where((agent) {
+      final agentId =
+          _string(agent['agent_id'] ?? agent['agentId'] ?? agent['id']);
+      return agentId.isEmpty || !usedAgentIds.contains(agentId);
+    }).toList();
+    return RuntimeWorkforce.fromJson({
+      ...snapshot,
+      'teams': teams,
+      'agents': standaloneAgents,
+      if (source.isNotEmpty) 'source': source,
+    });
+  }
+
   Future<void> stopTurn({
     String? chatId,
     String? workspaceRoot,
@@ -3610,6 +3708,23 @@ class TasteCodeApi {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeSettingsValidationResult> validateRawSettings(
+    String rawJson, {
+    String scope = 'project',
+  }) async {
+    final response = await _client.post(
+      _uri('/api/settings/validate'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'rawJson': rawJson, 'settingsScope': scope}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSettingsValidationResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
   }
 
   Future<RuntimeSettings> updateRawSettings(
@@ -4355,6 +4470,62 @@ class SettingsSecretState {
 
   final bool configured;
   final String source;
+}
+
+class RuntimeSettingsValidationError {
+  const RuntimeSettingsValidationError({
+    required this.field,
+    required this.message,
+  });
+
+  factory RuntimeSettingsValidationError.fromJson(Map<String, dynamic> json) {
+    return RuntimeSettingsValidationError(
+      field: _string(json['field']),
+      message: _string(json['message']),
+    );
+  }
+
+  final String field;
+  final String message;
+
+  String get displayText {
+    final trimmedField = field.trim();
+    final trimmedMessage = message.trim();
+    if (trimmedField.isEmpty) {
+      return trimmedMessage;
+    }
+    if (trimmedMessage.isEmpty) {
+      return trimmedField;
+    }
+    return '$trimmedField: $trimmedMessage';
+  }
+}
+
+class RuntimeSettingsValidationResult {
+  const RuntimeSettingsValidationResult({
+    required this.ok,
+    required this.errors,
+  });
+
+  factory RuntimeSettingsValidationResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeSettingsValidationResult(
+      ok: _bool(json['ok']),
+      errors: _list(json['errors'])
+          .map(
+              (item) => RuntimeSettingsValidationError.fromJson(_jsonMap(item)))
+          .toList(),
+    );
+  }
+
+  final bool ok;
+  final List<RuntimeSettingsValidationError> errors;
+
+  String get summary {
+    if (errors.isEmpty) {
+      return ok ? 'Settings JSON is valid.' : 'Settings JSON is invalid.';
+    }
+    return errors.map((error) => error.displayText).join('\n');
+  }
 }
 
 class RuntimeSettings {
@@ -9887,6 +10058,102 @@ class RuntimeSubmitResult {
   final RuntimeContext context;
   final RuntimeProvider? provider;
   final TurnToolSummary? turnSummary;
+}
+
+class WorkforceLedgerPruneRequest {
+  const WorkforceLedgerPruneRequest({
+    required this.workspaceRoot,
+    this.teamId,
+    this.agentId,
+    this.type,
+    this.before,
+    this.keepLast,
+    this.dryRun = true,
+  });
+
+  final String workspaceRoot;
+  final String? teamId;
+  final String? agentId;
+  final String? type;
+  final DateTime? before;
+  final int? keepLast;
+  final bool dryRun;
+
+  Map<String, dynamic> toJson() {
+    final trimmedWorkspace = workspaceRoot.trim();
+    final trimmedTeamId = teamId?.trim() ?? '';
+    final trimmedAgentId = agentId?.trim() ?? '';
+    final trimmedType = type?.trim() ?? '';
+    return <String, dynamic>{
+      if (trimmedWorkspace.isNotEmpty) 'workspace_root': trimmedWorkspace,
+      if (trimmedTeamId.isNotEmpty) 'team_id': trimmedTeamId,
+      if (trimmedAgentId.isNotEmpty) 'agent_id': trimmedAgentId,
+      if (trimmedType.isNotEmpty) 'type': trimmedType,
+      if (before != null) 'before': before!.toUtc().toIso8601String(),
+      if ((keepLast ?? 0) > 0) 'keep_last': keepLast,
+      'dry_run': dryRun,
+    };
+  }
+}
+
+class WorkforceLedgerPruneResult {
+  WorkforceLedgerPruneResult({
+    required this.path,
+    required this.totalEvents,
+    required this.prunedEvents,
+    required this.keptEvents,
+    required this.dryRun,
+  });
+
+  factory WorkforceLedgerPruneResult.fromJson(Map<String, dynamic> json) {
+    return WorkforceLedgerPruneResult(
+      path: _string(json['path']),
+      totalEvents: _int(json['total_events'] ?? json['totalEvents']),
+      prunedEvents: _int(json['pruned_events'] ?? json['prunedEvents']),
+      keptEvents: _int(json['kept_events'] ?? json['keptEvents']),
+      dryRun: _bool(json['dry_run'] ?? json['dryRun']),
+    );
+  }
+
+  final String path;
+  final int totalEvents;
+  final int prunedEvents;
+  final int keptEvents;
+  final bool dryRun;
+}
+
+class WorkforceLedgerPruneResponse {
+  WorkforceLedgerPruneResponse({
+    required this.source,
+    required this.workspaceRoot,
+    required this.path,
+    required this.result,
+    required this.workforce,
+    required this.count,
+  });
+
+  factory WorkforceLedgerPruneResponse.fromJson(Map<String, dynamic> json) {
+    final snapshot = _jsonMap(json['snapshot']);
+    return WorkforceLedgerPruneResponse(
+      source: _string(json['source']),
+      workspaceRoot: _string(json['workspace_root'] ?? json['workspaceRoot']),
+      path: _string(json['path']),
+      result: WorkforceLedgerPruneResult.fromJson(_jsonMap(json['result'])),
+      workforce: RuntimeWorkforce.fromJson({
+        ...snapshot,
+        if (_string(json['source']).trim().isNotEmpty)
+          'source': _string(json['source']),
+      }),
+      count: _int(json['count']),
+    );
+  }
+
+  final String source;
+  final String workspaceRoot;
+  final String path;
+  final WorkforceLedgerPruneResult result;
+  final RuntimeWorkforce workforce;
+  final int count;
 }
 
 class RuntimeWorkforce {

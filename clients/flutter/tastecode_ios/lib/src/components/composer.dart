@@ -1976,7 +1976,7 @@ class _Composer extends StatelessWidget {
       padding: padding,
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 850),
+          constraints: const BoxConstraints(maxWidth: 980),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2008,7 +2008,7 @@ class _Composer extends StatelessWidget {
                   ],
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                  padding: const EdgeInsets.fromLTRB(18, 14, 16, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -2115,7 +2115,7 @@ class _Composer extends StatelessWidget {
               ],
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2307,8 +2307,8 @@ class _ComposerTextInput extends StatelessWidget {
               child: TextField(
                 controller: controller,
                 focusNode: focusNode,
-                minLines: 1,
-                maxLines: mobileLayout ? 4 : 5,
+                minLines: mobileLayout ? 1 : 2,
+                maxLines: mobileLayout ? 5 : 8,
                 keyboardType: TextInputType.multiline,
                 textInputAction: mobileLayout
                     ? TextInputAction.send
@@ -2324,7 +2324,7 @@ class _ComposerTextInput extends StatelessWidget {
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
-                    vertical: mobileLayout ? 9 : 0,
+                    vertical: mobileLayout ? 10 : 2,
                   ),
                 ),
                 onSubmitted: (_) => onSubmit(),
@@ -2583,7 +2583,7 @@ class _ComposerFooter extends StatelessWidget {
             ),
           ),
           child: const Icon(
-            Icons.attach_file,
+            Icons.add,
             color: _muted,
             size: 18,
           ),
@@ -2950,6 +2950,11 @@ class _ComposerGitBranch extends StatelessWidget {
       child: PopupMenuButton<String>(
         tooltip: 'Switch Git branch',
         color: _surface,
+        constraints: const BoxConstraints(
+          maxHeight: 280,
+          minWidth: 260,
+          maxWidth: 360,
+        ),
         onSelected: onSelected,
         itemBuilder: (context) => [
           for (final branch in branches)

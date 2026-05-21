@@ -14,6 +14,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _plugins = const [];
     _todosTabOpen = true;
     _reviewTabOpen = true;
+    _filesTabOpen = true;
     _rightPanelExpanded = false;
     _settingsTabOpen = false;
     _tailscaleTabOpen = false;
@@ -88,6 +89,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       mode: _reviewMode,
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
+      filesTabOpen: _filesTabOpen,
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
@@ -281,6 +283,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _reviewTabOpen;
           _reviewTabOpen = false;
           break;
+        case 'files':
+          closed = _filesTabOpen;
+          _filesTabOpen = false;
+          break;
         case 'settings':
           closed = _settingsTabOpen;
           _settingsTabOpen = false;
@@ -360,6 +366,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.review:
           _reviewTabOpen = true;
           break;
+        case ReviewPanelMode.files:
+          _filesTabOpen = true;
+          break;
         case ReviewPanelMode.settings:
           _settingsTabOpen = true;
           break;
@@ -400,6 +409,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case 'review':
           _reviewTabOpen = true;
           _reviewMode = ReviewPanelMode.review;
+          break;
+        case 'files':
+          _filesTabOpen = true;
+          _reviewMode = ReviewPanelMode.files;
           break;
         case 'settings':
           _settingsTabOpen = true;
@@ -452,6 +465,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     });
     final opened = id == 'todos' ||
         id == 'review' ||
+        id == 'files' ||
         id == 'settings' ||
         id == 'tailscale' ||
         id == 'gsd' ||
@@ -471,6 +485,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'todos';
       case ReviewPanelMode.review:
         return 'review';
+      case ReviewPanelMode.files:
+        return 'files';
       case ReviewPanelMode.settings:
         return 'settings';
       case ReviewPanelMode.tailscale:

@@ -168,6 +168,7 @@ type PluginRightSidebarActionSpec struct {
 // PluginManifest is the plugin.json file format.
 type PluginManifest struct {
 	Name           string                         `json:"name"`
+	DisplayName    string                         `json:"displayName,omitempty"`
 	Version        string                         `json:"version"`
 	Description    string                         `json:"description"`
 	Permissions    []string                       `json:"permissions"`

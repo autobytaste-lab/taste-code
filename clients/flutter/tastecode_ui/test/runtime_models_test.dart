@@ -78,38 +78,39 @@ void main() {
       expect(sorted.first.chatId, 'older-created-newer-activity');
     });
 
-    test('history sorting keeps active running chat first', () {
+    test('history sorting keeps running chats anchored while they update', () {
       final activeRunning = historyItem(
         'active-running',
         active: true,
         running: true,
-        updatedAt: DateTime.utc(2026, 5, 10),
+        createdAt: DateTime.utc(2026, 5, 10),
+        updatedAt: DateTime.utc(2026, 5, 20),
       );
-      final otherRunning = historyItem(
-        'other-running',
-        running: true,
+      final newerSaved = historyItem(
+        'newer-saved',
+        createdAt: DateTime.utc(2026, 5, 11),
         updatedAt: DateTime.utc(2026, 5, 11),
       );
       final newestSaved = historyItem(
         'newest-saved',
+        createdAt: DateTime.utc(2026, 5, 18),
         updatedAt: DateTime.utc(2026, 5, 18),
       );
 
       final sorted = sortProjectChatHistoryByCreatedDesc([
-        newestSaved,
-        otherRunning,
         activeRunning,
+        newestSaved,
+        newerSaved,
       ]);
 
       expect(sorted.map((item) => item.chatId), [
-        'active-running',
-        'other-running',
         'newest-saved',
+        'newer-saved',
+        'active-running',
       ]);
     });
 
-    test('merged history keeps live local running chat above saved snapshots',
-        () {
+    test('merged history still removes saved mirror of live local chat', () {
       final liveLocal = historyItem(
         'local-1',
         title: 'Build the release',
@@ -137,8 +138,8 @@ void main() {
       );
 
       expect(merged.map((item) => item.chatId), [
-        'local-1',
         'newest-saved',
+        'local-1',
       ]);
     });
   });
@@ -523,6 +524,125 @@ Selected browser element context:
       expect(result.session.provider, 'clerk');
       expect(result.user.primaryEmail, 'person@example.com');
       expect(result.identity.provider, 'clerk');
+    });
+  });
+
+  group('workforce ledger prune API', () {
+    test('pruneWorkforceLedger posts dry-run request and parses snapshot',
+        () async {
+      final client = _CaptureJsonClient(
+        statusCode: 200,
+        responseBody: jsonEncode({
+          'source': 'work-ledger',
+          'workspace_root': '/workspace/app',
+          'path': '/home/user/.tastecode/work-ledger/events.jsonl',
+          'result': {
+            'path': '/home/user/.tastecode/work-ledger/events.jsonl',
+            'total_events': 12,
+            'pruned_events': 7,
+            'kept_events': 5,
+            'dry_run': true,
+          },
+          'snapshot': {
+            'teams': [
+              {
+                'team_id': 'team_1',
+                'name': 'Build Team',
+                'status': 'running',
+                'agent_count': 1,
+                'agents': [
+                  {
+                    'agent_id': 'agent_1',
+                    'team_id': 'team_1',
+                    'name': 'Builder',
+                    'status': 'completed',
+                  }
+                ],
+              }
+            ],
+            'agents': [],
+          },
+          'count': 5,
+        }),
+      );
+      final api =
+          TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+      final before = DateTime.utc(2026, 5, 20, 10, 30);
+
+      final response = await api.pruneWorkforceLedger(
+        WorkforceLedgerPruneRequest(
+          workspaceRoot: ' /workspace/app ',
+          teamId: ' team_1 ',
+          agentId: ' agent_1 ',
+          type: ' agent.completed ',
+          before: before,
+          keepLast: 5,
+        ),
+        snapshotLimit: 42,
+      );
+
+      expect(client.method, 'POST');
+      expect(client.path, '/api/workforce/ledger/prune?limit=42');
+      expect(
+        client.headers['content-type'] ?? client.headers['Content-Type'],
+        'application/json',
+      );
+      expect(client.body, {
+        'workspace_root': '/workspace/app',
+        'team_id': 'team_1',
+        'agent_id': 'agent_1',
+        'type': 'agent.completed',
+        'before': before.toIso8601String(),
+        'keep_last': 5,
+        'dry_run': true,
+      });
+      expect(response.source, 'work-ledger');
+      expect(response.workspaceRoot, '/workspace/app');
+      expect(response.result.prunedEvents, 7);
+      expect(response.result.dryRun, isTrue);
+      expect(response.count, 5);
+      expect(response.workforce.source, 'work-ledger');
+      expect(response.workforce.teams.single.agents.single.agentId, 'agent_1');
+    });
+
+    test('pruneWorkforceLedger supports apply request', () async {
+      final client = _CaptureJsonClient(
+        statusCode: 200,
+        responseBody: jsonEncode({
+          'source': 'work-ledger',
+          'workspace_root': '/workspace/app',
+          'path': '/ledger/events.jsonl',
+          'result': {
+            'path': '/ledger/events.jsonl',
+            'totalEvents': 3,
+            'prunedEvents': 1,
+            'keptEvents': 2,
+            'dryRun': false,
+          },
+          'snapshot': {'teams': [], 'agents': []},
+          'count': 2,
+        }),
+      );
+      final api =
+          TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+      final response = await api.pruneWorkforceLedger(
+        const WorkforceLedgerPruneRequest(
+          workspaceRoot: '/workspace/app',
+          dryRun: false,
+        ),
+        snapshotLimit: 0,
+      );
+
+      expect(client.path, '/api/workforce/ledger/prune');
+      expect(client.body, {
+        'workspace_root': '/workspace/app',
+        'dry_run': false,
+      });
+      expect(response.result.totalEvents, 3);
+      expect(response.result.prunedEvents, 1);
+      expect(response.result.keptEvents, 2);
+      expect(response.result.dryRun, isFalse);
     });
   });
 
@@ -1658,6 +1778,44 @@ Selected browser element context:
     expect(
       pluginRightSidebarTabKey(plugin, plugin.ui.rightSidebarTabs.single),
       'video@bundled:video',
+    );
+  });
+
+  test('PluginSummaryItem keeps bundled TikTok visible and named', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'tiktok@bundled',
+      'name': 'TikTok',
+      'kind': 'bundled',
+      'enabled': true,
+      'state': 'validated',
+      'toolCount': 1,
+      'root': '/Users/dev/autobytaste/taste-code/go/plugins/tiktok',
+      'description': 'TikTok MCP workflow guidance.',
+      'ui': {
+        'rightSidebarTabs': [
+          {
+            'id': 'tiktok',
+            'title': 'TikTok',
+            'icon': 'music_note',
+            'tool': 'tiktok',
+            'inputLabel': 'TikTok task or campaign brief',
+            'defaultOpen': false,
+            'actions': [
+              {'id': 'research', 'label': 'Research Plan', 'action': 'research'}
+            ],
+          }
+        ],
+      },
+    });
+
+    expect(plugin.id, 'tiktok@bundled');
+    expect(plugin.name, 'TikTok');
+    expect(plugin.enabled, isTrue);
+    expect(plugin.hasRightSidebarTabs, isTrue);
+    expect(plugin.ui.rightSidebarTabs.single.title, 'TikTok');
+    expect(
+      pluginRightSidebarTabKey(plugin, plugin.ui.rightSidebarTabs.single),
+      'tiktok@bundled:tiktok',
     );
   });
 
@@ -4084,7 +4242,7 @@ Selected browser element context:
     );
   });
 
-  test('assistant turn status includes stop reason when available', () {
+  test('assistant turn status omits stop reason when available', () {
     final startedAt = DateTime.utc(2026, 5, 6, 10);
     final message = ChatMessage.assistant(
       'Partial response',
@@ -4099,7 +4257,7 @@ Selected browser element context:
         message,
         startedAt.add(const Duration(seconds: 5)),
       ),
-      'Worked for 1.5s - stop reason: length',
+      'Worked for 1.5s',
     );
   });
 
@@ -5270,6 +5428,92 @@ Selected browser element context:
             .isActive,
         isTrue);
     expect(isActiveWorkforceStatus('completed'), isFalse);
+  });
+
+  test('fetchWorkforceSnapshot requests durable snapshot and nests team agents',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'source': 'work_ledger',
+        'snapshot': {
+          'workspace_root': '/repo/app',
+          'teams': [
+            {
+              'team_id': 'team-1',
+              'name': 'Ledger team',
+              'status': 'running',
+              'agent_ids': ['agent-2'],
+            },
+          ],
+          'agents': [
+            {
+              'agent_id': 'agent-1',
+              'team_id': 'team-1',
+              'name': 'Builder',
+              'status': 'running',
+              'activity': 'Editing files',
+            },
+            {
+              'agent_id': 'agent-2',
+              'name': 'Reviewer',
+              'status': 'completed',
+            },
+            {
+              'agent_id': 'agent-standalone',
+              'name': 'Standalone',
+              'status': 'running',
+            },
+          ],
+        },
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+    final workforce = await api.fetchWorkforceSnapshot(
+      cwd: '/repo/app',
+      teamId: 'team-1',
+      agentId: 'agent-1',
+      limit: 25,
+    );
+
+    expect(client.method, 'GET');
+    expect(client.path,
+        '/api/workforce/snapshot?workspaceRoot=%2Frepo%2Fapp&team_id=team-1&agent_id=agent-1&limit=25');
+    expect(workforce.source, 'work_ledger');
+    expect(workforce.teams.single.agents.map((agent) => agent.agentId),
+        ['agent-1', 'agent-2']);
+    expect(workforce.teams.single.totalAgents, 2);
+    expect(workforce.agents.single.agentId, 'agent-standalone');
+    expect(workforce.totalAgents, 3);
+    expect(workforceBehaviorSnapshot(workforce), 'Builder: Editing files');
+  });
+
+  test('fetchWorkforceSnapshot accepts legacy workforce response shape',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'source': 'team_list',
+        'teams': [
+          {
+            'team_id': 'team-legacy',
+            'status': 'completed',
+            'agents': [
+              {'agent_id': 'agent-legacy', 'status': 'completed'},
+            ],
+          },
+        ],
+      }),
+    );
+    final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+    final workforce = await api.fetchWorkforceSnapshot(limit: 0);
+
+    expect(client.path, '/api/workforce/snapshot');
+    expect(workforce.source, 'team_list');
+    expect(workforce.teams.single.teamId, 'team-legacy');
+    expect(workforce.totalAgents, 1);
   });
 
   test('workforce behavior snapshot falls back to latest agent conversation',

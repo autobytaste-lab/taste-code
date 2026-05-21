@@ -30,6 +30,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
         _status = 'ready';
       });
       unawaited(_loadWorkspacePanels());
+      unawaited(_hydrateWorkforceSnapshotForWorkspace(_workspacePath));
       unawaited(_loadSettings());
       unawaited(_loadProviders());
       unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));

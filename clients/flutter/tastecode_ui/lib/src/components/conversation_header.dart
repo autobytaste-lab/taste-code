@@ -10,6 +10,7 @@ class _Header extends StatelessWidget {
     required this.superpower,
     required this.serverOnline,
     required this.serverStatusDetail,
+    required this.darkPanelsMode,
     required this.leftSidebarVisible,
     required this.rightPanelVisible,
     required this.terminalVisible,
@@ -24,6 +25,7 @@ class _Header extends StatelessWidget {
     required this.onRunGitAction,
     required this.onToggleTerminal,
     required this.onToggleDeveloperLogs,
+    required this.onTogglePaletteMode,
     required this.onOpenServerControl,
     required this.onPairRuntime,
   });
@@ -35,6 +37,7 @@ class _Header extends StatelessWidget {
   final RuntimeSuperpowerStatus? superpower;
   final bool serverOnline;
   final String serverStatusDetail;
+  final bool darkPanelsMode;
   final bool leftSidebarVisible;
   final bool rightPanelVisible;
   final bool terminalVisible;
@@ -49,6 +52,7 @@ class _Header extends StatelessWidget {
   final ValueChanged<RuntimeGitAction> onRunGitAction;
   final VoidCallback onToggleTerminal;
   final VoidCallback onToggleDeveloperLogs;
+  final VoidCallback onTogglePaletteMode;
   final VoidCallback onOpenServerControl;
   final VoidCallback onPairRuntime;
 
@@ -66,6 +70,8 @@ class _Header extends StatelessWidget {
         : const EdgeInsets.symmetric(horizontal: 10, vertical: 4);
     final titleBarPillRadius = mobileLayout ? 14.0 : 12.0;
     final titleBarLabelSize = mobileLayout ? 12.0 : 11.0;
+    final palette = context.tcPalette;
+    final accent = darkPanelsMode ? palette.yellow : palette.blue;
     return DragToMoveArea(
       child: Container(
         height: mobileLayout ? 54 : 38,
@@ -73,9 +79,9 @@ class _Header extends StatelessWidget {
           left: horizontalPadding + titleBarInset,
           right: horizontalPadding,
         ),
-        decoration: const BoxDecoration(
-          color: tcSurface,
-          border: Border(bottom: BorderSide(color: tcLine)),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          border: Border(bottom: BorderSide(color: palette.line)),
         ),
         child: Row(
           children: [
@@ -91,10 +97,12 @@ class _Header extends StatelessWidget {
             ),
             if (!narrow) ...[
               const SizedBox(width: 8),
-              Icon(Icons.arrow_back, size: titleBarIconSize, color: tcMuted),
+              Icon(Icons.arrow_back,
+                  size: titleBarIconSize, color: palette.muted),
               const SizedBox(width: 8),
               Icon(Icons.arrow_forward,
-                  size: titleBarIconSize, color: const Color(0xff6f7787)),
+                  size: titleBarIconSize,
+                  color: palette.muted.withValues(alpha: 0.72)),
               const SizedBox(width: 12),
               Container(
                 decoration: const BoxDecoration(),
@@ -106,13 +114,15 @@ class _Header extends StatelessWidget {
                         BoxConstraints(minHeight: titleBarControlHeight),
                     padding: titleBarPillPadding,
                     decoration: BoxDecoration(
-                      color: tcYellow,
+                      color: accent,
                       borderRadius: BorderRadius.circular(titleBarPillRadius),
                     ),
                     child: Text(
                       'AutoByTaste',
                       style: TextStyle(
-                        color: const Color(0xff171c28),
+                        color: palette.darkPanels
+                            ? palette.appBackground
+                            : const Color(0xff171c28),
                         fontWeight: tcAppFontWeight,
                         fontSize: titleBarLabelSize,
                       ),
@@ -131,8 +141,8 @@ class _Header extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: tcText,
+                      style: TextStyle(
+                        color: palette.text,
                         fontSize: 14,
                         fontWeight: tcAppFontWeight,
                       ),
@@ -150,16 +160,16 @@ class _Header extends StatelessWidget {
                           projectName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: tcYellow,
+                          style: TextStyle(
+                            color: accent,
                             fontSize: 13,
-                            fontWeight: tcAppStrongFontWeight,
+                            fontWeight: palette.strongFontWeight,
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Icon(Icons.more_horiz, size: 18, color: tcMuted),
+                    Icon(Icons.more_horiz, size: 18, color: palette.muted),
                   ],
                 ],
               ),
@@ -197,7 +207,17 @@ class _Header extends StatelessWidget {
               icon: Icons.qr_code_2_outlined,
               onPressed: onPairRuntime,
             ),
-            if (!narrow) const _TerminalSplitDivider(axis: Axis.vertical),
+            _HeaderIconButton(
+              tooltip: darkPanelsMode
+                  ? 'Switch to light mode'
+                  : 'Switch to dark panels mode',
+              icon: darkPanelsMode
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+              selected: darkPanelsMode,
+              onPressed: onTogglePaletteMode,
+            ),
+            const _TerminalSplitDivider(axis: Axis.vertical),
             _HeaderIconButton(
               tooltip: terminalVisible ? 'Hide terminal' : 'Show terminal',
               icon: terminalVisible ? Icons.keyboard_hide : Icons.terminal,
@@ -311,6 +331,8 @@ class _HeaderIconButton extends StatelessWidget {
     final size = mobile ? 30.0 : 24.0;
     final iconSize = mobile ? 18.0 : 15.0;
     final radius = mobile ? 10.0 : 8.0;
+    final palette = context.tcPalette;
+    final accent = palette.darkPanels ? palette.yellow : palette.blue;
     return Tooltip(
       message: tooltip,
       child: Listener(
@@ -320,11 +342,15 @@ class _HeaderIconButton extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: selected ? const Color(0x1ff0d35a) : Colors.transparent,
+            color:
+                selected ? accent.withValues(alpha: 0.13) : Colors.transparent,
             borderRadius: BorderRadius.circular(radius),
           ),
-          child:
-              Icon(icon, size: iconSize, color: selected ? tcYellow : tcMuted),
+          child: Icon(
+            icon,
+            size: iconSize,
+            color: selected ? accent : palette.muted,
+          ),
         ),
       ),
     );
@@ -344,7 +370,8 @@ class _ServerStatusIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = online ? tcGreen : tcRed;
+    final palette = context.tcPalette;
+    final color = online ? palette.green : palette.red;
     final label = online ? 'Server online' : 'Server offline';
     final message = detail.trim().isEmpty ? label : '$label\n$detail';
     final mobile = isMobileLayout(context);
@@ -360,7 +387,7 @@ class _ServerStatusIndicator extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: online ? const Color(0x1683d982) : const Color(0x16ff6b8a),
+            color: color.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(radius),
           ),
           child: Icon(Icons.circle, size: dotSize, color: color),
@@ -386,13 +413,14 @@ class _CommitButton extends StatelessWidget {
     final horizontalPadding = mobile ? 12.0 : 9.0;
     final iconSize = mobile ? 16.0 : 13.0;
     final chevronSize = mobile ? 15.0 : 12.0;
+    final palette = context.tcPalette;
     return PopupMenuButton<_CommitMenuAction>(
       tooltip: 'Git actions',
-      color: tcSurface,
+      color: palette.surface,
       elevation: 8,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: tcLine),
+        side: BorderSide(color: palette.line),
       ),
       onSelected: (action) {
         switch (action) {
@@ -460,21 +488,22 @@ class _CommitButton extends StatelessWidget {
         height: height,
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
-          color: tcSurface,
+          color: palette.surface,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: tcLine),
+          border: Border.all(color: palette.line),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.tune, size: iconSize, color: tcText),
+            Icon(Icons.tune, size: iconSize, color: palette.text),
             SizedBox(width: mobile ? 7 : 5),
-            const Text(
+            Text(
               'Commit',
-              style: TextStyle(color: tcText, fontWeight: tcAppFontWeight),
+              style:
+                  TextStyle(color: palette.text, fontWeight: tcAppFontWeight),
             ),
             SizedBox(width: mobile ? 4 : 3),
-            Icon(Icons.expand_more, size: chevronSize, color: tcMuted),
+            Icon(Icons.expand_more, size: chevronSize, color: palette.muted),
           ],
         ),
       ),
@@ -510,12 +539,13 @@ class _CommitMenuItem extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(color: tcText, fontSize: 13),
+                  style: TextStyle(color: context.tcPalette.text, fontSize: 13),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: tcMuted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ],
             ),
@@ -537,11 +567,12 @@ class _DiffBadge extends StatelessWidget {
     final height = mobile ? 30.0 : 24.0;
     final horizontalPadding = mobile ? 10.0 : 8.0;
     final iconSize = mobile ? 16.0 : 13.0;
+    final palette = context.tcPalette;
     return Container(
       height: height,
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       decoration: BoxDecoration(
-        color: tcSoftGrey,
+        color: palette.softGrey,
         borderRadius: BorderRadius.circular(mobile ? 10 : 8),
       ),
       child: Row(
@@ -557,7 +588,8 @@ class _DiffBadge extends StatelessWidget {
             style: const TextStyle(color: tcRed, fontWeight: tcAppFontWeight),
           ),
           SizedBox(width: mobile ? 7 : 5),
-          Icon(Icons.vertical_split_outlined, size: iconSize, color: tcMuted),
+          Icon(Icons.vertical_split_outlined,
+              size: iconSize, color: palette.muted),
         ],
       ),
     );

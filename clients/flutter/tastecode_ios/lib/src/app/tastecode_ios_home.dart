@@ -185,9 +185,51 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
     }
   }
 
+  String _extractPairingCode(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    final uri = Uri.tryParse(trimmed);
+    final queryCode = uri?.queryParameters['code'] ??
+        uri?.queryParameters['pairing_code'] ??
+        uri?.queryParameters['pairCode'];
+    if (queryCode != null && queryCode.trim().isNotEmpty) {
+      return _extractPairingCode(queryCode);
+    }
+    final labeledMatch = RegExp(
+      r'\b(?:pair(?:ing)?\s*code|code)\b\s*[:#-]?\s*([A-Za-z0-9][A-Za-z0-9\s-]{3,})',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    final source = labeledMatch?.group(1) ?? trimmed;
+    final compact = source.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+    return compact;
+  }
+
+  Future<void> _pastePairingCodeFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final code = _extractPairingCode(data?.text ?? '');
+    if (!mounted) {
+      return;
+    }
+    if (code.isEmpty) {
+      setState(() {
+        _errorText = 'Clipboard does not contain a pairing code.';
+      });
+      return;
+    }
+    setState(() {
+      _pairCodeController.value = TextEditingValue(
+        text: code,
+        selection: TextSelection.collapsed(offset: code.length),
+      );
+      _errorText = '';
+    });
+  }
+
   Future<void> _pairRuntime() async {
     final baseUrl = _pairUrlController.text.trim();
-    final code = _pairCodeController.text.trim();
+    final code = _extractPairingCode(_pairCodeController.text);
     if (baseUrl.isEmpty || code.isEmpty) {
       setState(() {
         _errorText = 'Enter the runtime URL and pairing code.';

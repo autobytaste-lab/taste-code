@@ -85,8 +85,8 @@ void showTasteCodeToast(
                         text,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: tcText,
+                        style: TextStyle(
+                          color: context.tcPalette.text,
                           fontSize: 12,
                           height: 1.3,
                           fontWeight: tcAppFontWeight,

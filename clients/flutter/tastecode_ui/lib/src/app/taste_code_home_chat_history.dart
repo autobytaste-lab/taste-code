@@ -567,9 +567,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: tcSurface,
-        title: Text(title, style: const TextStyle(color: tcText)),
-        content: Text(message, style: const TextStyle(color: tcMuted)),
+        backgroundColor: context.tcPalette.surface,
+        title: Text(title, style: TextStyle(color: context.tcPalette.text)),
+        content:
+            Text(message, style: TextStyle(color: context.tcPalette.muted)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

@@ -164,7 +164,7 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
   Widget build(BuildContext context) {
     final pairing = _localPairing;
     return AlertDialog(
-      backgroundColor: tcSurface,
+      backgroundColor: context.tcPalette.surface,
       title: const Text('Pair Mac Runtime'),
       content: SizedBox(
         width: 420,
@@ -173,9 +173,9 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (pairing != null) ...[
-              const Text(
+              Text(
                 'Code shown by this Mac runtime',
-                style: TextStyle(color: tcMuted, fontSize: 12),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
               ),
               const SizedBox(height: 8),
               SelectableText(
@@ -194,7 +194,7 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
                   if (pairing.lanUrls.isEmpty) pairing.baseUrl,
                   if (pairing.lanUrls.isNotEmpty) ...pairing.lanUrls,
                 ].where((value) => value.trim().isNotEmpty).join('\n'),
-                style: const TextStyle(color: tcMuted, fontSize: 12),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
               ),
               const Divider(color: tcLine, height: 28),
             ],

@@ -156,6 +156,53 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     });
   }
 
+  Future<void> _hydrateWorkforceSnapshotForWorkspace(
+      String workspacePath) async {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty ||
+        _workforceSnapshotHydrationWorkspaces.contains(workspace)) {
+      return;
+    }
+    _workforceSnapshotHydrationWorkspaces.add(workspace);
+    try {
+      final workforce = await _api.fetchWorkforceSnapshot(cwd: workspace);
+      if (!mounted ||
+          workforce.isEmpty ||
+          !sameWorkspacePath(workspace, _workspacePath)) {
+        return;
+      }
+      if (_workspaceHasTrackedWorkforce(workspace)) {
+        _applySubscribedWorkforce(workspace, workforce);
+        return;
+      }
+      _setHomeState(() {
+        final chat = _activeChat;
+        if (!sameWorkspacePath(chat.workspacePath, workspace)) {
+          return;
+        }
+        final assistant = chat.activeAssistant ??
+            (chat.isReusableEmptyChat
+                ? ChatMessage.assistant('Restored recent workforce activity.')
+                : null);
+        if (assistant == null) {
+          return;
+        }
+        if (chat.activeAssistant == null) {
+          chat.messages.add(assistant);
+        }
+        assistant.workforce = workforce;
+        _appendWorkforceCompletionReportIfReady(chat, assistant, workforce);
+        _updateChatWorkforceStatus(chat, workforce);
+      });
+      _upsertSummaryForChat(_activeChat);
+      _syncWorkforceSubscriptions();
+    } catch (_) {
+      // Snapshot hydration is opportunistic; live turns and SSE updates remain authoritative.
+    } finally {
+      _workforceSnapshotHydrationWorkspaces.remove(workspace);
+    }
+  }
+
   void _startWorkforceSubscription(ChatConversation chat) {
     if (!_chatNeedsWorkforceSubscription(chat)) {
       _syncWorkforceSubscriptions();

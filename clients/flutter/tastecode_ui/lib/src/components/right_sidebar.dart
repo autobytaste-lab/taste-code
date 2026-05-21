@@ -220,7 +220,8 @@ class _RightPanelIconButton extends StatelessWidget {
         width: tcRightPanelControlSize,
         height: tcRightPanelControlSize,
       ),
-      icon: Icon(icon, size: tcRightPanelIconSize, color: tcMuted),
+      icon: Icon(icon,
+          size: tcRightPanelIconSize, color: context.tcPalette.muted),
     );
   }
 }
@@ -232,7 +233,10 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = tab.selected ? tcText : tcMuted;
+    final palette = context.tcPalette;
+    final foreground = tab.selected ? palette.text : palette.muted;
+    final selectedBackground =
+        palette.darkPanels ? const Color(0xff242426) : palette.selectedFill;
     final showLabel = tab.selected;
     final useCase = (tab.useCase ?? '').trim();
     final tooltip = useCase.isEmpty ? tab.label : '${tab.label}: $useCase';
@@ -240,7 +244,7 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
       message: tooltip,
       waitDuration: const Duration(milliseconds: 450),
       child: Material(
-        color: tab.selected ? const Color(0xff242426) : Colors.transparent,
+        color: tab.selected ? selectedBackground : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           key: ValueKey('right-panel-tab-${tab.id}'),
@@ -283,8 +287,7 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
                         child: Icon(
                           Icons.close,
                           size: 11,
-                          color:
-                              tab.selected ? tcMuted : const Color(0xff6f7787),
+                          color: palette.muted,
                         ),
                       ),
                     ],
@@ -308,7 +311,7 @@ Future<void> showRightSidebarTabGuide<T>(
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      backgroundColor: tcSurface,
+      backgroundColor: context.tcPalette.surface,
       title: Row(
         children: [
           Icon(tab.icon, color: tcBlue, size: 20),
@@ -316,8 +319,8 @@ Future<void> showRightSidebarTabGuide<T>(
           Expanded(
             child: Text(
               tab.label,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontWeight: tcAppFontWeight,
               ),
             ),
@@ -331,10 +334,10 @@ Future<void> showRightSidebarTabGuide<T>(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (useCase.isNotEmpty) ...[
-              const Text(
+              Text(
                 'Use case',
                 style: TextStyle(
-                  color: tcMuted,
+                  color: context.tcPalette.muted,
                   fontSize: 12,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -342,15 +345,15 @@ Future<void> showRightSidebarTabGuide<T>(
               const SizedBox(height: 6),
               Text(
                 useCase,
-                style:
-                    const TextStyle(color: tcText, fontSize: 13, height: 1.35),
+                style: TextStyle(
+                    color: context.tcPalette.text, fontSize: 13, height: 1.35),
               ),
               const SizedBox(height: 14),
             ],
-            const Text(
+            Text(
               'Guide',
               style: TextStyle(
-                color: tcMuted,
+                color: context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -358,7 +361,8 @@ Future<void> showRightSidebarTabGuide<T>(
             const SizedBox(height: 6),
             Text(
               guide.isEmpty ? 'No guide is available for this tab yet.' : guide,
-              style: const TextStyle(color: tcText, fontSize: 13, height: 1.35),
+              style: TextStyle(
+                  color: context.tcPalette.text, fontSize: 13, height: 1.35),
             ),
           ],
         ),
@@ -395,8 +399,8 @@ class _RightSidebarUseCaseHeader<T> extends StatelessWidget {
               useCase,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 10.5,
                 height: 1.15,
               ),
@@ -486,7 +490,7 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
             }
 
             return AlertDialog(
-              backgroundColor: tcSurface,
+              backgroundColor: context.tcPalette.surface,
               titlePadding: const EdgeInsets.fromLTRB(20, 18, 12, 0),
               contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
               actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -494,18 +498,19 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
                 children: [
                   const Icon(Icons.tab_outlined, color: tcBlue, size: 20),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Right panel tabs',
                       style: TextStyle(
-                        color: tcText,
+                        color: context.tcPalette.text,
                         fontWeight: tcAppFontWeight,
                       ),
                     ),
                   ),
                   Text(
                     '${visibleRightSidebarTabs(tabs).length} open',
-                    style: const TextStyle(color: tcMuted, fontSize: 12),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 12),
                   ),
                 ],
               ),
@@ -517,25 +522,27 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
                     TextField(
                       key: const ValueKey('right-panel-tab-manager-search'),
                       autofocus: true,
-                      style: const TextStyle(color: tcText),
-                      decoration: const InputDecoration(
+                      style: TextStyle(color: context.tcPalette.text),
+                      decoration: InputDecoration(
                         hintText: 'Search tabs',
-                        hintStyle: TextStyle(color: tcMuted),
+                        hintStyle: TextStyle(color: context.tcPalette.muted),
                         prefixIcon: Icon(
                           Icons.search,
-                          color: tcMuted,
+                          color: context.tcPalette.muted,
                           size: 18,
                         ),
                         isDense: true,
                         filled: true,
-                        fillColor: tcSidebarBackground,
+                        fillColor: context.tcPalette.sidebarBackground,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(12)),
-                          borderSide: BorderSide(color: tcLine),
+                          borderRadius:
+                              const BorderRadius.all(Radius.circular(12)),
+                          borderSide: BorderSide(color: context.tcPalette.line),
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(12)),
-                          borderSide: BorderSide(color: tcLine),
+                          borderRadius:
+                              const BorderRadius.all(Radius.circular(12)),
+                          borderSide: BorderSide(color: context.tcPalette.line),
                         ),
                       ),
                       onChanged: (value) {
@@ -572,12 +579,14 @@ class _RightSidebarTabManagerButton<T> extends StatelessWidget {
                               ),
                             ],
                             if (openTabs.isEmpty && closedTabs.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 28),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 28),
                                 child: Text(
                                   'No tabs match your search.',
                                   textAlign: TextAlign.center,
-                                  style: TextStyle(color: tcMuted),
+                                  style:
+                                      TextStyle(color: context.tcPalette.muted),
                                 ),
                               ),
                           ],
@@ -651,14 +660,15 @@ class _RightSidebarTabManagerSection<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     final grouped = rightSidebarTabsByGroup(tabs);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           title,
-          style: const TextStyle(
-            color: tcMuted,
+          style: TextStyle(
+            color: context.tcPalette.muted,
             fontSize: 12,
             fontWeight: tcAppFontWeight,
           ),
@@ -669,7 +679,7 @@ class _RightSidebarTabManagerSection<T> extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6, bottom: 4),
             child: Text(
               rightSidebarTabGroupLabel(entry.key),
-              style: const TextStyle(color: Color(0xff6f7787), fontSize: 11),
+              style: TextStyle(color: palette.muted, fontSize: 11),
             ),
           ),
           for (final tab in entry.value)
@@ -697,11 +707,15 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final iconColor = tab.selected ? tcBlue : tcMuted;
+    final palette = context.tcPalette;
+    final accent = palette.darkPanels ? tcBlue : palette.blue;
+    final iconColor = tab.selected ? accent : palette.muted;
+    final rowColor =
+        tab.selected ? palette.selectedFill : palette.sidebarBackground;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: tab.selected ? const Color(0xff202a3a) : tcSidebarBackground,
+        color: rowColor,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           key: ValueKey('right-panel-tab-row-${tab.id}'),
@@ -731,7 +745,7 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: tab.available ? tcText : tcMuted,
+                          color: tab.available ? palette.text : palette.muted,
                           fontWeight: tcAppFontWeight,
                           fontSize: 13,
                         ),
@@ -741,22 +755,24 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                           tab.subtitle!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: tcMuted, fontSize: 11),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 11),
                         ),
                       if ((tab.useCase ?? '').trim().isNotEmpty)
                         Text(
                           tab.useCase!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: tcMuted, fontSize: 11),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 11),
                         ),
                     ],
                   ),
                 ),
                 if (tab.selected)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 6),
-                    child: Icon(Icons.check_circle, color: tcBlue, size: 16),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Icon(Icons.check_circle, color: accent, size: 16),
                   ),
                 if (tab.visible && tab.closable && tab.onClose != null)
                   IconButton(
@@ -767,7 +783,8 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                       closeOnAction();
                       tab.onClose?.call();
                     },
-                    icon: const Icon(Icons.close, size: 16, color: tcMuted),
+                    icon: Icon(Icons.close,
+                        size: 16, color: context.tcPalette.muted),
                   )
                 else if (tab.canRestore)
                   IconButton(
@@ -779,7 +796,8 @@ class _RightSidebarTabManagerRow<T> extends StatelessWidget {
                       tab.onRestore?.call();
                       onRestore(tab.mode);
                     },
-                    icon: const Icon(Icons.add, size: 17, color: tcMuted),
+                    icon: Icon(Icons.add,
+                        size: 17, color: context.tcPalette.muted),
                   ),
               ],
             ),
@@ -801,12 +819,13 @@ class _RightSidebarRestoreTabsButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     final closedTabs = tabs.where((tab) => tab.canRestore).toList();
     final hasClosedTabs = closedTabs.isNotEmpty;
     return PopupMenuButton<T>(
       tooltip: hasClosedTabs ? 'Open closed tabs' : 'All default tabs open',
       enabled: hasClosedTabs,
-      color: tcSurface,
+      color: context.tcPalette.surface,
       itemBuilder: (context) => [
         for (final tab in closedTabs)
           PopupMenuItem(
@@ -827,7 +846,10 @@ class _RightSidebarRestoreTabsButton<T> extends StatelessWidget {
         child: Icon(
           Icons.add,
           size: 17,
-          color: hasClosedTabs ? tcMuted : const Color(0xff4f596a),
+          color: hasClosedTabs
+              ? palette.muted
+              : palette.muted
+                  .withValues(alpha: palette.darkPanels ? 0.45 : 0.35),
         ),
       ),
     );

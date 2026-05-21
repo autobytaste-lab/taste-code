@@ -2,30 +2,38 @@ part of '../../main.dart';
 
 ThemeData _tasteCodeIosTheme() {
   final scheme = ColorScheme.fromSeed(
-    seedColor: _yellow,
-    brightness: Brightness.dark,
-    primary: _yellow,
-    surface: const Color(0xff11141b),
+    seedColor: _blue,
+    brightness: Brightness.light,
+    primary: const Color(0xff4c8eda),
+    surface: _surface,
   );
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: Brightness.light,
     colorScheme: scheme,
     scaffoldBackgroundColor: _appBackground,
     dividerColor: _line,
+    fontFamily: 'Roboto',
+    textTheme: ThemeData.light().textTheme.apply(
+          bodyColor: _text,
+          displayColor: _text,
+          fontFamily: 'Roboto',
+        ),
+    iconTheme: const IconThemeData(color: _muted, size: 20),
     appBarTheme: const AppBarTheme(
       centerTitle: false,
       elevation: 0,
+      scrolledUnderElevation: 0,
       backgroundColor: _appBackground,
       foregroundColor: _text,
       titleTextStyle: TextStyle(
         color: _text,
         fontSize: 18,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xff0d1118),
+      backgroundColor: _appBackground,
       indicatorColor: _softBlue,
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
@@ -36,28 +44,29 @@ ThemeData _tasteCodeIosTheme() {
       ),
     ),
     cardTheme: CardThemeData(
-      color: const Color(0xff121722),
+      color: _surface,
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0x263b4352)),
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: _line),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xff0d1118),
+      fillColor: const Color(0xfff8f8f8),
+      hintStyle: const TextStyle(color: _muted),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: _line),
+        borderRadius: BorderRadius.circular(28),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0x663b4352)),
+        borderRadius: BorderRadius.circular(28),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: _yellow),
+        borderRadius: BorderRadius.circular(28),
+        borderSide: BorderSide.none,
       ),
     ),
   );

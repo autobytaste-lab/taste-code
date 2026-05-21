@@ -566,6 +566,13 @@ Search results:
       expect(context.hitTargetPath, ['#save [text="Save changes"]', 'main']);
       expect(context.sourceFile, isEmpty);
       expect(context.hasMinimumSendContext, isTrue);
+
+      final summary = browserInspectorDiagnosticsSummary(context);
+      expect(summary, contains('- Selected node: Save changes'));
+      expect(
+          summary, contains('- DOM tree: #save [text="Save changes"] ← main'));
+      expect(summary, contains('- Layout: bounds 10,20,120,36; display flex'));
+      expect(summary, contains('- Properties: aria-label=Save changes'));
     });
 
     test('parses Flutter web surface and semantics context', () {
@@ -594,6 +601,19 @@ Search results:
       expect(context.flutterContext.semanticLabel, 'Increment counter');
       expect(context.flutterContext.semanticRole, 'button');
       expect(context.hasMinimumSendContext, isTrue);
+
+      final summary = browserInspectorDiagnosticsSummary(context);
+      expect(summary, contains('- Selected node: Increment counter'));
+      expect(
+        summary,
+        contains('- Widget/semantics: Flutter button — Increment counter'),
+      );
+      expect(
+        summary,
+        contains(
+          '- Widget tree: flt-semantics role=button label="Increment counter"',
+        ),
+      );
     });
 
     test('uses selection point as minimum send context', () {
@@ -628,6 +648,12 @@ Search results:
           contains("document.addEventListener('touchstart'"));
       expect(browserElementInspectionScript, contains('composedPath'));
       expect(browserElementInspectionScript, contains('elementFromPoint'));
+      expect(browserElementInspectionScript, contains('elementsFromPoint'));
+      expect(browserElementInspectionScript, contains('elementsFromPointDeep'));
+      expect(
+          browserElementInspectionScript, contains('bestInspectionCandidate'));
+      expect(browserElementInspectionScript,
+          contains('Match Flutter DevTools inspector semantics'));
       expect(browserElementInspectionScript, contains('shadowRoot'));
       expect(browserElementInspectionScript, contains('selectionPoint'));
       expect(browserElementInspectionScript, contains('hitTargetPath'));

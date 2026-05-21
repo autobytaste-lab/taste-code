@@ -14,8 +14,17 @@ class _TasteCodeNewChatLanding extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: tcConversationBackground,
+    final palette = context.tcPalette;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: palette.darkPanels
+              ? [palette.appBackground, palette.conversationBackground]
+              : const [Color(0xffffffff), Color(0xffeef7ff)],
+        ),
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final mobileLayout = isMobileLayout(context);
@@ -116,8 +125,9 @@ class _TasteCodeConversationSurface extends StatelessWidget {
         title: 'Start a TasteCode turn or run a slash command.',
       );
     }
+    final palette = context.tcPalette;
     return Container(
-      color: tcConversationBackground,
+      color: palette.conversationBackground,
       child: ValueListenableBuilder<int>(
         valueListenable: revision,
         builder: (context, _, __) {
@@ -225,8 +235,9 @@ class _TasteCodeConversationStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Container(
-      color: tcConversationBackground,
+      color: palette.conversationBackground,
       child: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -235,15 +246,16 @@ class _TasteCodeConversationStatus extends StatelessWidget {
             children: [
               Text(
                 title,
-                style:
-                    TextStyle(color: detail.trim().isEmpty ? tcMuted : tcText),
+                style: TextStyle(
+                  color: detail.trim().isEmpty ? palette.muted : palette.text,
+                ),
                 textAlign: TextAlign.center,
               ),
               if (detail.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
                   detail,
-                  style: const TextStyle(color: tcMuted, fontSize: 12),
+                  style: TextStyle(color: palette.muted, fontSize: 12),
                   textAlign: TextAlign.center,
                 ),
               ],

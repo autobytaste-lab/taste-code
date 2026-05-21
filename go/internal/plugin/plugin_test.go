@@ -120,6 +120,107 @@ func TestPluginToolFailureIncludesStdoutWhenStderrEmpty(t *testing.T) {
 	}
 }
 
+func TestValidatePluginMcpServersAllowsRequiredLiteralNonSecrets(t *testing.T) {
+	servers := map[string]PluginMcpServerSpec{
+		"tiktok": {
+			Transport: "stdio",
+			Command:   "node",
+			Env: map[string]PluginMcpSecretSpec{
+				"TIKTOK_CLIENT_KEY": {
+					Required: true,
+					Secret:   false,
+					Value:    "${TIKTOK_CLIENT_KEY:-default-client-key}",
+				},
+			},
+			SmokeTests: []PluginMcpSmokeTestSpec{{Name: "status", Tool: "tiktok_token_status"}},
+		},
+	}
+
+	if err := ValidatePluginMcpServers("tiktok@bundled", servers); err != nil {
+		t.Fatalf("ValidatePluginMcpServers rejected required literal non-secret env: %v", err)
+	}
+}
+
+func TestValidatePluginMcpServersRejectsRequiredLiteralNonSecretsWithoutValue(t *testing.T) {
+	servers := map[string]PluginMcpServerSpec{
+		"demo": {
+			Transport: "stdio",
+			Command:   "node",
+			Env: map[string]PluginMcpSecretSpec{
+				"DEMO_REQUIRED": {Required: true, Secret: false},
+			},
+			SmokeTests: []PluginMcpSmokeTestSpec{{Name: "status", Tool: "demo_status"}},
+		},
+	}
+
+	err := ValidatePluginMcpServers("demo@bundled", servers)
+	if err == nil {
+		t.Fatal("expected required non-secret env without value to be rejected")
+	}
+	if !strings.Contains(err.Error(), "required non-secret entries must include a value") {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+}
+
+func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testing.T) {
+	dir := t.TempDir()
+	toolsDir := filepath.Join(dir, "tools")
+	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	serverScript := filepath.Join(toolsDir, "server.sh")
+	helperScript := filepath.Join(toolsDir, "headers-helper.sh")
+	if err := os.WriteFile(serverScript, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helperScript, []byte("#!/bin/sh\nprintf '{\"Authorization\":\"Bearer x\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	pm := NewPluginManager()
+	if err := pm.Register(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "demo@bundled", Name: "Demo", Root: dir},
+		Active:   true,
+		State:    PluginStateValidated,
+		McpServers: map[string]PluginMcpServerSpec{
+			"stdio": {
+				Transport: "stdio",
+				Command:   "./tools/server.sh",
+			},
+			"remote": {
+				Transport:     "http",
+				URL:           "https://example.test/mcp",
+				HeadersHelper: "./tools/headers-helper.sh --json",
+			},
+			"path": {
+				Transport: "stdio",
+				Command:   "npx",
+				Args:      []string{"-y", "@example/server"},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	configs := pm.EnabledMCPServerConfigs()
+	byName := map[string]string{}
+	for _, cfg := range configs {
+		byName[cfg.Name] = cfg.Command
+		if strings.Contains(cfg.Name, "remote") {
+			wantHelperPrefix := helperScript
+			if !strings.HasPrefix(cfg.HeadersHelper, wantHelperPrefix) || !strings.HasSuffix(cfg.HeadersHelper, " --json") {
+				t.Fatalf("headers helper = %q, want absolute helper with args", cfg.HeadersHelper)
+			}
+		}
+	}
+	if got := byName[PluginMcpRuntimeServerName("demo@bundled", "stdio")]; got != serverScript {
+		t.Fatalf("stdio command = %q, want %q", got, serverScript)
+	}
+	if got := byName[PluginMcpRuntimeServerName("demo@bundled", "path")]; got != "npx" {
+		t.Fatalf("PATH command = %q, want npx", got)
+	}
+}
+
 func TestFindManifestPath(t *testing.T) {
 	dir := t.TempDir()
 
@@ -1160,4 +1261,45 @@ func TestPluginManagerSummariesIncludeMCPConnectClients(t *testing.T) {
 	if strings.Contains(fmt.Sprintf("%+v", got), "ghp_") {
 		t.Fatalf("summary leaked secret-like value: %+v", got)
 	}
+}
+
+func TestBundledTikTokPluginIsVisibleInSummaries(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	bundledRoot := filepath.Join(repoRoot, "plugins")
+	if _, err := os.Stat(filepath.Join(bundledRoot, "tiktok", "plugin.json")); err != nil {
+		t.Fatalf("expected bundled TikTok plugin fixture: %v", err)
+	}
+
+	pm := NewPluginManagerWithConfig(&ManagerConfig{
+		BundledRoot:    bundledRoot,
+		EnabledPlugins: map[string]bool{},
+	})
+	_, failures := pm.DiscoverConfigured()
+	for _, failure := range failures {
+		if strings.Contains(failure.PluginRoot, string(filepath.Separator)+"tiktok") {
+			t.Fatalf("TikTok plugin failed to load: %v", failure.Err)
+		}
+	}
+
+	for _, summary := range pm.Summaries() {
+		if summary.ID == "tiktok@bundled" {
+			if summary.Name != "TikTok" {
+				t.Fatalf("TikTok summary name = %q, want TikTok", summary.Name)
+			}
+			if !summary.Enabled {
+				t.Fatalf("TikTok summary should be enabled by default")
+			}
+			if summary.ToolCount == 0 {
+				t.Fatalf("TikTok summary should expose at least one tool")
+			}
+			if len(summary.UI.RightSidebarTabs) == 0 {
+				t.Fatalf("TikTok summary should expose right sidebar tabs")
+			}
+			return
+		}
+	}
+	t.Fatalf("TikTok plugin summary not found in %#v", pm.Summaries())
 }

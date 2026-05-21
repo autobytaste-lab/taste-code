@@ -21,8 +21,8 @@ class PluginSidebarHeader extends StatelessWidget {
               item.tab.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontWeight: tcAppFontWeight,
                 fontSize: tcRightPanelBaseFontSize,
               ),
@@ -195,7 +195,7 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
             children: [
               Text(
                 tab.inputLabel,
-                style: const TextStyle(color: tcMuted, fontSize: 12),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
               ),
               const SizedBox(height: 6),
               TextField(
@@ -203,22 +203,22 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
                 controller: _inputController,
                 minLines: 1,
                 maxLines: 4,
-                style: const TextStyle(color: tcText, fontSize: 13),
+                style: TextStyle(color: context.tcPalette.text, fontSize: 13),
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: tab.inputHint.trim().isEmpty ? null : tab.inputHint,
-                  hintStyle: const TextStyle(color: tcMuted),
+                  hintStyle: TextStyle(color: context.tcPalette.muted),
                   filled: true,
-                  fillColor: tcSidebarBackground,
+                  fillColor: context.tcPalette.sidebarBackground,
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: tcLine),
+                    borderSide: BorderSide(color: context.tcPalette.line),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: tcLine),
+                    borderSide: BorderSide(color: context.tcPalette.line),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
@@ -231,8 +231,8 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
                 const SizedBox(height: 8),
                 Text(
                   selectedAction.description,
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     height: 1.3,
                   ),
@@ -268,7 +268,8 @@ class PluginWorkflowPanelState extends State<PluginWorkflowPanel> {
           onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
           child: Text(
             'Runs through ${widget.item.plugin.name} plugin tool `$toolName`.',
-            style: const TextStyle(color: tcMuted, fontSize: 11, height: 1.3),
+            style: TextStyle(
+                color: context.tcPalette.muted, fontSize: 11, height: 1.3),
           ),
         ),
       ],
@@ -294,9 +295,9 @@ class _PluginMcpClientConnectPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -308,8 +309,8 @@ class _PluginMcpClientConnectPanel extends StatelessWidget {
               Expanded(
                 child: Text(
                   client.status.isEmpty ? 'Not connected' : client.status,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontWeight: tcAppFontWeight,
                     fontSize: 13,
                   ),
@@ -371,7 +372,8 @@ class _PluginMcpClientField extends StatelessWidget {
         '$label: $value',
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.25),
+        style: TextStyle(
+            color: context.tcPalette.muted, fontSize: 12, height: 1.25),
       ),
     );
   }
@@ -395,9 +397,9 @@ class _PluginCompactStatusCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: tcSurface,
+        color: context.tcPalette.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         children: [
@@ -422,7 +424,7 @@ class _PluginCompactStatusCard extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             '${item.tab.actions.length} actions',
-            style: const TextStyle(color: tcMuted, fontSize: 11),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
           ),
         ],
       ),
@@ -480,9 +482,9 @@ class _PluginMcpSummaryCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: tcSurface.withValues(alpha: 0.58),
+        color: context.tcPalette.surface.withValues(alpha: 0.58),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Row(
         children: [
@@ -492,10 +494,10 @@ class _PluginMcpSummaryCard extends StatelessWidget {
             color: color,
           ),
           const SizedBox(width: 8),
-          const Text(
+          Text(
             'MCP servers',
             style: TextStyle(
-              color: tcText,
+              color: context.tcPalette.text,
               fontSize: 12,
               fontWeight: tcAppFontWeight,
             ),
@@ -536,9 +538,9 @@ class _PluginCompactSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: tcSurface.withValues(alpha: 0.58),
+        color: context.tcPalette.surface.withValues(alpha: 0.58),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tcLine),
+        border: Border.all(color: context.tcPalette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -555,13 +557,13 @@ class _PluginCompactSection extends StatelessWidget {
                         ? Icons.keyboard_arrow_down
                         : Icons.keyboard_arrow_right,
                     size: 16,
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                   ),
                   const SizedBox(width: 6),
                   Text(
                     title,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 12,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -573,7 +575,8 @@ class _PluginCompactSection extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
-                      style: const TextStyle(color: tcMuted, fontSize: 11),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 11),
                     ),
                   ),
                 ],
@@ -606,7 +609,8 @@ class _PluginStatusDetails extends StatelessWidget {
         if (description.isNotEmpty)
           Text(
             description,
-            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.3),
+            style: TextStyle(
+                color: context.tcPalette.muted, fontSize: 12, height: 1.3),
           ),
         if (error.isNotEmpty) ...[
           if (description.isNotEmpty) const SizedBox(height: 8),

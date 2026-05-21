@@ -14,6 +14,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
@@ -255,9 +256,143 @@ func (s *Server) workforceFromTeamListRoot(workspaceRoot string) *tui.BubbleREPL
 	return event
 }
 
+func (s *Server) handleWorkforceLedgerPrune(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req struct {
+		WorkspaceRoot string `json:"workspace_root,omitempty"`
+		Workspace     string `json:"workspace,omitempty"`
+		CWD           string `json:"cwd,omitempty"`
+		TeamID        string `json:"team_id,omitempty"`
+		AgentID       string `json:"agent_id,omitempty"`
+		Type          string `json:"type,omitempty"`
+		Before        string `json:"before,omitempty"`
+		KeepLast      int    `json:"keep_last,omitempty"`
+		DryRun        bool   `json:"dry_run,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	workspaceRoot := firstNonEmpty(req.WorkspaceRoot, req.Workspace, req.CWD, s.requestWorkspaceRoot(r))
+	if strings.TrimSpace(workspaceRoot) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspaceRoot is required"})
+		return
+	}
+	if abs, err := filepath.Abs(strings.TrimSpace(workspaceRoot)); err == nil {
+		workspaceRoot = filepath.Clean(abs)
+	} else {
+		workspaceRoot = filepath.Clean(strings.TrimSpace(workspaceRoot))
+	}
+	var before time.Time
+	if strings.TrimSpace(req.Before) != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(req.Before))
+		if err != nil {
+			parsed, err = time.Parse(time.RFC3339, strings.TrimSpace(req.Before))
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid before timestamp: %v", err)})
+			return
+		}
+		before = parsed
+	}
+	result, err := workledger.Prune(workledger.PruneOptions{
+		Filter: workledger.Filter{
+			WorkspaceRoot: workspaceRoot,
+			TeamID:        strings.TrimSpace(req.TeamID),
+			AgentID:       strings.TrimSpace(req.AgentID),
+			Type:          strings.TrimSpace(req.Type),
+		},
+		Before:   before,
+		KeepLast: req.KeepLast,
+		DryRun:   req.DryRun,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	filter := workledger.Filter{WorkspaceRoot: workspaceRoot, Limit: parsePositiveQueryInt(r, "limit", 500)}
+	events, snapshot, err := workforceLedgerSnapshot(filter, workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"source":         "work-ledger",
+		"workspace_root": workspaceRoot,
+		"path":           workledger.Default().Path(),
+		"result":         result,
+		"snapshot":       snapshot,
+		"count":          len(events),
+	})
+}
+
+func (s *Server) handleWorkforceSnapshot(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	if strings.TrimSpace(workspaceRoot) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspaceRoot is required"})
+		return
+	}
+	filter := workledger.Filter{
+		WorkspaceRoot: workspaceRoot,
+		TeamID:        strings.TrimSpace(r.URL.Query().Get("team_id")),
+		AgentID:       strings.TrimSpace(r.URL.Query().Get("agent_id")),
+		Type:          strings.TrimSpace(r.URL.Query().Get("type")),
+		Limit:         parsePositiveQueryInt(r, "limit", 500),
+	}
+	events, snapshot, err := workforceLedgerSnapshot(filter, workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"source":         "work-ledger",
+		"workspace_root": workspaceRoot,
+		"path":           workledger.Default().Path(),
+		"snapshot":       snapshot,
+		"events":         events,
+		"count":          len(events),
+	})
+}
+
+func workforceLedgerSnapshot(filter workledger.Filter, workspaceRoot string) ([]workledger.Event, workledger.Snapshot, error) {
+	events, err := workledger.Replay(filter)
+	if err != nil {
+		return nil, workledger.Snapshot{}, err
+	}
+	snapshot := workledger.Reduce(events)
+	if strings.TrimSpace(snapshot.WorkspaceRoot) == "" {
+		snapshot.WorkspaceRoot = workspaceRoot
+	}
+	return events, snapshot, nil
+}
+
+func parsePositiveQueryInt(r *http.Request, key string, fallback int) int {
+	if r == nil {
+		return fallback
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get(key)); raw != "" {
+		var parsed int
+		if _, err := fmt.Sscanf(raw, "%d", &parsed); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return fallback
+}
+
 func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if wantsWorkforceLedgerReplay(r) {
+		s.handleWorkforceLedgerReplay(w, r)
 		return
 	}
 	if _, ok := w.(http.Flusher); !ok {
@@ -288,6 +423,37 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+func wantsWorkforceLedgerReplay(r *http.Request) bool {
+	value := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("replay")))
+	return value == "1" || value == "true" || value == "json" || value == "ledger"
+}
+
+func (s *Server) handleWorkforceLedgerReplay(w http.ResponseWriter, r *http.Request) {
+	workspaceRoot := s.requestWorkspaceRoot(r)
+	if strings.TrimSpace(workspaceRoot) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspaceRoot is required"})
+		return
+	}
+	filter := workledger.Filter{
+		WorkspaceRoot: workspaceRoot,
+		TeamID:        strings.TrimSpace(r.URL.Query().Get("team_id")),
+		AgentID:       strings.TrimSpace(r.URL.Query().Get("agent_id")),
+		Type:          strings.TrimSpace(r.URL.Query().Get("type")),
+		Limit:         parsePositiveQueryInt(r, "limit", 500),
+	}
+	events, snapshot, err := workforceLedgerSnapshot(filter, workspaceRoot)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"source":         "work-ledger",
+		"workspace_root": workspaceRoot,
+		"events":         events,
+		"snapshot":       snapshot,
+	})
 }
 
 func (h *workforcePubSub) Subscribe(workspaceRoot string) (<-chan streamEvent, func()) {

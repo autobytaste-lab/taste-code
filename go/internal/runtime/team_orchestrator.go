@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 const (
@@ -300,14 +301,16 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 		}
 		if len(failed) > 0 {
 			messages := failedTeamAgentMessages(failed)
-			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			if updated, ok := registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
 				orchestration.Status = TeamOrchestrationSkipped
 				orchestration.CompletedAt = teamOrchestratorTimestamp()
 				orchestration.CurrentActivity = "skipped after unrecovered lane failure"
 				orchestration.Error = "one or more required agent lanes remained failed after recovery"
 				orchestration.Warnings = append(orchestration.Warnings, messages...)
 				appendTeamOrchestrationEvent(orchestration, "skipped", orchestration.Error, map[string]any{"failed_lanes": messages})
-			})
+			}); ok {
+				recordTeamOrchestrationWorkLedgerEvent(updated, "team.orchestration.skipped", updated.Orchestration.Error)
+			}
 			return
 		}
 	}
@@ -367,7 +370,7 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("write synthesis report: %v", err))
 		return
 	}
-	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+	if updated, ok := registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
 		orchestration.Status = TeamOrchestrationCompleted
 		orchestration.CompletedAt = teamOrchestratorTimestamp()
 		orchestration.CurrentActivity = "coordination complete"
@@ -375,7 +378,9 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 		orchestration.ResultSummary = resultSummary
 		orchestration.Error = ""
 		appendTeamOrchestrationEvent(orchestration, "completed", resultSummary, map[string]any{"result_file": resultFile})
-	})
+	}); ok {
+		recordTeamOrchestrationWorkLedgerEvent(updated, "team.orchestration.completed", resultSummary)
+	}
 	logger.Default().Debug("team orchestrator completed", "team_id", team.TeamID, "result_file", resultFile)
 }
 
@@ -1423,12 +1428,42 @@ func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string) {
 	if registry == nil {
 		return
 	}
-	registry.UpdateOrchestration(teamID, func(orchestration *TeamOrchestration) {
+	team, ok := registry.UpdateOrchestration(teamID, func(orchestration *TeamOrchestration) {
 		orchestration.Status = TeamOrchestrationFailed
 		orchestration.CompletedAt = teamOrchestratorTimestamp()
 		orchestration.CurrentActivity = "coordination failed"
 		orchestration.Error = strings.TrimSpace(msg)
 		appendTeamOrchestrationEvent(orchestration, "failed", orchestration.Error, nil)
+	})
+	if ok {
+		recordTeamOrchestrationWorkLedgerEvent(team, "team.orchestration.failed", strings.TrimSpace(msg))
+	}
+}
+
+func recordTeamOrchestrationWorkLedgerEvent(team Team, eventType, message string) {
+	workspaceRoot := ""
+	data := map[string]any{
+		"name":        team.Name,
+		"task_count":  len(team.TaskIDs),
+		"agent_count": len(team.AgentIDs),
+		"task_ids":    append([]string(nil), team.TaskIDs...),
+		"agent_ids":   append([]string(nil), team.AgentIDs...),
+	}
+	if team.Orchestration != nil {
+		workspaceRoot = strings.TrimSpace(team.Orchestration.WorkspaceDir)
+		data["orchestration_status"] = team.Orchestration.Status.String()
+		data["orchestration_activity"] = team.Orchestration.CurrentActivity
+		data["orchestration_error"] = team.Orchestration.Error
+		data["orchestration_result_summary"] = team.Orchestration.ResultSummary
+		data["orchestration_workspace_dir"] = team.Orchestration.WorkspaceDir
+	}
+	_, _ = workledger.Append(workledger.Event{
+		Type:          eventType,
+		WorkspaceRoot: workspaceRoot,
+		TeamID:        team.TeamID,
+		Status:        team.Status.String(),
+		Message:       message,
+		Data:          data,
 	})
 }
 

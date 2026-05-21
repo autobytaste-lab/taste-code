@@ -4,6 +4,8 @@ class FileEntry {
     required this.path,
     required this.isDir,
     required this.children,
+    this.size = 0,
+    this.modified = '',
   });
 
   factory FileEntry.fromJson(Map<String, dynamic> json) {
@@ -11,6 +13,8 @@ class FileEntry {
       name: _string(json['name'], fallback: 'workspace'),
       path: _string(json['path']),
       isDir: _bool(json['isDir']),
+      size: _int(json['size']),
+      modified: _string(json['modified']),
       children: _list(json['children'])
           .map((item) => FileEntry.fromJson(_jsonMap(item)))
           .toList(),
@@ -21,6 +25,18 @@ class FileEntry {
   final String path;
   final bool isDir;
   final List<FileEntry> children;
+  final int size;
+  final String modified;
+}
+
+int _int(Object? value, {int fallback = 0}) {
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.round();
+  }
+  return int.tryParse(value?.toString() ?? '') ?? fallback;
 }
 
 Map<String, dynamic> _jsonMap(Object? value) {

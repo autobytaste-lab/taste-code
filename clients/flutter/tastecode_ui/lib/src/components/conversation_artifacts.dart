@@ -115,10 +115,10 @@ class _ArtifactLinkChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.insert_drive_file_outlined,
                   size: 13,
-                  color: tcText,
+                  color: context.tcPalette.text,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -126,8 +126,8 @@ class _ArtifactLinkChip extends StatelessWidget {
                     link.displayPath,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 12,
                       fontWeight: tcAppFontWeight,
                     ),

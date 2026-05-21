@@ -25,73 +25,94 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
   }
 
   Widget _buildTopBar() {
-    final workspaceName = _activeWorkspace?.name.trim() ?? '';
-    final avatarLabel = workspaceName.isEmpty
-        ? 'T'
-        : workspaceName.characters.first.toUpperCase();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
       child: SizedBox(
         height: 48,
         child: Row(
           children: [
-            IconButton(
+            _TopBarCircleButton(
               key: const ValueKey('ios-menu-button'),
               tooltip: 'Open projects',
+              icon: Icons.menu_rounded,
               onPressed: () => _openMobileLeftSidebar(),
-              icon: const Icon(
-                Icons.menu_rounded,
-                color: _text,
-                size: _iosNavIconSize,
-              ),
             ),
-            const Expanded(
-              child: Center(
-                child: Text(
-                  'TasteCode',
-                  style: TextStyle(
-                    color: _text,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
+            const SizedBox(width: 12),
+            InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => _openMobileRightPanel(
+                mode: _IosMobileRightPanelMode.runtime,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 2, vertical: 7),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Gemini Flash',
+                      style: TextStyle(
+                        color: _text,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    SizedBox(width: 4),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: _muted,
+                      size: 22,
+                    ),
+                  ],
                 ),
               ),
             ),
-            IconButton(
-              key: const ValueKey('ios-right-panel-button'),
-              tooltip: 'Right panel',
-              onPressed: () =>
-                  _openMobileRightPanel(mode: _IosMobileRightPanelMode.review),
-              icon: const Icon(
-                Icons.crop_free_rounded,
-                color: _text,
-                size: _iosNavIconSize,
+            const Spacer(),
+            Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              decoration: BoxDecoration(
+                color: _surface,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: _line),
               ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () =>
-                  _openMobileRightPanel(mode: _IosMobileRightPanelMode.runtime),
-              child: Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(0xff151820),
-                  border: Border.all(
-                    color: _paired ? _yellow : const Color(0xff4b5563),
-                    width: 1.5,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: const ValueKey('ios-right-panel-button'),
+                    tooltip: 'Compose',
+                    onPressed: _startNewMobileChat,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 36,
+                    ),
+                    icon: const Icon(
+                      Icons.edit_square,
+                      color: _muted,
+                      size: 20,
+                    ),
                   ),
-                ),
-                child: Text(
-                  avatarLabel,
-                  style: const TextStyle(
-                    color: _text,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                  IconButton(
+                    tooltip: 'More',
+                    onPressed: () => _openMobileRightPanel(
+                      mode: _IosMobileRightPanelMode.review,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 36,
+                    ),
+                    icon: const Icon(
+                      Icons.more_horiz_rounded,
+                      color: _muted,
+                      size: 22,
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ],
@@ -162,7 +183,7 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
     return ListView.builder(
       controller: _chatScrollController,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
       itemCount: _messages.length,
       itemBuilder: (context, index) {
         final message = _messages[index];
@@ -190,89 +211,124 @@ extension _TasteCodeIosChatScreen on _TasteCodeIosHomeState {
   Widget _buildComposer() {
     return SafeArea(
       top: false,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(0, 8, 0, 0),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-        color: _conversationBackground,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const ValueKey('ios-chat-composer'),
-              controller: _composerController,
-              minLines: 1,
-              maxLines: 5,
-              textInputAction: TextInputAction.newline,
-              style: const TextStyle(
-                color: _text,
-                fontSize: 18,
-                height: 1.25,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+          decoration: BoxDecoration(
+            color: const Color(0xfffbfbfb),
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x16000000),
+                blurRadius: 22,
+                offset: Offset(0, 8),
               ),
-              decoration: InputDecoration(
-                hintText: _activeWorkspace == null
-                    ? 'Ask TasteCode'
-                    : 'Ask about ${_activeWorkspace!.name}',
-                hintStyle: const TextStyle(color: Color(0xffa7acb5)),
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _ComposerIconButton(
+                tooltip: 'Add',
+                icon: Icons.add_rounded,
+                onPressed: () =>
+                    _setComposerPrompt('${_composerController.text} '),
               ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                _ComposerIconButton(
-                  tooltip: 'Add',
-                  icon: Icons.add_rounded,
-                  onPressed: () =>
-                      _setComposerPrompt('${_composerController.text} '),
-                ),
-                const SizedBox(width: 10),
-                _ComposerIconButton(
-                  tooltip: 'Panel',
-                  icon: Icons.tune_rounded,
-                  onPressed: () => _openMobileRightPanel(),
-                ),
-                const Spacer(),
-                _ModePill(
-                  label: _sending ? 'Busy' : 'Fast',
-                  icon: _sending ? Icons.hourglass_top : Icons.bolt_outlined,
-                ),
-                const SizedBox(width: 8),
-                _ComposerIconButton(
-                  tooltip: 'Runtime',
-                  icon: Icons.keyboard_voice_outlined,
-                  onPressed: () => _openMobileRightPanel(
-                    mode: _IosMobileRightPanelMode.runtime,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    key: const ValueKey('ios-chat-composer'),
+                    controller: _composerController,
+                    minLines: 1,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.newline,
+                    style: const TextStyle(
+                      color: _text,
+                      fontSize: 16,
+                      height: 1.25,
+                      fontWeight: FontWeight.w400,
+                    ),
+                    decoration: const InputDecoration(
+                      hintText: 'Ask Gemini',
+                      hintStyle: TextStyle(
+                        color: _muted,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                      ),
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton(
-                  key: const ValueKey('ios-send-button'),
-                  tooltip: 'Send',
-                  style: IconButton.styleFrom(
-                    foregroundColor: _yellow,
-                    fixedSize: const Size(48, 48),
-                  ),
-                  onPressed: _sending ? null : _sendPrompt,
-                  icon: _sending
-                      ? const SizedBox(
-                          width: _iosSmallIconSize,
-                          height: _iosSmallIconSize,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(
-                          Icons.arrow_upward_rounded,
-                          size: _iosNavIconSize,
-                        ),
+              ),
+              _ComposerIconButton(
+                tooltip: 'Microphone',
+                icon: Icons.mic_none_rounded,
+                onPressed: () => _openMobileRightPanel(
+                  mode: _IosMobileRightPanelMode.runtime,
                 ),
-              ],
-            ),
-          ],
+              ),
+              IconButton(
+                key: const ValueKey('ios-send-button'),
+                tooltip: _sending ? 'Sending' : 'Voice / send',
+                style: IconButton.styleFrom(
+                  backgroundColor: _softBlue,
+                  foregroundColor: _text,
+                  fixedSize: const Size(44, 44),
+                  shape: const CircleBorder(),
+                ),
+                onPressed: _sending ? null : _sendPrompt,
+                icon: _sending
+                    ? const SizedBox(
+                        width: _iosSmallIconSize,
+                        height: _iosSmallIconSize,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.graphic_eq_rounded,
+                        size: 24,
+                        color: _text,
+                      ),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _TopBarCircleButton extends StatelessWidget {
+  const _TopBarCircleButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, color: _muted, size: _iosNavIconSize),
+      style: IconButton.styleFrom(
+        backgroundColor: _surface,
+        foregroundColor: _muted,
+        fixedSize: const Size(40, 40),
+        shape: const CircleBorder(side: BorderSide(color: _line)),
+        padding: EdgeInsets.zero,
       ),
     );
   }
@@ -342,40 +398,6 @@ class _ComposerIconButton extends StatelessWidget {
       style: IconButton.styleFrom(
         fixedSize: const Size(38, 38),
         foregroundColor: _text,
-      ),
-    );
-  }
-}
-
-class _ModePill extends StatelessWidget {
-  const _ModePill({required this.label, required this.icon});
-
-  final String label;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xff3a3b40)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: _text, size: _iosSmallIconSize),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              color: _text,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
       ),
     );
   }

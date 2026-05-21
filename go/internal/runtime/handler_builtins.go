@@ -21,6 +21,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 var defaultTaskRegistry = taskregistry.NewTaskRegistry()
@@ -735,6 +736,17 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 	warnings = append(warnings, launchWarnings...)
 
 	team := defaultTeamRegistry.Create(params.Name, taskIDs, agentIDs)
+	recordTeamWorkLedgerEvent(team, resolvedTeamWorkspaceDir(params.Cwd, launches), "team.created", "team created")
+	for _, agentID := range agentIDs {
+		_, _ = workledger.Append(workledger.Event{
+			Type:          "lane.assigned",
+			WorkspaceRoot: resolvedTeamWorkspaceDir(params.Cwd, launches),
+			TeamID:        team.TeamID,
+			AgentID:       agentID,
+			Status:        "assigned",
+			Message:       "agent lane assigned to team",
+		})
+	}
 	orchestratorOpts := teamOrchestratorOptions{
 		WorkspaceDir: resolvedTeamWorkspaceDir(params.Cwd, launches),
 		Enabled:      true,
@@ -774,6 +786,40 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 		"warnings":             warnings,
 	})
 	return result, nil
+}
+
+func recordTeamWorkLedgerEvent(team Team, workspaceRoot, eventType, message string) {
+	recordTeamWorkLedgerEventWithData(team, workspaceRoot, eventType, message, nil)
+}
+
+func recordTeamWorkLedgerEventWithData(team Team, workspaceRoot, eventType, message string, extra map[string]any) {
+	data := map[string]any{
+		"name":        team.Name,
+		"task_count":  len(team.TaskIDs),
+		"agent_count": len(team.AgentIDs),
+		"task_ids":    append([]string(nil), team.TaskIDs...),
+		"agent_ids":   append([]string(nil), team.AgentIDs...),
+	}
+	if team.Orchestration != nil {
+		data["orchestration_status"] = team.Orchestration.Status.String()
+		data["orchestration_activity"] = team.Orchestration.CurrentActivity
+		data["orchestration_error"] = team.Orchestration.Error
+		data["orchestration_result_summary"] = team.Orchestration.ResultSummary
+		data["orchestration_workspace_dir"] = team.Orchestration.WorkspaceDir
+	}
+	for key, value := range extra {
+		if strings.TrimSpace(key) != "" {
+			data[key] = value
+		}
+	}
+	_, _ = workledger.Append(workledger.Event{
+		Type:          eventType,
+		WorkspaceRoot: workspaceRoot,
+		TeamID:        team.TeamID,
+		Status:        team.Status.String(),
+		Message:       message,
+		Data:          data,
+	})
 }
 
 func buildPlanningTeamLaunches(cwd, planningDir, phaseFilter string) ([]teamAgentLaunch, []string, error) {
@@ -1774,6 +1820,12 @@ func handleTeamDeleteBuiltin(input string) (string, error) {
 	if len(cleanupWarnings) > 0 {
 		logger.Default().Debug("team_delete cleanup warnings", "team_id", team.TeamID, "warnings", cleanupWarnings)
 	}
+	recordTeamWorkLedgerEventWithData(team, "", "team.deleted", "team deleted", map[string]any{
+		"orchestrator_cancelled": orchestratorCancelled,
+		"cancelled_agent_count":  cancelledAgents,
+		"agent_files_deleted":    params.DeleteAgentFiles,
+		"warnings":               append([]string(nil), cleanupWarnings...),
+	})
 	result, _ := toJSON(map[string]interface{}{
 		"team_id":                team.TeamID,
 		"name":                   team.Name,
@@ -1835,6 +1887,10 @@ func handleTeamCleanupBuiltin(input string) (string, error) {
 	if params.DeleteAgentFiles {
 		warnings = append(warnings, cleanupTeamAgentFiles(team)...)
 	}
+	recordTeamWorkLedgerEventWithData(team, "", "team.cleaned", "team cleanup completed", map[string]any{
+		"agent_files_deleted": params.DeleteAgentFiles,
+		"warnings":            append([]string(nil), warnings...),
+	})
 	return toJSON(map[string]any{
 		"team_id":             team.TeamID,
 		"name":                team.Name,
@@ -2335,6 +2391,122 @@ func handleAskUserQuestionBuiltin(input string) (string, error) {
 		"status":   "answered",
 	})
 	return result, nil
+}
+
+func handleWorkLedgerPruneBuiltin(input string) (string, error) {
+	var params struct {
+		WorkspaceRoot string `json:"workspace_root,omitempty"`
+		Workspace     string `json:"workspace,omitempty"`
+		CWD           string `json:"cwd,omitempty"`
+		TeamID        string `json:"team_id,omitempty"`
+		AgentID       string `json:"agent_id,omitempty"`
+		Type          string `json:"type,omitempty"`
+		Before        string `json:"before,omitempty"`
+		KeepLast      int    `json:"keep_last,omitempty"`
+		DryRun        bool   `json:"dry_run,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid work_ledger_prune input: %w", err)
+	}
+	workspaceRoot := firstNonEmpty(params.WorkspaceRoot, params.Workspace, params.CWD)
+	if abs, err := filepath.Abs(strings.TrimSpace(workspaceRoot)); err == nil && strings.TrimSpace(workspaceRoot) != "" {
+		workspaceRoot = abs
+	}
+	var before time.Time
+	if strings.TrimSpace(params.Before) != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(params.Before))
+		if err != nil {
+			parsed, err = time.Parse(time.RFC3339, strings.TrimSpace(params.Before))
+		}
+		if err != nil {
+			return "", fmt.Errorf("invalid before timestamp %q: %w", params.Before, err)
+		}
+		before = parsed
+	}
+	result, err := workledger.Prune(workledger.PruneOptions{
+		Filter: workledger.Filter{
+			WorkspaceRoot: workspaceRoot,
+			TeamID:        strings.TrimSpace(params.TeamID),
+			AgentID:       strings.TrimSpace(params.AgentID),
+			Type:          strings.TrimSpace(params.Type),
+		},
+		Before:   before,
+		KeepLast: params.KeepLast,
+		DryRun:   params.DryRun,
+	})
+	if err != nil {
+		return "", err
+	}
+	return toJSON(map[string]any{
+		"source":         "work-ledger",
+		"workspace_root": workspaceRoot,
+		"result":         result,
+	})
+}
+
+func handleWorkLedgerBuiltin(input string) (string, error) {
+	var params struct {
+		Action        string `json:"action,omitempty"`
+		WorkspaceRoot string `json:"workspace_root,omitempty"`
+		Workspace     string `json:"workspace,omitempty"`
+		CWD           string `json:"cwd,omitempty"`
+		TeamID        string `json:"team_id,omitempty"`
+		AgentID       string `json:"agent_id,omitempty"`
+		Type          string `json:"type,omitempty"`
+		Limit         int    `json:"limit,omitempty"`
+		Snapshot      *bool  `json:"snapshot,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid work_ledger input: %w", err)
+	}
+	action := strings.ToLower(strings.TrimSpace(params.Action))
+	if action == "" {
+		action = "snapshot"
+	}
+	workspaceRoot := firstNonEmpty(params.WorkspaceRoot, params.Workspace, params.CWD)
+	if abs, err := filepath.Abs(strings.TrimSpace(workspaceRoot)); err == nil && strings.TrimSpace(workspaceRoot) != "" {
+		workspaceRoot = abs
+	}
+	filter := workledger.Filter{
+		WorkspaceRoot: workspaceRoot,
+		TeamID:        strings.TrimSpace(params.TeamID),
+		AgentID:       strings.TrimSpace(params.AgentID),
+		Type:          strings.TrimSpace(params.Type),
+		Limit:         params.Limit,
+	}
+	switch action {
+	case "events", "replay", "list":
+		events, err := workledger.Replay(filter)
+		if err != nil {
+			return "", err
+		}
+		return toJSON(map[string]any{
+			"source":         "work-ledger",
+			"workspace_root": workspaceRoot,
+			"path":           workledger.Default().Path(),
+			"events":         events,
+			"count":          len(events),
+		})
+	case "snapshot", "status", "summary", "get", "show":
+		events, err := workledger.Replay(filter)
+		if err != nil {
+			return "", err
+		}
+		snapshot := workledger.Reduce(events)
+		if strings.TrimSpace(snapshot.WorkspaceRoot) == "" {
+			snapshot.WorkspaceRoot = workspaceRoot
+		}
+		return toJSON(map[string]any{
+			"source":         "work-ledger",
+			"workspace_root": workspaceRoot,
+			"path":           workledger.Default().Path(),
+			"snapshot":       snapshot,
+			"events":         events,
+			"count":          len(events),
+		})
+	default:
+		return "", fmt.Errorf("unknown work_ledger action %q", params.Action)
+	}
 }
 
 // handleListMcpResourcesBuiltin lists resources from MCP servers.

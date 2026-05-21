@@ -298,6 +298,19 @@ type fileContentResponse struct {
 	Content string `json:"content"`
 }
 
+type fileOpenRequest struct {
+	Path          string `json:"path"`
+	App           string `json:"app,omitempty"`
+	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
+}
+
+type fileOpenResponse struct {
+	OK      bool   `json:"ok"`
+	Path    string `json:"path"`
+	App     string `json:"app,omitempty"`
+	Message string `json:"message"`
+}
+
 type todosResponse struct {
 	Todos   []todoDTO `json:"todos"`
 	Source  string    `json:"source,omitempty"`

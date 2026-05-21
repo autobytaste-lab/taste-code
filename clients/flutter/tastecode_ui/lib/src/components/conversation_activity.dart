@@ -88,7 +88,7 @@ class _TurnSummaryFileRow extends StatelessWidget {
             onShowArtifactInReview: onShowArtifactInReview,
             onOpenBrowserTarget: onOpenBrowserTarget,
             onOpenArtifact: onOpenArtifact,
-            color: tcText,
+            color: context.tcPalette.text,
           ),
         ),
         const SizedBox(width: 8),
@@ -173,8 +173,8 @@ class _TurnSummaryVideoFileRow extends StatelessWidget {
                     key: const ValueKey('turn-summary-video-file-path'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 12,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -186,7 +186,7 @@ class _TurnSummaryVideoFileRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                       fontSize: responsiveToolCallFontSize(context) - 1,
                     ),
                   ),
@@ -346,7 +346,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(8),
@@ -362,7 +362,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                       ? Icons.keyboard_arrow_down
                       : Icons.keyboard_arrow_right,
                   size: 12,
-                  color: tcMuted,
+                  color: context.tcPalette.muted,
                 ),
                 const SizedBox(width: 4),
                 Icon(
@@ -434,7 +434,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 key: const ValueKey('turn-activity-assistant-summary'),
                 softWrap: true,
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: responsiveToolCallFontSize(context),
                   height: 1.35,
                   fontWeight: tcAppFontWeight,
@@ -488,7 +488,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   Text(
                     '+$extraFiles more files',
                     style: TextStyle(
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                       fontSize: responsiveToolCallFontSize(context),
                     ),
                   ),

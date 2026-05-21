@@ -2,10 +2,18 @@
 part of '../tastecode_ui.dart';
 
 class TasteCodeHome extends StatefulWidget {
-  const TasteCodeHome({super.key, required this.api, this.deepLinkBridge});
+  const TasteCodeHome({
+    super.key,
+    required this.api,
+    this.deepLinkBridge,
+    required this.darkPanelsMode,
+    required this.onTogglePaletteMode,
+  });
 
   final TasteCodeApi api;
   final TasteCodeDeepLinkBridge? deepLinkBridge;
+  final bool darkPanelsMode;
+  final VoidCallback onTogglePaletteMode;
 
   @override
   State<TasteCodeHome> createState() => _TasteCodeHomeState();
@@ -98,12 +106,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _serverStatusTimer;
   final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
   final _workforceReconnectTimers = <String, Timer>{};
+  final _workforceSnapshotHydrationWorkspaces = <String>{};
   final _pendingAssistantText = <String, StringBuffer>{};
   io.Directory? _uploadRoot;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
   ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
   bool _todosTabOpen = true;
   bool _reviewTabOpen = true;
+  bool _filesTabOpen = true;
   bool _settingsTabOpen = false;
   bool _tailscaleTabOpen = false;
   bool _gsdTabOpen = false;
@@ -286,6 +296,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         superpower: _session?.superpower,
         serverOnline: _serverOnline,
         serverStatusDetail: _serverStatusDetail,
+        darkPanelsMode: widget.darkPanelsMode,
         showPluginsPage: showStandalonePage,
         showNewChatLanding: showNewChatLanding,
         mobileLayout: mobileLayout,
@@ -364,6 +375,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           }
           _setDeveloperLogsVisible(!_developerLogsVisible);
         },
+        onTogglePaletteMode: widget.onTogglePaletteMode,
         onOpenServerControl: _showServerControlDialog,
         onPairRuntime: _showPairRuntimeDialog,
         onLeftSidebarDrag: (width) {

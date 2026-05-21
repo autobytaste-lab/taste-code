@@ -369,11 +369,6 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         final finishReason = event.finishReason;
         if (finishReason.isNotEmpty) {
           _ensureAssistantForChat(chat).setFinishReason(finishReason);
-          summary = withStatus(
-            'stop reason: $finishReason',
-            running: chat.hasLiveWork,
-            waiting: false,
-          );
         }
         break;
       case 'compaction':
@@ -695,7 +690,6 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           final finishReason = event.finishReason;
           if (finishReason.isNotEmpty) {
             _ensureAssistantForChat(chat).setFinishReason(finishReason);
-            chat.status = 'stop reason: $finishReason';
           }
           break;
         case 'compaction':

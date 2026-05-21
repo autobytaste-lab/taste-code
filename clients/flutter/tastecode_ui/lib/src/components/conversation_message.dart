@@ -131,7 +131,7 @@ class _MessageView extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10),
                         decoration: BoxDecoration(
-                          color: tcSoftGrey,
+                          color: context.tcPalette.softGrey,
                           borderRadius: BorderRadius.circular(18),
                         ),
                         child: Column(
@@ -141,8 +141,8 @@ class _MessageView extends StatelessWidget {
                             if (message.text.trim().isNotEmpty)
                               SelectableText(
                                 message.text,
-                                style: const TextStyle(
-                                  color: tcConversationText,
+                                style: TextStyle(
+                                  color: context.tcPalette.conversationText,
                                   fontWeight: tcConversationFontWeight,
                                   height: 1.35,
                                 ),
@@ -187,7 +187,7 @@ class _MessageView extends StatelessWidget {
           )
         : null;
     final renderedElementWidgets = displayElements.isEmpty
-        ? const <Widget>[]
+        ? <Widget>[]
         : _buildConversationElementWidgets(
             displayElements,
             messageRevealKey: message,
@@ -226,8 +226,8 @@ class _MessageView extends StatelessWidget {
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 18),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: tcLine)),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: context.tcPalette.line)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -328,8 +328,8 @@ class _MessageTimestampOnHoverState extends State<_MessageTimestampOnHover> {
               curve: Curves.easeOutCubic,
               child: Text(
                 timestamp,
-                style: const TextStyle(
-                  color: tcMuted,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
                   fontSize: 11,
                   fontWeight: tcAppFontWeight,
                   height: 1.15,
@@ -411,7 +411,8 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0x303b4352)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.72)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -452,8 +453,8 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 11,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -494,7 +495,8 @@ class _UserMessageFileAttachmentChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: const Color(0x303b4352)),
+          border:
+              Border.all(color: context.tcPalette.line.withValues(alpha: 0.72)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -506,8 +508,8 @@ class _UserMessageFileAttachmentChip extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: tcConversationText,
+                style: TextStyle(
+                  color: context.tcPalette.conversationText,
                   fontSize: 11,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -537,15 +539,15 @@ class _UserMessageAttachmentFallback extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: tcMuted, size: 24),
+          Icon(icon, color: context.tcPalette.muted, size: 24),
           const SizedBox(height: 6),
           Text(
             label,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: tcMuted,
+            style: TextStyle(
+              color: context.tcPalette.muted,
               fontSize: 10,
               fontWeight: tcAppFontWeight,
             ),
@@ -580,10 +582,10 @@ class _MessageCopyButton extends StatelessWidget {
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(9),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.content_copy,
             size: 11,
-            color: tcMuted,
+            color: context.tcPalette.muted,
           ),
         ),
       ),
@@ -625,7 +627,8 @@ class _AssistantTurnStatusLine extends StatelessWidget {
             const _WorkingPulse(size: 10, color: tcBlue),
             const SizedBox(width: 6),
           ] else ...[
-            const Icon(Icons.check_circle_outline, size: 11, color: tcMuted),
+            Icon(Icons.check_circle_outline,
+                size: 11, color: context.tcPalette.muted),
             const SizedBox(width: 5),
           ],
           Flexible(
@@ -633,8 +636,8 @@ class _AssistantTurnStatusLine extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -651,15 +654,15 @@ class _AssistantThinkingLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _AnimatedDots(color: tcMuted),
-        SizedBox(width: 8),
+        _AnimatedDots(color: context.tcPalette.muted),
+        const SizedBox(width: 8),
         Text(
           'Preparing response',
           style: TextStyle(
-            color: tcMuted,
+            color: context.tcPalette.muted,
             fontSize: 12,
             fontWeight: tcAppFontWeight,
           ),
@@ -690,7 +693,7 @@ class _LMStudioAssistantSummaryBlock extends StatelessWidget {
         softWrap: true,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          color: tcText,
+          color: context.tcPalette.text,
           fontSize: responsiveToolCallFontSize(context),
           height: 1.35,
           fontWeight: tcAppFontWeight,
@@ -771,7 +774,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
                         ? Icons.keyboard_arrow_up
                         : Icons.keyboard_arrow_down,
                     size: 15,
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                   ),
                 ],
               ),
@@ -886,12 +889,12 @@ class _StreamingCursorLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _WorkingPulse(size: 5, color: tcYellow),
-        SizedBox(width: 5),
-        _AnimatedDots(color: tcMuted),
+        const _WorkingPulse(size: 5, color: tcYellow),
+        const SizedBox(width: 5),
+        _AnimatedDots(color: context.tcPalette.muted),
       ],
     );
   }

@@ -1,0 +1,30 @@
+1
+00:00:00,000 --> 00:00:04,000
+What if your coding workspace could plan, build, and organize with you?
+
+2
+00:00:04,000 --> 00:00:09,000
+Meet TasteCode.
+An AI-powered development workspace for builders.
+
+3
+00:00:09,000 --> 00:00:18,000
+Turn ideas into plans, tasks, files, and reviewable work.
+
+4
+00:00:18,000 --> 00:00:31,000
+Coordinate agents for code, QA, docs, debugging, and automation.
+
+5
+00:00:31,000 --> 00:00:42,000
+Connect tools and MCP servers in one workflow.
+Keep project context close by.
+
+6
+00:00:42,000 --> 00:00:52,000
+Go from prompt → plan → implementation → proof.
+
+7
+00:00:52,000 --> 00:01:00,000
+Build smarter. Automate busywork. Ship with confidence.
+TasteCode.

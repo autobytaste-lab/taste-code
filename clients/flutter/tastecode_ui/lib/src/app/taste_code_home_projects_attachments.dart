@@ -107,6 +107,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     });
     unawaited(_persistSidebarProjects(mergedSavedProjects));
     unawaited(_loadWorkspacePanels());
+    unawaited(_hydrateWorkforceSnapshotForWorkspace(selectedProject.path));
     _focusNode.requestFocus();
   }
 
@@ -204,6 +205,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _ensureLocalChat(activate: true);
     });
     unawaited(_loadWorkspacePanels());
+    unawaited(_hydrateWorkforceSnapshotForWorkspace(path));
     _focusNode.requestFocus();
   }
 

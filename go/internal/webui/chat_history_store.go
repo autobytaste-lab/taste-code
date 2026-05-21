@@ -72,9 +72,6 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 			}
 		case "assistant":
 			assistantCount++
-			if text != "" {
-				preview = compactHistoryText(text, 140)
-			}
 		}
 	}
 	if title == "" {
@@ -185,21 +182,14 @@ func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fal
 	if title := chatHistorySummaryTitle(sess.Title, sessionID); title != "" {
 		return title
 	}
-	firstMessage := ""
 	for _, message := range sess.Messages {
-		text := strings.TrimSpace(message.TextContent())
-		if text == "" {
+		if message.Role != types.MessageRoleUser {
 			continue
 		}
-		if firstMessage == "" {
-			firstMessage = text
-		}
-		if message.Role == types.MessageRoleUser {
+		text := strings.TrimSpace(message.TextContent())
+		if text != "" {
 			return compactHistoryText(text, 72)
 		}
-	}
-	if firstMessage != "" {
-		return compactHistoryText(firstMessage, 72)
 	}
 	return strings.TrimSpace(fallback)
 }
@@ -495,7 +485,6 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 	updatedAt := ""
 	userCount := 0
 	assistantCount := 0
-	firstMessage := ""
 	if sess != nil {
 		if title == "" {
 			title = chatHistorySummaryTitle(sess.Title, summary.ID)
@@ -504,9 +493,6 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 		updatedAt = timestampMSRFC3339(sess.UpdatedAtMS)
 		for _, message := range sess.Messages {
 			text := strings.TrimSpace(message.TextContent())
-			if text != "" && firstMessage == "" {
-				firstMessage = text
-			}
 			switch message.Role {
 			case types.MessageRoleUser:
 				userCount++
@@ -518,14 +504,8 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 				}
 			case types.MessageRoleAssistant:
 				assistantCount++
-				if text != "" {
-					preview = compactHistoryText(text, 140)
-				}
 			}
 		}
-	}
-	if title == "" && firstMessage != "" {
-		title = compactHistoryText(firstMessage, 72)
 	}
 	if title == "" && preview != "" {
 		title = compactHistoryText(preview, 72)

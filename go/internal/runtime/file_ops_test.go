@@ -47,6 +47,30 @@ func TestReadFileAllowsLargeTextAfterBoundedBinaryProbe(t *testing.T) {
 	}
 }
 
+func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "read-invalid-range.txt")
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree"), 0o644); err != nil {
+		t.Fatalf("write test file: %v", err)
+	}
+
+	output, err := ReadFile(path, intPtr(-10), intPtr(2))
+	if err != nil {
+		t.Fatalf("negative offset should be clamped, got error: %v", err)
+	}
+	if output.File.Content != "one\ntwo" || output.File.StartLine != 1 || output.File.NumLines != 2 {
+		t.Fatalf("unexpected clamped negative-offset output: %+v", output.File)
+	}
+
+	output, err = ReadFile(path, intPtr(1), intPtr(-5))
+	if err != nil {
+		t.Fatalf("negative limit should be clamped, got error: %v", err)
+	}
+	if output.File.Content != "" || output.File.StartLine != 2 || output.File.NumLines != 0 {
+		t.Fatalf("unexpected clamped negative-limit output: %+v", output.File)
+	}
+}
+
 func TestIsBinaryFileDetectsNullInsideProbeWindow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "early-null.bin")

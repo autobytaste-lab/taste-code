@@ -699,19 +699,25 @@ class _MessageView extends StatelessWidget {
               .where(_artifactLinkIsImage)
               .toList(growable: false)
           : const <ArtifactFileLink>[];
+      final mobile = _isMobileLayout(context);
       return _MessageTimestampOnHover(
         message: message,
         alignment: CrossAxisAlignment.end,
         timestampPadding: const EdgeInsets.only(top: 4, right: 4),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: EdgeInsets.symmetric(vertical: mobile ? 6 : 10),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final copyButtonWidth = copyText.trim().isNotEmpty ? 34.0 : 0.0;
-              final maxBubbleWidth = math.min(
-                620.0,
-                math.max(180.0, constraints.maxWidth - copyButtonWidth),
-              );
+              final maxBubbleWidth = mobile
+                  ? math.min(
+                      constraints.maxWidth * 0.78,
+                      math.max(180.0, constraints.maxWidth - copyButtonWidth),
+                    )
+                  : math.min(
+                      620.0,
+                      math.max(180.0, constraints.maxWidth - copyButtonWidth),
+                    );
               return Align(
                 alignment: Alignment.centerRight,
                 child: Row(
@@ -728,11 +734,13 @@ class _MessageView extends StatelessWidget {
                     ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: maxBubbleWidth),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: mobile ? 15 : 16,
+                          vertical: mobile ? 9 : 10,
+                        ),
                         decoration: BoxDecoration(
-                          color: _softGrey,
-                          borderRadius: BorderRadius.circular(14),
+                          color: mobile ? const Color(0xfff1f3f4) : _softGrey,
+                          borderRadius: BorderRadius.circular(mobile ? 22 : 14),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -786,6 +794,75 @@ class _MessageView extends StatelessWidget {
             summary: turnSummary,
           )
         : null;
+    final mobile = _isMobileLayout(context);
+    final assistantBody = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!mobile)
+          Row(
+            children: [
+              Expanded(
+                child: _AssistantTurnStatusLine(message: message, now: now),
+              ),
+              if (copyText.trim().isNotEmpty)
+                _MessageCopyButton(
+                  tooltip: 'Copy response',
+                  onPressed: () => copyChatMessageText(context, message),
+                ),
+            ],
+          ),
+        if (displayElements.isNotEmpty) ...[
+          SizedBox(height: mobile ? 0 : 10),
+          ..._buildConversationElementWidgets(
+            displayElements,
+            onAnswerAsk: onAnswerAsk,
+            onStopTurn: onStopTurn,
+            selectableText: message.turnDone,
+            workspacePath: workspacePath,
+            runtimeBaseUrl: runtimeBaseUrl,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+            isLatestAssistant: isLatestAssistant,
+            assistantText: message.text,
+            turnSummary: hasToolActivity ? turnSummary : null,
+            turnChangeControls: turnChangeControls,
+          ),
+        ] else if (!message.turnDone) ...[
+          SizedBox(height: mobile ? 2 : 12),
+          const _AssistantThinkingLine(),
+        ],
+        if (!message.turnDone && displayElements.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const _StreamingCursorLine(),
+        ],
+        if (message.workforce != null && !message.workforce!.isEmpty) ...[
+          const SizedBox(height: 12),
+          _WorkforceProgressBlock(workforce: message.workforce!),
+        ],
+        if (fileOnlyActivity != null && fileOnlyActivity.hasActivity) ...[
+          const SizedBox(height: 12),
+          _TurnActivitySummary(
+            display: fileOnlyActivity,
+            onStopRunningTool: onStopTurn,
+            turnChangeControls: turnChangeControls,
+            workspacePath: workspacePath,
+            runtimeBaseUrl: runtimeBaseUrl,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+          ),
+        ],
+        if (mobile && (message.turnDone || copyText.trim().isNotEmpty)) ...[
+          const SizedBox(height: 14),
+          _MobileAssistantActionBar(
+            onCopy: copyText.trim().isEmpty
+                ? null
+                : () => copyChatMessageText(context, message),
+          ),
+        ],
+      ],
+    );
     return _MessageTimestampOnHover(
       message: message,
       alignment: CrossAxisAlignment.start,
@@ -796,71 +873,78 @@ class _MessageView extends StatelessWidget {
         alignment: Alignment.topCenter,
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 18),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: _line)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _AssistantTurnStatusLine(message: message, now: now),
-                  ),
-                  if (copyText.trim().isNotEmpty)
-                    _MessageCopyButton(
-                      tooltip: 'Copy response',
-                      onPressed: () => copyChatMessageText(context, message),
-                    ),
-                ],
-              ),
-              if (displayElements.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                ..._buildConversationElementWidgets(
-                  displayElements,
-                  onAnswerAsk: onAnswerAsk,
-                  onStopTurn: onStopTurn,
-                  selectableText: message.turnDone,
-                  workspacePath: workspacePath,
-                  runtimeBaseUrl: runtimeBaseUrl,
-                  onShowArtifactInReview: onShowArtifactInReview,
-                  onOpenBrowserTarget: onOpenBrowserTarget,
-                  onOpenArtifact: onOpenArtifact,
-                  isLatestAssistant: isLatestAssistant,
-                  assistantText: message.text,
-                  turnSummary: hasToolActivity ? turnSummary : null,
-                  turnChangeControls: turnChangeControls,
+          padding: EdgeInsets.symmetric(vertical: mobile ? 14 : 18),
+          decoration: mobile
+              ? null
+              : const BoxDecoration(
+                  border: Border(bottom: BorderSide(color: _line)),
                 ),
-              ] else if (!message.turnDone) ...[
-                const SizedBox(height: 12),
-                const _AssistantThinkingLine(),
-              ],
-              if (!message.turnDone && displayElements.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                const _StreamingCursorLine(),
-              ],
-              if (message.workforce != null && !message.workforce!.isEmpty) ...[
-                const SizedBox(height: 12),
-                _WorkforceProgressBlock(workforce: message.workforce!),
-              ],
-              if (fileOnlyActivity != null && fileOnlyActivity.hasActivity) ...[
-                const SizedBox(height: 12),
-                _TurnActivitySummary(
-                  display: fileOnlyActivity,
-                  onStopRunningTool: onStopTurn,
-                  turnChangeControls: turnChangeControls,
-                  workspacePath: workspacePath,
-                  runtimeBaseUrl: runtimeBaseUrl,
-                  onShowArtifactInReview: onShowArtifactInReview,
-                  onOpenBrowserTarget: onOpenBrowserTarget,
-                  onOpenArtifact: onOpenArtifact,
-                ),
-              ],
-            ],
-          ),
+          child: assistantBody,
         ),
       ),
+    );
+  }
+}
+
+class _MobileAssistantActionBar extends StatelessWidget {
+  const _MobileAssistantActionBar({required this.onCopy});
+
+  final VoidCallback? onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        _MobileAssistantActionButton(
+          tooltip: 'Listen',
+          icon: Icons.volume_up_outlined,
+          onPressed: () {},
+        ),
+        _MobileAssistantActionButton(
+          tooltip: 'Thumbs up',
+          icon: Icons.thumb_up_alt_outlined,
+          onPressed: () {},
+        ),
+        _MobileAssistantActionButton(
+          tooltip: 'Thumbs down',
+          icon: Icons.thumb_down_alt_outlined,
+          onPressed: () {},
+        ),
+        _MobileAssistantActionButton(
+          tooltip: 'Copy response',
+          icon: Icons.copy_rounded,
+          onPressed: onCopy,
+        ),
+        _MobileAssistantActionButton(
+          tooltip: 'More',
+          icon: Icons.more_vert_rounded,
+          onPressed: () {},
+        ),
+      ],
+    );
+  }
+}
+
+class _MobileAssistantActionButton extends StatelessWidget {
+  const _MobileAssistantActionButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18, color: _muted),
     );
   }
 }
@@ -3693,13 +3777,10 @@ class _ToolStatusIndicator extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (success)
-          const Tooltip(
-            message: 'success',
-            child: Icon(
-              Icons.check_rounded,
-              size: 15,
-              color: _green,
-            ),
+          const Icon(
+            Icons.check_rounded,
+            size: 15,
+            color: _green,
           ),
         if (label.isNotEmpty) ...[
           if (success) const SizedBox(width: 4),

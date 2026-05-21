@@ -14,7 +14,7 @@ const _bundledRuntimeDisabled = bool.fromEnvironment(
 );
 
 Future<String?> _startBundledRuntimeIfAvailable() async {
-  if (_bundledRuntimeDisabled || !io.Platform.isMacOS) {
+  if (kIsWeb || _bundledRuntimeDisabled || !io.Platform.isMacOS) {
     return null;
   }
 

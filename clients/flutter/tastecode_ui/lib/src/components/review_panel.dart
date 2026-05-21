@@ -19,6 +19,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.reviewDiffScope,
     required this.todosTabOpen,
     required this.reviewTabOpen,
+    required this.filesTabOpen,
     required this.settingsTabOpen,
     required this.tailscaleTabOpen,
     required this.gsdTabAvailable,
@@ -36,6 +37,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onFetchTailnetPolicyPreview,
     required this.onFetchSessionPersistence,
     required this.onRunSessionPersistenceAction,
+    required this.onValidateRawSettings,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     required this.onShowProviderAndModelChanged,
@@ -72,6 +74,8 @@ class _ReviewPanel extends StatelessWidget {
     required this.rightPanelExpandable,
     required this.onToggleRightPanelExpanded,
     required this.onReadMarkdownArtifact,
+    required this.onRefreshWorkspaceFiles,
+    required this.onOpenWorkspaceFile,
     this.performanceProbe,
   });
 
@@ -91,6 +95,7 @@ class _ReviewPanel extends StatelessWidget {
   final ReviewDiffScope reviewDiffScope;
   final bool todosTabOpen;
   final bool reviewTabOpen;
+  final bool filesTabOpen;
   final bool settingsTabOpen;
   final bool tailscaleTabOpen;
   final bool gsdTabAvailable;
@@ -109,6 +114,10 @@ class _ReviewPanel extends StatelessWidget {
   final Future<SessionPersistenceStatus> Function() onFetchSessionPersistence;
   final Future<SessionPersistenceActionResult> Function(String)
       onRunSessionPersistenceAction;
+  final Future<RuntimeSettingsValidationResult> Function(
+    String scope,
+    String rawJson,
+  ) onValidateRawSettings;
   final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final ValueChanged<bool> onShowProviderAndModelChanged;
@@ -155,6 +164,8 @@ class _ReviewPanel extends StatelessWidget {
   final VoidCallback onToggleRightPanelExpanded;
   final Future<String> Function(_MarkdownArtifactTab tab)
       onReadMarkdownArtifact;
+  final Future<FileEntry> Function() onRefreshWorkspaceFiles;
+  final Future<void> Function(String path, String app) onOpenWorkspaceFile;
   final ChatPerformanceProbe? performanceProbe;
 
   @override
@@ -188,6 +199,7 @@ class _ReviewPanel extends StatelessWidget {
       mode: mode,
       todosTabOpen: todosTabOpen,
       reviewTabOpen: reviewTabOpen,
+      filesTabOpen: filesTabOpen,
       settingsTabOpen: settingsTabOpen,
       tailscaleTabOpen: tailscaleTabOpen,
       gsdTabAvailable: gsdTabAvailable,
@@ -238,6 +250,24 @@ class _ReviewPanel extends StatelessWidget {
         pinned: true,
         onTap: () => onModeChanged(ReviewPanelMode.review),
         onClose: () => onCloseMode(ReviewPanelMode.review),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'files',
+        mode: ReviewPanelMode.files,
+        label: 'Files',
+        icon: Icons.folder_open_outlined,
+        open: filesTabOpen,
+        selected: effectiveMode == ReviewPanelMode.files,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Workspace file browser',
+        useCase:
+            'Browse project files and open them with VS Code or your OS default app.',
+        guide:
+            'Click a file to open it with the system default app. Use the row actions to reveal it, open in VS Code, or open a terminal in its folder.',
+        pinned: true,
+        onTap: () => onModeChanged(ReviewPanelMode.files),
+        onClose: () => onCloseMode(ReviewPanelMode.files),
       ),
       RightSidebarTabDescriptor(
         id: 'settings',
@@ -387,9 +417,10 @@ class _ReviewPanel extends StatelessWidget {
       tabCount: visibleRightSidebarTabs(rightSidebarTabs).length,
       selectedMode: effectiveMode.name,
     );
+    final palette = context.tcPalette;
     return Container(
       key: const ValueKey('right-panel'),
-      color: tcSidebarBackground,
+      color: palette.sidebarBackground,
       child: DefaultTextStyle.merge(
         style: const TextStyle(
           fontSize: tcRightPanelBaseFontSize,
@@ -436,16 +467,16 @@ class _ReviewPanel extends StatelessWidget {
                             ),
                           ],
                           const Spacer(),
-                          const Icon(
+                          Icon(
                             Icons.more_horiz,
                             size: 15,
-                            color: tcMuted,
+                            color: context.tcPalette.muted,
                           ),
                           const SizedBox(width: 8),
                           Text(
                             '${headerTotals.files} files',
-                            style: const TextStyle(
-                              color: tcMuted,
+                            style: TextStyle(
+                              color: context.tcPalette.muted,
                               fontSize: tcRightPanelSmallFontSize,
                             ),
                           ),
@@ -470,23 +501,24 @@ class _ReviewPanel extends StatelessWidget {
                         ],
                       )
                     else if (effectiveMode == ReviewPanelMode.gsd)
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.route_outlined, size: 14, color: tcYellow),
-                          SizedBox(width: 6),
+                          const Icon(Icons.route_outlined,
+                              size: 14, color: tcYellow),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               'GSD Product Builder',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: tcText,
+                                color: context.tcPalette.text,
                                 fontWeight: tcAppFontWeight,
                                 fontSize: tcRightPanelBaseFontSize,
                               ),
                             ),
                           ),
-                          SizedBox(width: 6),
+                          const SizedBox(width: 6),
                           Flexible(
                             child: Text(
                               'plan • build • ship',
@@ -494,7 +526,42 @@ class _ReviewPanel extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.end,
                               style: TextStyle(
-                                color: tcMuted,
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.files)
+                      Row(
+                        children: [
+                          const Icon(Icons.folder_open_outlined,
+                              size: 14, color: tcBlue),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Workspace files',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              projectRoot?.path.isEmpty ?? true
+                                  ? workspacePath
+                                  : projectRoot!.path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
                                 fontSize: tcRightPanelSmallFontSize,
                               ),
                             ),
@@ -502,24 +569,24 @@ class _ReviewPanel extends StatelessWidget {
                         ],
                       )
                     else if (effectiveMode == ReviewPanelMode.settings)
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.settings_outlined,
+                          const Icon(Icons.settings_outlined,
                               size: 14, color: tcBlue),
-                          SizedBox(width: 6),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               'Settings',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: tcText,
+                                color: context.tcPalette.text,
                                 fontWeight: tcAppFontWeight,
                                 fontSize: tcRightPanelBaseFontSize,
                               ),
                             ),
                           ),
-                          SizedBox(width: 6),
+                          const SizedBox(width: 6),
                           Flexible(
                             child: Text(
                               'user • project',
@@ -527,7 +594,7 @@ class _ReviewPanel extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.end,
                               style: TextStyle(
-                                color: tcMuted,
+                                color: context.tcPalette.muted,
                                 fontSize: tcRightPanelSmallFontSize,
                               ),
                             ),
@@ -541,13 +608,13 @@ class _ReviewPanel extends StatelessWidget {
                         children: [
                           const Icon(Icons.bolt, size: 14, color: tcBlue),
                           const SizedBox(width: 6),
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               'Superpower workflow',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: tcText,
+                                color: context.tcPalette.text,
                                 fontWeight: tcAppFontWeight,
                                 fontSize: tcRightPanelBaseFontSize,
                               ),
@@ -562,8 +629,8 @@ class _ReviewPanel extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.end,
-                              style: const TextStyle(
-                                color: tcMuted,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
                                 fontSize: tcRightPanelSmallFontSize,
                               ),
                             ),
@@ -588,7 +655,7 @@ class _ReviewPanel extends StatelessWidget {
                   ],
                 ),
               ),
-              const Divider(height: 1, color: tcLine),
+              Divider(height: 1, color: palette.line),
               Expanded(
                 child: !hasOpenTabs
                     ? const _EmptyRightPanelTabsView()
@@ -602,46 +669,27 @@ class _ReviewPanel extends StatelessWidget {
                                 selectedArtifactPath: selectedArtifactPath,
                                 onRefresh: onRefresh,
                               )
-                            : effectiveMode == ReviewPanelMode.gsd
-                                ? SingleChildScrollView(
-                                    key: const ValueKey('gsd-sidebar-body'),
-                                    padding: const EdgeInsets.all(12),
-                                    child: _GSDProductBuilderLanding(
-                                      projectName: projectName,
-                                      workspacePath: workspacePath,
-                                      projectRoot: projectRoot,
-                                      onInsertPrompt: onInsertGsdPrompt,
-                                      onRunPrompt: onRunGsdPrompt,
-                                      compact: true,
-                                    ),
+                            : effectiveMode == ReviewPanelMode.files
+                                ? _WorkspaceFilesPanel(
+                                    root: projectRoot,
+                                    workspacePath: workspacePath,
+                                    onRefresh: onRefreshWorkspaceFiles,
+                                    onOpenFile: onOpenWorkspaceFile,
                                   )
-                                : effectiveMode == ReviewPanelMode.settings
-                                    ? _SettingsDialog(
-                                        settings: settings,
-                                        permissionMode: permissionMode,
-                                        showProviderAndModel:
-                                            showProviderAndModel,
-                                        onReload: onReloadSettings,
-                                        onFetchTailnetStatus:
-                                            onFetchTailnetStatus,
-                                        onFetchTailnetDevices:
-                                            onFetchTailnetDevices,
-                                        onFetchTailnetUsers:
-                                            onFetchTailnetUsers,
-                                        onFetchTailnetPolicyPreview:
-                                            onFetchTailnetPolicyPreview,
-                                        onFetchSessionPersistence:
-                                            onFetchSessionPersistence,
-                                        onRunSessionPersistenceAction:
-                                            onRunSessionPersistenceAction,
-                                        onSaveRawSettings: onSaveRawSettings,
-                                        onSaveWorkspaceSettings:
-                                            onSaveWorkspaceSettings,
-                                        onShowProviderAndModelChanged:
-                                            onShowProviderAndModelChanged,
-                                        embedded: true,
+                                : effectiveMode == ReviewPanelMode.gsd
+                                    ? SingleChildScrollView(
+                                        key: const ValueKey('gsd-sidebar-body'),
+                                        padding: const EdgeInsets.all(12),
+                                        child: _GSDProductBuilderLanding(
+                                          projectName: projectName,
+                                          workspacePath: workspacePath,
+                                          projectRoot: projectRoot,
+                                          onInsertPrompt: onInsertGsdPrompt,
+                                          onRunPrompt: onRunGsdPrompt,
+                                          compact: true,
+                                        ),
                                       )
-                                    : effectiveMode == ReviewPanelMode.tailscale
+                                    : effectiveMode == ReviewPanelMode.settings
                                         ? _SettingsDialog(
                                             settings: settings,
                                             permissionMode: permissionMode,
@@ -660,6 +708,8 @@ class _ReviewPanel extends StatelessWidget {
                                                 onFetchSessionPersistence,
                                             onRunSessionPersistenceAction:
                                                 onRunSessionPersistenceAction,
+                                            onValidateRawSettings:
+                                                onValidateRawSettings,
                                             onSaveRawSettings:
                                                 onSaveRawSettings,
                                             onSaveWorkspaceSettings:
@@ -667,68 +717,106 @@ class _ReviewPanel extends StatelessWidget {
                                             onShowProviderAndModelChanged:
                                                 onShowProviderAndModelChanged,
                                             embedded: true,
-                                            initialSection:
-                                                _SettingsDialogSection
-                                                    .tailscale,
                                           )
                                         : effectiveMode ==
-                                                ReviewPanelMode.superpower
-                                            ? SuperpowerPanel(
-                                                state: superpowerState,
-                                                connected: superpowerConnected,
-                                                busy: superpowerBusy,
-                                                onStart: onStartSuperpower,
-                                                onStartTransformer:
-                                                    onStartTransformerSuperpower,
-                                                onRequestMilestone:
-                                                    onRequestSuperpowerMilestone,
-                                                onApprove: onApproveSuperpower,
-                                                onRefresh: onRefreshSuperpower,
+                                                ReviewPanelMode.tailscale
+                                            ? _SettingsDialog(
+                                                settings: settings,
+                                                permissionMode: permissionMode,
+                                                showProviderAndModel:
+                                                    showProviderAndModel,
+                                                onReload: onReloadSettings,
+                                                onFetchTailnetStatus:
+                                                    onFetchTailnetStatus,
+                                                onFetchTailnetDevices:
+                                                    onFetchTailnetDevices,
+                                                onFetchTailnetUsers:
+                                                    onFetchTailnetUsers,
+                                                onFetchTailnetPolicyPreview:
+                                                    onFetchTailnetPolicyPreview,
+                                                onFetchSessionPersistence:
+                                                    onFetchSessionPersistence,
+                                                onRunSessionPersistenceAction:
+                                                    onRunSessionPersistenceAction,
+                                                onValidateRawSettings:
+                                                    onValidateRawSettings,
+                                                onSaveRawSettings:
+                                                    onSaveRawSettings,
+                                                onSaveWorkspaceSettings:
+                                                    onSaveWorkspaceSettings,
+                                                onShowProviderAndModelChanged:
+                                                    onShowProviderAndModelChanged,
+                                                embedded: true,
+                                                initialSection:
+                                                    _SettingsDialogSection
+                                                        .tailscale,
                                               )
                                             : effectiveMode ==
-                                                    ReviewPanelMode.plugin
-                                                ? selectedPluginTab == null
-                                                    ? const _EmptyRightPanelTabsView()
-                                                    : PluginWorkflowPanel(
-                                                        item: selectedPluginTab,
-                                                        onRunAction:
-                                                            onRunPluginAction,
-                                                      )
+                                                    ReviewPanelMode.superpower
+                                                ? SuperpowerPanel(
+                                                    state: superpowerState,
+                                                    connected:
+                                                        superpowerConnected,
+                                                    busy: superpowerBusy,
+                                                    onStart: onStartSuperpower,
+                                                    onStartTransformer:
+                                                        onStartTransformerSuperpower,
+                                                    onRequestMilestone:
+                                                        onRequestSuperpowerMilestone,
+                                                    onApprove:
+                                                        onApproveSuperpower,
+                                                    onRefresh:
+                                                        onRefreshSuperpower,
+                                                  )
                                                 : effectiveMode ==
-                                                        ReviewPanelMode.browser
-                                                    ? selectedBrowserTab == null
-                                                        ? _BrowserLauncherView(
-                                                            onOpen:
-                                                                onOpenBrowserTarget,
-                                                          )
-                                                        : _BrowserPanelView(
-                                                            tab:
-                                                                selectedBrowserTab,
-                                                            onOpenExternalUri:
-                                                                (uri) =>
-                                                                    onOpenBrowserTabExternally(
-                                                              _BrowserPanelTab(
-                                                                id: uri
-                                                                    .toString(),
-                                                                uri: uri,
-                                                                title: uri.host
-                                                                        .isEmpty
-                                                                    ? 'Browser'
-                                                                    : uri.host,
-                                                              ),
-                                                            ),
-                                                            onSubmitElementPrompt:
-                                                                onSubmitBrowserElementPrompt,
-                                                          )
-                                                    : selectedMarkdownTab ==
-                                                            null
+                                                        ReviewPanelMode.plugin
+                                                    ? selectedPluginTab == null
                                                         ? const _EmptyRightPanelTabsView()
-                                                        : _MarkdownArtifactView(
-                                                            tab:
-                                                                selectedMarkdownTab,
-                                                            onRead:
-                                                                onReadMarkdownArtifact,
-                                                          ),
+                                                        : PluginWorkflowPanel(
+                                                            item:
+                                                                selectedPluginTab,
+                                                            onRunAction:
+                                                                onRunPluginAction,
+                                                          )
+                                                    : effectiveMode ==
+                                                            ReviewPanelMode
+                                                                .browser
+                                                        ? selectedBrowserTab ==
+                                                                null
+                                                            ? _BrowserLauncherView(
+                                                                onOpen:
+                                                                    onOpenBrowserTarget,
+                                                              )
+                                                            : _BrowserPanelView(
+                                                                tab:
+                                                                    selectedBrowserTab,
+                                                                onOpenExternalUri:
+                                                                    (uri) =>
+                                                                        onOpenBrowserTabExternally(
+                                                                  _BrowserPanelTab(
+                                                                    id: uri
+                                                                        .toString(),
+                                                                    uri: uri,
+                                                                    title: uri
+                                                                            .host
+                                                                            .isEmpty
+                                                                        ? 'Browser'
+                                                                        : uri
+                                                                            .host,
+                                                                  ),
+                                                                ),
+                                                                onSubmitElementPrompt:
+                                                                    onSubmitBrowserElementPrompt,
+                                                              )
+                                                        : selectedMarkdownTab ==
+                                                                null
+                                                            ? const _EmptyRightPanelTabsView()
+                                                            : _MarkdownArtifactView(
+                                                                tab:
+                                                                    selectedMarkdownTab,
+                                                                onRead:
+                                                                    onReadMarkdownArtifact,
+                                                              ),
               ),
             ],
           ),
@@ -738,9 +826,354 @@ class _ReviewPanel extends StatelessWidget {
   }
 }
 
+class _WorkspaceFilesPanel extends StatefulWidget {
+  const _WorkspaceFilesPanel({
+    required this.root,
+    required this.workspacePath,
+    required this.onRefresh,
+    required this.onOpenFile,
+  });
+
+  final FileEntry? root;
+  final String workspacePath;
+  final Future<FileEntry> Function() onRefresh;
+  final Future<void> Function(String path, String app) onOpenFile;
+
+  @override
+  State<_WorkspaceFilesPanel> createState() => _WorkspaceFilesPanelState();
+}
+
+class _WorkspaceFilesPanelState extends State<_WorkspaceFilesPanel> {
+  FileEntry? _root;
+  bool _loading = false;
+  String _error = '';
+  final Set<String> _expanded = <String>{''};
+
+  @override
+  void initState() {
+    super.initState();
+    _root = widget.root;
+    if (_root == null) {
+      unawaited(_refresh());
+    }
+  }
+
+  @override
+  void didUpdateWidget(_WorkspaceFilesPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.workspacePath != oldWidget.workspacePath) {
+      _root = widget.root;
+      _expanded
+        ..clear()
+        ..add('');
+      if (_root == null) {
+        unawaited(_refresh());
+      }
+    } else if (widget.root != null && _root == null) {
+      _root = widget.root;
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (_loading) {
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = '';
+    });
+    try {
+      final root = await widget.onRefresh();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _root = root;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final root = _root;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+          child: Row(
+            children: [
+              Icon(Icons.folder_open_outlined, size: 15, color: palette.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  widget.workspacePath.isEmpty
+                      ? 'Workspace'
+                      : widget.workspacePath,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: tcRightPanelSmallFontSize,
+                  ),
+                ),
+              ),
+              _RightPanelIconButton(
+                tooltip: 'Refresh files',
+                onPressed: _loading ? null : _refresh,
+                icon: Icons.refresh,
+              ),
+            ],
+          ),
+        ),
+        if (_loading) const LinearProgressIndicator(minHeight: 1),
+        if (_error.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Text(
+              _error,
+              style: const TextStyle(
+                color: tcRed,
+                fontSize: tcRightPanelSmallFontSize,
+              ),
+            ),
+          ),
+        Expanded(
+          child: root == null
+              ? Center(
+                  child: Text(
+                    _loading
+                        ? 'Loading workspace files…'
+                        : 'No workspace files loaded.',
+                    style: TextStyle(color: palette.muted),
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
+                  children: [
+                    _WorkspaceFileNode(
+                      entry: root,
+                      depth: 0,
+                      expanded: _expanded,
+                      onToggle: _toggleExpanded,
+                      onOpenFile: widget.onOpenFile,
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  void _toggleExpanded(FileEntry entry) {
+    setState(() {
+      if (_expanded.contains(entry.path)) {
+        _expanded.remove(entry.path);
+      } else {
+        _expanded.add(entry.path);
+      }
+    });
+  }
+}
+
+class _WorkspaceFileNode extends StatelessWidget {
+  const _WorkspaceFileNode({
+    required this.entry,
+    required this.depth,
+    required this.expanded,
+    required this.onToggle,
+    required this.onOpenFile,
+  });
+
+  final FileEntry entry;
+  final int depth;
+  final Set<String> expanded;
+  final ValueChanged<FileEntry> onToggle;
+  final Future<void> Function(String path, String app) onOpenFile;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final isExpanded = expanded.contains(entry.path);
+    final children = entry.children;
+    final isRoot = depth == 0;
+    final row = InkWell(
+      borderRadius: BorderRadius.circular(7),
+      onTap: entry.isDir
+          ? () => onToggle(entry)
+          : () => onOpenFile(_workspaceEntryOpenPath(entry), 'default'),
+      child: Padding(
+        padding: EdgeInsets.only(left: math.min(depth * 12.0, 72.0)),
+        child: SizedBox(
+          height: 30,
+          child: Row(
+            children: [
+              SizedBox(
+                width: 18,
+                child: entry.isDir
+                    ? Icon(
+                        isExpanded
+                            ? Icons.expand_more_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 17,
+                        color: palette.muted,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              Icon(
+                entry.isDir
+                    ? (isExpanded
+                        ? Icons.folder_open_outlined
+                        : Icons.folder_outlined)
+                    : _workspaceFileIcon(entry.name),
+                size: 16,
+                color: entry.isDir ? tcYellow : palette.muted,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  isRoot && entry.name.isEmpty ? 'workspace' : entry.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.text,
+                    fontSize: tcRightPanelBaseFontSize,
+                    fontWeight: entry.isDir ? tcAppFontWeight : FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (!entry.isDir && entry.size > 0)
+                Text(
+                  _formatWorkspaceFileSize(entry.size),
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 10,
+                  ),
+                ),
+              const SizedBox(width: 4),
+              _WorkspaceFileActions(entry: entry, onOpenFile: onOpenFile),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        if (entry.isDir && isExpanded)
+          for (final child in children)
+            _WorkspaceFileNode(
+              entry: child,
+              depth: depth + 1,
+              expanded: expanded,
+              onToggle: onToggle,
+              onOpenFile: onOpenFile,
+            ),
+        if (entry.isDir && isExpanded && children.isEmpty)
+          Padding(
+            padding:
+                EdgeInsets.only(left: math.min((depth + 1) * 12.0, 84.0) + 25),
+            child: Text(
+              'No files loaded',
+              style: TextStyle(
+                color: palette.muted,
+                fontSize: tcRightPanelSmallFontSize,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _WorkspaceFileActions extends StatelessWidget {
+  const _WorkspaceFileActions({required this.entry, required this.onOpenFile});
+
+  final FileEntry entry;
+  final Future<void> Function(String path, String app) onOpenFile;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Open file options',
+      color: context.tcPalette.surface,
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.more_horiz, size: 16, color: context.tcPalette.muted),
+      onSelected: (app) => onOpenFile(_workspaceEntryOpenPath(entry), app),
+      itemBuilder: (context) => [
+        const PopupMenuItem(
+            value: 'default', child: Text('Open with default app')),
+        const PopupMenuItem(value: 'vscode', child: Text('Open in VS Code')),
+        PopupMenuItem(
+          value: 'finder',
+          child: Text(entry.isDir ? 'Open folder' : 'Reveal in file manager'),
+        ),
+        const PopupMenuItem(
+            value: 'terminal', child: Text('Open terminal here')),
+      ],
+    );
+  }
+}
+
+String _workspaceEntryOpenPath(FileEntry entry) {
+  final path = entry.path.trim();
+  return path.isEmpty ? '.' : path;
+}
+
+IconData _workspaceFileIcon(String name) {
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.md') || lower.endsWith('.txt')) {
+    return Icons.description_outlined;
+  }
+  if (lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.gif') ||
+      lower.endsWith('.webp')) {
+    return Icons.image_outlined;
+  }
+  if (lower.endsWith('.json') ||
+      lower.endsWith('.yaml') ||
+      lower.endsWith('.yml')) {
+    return Icons.data_object;
+  }
+  if (lower.endsWith('.dart') ||
+      lower.endsWith('.go') ||
+      lower.endsWith('.js') ||
+      lower.endsWith('.ts') ||
+      lower.endsWith('.py')) {
+    return Icons.code;
+  }
+  return Icons.insert_drive_file_outlined;
+}
+
+String _formatWorkspaceFileSize(int bytes) {
+  if (bytes < 1024) {
+    return '${bytes}B';
+  }
+  final kb = bytes / 1024;
+  if (kb < 1024) {
+    return '${kb.toStringAsFixed(kb >= 10 ? 0 : 1)}KB';
+  }
+  final mb = kb / 1024;
+  return '${mb.toStringAsFixed(mb >= 10 ? 0 : 1)}MB';
+}
+
 enum ReviewPanelMode {
   todos,
   review,
+  files,
   settings,
   tailscale,
   gsd,
@@ -942,6 +1375,7 @@ ReviewPanelMode effectiveReviewPanelMode({
   required ReviewPanelMode mode,
   required bool todosTabOpen,
   required bool reviewTabOpen,
+  bool filesTabOpen = false,
   bool settingsTabOpen = false,
   bool tailscaleTabOpen = false,
   required bool gsdTabAvailable,
@@ -969,6 +1403,13 @@ ReviewPanelMode effectiveReviewPanelMode({
         label: 'Review',
         icon: Icons.fact_check_outlined,
         open: reviewTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'files',
+        mode: ReviewPanelMode.files,
+        label: 'Files',
+        icon: Icons.folder_open_outlined,
+        open: filesTabOpen,
       ),
       RightSidebarTabDescriptor(
         id: 'settings',
@@ -1068,7 +1509,7 @@ class _ReviewDiffScopeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupMenuButton<ReviewDiffScope>(
       tooltip: value.tooltip,
-      color: tcSurface,
+      color: context.tcPalette.surface,
       initialValue: value,
       onSelected: onChanged,
       itemBuilder: (context) => [
@@ -1103,14 +1544,14 @@ class _ReviewDiffScopeSelector extends StatelessWidget {
         children: [
           Text(
             value.label,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontWeight: tcAppFontWeight,
               fontSize: tcRightPanelBaseFontSize,
             ),
           ),
           const SizedBox(width: 2),
-          const Icon(Icons.expand_more, size: 14, color: tcMuted),
+          Icon(Icons.expand_more, size: 14, color: context.tcPalette.muted),
         ],
       ),
     );
@@ -1127,10 +1568,10 @@ class _TodoProgressHeader extends StatelessWidget {
     final percent = (progress.percent * 100).round();
     return Row(
       children: [
-        const Text(
+        Text(
           'Todo progress',
           style: TextStyle(
-            color: tcText,
+            color: context.tcPalette.text,
             fontWeight: tcAppFontWeight,
             fontSize: tcRightPanelBaseFontSize,
           ),
@@ -1147,8 +1588,8 @@ class _TodoProgressHeader extends StatelessWidget {
         const _TerminalSplitDivider(axis: Axis.vertical),
         Text(
           '$percent%',
-          style: const TextStyle(
-            color: tcMuted,
+          style: TextStyle(
+            color: context.tcPalette.muted,
             fontSize: tcRightPanelSmallFontSize,
           ),
         ),
@@ -1169,13 +1610,13 @@ class _TodoSidebarView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (todos.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
             'No todos yet. .tastecode-todos.json has no tasks.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: tcMuted, height: 1.35),
+            style: TextStyle(color: context.tcPalette.muted, height: 1.35),
           ),
         ),
       );
@@ -1213,11 +1654,11 @@ class _TodoProgressCard extends StatelessWidget {
                 color: complete ? tcGreen : tcMuted,
               ),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Current plan',
                   style: TextStyle(
-                    color: tcText,
+                    color: context.tcPalette.text,
                     fontWeight: tcAppFontWeight,
                     fontSize: tcRightPanelSmallFontSize,
                   ),
@@ -1261,7 +1702,7 @@ class _TodoProgressCard extends StatelessWidget {
               _SummaryPill(
                 label: 'pending',
                 value: '${progress.pending}',
-                color: tcMuted,
+                color: context.tcPalette.muted,
               ),
             ],
           ),
@@ -1312,8 +1753,8 @@ class _TodoSidebarTile extends StatelessWidget {
                     activeForm,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcMuted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 10.5,
                       height: 1.2,
                       fontWeight: tcAppFontWeight,
@@ -1381,23 +1822,23 @@ class _BrowserLauncherHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Row(
+    return Row(
       children: [
-        Icon(Icons.web_asset_outlined, size: 14, color: tcBlue),
-        SizedBox(width: 6),
+        const Icon(Icons.web_asset_outlined, size: 14, color: tcBlue),
+        const SizedBox(width: 6),
         Expanded(
           child: Text(
             'Browser',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: tcText,
+              color: context.tcPalette.text,
               fontWeight: tcAppFontWeight,
               fontSize: tcRightPanelBaseFontSize,
             ),
           ),
         ),
-        SizedBox(width: 6),
+        const SizedBox(width: 6),
         Flexible(
           child: Text(
             'open a URL',
@@ -1405,7 +1846,7 @@ class _BrowserLauncherHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
             style: TextStyle(
-              color: tcMuted,
+              color: context.tcPalette.muted,
               fontSize: tcRightPanelSmallFontSize,
             ),
           ),
@@ -1467,20 +1908,20 @@ class _BrowserLauncherViewState extends State<_BrowserLauncherView> {
         children: [
           const Icon(Icons.web_asset_outlined, size: 30, color: tcBlue),
           const SizedBox(height: 10),
-          const Text(
+          Text(
             'Open Browser',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: tcText,
+              color: context.tcPalette.text,
               fontSize: 16,
               fontWeight: tcAppFontWeight,
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'Preview a local app or web page in this right-panel tab.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           ),
           const SizedBox(height: 14),
           TextField(
@@ -1490,8 +1931,8 @@ class _BrowserLauncherViewState extends State<_BrowserLauncherView> {
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.go,
             maxLines: 1,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontSize: tcRightPanelBaseFontSize,
             ),
             onChanged: (_) {
@@ -1504,9 +1945,10 @@ class _BrowserLauncherViewState extends State<_BrowserLauncherView> {
               labelText: 'URL',
               hintText: 'localhost:3000 or https://example.com',
               errorText: _errorText.isEmpty ? null : _errorText,
-              prefixIcon: const Icon(Icons.link, size: 16, color: tcMuted),
+              prefixIcon:
+                  Icon(Icons.link, size: 16, color: context.tcPalette.muted),
               filled: true,
-              fillColor: tcSurface,
+              fillColor: context.tcPalette.surface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -1545,8 +1987,8 @@ class _BrowserPanelHeader extends StatelessWidget {
             tab.uri.toString(),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontWeight: tcAppFontWeight,
               fontSize: tcRightPanelBaseFontSize,
             ),
@@ -1561,10 +2003,10 @@ class _BrowserPanelHeader extends StatelessWidget {
             width: tcRightPanelControlSize,
             height: tcRightPanelControlSize,
           ),
-          icon: const Icon(
+          icon: Icon(
             Icons.open_in_browser,
             size: tcRightPanelIconSize,
-            color: tcMuted,
+            color: context.tcPalette.muted,
           ),
         ),
       ],
@@ -1608,9 +2050,9 @@ class _BrowserPreviewToolbar extends StatelessWidget {
     final addressHasError = addressErrorText.trim().isNotEmpty;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: const BoxDecoration(
-        color: tcSurface,
-        border: Border(bottom: BorderSide(color: tcLine)),
+      decoration: BoxDecoration(
+        color: context.tcPalette.surface,
+        border: Border(bottom: BorderSide(color: context.tcPalette.line)),
       ),
       child: Row(
         children: [
@@ -1626,8 +2068,8 @@ class _BrowserPreviewToolbar extends StatelessWidget {
               textInputAction: TextInputAction.done,
               keyboardType: TextInputType.url,
               maxLines: 1,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontSize: tcRightPanelSmallFontSize,
               ),
               decoration: InputDecoration(
@@ -1641,24 +2083,25 @@ class _BrowserPreviewToolbar extends StatelessWidget {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       )
-                    : const Icon(Icons.link, size: 13, color: tcMuted),
+                    : Icon(Icons.link,
+                        size: 13, color: context.tcPalette.muted),
                 prefixIconConstraints:
                     const BoxConstraints(minWidth: 26, minHeight: 26),
                 hintText: 'Enter URL',
-                hintStyle: const TextStyle(color: tcMuted),
+                hintStyle: TextStyle(color: context.tcPalette.muted),
                 errorText: addressHasError ? addressErrorText : null,
                 errorMaxLines: 1,
                 filled: true,
-                fillColor: tcSidebarBackground,
+                fillColor: context.tcPalette.sidebarBackground,
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: tcLine),
+                  borderSide: BorderSide(color: context.tcPalette.line),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: tcLine),
+                  borderSide: BorderSide(color: context.tcPalette.line),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -1691,15 +2134,15 @@ class _BrowserPreviewToolbar extends StatelessWidget {
                   : selectedSourceTrace!.statusMessage,
               child: Chip(
                 visualDensity: VisualDensity.compact,
-                backgroundColor: tcSidebarBackground,
-                side: const BorderSide(color: tcLine),
+                backgroundColor: context.tcPalette.sidebarBackground,
+                side: BorderSide(color: context.tcPalette.line),
                 label: Text(
                   selectedSourceTrace!.confidence ==
                           BrowserSourceTraceConfidence.unavailable
                       ? 'DOM only'
                       : selectedSourceTrace!.confidence.name,
-                  style: const TextStyle(
-                    color: tcMuted,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
                     fontSize: tcRightPanelTinyFontSize,
                   ),
                 ),
@@ -1725,10 +2168,10 @@ class _BrowserPreviewToolbar extends StatelessWidget {
               width: tcRightPanelControlSize,
               height: tcRightPanelControlSize,
             ),
-            icon: const Icon(
+            icon: Icon(
               Icons.refresh,
               size: tcRightPanelIconSize,
-              color: tcMuted,
+              color: context.tcPalette.muted,
             ),
           ),
           IconButton(
@@ -1740,13 +2183,103 @@ class _BrowserPreviewToolbar extends StatelessWidget {
               width: tcRightPanelControlSize,
               height: tcRightPanelControlSize,
             ),
-            icon: const Icon(
+            icon: Icon(
               Icons.open_in_browser,
               size: tcRightPanelIconSize,
-              color: tcMuted,
+              color: context.tcPalette.muted,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BrowserInspectorDetailsCard extends StatelessWidget {
+  const _BrowserInspectorDetailsCard({required this.elementContext});
+
+  final BrowserElementContext elementContext;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = browserInspectorDiagnosticsSummary(elementContext);
+    if (summary.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final lines = summary
+        .split('\n')
+        .map((line) => line.replaceFirst(RegExp(r'^-\s*'), '').trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    return Positioned(
+      left: 12,
+      right: 12,
+      bottom: 12,
+      child: IgnorePointer(
+        ignoring: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: context.tcPalette.surface.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: tcBlue.withValues(alpha: 0.55)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x88000000),
+                blurRadius: 16,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.account_tree_outlined,
+                        size: 14, color: tcBlue),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Inspector',
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontWeight: tcAppFontWeight,
+                        fontSize: tcRightPanelSmallFontSize,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      elementContext.flutterContext.hasContext
+                          ? 'Flutter semantics'
+                          : 'DOM diagnostics',
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: tcRightPanelTinyFontSize,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                for (final line in lines.take(5))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: tcRightPanelTinyFontSize,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1784,7 +2317,7 @@ class _BrowserElementPromptCard extends StatelessWidget {
           width: 320,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: tcSurface,
+            color: buildContext.tcPalette.surface,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: tcYellow.withValues(alpha: 0.75)),
             boxShadow: const [
@@ -1803,8 +2336,8 @@ class _BrowserElementPromptCard extends StatelessWidget {
                 'Modify ${context.elementLabel}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: tcText,
+                style: TextStyle(
+                  color: buildContext.tcPalette.text,
                   fontWeight: tcAppFontWeight,
                   fontSize: 13,
                 ),
@@ -1817,12 +2350,13 @@ class _BrowserElementPromptCard extends StatelessWidget {
                 minLines: 2,
                 maxLines: 4,
                 autofocus: true,
-                style: const TextStyle(color: tcText, fontSize: 13),
-                decoration: const InputDecoration(
+                style:
+                    TextStyle(color: buildContext.tcPalette.text, fontSize: 13),
+                decoration: InputDecoration(
                   hintText: 'Describe the change to make…',
-                  hintStyle: TextStyle(color: tcMuted),
+                  hintStyle: TextStyle(color: buildContext.tcPalette.muted),
                   isDense: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
                 onSubmitted: (_) {
                   if (!sending) {
@@ -1918,6 +2452,7 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
   String _statusText = '';
   BrowserElementContext? _selectedElement;
   final _elementPromptController = TextEditingController();
+  final _previewKey = GlobalKey();
   BrowserSourceTraceContext? _selectedSourceTrace;
   bool _sendingElementPrompt = false;
   String _elementPromptError = '';
@@ -2069,6 +2604,17 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
       _bridgeBusy = true;
       _statusText = 'Enabling inspect…';
     });
+    if (kIsWeb) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _inspectEnabled = true;
+        _bridgeBusy = false;
+        _statusText = 'Inspect mode on — click the preview';
+      });
+      return;
+    }
     try {
       await _controller.runJavaScript(browserElementInspectionScript);
       if (!mounted) {
@@ -2134,6 +2680,86 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
     });
   }
 
+  void _handleWebInspectTap(TapDownDetails details) {
+    if (!kIsWeb || !_inspectEnabled || _bridgeBusy) {
+      return;
+    }
+    final renderObject =
+        _previewKey.currentContext?.findRenderObject() as RenderBox?;
+    final size = renderObject?.size ?? Size.zero;
+    if (size.width <= 0 || size.height <= 0) {
+      return;
+    }
+    final local = details.localPosition;
+    final hitSize = math.max(44.0, math.min(size.shortestSide, 96.0));
+    final rectLeft = (local.dx - hitSize / 2).clamp(0.0, size.width);
+    final rectTop = (local.dy - hitSize / 2).clamp(0.0, size.height);
+    final rectWidth = math.min(hitSize, size.width - rectLeft);
+    final rectHeight = math.min(hitSize, size.height - rectTop);
+    final elementContext = BrowserElementContext(
+      url: _navigation.currentUri.toString(),
+      selector: 'flutter-web-preview',
+      text: 'Flutter web preview at ${local.dx.round()},${local.dy.round()}',
+      tagName: 'flt-glass-pane',
+      id: '',
+      classes: const [],
+      attributes: const {
+        'data-tastecode-inspect': 'overlay',
+        'data-framework': 'flutter-web',
+      },
+      domSnippet:
+          '<flt-glass-pane><!-- Flutter web preview --></flt-glass-pane>',
+      rect: BrowserElementRect(
+        x: rectLeft.toDouble(),
+        y: rectTop.toDouble(),
+        width: rectWidth.toDouble(),
+        height: rectHeight.toDouble(),
+      ),
+      viewport: BrowserViewportContext(
+        width: size.width,
+        height: size.height,
+        devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      ),
+      computedStyles: const {'renderer': 'flutter-web'},
+      selectionPoint: BrowserSelectionPoint(
+        available: true,
+        viewportX: local.dx,
+        viewportY: local.dy,
+        pageX: local.dx,
+        pageY: local.dy,
+        elementX: local.dx - rectLeft,
+        elementY: local.dy - rectTop,
+        eventType: 'tap',
+      ),
+      hitTargetPath: const ['Flutter web preview', 'right sidebar browser'],
+      flutterContext: const BrowserFlutterElementContext(
+        detected: true,
+        renderer: 'flutter-web-iframe',
+        semanticLabel: 'Selected point in Flutter web preview',
+        semanticRole: 'preview',
+        semanticValue: '',
+        semanticHint:
+            'Use the click position and screenshot context to modify the Flutter UI.',
+        surfaceSelector: 'flt-glass-pane',
+        surfaceDescription:
+            'Flutter web app embedded in TasteCode browser preview.',
+        nearestSemanticsPath: ['Flutter web preview'],
+      ),
+      sourceMapConfidence: 'manual-point',
+    );
+    setState(() {
+      _selectedElement = elementContext;
+      _selectedSourceTrace = const BrowserSourceTraceContext(
+        status: 'available',
+        method: BrowserSourceTraceMethod.flutterInspector,
+        confidence: BrowserSourceTraceConfidence.low,
+        statusMessage:
+            'Flutter web iframe selected by overlay; DOM injection is unavailable in web builds.',
+      );
+      _statusText = 'Flutter preview point selected';
+    });
+  }
+
   Future<void> _sendElementPrompt() async {
     final context = _selectedElement;
     final prompt = _elementPromptController.text.trim();
@@ -2196,8 +2822,49 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
         ),
         Expanded(
           child: Stack(
+            key: _previewKey,
             children: [
               Positioned.fill(child: WebViewWidget(controller: _controller)),
+              if (kIsWeb && _inspectEnabled)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: _handleWebInspectTap,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tcBlue.withValues(alpha: 0.05),
+                        border:
+                            Border.all(color: tcBlue.withValues(alpha: 0.35)),
+                      ),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: Container(
+                          margin: const EdgeInsets.only(top: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: context.tcPalette.surface
+                                .withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: context.tcPalette.line),
+                          ),
+                          child: Text(
+                            'Click a point in the Flutter preview to inspect',
+                            style: TextStyle(
+                              color: context.tcPalette.text,
+                              fontSize: 11,
+                              fontWeight: tcAppFontWeight,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_selectedElement != null)
+                _BrowserInspectorDetailsCard(elementContext: _selectedElement!),
               if (_selectedElement != null)
                 _BrowserElementPromptCard(
                   context: _selectedElement!,
@@ -2231,8 +2898,8 @@ class _MarkdownArtifactHeader extends StatelessWidget {
             tab.reviewPath,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontWeight: tcAppFontWeight,
               fontSize: 13,
             ),
@@ -2248,13 +2915,13 @@ class _EmptyRightPanelTabsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.all(24),
+        padding: const EdgeInsets.all(24),
         child: Text(
           'No tabs open. Use + to reopen Todo or Review.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: tcMuted, height: 1.35),
+          style: TextStyle(color: context.tcPalette.muted, height: 1.35),
         ),
       ),
     );
@@ -2326,7 +2993,7 @@ class _MarkdownArtifactViewState extends State<_MarkdownArtifactView> {
           return Center(
             child: Text(
               '${widget.tab.reviewPath} is empty.',
-              style: const TextStyle(color: tcMuted),
+              style: TextStyle(color: context.tcPalette.muted),
             ),
           );
         }
@@ -2360,8 +3027,8 @@ class _MarkdownArtifactDocumentState extends State<_MarkdownArtifactDocument> {
     final blocks = _splitMarkdownArtifactBlocks(widget.data);
     final styleSheet = _assistantMarkdownStyleSheet(
       context,
-      const TextStyle(
-        color: tcText,
+      TextStyle(
+        color: context.tcPalette.text,
         height: 1.5,
         fontSize: 13,
       ),
@@ -2383,7 +3050,8 @@ class _MarkdownArtifactDocumentState extends State<_MarkdownArtifactDocument> {
                 softLineBreak: true,
                 fitContent: false,
                 styleSheet: styleSheet,
-                syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(),
+                syntaxHighlighter:
+                    _TasteCodeMarkdownSyntaxHighlighter(context.tcPalette),
                 onTapLink: (_, href, __) => _copyMarkdownHref(href),
               ),
         ],
@@ -2546,10 +3214,10 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: const Color(0x337dd3fc)),
                   ),
-                  child: const Text(
+                  child: Text(
                     'normalized',
                     style: TextStyle(
-                      color: tcMuted,
+                      color: context.tcPalette.muted,
                       fontSize: 10,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -2598,9 +3266,9 @@ class _MermaidDiagramCardState extends State<_MermaidDiagramCard> {
               childrenPadding: EdgeInsets.zero,
               iconColor: tcMuted,
               collapsedIconColor: tcMuted,
-              title: const Text(
+              title: Text(
                 'Source',
-                style: TextStyle(color: tcMuted, fontSize: 12),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
               ),
               children: [
                 Align(
@@ -2664,7 +3332,7 @@ class _MermaidDiagramToolbar extends StatelessWidget {
             style: TextButton.styleFrom(
               minimumSize: const Size(40, 28),
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              foregroundColor: tcMuted,
+              foregroundColor: context.tcPalette.muted,
               textStyle: const TextStyle(
                 fontSize: 11,
                 fontWeight: tcAppFontWeight,
@@ -2801,10 +3469,10 @@ class _MermaidDiagramFullscreenState extends State<_MermaidDiagramFullscreen> {
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: const Color(0x337dd3fc)),
                       ),
-                      child: const Text(
+                      child: Text(
                         'normalized',
                         style: TextStyle(
-                          color: tcMuted,
+                          color: context.tcPalette.muted,
                           fontSize: 10,
                           fontWeight: tcAppFontWeight,
                         ),
@@ -3392,8 +4060,8 @@ class _MermaidGraphNodeBlock extends StatelessWidget {
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: tcConversationText,
+          style: TextStyle(
+            color: context.tcPalette.conversationText,
             fontSize: 12,
             height: 1.22,
             fontWeight: tcConversationFontWeight,
@@ -3417,15 +4085,16 @@ class _MermaidEdgeLabelBadge extends StatelessWidget {
         decoration: BoxDecoration(
           color: _mermaidDiagramBackgroundColor,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0x333b4352)),
+          border:
+              Border.all(color: context.tcPalette.line.withValues(alpha: 0.75)),
         ),
         child: Text(
           label,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: tcMuted,
+          style: TextStyle(
+            color: context.tcPalette.muted,
             fontSize: 11,
             height: 1.1,
             fontWeight: tcAppFontWeight,
@@ -3710,8 +4379,8 @@ class _MermaidSequenceParticipantBlock extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: tcConversationText,
+          style: TextStyle(
+            color: context.tcPalette.conversationText,
             fontSize: 12,
             height: 1.18,
             fontWeight: tcConversationFontWeight,
@@ -3742,8 +4411,8 @@ class _MermaidSequenceMessageBadge extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: tcConversationText,
+          style: TextStyle(
+            color: context.tcPalette.conversationText,
             fontSize: 11,
             height: 1.1,
             fontWeight: tcAppFontWeight,
@@ -4008,10 +4677,11 @@ class _ReviewDiffView extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
+                Text(
                   'Default branch diff is not loaded yet.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: tcMuted, height: 1.35),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, height: 1.35),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -4048,7 +4718,7 @@ class _ReviewDiffView extends StatelessWidget {
     if (currentDiff != null && diffFiles.isNotEmpty) {
       return _DiffCodeReviewView(
         diff: currentDiff,
-        fallbackFiles: current?.changedFiles ?? const [],
+        fallbackFiles: current?.changedFiles ?? [],
         emptyLabel: 'No file changes in the latest turn.',
         showFullFileNotice: false,
         selectedArtifactPath: selectedArtifactPath,
@@ -4056,25 +4726,25 @@ class _ReviewDiffView extends StatelessWidget {
       );
     }
     if (current == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
             'No assistant turn yet.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: tcMuted, height: 1.35),
+            style: TextStyle(color: context.tcPalette.muted, height: 1.35),
           ),
         ),
       );
     }
     if (!current.hasChanges) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
             'No file changes in the latest turn.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: tcMuted, height: 1.35),
+            style: TextStyle(color: context.tcPalette.muted, height: 1.35),
           ),
         ),
       );
@@ -4172,7 +4842,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
             child: Padding(
               padding: const EdgeInsets.only(top: 24),
               child: Text(widget.emptyLabel,
-                  style: const TextStyle(color: tcMuted)),
+                  style: TextStyle(color: context.tcPalette.muted)),
             ),
           ),
         ],
@@ -4278,17 +4948,17 @@ class _ReviewDiffBaselineNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             Icons.account_tree_outlined,
             size: 13,
-            color: tcMuted,
+            color: context.tcPalette.muted,
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
-                color: tcMuted,
+              style: TextStyle(
+                color: context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
                 height: 1.25,
@@ -4473,7 +5143,7 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
                         _expanded
                             ? Icons.keyboard_arrow_up
                             : Icons.keyboard_arrow_down,
-                        color: tcMuted,
+                        color: context.tcPalette.muted,
                         size: 18,
                       ),
                     ],
@@ -4505,13 +5175,13 @@ class _DiffFullFileNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Expanded(
+        Expanded(
           child: Text(
             'Full file content failed to load',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: tcMuted,
+              color: context.tcPalette.muted,
               fontSize: 13,
               fontWeight: tcAppFontWeight,
             ),
@@ -4528,10 +5198,10 @@ class _DiffFullFileNotice extends StatelessWidget {
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: const Color(0xff3a3a3d)),
             ),
-            child: const Text(
+            child: Text(
               'Retry',
               style: TextStyle(
-                color: tcText,
+                color: context.tcPalette.text,
                 fontSize: 13,
                 fontWeight: tcAppFontWeight,
               ),
@@ -4622,8 +5292,8 @@ class _DiffCodeLineView extends StatelessWidget {
         ),
         child: Text(
           line.text,
-          style: const TextStyle(
-            color: tcMuted,
+          style: TextStyle(
+            color: context.tcPalette.muted,
             fontSize: 12,
             fontWeight: tcAppFontWeight,
           ),
@@ -4741,7 +5411,7 @@ class _DiffFileCard extends StatelessWidget {
                 ? Icons.remove_circle_outline
                 : Icons.description_outlined,
             size: 16,
-            color: tcMuted,
+            color: context.tcPalette.muted,
           ),
           const SizedBox(width: 10),
           Expanded(

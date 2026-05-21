@@ -126,8 +126,8 @@ class _McpProviderCardTitle extends StatelessWidget {
       provider.displayName,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: tcText,
+      style: TextStyle(
+        color: context.tcPalette.text,
         fontSize: 13,
         fontWeight: tcAppFontWeight,
         height: 1.1,
@@ -236,8 +236,8 @@ class _McpProviderDetailHeader extends StatelessWidget {
                   provider.displayName,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 18,
                     fontWeight: tcAppFontWeight,
                     letterSpacing: 0,
@@ -248,7 +248,8 @@ class _McpProviderDetailHeader extends StatelessWidget {
                   provider.runtimeName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: tcMuted, fontSize: 12),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 10),
                 _McpProviderCardMeta(
@@ -476,8 +477,8 @@ class _McpProviderSecrets extends StatelessWidget {
                     secret.key,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: tcText,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
                       fontSize: 12,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -498,7 +499,7 @@ class _McpProviderSecrets extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 secret.prompt.trim(),
-                style: const TextStyle(color: tcMuted, fontSize: 11),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
               ),
             ],
             const SizedBox(height: 10),
@@ -530,7 +531,7 @@ class _McpProviderTools extends StatelessWidget {
               _mcpProviderSupportsToolPreview(provider)
                   ? 'Tool support declared by remote MCP server. Connect or retry discovery to preview exact tools.'
                   : 'No tools discovered.',
-              style: const TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             )
           else if (tools.isEmpty)
             for (final name in declared)
@@ -562,7 +563,7 @@ class _McpProviderToolRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.build_outlined, color: tcMuted, size: 15),
+          Icon(Icons.build_outlined, color: context.tcPalette.muted, size: 15),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -572,8 +573,8 @@ class _McpProviderToolRow extends StatelessWidget {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -584,7 +585,8 @@ class _McpProviderToolRow extends StatelessWidget {
                     description.trim(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 11),
                   ),
                 ],
               ],
@@ -614,7 +616,7 @@ class _McpProviderPrompts extends StatelessWidget {
               provider.promptCount > 0
                   ? '${provider.promptCount} prompts discovered.'
                   : 'No prompts discovered.',
-              style: const TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             )
           else
             for (final prompt in prompts) _McpProviderPromptRow(prompt: prompt),
@@ -641,7 +643,8 @@ class _McpProviderPromptRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.chat_bubble_outline, color: tcMuted, size: 15),
+          Icon(Icons.chat_bubble_outline,
+              color: context.tcPalette.muted, size: 15),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -651,8 +654,8 @@ class _McpProviderPromptRow extends StatelessWidget {
                   prompt.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -663,7 +666,8 @@ class _McpProviderPromptRow extends StatelessWidget {
                     argumentText,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 11),
                   ),
                 ],
                 if (prompt.description.trim().isNotEmpty) ...[
@@ -672,7 +676,8 @@ class _McpProviderPromptRow extends StatelessWidget {
                     prompt.description.trim(),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 11),
                   ),
                 ],
               ],
@@ -702,7 +707,7 @@ class _McpProviderResources extends StatelessWidget {
               provider.resourceCount > 0
                   ? '${provider.resourceCount} resources discovered.'
                   : 'No resources discovered.',
-              style: const TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             )
           else
             for (final resource in resources)
@@ -734,8 +739,8 @@ class _McpProviderResourceRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.insert_drive_file_outlined,
-              color: tcMuted, size: 15),
+          Icon(Icons.insert_drive_file_outlined,
+              color: context.tcPalette.muted, size: 15),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -745,8 +750,8 @@ class _McpProviderResourceRow extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 12,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -757,7 +762,8 @@ class _McpProviderResourceRow extends StatelessWidget {
                     subtitleParts.join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 11),
                   ),
                 ],
                 if (description.isNotEmpty) ...[
@@ -766,7 +772,8 @@ class _McpProviderResourceRow extends StatelessWidget {
                     description,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: tcMuted, fontSize: 11),
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 11),
                   ),
                 ],
               ],
@@ -819,8 +826,8 @@ class _McpProviderReadinessBanner extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -828,7 +835,8 @@ class _McpProviderReadinessBanner extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: tcMuted, fontSize: 12),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 12),
                 ),
               ],
             ),
@@ -869,8 +877,8 @@ class _McpProviderInlineAction extends StatelessWidget {
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontSize: 11,
                 fontWeight: tcAppFontWeight,
               ),
@@ -937,7 +945,7 @@ class _McpProviderAuthPanel extends StatelessWidget {
                       : (provider.authRequired || auth.required)
                           ? 'Credentials required before this provider is ready.'
                           : 'No credentials required.',
-                  style: const TextStyle(color: tcText, fontSize: 12),
+                  style: TextStyle(color: context.tcPalette.text, fontSize: 12),
                 ),
               ),
             ],
@@ -970,7 +978,7 @@ class _McpProviderPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: tcSurface.withValues(alpha: 0.55),
+        color: context.tcPalette.surface.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -978,8 +986,8 @@ class _McpProviderPanel extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(
-              color: tcText,
+            style: TextStyle(
+              color: context.tcPalette.text,
               fontSize: 13,
               fontWeight: tcAppFontWeight,
             ),
@@ -1010,14 +1018,14 @@ class _McpProviderField extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(color: tcMuted, fontSize: 11),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
           ),
           const SizedBox(height: 2),
           Text(
             value,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: tcText, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.text, fontSize: 12),
           ),
         ],
       ),
@@ -1044,9 +1052,9 @@ class _McpProviderApprovalControl extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Approval',
-            style: TextStyle(color: tcMuted, fontSize: 11),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
           ),
           const SizedBox(height: 6),
           if (busy)
@@ -1071,7 +1079,7 @@ class _McpProviderApprovalControl extends StatelessWidget {
                       fontWeight: tcAppFontWeight,
                     ),
                     selectedColor: tcBlue,
-                    backgroundColor: tcSoftGrey,
+                    backgroundColor: context.tcPalette.softGrey,
                     side: BorderSide(
                       color: value == option ? tcBlue : tcLine,
                     ),
@@ -1099,19 +1107,20 @@ class _McpProviderBackButton extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        child: const SizedBox(
+        child: SizedBox(
           height: 30,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.arrow_back, color: tcMuted, size: 15),
-                SizedBox(width: 6),
+                Icon(Icons.arrow_back,
+                    color: context.tcPalette.muted, size: 15),
+                const SizedBox(width: 6),
                 Text(
                   'MCP Providers',
                   style: TextStyle(
-                    color: tcMuted,
+                    color: context.tcPalette.muted,
                     fontSize: 12,
                     fontWeight: tcAppFontWeight,
                   ),
