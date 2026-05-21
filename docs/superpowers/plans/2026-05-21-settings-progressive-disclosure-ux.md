@@ -611,7 +611,7 @@ git commit -m "feat: add settings category hero shell"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/sidebar_settings.dart`
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Add a widget test for inline save feedback on a safe toggle**
+- [x] **Step 1: Add a widget test for inline save feedback on a safe toggle**
 
 Add this test after `settings profile notifications and security sections switch content`:
 
@@ -645,7 +645,7 @@ testWidgets('settings safe toggles show inline save feedback', (tester) async {
 });
 ```
 
-- [ ] **Step 2: Run the inline-save test and verify it fails**
+- [x] **Step 2: Run the inline-save test and verify it fails**
 
 Run:
 
@@ -656,7 +656,7 @@ flutter test test/widget_test.dart --plain-name "settings safe toggles show inli
 
 Expected: FAIL because the keyed inline toggle and inline-save helper do not exist yet.
 
-- [ ] **Step 3: Change `_saveStructuredSettings` to report success**
+- [x] **Step 3: Change `_saveStructuredSettings` to report success**
 
 Change the signature from:
 
@@ -686,7 +686,7 @@ In the catch block, after setting `_error`, add:
 
 The `finally` block remains unchanged. This is safe because callers that do not use the returned `Future<bool>` can still call the method.
 
-- [ ] **Step 4: Add an inline structured save helper**
+- [x] **Step 4: Add an inline structured save helper**
 
 In `_SettingsDialogState`, after `_saveStructuredSettings`, add:
 
@@ -719,7 +719,7 @@ In `_SettingsDialogState`, after `_saveStructuredSettings`, add:
   }
 ```
 
-- [ ] **Step 5: Convert the Notifications provider display toggle to inline save**
+- [x] **Step 5: Convert the Notifications provider display toggle to inline save**
 
 In `_buildNotificationSettings()`, replace the existing `SwitchListTile` or control for `_showProviderAndModel` with a `_SettingsControlCard` like this:
 
@@ -751,7 +751,7 @@ In `_buildNotificationSettings()`, replace the existing `SwitchListTile` or cont
 
 If `_buildNotificationSettings()` currently wraps this control in `_SettingsSection`, keep the outer structure until Task 4 refactors category body layout.
 
-- [ ] **Step 6: Run the inline-save test and verify it passes**
+- [x] **Step 6: Run the inline-save test and verify it passes**
 
 Run:
 
@@ -762,7 +762,7 @@ flutter test test/widget_test.dart --plain-name "settings safe toggles show inli
 
 Expected: PASS.
 
-- [ ] **Step 7: Run parse-error settings test to verify disabled inline behavior still holds**
+- [x] **Step 7: Run parse-error settings test to verify disabled inline behavior still holds**
 
 Run:
 
@@ -773,7 +773,7 @@ flutter test test/widget_test.dart --plain-name "settings parse errors disable s
 
 Expected: PASS or fail only because the test still looks for the old `Save changes` button. If it fails for that reason, update the test in Task 6, not here.
 
-- [ ] **Step 8: Commit Task 3**
+- [x] **Step 8: Commit Task 3**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
