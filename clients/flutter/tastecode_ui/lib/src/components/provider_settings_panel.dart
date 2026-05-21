@@ -25,7 +25,7 @@ class _ProviderManagerPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: context.tcPalette.appBackground,
+      color: context.tcPalette.conversationBackground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -839,61 +839,128 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final provider = _selectedProvider;
     final body = LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 680;
-        if (compact) {
-          return Column(
-            children: [
-              _buildProviderToolbar(),
-              SizedBox(
-                height: widget.expand ? 220 : 168,
-                child: _buildProviderList(enabled, disabled),
-              ),
-              Expanded(child: _buildProviderDetail(provider)),
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              width: widget.providerListWidth,
-              decoration: BoxDecoration(
-                color: context.tcPalette.sidebarBackground,
-                border: Border(
-                  right: BorderSide(color: tcLine.withValues(alpha: 0.72)),
-                ),
-              ),
-              child: Column(
+        final compact = constraints.maxWidth < 760;
+        final providerWorkspace = LayoutBuilder(
+          builder: (context, workspaceConstraints) {
+            final narrow = workspaceConstraints.maxWidth < 680;
+            if (narrow) {
+              return Column(
                 children: [
                   _buildProviderToolbar(),
-                  Expanded(child: _buildProviderList(enabled, disabled)),
+                  SizedBox(
+                    height: widget.expand ? 220 : 168,
+                    child: _buildProviderList(enabled, disabled),
+                  ),
+                  Expanded(child: _buildProviderDetail(provider)),
                 ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: widget.providerListWidth,
+                  decoration: BoxDecoration(
+                    color: context.tcPalette.sidebarBackground,
+                    border: Border(
+                      right: BorderSide(color: context.tcPalette.line),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildProviderToolbar(),
+                      Expanded(child: _buildProviderList(enabled, disabled)),
+                    ],
+                  ),
+                ),
+                Expanded(child: _buildProviderDetail(provider)),
+              ],
+            );
+          },
+        );
+        if (!widget.expand) {
+          return SizedBox(height: 520, child: providerWorkspace);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildBrainTopBar(),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 14 : 28,
+                  compact ? 14 : 18,
+                  compact ? 14 : 28,
+                  24,
+                ),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1100),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Text(
+                            'Choose how TasteCode thinks',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: context.tcPalette.text,
+                              fontSize: compact ? 16 : 18,
+                              fontWeight: tcAppFontWeight,
+                              letterSpacing: 0,
+                              height: 1.08,
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: compact ? 14 : 18),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(18),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: context.tcPalette.surface,
+                                borderRadius: BorderRadius.circular(18),
+                                border:
+                                    Border.all(color: context.tcPalette.line),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: context.tcPalette.shadow,
+                                    blurRadius: 22,
+                                    offset: const Offset(0, 12),
+                                  ),
+                                ],
+                              ),
+                              child: providerWorkspace,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-            Expanded(child: _buildProviderDetail(provider)),
           ],
         );
       },
     );
-    return widget.expand
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildBrainTabs(),
-              Expanded(child: body),
-            ],
-          )
-        : SizedBox(height: 520, child: body);
+    return body;
   }
 
-  Widget _buildBrainTabs() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
+  Widget _buildBrainTopBar() {
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: context.tcPalette.conversationBackground,
+        border: Border(bottom: BorderSide(color: context.tcPalette.line)),
+      ),
       child: Row(
         children: [
           _BrainTabButton(
             key: const ValueKey('brain-tab-provider'),
-            label: 'Provider',
+            label: 'Providers',
             selected: _selectedBrainTab == 'provider',
             onTap: () {
               setState(() {
@@ -901,7 +968,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               });
             },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
           _BrainTabButton(
             key: const ValueKey('brain-tab-agent-brains'),
             label: 'Agent Brains',
@@ -911,6 +978,23 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 _selectedBrainTab = 'agent_brains';
               });
             },
+          ),
+          const Spacer(),
+          _PluginTopButton(
+            icon: Icons.add,
+            label: 'Add Provider',
+            onTap: widget.disabled || widget.saving
+                ? null
+                : _showAddProviderDialog,
+          ),
+          const SizedBox(width: 8),
+          _PluginTopButton(
+            icon: Icons.save_outlined,
+            label: widget.saving ? 'Saving' : 'Save',
+            busy: widget.saving,
+            onTap: widget.disabled || widget.saving || !_dirty
+                ? null
+                : () => unawaited(_save()),
           ),
         ],
       ),
@@ -2043,31 +2127,25 @@ class _BrainTabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background =
-        selected ? context.tcPalette.selectedFill : Colors.transparent;
-    final borderColor = selected
-        ? context.tcPalette.selectedBorder
-        : tcLine.withValues(alpha: 0.5);
-    final textColor =
-        selected ? context.tcPalette.text : context.tcPalette.muted;
     return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(999),
+      color: selected ? tcSoftGrey.withValues(alpha: 0.62) : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: selected ? null : onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: borderColor),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: textColor,
-              fontSize: 12,
-              fontWeight: tcAppFontWeight,
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: SizedBox(
+          height: 32,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? tcText : const Color(0xff8f8f8f),
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
             ),
           ),
         ),
