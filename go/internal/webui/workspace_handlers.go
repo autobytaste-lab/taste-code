@@ -6,6 +6,7 @@ import (
 	"net/http"
 )
 
+// Server.handleWorkspaces implements the handle workspaces operation for the Server receiver.
 func (s *Server) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 	registry := newWorkspaceRegistry(s.userSettingsDir())
 	switch r.Method {

@@ -24,6 +24,7 @@ import (
 var tempDirMu sync.Mutex
 var tempDirCounter int
 
+// makeTempDir implements the make temp dir operation.
 func makeTempDir(t *testing.T) string {
 	t.Helper()
 	tempDirMu.Lock()
@@ -40,6 +41,7 @@ func makeTempDir(t *testing.T) string {
 	return dir
 }
 
+// writeScript implements the write script operation.
 func writeScript(t *testing.T, dir, name, content string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -49,6 +51,7 @@ func writeScript(t *testing.T, dir, name, content string) string {
 	return path
 }
 
+// makeJsonRpcId implements the make json rpc id operation.
 func makeJsonRpcId(v int) JsonRpcId {
 	return JsonRpcId{Value: v}
 }
@@ -102,6 +105,7 @@ sys.stdout.buffer.write(f'{header_name}: {len(response)}\r\n\r\n'.encode() + res
 sys.stdout.buffer.flush()
 `
 
+// writeJsonRpcScript implements the write json rpc script operation.
 func writeJsonRpcScript(t *testing.T) string {
 	t.Helper()
 	dir := makeTempDir(t)
@@ -346,6 +350,7 @@ while True:
         send_error(request, -32601, f'unknown method: {method}')
 `
 
+// writeMcpServerScript implements the write mcp server script operation.
 func writeMcpServerScript(t *testing.T) string {
 	t.Helper()
 	dir := makeTempDir(t)
@@ -402,6 +407,8 @@ func TestStdioSpawnsProcessAndRoundTrips(t *testing.T) {
 	}
 }
 
+// TestStdioCommandArgsDoesNotMutateConfiguredArgs verifies the behavior covered by stdio
+// command args does not mutate configured args.
 func TestStdioCommandArgsDoesNotMutateConfiguredArgs(t *testing.T) {
 	cases := [][]string{
 		{"run", "image", "stdio"},
@@ -859,6 +866,8 @@ func TestManagerDiscoversToolsFromStdioConfig(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+// TestManagerZeroTimeoutsUseDefaults verifies the behavior covered by manager zero timeouts
+// use defaults.
 func TestManagerZeroTimeoutsUseDefaults(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -890,6 +899,8 @@ func TestManagerZeroTimeoutsUseDefaults(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+// TestManagerInitializeFailureIncludesServerMethodAndStderr verifies the behavior covered by
+// manager initialize failure includes server method and stderr.
 func TestManagerInitializeFailureIncludesServerMethodAndStderr(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -924,6 +935,8 @@ sys.exit(1)
 	}
 }
 
+// TestManagerBestEffortFailureUsesStableJSONShape verifies the behavior covered by manager
+// best effort failure uses stable json shape.
 func TestManagerBestEffortFailureUsesStableJSONShape(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -997,6 +1010,8 @@ func TestManagerRoutesToolCalls(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+// TestManagerNormalizesFFmpegMcpTimeoutArgument verifies the behavior covered by manager
+// normalizes f fmpeg mcp timeout argument.
 func TestManagerNormalizesFFmpegMcpTimeoutArgument(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -1107,6 +1122,8 @@ while True:
 	}
 }
 
+// TestManagerCompatibleWithStrictMcpHandshakeAndToolList verifies the behavior covered by
+// manager compatible with strict mcp handshake and tool list.
 func TestManagerCompatibleWithStrictMcpHandshakeAndToolList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -1444,6 +1461,8 @@ func TestManagerReusesSpawnedServer(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+// TestManagerCachesToolAndResourceDiscovery verifies the behavior covered by manager caches
+// tool and resource discovery.
 func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -1511,6 +1530,7 @@ func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 	}
 }
 
+// countMcpServerCalls implements the count mcp server calls operation.
 func countMcpServerCalls(t *testing.T, path, method string) int {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -1696,6 +1716,8 @@ func TestServerNames(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerStatusSnapshotsIncludeUnsupportedTransports verifies the behavior
+// covered by mcp server manager status snapshots include unsupported transports.
 func TestMcpServerManagerStatusSnapshotsIncludeUnsupportedTransports(t *testing.T) {
 	manager := NewMcpServerManagerWithUnsupported(
 		[]ServerConfig{{Name: "local", Command: "fake-mcp-server"}},
@@ -1734,6 +1756,8 @@ func TestMcpServerManagerStatusSnapshotsIncludeUnsupportedTransports(t *testing.
 	}
 }
 
+// TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools verifies the behavior
+// covered by mcp server manager http transport discovers resources and calls tools.
 func TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools(t *testing.T) {
 	var sawAuthHeader bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1836,6 +1860,8 @@ func TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools(t *testing
 	}
 }
 
+// TestMcpServerManagerManagedProxyTransportUsesHTTPPath verifies the behavior covered by mcp
+// server manager managed proxy transport uses http path.
 func TestMcpServerManagerManagedProxyTransportUsesHTTPPath(t *testing.T) {
 	var sawProxyID bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1895,6 +1921,8 @@ func TestMcpServerManagerManagedProxyTransportUsesHTTPPath(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerWebSocketTransportDiscoversTools verifies the behavior covered by mcp
+// server manager web socket transport discovers tools.
 func TestMcpServerManagerWebSocketTransportDiscoversTools(t *testing.T) {
 	upgrader := websocket.Upgrader{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1961,6 +1989,8 @@ func TestMcpServerManagerWebSocketTransportDiscoversTools(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerSSETransportDiscoversTools verifies the behavior covered by mcp server
+// manager sse transport discovers tools.
 func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
 	var serverURL string
 	mux := http.NewServeMux()
@@ -2029,6 +2059,8 @@ func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerHTTPTransportUsesHeadersHelper verifies the behavior covered by mcp
+// server manager http transport uses headers helper.
 func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
 	var sawDynamicHeader bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2074,6 +2106,8 @@ func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerRestartServerReconnectsRemoteHTTP verifies the behavior covered by mcp
+// server manager restart server reconnects remote http.
 func TestMcpServerManagerRestartServerReconnectsRemoteHTTP(t *testing.T) {
 	initializeCount := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2131,6 +2165,8 @@ func TestMcpServerManagerRestartServerReconnectsRemoteHTTP(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerPersistsStatusSnapshots verifies the behavior covered by mcp server
+// manager persists status snapshots.
 func TestMcpServerManagerPersistsStatusSnapshots(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req JsonRpcRequest
@@ -2189,6 +2225,7 @@ func TestMcpServerManagerPersistsStatusSnapshots(t *testing.T) {
 	}
 }
 
+// writeTestJSONRPCResponse implements the write test jsonrpc response operation.
 func writeTestJSONRPCResponse(t *testing.T, w http.ResponseWriter, id JsonRpcId, result interface{}) {
 	t.Helper()
 	if err := json.NewEncoder(w).Encode(JsonRpcResponse{
@@ -2200,6 +2237,8 @@ func writeTestJSONRPCResponse(t *testing.T, w http.ResponseWriter, id JsonRpcId,
 	}
 }
 
+// TestMcpServerManagerResolvesGitHubAliases verifies the behavior covered by mcp server
+// manager resolves git hub aliases.
 func TestMcpServerManagerResolvesGitHubAliases(t *testing.T) {
 	manager := NewMcpServerManager([]ServerConfig{{
 		Name:    "github",
@@ -2215,6 +2254,8 @@ func TestMcpServerManagerResolvesGitHubAliases(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerResolvesQualifiedToolServerAlias verifies the behavior covered by mcp
+// server manager resolves qualified tool server alias.
 func TestMcpServerManagerResolvesQualifiedToolServerAlias(t *testing.T) {
 	manager := NewMcpServerManager([]ServerConfig{{
 		Name:    "github",
@@ -2787,6 +2828,8 @@ while True:
 	manager.Shutdown(ctx)
 }
 
+// TestLineStdioFramingRoundTripsInitialize verifies the behavior covered by line stdio framing
+// round trips initialize.
 func TestLineStdioFramingRoundTripsInitialize(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -2828,6 +2871,8 @@ func TestLineStdioFramingRoundTripsInitialize(t *testing.T) {
 	}
 }
 
+// TestFirecrawlMcpDefaultsToLineStdioFraming verifies the behavior covered by firecrawl mcp
+// defaults to line stdio framing.
 func TestFirecrawlMcpDefaultsToLineStdioFraming(t *testing.T) {
 	cfg := &ServerConfig{Name: "firecrawl-mcp", Command: "npx", Args: []string{"-y", "firecrawl-mcp"}}
 	if got := normalizeStdioFraming(cfg); got != "line" {
@@ -2838,6 +2883,8 @@ func TestFirecrawlMcpDefaultsToLineStdioFraming(t *testing.T) {
 	}
 }
 
+// TestFFmpegMcpDefaultsToLineStdioFraming verifies the behavior covered by f fmpeg mcp
+// defaults to line stdio framing.
 func TestFFmpegMcpDefaultsToLineStdioFraming(t *testing.T) {
 	cfg := &ServerConfig{Name: "ffmpeg", Command: "uvx", Args: []string{"--from", "ffmpeg-mcp", "python", "-c", "from src.server import mcp; mcp.run(transport='stdio')"}}
 	if got := normalizeStdioFraming(cfg); got != "line" {
@@ -2848,6 +2895,8 @@ func TestFFmpegMcpDefaultsToLineStdioFraming(t *testing.T) {
 	}
 }
 
+// TestModelContextProtocolNpmServersDefaultToLineStdioFraming verifies the behavior covered by
+// model context protocol npm servers default to line stdio framing.
 func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
 	cfg := &ServerConfig{Name: "sequentialthinking", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-sequential-thinking"}}
 	if got := normalizeStdioFraming(cfg); got != "line" {
@@ -2858,6 +2907,7 @@ func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
 	}
 }
 
+// TestEncodeLineFrame verifies the behavior covered by encode line frame.
 func TestEncodeLineFrame(t *testing.T) {
 	payload := []byte(`{"jsonrpc":"2.0","id":1}`)
 	if got := string(encodeLineFrame(payload)); got != string(payload)+"\n" {
@@ -2890,6 +2940,7 @@ for line in sys.stdin.buffer:
     sys.stdout.buffer.flush()
 `
 
+// writeLineJsonRpcScript implements the write line json rpc script operation.
 func writeLineJsonRpcScript(t *testing.T) string {
 	t.Helper()
 	dir := makeTempDir(t)

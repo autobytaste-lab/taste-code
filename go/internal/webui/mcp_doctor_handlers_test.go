@@ -10,6 +10,8 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 )
 
+// TestMCPDoctorEndpointReportsMissingOAuthNextAction verifies the behavior covered by mcp
+// doctor endpoint reports missing o auth next action.
 func TestMCPDoctorEndpointReportsMissingOAuthNextAction(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	for _, envName := range []string{"GITHUB_MCP_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_PAT_TOKEN", "GITHUB_TOKEN", "MCP_GITHUB_TOKEN", "GITHUB_MCP_TOKEN"} {
@@ -54,6 +56,8 @@ func TestMCPDoctorEndpointReportsMissingOAuthNextAction(t *testing.T) {
 	}
 }
 
+// TestMCPDoctorEndpointReportsEnvAuthSource verifies the behavior covered by mcp doctor
+// endpoint reports env auth source.
 func TestMCPDoctorEndpointReportsEnvAuthSource(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	t.Setenv("GITHUB_MCP_TOKEN", "token")
@@ -84,6 +88,8 @@ func TestMCPDoctorEndpointReportsEnvAuthSource(t *testing.T) {
 	}
 }
 
+// TestMCPDoctorWithoutManagerReportsConfigureAction verifies the behavior covered by mcp
+// doctor without manager reports configure action.
 func TestMCPDoctorWithoutManagerReportsConfigureAction(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodGet, "/api/mcp/doctor", nil)

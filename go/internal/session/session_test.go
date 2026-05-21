@@ -9,6 +9,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestNewSession verifies the behavior covered by new session.
 func TestNewSession(t *testing.T) {
 	sess := New()
 
@@ -29,6 +30,7 @@ func TestNewSession(t *testing.T) {
 	}
 }
 
+// TestSessionIDUniqueness verifies the behavior covered by session id uniqueness.
 func TestSessionIDUniqueness(t *testing.T) {
 	s1 := New()
 	s2 := New()
@@ -38,6 +40,7 @@ func TestSessionIDUniqueness(t *testing.T) {
 	}
 }
 
+// TestPushMessage verifies the behavior covered by push message.
 func TestPushMessage(t *testing.T) {
 	sess := New()
 
@@ -57,6 +60,7 @@ func TestPushMessage(t *testing.T) {
 	}
 }
 
+// TestPushUserText verifies the behavior covered by push user text.
 func TestPushUserText(t *testing.T) {
 	sess := New()
 
@@ -71,6 +75,7 @@ func TestPushUserText(t *testing.T) {
 	}
 }
 
+// TestRecordCompaction verifies the behavior covered by record compaction.
 func TestRecordCompaction(t *testing.T) {
 	sess := New()
 
@@ -99,6 +104,7 @@ func TestRecordCompaction(t *testing.T) {
 	}
 }
 
+// TestFork verifies the behavior covered by fork.
 func TestFork(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("original"))
@@ -133,6 +139,7 @@ func TestFork(t *testing.T) {
 	}
 }
 
+// TestForkEmptyBranch verifies the behavior covered by fork empty branch.
 func TestForkEmptyBranch(t *testing.T) {
 	sess := New()
 	forked := sess.Fork("")
@@ -142,6 +149,7 @@ func TestForkEmptyBranch(t *testing.T) {
 	}
 }
 
+// TestPushPromptEntry verifies the behavior covered by push prompt entry.
 func TestPushPromptEntry(t *testing.T) {
 	sess := New()
 
@@ -164,6 +172,7 @@ func TestPushPromptEntry(t *testing.T) {
 	}
 }
 
+// TestRenamePersistsInJSONLMeta verifies the behavior covered by rename persists in jsonl meta.
 func TestRenamePersistsInJSONLMeta(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "renamed.jsonl")
@@ -196,6 +205,7 @@ func TestRenamePersistsInJSONLMeta(t *testing.T) {
 	}
 }
 
+// TestRenameRejectsEmptyTitle verifies the behavior covered by rename rejects empty title.
 func TestRenameRejectsEmptyTitle(t *testing.T) {
 	sess := New()
 	if err := sess.Rename("  "); err == nil {
@@ -203,6 +213,7 @@ func TestRenameRejectsEmptyTitle(t *testing.T) {
 	}
 }
 
+// TestMessageCount verifies the behavior covered by message count.
 func TestMessageCount(t *testing.T) {
 	sess := New()
 
@@ -218,6 +229,7 @@ func TestMessageCount(t *testing.T) {
 	}
 }
 
+// TestLastMessageEmpty verifies the behavior covered by last message empty.
 func TestLastMessageEmpty(t *testing.T) {
 	sess := New()
 	if sess.LastMessage() != nil {
@@ -272,6 +284,8 @@ func TestSaveAndLoadJSONL(t *testing.T) {
 	}
 }
 
+// TestLoadRepairsMalformedToolFragments verifies the behavior covered by load repairs
+// malformed tool fragments.
 func TestLoadRepairsMalformedToolFragments(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "malformed-tool-fragments.jsonl")
@@ -328,6 +342,8 @@ func TestLoadRepairsMalformedToolFragments(t *testing.T) {
 	}
 }
 
+// TestRepairMalformedMessagesDropsUnpairedToolResultBlocks verifies the behavior covered by
+// repair malformed messages drops unpaired tool result blocks.
 func TestRepairMalformedMessagesDropsUnpairedToolResultBlocks(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("hello"),
@@ -360,6 +376,8 @@ func TestRepairMalformedMessagesDropsUnpairedToolResultBlocks(t *testing.T) {
 	}
 }
 
+// TestRepairMalformedMessagesDropsToolUsesWithoutResults verifies the behavior covered by
+// repair malformed messages drops tool uses without results.
 func TestRepairMalformedMessagesDropsToolUsesWithoutResults(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("hello"),
@@ -388,6 +406,7 @@ func TestRepairMalformedMessagesDropsToolUsesWithoutResults(t *testing.T) {
 	}
 }
 
+// TestSaveAndLoadWithForkInfo verifies the behavior covered by save and load with fork info.
 func TestSaveAndLoadWithForkInfo(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "forked.jsonl")
@@ -417,6 +436,7 @@ func TestSaveAndLoadWithForkInfo(t *testing.T) {
 	}
 }
 
+// TestSaveAndLoadWithWorkspaceRoot verifies the behavior covered by save and load with workspace root.
 func TestSaveAndLoadWithWorkspaceRoot(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "workspace.jsonl")
@@ -441,6 +461,8 @@ func TestSaveAndLoadWithWorkspaceRoot(t *testing.T) {
 	}
 }
 
+// TestPushUserTextDoesNotPersistDirectly verifies the behavior covered by push user text does
+// not persist directly.
 func TestPushUserTextDoesNotPersistDirectly(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "domain-only.jsonl")
@@ -458,6 +480,7 @@ func TestPushUserTextDoesNotPersistDirectly(t *testing.T) {
 	}
 }
 
+// TestLoadFromNonexistentFile verifies the behavior covered by load from nonexistent file.
 func TestLoadFromNonexistentFile(t *testing.T) {
 	_, err := LoadFromPath("/nonexistent/path/session.jsonl")
 	if err == nil {
@@ -465,6 +488,7 @@ func TestLoadFromNonexistentFile(t *testing.T) {
 	}
 }
 
+// TestPersistencePath verifies the behavior covered by persistence path.
 func TestPersistencePath(t *testing.T) {
 	sess := New()
 
@@ -478,6 +502,7 @@ func TestPersistencePath(t *testing.T) {
 	}
 }
 
+// TestWithWorkspaceRoot verifies the behavior covered by with workspace root.
 func TestWithWorkspaceRoot(t *testing.T) {
 	sess := New()
 
@@ -491,6 +516,7 @@ func TestWithWorkspaceRoot(t *testing.T) {
 	}
 }
 
+// TestSessionError verifies the behavior covered by session error.
 func TestSessionError(t *testing.T) {
 	err := &SessionError{Kind: SessionErrorIO, Msg: "read failed"}
 	if err.Error() != "read failed" {
@@ -504,6 +530,7 @@ func TestSessionError(t *testing.T) {
 	}
 }
 
+// TestSessionErrorKind verifies the behavior covered by session error kind.
 func TestSessionErrorKind(t *testing.T) {
 	if SessionErrorIO != 1 {
 		t.Errorf("SessionErrorIO = %d, want 1", SessionErrorIO)
@@ -516,6 +543,7 @@ func TestSessionErrorKind(t *testing.T) {
 	}
 }
 
+// TestAtomicWrite verifies the behavior covered by atomic write.
 func TestAtomicWrite(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "atomic.txt")
@@ -543,6 +571,7 @@ func TestAtomicWrite(t *testing.T) {
 	}
 }
 
+// TestFileHelpers verifies the behavior covered by file helpers.
 func TestFileHelpers(t *testing.T) {
 	tmpDir := t.TempDir()
 	testPath := filepath.Join(tmpDir, "exists.txt")
@@ -567,6 +596,7 @@ func TestFileHelpers(t *testing.T) {
 	}
 }
 
+// TestCopyMessages verifies the behavior covered by copy messages.
 func TestCopyMessages(t *testing.T) {
 	original := []types.ConversationMessage{
 		types.NewUserText("msg1"),
@@ -591,6 +621,7 @@ func TestCopyMessages(t *testing.T) {
 	}
 }
 
+// TestCopySlice verifies the behavior covered by copy slice.
 func TestCopySlice(t *testing.T) {
 	src := []int{1, 2, 3}
 	dst := copySlice(src)
@@ -610,6 +641,7 @@ func TestCopySlice(t *testing.T) {
 	}
 }
 
+// TestTouch verifies the behavior covered by touch.
 func TestTouch(t *testing.T) {
 	sess := New()
 	originalTime := sess.UpdatedAtMS
@@ -623,6 +655,7 @@ func TestTouch(t *testing.T) {
 	}
 }
 
+// TestGenerateSessionID verifies the behavior covered by generate session id.
 func TestGenerateSessionID(t *testing.T) {
 	id1 := generateSessionID()
 	id2 := generateSessionID()
@@ -636,6 +669,7 @@ func TestGenerateSessionID(t *testing.T) {
 	}
 }
 
+// TestCurrentTimestampMonotonic verifies the behavior covered by current timestamp monotonic.
 func TestCurrentTimestampMonotonic(t *testing.T) {
 	ts1 := currentTimestampMS()
 	ts2 := currentTimestampMS()
@@ -645,6 +679,8 @@ func TestCurrentTimestampMonotonic(t *testing.T) {
 	}
 }
 
+// TestSessionPersistsSuperpowerState verifies the behavior covered by session persists
+// superpower state.
 func TestSessionPersistsSuperpowerState(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")

@@ -16,6 +16,7 @@ import (
 	"github.com/muesli/termenv"
 )
 
+// stripANSI implements the strip ansi operation.
 func stripANSI(s string) string {
 	var b strings.Builder
 	runes := []rune(s)
@@ -32,6 +33,8 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
+// TestBubbleREPLSubmitsInputAndRendersResponse verifies the behavior covered by bubble repl
+// submits input and renders response.
 func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:     "test-model",
@@ -65,6 +68,9 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary verifies the
+// behavior covered by bubble repl empty background turn with changed files renders assistant
+// summary.
 func TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -94,6 +100,8 @@ func TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary(t 
 	}
 }
 
+// TestBubbleREPLShowsThinkingImmediatelyAfterSubmit verifies the behavior covered by bubble
+// repl shows thinking immediately after submit.
 func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "done"}, nil
@@ -121,6 +129,8 @@ func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay verifies the behavior covered
+// by bubble repl streaming assistant starts new block after tool display.
 func TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -177,6 +187,8 @@ func TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay(t *testing.T
 	}
 }
 
+// TestBubbleREPLQueuesInputWhileBusyAndStartsNextTurn verifies the behavior covered by bubble
+// repl queues input while busy and starts next turn.
 func TestBubbleREPLQueuesInputWhileBusyAndStartsNextTurn(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "done " + input}, nil
@@ -218,6 +230,8 @@ func TestBubbleREPLQueuesInputWhileBusyAndStartsNextTurn(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRemovesLatestQueuedInput verifies the behavior covered by bubble repl removes
+// latest queued input.
 func TestBubbleREPLRemovesLatestQueuedInput(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -242,6 +256,8 @@ func TestBubbleREPLRemovesLatestQueuedInput(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLActivePhaseRendersAboveFooter verifies the behavior covered by bubble repl
+// active phase renders above footer.
 func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -266,6 +282,8 @@ func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRunningRevealPalette verifies the behavior covered by bubble repl running
+// reveal palette.
 func TestBubbleREPLRunningRevealPalette(t *testing.T) {
 	palette := runningRevealPalette()
 	if len(palette) == 0 {
@@ -279,6 +297,8 @@ func TestBubbleREPLRunningRevealPalette(t *testing.T) {
 	}
 }
 
+// TestFitLineCountsANSISequencesAsZeroWidth verifies the behavior covered by fit line counts
+// ansi sequences as zero width.
 func TestFitLineCountsANSISequencesAsZeroWidth(t *testing.T) {
 	styledThinking := animatedPhaseLabel("Thinking", 3)
 	if visible := stripANSI(fitLine("  "+styledThinking, 10)); visible != "  Thinking" {
@@ -289,6 +309,8 @@ func TestFitLineCountsANSISequencesAsZeroWidth(t *testing.T) {
 	}
 }
 
+// TestVisibleLineHelpersSkipTruecolorANSISequences verifies the behavior covered by visible
+// line helpers skip truecolor ansi sequences.
 func TestVisibleLineHelpersSkipTruecolorANSISequences(t *testing.T) {
 	styled := "\x1b[38;2;158;161;168mTasteCode\x1b[0m"
 	if got := visibleRuneLen(styled); got != len("TasteCode") {
@@ -301,6 +323,8 @@ func TestVisibleLineHelpersSkipTruecolorANSISequences(t *testing.T) {
 	}
 }
 
+// TestWrapVisibleLinePreservesTruecolorANSISequences verifies the behavior covered by wrap
+// visible line preserves truecolor ansi sequences.
 func TestWrapVisibleLinePreservesTruecolorANSISequences(t *testing.T) {
 	styled := "\x1b[38;2;158;161;168mTasteCode\x1b[0m " + strings.Repeat("x", 16)
 	wrapped := strings.Join(wrapVisibleLine(styled, 10), "\n")
@@ -318,6 +342,8 @@ func TestWrapVisibleLinePreservesTruecolorANSISequences(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLThinkingSpinnerShowsFullLabelAtNarrowWidth verifies the behavior covered by
+// bubble repl thinking spinner shows full label at narrow width.
 func TestBubbleREPLThinkingSpinnerShowsFullLabelAtNarrowWidth(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "done"}, nil
@@ -338,6 +364,8 @@ func TestBubbleREPLThinkingSpinnerShowsFullLabelAtNarrowWidth(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLActiveThinkingStatusDoesNotRenderThinTilde verifies the behavior covered by
+// bubble repl active thinking status does not render thin tilde.
 func TestBubbleREPLActiveThinkingStatusDoesNotRenderThinTilde(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -354,6 +382,8 @@ func TestBubbleREPLActiveThinkingStatusDoesNotRenderThinTilde(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts verifies the behavior covered by
+// bubble repl shows tool execution spinner when tool starts.
 func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -384,6 +414,8 @@ func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall verifies the behavior covered by
+// bubble repl keeps assistant sentence together across tool call.
 func TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -429,6 +461,8 @@ func TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall(t *testing.T) {
 	}
 }
 
+// TestPixelRobotTigerLogoMatchesReferenceFootprint verifies the behavior covered by pixel
+// robot tiger logo matches reference footprint.
 func TestPixelRobotTigerLogoMatchesReferenceFootprint(t *testing.T) {
 	logo := pixelRobotTigerLogo()
 	lines := strings.Split(logo, "\n")
@@ -440,6 +474,8 @@ func TestPixelRobotTigerLogoMatchesReferenceFootprint(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLFormatsSubsecondCookedDuration verifies the behavior covered by bubble repl
+// formats subsecond cooked duration.
 func TestBubbleREPLFormatsSubsecondCookedDuration(t *testing.T) {
 	if got := formatCookedDuration(350 * time.Millisecond); got != "350ms" {
 		t.Fatalf("duration = %q, want 350ms", got)
@@ -449,6 +485,8 @@ func TestBubbleREPLFormatsSubsecondCookedDuration(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLAcceptsSpaceKeyInInput verifies the behavior covered by bubble repl accepts
+// space key in input.
 func TestBubbleREPLAcceptsSpaceKeyInInput(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		if input != "hello world" {
@@ -474,6 +512,8 @@ func TestBubbleREPLAcceptsSpaceKeyInInput(t *testing.T) {
 	_ = applyBubbleTestCmd(t, model, cmd)
 }
 
+// TestBubbleREPLShowsSlashCommandSuggestions verifies the behavior covered by bubble repl
+// shows slash command suggestions.
 func TestBubbleREPLShowsSlashCommandSuggestions(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -494,6 +534,8 @@ func TestBubbleREPLShowsSlashCommandSuggestions(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSlashSuggestionSelectionAndAccept verifies the behavior covered by bubble repl
+// slash suggestion selection and accept.
 func TestBubbleREPLSlashSuggestionSelectionAndAccept(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -521,6 +563,8 @@ func TestBubbleREPLSlashSuggestionSelectionAndAccept(t *testing.T) {
 	}
 }
 
+// TestVideoToolOutputShowsStructuredDemoDetails verifies the behavior covered by video tool
+// output shows structured demo details.
 func TestVideoToolOutputShowsStructuredDemoDetails(t *testing.T) {
 	parsed := map[string]interface{}{
 		"ok":                   true,
@@ -574,6 +618,7 @@ func TestVideoToolOutputShowsStructuredDemoDetails(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSuggestsGSDCommand verifies the behavior covered by bubble repl suggests gsd command.
 func TestBubbleREPLSuggestsGSDCommand(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -587,6 +632,8 @@ func TestBubbleREPLSuggestsGSDCommand(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSuggestsGSDSubcommands verifies the behavior covered by bubble repl suggests
+// gsd subcommands.
 func TestBubbleREPLSuggestsGSDSubcommands(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -604,6 +651,8 @@ func TestBubbleREPLSuggestsGSDSubcommands(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSuggestsGSDDebugSubcommand verifies the behavior covered by bubble repl
+// suggests gsd debug subcommand.
 func TestBubbleREPLSuggestsGSDDebugSubcommand(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -621,6 +670,8 @@ func TestBubbleREPLSuggestsGSDDebugSubcommand(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSuggestsGSDCopySubcommand verifies the behavior covered by bubble repl
+// suggests gsd copy subcommand.
 func TestBubbleREPLSuggestsGSDCopySubcommand(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -638,6 +689,8 @@ func TestBubbleREPLSuggestsGSDCopySubcommand(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone verifies the behavior covered by bubble
+// repl streams assistant deltas before submit done.
 func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 	firstDeltaSent := make(chan struct{})
 	releaseDone := make(chan struct{})
@@ -705,6 +758,8 @@ func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysFinishReasonFromStream verifies the behavior covered by bubble repl
+// displays finish reason from stream.
 func TestBubbleREPLDisplaysFinishReasonFromStream(t *testing.T) {
 	finishSent := make(chan struct{})
 	releaseDone := make(chan struct{})
@@ -764,6 +819,8 @@ func TestBubbleREPLDisplaysFinishReasonFromStream(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLBulletStaysWithFirstResponseLine verifies the behavior covered by bubble repl
+// bullet stays with first response line.
 func TestBubbleREPLBulletStaysWithFirstResponseLine(t *testing.T) {
 	lines := renderAssistantBlock(bubbleEntry{Role: "assistant", Content: ""}, 40)
 	if len(lines) != 0 {
@@ -785,6 +842,8 @@ func TestBubbleREPLBulletStaysWithFirstResponseLine(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRendersCodeReviewDiffBlock verifies the behavior covered by bubble repl
+// renders code review diff block.
 func TestBubbleREPLRendersCodeReviewDiffBlock(t *testing.T) {
 	diff := strings.Join([]string{
 		"diff --git a/app.go b/app.go",
@@ -806,6 +865,8 @@ func TestBubbleREPLRendersCodeReviewDiffBlock(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysFileChangeDiffForWriteFile verifies the behavior covered by bubble
+// repl displays file change diff for write file.
 func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 	output := `{"type":"create","filePath":"README.md","content":"old\nnew\n","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":3,"lines":["+old","+new","+"]}]}`
 	entry := bubbleEntry{
@@ -836,6 +897,8 @@ func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysWriteFileInputFallbackWhenResultOmitsContent verifies the behavior
+// covered by bubble repl displays write file input fallback when result omits content.
 func TestBubbleREPLDisplaysWriteFileInputFallbackWhenResultOmitsContent(t *testing.T) {
 	entry := bubbleEntry{
 		Role:      "tool",
@@ -863,6 +926,8 @@ func TestBubbleREPLDisplaysWriteFileInputFallbackWhenResultOmitsContent(t *testi
 	}
 }
 
+// TestBubbleREPLDisplaysWriteFileDataInfoInCompactAndExpandedModes verifies the behavior
+// covered by bubble repl displays write file data info in compact and expanded modes.
 func TestBubbleREPLDisplaysWriteFileDataInfoInCompactAndExpandedModes(t *testing.T) {
 	entry := bubbleEntry{
 		Role:     "tool",
@@ -899,6 +964,8 @@ func TestBubbleREPLDisplaysWriteFileDataInfoInCompactAndExpandedModes(t *testing
 	}
 }
 
+// TestBubbleREPLEditFileInputFallbackShowsReviewStyleDiff verifies the behavior covered by
+// bubble repl edit file input fallback shows review style diff.
 func TestBubbleREPLEditFileInputFallbackShowsReviewStyleDiff(t *testing.T) {
 	entry := bubbleEntry{
 		Role:      "tool",
@@ -922,6 +989,8 @@ func TestBubbleREPLEditFileInputFallbackShowsReviewStyleDiff(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLFileChangeDiffShowsLineNumbersAndThreeLineContext verifies the behavior
+// covered by bubble repl file change diff shows line numbers and three line context.
 func TestBubbleREPLFileChangeDiffShowsLineNumbersAndThreeLineContext(t *testing.T) {
 	output := `{"filePath":"app.go","structuredPatch":[{"oldStart":1,"oldLines":11,"newStart":1,"newLines":11,"lines":[" alpha"," bravo"," charlie"," delta"," echo","-old value","+new value"," foxtrot"," golf"," hotel"," india"," juliet"]}]}`
 	entry := bubbleEntry{Role: "tool", ToolName: "edit_file", Content: output}
@@ -950,6 +1019,8 @@ func TestBubbleREPLFileChangeDiffShowsLineNumbersAndThreeLineContext(t *testing.
 	}
 }
 
+// TestBubbleREPLFileChangeDiffExpandsWithCtrlO verifies the behavior covered by bubble repl
+// file change diff expands with ctrl o.
 func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
 	var patchLines []string
 	for i := 1; i <= 24; i++ {
@@ -972,6 +1043,8 @@ func TestBubbleREPLFileChangeDiffExpandsWithCtrlO(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLToolRowsUseAvailableWidthBeyondLegacyCap verifies the behavior covered by
+// bubble repl tool rows use available width beyond legacy cap.
 func TestBubbleREPLToolRowsUseAvailableWidthBeyondLegacyCap(t *testing.T) {
 	longPath := "/Users/dev/autobytaste/taste-code/go/internal/tui/bubble_repl_test_full_width_fixture.go"
 	entry := bubbleEntry{
@@ -990,6 +1063,8 @@ func TestBubbleREPLToolRowsUseAvailableWidthBeyondLegacyCap(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLAggregateToolRowUsesAvailableWidthBeyondLegacyCap verifies the behavior
+// covered by bubble repl aggregate tool row uses available width beyond legacy cap.
 func TestBubbleREPLAggregateToolRowUsesAvailableWidthBeyondLegacyCap(t *testing.T) {
 	entries := []bubbleEntry{
 		{Role: "tool", ToolName: "agent", ToolInput: `{"name":"design-agent-with-a-very-long-but-visible-name"}`},
@@ -1006,6 +1081,8 @@ func TestBubbleREPLAggregateToolRowUsesAvailableWidthBeyondLegacyCap(t *testing.
 	}
 }
 
+// TestBubbleREPLProviderStatusDisplaysImmediately verifies the behavior covered by bubble repl
+// provider status displays immediately.
 func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai", SessionID: "session-abc"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "ok"}, nil
@@ -1038,6 +1115,8 @@ func TestBubbleREPLProviderStatusDisplaysImmediately(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker verifies the behavior covered by
+// bubble repl provider status stays static and toggles marker.
 func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{Provider: "openai"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{Output: "ok"}, nil
@@ -1072,6 +1151,8 @@ func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLStreamingStatusStaysAboveFirstAssistantOutput verifies the behavior covered by
+// bubble repl streaming status stays above first assistant output.
 func TestBubbleREPLStreamingStatusStaysAboveFirstAssistantOutput(t *testing.T) {
 	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "first output", Streaming: true}, 80, 0)
 	writingLine := -1
@@ -1092,6 +1173,8 @@ func TestBubbleREPLStreamingStatusStaysAboveFirstAssistantOutput(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLAssistantBulletStaysStaticWhileStreaming verifies the behavior covered by
+// bubble repl assistant bullet stays static while streaming.
 func TestBubbleREPLAssistantBulletStaysStaticWhileStreaming(t *testing.T) {
 	streaming0 := assistantBulletFrame(0)
 	streaming1 := assistantBulletFrame(1)
@@ -1113,6 +1196,8 @@ func TestBubbleREPLAssistantBulletStaysStaticWhileStreaming(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysContextWindowProgressInFooter verifies the behavior covered by bubble
+// repl displays context window progress in footer.
 func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:       "test-model",
@@ -1131,6 +1216,7 @@ func TestBubbleREPLDisplaysContextWindowProgressInFooter(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLCopyTextSelection verifies the behavior covered by bubble repl copy text selection.
 func TestBubbleREPLCopyTextSelection(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		t.Fatalf("copy command should not submit to provider")
@@ -1160,6 +1246,7 @@ func TestBubbleREPLCopyTextSelection(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLCopyFeedback verifies the behavior covered by bubble repl copy feedback.
 func TestBubbleREPLCopyFeedback(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1187,6 +1274,8 @@ func TestBubbleREPLCopyFeedback(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysContextWindowMaxBeforeUsage verifies the behavior covered by bubble
+// repl displays context window max before usage.
 func TestBubbleREPLDisplaysContextWindowMaxBeforeUsage(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:      "custom-openai-model",
@@ -1203,6 +1292,8 @@ func TestBubbleREPLDisplaysContextWindowMaxBeforeUsage(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLContextWindowProgressSurvivesLongFooterMetadata verifies the behavior covered
+// by bubble repl context window progress survives long footer metadata.
 func TestBubbleREPLContextWindowProgressSurvivesLongFooterMetadata(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:       "very-long-model-name-that-would-push-context-offscreen",
@@ -1220,6 +1311,8 @@ func TestBubbleREPLContextWindowProgressSurvivesLongFooterMetadata(t *testing.T)
 	}
 }
 
+// TestBubbleREPLContextWindowWarnsAndShowsCompactionTip verifies the behavior covered by
+// bubble repl context window warns and shows compaction tip.
 func TestBubbleREPLContextWindowWarnsAndShowsCompactionTip(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		ContextUsed: 170_000,
@@ -1238,6 +1331,8 @@ func TestBubbleREPLContextWindowWarnsAndShowsCompactionTip(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLContextWindowClampsOverLimitFooter verifies the behavior covered by bubble
+// repl context window clamps over limit footer.
 func TestBubbleREPLContextWindowClampsOverLimitFooter(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		ContextUsed: 300_000,
@@ -1254,6 +1349,8 @@ func TestBubbleREPLContextWindowClampsOverLimitFooter(t *testing.T) {
 	}
 }
 
+// TestContextWindowPercentStartsAtOneForNonZeroUsage verifies the behavior covered by context
+// window percent starts at one for non zero usage.
 func TestContextWindowPercentStartsAtOneForNonZeroUsage(t *testing.T) {
 	if got := contextWindowPercent(1, 200_000); got != 1 {
 		t.Fatalf("percent = %d, want 1", got)
@@ -1263,6 +1360,8 @@ func TestContextWindowPercentStartsAtOneForNonZeroUsage(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLUpdatesContextWindowProgressFromStream verifies the behavior covered by bubble
+// repl updates context window progress from stream.
 func TestBubbleREPLUpdatesContextWindowProgressFromStream(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		ContextUsed: 10,
@@ -1288,6 +1387,8 @@ func TestBubbleREPLUpdatesContextWindowProgressFromStream(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysTokenSpeedFromStream verifies the behavior covered by bubble repl
+// displays token speed from stream.
 func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model: "qwopus3.6-27b-v1-preview",
@@ -1341,6 +1442,8 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLResetsTokenSpeedForNextLLMTask verifies the behavior covered by bubble repl
+// resets token speed for next llm task.
 func TestBubbleREPLResetsTokenSpeedForNextLLMTask(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1367,6 +1470,8 @@ func TestBubbleREPLResetsTokenSpeedForNextLLMTask(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysCompactionNoticeFromStream verifies the behavior covered by bubble
+// repl displays compaction notice from stream.
 func TestBubbleREPLDisplaysCompactionNoticeFromStream(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1395,6 +1500,8 @@ func TestBubbleREPLDisplaysCompactionNoticeFromStream(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLCompactionDoesNotLeaveWritingSpinner verifies the behavior covered by bubble
+// repl compaction does not leave writing spinner.
 func TestBubbleREPLCompactionDoesNotLeaveWritingSpinner(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1450,6 +1557,8 @@ func TestBubbleREPLCompactionDoesNotLeaveWritingSpinner(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSubmitDoneMergesFinalOutputIntoStreamingAssistant verifies the behavior
+// covered by bubble repl submit done merges final output into streaming assistant.
 func TestBubbleREPLSubmitDoneMergesFinalOutputIntoStreamingAssistant(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1475,6 +1584,8 @@ func TestBubbleREPLSubmitDoneMergesFinalOutputIntoStreamingAssistant(t *testing.
 	}
 }
 
+// TestWorkforceEventFromTeamCreateToolResult verifies the behavior covered by workforce event
+// from team create tool result.
 func TestWorkforceEventFromTeamCreateToolResult(t *testing.T) {
 	raw := `{
 		"team_id":"team_1",
@@ -1502,6 +1613,8 @@ func TestWorkforceEventFromTeamCreateToolResult(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysWorkforceStatusFromStream verifies the behavior covered by bubble repl
+// displays workforce status from stream.
 func TestBubbleREPLDisplaysWorkforceStatusFromStream(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1546,6 +1659,8 @@ func TestBubbleREPLDisplaysWorkforceStatusFromStream(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLWorkforceFooterWrapsResponsively verifies the behavior covered by bubble repl
+// workforce footer wraps responsively.
 func TestBubbleREPLWorkforceFooterWrapsResponsively(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1579,6 +1694,8 @@ func TestBubbleREPLWorkforceFooterWrapsResponsively(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysLiveWorkforceProgressPanel verifies the behavior covered by bubble
+// repl displays live workforce progress panel.
 func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1659,6 +1776,8 @@ func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLManualRefreshPollsTeamAgentsPanel verifies the behavior covered by bubble repl
+// manual refresh polls team agents panel.
 func TestBubbleREPLManualRefreshPollsTeamAgentsPanel(t *testing.T) {
 	polled := false
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
@@ -1714,6 +1833,8 @@ func TestBubbleREPLManualRefreshPollsTeamAgentsPanel(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLManualRefreshIgnoredWithoutTeamAgentsPanel verifies the behavior covered by
+// bubble repl manual refresh ignored without team agents panel.
 func TestBubbleREPLManualRefreshIgnoredWithoutTeamAgentsPanel(t *testing.T) {
 	polled := false
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
@@ -1740,6 +1861,8 @@ func TestBubbleREPLManualRefreshIgnoredWithoutTeamAgentsPanel(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLTeamAgentsFooterShowsManualRefreshHint verifies the behavior covered by bubble
+// repl team agents footer shows manual refresh hint.
 func TestBubbleREPLTeamAgentsFooterShowsManualRefreshHint(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		WorkforceStatus: func() *BubbleREPLWorkforceEvent { return &BubbleREPLWorkforceEvent{} },
@@ -1764,6 +1887,8 @@ func TestBubbleREPLTeamAgentsFooterShowsManualRefreshHint(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLHidesAgentConversationWhenPanelIsFull verifies the behavior covered by bubble
+// repl hides agent conversation when panel is full.
 func TestBubbleREPLHidesAgentConversationWhenPanelIsFull(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1802,6 +1927,8 @@ func TestBubbleREPLHidesAgentConversationWhenPanelIsFull(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLKeepsFinishedWorkforcePanelVisible verifies the behavior covered by bubble
+// repl keeps finished workforce panel visible.
 func TestBubbleREPLKeepsFinishedWorkforcePanelVisible(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -1843,6 +1970,8 @@ func TestBubbleREPLKeepsFinishedWorkforcePanelVisible(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDoesNotPollWorkforceOnStartup verifies the behavior covered by bubble repl
+// does not poll workforce on startup.
 func TestBubbleREPLDoesNotPollWorkforceOnStartup(t *testing.T) {
 	polled := false
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
@@ -1874,6 +2003,8 @@ func TestBubbleREPLDoesNotPollWorkforceOnStartup(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLPollsWorkforceAfterTrackedTurnCompletes verifies the behavior covered by
+// bubble repl polls workforce after tracked turn completes.
 func TestBubbleREPLPollsWorkforceAfterTrackedTurnCompletes(t *testing.T) {
 	polled := false
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
@@ -1935,6 +2066,7 @@ func TestBubbleREPLPollsWorkforceAfterTrackedTurnCompletes(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysToolBlocks verifies the behavior covered by bubble repl displays tool blocks.
 func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{
@@ -1979,6 +2111,8 @@ func TestBubbleREPLDisplaysToolBlocks(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSeparatesToolLoopsBetweenAssistantMessages verifies the behavior covered by
+// bubble repl separates tool loops between assistant messages.
 func TestBubbleREPLSeparatesToolLoopsBetweenAssistantMessages(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2030,6 +2164,8 @@ func TestBubbleREPLSeparatesToolLoopsBetweenAssistantMessages(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLGroupsConsecutiveToolCallsIntoSection verifies the behavior covered by bubble
+// repl groups consecutive tool calls into section.
 func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2069,6 +2205,8 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow verifies the behavior covered by
+// bubble repl collapsed tool loop renders single aggregate row.
 func TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2098,6 +2236,8 @@ func TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLExpandedToolLoopKeepsAggregateAndDetails verifies the behavior covered by
+// bubble repl expanded tool loop keeps aggregate and details.
 func TestBubbleREPLExpandedToolLoopKeepsAggregateAndDetails(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2121,6 +2261,8 @@ func TestBubbleREPLExpandedToolLoopKeepsAggregateAndDetails(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRunningAggregateToolLoopUpdatesDetail verifies the behavior covered by bubble
+// repl running aggregate tool loop updates detail.
 func TestBubbleREPLRunningAggregateToolLoopUpdatesDetail(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2158,6 +2300,8 @@ func TestBubbleREPLRunningAggregateToolLoopUpdatesDetail(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLAggregateToolLoopShowsFailureState verifies the behavior covered by bubble
+// repl aggregate tool loop shows failure state.
 func TestBubbleREPLAggregateToolLoopShowsFailureState(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2179,6 +2323,8 @@ func TestBubbleREPLAggregateToolLoopShowsFailureState(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLTurnSummaryListsChangedFiles verifies the behavior covered by bubble repl turn
+// summary lists changed files.
 func TestBubbleREPLTurnSummaryListsChangedFiles(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{
@@ -2233,6 +2379,8 @@ func TestBubbleREPLTurnSummaryListsChangedFiles(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLTurnSummaryIncludesCommittedGitChanges verifies the behavior covered by bubble
+// repl turn summary includes committed git changes.
 func TestBubbleREPLTurnSummaryIncludesCommittedGitChanges(t *testing.T) {
 	ctx := context.Background()
 	repo := initBubbleTempGitRepo(t)
@@ -2266,6 +2414,8 @@ func TestBubbleREPLTurnSummaryIncludesCommittedGitChanges(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLTurnSummaryShowsOnlyLatestTurnGitChanges verifies the behavior covered by
+// bubble repl turn summary shows only latest turn git changes.
 func TestBubbleREPLTurnSummaryShowsOnlyLatestTurnGitChanges(t *testing.T) {
 	ctx := context.Background()
 	repo := initBubbleTempGitRepo(t)
@@ -2299,6 +2449,8 @@ func TestBubbleREPLTurnSummaryShowsOnlyLatestTurnGitChanges(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant verifies the behavior covered by
+// bubble repl displays streaming tool blocks below assistant.
 func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		emit(BubbleREPLStreamEvent{Text: "done"})
@@ -2349,6 +2501,8 @@ func TestBubbleREPLDisplaysStreamingToolBlocksBelowAssistant(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysRunningTodoState verifies the behavior covered by bubble repl displays
+// running todo state.
 func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2396,6 +2550,8 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	}
 }
 
+// TestTodoToolLineStyleUsesStatusColors verifies the behavior covered by todo tool line style
+// uses status colors.
 func TestTodoToolLineStyleUsesStatusColors(t *testing.T) {
 	completed := fmt.Sprint(todoDoneLineStyle.GetForeground())
 	active := fmt.Sprint(todoActiveLineStyle.GetForeground())
@@ -2415,6 +2571,8 @@ func TestTodoToolLineStyleUsesStatusColors(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLLiveToolBlockIsVisibleAndUpdated verifies the behavior covered by bubble repl
+// live tool block is visible and updated.
 func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2462,6 +2620,8 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools verifies the behavior covered by bubble
+// repl animated phase labels for thinking and tools.
 func TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2490,6 +2650,8 @@ func TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLMarksParallelRunningTools verifies the behavior covered by bubble repl marks
+// parallel running tools.
 func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2535,6 +2697,8 @@ func TestBubbleREPLMarksParallelRunningTools(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRunningToolSpinnerAnimatesAndStopsWhenDone verifies the behavior covered by
+// bubble repl running tool spinner animates and stops when done.
 func TestBubbleREPLRunningToolSpinnerAnimatesAndStopsWhenDone(t *testing.T) {
 	running := bubbleEntry{
 		Role:      "tool",
@@ -2567,6 +2731,8 @@ func TestBubbleREPLRunningToolSpinnerAnimatesAndStopsWhenDone(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLBashCommandLineUsesGrayStyle verifies the behavior covered by bubble repl bash
+// command line uses gray style.
 func TestBubbleREPLBashCommandLineUsesGrayStyle(t *testing.T) {
 	line := "  $ go test ./..."
 	rendered := renderBashToolLine(line, 80)
@@ -2581,6 +2747,8 @@ func TestBubbleREPLBashCommandLineUsesGrayStyle(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLBashToolCompactPreview verifies the behavior covered by bubble repl bash tool
+// compact preview.
 func TestBubbleREPLBashToolCompactPreview(t *testing.T) {
 	entry := bubbleEntry{
 		Role:      "tool",
@@ -2608,6 +2776,8 @@ func TestBubbleREPLBashToolCompactPreview(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLBashToolShowsNonZeroExitAndStderr verifies the behavior covered by bubble repl
+// bash tool shows non zero exit and stderr.
 func TestBubbleREPLBashToolShowsNonZeroExitAndStderr(t *testing.T) {
 	entry := bubbleEntry{
 		Role:      "tool",
@@ -2625,6 +2795,8 @@ func TestBubbleREPLBashToolShowsNonZeroExitAndStderr(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLGenericJSONToolOutputIsReadable verifies the behavior covered by bubble repl
+// generic json tool output is readable.
 func TestBubbleREPLGenericJSONToolOutputIsReadable(t *testing.T) {
 	entry := bubbleEntry{
 		Role:     "tool",
@@ -2641,6 +2813,8 @@ func TestBubbleREPLGenericJSONToolOutputIsReadable(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLToolOutputWrapsWidthAndHidesByHeight verifies the behavior covered by bubble
+// repl tool output wraps width and hides by height.
 func TestBubbleREPLToolOutputWrapsWidthAndHidesByHeight(t *testing.T) {
 	longLine := "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi"
 	entry := bubbleEntry{
@@ -2675,6 +2849,8 @@ func TestBubbleREPLToolOutputWrapsWidthAndHidesByHeight(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLFooterShowsCtrlOShortcut verifies the behavior covered by bubble repl footer
+// shows ctrl o shortcut.
 func TestBubbleREPLFooterShowsCtrlOShortcut(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{SessionID: "shortcut"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2686,6 +2862,8 @@ func TestBubbleREPLFooterShowsCtrlOShortcut(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLAskUserQuestionRunningBlock verifies the behavior covered by bubble repl ask
+// user question running block.
 func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -2762,6 +2940,8 @@ func TestBubbleREPLAskUserQuestionRunningBlock(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLAllowsTypingAskUserQuestionAnswerWhileBusy verifies the behavior covered by
+// bubble repl allows typing ask user question answer while busy.
 func TestBubbleREPLAllowsTypingAskUserQuestionAnswerWhileBusy(t *testing.T) {
 	reply := make(chan string, 1)
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
@@ -2802,6 +2982,8 @@ func TestBubbleREPLAllowsTypingAskUserQuestionAnswerWhileBusy(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSelectsAskPromptOptionWithArrowKeys verifies the behavior covered by bubble
+// repl selects ask prompt option with arrow keys.
 func TestBubbleREPLSelectsAskPromptOptionWithArrowKeys(t *testing.T) {
 	reply := make(chan string, 1)
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
@@ -2841,6 +3023,8 @@ func TestBubbleREPLSelectsAskPromptOptionWithArrowKeys(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSelectsMultipleAskPromptOptions verifies the behavior covered by bubble repl
+// selects multiple ask prompt options.
 func TestBubbleREPLSelectsMultipleAskPromptOptions(t *testing.T) {
 	reply := make(chan string, 1)
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
@@ -2883,6 +3067,8 @@ func TestBubbleREPLSelectsMultipleAskPromptOptions(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLHighlightsGuideCommands verifies the behavior covered by bubble repl
+// highlights guide commands.
 func TestBubbleREPLHighlightsGuideCommands(t *testing.T) {
 	commandLine := "    - /gsd discovery status"
 	if got, want := renderAssistantTextLine(commandLine), guideCommandStyle.Render(commandLine); got != want {
@@ -2894,6 +3080,8 @@ func TestBubbleREPLHighlightsGuideCommands(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLToolBlockOmitsNoOutputPlaceholder verifies the behavior covered by bubble repl
+// tool block omits no output placeholder.
 func TestBubbleREPLToolBlockOmitsNoOutputPlaceholder(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{
@@ -2919,6 +3107,8 @@ func TestBubbleREPLToolBlockOmitsNoOutputPlaceholder(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLStartupHeaderReservedInHistoryViewport verifies the behavior covered by bubble
+// repl startup header reserved in history viewport.
 func TestBubbleREPLStartupHeaderReservedInHistoryViewport(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:     "test-model",
@@ -2943,6 +3133,8 @@ func TestBubbleREPLStartupHeaderReservedInHistoryViewport(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLStartupViewFitsTerminalHeight verifies the behavior covered by bubble repl
+// startup view fits terminal height.
 func TestBubbleREPLStartupViewFitsTerminalHeight(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:     "test-model",
@@ -2965,6 +3157,8 @@ func TestBubbleREPLStartupViewFitsTerminalHeight(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLMouseScrollsHistoryAndStopsFollowingTail verifies the behavior covered by
+// bubble repl mouse scrolls history and stops following tail.
 func TestBubbleREPLMouseScrollsHistoryAndStopsFollowingTail(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -3009,6 +3203,8 @@ func TestBubbleREPLMouseScrollsHistoryAndStopsFollowingTail(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLPageUpPageDownRecallPromptHistoryWithoutScrolling verifies the behavior
+// covered by bubble repl page up page down recall prompt history without scrolling.
 func TestBubbleREPLPageUpPageDownRecallPromptHistoryWithoutScrolling(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -3049,6 +3245,8 @@ func TestBubbleREPLPageUpPageDownRecallPromptHistoryWithoutScrolling(t *testing.
 	}
 }
 
+// TestBubbleREPLProgramOptionsDoNotEnableMouseTracking verifies the behavior covered by bubble
+// repl program options do not enable mouse tracking.
 func TestBubbleREPLProgramOptionsDoNotEnableMouseTracking(t *testing.T) {
 	opts := bubbleREPLProgramOptions()
 	if len(opts) != 1 {
@@ -3056,6 +3254,8 @@ func TestBubbleREPLProgramOptionsDoNotEnableMouseTracking(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLFooterDocumentsInputHistoryAndMouseScroll verifies the behavior covered by
+// bubble repl footer documents input history and mouse scroll.
 func TestBubbleREPLFooterDocumentsInputHistoryAndMouseScroll(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{SessionID: "session-test"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -3067,6 +3267,8 @@ func TestBubbleREPLFooterDocumentsInputHistoryAndMouseScroll(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLFooterWrapsLongLinesInsteadOfTruncating verifies the behavior covered by
+// bubble repl footer wraps long lines instead of truncating.
 func TestBubbleREPLFooterWrapsLongLinesInsteadOfTruncating(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:     "very-long-model-name-that-should-wrap-without-hidden-content",
@@ -3096,6 +3298,8 @@ func TestBubbleREPLFooterWrapsLongLinesInsteadOfTruncating(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLIgnoresMouseEscapeSequencesInInput verifies the behavior covered by bubble
+// repl ignores mouse escape sequences in input.
 func TestBubbleREPLIgnoresMouseEscapeSequencesInInput(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -3129,6 +3333,7 @@ func TestBubbleREPLIgnoresMouseEscapeSequencesInInput(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLQuitCommandsExit verifies the behavior covered by bubble repl quit commands exit.
 func TestBubbleREPLQuitCommandsExit(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		t.Fatalf("submit should not run for quit command")
@@ -3146,6 +3351,8 @@ func TestBubbleREPLQuitCommandsExit(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLQuitCancelsSubmitContext verifies the behavior covered by bubble repl quit
+// cancels submit context.
 func TestBubbleREPLQuitCancelsSubmitContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	model := newBubbleREPLModel(ctx, BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
@@ -3169,6 +3376,8 @@ func TestBubbleREPLQuitCancelsSubmitContext(t *testing.T) {
 	}
 }
 
+// TestSendBubbleStreamMsgReturnsWhenContextCanceled verifies the behavior covered by send
+// bubble stream msg returns when context canceled.
 func TestSendBubbleStreamMsgReturnsWhenContextCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	streamCh := make(chan tea.Msg, 1)
@@ -3190,6 +3399,8 @@ func TestSendBubbleStreamMsgReturnsWhenContextCanceled(t *testing.T) {
 	}
 }
 
+// TestWaitBubbleStreamCmdReturnsWhenContextCanceled verifies the behavior covered by wait
+// bubble stream cmd returns when context canceled.
 func TestWaitBubbleStreamCmdReturnsWhenContextCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	streamCh := make(chan tea.Msg)
@@ -3214,6 +3425,7 @@ func TestWaitBubbleStreamCmdReturnsWhenContextCanceled(t *testing.T) {
 	}
 }
 
+// initBubbleTempGitRepo implements the init bubble temp git repo operation.
 func initBubbleTempGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -3223,6 +3435,7 @@ func initBubbleTempGitRepo(t *testing.T) string {
 	return dir
 }
 
+// writeBubbleRepoFile implements the write bubble repo file operation.
 func writeBubbleRepoFile(t *testing.T, repo, rel, content string) {
 	t.Helper()
 	path := filepath.Join(repo, filepath.FromSlash(rel))
@@ -3234,6 +3447,7 @@ func writeBubbleRepoFile(t *testing.T, repo, rel, content string) {
 	}
 }
 
+// bubbleGitCmd implements the bubble git cmd operation.
 func bubbleGitCmd(t *testing.T, repo string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -3245,6 +3459,7 @@ func bubbleGitCmd(t *testing.T, repo string, args ...string) string {
 	return string(out)
 }
 
+// applyBubbleTestCmd implements the apply bubble test cmd operation.
 func applyBubbleTestCmd(t *testing.T, model bubbleREPLModel, cmd tea.Cmd) bubbleREPLModel {
 	t.Helper()
 	msg := cmd()
@@ -3264,6 +3479,8 @@ func applyBubbleTestCmd(t *testing.T, model bubbleREPLModel, cmd tea.Cmd) bubble
 	return model
 }
 
+// TestPrepareBubblePromptWithImageMarkers verifies the behavior covered by prepare bubble
+// prompt with image markers.
 func TestPrepareBubblePromptWithImageMarkers(t *testing.T) {
 	submitted, display := prepareBubblePromptWithImageMarkers("describe this @image:/tmp/screen.png please")
 	if submitted != "describe this please\n\nAttached image: /tmp/screen.png" {
@@ -3274,6 +3491,8 @@ func TestPrepareBubblePromptWithImageMarkers(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLSubmitsImageMarkerSummary verifies the behavior covered by bubble repl submits
+// image marker summary.
 func TestBubbleREPLSubmitsImageMarkerSummary(t *testing.T) {
 	var got string
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
@@ -3297,6 +3516,8 @@ func TestBubbleREPLSubmitsImageMarkerSummary(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLTracksNewlyStreamedAssistantRevealRange verifies the behavior covered by
+// bubble repl tracks newly streamed assistant reveal range.
 func TestBubbleREPLTracksNewlyStreamedAssistantRevealRange(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -3318,6 +3539,8 @@ func TestBubbleREPLTracksNewlyStreamedAssistantRevealRange(t *testing.T) {
 	}
 }
 
+// TestRenderAssistantBlockAnimatesFreshStreamedCharacters verifies the behavior covered by
+// render assistant block animates fresh streamed characters.
 func TestRenderAssistantBlockAnimatesFreshStreamedCharacters(t *testing.T) {
 	entry := bubbleEntry{
 		Role:        "assistant",
@@ -3339,6 +3562,7 @@ func TestRenderAssistantBlockAnimatesFreshStreamedCharacters(t *testing.T) {
 	}
 }
 
+// TestFormatMarkdownToolOutput verifies the behavior covered by format markdown tool output.
 func TestFormatMarkdownToolOutput(t *testing.T) {
 	parsed := map[string]interface{}{
 		"content_type": "text/markdown",
@@ -3356,6 +3580,8 @@ func TestFormatMarkdownToolOutput(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLDisplaysMarkdownToolOutput verifies the behavior covered by bubble repl
+// displays markdown tool output.
 func TestBubbleREPLDisplaysMarkdownToolOutput(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
@@ -3377,6 +3603,8 @@ func TestBubbleREPLDisplaysMarkdownToolOutput(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLLeavesPlainAssistantTextUnstyledByMarkdown verifies the behavior covered by
+// bubble repl leaves plain assistant text unstyled by markdown.
 func TestBubbleREPLLeavesPlainAssistantTextUnstyledByMarkdown(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	plainLine := "This should stay plain"
@@ -3395,6 +3623,8 @@ func TestBubbleREPLLeavesPlainAssistantTextUnstyledByMarkdown(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRendersAssistantMarkdownAsFormattedDisplay verifies the behavior covered by
+// bubble repl renders assistant markdown as formatted display.
 func TestBubbleREPLRendersAssistantMarkdownAsFormattedDisplay(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	entry := bubbleEntry{Role: "assistant", Content: "# Plan\n\n- **Build** the thing\n- [x] Save `artifact`\n\n```go\nfmt.Println(\"hi\")\n```", Duration: time.Second}
@@ -3413,6 +3643,8 @@ func TestBubbleREPLRendersAssistantMarkdownAsFormattedDisplay(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLMarkdownCodeFenceHidesCodeLabelAndColorsCode verifies the behavior covered by
+// bubble repl markdown code fence hides code label and colors code.
 func TestBubbleREPLMarkdownCodeFenceHidesCodeLabelAndColorsCode(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	raw := strings.Join(renderAssistantBlock(bubbleEntry{Role: "assistant", Content: "```go\nfunc main() {\n\tfmt.Println(\"hi\") // greet\n}\n```", Duration: time.Second}, 80), "\n")
@@ -3430,6 +3662,8 @@ func TestBubbleREPLMarkdownCodeFenceHidesCodeLabelAndColorsCode(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLRendersUserMarkdownAsFormattedDisplay verifies the behavior covered by bubble
+// repl renders user markdown as formatted display.
 func TestBubbleREPLRendersUserMarkdownAsFormattedDisplay(t *testing.T) {
 	entry := bubbleEntry{Role: "user", Content: "## Tasks\n- [ ] Review `plan`"}
 	view := stripANSI(strings.Join(renderUserBlock(entry, 80, 100), "\n"))
@@ -3441,6 +3675,8 @@ func TestBubbleREPLRendersUserMarkdownAsFormattedDisplay(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLCodeDiffLinesRenderWithBackgroundColors verifies the behavior covered by
+// bubble repl code diff lines render with background colors.
 func TestBubbleREPLCodeDiffLinesRenderWithBackgroundColors(t *testing.T) {
 	entry := bubbleEntry{Role: "assistant", Content: "```diff\n-old line\n+new line\n context\n```", Duration: time.Second}
 	view := stripANSI(strings.Join(renderAssistantBlock(entry, 80), "\n"))
@@ -3457,6 +3693,8 @@ func TestBubbleREPLCodeDiffLinesRenderWithBackgroundColors(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLCodeReviewDiffLinesRenderWithBackgroundColors verifies the behavior covered by
+// bubble repl code review diff lines render with background colors.
 func TestBubbleREPLCodeReviewDiffLinesRenderWithBackgroundColors(t *testing.T) {
 	added := stripANSI(renderCodeReviewDiffLine("+added", 40))
 	removed := stripANSI(renderCodeReviewDiffLine("-removed", 40))
@@ -3468,6 +3706,8 @@ func TestBubbleREPLCodeReviewDiffLinesRenderWithBackgroundColors(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLViewFitsTerminalSize verifies the behavior covered by bubble repl view fits
+// terminal size.
 func TestBubbleREPLViewFitsTerminalSize(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{
 		Model:     "very-long-model-name-for-fit-test",
@@ -3501,6 +3741,8 @@ func TestBubbleREPLViewFitsTerminalSize(t *testing.T) {
 	}
 }
 
+// TestFitViewportDefaultsInvalidSize verifies the behavior covered by fit viewport defaults
+// invalid size.
 func TestFitViewportDefaultsInvalidSize(t *testing.T) {
 	view := strings.Join([]string{"alpha", "beta", strings.Repeat("x", 100)}, "\n")
 	fit := fitViewport(view, 0, 0)
@@ -3522,6 +3764,8 @@ func TestFitViewportDefaultsInvalidSize(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLBrowserPreviewRendersOnceInTurnSummaryNotToolRow verifies the behavior covered
+// by bubble repl browser preview renders once in turn summary not tool row.
 func TestBubbleREPLBrowserPreviewRendersOnceInTurnSummaryNotToolRow(t *testing.T) {
 	pngPath := filepath.Join(t.TempDir(), "browser-preview.png")
 	if err := os.WriteFile(pngPath, []byte{

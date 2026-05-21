@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// TestEnvelopeValidateAcceptsRuntimeSnapshot verifies the behavior covered by envelope
+// validate accepts runtime snapshot.
 func TestEnvelopeValidateAcceptsRuntimeSnapshot(t *testing.T) {
 	env := Envelope{
 		Version:   ProtocolVersion,
@@ -28,6 +30,8 @@ func TestEnvelopeValidateAcceptsRuntimeSnapshot(t *testing.T) {
 	}
 }
 
+// TestEnvelopeValidateRejectsBadVersion verifies the behavior covered by envelope validate
+// rejects bad version.
 func TestEnvelopeValidateRejectsBadVersion(t *testing.T) {
 	env := Envelope{Version: 99, RuntimeID: "runtime-1", SentAt: time.Now(), Type: MessageRuntimeHello, Payload: json.RawMessage(`{}`)}
 	err := env.Validate(1024)
@@ -36,6 +40,8 @@ func TestEnvelopeValidateRejectsBadVersion(t *testing.T) {
 	}
 }
 
+// TestEnvelopeValidateRejectsOversizedPayload verifies the behavior covered by envelope
+// validate rejects oversized payload.
 func TestEnvelopeValidateRejectsOversizedPayload(t *testing.T) {
 	env := Envelope{Version: ProtocolVersion, RuntimeID: "runtime-1", SentAt: time.Now(), Type: MessageLogEvent, Payload: json.RawMessage(`{"line":"` + strings.Repeat("x", 64) + `"}`)}
 	err := env.Validate(16)
@@ -44,6 +50,7 @@ func TestEnvelopeValidateRejectsOversizedPayload(t *testing.T) {
 	}
 }
 
+// mustRawMessage implements the must raw message operation.
 func mustRawMessage(t *testing.T, value any) json.RawMessage {
 	t.Helper()
 	raw, err := json.Marshal(value)

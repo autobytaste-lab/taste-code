@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestLSPClientUsesFramedLifecycleForSymbols verifies the behavior covered by lsp client uses
+// framed lifecycle for symbols.
 func TestLSPClientUsesFramedLifecycleForSymbols(t *testing.T) {
 	client := NewLSPClient("fake-lsp", fakeLSPWrapper(t, ""))
 
@@ -28,6 +30,8 @@ func TestLSPClientUsesFramedLifecycleForSymbols(t *testing.T) {
 	}
 }
 
+// TestLSPClientHoverParsesObjectResult verifies the behavior covered by lsp client hover
+// parses object result.
 func TestLSPClientHoverParsesObjectResult(t *testing.T) {
 	client := NewLSPClient("fake-lsp", fakeLSPWrapper(t, ""))
 
@@ -47,6 +51,7 @@ func TestLSPClientHoverParsesObjectResult(t *testing.T) {
 	}
 }
 
+// TestLSPClientSurfacesServerError verifies the behavior covered by lsp client surfaces server error.
 func TestLSPClientSurfacesServerError(t *testing.T) {
 	client := NewLSPClient("fake-lsp", fakeLSPWrapper(t, "error"))
 
@@ -62,6 +67,8 @@ func TestLSPClientSurfacesServerError(t *testing.T) {
 	}
 }
 
+// TestPersistentLSPClientReusesServerAndCapturesNotifications verifies the behavior covered by
+// persistent lsp client reuses server and captures notifications.
 func TestPersistentLSPClientReusesServerAndCapturesNotifications(t *testing.T) {
 	client := NewPersistentLSPClientWithArgs("fake-lsp", fakeLSPWrapper(t, "diagnostics"), []string{"--stdio"})
 	defer client.Close()
@@ -88,6 +95,7 @@ func TestPersistentLSPClientReusesServerAndCapturesNotifications(t *testing.T) {
 	}
 }
 
+// fakeLSPWrapper implements the fake lsp wrapper operation.
 func fakeLSPWrapper(t *testing.T, mode string) string {
 	t.Helper()
 
@@ -109,6 +117,7 @@ func fakeLSPWrapper(t *testing.T, mode string) string {
 	return path
 }
 
+// TestFakeLSPServer verifies the behavior covered by fake lsp server.
 func TestFakeLSPServer(t *testing.T) {
 	if os.Getenv("TASTECODE_LSP_HELPER") != "1" {
 		return
@@ -193,6 +202,7 @@ func TestFakeLSPServer(t *testing.T) {
 	}
 }
 
+// mustRawJSON implements the must raw json operation.
 func mustRawJSON(t *testing.T, input string) []byte {
 	t.Helper()
 	return []byte(input)

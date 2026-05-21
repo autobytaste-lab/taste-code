@@ -19,6 +19,7 @@ const (
 	ProviderFailure
 )
 
+// FailureScenario.String returns the string representation used for display and logging.
 func (s FailureScenario) String() string {
 	switch s {
 	case TrustPromptUnresolved:
@@ -53,10 +54,12 @@ func AllFailureScenarios() []FailureScenario {
 	}
 }
 
+// FailureScenario.MarshalJSON marshals json for the FailureScenario receiver.
 func (s FailureScenario) MarshalJSON() ([]byte, error) {
 	return json.Marshal(s.String())
 }
 
+// FailureScenario.UnmarshalJSON unmarshals json for the FailureScenario receiver.
 func (s *FailureScenario) UnmarshalJSON(data []byte) error {
 	var str string
 	if err := json.Unmarshal(data, &str); err != nil {
@@ -114,6 +117,7 @@ func EscalateToHuman(reason string) RecoveryStep {
 	return RecoveryStep{Type: "escalate_to_human", Name: reason}
 }
 
+// RecoveryStep.StepType implements the step type operation for the RecoveryStep receiver.
 func (s RecoveryStep) StepType() string {
 	switch s.Type {
 	case "accept_trust_prompt":
@@ -146,6 +150,7 @@ const (
 	Abort                                  // Abort
 )
 
+// EscalationPolicy.String returns the string representation used for display and logging.
 func (e EscalationPolicy) String() string {
 	switch e {
 	case AlertHuman:
@@ -176,10 +181,12 @@ type RecoveryResult struct {
 	Reason     string         `json:"reason,omitempty"`
 }
 
+// Recovered implements the recovered operation.
 func Recovered(stepsTaken uint32) RecoveryResult {
 	return RecoveryResult{Type: "recovered", StepsTaken: &stepsTaken}
 }
 
+// PartialRecovery implements the partial recovery operation.
 func PartialRecovery(recovered, remaining []RecoveryStep) RecoveryResult {
 	return RecoveryResult{
 		Type:      "partial_recovery",
@@ -188,6 +195,7 @@ func PartialRecovery(recovered, remaining []RecoveryStep) RecoveryResult {
 	}
 }
 
+// EscalationRequired implements the escalation required operation.
 func EscalationRequired(reason string) RecoveryResult {
 	return RecoveryResult{Type: "escalation_required", Reason: reason}
 }
@@ -200,6 +208,7 @@ type RecoveryEvent struct {
 	Result   *RecoveryResult  `json:"result,omitempty"`
 }
 
+// RecoveryAttempted implements the recovery attempted operation.
 func RecoveryAttempted(scenario FailureScenario, recipe RecoveryRecipe, result RecoveryResult) RecoveryEvent {
 	return RecoveryEvent{
 		Type:     "recovery_attempted",
@@ -209,14 +218,17 @@ func RecoveryAttempted(scenario FailureScenario, recipe RecoveryRecipe, result R
 	}
 }
 
+// RecoverySucceeded implements the recovery succeeded operation.
 func RecoverySucceeded() RecoveryEvent {
 	return RecoveryEvent{Type: "recovery_succeeded"}
 }
 
+// RecoveryFailed implements the recovery failed operation.
 func RecoveryFailed() RecoveryEvent {
 	return RecoveryEvent{Type: "recovery_failed"}
 }
 
+// Escalated implements the escalated operation.
 func Escalated() RecoveryEvent {
 	return RecoveryEvent{Type: "escalated"}
 }
@@ -228,6 +240,7 @@ type RecoveryContext struct {
 	failAtStep *int // step index at which simulated execution fails; nil = all succeed
 }
 
+// NewRecoveryContext constructs and returns recovery context.
 func NewRecoveryContext() *RecoveryContext {
 	return &RecoveryContext{
 		attempts: make(map[FailureScenario]uint32),

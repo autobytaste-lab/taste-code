@@ -15,6 +15,7 @@ const (
 	BashValidationWarn
 )
 
+// BashValidationResult.String returns the string representation used for display and logging.
 func (r BashValidationResult) String() string {
 	switch r {
 	case BashValidationAllow:
@@ -34,14 +35,17 @@ type BashValidationResultData struct {
 	Message string               `json:"message,omitempty"`
 }
 
+// bashAllow implements the bash allow operation.
 func bashAllow() BashValidationResultData {
 	return BashValidationResultData{Result: BashValidationAllow}
 }
 
+// bashBlock implements the bash block operation.
 func bashBlock(reason string) BashValidationResultData {
 	return BashValidationResultData{Result: BashValidationBlock, Message: reason}
 }
 
+// bashWarn implements the bash warn operation.
 func bashWarn(message string) BashValidationResultData {
 	return BashValidationResultData{Result: BashValidationWarn, Message: message}
 }
@@ -60,6 +64,7 @@ const (
 	IntentUnknown                                // Unknown command
 )
 
+// CommandIntent.String returns the string representation used for display and logging.
 func (c CommandIntent) String() string {
 	switch c {
 	case IntentReadOnly:
@@ -217,6 +222,7 @@ func ValidateReadOnly(command string, mode PermissionMode) BashValidationResultD
 	return bashAllow()
 }
 
+// validateGitReadOnly implements the validate git read only operation.
 func validateGitReadOnly(command string) BashValidationResultData {
 	parts := strings.Fields(command)
 	for i, p := range parts[1:] {
@@ -267,6 +273,7 @@ func ValidateBashMode(command string, mode PermissionMode) BashValidationResultD
 	}
 }
 
+// commandTargetsOutsideWorkspace implements the command targets outside workspace operation.
 func commandTargetsOutsideWorkspace(command string) bool {
 	systemPaths := []string{
 		"/etc/", "/usr/", "/var/", "/boot/", "/sys/", "/proc/",
@@ -324,6 +331,7 @@ func ClassifyBashCommand(command string) CommandIntent {
 	return classifyByFirstCommand(firstCommand, command)
 }
 
+// classifyByFirstCommand implements the classify by first command operation.
 func classifyByFirstCommand(firstCommand, command string) CommandIntent {
 	if semanticReadOnlyCommands[firstCommand] {
 		if firstCommand == "sed" && strings.Contains(command, " -i") {
@@ -363,6 +371,7 @@ func classifyByFirstCommand(firstCommand, command string) CommandIntent {
 	return IntentUnknown
 }
 
+// classifyGitCommand implements the classify git command operation.
 func classifyGitCommand(command string) CommandIntent {
 	parts := strings.Fields(command)
 	for i, p := range parts[1:] {
@@ -428,6 +437,7 @@ func extractFirstCommand(command string) string {
 	return parts[0]
 }
 
+// isBashEnvVarName implements the is bash env var name operation.
 func isBashEnvVarName(s string) bool {
 	for _, c := range s {
 		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
@@ -491,6 +501,7 @@ func findEndOfValue(s string) int {
 	return -1
 }
 
+// isBashWhitespace implements the is bash whitespace operation.
 func isBashWhitespace(b byte) bool {
 	return b == ' ' || b == '\t'
 }

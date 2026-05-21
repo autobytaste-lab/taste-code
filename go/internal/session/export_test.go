@@ -8,6 +8,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestRenderExportFormats verifies the behavior covered by render export formats.
 func TestRenderExportFormats(t *testing.T) {
 	sess := New().WithWorkspaceRoot("/work")
 	sess.Title = "Export Test"
@@ -62,6 +63,7 @@ func TestRenderExportFormats(t *testing.T) {
 	}
 }
 
+// TestParseAndInferExportFormat verifies the behavior covered by parse and infer export format.
 func TestParseAndInferExportFormat(t *testing.T) {
 	cases := map[string]ExportFormat{
 		"":         ExportFormatMarkdown,

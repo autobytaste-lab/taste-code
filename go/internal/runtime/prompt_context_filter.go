@@ -109,6 +109,7 @@ func FilterProjectContext(pc *ProjectContext, profile TaskContextProfile, policy
 	return FilteredProjectContext{Context: &filtered, Profile: profile, Stats: stats}
 }
 
+// filterGitStatusByTask implements the filter git status by task operation.
 func filterGitStatusByTask(status string, profile TaskContextProfile) string {
 	if profile.Fallback || len(profile.RelevantPaths) == 0 {
 		return strings.TrimSpace(status)
@@ -126,6 +127,7 @@ func filterGitStatusByTask(status string, profile TaskContextProfile) string {
 	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
+// readTaskScopedGitDiff implements the read task scoped git diff operation.
 func readTaskScopedGitDiff(cwd string, paths []string) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" || len(paths) == 0 {
@@ -153,6 +155,7 @@ func readTaskScopedGitDiff(cwd string, paths []string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// pathLineRelevant implements the path line relevant operation.
 func pathLineRelevant(line string, paths []string) bool {
 	line = filepath.ToSlash(line)
 	for _, p := range paths {
@@ -164,6 +167,7 @@ func pathLineRelevant(line string, paths []string) bool {
 	return false
 }
 
+// projectContextChars implements the project context chars operation.
 func projectContextChars(pc *ProjectContext) int {
 	if pc == nil {
 		return 0
@@ -184,20 +188,34 @@ func projectContextChars(pc *ProjectContext) int {
 // staticProjectContextProvider adapts ProjectContext to the prompt.ContextProvider interface.
 type staticProjectContextProvider struct{ pc *ProjectContext }
 
+// staticProjectContextProvider.GetGitBranch returns git branch for the
+// staticProjectContextProvider receiver.
 func (p staticProjectContextProvider) GetGitBranch() (string, error) {
 	if p.pc == nil || p.pc.GitContext == nil || p.pc.GitContext.Branch == nil {
 		return "", nil
 	}
 	return strings.TrimSpace(*p.pc.GitContext.Branch), nil
 }
+
+// staticProjectContextProvider.GetGitStatus returns git status for the
+// staticProjectContextProvider receiver.
 func (p staticProjectContextProvider) GetGitStatus() (string, error) {
 	if p.pc == nil || p.pc.GitStatus == nil {
 		return "", nil
 	}
 	return *p.pc.GitStatus, nil
 }
-func (p staticProjectContextProvider) GetFileTree(root string) (string, error)    { return "", nil }
+
+// staticProjectContextProvider.GetFileTree returns file tree for the
+// staticProjectContextProvider receiver.
+func (p staticProjectContextProvider) GetFileTree(root string) (string, error) { return "", nil }
+
+// staticProjectContextProvider.GetRecentFiles returns recent files for the
+// staticProjectContextProvider receiver.
 func (p staticProjectContextProvider) GetRecentFiles(limit int) ([]string, error) { return nil, nil }
+
+// staticProjectContextProvider.GetWorkspaceInfo returns workspace info for the
+// staticProjectContextProvider receiver.
 func (p staticProjectContextProvider) GetWorkspaceInfo() (string, error) {
 	if p.pc == nil {
 		return "", nil
@@ -220,6 +238,7 @@ func (p staticProjectContextProvider) GetWorkspaceInfo() (string, error) {
 	return strings.Join(parts, "\n"), nil
 }
 
+// filteredProjectContextForAgent implements the filtered project context for agent operation.
 func filteredProjectContextForAgent(workspaceDir string, profile TaskContextProfile) FilteredProjectContext {
 	pc := DiscoverProjectContext(workspaceDir, time.Now().Format("2006-01-02"))
 	return FilterProjectContext(pc, profile, PromptContextFilterPolicy{KeepMandatoryInstructions: true})

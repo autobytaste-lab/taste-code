@@ -19,6 +19,7 @@ const (
 	ProviderOpenAI
 )
 
+// ProviderKind.String returns the string representation used for display and logging.
 func (p ProviderKind) String() string {
 	switch p {
 	case ProviderAnthropic:
@@ -269,6 +270,7 @@ func hasAPIKey(key string) bool {
 	return false
 }
 
+// hasAnthropicAuth implements the has anthropic auth operation.
 func hasAnthropicAuth() bool {
 	return os.Getenv("ANTHROPIC_API_KEY") != "" ||
 		os.Getenv("ANTHROPIC_AUTH_TOKEN") != "" ||
@@ -276,6 +278,7 @@ func hasAnthropicAuth() bool {
 		hasDotenvValue("ANTHROPIC_AUTH_TOKEN")
 }
 
+// hasDotenvValue implements the has dotenv value operation.
 func hasDotenvValue(key string) bool {
 	val, err := DotEnvValue(key)
 	return err == nil && val != ""

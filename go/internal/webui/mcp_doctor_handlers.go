@@ -7,6 +7,7 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 )
 
+// Server.handleMCPDoctor implements the handle mcp doctor operation for the Server receiver.
 func (s *Server) handleMCPDoctor(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -15,6 +16,7 @@ func (s *Server) handleMCPDoctor(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.mcpDoctorResponse())
 }
 
+// Server.mcpDoctorResponse implements the mcp doctor response operation for the Server receiver.
 func (s *Server) mcpDoctorResponse() mcpDoctorResponse {
 	if s == nil || s.cfg.MCPManager == nil {
 		return mcpDoctorResponse{
@@ -56,6 +58,7 @@ func (s *Server) mcpDoctorResponse() mcpDoctorResponse {
 	return response
 }
 
+// mcpReadinessDiagnosticFromSnapshot implements the mcp readiness diagnostic from snapshot operation.
 func mcpReadinessDiagnosticFromSnapshot(snapshot mcppkg.McpServerStatusSnapshot) mcpReadinessDiagnostic {
 	state := strings.TrimSpace(snapshot.State)
 	if state == "" {
@@ -84,6 +87,7 @@ func mcpReadinessDiagnosticFromSnapshot(snapshot mcppkg.McpServerStatusSnapshot)
 	return diag
 }
 
+// mcpNextActionForDiagnostic implements the mcp next action for diagnostic operation.
 func mcpNextActionForDiagnostic(diag mcpReadinessDiagnostic) *mcpNextAction {
 	if diag.Ready {
 		return nil
@@ -109,6 +113,7 @@ func mcpNextActionForDiagnostic(diag mcpReadinessDiagnostic) *mcpNextAction {
 	return &mcpNextAction{Kind: "inspect", Label: "Inspect MCP server", Message: "Review this MCP server configuration and logs."}
 }
 
+// envNameFromAuthSource implements the env name from auth source operation.
 func envNameFromAuthSource(source string) string {
 	source = strings.TrimSpace(source)
 	if strings.HasPrefix(source, "env:") {
@@ -117,6 +122,7 @@ func envNameFromAuthSource(source string) string {
 	return ""
 }
 
+// nonEmptyString implements the non empty string operation.
 func nonEmptyString(value string, fallback string) string {
 	if strings.TrimSpace(value) != "" {
 		return value

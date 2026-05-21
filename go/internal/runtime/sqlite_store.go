@@ -32,6 +32,7 @@ type RuntimeUIErrorRecord struct {
 	Timestamp string
 }
 
+// DefaultRuntimeSQLitePath implements the default runtime sq lite path operation.
 func DefaultRuntimeSQLitePath(workspaceRoot string) string {
 	root := strings.TrimSpace(workspaceRoot)
 	if root == "" {
@@ -42,6 +43,7 @@ func DefaultRuntimeSQLitePath(workspaceRoot string) string {
 	return filepath.Join(root, ".tastecode", runtimeSQLiteFileName)
 }
 
+// OpenRuntimeSQLiteStore opens runtime sq lite store.
 func OpenRuntimeSQLiteStore(path string) (*RuntimeSQLiteStore, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -62,6 +64,7 @@ func OpenRuntimeSQLiteStore(path string) (*RuntimeSQLiteStore, error) {
 	return store, nil
 }
 
+// RuntimeSQLiteStore.Close closes resources used by close for the RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) Close() error {
 	if s == nil || s.db == nil {
 		return nil
@@ -69,6 +72,7 @@ func (s *RuntimeSQLiteStore) Close() error {
 	return s.db.Close()
 }
 
+// RuntimeSQLiteStore.PutValue implements the put value operation for the RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) PutValue(scope, key, value string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("runtime sqlite store is nil")
@@ -85,6 +89,7 @@ ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value, updated_at = exclu
 	return err
 }
 
+// RuntimeSQLiteStore.GetValue returns value for the RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) GetValue(scope, key string) (string, bool, error) {
 	if s == nil || s.db == nil {
 		return "", false, fmt.Errorf("runtime sqlite store is nil")
@@ -100,6 +105,7 @@ func (s *RuntimeSQLiteStore) GetValue(scope, key string) (string, bool, error) {
 	return value, true, nil
 }
 
+// RuntimeSQLiteStore.DeleteValue deletes value for the RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) DeleteValue(scope, key string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("runtime sqlite store is nil")
@@ -108,6 +114,8 @@ func (s *RuntimeSQLiteStore) DeleteValue(scope, key string) error {
 	return err
 }
 
+// RuntimeSQLiteStore.InsertUIError implements the insert ui error operation for the
+// RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) InsertUIError(record RuntimeUIErrorRecord) (RuntimeUIErrorRecord, error) {
 	if s == nil || s.db == nil {
 		return RuntimeUIErrorRecord{}, fmt.Errorf("runtime sqlite store is nil")
@@ -141,6 +149,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	return record, nil
 }
 
+// RuntimeSQLiteStore.ListUIErrors lists ui errors for the RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) ListUIErrors(limit int) ([]RuntimeUIErrorRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("runtime sqlite store is nil")
@@ -173,6 +182,8 @@ FROM ui_errors ORDER BY id DESC LIMIT ?`, limit)
 	return records, nil
 }
 
+// RuntimeSQLiteStore.DrainUIErrors implements the drain ui errors operation for the
+// RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) DrainUIErrors(limit int) ([]RuntimeUIErrorRecord, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("runtime sqlite store is nil")
@@ -197,6 +208,8 @@ func (s *RuntimeSQLiteStore) DrainUIErrors(limit int) ([]RuntimeUIErrorRecord, e
 	return records, nil
 }
 
+// RuntimeSQLiteStore.applySchema implements the apply schema operation for the
+// RuntimeSQLiteStore receiver.
 func (s *RuntimeSQLiteStore) applySchema() error {
 	if _, err := s.db.Exec(`PRAGMA journal_mode = WAL`); err != nil {
 		return err
@@ -228,6 +241,7 @@ func (s *RuntimeSQLiteStore) applySchema() error {
 	return err
 }
 
+// selectUIErrorsForDrain implements the select ui errors for drain operation.
 func selectUIErrorsForDrain(tx *sql.Tx, limit int) ([]RuntimeUIErrorRecord, []int64, error) {
 	if limit <= 0 {
 		limit = 50

@@ -20,6 +20,7 @@ import (
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 )
 
+// runMonitor implements the run monitor operation.
 func runMonitor(ctx context.Context, action *cli.Monitor) error {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -93,6 +94,8 @@ func runMonitor(ctx context.Context, action *cli.Monitor) error {
 	}
 	return nil
 }
+
+// startTailnetMonitorServer implements the start tailnet monitor server operation.
 func startTailnetMonitorServer(ctx context.Context, handler http.Handler, status func() tailnetpkg.Status, listen func(context.Context) (net.Listener, error), out io.Writer) func(context.Context) error {
 	if handler == nil || listen == nil {
 		return nil
@@ -143,6 +146,8 @@ func startTailnetMonitorServer(ctx context.Context, handler http.Handler, status
 		return nil
 	}
 }
+
+// monitorAgentConfigFromFeature implements the monitor agent config from feature operation.
 func monitorAgentConfigFromFeature(feature config.RuntimeFeatureConfig, cwd, provider, model string) (monitorpkg.AgentConfig, bool) {
 	mon := feature.Monitor
 	if !mon.Enabled || strings.TrimSpace(mon.CoordinatorURL) == "" || strings.TrimSpace(mon.Token) == "" {
@@ -170,6 +175,8 @@ func monitorAgentConfigFromFeature(feature config.RuntimeFeatureConfig, cwd, pro
 		QueueSize:        mon.QueueSize,
 	}, true
 }
+
+// runtimePprofTokenFromFeature implements the runtime pprof token from feature operation.
 func runtimePprofTokenFromFeature(feature config.RuntimeFeatureConfig) string {
 	mon := feature.Monitor
 	if !mon.Enabled {
@@ -177,6 +184,8 @@ func runtimePprofTokenFromFeature(feature config.RuntimeFeatureConfig) string {
 	}
 	return strings.TrimSpace(mon.Token)
 }
+
+// tailnetRuntimeConfigFromFeature implements the tailnet runtime config from feature operation.
 func tailnetRuntimeConfigFromFeature(tailnet config.TailscaleConfig, cwd string) (tailnetpkg.RuntimeConfig, bool) {
 	if !tailnet.Enabled {
 		return tailnetpkg.RuntimeConfig{}, false
@@ -208,6 +217,8 @@ func tailnetRuntimeConfigFromFeature(tailnet config.TailscaleConfig, cwd string)
 		AllowFunnel:     tailnet.AllowFunnel,
 	}, true
 }
+
+// tailnetAdminConfigFromFeature implements the tailnet admin config from feature operation.
 func tailnetAdminConfigFromFeature(tailnet config.TailscaleConfig) (tailnetpkg.AdminConfig, bool) {
 	admin := tailnet.AdminAPI
 	if !admin.Enabled {
@@ -222,6 +233,8 @@ func tailnetAdminConfigFromFeature(tailnet config.TailscaleConfig) (tailnetpkg.A
 		Scopes:            append([]string{}, admin.Scopes...),
 	}, true
 }
+
+// defaultTailnetHostname implements the default tailnet hostname operation.
 func defaultTailnetHostname() string {
 	host, err := os.Hostname()
 	if err != nil || strings.TrimSpace(host) == "" {
@@ -229,6 +242,8 @@ func defaultTailnetHostname() string {
 	}
 	return "tastecode-" + sanitizeTailnetHostname(host)
 }
+
+// sanitizeTailnetHostname implements the sanitize tailnet hostname operation.
 func sanitizeTailnetHostname(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	var b strings.Builder

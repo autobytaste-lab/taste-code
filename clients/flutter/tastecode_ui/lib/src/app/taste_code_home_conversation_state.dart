@@ -180,15 +180,9 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         if (!sameWorkspacePath(chat.workspacePath, workspace)) {
           return;
         }
-        final assistant = chat.activeAssistant ??
-            (chat.isReusableEmptyChat
-                ? ChatMessage.assistant('Restored recent workforce activity.')
-                : null);
+        final assistant = chat.activeAssistant;
         if (assistant == null) {
           return;
-        }
-        if (chat.activeAssistant == null) {
-          chat.messages.add(assistant);
         }
         assistant.workforce = workforce;
         _appendWorkforceCompletionReportIfReady(chat, assistant, workforce);

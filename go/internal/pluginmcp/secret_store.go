@@ -10,6 +10,7 @@ import (
 
 const FileSecretStoreName = "plugin-mcp-secrets.json"
 
+// SecretStorePath implements the secret store path operation.
 func SecretStorePath(configHome string) string {
 	configHome = strings.TrimSpace(configHome)
 	if configHome == "" {
@@ -18,6 +19,7 @@ func SecretStorePath(configHome string) string {
 	return filepath.Join(configHome, FileSecretStoreName)
 }
 
+// LoadFileSecretStore loads data for file secret store.
 func LoadFileSecretStore(path string) (map[string]string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -48,6 +50,7 @@ func LoadFileSecretStore(path string) (map[string]string, error) {
 	return values, nil
 }
 
+// WriteFileSecretStore writes data for file secret store.
 func WriteFileSecretStore(path string, values map[string]string) error {
 	path = strings.TrimSpace(path)
 	if path == "" {

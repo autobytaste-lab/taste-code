@@ -21,14 +21,17 @@ type workspaceRegistryFile struct {
 	Workspaces []WorkspaceEntry `json:"workspaces"`
 }
 
+// newWorkspaceRegistry implements the new workspace registry operation.
 func newWorkspaceRegistry(configHome string) workspaceRegistry {
 	return workspaceRegistry{configHome: webUIConfigHome(configHome)}
 }
 
+// workspaceRegistryPath implements the workspace registry path operation.
 func workspaceRegistryPath(configHome string) string {
 	return filepath.Join(webUIConfigHome(configHome), "workspaces.json")
 }
 
+// workspaceRegistry.List lists list for the workspaceRegistry receiver.
 func (r workspaceRegistry) List() ([]WorkspaceEntry, error) {
 	file, err := r.read()
 	if err != nil {
@@ -37,6 +40,7 @@ func (r workspaceRegistry) List() ([]WorkspaceEntry, error) {
 	return sanitizeWorkspaceEntries(file.Workspaces), nil
 }
 
+// workspaceRegistry.Upsert implements the upsert operation for the workspaceRegistry receiver.
 func (r workspaceRegistry) Upsert(name string, path string) (WorkspaceEntry, []WorkspaceEntry, error) {
 	entry, err := normalizeWorkspaceEntry(name, path)
 	if err != nil {
@@ -64,6 +68,7 @@ func (r workspaceRegistry) Upsert(name string, path string) (WorkspaceEntry, []W
 	return entry, entries, nil
 }
 
+// workspaceRegistry.Remove removes remove for the workspaceRegistry receiver.
 func (r workspaceRegistry) Remove(path string) (WorkspaceEntry, []WorkspaceEntry, bool, error) {
 	cleanPath, err := normalizeWorkspaceRemovalPath(path)
 	if err != nil {
@@ -91,6 +96,7 @@ func (r workspaceRegistry) Remove(path string) (WorkspaceEntry, []WorkspaceEntry
 	return removedEntry, next, removed, nil
 }
 
+// workspaceRegistry.read implements the read operation for the workspaceRegistry receiver.
 func (r workspaceRegistry) read() (workspaceRegistryFile, error) {
 	path := workspaceRegistryPath(r.configHome)
 	data, err := os.ReadFile(path)
@@ -110,6 +116,7 @@ func (r workspaceRegistry) read() (workspaceRegistryFile, error) {
 	return file, nil
 }
 
+// workspaceRegistry.write implements the write operation for the workspaceRegistry receiver.
 func (r workspaceRegistry) write(file workspaceRegistryFile) error {
 	path := workspaceRegistryPath(r.configHome)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -126,6 +133,7 @@ func (r workspaceRegistry) write(file workspaceRegistryFile) error {
 	return nil
 }
 
+// normalizeWorkspaceEntry implements the normalize workspace entry operation.
 func normalizeWorkspaceEntry(name string, path string) (WorkspaceEntry, error) {
 	abs, err := normalizeWorkspaceRemovalPath(path)
 	if err != nil {
@@ -148,6 +156,7 @@ func normalizeWorkspaceEntry(name string, path string) (WorkspaceEntry, error) {
 	return WorkspaceEntry{Name: cleanName, Path: abs}, nil
 }
 
+// normalizeWorkspaceRemovalPath implements the normalize workspace removal path operation.
 func normalizeWorkspaceRemovalPath(path string) (string, error) {
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
@@ -163,6 +172,7 @@ func normalizeWorkspaceRemovalPath(path string) (string, error) {
 	return filepath.Clean(abs), nil
 }
 
+// sanitizeWorkspaceEntries implements the sanitize workspace entries operation.
 func sanitizeWorkspaceEntries(entries []WorkspaceEntry) []WorkspaceEntry {
 	result := make([]WorkspaceEntry, 0, len(entries))
 	seen := make(map[string]struct{})
@@ -186,10 +196,12 @@ func sanitizeWorkspaceEntries(entries []WorkspaceEntry) []WorkspaceEntry {
 	return result
 }
 
+// sameFilesystemPath implements the same filesystem path operation.
 func sameFilesystemPath(a string, b string) bool {
 	return filesystemPathKey(a) == filesystemPathKey(b)
 }
 
+// filesystemPathKey implements the filesystem path key operation.
 func filesystemPathKey(path string) string {
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "." {

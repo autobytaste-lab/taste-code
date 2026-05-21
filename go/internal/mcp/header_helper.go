@@ -47,6 +47,7 @@ func RunHeadersHelper(ctx context.Context, command string) (map[string]string, e
 	return headers, nil
 }
 
+// headersHelperShell implements the headers helper shell operation.
 func headersHelperShell() (string, string) {
 	if runtime.GOOS == "windows" {
 		return "cmd", "/C"
@@ -54,6 +55,7 @@ func headersHelperShell() (string, string) {
 	return "sh", "-c"
 }
 
+// ParseHeadersHelperOutput parses input for headers helper output.
 func ParseHeadersHelperOutput(output []byte) (map[string]string, error) {
 	trimmed := bytes.TrimSpace(output)
 	if len(trimmed) == 0 {

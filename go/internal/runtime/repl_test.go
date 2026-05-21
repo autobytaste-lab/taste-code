@@ -37,6 +37,8 @@ func TestExecuteREPL_executesPythonCode(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_executesPythonAlias verifies the behavior covered by execute rep executes
+// python alias.
 func TestExecuteREPL_executesPythonAlias(t *testing.T) {
 	t.Parallel()
 
@@ -55,6 +57,8 @@ func TestExecuteREPL_executesPythonAlias(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_executesJavaScriptCode verifies the behavior covered by execute rep executes
+// java script code.
 func TestExecuteREPL_executesJavaScriptCode(t *testing.T) {
 	t.Parallel()
 
@@ -77,6 +81,8 @@ func TestExecuteREPL_executesJavaScriptCode(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_executesJavaScriptAlias verifies the behavior covered by execute rep
+// executes java script alias.
 func TestExecuteREPL_executesJavaScriptAlias(t *testing.T) {
 	t.Parallel()
 
@@ -95,6 +101,7 @@ func TestExecuteREPL_executesJavaScriptAlias(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_executesBashCode verifies the behavior covered by execute rep executes bash code.
 func TestExecuteREPL_executesBashCode(t *testing.T) {
 	t.Parallel()
 
@@ -117,6 +124,8 @@ func TestExecuteREPL_executesBashCode(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_executesShellAlias verifies the behavior covered by execute rep executes
+// shell alias.
 func TestExecuteREPL_executesShellAlias(t *testing.T) {
 	t.Parallel()
 
@@ -156,6 +165,8 @@ func TestExecuteREPL_emptyCode(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_unsupportedLanguage verifies the behavior covered by execute rep unsupported
+// language.
 func TestExecuteREPL_unsupportedLanguage(t *testing.T) {
 	t.Parallel()
 
@@ -175,6 +186,7 @@ func TestExecuteREPL_unsupportedLanguage(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_timeout verifies the behavior covered by execute rep timeout.
 func TestExecuteREPL_timeout(t *testing.T) {
 	t.Parallel()
 
@@ -217,6 +229,7 @@ func TestExecuteREPL_nonzeroExitCode(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_capturesStderr verifies the behavior covered by execute rep captures stderr.
 func TestExecuteREPL_capturesStderr(t *testing.T) {
 	t.Parallel()
 
@@ -239,6 +252,7 @@ func TestExecuteREPL_capturesStderr(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_durationTracked verifies the behavior covered by execute rep duration tracked.
 func TestExecuteREPL_durationTracked(t *testing.T) {
 	t.Parallel()
 
@@ -259,6 +273,7 @@ func TestExecuteREPL_durationTracked(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_noTimeout verifies the behavior covered by execute rep no timeout.
 func TestExecuteREPL_noTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -300,6 +315,8 @@ func TestExecuteREPL_caseInsensitiveLanguage(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_whitespacePaddedLanguage verifies the behavior covered by execute rep
+// whitespace padded language.
 func TestExecuteREPL_whitespacePaddedLanguage(t *testing.T) {
 	t.Parallel()
 
@@ -362,6 +379,7 @@ func TestReplOutput_MarshalJSON(t *testing.T) {
 	}
 }
 
+// TestReplOutput_ToJSON verifies the behavior covered by repl output to json.
 func TestReplOutput_ToJSON(t *testing.T) {
 	t.Parallel()
 
@@ -403,6 +421,7 @@ func TestResolveREPLRuntime_python(t *testing.T) {
 	}
 }
 
+// TestResolveREPLRuntime_javascript verifies the behavior covered by resolve repl runtime javascript.
 func TestResolveREPLRuntime_javascript(t *testing.T) {
 	t.Parallel()
 
@@ -418,6 +437,7 @@ func TestResolveREPLRuntime_javascript(t *testing.T) {
 	}
 }
 
+// TestResolveREPLRuntime_bash verifies the behavior covered by resolve repl runtime bash.
 func TestResolveREPLRuntime_bash(t *testing.T) {
 	t.Parallel()
 
@@ -433,6 +453,8 @@ func TestResolveREPLRuntime_bash(t *testing.T) {
 	}
 }
 
+// TestResolveREPLRuntime_unsupported verifies the behavior covered by resolve repl runtime
+// unsupported.
 func TestResolveREPLRuntime_unsupported(t *testing.T) {
 	t.Parallel()
 
@@ -445,6 +467,8 @@ func TestResolveREPLRuntime_unsupported(t *testing.T) {
 	}
 }
 
+// TestResolveREPLRuntime_caseInsensitive verifies the behavior covered by resolve repl runtime
+// case insensitive.
 func TestResolveREPLRuntime_caseInsensitive(t *testing.T) {
 	t.Parallel()
 
@@ -471,6 +495,7 @@ func TestDetectFirstCommand_findsBash(t *testing.T) {
 	}
 }
 
+// TestDetectFirstCommand_notFound verifies the behavior covered by detect first command not found.
 func TestDetectFirstCommand_notFound(t *testing.T) {
 	t.Parallel()
 
@@ -503,6 +528,8 @@ func TestExecuteREPL_largeOutput(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_concurrentStdoutAndStderr verifies the behavior covered by execute rep
+// concurrent stdout and stderr.
 func TestExecuteREPL_concurrentStdoutAndStderr(t *testing.T) {
 	t.Parallel()
 
@@ -525,6 +552,8 @@ func TestExecuteREPL_concurrentStdoutAndStderr(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_contextAlreadyCancelled verifies the behavior covered by execute rep context
+// already cancelled.
 func TestExecuteREPL_contextAlreadyCancelled(t *testing.T) {
 	t.Parallel()
 
@@ -542,6 +571,7 @@ func TestExecuteREPL_contextAlreadyCancelled(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_multilinePython verifies the behavior covered by execute rep multiline python.
 func TestExecuteREPL_multilinePython(t *testing.T) {
 	t.Parallel()
 
@@ -561,6 +591,8 @@ func TestExecuteREPL_multilinePython(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_multilineJavaScript verifies the behavior covered by execute rep multiline
+// java script.
 func TestExecuteREPL_multilineJavaScript(t *testing.T) {
 	t.Parallel()
 
@@ -580,6 +612,8 @@ func TestExecuteREPL_multilineJavaScript(t *testing.T) {
 	}
 }
 
+// TestExecuteREPL_specialCharactersInCode verifies the behavior covered by execute rep special
+// characters in code.
 func TestExecuteREPL_specialCharactersInCode(t *testing.T) {
 	t.Parallel()
 
@@ -649,6 +683,7 @@ func TestExecuteREPL_nodeAlias(t *testing.T) {
 	}
 }
 
+// TestResolveREPLRuntime_nodeAlias verifies the behavior covered by resolve repl runtime node alias.
 func TestResolveREPLRuntime_nodeAlias(t *testing.T) {
 	t.Parallel()
 

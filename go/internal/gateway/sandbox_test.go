@@ -2,6 +2,8 @@ package gateway
 
 import "testing"
 
+// TestSandboxAdapterReportsMacOSOrDegraded verifies the behavior covered by sandbox adapter
+// reports mac os or degraded.
 func TestSandboxAdapterReportsMacOSOrDegraded(t *testing.T) {
 	adapter := NewDefaultSandboxAdapter()
 	status := adapter.Status()

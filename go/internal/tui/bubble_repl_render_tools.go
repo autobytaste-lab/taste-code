@@ -9,10 +9,13 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+// renderCodeReviewDiffBlock implements the render code review diff block operation.
 func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
 	return renderCodeReviewDiffBlockWithFrame(entry, width, 0)
 }
 
+// renderCodeReviewDiffBlockWithFrame implements the render code review diff block with frame
+// operation.
 func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	var lines []string
 	statusRenderedFirst := entry.Streaming && entry.Finish == ""
@@ -48,6 +51,7 @@ func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int)
 	return lines
 }
 
+// renderTurnPreviewImages implements the render turn preview images operation.
 func renderTurnPreviewImages(paths []string, width int) []string {
 	paths = uniqueStrings(paths)
 	if len(paths) == 0 {
@@ -69,6 +73,7 @@ func renderTurnPreviewImages(paths []string, width int) []string {
 	return lines
 }
 
+// renderChangedFilesSummary implements the render changed files summary operation.
 func renderChangedFilesSummary(files []string, stats []changedFileSummary, width int) []string {
 	stats = normalizeChangedFileSummaries(stats, files)
 	if len(stats) == 0 {
@@ -86,6 +91,7 @@ func renderChangedFilesSummary(files []string, stats []changedFileSummary, width
 	return lines
 }
 
+// renderChangedFileSummaryLine implements the render changed file summary line operation.
 func renderChangedFileSummaryLine(stat changedFileSummary, width int) string {
 	width = max(20, width)
 	addText := fmt.Sprintf("  +%d", stat.Added)
@@ -100,6 +106,7 @@ func renderChangedFileSummaryLine(stat changedFileSummary, width int) string {
 		changedFileSummaryLineStyle.Render(padding)
 }
 
+// renderCodeReviewDiffLine implements the render code review diff line operation.
 func renderCodeReviewDiffLine(line string, width int) string {
 	line = fitLine(line, width)
 	display := "  " + line
@@ -116,6 +123,7 @@ func renderCodeReviewDiffLine(line string, width int) string {
 	}
 }
 
+// looksLikeCodeReviewDiff implements the looks like code review diff operation.
 func looksLikeCodeReviewDiff(content string) bool {
 	if strings.TrimSpace(content) == "" {
 		return false
@@ -140,6 +148,7 @@ func looksLikeCodeReviewDiff(content string) bool {
 	return hasAdd && hasRemove
 }
 
+// renderErrorBlock implements the render error block operation.
 func renderErrorBlock(entry bubbleEntry, width int) []string {
 	var lines []string
 	contentWidth := max(1, width-2)
@@ -159,10 +168,12 @@ func renderErrorBlock(entry bubbleEntry, width int) []string {
 	return lines
 }
 
+// renderToolBlock implements the render tool block operation.
 func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
 	return renderToolBlockWithFrame(entry, width, showOutput, 0)
 }
 
+// renderToolSectionWithFrame implements the render tool section with frame operation.
 func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput bool, frame int) []string {
 	if len(entries) == 0 {
 		return nil
@@ -185,6 +196,7 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 	return lines
 }
 
+// renderCollapsedTodoToolRows implements the render collapsed todo tool rows operation.
 func renderCollapsedTodoToolRows(entries []bubbleEntry, width int, frame int) []string {
 	var lines []string
 	todoIndex := 0
@@ -223,6 +235,7 @@ type toolLoopAggregateSummary struct {
 	DetailEntry *bubbleEntry
 }
 
+// buildToolLoopAggregateSummary implements the build tool loop aggregate summary operation.
 func buildToolLoopAggregateSummary(entries []bubbleEntry) toolLoopAggregateSummary {
 	summary := toolLoopAggregateSummary{Total: len(entries), Status: "done", Phase: "Tools"}
 	if len(entries) == 0 {
@@ -265,10 +278,12 @@ func buildToolLoopAggregateSummary(entries []bubbleEntry) toolLoopAggregateSumma
 	return summary
 }
 
+// aggregateToolPhase implements the aggregate tool phase operation.
 func aggregateToolPhase(entry bubbleEntry, status string) string {
 	return "Tools"
 }
 
+// aggregateToolDetail implements the aggregate tool detail operation.
 func aggregateToolDetail(entries []bubbleEntry, summary toolLoopAggregateSummary) string {
 	if summary.DetailEntry != nil {
 		if detail := aggregateToolEntryLabel(*summary.DetailEntry); detail != "" {
@@ -301,6 +316,7 @@ func aggregateToolDetail(entries []bubbleEntry, summary toolLoopAggregateSummary
 	return detail
 }
 
+// aggregateToolEntryLabel implements the aggregate tool entry label operation.
 func aggregateToolEntryLabel(entry bubbleEntry) string {
 	name := displayToolName(entry.ToolName)
 	if entry.Running && isBashToolName(entry.ToolName) {
@@ -315,6 +331,7 @@ func aggregateToolEntryLabel(entry bubbleEntry) string {
 	return name
 }
 
+// renderToolLoopAggregateRow implements the render tool loop aggregate row operation.
 func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) string {
 	summary := buildToolLoopAggregateSummary(entries)
 	glyph := "◆"
@@ -364,6 +381,7 @@ func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) str
 	return fitLine(line, max(1, width))
 }
 
+// toolCountLabel implements the tool count label operation.
 func toolCountLabel(count int) string {
 	if count == 1 {
 		return "1 tool"
@@ -371,6 +389,7 @@ func toolCountLabel(count int) string {
 	return fmt.Sprintf("%d tools", count)
 }
 
+// groupToolEntries implements the group tool entries operation.
 func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
 	groups := make([]toolEntryGroup, 0, len(entries))
 	exploring := make([]bubbleEntry, 0)
@@ -395,6 +414,7 @@ func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
 	return groups
 }
 
+// renderToolGroupWithFrame implements the render tool group with frame operation.
 func renderToolGroupWithFrame(group toolEntryGroup, width int, showOutput bool, frame int, index int, total int) []string {
 	if len(group.Entries) == 0 {
 		return nil
@@ -405,6 +425,7 @@ func renderToolGroupWithFrame(group toolEntryGroup, width int, showOutput bool, 
 	return renderToolBlockRowWithFrame(group.Entries[0], width, showOutput, frame, index, total)
 }
 
+// renderToolSectionHeader implements the render tool section header operation.
 func renderToolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup, frame int) string {
 	label := toolSectionHeader(entries, groups)
 	if label == "" {
@@ -422,6 +443,7 @@ func renderToolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup, fra
 	return header + mutedStyle.Render("  ·  ") + strings.Join(stats, mutedStyle.Render("  ·  "))
 }
 
+// toolSectionHeader implements the tool section header operation.
 func toolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup) string {
 	if len(groups) <= 1 {
 		return ""
@@ -440,6 +462,7 @@ func toolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup) string {
 	return fmt.Sprintf("%s  %d", label, len(entries))
 }
 
+// toolSectionStatusParts implements the tool section status parts operation.
 func toolSectionStatusParts(entries []bubbleEntry, frame int) []string {
 	running := 0
 	failed := 0
@@ -461,6 +484,7 @@ func toolSectionStatusParts(entries []bubbleEntry, frame int) []string {
 	return parts
 }
 
+// toolSectionRunningPhase implements the tool section running phase operation.
 func toolSectionRunningPhase(entries []bubbleEntry) string {
 	phase := ""
 	for _, entry := range entries {
@@ -479,6 +503,7 @@ func toolSectionRunningPhase(entries []bubbleEntry) string {
 	return phase
 }
 
+// trimTrailingBlankLines implements the trim trailing blank lines operation.
 func trimTrailingBlankLines(lines []string) []string {
 	end := len(lines)
 	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
@@ -487,10 +512,12 @@ func trimTrailingBlankLines(lines []string) []string {
 	return lines[:end]
 }
 
+// renderToolBlockWithFrame implements the render tool block with frame operation.
 func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, frame int) []string {
 	return renderToolBlockRowWithFrame(entry, width, showOutput, frame, 0, 0)
 }
 
+// renderExploringToolGroupWithFrame implements the render exploring tool group with frame operation.
 func renderExploringToolGroupWithFrame(entries []bubbleEntry, width int, showOutput bool, frame int, index int, total int) []string {
 	running := 0
 	failed := 0
@@ -554,6 +581,7 @@ func renderExploringToolGroupWithFrame(entries []bubbleEntry, width int, showOut
 	return lines
 }
 
+// exploringGroupMeta implements the exploring group meta operation.
 func exploringGroupMeta(entries []bubbleEntry, index int, total int) string {
 	parts := make([]string, 0, 2)
 	if index > 0 && total > 1 {
@@ -563,6 +591,7 @@ func exploringGroupMeta(entries []bubbleEntry, index int, total int) string {
 	return strings.Join(parts, "  ·  ")
 }
 
+// exploringGroupDetail implements the exploring group detail operation.
 func exploringGroupDetail(entries []bubbleEntry) string {
 	labels := make([]string, 0, min(3, len(entries)))
 	for _, entry := range entries {
@@ -584,6 +613,7 @@ func exploringGroupDetail(entries []bubbleEntry) string {
 	return detail
 }
 
+// explorationToolDetail implements the exploration tool detail operation.
 func explorationToolDetail(entry bubbleEntry) string {
 	name := displayToolName(entry.ToolName)
 	if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
@@ -592,6 +622,7 @@ func explorationToolDetail(entry bubbleEntry) string {
 	return name
 }
 
+// isExplorationToolName implements the is exploration tool name operation.
 func isExplorationToolName(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "read_file", "read", "read_mcp_resource", "list_mcp_resources",
@@ -602,6 +633,7 @@ func isExplorationToolName(name string) bool {
 	}
 }
 
+// renderToolBlockRowWithFrame implements the render tool block row with frame operation.
 func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, frame int, index int, total int) []string {
 	rawName := defaultString(entry.ToolName, "tool")
 	name := displayToolName(rawName)
@@ -700,6 +732,7 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 	return lines
 }
 
+// isBashToolName implements the is bash tool name operation.
 func isBashToolName(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "bash", "run_shell_command", "shell", "powershell":
@@ -709,6 +742,7 @@ func isBashToolName(name string) bool {
 	}
 }
 
+// renderBashToolLine implements the render bash tool line operation.
 func renderBashToolLine(line string, width int) string {
 	line = fitLine(line, max(1, width))
 	trimmed := strings.TrimSpace(line)
@@ -724,6 +758,7 @@ func renderBashToolLine(line string, width int) string {
 	}
 }
 
+// isTodoToolName implements the is todo tool name operation.
 func isTodoToolName(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "todowrite", "todo_write", "todos", "todo":
@@ -733,10 +768,12 @@ func isTodoToolName(name string) bool {
 	}
 }
 
+// renderTodoToolLine implements the render todo tool line operation.
 func renderTodoToolLine(line string) string {
 	return todoToolLineStyle(line).Render(line)
 }
 
+// todoToolLineStyle implements the todo tool line style operation.
 func todoToolLineStyle(line string) lipgloss.Style {
 	trimmed := strings.TrimSpace(line)
 	switch {
@@ -757,6 +794,7 @@ func todoToolLineStyle(line string) lipgloss.Style {
 	}
 }
 
+// toolHeaderMeta implements the tool header meta operation.
 func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
 	var parts []string
 	if index > 0 && total > 1 {
@@ -778,6 +816,7 @@ func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
 	return strings.Join(parts, "  ·  ")
 }
 
+// animatedToolName implements the animated tool name operation.
 func animatedToolName(name string, frame int, running bool) string {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -789,10 +828,12 @@ func animatedToolName(name string, frame int, running bool) string {
 	return gradientText(name, 1, []lipgloss.Color{"#E3C75F"})
 }
 
+// runningToolCallRevealText implements the running tool call reveal text operation.
 func runningToolCallRevealText(text string, frame int) string {
 	return revealText(text, frame, runningRevealPalette())
 }
 
+// revealText implements the reveal text operation.
 func revealText(text string, frame int, palette []lipgloss.Color) string {
 	if len(palette) == 0 || text == "" {
 		return text
@@ -812,6 +853,7 @@ func revealText(text string, frame int, palette []lipgloss.Color) string {
 	return b.String()
 }
 
+// runningRevealPalette implements the running reveal palette operation.
 func runningRevealPalette() []lipgloss.Color {
 	// Terminal adaptation of the referenced CSS reveal:
 	// light gray text, bright white center, light gray text, swept left-to-right by frame.
@@ -826,6 +868,7 @@ func runningRevealPalette() []lipgloss.Color {
 	}
 }
 
+// gradientText implements the gradient text operation.
 func gradientText(text string, offset int, palette []lipgloss.Color) string {
 	if len(palette) == 0 {
 		return text
@@ -838,6 +881,7 @@ func gradientText(text string, offset int, palette []lipgloss.Color) string {
 	return b.String()
 }
 
+// toolHeaderDetail implements the tool header detail operation.
 func toolHeaderDetail(rawName string, entry bubbleEntry) string {
 	token := strings.ToLower(strings.TrimSpace(rawName))
 	input, _ := parseJSONMap(entry.ToolInput)
@@ -875,11 +919,13 @@ func toolHeaderDetail(rawName string, entry bubbleEntry) string {
 	return ""
 }
 
+// toolRunningStatusStyle implements the tool running status style operation.
 func toolRunningStatusStyle(frame int) lipgloss.Style {
 	palette := runningRevealPalette()
 	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame+3, len(palette))])
 }
 
+// firstToolHeaderString implements the first tool header string operation.
 func firstToolHeaderString(input, output map[string]interface{}, keys ...string) string {
 	for _, source := range []map[string]interface{}{input, output} {
 		if source == nil {
@@ -892,6 +938,7 @@ func firstToolHeaderString(input, output map[string]interface{}, keys ...string)
 	return ""
 }
 
+// compactToolHeaderPath implements the compact tool header path operation.
 func compactToolHeaderPath(value string) string {
 	value = strings.Trim(strings.TrimSpace(value), `"'`)
 	if value == "" {
@@ -903,6 +950,7 @@ func compactToolHeaderPath(value string) string {
 	return value
 }
 
+// toolHeaderTodoCount implements the tool header todo count operation.
 func toolHeaderTodoCount(input, output map[string]interface{}) int {
 	for _, source := range []map[string]interface{}{input, output} {
 		if source == nil {
@@ -915,11 +963,14 @@ func toolHeaderTodoCount(input, output map[string]interface{}) int {
 	return 0
 }
 
+// isBrowserPreviewToolName implements the is browser preview tool name operation.
 func isBrowserPreviewToolName(name string) bool {
 	token := strings.ToLower(strings.TrimSpace(name))
 	return token == "browser_screenshot"
 }
 
+// bubbleREPLModel.recordPreviewImagesFromToolEntry implements the record preview images from
+// tool entry operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) recordPreviewImagesFromToolEntry(entry bubbleEntry) {
 	if entry.Running || entry.IsError || !isBrowserPreviewToolName(entry.ToolName) {
 		return
@@ -934,10 +985,12 @@ func (m *bubbleREPLModel) recordPreviewImagesFromToolEntry(entry bubbleEntry) {
 	m.applyTurnChangedFilesToSummary()
 }
 
+// changedFilesFromToolEntry implements the changed files from tool entry operation.
 func changedFilesFromToolEntry(entry bubbleEntry) []string {
 	return changedFilePathsFromSummaries(changedFileSummariesFromToolEntry(entry))
 }
 
+// changedFileSummariesFromToolEntry implements the changed file summaries from tool entry operation.
 func changedFileSummariesFromToolEntry(entry bubbleEntry) []changedFileSummary {
 	token := strings.ToLower(strings.TrimSpace(entry.ToolName))
 	input, _ := parseJSONMap(entry.ToolInput)
@@ -961,6 +1014,7 @@ func changedFileSummariesFromToolEntry(entry bubbleEntry) []changedFileSummary {
 	return normalizeChangedFileSummaries(stats, nil)
 }
 
+// appendChangedFileSummaryFields implements the append changed file summary fields operation.
 func appendChangedFileSummaryFields(stats []changedFileSummary, source map[string]interface{}, names ...string) []changedFileSummary {
 	if source == nil {
 		return stats
@@ -978,6 +1032,7 @@ func appendChangedFileSummaryFields(stats []changedFileSummary, source map[strin
 	return stats
 }
 
+// appendChangedFileSummaryValue implements the append changed file summary value operation.
 func appendChangedFileSummaryValue(stats []changedFileSummary, raw interface{}) []changedFileSummary {
 	switch typed := raw.(type) {
 	case []interface{}:
@@ -1000,6 +1055,7 @@ func appendChangedFileSummaryValue(stats []changedFileSummary, raw interface{}) 
 	return stats
 }
 
+// changedFilePathFromMap implements the changed file path from map operation.
 func changedFilePathFromMap(source map[string]interface{}) string {
 	if source == nil {
 		return ""
@@ -1013,6 +1069,7 @@ func changedFilePathFromMap(source map[string]interface{}) string {
 	return ""
 }
 
+// changedFileSummaryHasLineStats implements the changed file summary has line stats operation.
 func changedFileSummaryHasLineStats(stats []changedFileSummary, path string) bool {
 	path = normalizeChangedFilePath(path)
 	if path == "" {
@@ -1026,6 +1083,7 @@ func changedFileSummaryHasLineStats(stats []changedFileSummary, path string) boo
 	return false
 }
 
+// isFileMutationToolName implements the is file mutation tool name operation.
 func isFileMutationToolName(name string) bool {
 	token := strings.ToLower(strings.TrimSpace(name))
 	switch token {
@@ -1038,6 +1096,7 @@ func isFileMutationToolName(name string) bool {
 	}
 }
 
+// appendUniqueStrings implements the append unique strings operation.
 func appendUniqueStrings(items []string, values ...string) []string {
 	for _, value := range normalizeChangedFileList(values) {
 		if !containsString(items, value) {
@@ -1047,6 +1106,7 @@ func appendUniqueStrings(items []string, values ...string) []string {
 	return items
 }
 
+// mergeChangedFileSummaries implements the merge changed file summaries operation.
 func mergeChangedFileSummaries(items []changedFileSummary, values ...changedFileSummary) []changedFileSummary {
 	merged := make(map[string]changedFileSummary, len(items)+len(values))
 	for _, item := range append(append([]changedFileSummary(nil), items...), values...) {
@@ -1070,6 +1130,7 @@ func mergeChangedFileSummaries(items []changedFileSummary, values ...changedFile
 	return out
 }
 
+// normalizeChangedFileSummaries implements the normalize changed file summaries operation.
 func normalizeChangedFileSummaries(stats []changedFileSummary, fallbackFiles []string) []changedFileSummary {
 	var merged []changedFileSummary
 	merged = mergeChangedFileSummaries(merged, stats...)
@@ -1079,6 +1140,7 @@ func normalizeChangedFileSummaries(stats []changedFileSummary, fallbackFiles []s
 	return merged
 }
 
+// changedFilePathsFromSummaries implements the changed file paths from summaries operation.
 func changedFilePathsFromSummaries(stats []changedFileSummary) []string {
 	paths := make([]string, 0, len(stats))
 	for _, stat := range normalizeChangedFileSummaries(stats, nil) {
@@ -1087,6 +1149,7 @@ func changedFilePathsFromSummaries(stats []changedFileSummary) []string {
 	return paths
 }
 
+// changedLineTotals implements the changed line totals operation.
 func changedLineTotals(source map[string]interface{}) (int, int) {
 	if source == nil {
 		return 0, 0
@@ -1104,6 +1167,7 @@ func changedLineTotals(source map[string]interface{}) (int, int) {
 	return added, removed
 }
 
+// structuredPatchLineTotals implements the structured patch line totals operation.
 func structuredPatchLineTotals(source map[string]interface{}) (int, int) {
 	patch := arrayField(source, "structuredPatch", "structured_patch")
 	if len(patch) == 0 {
@@ -1130,6 +1194,7 @@ func structuredPatchLineTotals(source map[string]interface{}) (int, int) {
 	return added, removed
 }
 
+// countContentLines implements the count content lines operation.
 func countContentLines(content string) int {
 	content = strings.TrimRight(content, "\n")
 	if content == "" {
@@ -1138,6 +1203,7 @@ func countContentLines(content string) int {
 	return len(strings.Split(content, "\n"))
 }
 
+// normalizeChangedFileList implements the normalize changed file list operation.
 func normalizeChangedFileList(files []string) []string {
 	out := make([]string, 0, len(files))
 	for _, file := range files {
@@ -1151,6 +1217,7 @@ func normalizeChangedFileList(files []string) []string {
 	return out
 }
 
+// normalizeChangedFilePath implements the normalize changed file path operation.
 func normalizeChangedFilePath(file string) string {
 	file = strings.Trim(strings.TrimSpace(file), `"'`)
 	if file == "" || file == "." || file == "/" {
@@ -1160,6 +1227,7 @@ func normalizeChangedFilePath(file string) string {
 	return file
 }
 
+// toolParallelLabel implements the tool parallel label operation.
 func toolParallelLabel(entry bubbleEntry) string {
 	if entry.ParallelIndex > 0 && entry.ParallelTotal > 1 {
 		return fmt.Sprintf("parallel %d/%d", entry.ParallelIndex, entry.ParallelTotal)
@@ -1167,6 +1235,7 @@ func toolParallelLabel(entry bubbleEntry) string {
 	return "parallel"
 }
 
+// animatedPhaseLabel implements the animated phase label operation.
 func animatedPhaseLabel(phase string, frame int) string {
 	phase = strings.TrimSpace(phase)
 	if phase == "" {
@@ -1175,6 +1244,7 @@ func animatedPhaseLabel(phase string, frame int) string {
 	return revealText(phase, frame, runningRevealPalette())
 }
 
+// toolPhaseLabel implements the tool phase label operation.
 func toolPhaseLabel(name string) string {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "read_file", "read", "read_mcp_resource", "list_mcp_resources":
@@ -1198,6 +1268,7 @@ func toolPhaseLabel(name string) string {
 	}
 }
 
+// isAskUserQuestionTool implements the is ask user question tool operation.
 func isAskUserQuestionTool(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "ask_user_question", "askuserquestion":
@@ -1207,6 +1278,7 @@ func isAskUserQuestionTool(name string) bool {
 	}
 }
 
+// isFileChangeTool implements the is file change tool operation.
 func isFileChangeTool(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "write_file", "write", "edit_file", "edit":
@@ -1216,6 +1288,7 @@ func isFileChangeTool(name string) bool {
 	}
 }
 
+// renderToolDiffLine implements the render tool diff line operation.
 func renderToolDiffLine(line string, compact bool, width int) string {
 	trimmed := strings.TrimSpace(line)
 	switch {
@@ -1242,6 +1315,7 @@ func renderToolDiffLine(line string, compact bool, width int) string {
 	}
 }
 
+// renderCompactDiffChangedLine implements the render compact diff changed line operation.
 func renderCompactDiffChangedLine(line string, kind byte, width int) string {
 	gutterFg := lipgloss.Color("#18B35E")
 	bg := diffAddBgColor
@@ -1263,6 +1337,7 @@ func renderCompactDiffChangedLine(line string, kind byte, width int) string {
 	return out.String()
 }
 
+// splitNumberedDiffCode implements the split numbered diff code operation.
 func splitNumberedDiffCode(line string) (string, string, bool) {
 	pipe := strings.Index(line, "|")
 	if pipe < 0 {
@@ -1275,6 +1350,7 @@ func splitNumberedDiffCode(line string) (string, string, bool) {
 	return line[:codeStart], line[codeStart:], true
 }
 
+// compactDiffRowStyle implements the compact diff row style operation.
 func compactDiffRowStyle(fg lipgloss.Color, bg lipgloss.Color, bold bool) lipgloss.Style {
 	style := lipgloss.NewStyle().Foreground(fg).Background(bg)
 	if bold {
@@ -1283,10 +1359,13 @@ func compactDiffRowStyle(fg lipgloss.Color, bg lipgloss.Color, bold bool) lipglo
 	return style
 }
 
+// renderCompactCodeSyntax implements the render compact code syntax operation.
 func renderCompactCodeSyntax(code string) string {
 	return renderCompactCodeSyntaxWithBackground(code, "")
 }
 
+// renderCompactCodeSyntaxWithBackground implements the render compact code syntax with
+// background operation.
 func renderCompactCodeSyntaxWithBackground(code string, bg lipgloss.Color) string {
 	var out strings.Builder
 	runes := []rune(code)
@@ -1366,10 +1445,12 @@ func renderCompactCodeSyntaxWithBackground(code string, bg lipgloss.Color) strin
 	return out.String()
 }
 
+// compactSyntaxStyle implements the compact syntax style operation.
 func compactSyntaxStyle(fg string, bold bool, italic bool) lipgloss.Style {
 	return compactSyntaxStyleWithBackground(fg, "", bold, italic)
 }
 
+// compactSyntaxStyleWithBackground implements the compact syntax style with background operation.
 func compactSyntaxStyleWithBackground(fg string, bg lipgloss.Color, bold bool, italic bool) lipgloss.Style {
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(fg))
 	if bg != "" {
@@ -1384,6 +1465,7 @@ func compactSyntaxStyleWithBackground(fg string, bg lipgloss.Color, bold bool, i
 	return style
 }
 
+// isCompactCodeKeyword implements the is compact code keyword operation.
 func isCompactCodeKeyword(token string) bool {
 	switch token {
 	case "break", "case", "catch", "class", "const", "continue", "default", "defer", "do", "else", "enum", "export", "extends", "fallthrough", "finally", "for", "func", "function", "go", "if", "import", "interface", "let", "map", "package", "range", "return", "select", "struct", "switch", "type", "var", "while":
@@ -1393,6 +1475,7 @@ func isCompactCodeKeyword(token string) bool {
 	}
 }
 
+// nextNonSpaceRune implements the next non space rune operation.
 func nextNonSpaceRune(runes []rune, start int) rune {
 	for i := start; i < len(runes); i++ {
 		if !isCodeWhitespace(runes[i]) {
@@ -1402,42 +1485,52 @@ func nextNonSpaceRune(runes []rune, start int) rune {
 	return 0
 }
 
+// isCodeWhitespace implements the is code whitespace operation.
 func isCodeWhitespace(ch rune) bool {
 	return ch == ' ' || ch == '\t'
 }
 
+// isCodeDigit implements the is code digit operation.
 func isCodeDigit(ch rune) bool {
 	return ch >= '0' && ch <= '9'
 }
 
+// isCodeAlpha implements the is code alpha operation.
 func isCodeAlpha(ch rune) bool {
 	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
 }
 
+// isCodeIdentStart implements the is code ident start operation.
 func isCodeIdentStart(ch rune) bool {
 	return isCodeAlpha(ch) || ch == '_'
 }
 
+// isCodeIdentPart implements the is code ident part operation.
 func isCodeIdentPart(ch rune) bool {
 	return isCodeIdentStart(ch) || isCodeDigit(ch)
 }
 
+// askUserQuestionWaitLabel implements the ask user question wait label operation.
 func askUserQuestionWaitLabel(frame int) string {
 	return "answer needed"
 }
 
+// askUserQuestionPromptCue implements the ask user question prompt cue operation.
 func askUserQuestionPromptCue(frame int) string {
 	return "answer needed - type a choice below"
 }
 
+// askUserQuestionHeaderStyle implements the ask user question header style operation.
 func askUserQuestionHeaderStyle(frame int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
 }
 
+// askUserQuestionLineStyle implements the ask user question line style operation.
 func askUserQuestionLineStyle(frame int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
 }
 
+// askUserQuestionGradientColor implements the ask user question gradient color operation.
 func askUserQuestionGradientColor(frame int) lipgloss.Color {
 	palette := []lipgloss.Color{
 		"#FDE68A",
@@ -1450,6 +1543,7 @@ func askUserQuestionGradientColor(frame int) lipgloss.Color {
 
 const toolOutputPreviewLineLimit = 8
 
+// toolDetailsHiddenInCollapsedRow implements the tool details hidden in collapsed row operation.
 func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
 	if entry.Role != "tool" || entry.Running || entry.IsError {
 		return false
@@ -1470,6 +1564,7 @@ func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
 	return true
 }
 
+// preparedToolOutputDisplayLines implements the prepared tool output display lines operation.
 func preparedToolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int, width int) []string {
 	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
 		return nil
@@ -1498,6 +1593,7 @@ func preparedToolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame in
 	return result
 }
 
+// isMarkdownToolOutputEntry implements the is markdown tool output entry operation.
 func isMarkdownToolOutputEntry(entry bubbleEntry) bool {
 	content := strings.TrimSpace(entry.Content)
 	if content == "" {
@@ -1509,6 +1605,7 @@ func isMarkdownToolOutputEntry(entry bubbleEntry) bool {
 	return false
 }
 
+// toolOutputDisplayLines implements the tool output display lines operation.
 func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
 	if len(entry.ImagePaths) > 0 && !isBrowserPreviewToolName(entry.ToolName) {
 		lines := make([]string, 0, len(entry.ImagePaths)*10+1)
@@ -1622,6 +1719,7 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 	return nil
 }
 
+// hiddenToolDisplayLines implements the hidden tool display lines operation.
 func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []string {
 	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
 	case "bash", "run_shell_command", "shell", "powershell":

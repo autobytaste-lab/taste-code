@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+// TestDefaultEvictionPolicy verifies the behavior covered by default eviction policy.
 func TestDefaultEvictionPolicy(t *testing.T) {
 	p := DefaultEvictionPolicy()
 
@@ -19,6 +20,7 @@ func TestDefaultEvictionPolicy(t *testing.T) {
 	}
 }
 
+// TestNewEvictionPolicy verifies the behavior covered by new eviction policy.
 func TestNewEvictionPolicy(t *testing.T) {
 	p := NewEvictionPolicy()
 	if !p.Equal(DefaultEvictionPolicy()) {
@@ -26,6 +28,7 @@ func TestNewEvictionPolicy(t *testing.T) {
 	}
 }
 
+// TestWithMaxEntries verifies the behavior covered by with max entries.
 func TestWithMaxEntries(t *testing.T) {
 	p := NewEvictionPolicy().WithMaxEntries(100)
 	if p.MaxEntries == nil || *p.MaxEntries != 100 {
@@ -33,6 +36,7 @@ func TestWithMaxEntries(t *testing.T) {
 	}
 }
 
+// TestWithStaleTTLSeconds verifies the behavior covered by with stale ttl seconds.
 func TestWithStaleTTLSeconds(t *testing.T) {
 	d := 60 * time.Minute
 	p := NewEvictionPolicy().WithStaleTTLSeconds(d)
@@ -41,6 +45,7 @@ func TestWithStaleTTLSeconds(t *testing.T) {
 	}
 }
 
+// TestWithAutoRemoveTerminal verifies the behavior covered by with auto remove terminal.
 func TestWithAutoRemoveTerminal(t *testing.T) {
 	p := NewEvictionPolicy().WithAutoRemoveTerminal(true)
 	if !p.AutoRemoveTerminal {
@@ -48,6 +53,7 @@ func TestWithAutoRemoveTerminal(t *testing.T) {
 	}
 }
 
+// TestShouldSweep verifies the behavior covered by should sweep.
 func TestShouldSweep(t *testing.T) {
 	// No max entries — never sweep
 	p := NewEvictionPolicy()
@@ -68,6 +74,7 @@ func TestShouldSweep(t *testing.T) {
 	}
 }
 
+// TestIsStale verifies the behavior covered by is stale.
 func TestIsStale(t *testing.T) {
 	p := NewEvictionPolicy() // default: 30min TTL
 

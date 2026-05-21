@@ -13,6 +13,7 @@ const (
 	GreenMergeReady
 )
 
+// GreenLevel.String returns the string representation used for display and logging.
 func (g GreenLevel) String() string {
 	switch g {
 	case GreenTargetedTests:
@@ -68,6 +69,8 @@ type GreenContractOutcomeSatisfied struct {
 	ObservedLevel GreenLevel
 }
 
+// GreenContractOutcomeSatisfied.IsSatisfied reports whether satisfied for the
+// GreenContractOutcomeSatisfied receiver.
 func (o GreenContractOutcomeSatisfied) IsSatisfied() bool { return true }
 
 // GreenContractOutcomeUnsatisfied means the required level was not met.
@@ -76,4 +79,6 @@ type GreenContractOutcomeUnsatisfied struct {
 	ObservedLevel *GreenLevel
 }
 
+// GreenContractOutcomeUnsatisfied.IsSatisfied reports whether satisfied for the
+// GreenContractOutcomeUnsatisfied receiver.
 func (o GreenContractOutcomeUnsatisfied) IsSatisfied() bool { return false }

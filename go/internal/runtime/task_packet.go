@@ -16,6 +16,7 @@ const (
 	TaskScopeCustom
 )
 
+// TaskScope.String returns the string representation used for display and logging.
 func (s TaskScope) String() string {
 	switch s {
 	case TaskScopeWorkspace:
@@ -61,14 +62,18 @@ type TaskPacketValidationError struct {
 	errors []string
 }
 
+// NewTaskPacketValidationError constructs and returns task packet validation error.
 func NewTaskPacketValidationError(errors []string) *TaskPacketValidationError {
 	return &TaskPacketValidationError{errors: errors}
 }
 
+// TaskPacketValidationError.Errors implements the errors operation for the
+// TaskPacketValidationError receiver.
 func (e *TaskPacketValidationError) Errors() []string {
 	return e.errors
 }
 
+// TaskPacketValidationError.Error returns the error message for this error value.
 func (e *TaskPacketValidationError) Error() string {
 	return strings.Join(e.errors, "; ")
 }
@@ -78,10 +83,12 @@ type ValidatedPacket struct {
 	packet TaskPacket
 }
 
+// ValidatedPacket.Packet implements the packet operation for the ValidatedPacket receiver.
 func (v *ValidatedPacket) Packet() *TaskPacket {
 	return &v.packet
 }
 
+// ValidatedPacket.IntoInner implements the into inner operation for the ValidatedPacket receiver.
 func (v *ValidatedPacket) IntoInner() TaskPacket {
 	return v.packet
 }
@@ -119,6 +126,7 @@ func ValidatePacket(packet TaskPacket) (*ValidatedPacket, error) {
 	return &ValidatedPacket{packet: packet}, nil
 }
 
+// validateRequired implements the validate required operation.
 func validateRequired(field, value string, errors *[]string) {
 	if strings.TrimSpace(value) == "" {
 		*errors = append(*errors, fmt.Sprintf("%s must not be empty", field))

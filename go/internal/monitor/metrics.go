@@ -11,6 +11,7 @@ import (
 
 var eventDurationBucketsMS = []float64{10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000}
 
+// WritePrometheusMetrics writes data for prometheus metrics.
 func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts []EventTypeCount, eventKindCounts []EventKindCount, eventDurations []EventDurationMeasurement, tokenUsage []TokenUsageTotal) {
 	sort.SliceStable(runtimes, func(i, j int) bool {
 		return runtimes[i].RuntimeID < runtimes[j].RuntimeID
@@ -113,6 +114,7 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 	writeLLMTokenUsage(w, tokenUsage)
 }
 
+// writeRuntimeGauge implements the write runtime gauge operation.
 func writeRuntimeGauge(w io.Writer, name, help string, runtimes []RuntimeRecord, value func(RuntimeSnapshotPayload) float64) {
 	writeMetricHelp(w, name, help)
 	writeMetricType(w, name, "gauge")
@@ -121,10 +123,12 @@ func writeRuntimeGauge(w io.Writer, name, help string, runtimes []RuntimeRecord,
 	}
 }
 
+// writeMetricHelp implements the write metric help operation.
 func writeMetricHelp(w io.Writer, name, help string) {
 	fmt.Fprintf(w, "# HELP %s %s\n", name, strings.ReplaceAll(help, "\n", " "))
 }
 
+// writeMetricType implements the write metric type operation.
 func writeMetricType(w io.Writer, name, typ string) {
 	fmt.Fprintf(w, "# TYPE %s %s\n", name, typ)
 }
@@ -143,6 +147,7 @@ type durationHistogramValue struct {
 	Sum     float64
 }
 
+// writeEventDurationHistogram implements the write event duration histogram operation.
 func writeEventDurationHistogram(w io.Writer, measurements []EventDurationMeasurement) {
 	writeMetricHelp(w, "tastecode_monitor_event_duration_ms", "Duration of monitor events that report duration_ms, labeled by runtime, event type, kind, tool name, and status.")
 	writeMetricType(w, "tastecode_monitor_event_duration_ms", "histogram")
@@ -188,6 +193,7 @@ func writeEventDurationHistogram(w io.Writer, measurements []EventDurationMeasur
 	}
 }
 
+// writeLLMTokenUsage implements the write llm token usage operation.
 func writeLLMTokenUsage(w io.Writer, totals []TokenUsageTotal) {
 	writeMetricHelp(w, "tastecode_monitor_llm_tokens_total", "Retained LLM token usage reported by runtime telemetry, labeled by runtime, project, provider, model, and direction.")
 	writeMetricType(w, "tastecode_monitor_llm_tokens_total", "counter")
@@ -264,6 +270,7 @@ type tokenUsageAggregate struct {
 	TotalTokens         float64
 }
 
+// addTokenUsage implements the add token usage operation.
 func addTokenUsage(agg *tokenUsageAggregate, total TokenUsageTotal) {
 	if agg == nil {
 		return
@@ -275,6 +282,7 @@ func addTokenUsage(agg *tokenUsageAggregate, total TokenUsageTotal) {
 	agg.TotalTokens += total.TotalTokens
 }
 
+// writeLLMTokenMetric implements the write llm token metric operation.
 func writeLLMTokenMetric(w io.Writer, total TokenUsageTotal, direction string, value float64) {
 	project := strings.TrimSpace(total.Project)
 	if project == "" {
@@ -290,6 +298,7 @@ func writeLLMTokenMetric(w io.Writer, total TokenUsageTotal, direction string, v
 	)
 }
 
+// writeLLMAggregateTokenMetric implements the write llm aggregate token metric operation.
 func writeLLMAggregateTokenMetric(w io.Writer, metricName string, project string, direction string, value float64) {
 	if project == "" {
 		fmt.Fprintf(w, "%s{direction=%s} %s\n", metricName, quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
@@ -298,6 +307,7 @@ func writeLLMAggregateTokenMetric(w io.Writer, metricName string, project string
 	fmt.Fprintf(w, "%s{project=%s,direction=%s} %s\n", metricName, quoteLabel(project), quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
 }
 
+// eventDurationLabels implements the event duration labels operation.
 func eventDurationLabels(key durationHistogramKey) string {
 	return fmt.Sprintf("runtime_id=%s,type=%s,kind=%s,tool_name=%s,status=%s",
 		quoteLabel(key.RuntimeID),
@@ -308,6 +318,7 @@ func eventDurationLabels(key durationHistogramKey) string {
 	)
 }
 
+// durationHistogramKeyLess implements the duration histogram key less operation.
 func durationHistogramKeyLess(a, b durationHistogramKey) bool {
 	if a.RuntimeID != b.RuntimeID {
 		return a.RuntimeID < b.RuntimeID
@@ -324,6 +335,7 @@ func durationHistogramKeyLess(a, b durationHistogramKey) bool {
 	return a.Status < b.Status
 }
 
+// runtimeLastSeenAgeSeconds implements the runtime last seen age seconds operation.
 func runtimeLastSeenAgeSeconds(now time.Time, lastSeenAt string) float64 {
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -343,6 +355,7 @@ func runtimeLastSeenAgeSeconds(now time.Time, lastSeenAt string) float64 {
 	return age
 }
 
+// quoteLabel implements the quote label operation.
 func quoteLabel(value string) string {
 	return strconv.Quote(value)
 }

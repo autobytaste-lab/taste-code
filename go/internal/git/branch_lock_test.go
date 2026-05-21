@@ -4,6 +4,7 @@ import (
 	"testing"
 )
 
+// TestHasCollisions_NoCollisions verifies the behavior covered by has collisions no collisions.
 func TestHasCollisions_NoCollisions(t *testing.T) {
 	intents := []BranchLockIntent{
 		{LaneID: "lane-a", Prefix: "claude/lane-a", BranchName: "claude/lane-a/feature-1"},
@@ -14,6 +15,7 @@ func TestHasCollisions_NoCollisions(t *testing.T) {
 	}
 }
 
+// TestHasCollisions_SamePrefix verifies the behavior covered by has collisions same prefix.
 func TestHasCollisions_SamePrefix(t *testing.T) {
 	intents := []BranchLockIntent{
 		{LaneID: "lane-a", Prefix: "claude/lane-a", BranchName: "claude/lane-a/feature-1"},
@@ -24,6 +26,7 @@ func TestHasCollisions_SamePrefix(t *testing.T) {
 	}
 }
 
+// TestHasCollisions_SameLane verifies the behavior covered by has collisions same lane.
 func TestHasCollisions_SameLane(t *testing.T) {
 	intents := []BranchLockIntent{
 		{LaneID: "lane-a", Prefix: "claude/lane-a", BranchName: "claude/lane-a/feature-1"},
@@ -34,6 +37,7 @@ func TestHasCollisions_SameLane(t *testing.T) {
 	}
 }
 
+// TestHasCollisions_Empty verifies the behavior covered by has collisions empty.
 func TestHasCollisions_Empty(t *testing.T) {
 	if HasCollisions(nil) {
 		t.Error("empty intents should have no collisions")
@@ -43,6 +47,8 @@ func TestHasCollisions_Empty(t *testing.T) {
 	}
 }
 
+// TestDetectBranchLockCollisions_Multiple verifies the behavior covered by detect branch lock
+// collisions multiple.
 func TestDetectBranchLockCollisions_Multiple(t *testing.T) {
 	intents := []BranchLockIntent{
 		{LaneID: "a", Prefix: "claude/x", BranchName: "claude/x/1"},
@@ -62,6 +68,7 @@ func TestDetectBranchLockCollisions_Multiple(t *testing.T) {
 	}
 }
 
+// TestBranchLockCollision_String verifies the behavior covered by branch lock collision string.
 func TestBranchLockCollision_String(t *testing.T) {
 	c := BranchLockCollision{
 		LaneA:   "lane-a",
@@ -81,6 +88,7 @@ func TestBranchLockCollision_String(t *testing.T) {
 	}
 }
 
+// TestExtractLanePrefix verifies the behavior covered by extract lane prefix.
 func TestExtractLanePrefix(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -101,6 +109,7 @@ func TestExtractLanePrefix(t *testing.T) {
 	}
 }
 
+// TestExtractLanePrefix_EdgeCases verifies the behavior covered by extract lane prefix edge cases.
 func TestExtractLanePrefix_EdgeCases(t *testing.T) {
 	if ExtractLanePrefix("") != "" {
 		t.Error("empty input should return empty")
@@ -113,6 +122,8 @@ func TestExtractLanePrefix_EdgeCases(t *testing.T) {
 	}
 }
 
+// TestDetectBranchLockCollisions_SingleIntent verifies the behavior covered by detect branch
+// lock collisions single intent.
 func TestDetectBranchLockCollisions_SingleIntent(t *testing.T) {
 	intents := []BranchLockIntent{
 		{LaneID: "lane-a", Prefix: "claude/lane-a", BranchName: "claude/lane-a/feature"},
@@ -126,6 +137,7 @@ func TestDetectBranchLockCollisions_SingleIntent(t *testing.T) {
 	}
 }
 
+// TestBranchLockIntent_Structure verifies the behavior covered by branch lock intent structure.
 func TestBranchLockIntent_Structure(t *testing.T) {
 	intent := BranchLockIntent{
 		LaneID:     "test-lane",
@@ -137,6 +149,7 @@ func TestBranchLockIntent_Structure(t *testing.T) {
 	}
 }
 
+// containsStr implements the contains str operation.
 func containsStr(s, substr string) bool {
 	for i := 0; i <= len(s)-len(substr); i++ {
 		if s[i:i+len(substr)] == substr {

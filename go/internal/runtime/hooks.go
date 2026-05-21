@@ -251,6 +251,7 @@ func (h *shellHookRunner) RunPostToolUseFailure(toolName, input, errorOutput str
 	return result
 }
 
+// shellHookRunner.executeHook implements the execute hook operation for the shellHookRunner receiver.
 func (h *shellHookRunner) executeHook(hook HookConfig, event string, toolName string, toolInput string, toolOutput string, isError bool, abortSignal *HookAbortSignal) (*HookResult, error) {
 	timeout := hook.Timeout
 	if timeout <= 0 {
@@ -366,6 +367,7 @@ func (h *shellHookRunner) executeHook(hook HookConfig, event string, toolName st
 	return result, nil
 }
 
+// hookErrorEnv implements the hook error env operation.
 func hookErrorEnv(isError bool) string {
 	if isError {
 		return "1"
@@ -373,6 +375,7 @@ func hookErrorEnv(isError bool) string {
 	return "0"
 }
 
+// hookPayloadJSON implements the hook payload json operation.
 func hookPayloadJSON(event string, toolName string, toolInput string, toolOutput string, isError bool) string {
 	payload := map[string]interface{}{
 		"hook_event_name":      event,
@@ -393,6 +396,7 @@ func hookPayloadJSON(event string, toolName string, toolInput string, toolOutput
 	return string(data)
 }
 
+// parseHookToolInput implements the parse hook tool input operation.
 func parseHookToolInput(input string) interface{} {
 	var parsed interface{}
 	if err := json.Unmarshal([]byte(input), &parsed); err == nil {

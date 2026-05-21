@@ -7,6 +7,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// TestRenderMarketplaceTemplateStdioRedactsSecretRefs verifies the behavior covered by render
+// marketplace template stdio redacts secret refs.
 func TestRenderMarketplaceTemplateStdioRedactsSecretRefs(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -50,6 +52,8 @@ func TestRenderMarketplaceTemplateStdioRedactsSecretRefs(t *testing.T) {
 	}
 }
 
+// TestRenderMarketplaceTemplateReportsMissingNonSecretParameter verifies the behavior covered
+// by render marketplace template reports missing non secret parameter.
 func TestRenderMarketplaceTemplateReportsMissingNonSecretParameter(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -65,6 +69,8 @@ func TestRenderMarketplaceTemplateReportsMissingNonSecretParameter(t *testing.T)
 	}
 }
 
+// TestRenderMarketplaceTemplateRejectsUnsafeCommand verifies the behavior covered by render
+// marketplace template rejects unsafe command.
 func TestRenderMarketplaceTemplateRejectsUnsafeCommand(t *testing.T) {
 	_, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -77,6 +83,8 @@ func TestRenderMarketplaceTemplateRejectsUnsafeCommand(t *testing.T) {
 	}
 }
 
+// TestRenderMarketplaceTemplateRemoteHeaderSecret verifies the behavior covered by render
+// marketplace template remote header secret.
 func TestRenderMarketplaceTemplateRemoteHeaderSecret(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -105,6 +113,8 @@ func TestRenderMarketplaceTemplateRemoteHeaderSecret(t *testing.T) {
 	}
 }
 
+// TestRenderMarketplaceTemplateNormalizesStringTokenEnvAsSecret verifies the behavior covered
+// by render marketplace template normalizes string token env as secret.
 func TestRenderMarketplaceTemplateNormalizesStringTokenEnvAsSecret(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -139,6 +149,9 @@ func TestRenderMarketplaceTemplateNormalizesStringTokenEnvAsSecret(t *testing.T)
 	}
 }
 
+// TestRenderMarketplaceTemplateNormalizesSecretEnvKeyEvenWhenNameIsGeneric verifies the
+// behavior covered by render marketplace template normalizes secret env key even when name is
+// generic.
 func TestRenderMarketplaceTemplateNormalizesSecretEnvKeyEvenWhenNameIsGeneric(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -161,6 +174,8 @@ func TestRenderMarketplaceTemplateNormalizesSecretEnvKeyEvenWhenNameIsGeneric(t 
 	}
 }
 
+// TestRenderMarketplaceTemplateNormalizesFFmpegCatalogEntry verifies the behavior covered by
+// render marketplace template normalizes f fmpeg catalog entry.
 func TestRenderMarketplaceTemplateNormalizesFFmpegCatalogEntry(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -188,6 +203,8 @@ func TestRenderMarketplaceTemplateNormalizesFFmpegCatalogEntry(t *testing.T) {
 	}
 }
 
+// TestRenderMarketplaceTemplateNormalizesLegacyGitHubPackage verifies the behavior covered by
+// render marketplace template normalizes legacy git hub package.
 func TestRenderMarketplaceTemplateNormalizesLegacyGitHubPackage(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{
@@ -227,6 +244,8 @@ func TestRenderMarketplaceTemplateNormalizesLegacyGitHubPackage(t *testing.T) {
 	}
 }
 
+// TestRenderMarketplaceTemplateNormalizesGitHubDockerTemplateWithoutEnv verifies the behavior
+// covered by render marketplace template normalizes git hub docker template without env.
 func TestRenderMarketplaceTemplateNormalizesGitHubDockerTemplateWithoutEnv(t *testing.T) {
 	result, err := RenderMarketplaceTemplate(MarketplaceRenderInput{
 		Template: MarketplaceTemplate{

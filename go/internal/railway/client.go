@@ -104,6 +104,7 @@ type GraphQLInput struct {
 	Variables map[string]interface{} `json:"variables,omitempty"`
 }
 
+// NewClient constructs and returns client.
 func NewClient(storePath string) *Client {
 	return &Client{
 		HTTPClient: http.DefaultClient,
@@ -111,6 +112,7 @@ func NewClient(storePath string) *Client {
 	}
 }
 
+// DefaultStorePath implements the default store path operation.
 func DefaultStorePath(cwd string) string {
 	if strings.TrimSpace(cwd) == "" {
 		cwd = "."
@@ -118,6 +120,7 @@ func DefaultStorePath(cwd string) string {
 	return filepath.Join(cwd, ".tastecode", "railway-auth.json")
 }
 
+// Client.BeginAuth implements the begin auth operation for the Client receiver.
 func (c *Client) BeginAuth(in AuthStartInput) (*AuthStartOutput, error) {
 	clientID := firstNonEmpty(in.ClientID, os.Getenv("RAILWAY_OAUTH_CLIENT_ID"))
 	if clientID == "" {
@@ -181,6 +184,7 @@ func (c *Client) BeginAuth(in AuthStartInput) (*AuthStartOutput, error) {
 	}, nil
 }
 
+// Client.ExchangeCode implements the exchange code operation for the Client receiver.
 func (c *Client) ExchangeCode(in ExchangeInput) (*Token, error) {
 	if strings.TrimSpace(in.Code) == "" {
 		return nil, errors.New("code is required")
@@ -215,6 +219,7 @@ func (c *Client) ExchangeCode(in ExchangeInput) (*Token, error) {
 	return token, nil
 }
 
+// Client.Refresh implements the refresh operation for the Client receiver.
 func (c *Client) Refresh(in RefreshInput) (*Token, error) {
 	current, err := c.LoadToken()
 	if err != nil {
@@ -244,6 +249,7 @@ func (c *Client) Refresh(in RefreshInput) (*Token, error) {
 	return token, nil
 }
 
+// Client.Status implements the status operation for the Client receiver.
 func (c *Client) Status() StatusOutput {
 	out := StatusOutput{
 		TokenPath:    c.StorePath,
@@ -274,6 +280,7 @@ func (c *Client) Status() StatusOutput {
 	return out
 }
 
+// Client.Me implements the me operation for the Client receiver.
 func (c *Client) Me() (map[string]interface{}, error) {
 	token, err := c.validToken()
 	if err != nil {
@@ -300,10 +307,12 @@ func (c *Client) Me() (map[string]interface{}, error) {
 	return out, nil
 }
 
+// Client.GraphQL implements the graph ql operation for the Client receiver.
 func (c *Client) GraphQL(in GraphQLInput) (map[string]interface{}, error) {
 	return c.graphQLToURL(GraphQLEndpoint, in)
 }
 
+// Client.graphQLToURL implements the graph ql to url operation for the Client receiver.
 func (c *Client) graphQLToURL(endpoint string, in GraphQLInput) (map[string]interface{}, error) {
 	if strings.TrimSpace(in.Query) == "" {
 		return nil, errors.New("query is required")
@@ -345,6 +354,7 @@ func (c *Client) graphQLToURL(endpoint string, in GraphQLInput) (map[string]inte
 	return out, nil
 }
 
+// Client.ClearAuth implements the clear auth operation for the Client receiver.
 func (c *Client) ClearAuth() error {
 	if err := os.Remove(c.StorePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -355,6 +365,7 @@ func (c *Client) ClearAuth() error {
 	return nil
 }
 
+// Client.SaveToken persists data for token for the Client receiver.
 func (c *Client) SaveToken(token *Token) error {
 	if token == nil {
 		return errors.New("token is nil")
@@ -367,6 +378,7 @@ func (c *Client) SaveToken(token *Token) error {
 	return writeJSON0600(c.StorePath, token)
 }
 
+// Client.LoadToken loads data for token for the Client receiver.
 func (c *Client) LoadToken() (*Token, error) {
 	data, err := os.ReadFile(c.StorePath)
 	if err != nil {
@@ -382,6 +394,7 @@ func (c *Client) LoadToken() (*Token, error) {
 	return &token, nil
 }
 
+// Token.IsExpired reports whether expired for the Token receiver.
 func (t *Token) IsExpired() bool {
 	if t == nil || t.AccessToken == "" {
 		return true
@@ -392,6 +405,7 @@ func (t *Token) IsExpired() bool {
 	return time.Now().After(t.ExpiresAt.Add(-30 * time.Second))
 }
 
+// Client.validToken implements the valid token operation for the Client receiver.
 func (c *Client) validToken() (*Token, error) {
 	if envToken := strings.TrimSpace(os.Getenv("RAILWAY_API_TOKEN")); envToken != "" {
 		return &Token{
@@ -417,6 +431,7 @@ func (c *Client) validToken() (*Token, error) {
 	return token, nil
 }
 
+// Client.postToken implements the post token operation for the Client receiver.
 func (c *Client) postToken(form url.Values, clientID, clientSecret string) (*Token, error) {
 	req, err := http.NewRequest(http.MethodPost, TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -448,6 +463,7 @@ func (c *Client) postToken(form url.Values, clientID, clientSecret string) (*Tok
 	return &token, nil
 }
 
+// Client.readPending implements the read pending operation for the Client receiver.
 func (c *Client) readPending() (PendingAuth, error) {
 	var pending PendingAuth
 	data, err := os.ReadFile(c.pendingPath())
@@ -458,6 +474,7 @@ func (c *Client) readPending() (PendingAuth, error) {
 	return pending, err
 }
 
+// Client.pendingPath implements the pending path operation for the Client receiver.
 func (c *Client) pendingPath() string {
 	if c.StorePath == "" {
 		return ".tastecode/railway-oauth-pending.json"
@@ -465,6 +482,7 @@ func (c *Client) pendingPath() string {
 	return filepath.Join(filepath.Dir(c.StorePath), "railway-oauth-pending.json")
 }
 
+// Client.http implements the http operation for the Client receiver.
 func (c *Client) http() *http.Client {
 	if c != nil && c.HTTPClient != nil {
 		return c.HTTPClient
@@ -472,6 +490,7 @@ func (c *Client) http() *http.Client {
 	return http.DefaultClient
 }
 
+// writeJSON0600 implements the write jso 0600 operation.
 func writeJSON0600(path string, v interface{}) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -484,6 +503,7 @@ func writeJSON0600(path string, v interface{}) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
+// randomString implements the random string operation.
 func randomString(byteLen int) (string, error) {
 	buf := make([]byte, byteLen)
 	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
@@ -492,11 +512,13 @@ func randomString(byteLen int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// s256 implements the s 256 operation.
 func s256(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+// firstNonEmpty implements the first non empty operation.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {

@@ -6,6 +6,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// TestBuildCustomRemoteMCPProviderSanitizesAndBuildsRuntimeConfig verifies the behavior
+// covered by build custom remote mcp provider sanitizes and builds runtime config.
 func TestBuildCustomRemoteMCPProviderSanitizesAndBuildsRuntimeConfig(t *testing.T) {
 	serverKey, settingsConfig, runtimeConfig, metadata, err := buildCustomRemoteMCPProvider(mcpProviderInstallCustomRequest{
 		ServerKey:      " My Internal Tools! ",
@@ -52,6 +54,8 @@ func TestBuildCustomRemoteMCPProviderSanitizesAndBuildsRuntimeConfig(t *testing.
 	}
 }
 
+// TestBuildCustomRemoteMCPProviderRejectsInvalidInputs verifies the behavior covered by build
+// custom remote mcp provider rejects invalid inputs.
 func TestBuildCustomRemoteMCPProviderRejectsInvalidInputs(t *testing.T) {
 	tests := []mcpProviderInstallCustomRequest{
 		{ServerKey: "", URL: "https://example.com/mcp"},

@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestRenderTurnSummaryUsesInjectedChangedFiles verifies the behavior covered by render turn
+// summary uses injected changed files.
 func TestRenderTurnSummaryUsesInjectedChangedFiles(t *testing.T) {
 	rendered := RenderTurnSummary(&MessageTurnSummary{
 		AssistantMessages: []AssistantMessage{{Blocks: []ContentBlock{{
@@ -28,6 +30,8 @@ func TestRenderTurnSummaryUsesInjectedChangedFiles(t *testing.T) {
 	}
 }
 
+// TestRenderTurnSummaryHidesCodeOnlyChangedFiles verifies the behavior covered by render turn
+// summary hides code only changed files.
 func TestRenderTurnSummaryHidesCodeOnlyChangedFiles(t *testing.T) {
 	rendered := RenderTurnSummary(&MessageTurnSummary{
 		AssistantMessages: []AssistantMessage{{Blocks: []ContentBlock{{
@@ -48,6 +52,8 @@ func TestRenderTurnSummaryHidesCodeOnlyChangedFiles(t *testing.T) {
 	}
 }
 
+// TestTurnSummaryArtifactPathFilter verifies the behavior covered by turn summary artifact
+// path filter.
 func TestTurnSummaryArtifactPathFilter(t *testing.T) {
 	visible := []string{
 		"README.md",
@@ -79,6 +85,8 @@ func TestTurnSummaryArtifactPathFilter(t *testing.T) {
 	}
 }
 
+// TestRenderTurnSummaryFallsBackToToolChangedFiles verifies the behavior covered by render
+// turn summary falls back to tool changed files.
 func TestRenderTurnSummaryFallsBackToToolChangedFiles(t *testing.T) {
 	rendered := RenderTurnSummary(&MessageTurnSummary{
 		AssistantMessages: []AssistantMessage{{Blocks: []ContentBlock{{
@@ -95,6 +103,8 @@ func TestRenderTurnSummaryFallsBackToToolChangedFiles(t *testing.T) {
 	}
 }
 
+// TestRenderTurnSummaryShowsTextOnlyAssistantSummary verifies the behavior covered by render
+// turn summary shows text only assistant summary.
 func TestRenderTurnSummaryShowsTextOnlyAssistantSummary(t *testing.T) {
 	rendered := RenderTurnSummary(&MessageTurnSummary{
 		AssistantMessages: []AssistantMessage{{Blocks: []ContentBlock{{
@@ -113,6 +123,8 @@ func TestRenderTurnSummaryShowsTextOnlyAssistantSummary(t *testing.T) {
 	}
 }
 
+// TestRenderTurnSummaryIncludesAssistantSummaryWithTools verifies the behavior covered by
+// render turn summary includes assistant summary with tools.
 func TestRenderTurnSummaryIncludesAssistantSummaryWithTools(t *testing.T) {
 	rendered := RenderTurnSummary(&MessageTurnSummary{
 		AssistantMessages: []AssistantMessage{{Blocks: []ContentBlock{

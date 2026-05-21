@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// Server.routes implements the routes operation for the Server receiver.
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	s.registerCoreRoutes(mux)
@@ -25,6 +26,7 @@ func (s *Server) routes() http.Handler {
 	return mux
 }
 
+// Server.registerCoreRoutes implements the register core routes operation for the Server receiver.
 func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/gateway/status", s.handleGatewayStatus)
@@ -36,6 +38,7 @@ func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mobile/push/status", s.handlePushStatus)
 }
 
+// Server.registerAuthRoutes implements the register auth routes operation for the Server receiver.
 func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/providers", s.handleAuthProviders)
 	mux.HandleFunc("/api/auth/me", s.handleAuthMe)
@@ -45,6 +48,8 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/dev/login", s.handleDevLogin)
 }
 
+// Server.registerSettingsRoutes implements the register settings routes operation for the
+// Server receiver.
 func (s *Server) registerSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/settings/validate", s.handleSettingsValidate)
@@ -52,6 +57,8 @@ func (s *Server) registerSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/session-persistence", s.handleSessionPersistence)
 }
 
+// Server.registerTailnetRoutes implements the register tailnet routes operation for the Server
+// receiver.
 func (s *Server) registerTailnetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tailscale/status", s.handleTailnetStatus)
 	mux.HandleFunc("/api/tailscale/devices", s.handleTailnetDevices)
@@ -65,10 +72,14 @@ func (s *Server) registerTailnetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/tailscale/settings", s.handleTailnetSettings)
 }
 
+// Server.registerWorkspaceRoutes implements the register workspace routes operation for the
+// Server receiver.
 func (s *Server) registerWorkspaceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/workspaces", s.handleWorkspaces)
 }
 
+// Server.registerProviderRoutes implements the register provider routes operation for the
+// Server receiver.
 func (s *Server) registerProviderRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/providers/model-profiles", s.handleProviderModelProfiles)
 	mux.HandleFunc("/api/providers/model-profiles/", s.handleProviderModelProfile)
@@ -78,6 +89,7 @@ func (s *Server) registerProviderRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/providers/codex/oauth/login", s.handleCodexOAuthLogin)
 }
 
+// Server.registerFileRoutes implements the register file routes operation for the Server receiver.
 func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/files", s.handleFiles)
 	mux.HandleFunc("/api/file", s.handleFileContent)
@@ -86,6 +98,7 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/todos", s.handleTodos)
 }
 
+// Server.registerSkillRoutes implements the register skill routes operation for the Server receiver.
 func (s *Server) registerSkillRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/skills", s.handleSkills)
 	mux.HandleFunc("/api/skills/doctor", s.handleSkillsDoctor)
@@ -94,12 +107,14 @@ func (s *Server) registerSkillRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/skills/", s.handleSkillAction)
 }
 
+// Server.registerPluginRoutes implements the register plugin routes operation for the Server receiver.
 func (s *Server) registerPluginRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/plugins", s.handlePlugins)
 	mux.HandleFunc("/api/plugins/mcp-guide", s.handlePluginMCPGuide)
 	mux.HandleFunc("/api/plugins/", s.handlePluginAction)
 }
 
+// Server.registerMCPRoutes implements the register mcp routes operation for the Server receiver.
 func (s *Server) registerMCPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/callback", s.handleMcpOAuthCallback)
 	mux.HandleFunc("/api/mcp/doctor", s.handleMCPDoctor)
@@ -111,12 +126,15 @@ func (s *Server) registerMCPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mcp/providers/", s.handleMCPProviderAction)
 }
 
+// Server.registerChatHistoryRoutes implements the register chat history routes operation for
+// the Server receiver.
 func (s *Server) registerChatHistoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/chat-history", s.handleChatHistory)
 	mux.HandleFunc("/api/chat-history/", s.handleChatHistoryItem)
 	mux.HandleFunc("/api/sessions", s.handleSessions)
 }
 
+// Server.registerGitRoutes implements the register git routes operation for the Server receiver.
 func (s *Server) registerGitRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/diff", s.handleDiff)
 	mux.HandleFunc("/api/git/status", s.handleGitStatus)
@@ -126,6 +144,8 @@ func (s *Server) registerGitRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/git/comments", s.handleGitComments)
 }
 
+// Server.registerRuntimeRoutes implements the register runtime routes operation for the Server
+// receiver.
 func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/logs", s.handleLogs)
 	mux.HandleFunc("/api/ui/errors", s.handleUIErrors)
@@ -139,11 +159,14 @@ func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ask/", s.handleAsk)
 }
 
+// Server.registerTerminalRoutes implements the register terminal routes operation for the
+// Server receiver.
 func (s *Server) registerTerminalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/terminals", s.handleTerminals)
 	mux.HandleFunc("/api/terminals/", s.handleTerminalAction)
 }
 
+// Server.registerAdminRoutes implements the register admin routes operation for the Server receiver.
 func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	if strings.TrimSpace(s.cfg.RuntimePprofToken) == "" {
 		return

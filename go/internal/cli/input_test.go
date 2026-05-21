@@ -4,6 +4,7 @@ import (
 	"testing"
 )
 
+// TestParseInput_UserMessage verifies the behavior covered by parse input user message.
 func TestParseInput_UserMessage(t *testing.T) {
 	action, err := ParseInput("hello world")
 	if err != nil {
@@ -18,6 +19,7 @@ func TestParseInput_UserMessage(t *testing.T) {
 	}
 }
 
+// TestParseInput_EmptyInput verifies the behavior covered by parse input empty input.
 func TestParseInput_EmptyInput(t *testing.T) {
 	_, err := ParseInput("")
 	if err == nil {
@@ -25,6 +27,7 @@ func TestParseInput_EmptyInput(t *testing.T) {
 	}
 }
 
+// TestParseInput_WhitespaceOnly verifies the behavior covered by parse input whitespace only.
 func TestParseInput_WhitespaceOnly(t *testing.T) {
 	_, err := ParseInput("   \n  ")
 	if err == nil {
@@ -32,6 +35,7 @@ func TestParseInput_WhitespaceOnly(t *testing.T) {
 	}
 }
 
+// TestParseInput_CompactCommand verifies the behavior covered by parse input compact command.
 func TestParseInput_CompactCommand(t *testing.T) {
 	action, err := ParseInput("/compact")
 	if err != nil {
@@ -47,6 +51,7 @@ func TestParseInput_CompactCommand(t *testing.T) {
 	}
 }
 
+// TestParseInput_SessionNew verifies the behavior covered by parse input session new.
 func TestParseInput_SessionNew(t *testing.T) {
 	action, err := ParseInput("/session new")
 	if err != nil {
@@ -62,6 +67,7 @@ func TestParseInput_SessionNew(t *testing.T) {
 	}
 }
 
+// TestParseInput_SessionList verifies the behavior covered by parse input session list.
 func TestParseInput_SessionList(t *testing.T) {
 	action, err := ParseInput("/session list")
 	if err != nil {
@@ -77,6 +83,7 @@ func TestParseInput_SessionList(t *testing.T) {
 	}
 }
 
+// TestParseInput_SessionShow verifies the behavior covered by parse input session show.
 func TestParseInput_SessionShow(t *testing.T) {
 	action, err := ParseInput("/session")
 	if err != nil {
@@ -96,6 +103,7 @@ func TestParseInput_SessionShow(t *testing.T) {
 	}
 }
 
+// TestParseInput_Help verifies the behavior covered by parse input help.
 func TestParseInput_Help(t *testing.T) {
 	for _, cmd := range []string{"/help", "/h", "/?"} {
 		action, err := ParseInput(cmd)
@@ -108,6 +116,7 @@ func TestParseInput_Help(t *testing.T) {
 	}
 }
 
+// TestParseInput_Quit verifies the behavior covered by parse input quit.
 func TestParseInput_Quit(t *testing.T) {
 	for _, cmd := range []string{"/quit", "/q", "/exit", "/e"} {
 		action, err := ParseInput(cmd)
@@ -120,6 +129,7 @@ func TestParseInput_Quit(t *testing.T) {
 	}
 }
 
+// TestParseInput_UnknownCommand verifies the behavior covered by parse input unknown command.
 func TestParseInput_UnknownCommand(t *testing.T) {
 	_, err := ParseInput("/unknown")
 	if err == nil {
@@ -127,6 +137,8 @@ func TestParseInput_UnknownCommand(t *testing.T) {
 	}
 }
 
+// TestParseInput_MultiWordUserMessage verifies the behavior covered by parse input multi word
+// user message.
 func TestParseInput_MultiWordUserMessage(t *testing.T) {
 	action, err := ParseInput("  hello   world  ")
 	if err != nil {
@@ -138,6 +150,7 @@ func TestParseInput_MultiWordUserMessage(t *testing.T) {
 	}
 }
 
+// TestParseInput_SlashInText verifies the behavior covered by parse input slash in text.
 func TestParseInput_SlashInText(t *testing.T) {
 	action, err := ParseInput("check /path/to/file")
 	if err != nil {
@@ -152,6 +165,7 @@ func TestParseInput_SlashInText(t *testing.T) {
 	}
 }
 
+// TestInputAction_Interface verifies the behavior covered by input action interface.
 func TestInputAction_Interface(t *testing.T) {
 	var _ InputAction = (*UserMessage)(nil)
 	var _ InputAction = (*CompactCommand)(nil)
@@ -162,6 +176,7 @@ func TestInputAction_Interface(t *testing.T) {
 	var _ InputAction = (*QuitCommand)(nil)
 }
 
+// TestFormatHelp verifies the behavior covered by format help.
 func TestFormatHelp(t *testing.T) {
 	help := FormatHelp()
 	if help == "" {
@@ -175,10 +190,12 @@ func TestFormatHelp(t *testing.T) {
 	}
 }
 
+// contains implements the contains operation.
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsHelper(s, substr))
 }
 
+// containsHelper implements the contains helper operation.
 func containsHelper(s, substr string) bool {
 	for i := 0; i <= len(s)-len(substr); i++ {
 		if s[i:i+len(substr)] == substr {

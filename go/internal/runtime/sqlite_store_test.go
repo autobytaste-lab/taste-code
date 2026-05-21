@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestDefaultRuntimeSQLitePathUsesWorkspaceTastecodeDir verifies the behavior covered by
+// default runtime sq lite path uses workspace tastecode dir.
 func TestDefaultRuntimeSQLitePathUsesWorkspaceTastecodeDir(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "project")
 	got := DefaultRuntimeSQLitePath(root)
@@ -16,6 +18,8 @@ func TestDefaultRuntimeSQLitePathUsesWorkspaceTastecodeDir(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStorePersistsValuesAcrossReopen verifies the behavior covered by runtime sq
+// lite store persists values across reopen.
 func TestRuntimeSQLiteStorePersistsValuesAcrossReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runtime.sqlite")
 	store, err := OpenRuntimeSQLiteStore(path)
@@ -43,6 +47,8 @@ func TestRuntimeSQLiteStorePersistsValuesAcrossReopen(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreUpsertsAndDeletesValues verifies the behavior covered by runtime sq
+// lite store upserts and deletes values.
 func TestRuntimeSQLiteStoreUpsertsAndDeletesValues(t *testing.T) {
 	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "nested", "runtime.sqlite"))
 	if err != nil {
@@ -75,6 +81,8 @@ func TestRuntimeSQLiteStoreUpsertsAndDeletesValues(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreValidatesRequiredInputs verifies the behavior covered by runtime sq
+// lite store validates required inputs.
 func TestRuntimeSQLiteStoreValidatesRequiredInputs(t *testing.T) {
 	if _, err := OpenRuntimeSQLiteStore(""); err == nil {
 		t.Fatal("OpenRuntimeSQLiteStore empty path error = nil, want error")
@@ -93,6 +101,8 @@ func TestRuntimeSQLiteStoreValidatesRequiredInputs(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreDrainsUIErrors verifies the behavior covered by runtime sq lite store
+// drains ui errors.
 func TestRuntimeSQLiteStoreDrainsUIErrors(t *testing.T) {
 	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
 	if err != nil {
@@ -135,6 +145,8 @@ func TestRuntimeSQLiteStoreDrainsUIErrors(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreListLimitAndDrainAll verifies the behavior covered by runtime sq lite
+// store list limit and drain all.
 func TestRuntimeSQLiteStoreListLimitAndDrainAll(t *testing.T) {
 	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
 	if err != nil {
@@ -169,6 +181,8 @@ func TestRuntimeSQLiteStoreListLimitAndDrainAll(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreCreatesParentDirectoryAndWALFiles verifies the behavior covered by
+// runtime sq lite store creates parent directory and wal files.
 func TestRuntimeSQLiteStoreCreatesParentDirectoryAndWALFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state", "nested")
 	path := filepath.Join(dir, "runtime.sqlite")

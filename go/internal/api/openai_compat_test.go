@@ -14,6 +14,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestOpenAiCompatConfig verifies the behavior covered by open ai compat config.
 func TestOpenAiCompatConfig(t *testing.T) {
 	var cfg OpenAiCompatConfig
 	tests := []struct {
@@ -63,6 +64,7 @@ func TestOpenAiCompatConfig(t *testing.T) {
 	}
 }
 
+// TestNewOpenAiCompatClient verifies the behavior covered by new open ai compat client.
 func TestNewOpenAiCompatClient(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:   "test-provider",
@@ -92,6 +94,8 @@ func TestNewOpenAiCompatClient(t *testing.T) {
 	}
 }
 
+// TestNewOpenAiCompatClientFromEnv verifies the behavior covered by new open ai compat client
+// from env.
 func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	os.Setenv("TEST_API_KEY", "env-api-key")
 	defer os.Unsetenv("TEST_API_KEY")
@@ -119,6 +123,8 @@ func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	}
 }
 
+// TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel verifies the behavior covered by
+// open ai compat build chat completion request uses option model.
 func TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
@@ -148,6 +154,8 @@ func TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel(t *testing.T) {
 	}
 }
 
+// TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens verifies the behavior covered by
+// open ai compat build chat completion request defaults max tokens.
 func TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
@@ -172,6 +180,7 @@ func TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens(t *testing.T) {
 	}
 }
 
+// TestChatCompletionsEndpoint verifies the behavior covered by chat completions endpoint.
 func TestChatCompletionsEndpoint(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -192,6 +201,7 @@ func TestChatCompletionsEndpoint(t *testing.T) {
 	}
 }
 
+// TestOpenAIResponsesEndpoint verifies the behavior covered by open ai responses endpoint.
 func TestOpenAIResponsesEndpoint(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -212,6 +222,7 @@ func TestOpenAIResponsesEndpoint(t *testing.T) {
 	}
 }
 
+// TestTranslateMessage verifies the behavior covered by translate message.
 func TestTranslateMessage(t *testing.T) {
 	model := "gpt-4"
 
@@ -338,6 +349,7 @@ func TestTranslateMessage(t *testing.T) {
 	}
 }
 
+// TestSanitizeToolMessagePairing verifies the behavior covered by sanitize tool message pairing.
 func TestSanitizeToolMessagePairing(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -398,6 +410,7 @@ func TestSanitizeToolMessagePairing(t *testing.T) {
 	}
 }
 
+// TestOpenAICompatIsReasoningModel verifies the behavior covered by open ai compat is reasoning model.
 func TestOpenAICompatIsReasoningModel(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -433,6 +446,7 @@ func TestOpenAICompatIsReasoningModel(t *testing.T) {
 	})
 }
 
+// TestModelRejectsIsErrorField verifies the behavior covered by model rejects is error field.
 func TestModelRejectsIsErrorField(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -455,6 +469,8 @@ func TestModelRejectsIsErrorField(t *testing.T) {
 	}
 }
 
+// TestStripRoutingPrefixOpenAICompat verifies the behavior covered by strip routing prefix
+// open ai compat.
 func TestStripRoutingPrefixOpenAICompat(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -478,6 +494,7 @@ func TestStripRoutingPrefixOpenAICompat(t *testing.T) {
 	}
 }
 
+// TestReadBaseURLOrDefault verifies the behavior covered by read base url or default.
 func TestReadBaseURLOrDefault(t *testing.T) {
 	os.Setenv("TEST_BASE_URL", "https://custom.api.com/v1")
 	defer os.Unsetenv("TEST_BASE_URL")
@@ -499,6 +516,7 @@ func TestReadBaseURLOrDefault(t *testing.T) {
 	}
 }
 
+// TestNormalizeFinishReason verifies the behavior covered by normalize finish reason.
 func TestNormalizeFinishReason(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -519,6 +537,7 @@ func TestNormalizeFinishReason(t *testing.T) {
 	}
 }
 
+// TestParseToolArguments verifies the behavior covered by parse tool arguments.
 func TestParseToolArguments(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -538,6 +557,7 @@ func TestParseToolArguments(t *testing.T) {
 	}
 }
 
+// TestNextSSEFrame verifies the behavior covered by next sse frame.
 func TestNextSSEFrame(t *testing.T) {
 	buf := []byte(`event: message_start
 
@@ -550,6 +570,7 @@ data: {"type":"message_start"}
 	}
 }
 
+// TestParseErrorResponse verifies the behavior covered by parse error response.
 func TestParseErrorResponse(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -584,6 +605,7 @@ func TestParseErrorResponse(t *testing.T) {
 	}
 }
 
+// TestSuggestedActionForStatus verifies the behavior covered by suggested action for status.
 func TestSuggestedActionForStatus(t *testing.T) {
 	tests := []struct {
 		status   int
@@ -616,6 +638,7 @@ func TestSuggestedActionForStatus(t *testing.T) {
 	}
 }
 
+// TestParseChatCompletionResponse verifies the behavior covered by parse chat completion response.
 func TestParseChatCompletionResponse(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -655,6 +678,8 @@ func TestParseChatCompletionResponse(t *testing.T) {
 	}
 }
 
+// TestParseChatCompletionResponseTracksCachedPromptTokens verifies the behavior covered by
+// parse chat completion response tracks cached prompt tokens.
 func TestParseChatCompletionResponseTracksCachedPromptTokens(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -688,6 +713,7 @@ func TestParseChatCompletionResponseTracksCachedPromptTokens(t *testing.T) {
 	}
 }
 
+// writeTempAttachment implements the write temp attachment operation.
 func writeTempAttachment(t *testing.T, name string, data []byte) string {
 	t.Helper()
 	path := t.TempDir() + string(os.PathSeparator) + name
@@ -697,6 +723,8 @@ func writeTempAttachment(t *testing.T, name string, data []byte) string {
 	return path
 }
 
+// TestParseChatCompletionResponseWithToolCalls verifies the behavior covered by parse chat
+// completion response with tool calls.
 func TestParseChatCompletionResponseWithToolCalls(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -732,6 +760,8 @@ func TestParseChatCompletionResponseWithToolCalls(t *testing.T) {
 	}
 }
 
+// TestParseChatCompletionResponseEmptyChoices verifies the behavior covered by parse chat
+// completion response empty choices.
 func TestParseChatCompletionResponseEmptyChoices(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -746,6 +776,7 @@ func TestParseChatCompletionResponseEmptyChoices(t *testing.T) {
 	}
 }
 
+// TestOpenAISSEMParser verifies the behavior covered by open aissem parser.
 func TestOpenAISSEMParser(t *testing.T) {
 	// Create a mock body with SSE events
 	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -782,6 +813,8 @@ data: [DONE]
 	}
 }
 
+// TestOpenAISSEMParserTracksCachedPromptTokens verifies the behavior covered by open aissem
+// parser tracks cached prompt tokens.
 func TestOpenAISSEMParserTracksCachedPromptTokens(t *testing.T) {
 	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}
 
@@ -818,6 +851,8 @@ data: [DONE]
 	}
 }
 
+// TestOpenAiCompatClientStreamMessageKeepsBodyOpen verifies the behavior covered by open ai
+// compat client stream message keeps body open.
 func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -855,6 +890,8 @@ func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
 	}
 }
 
+// TestOpenAISSEMParserWithToolCalls verifies the behavior covered by open aissem parser with
+// tool calls.
 func TestOpenAISSEMParserWithToolCalls(t *testing.T) {
 	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}
 
@@ -888,6 +925,8 @@ data: [DONE]
 	}
 }
 
+// TestOpenAISSEMParserAcceptsLargeToolCallLine verifies the behavior covered by open aissem
+// parser accepts large tool call line.
 func TestOpenAISSEMParserAcceptsLargeToolCallLine(t *testing.T) {
 	largePayload := strings.Repeat("z", 1024*1024+4096)
 	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
@@ -947,6 +986,8 @@ func TestOpenAISSEMParserAcceptsLargeToolCallLine(t *testing.T) {
 	}
 }
 
+// TestOpenAISSEMParserPromptProcessingDone verifies the behavior covered by open aissem parser
+// prompt processing done.
 func TestOpenAISSEMParserPromptProcessingDone(t *testing.T) {
 	sseData := `event: prompt_processing.start
 
@@ -981,6 +1022,8 @@ data: [DONE]
 	}
 }
 
+// TestOpenAISSEMParserErrorInStream verifies the behavior covered by open aissem parser error
+// in stream.
 func TestOpenAISSEMParserErrorInStream(t *testing.T) {
 	sseData := `data: {"error":{"message":"stream error","type":"api_error"}}
 
@@ -998,6 +1041,7 @@ func TestOpenAISSEMParserErrorInStream(t *testing.T) {
 	}
 }
 
+// TestJitterForBase verifies the behavior covered by jitter for base.
 func TestJitterForBase(t *testing.T) {
 	base := time.Second
 	jitter := jitterForBase(base)
@@ -1018,6 +1062,7 @@ func TestJitterForBase(t *testing.T) {
 	}
 }
 
+// TestChatCompletionResponseJSON verifies the behavior covered by chat completion response json.
 func TestChatCompletionResponseJSON(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -1044,6 +1089,7 @@ func TestChatCompletionResponseJSON(t *testing.T) {
 	}
 }
 
+// TestChatCompletionChunkJSON verifies the behavior covered by chat completion chunk json.
 func TestChatCompletionChunkJSON(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -1066,6 +1112,7 @@ func TestChatCompletionChunkJSON(t *testing.T) {
 	}
 }
 
+// usageEventFromAssistantEvents implements the usage event from assistant events operation.
 func usageEventFromAssistantEvents(events []types.AssistantEvent) *types.TokenUsage {
 	for _, event := range events {
 		if event.Type == types.EventUsage {
@@ -1075,6 +1122,7 @@ func usageEventFromAssistantEvents(events []types.AssistantEvent) *types.TokenUs
 	return nil
 }
 
+// TestDeltaToolCallJSON verifies the behavior covered by delta tool call json.
 func TestDeltaToolCallJSON(t *testing.T) {
 	body := `{
 		"id": "msg-123",

@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestManagerListResolveAndLoadProjectSkill verifies the behavior covered by manager list
+// resolve and load project skill.
 func TestManagerListResolveAndLoadProjectSkill(t *testing.T) {
 	workspace := isolatedSkillWorkspace(t)
 	writeSkill(t, filepath.Join(workspace, ".claude", "skills", "reviewer", "SKILL.md"), "Reviewer", "Reviews code", "Review instructions")
@@ -40,6 +42,8 @@ func TestManagerListResolveAndLoadProjectSkill(t *testing.T) {
 	}
 }
 
+// TestManagerInstallMarkdownAndRemoveProjectSkill verifies the behavior covered by manager
+// install markdown and remove project skill.
 func TestManagerInstallMarkdownAndRemoveProjectSkill(t *testing.T) {
 	workspace := isolatedSkillWorkspace(t)
 	sourceDir := t.TempDir()
@@ -74,6 +78,8 @@ func TestManagerInstallMarkdownAndRemoveProjectSkill(t *testing.T) {
 	}
 }
 
+// TestExecuteCommandListShowLoadDoctor verifies the behavior covered by execute command list
+// show load doctor.
 func TestExecuteCommandListShowLoadDoctor(t *testing.T) {
 	workspace := isolatedSkillWorkspace(t)
 	writeSkill(t, filepath.Join(workspace, ".claude", "skills", "planner", "SKILL.md"), "Planner", "Plans work", "Plan instructions")
@@ -111,6 +117,7 @@ func TestExecuteCommandListShowLoadDoctor(t *testing.T) {
 	}
 }
 
+// isolatedSkillWorkspace implements the isolated skill workspace operation.
 func isolatedSkillWorkspace(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -123,6 +130,7 @@ func isolatedSkillWorkspace(t *testing.T) string {
 	return filepath.Join(home, "workspace")
 }
 
+// writeSkill implements the write skill operation.
 func writeSkill(t *testing.T, path string, name string, description string, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

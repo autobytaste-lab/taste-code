@@ -20,6 +20,8 @@ func TestPreflightMessageRequestUnknownModelSkips(t *testing.T) {
 	}
 }
 
+// TestPreflightMessageRequestWithinLimit verifies the behavior covered by preflight message
+// request within limit.
 func TestPreflightMessageRequestWithinLimit(t *testing.T) {
 	request := &MessageRequest{
 		Model:     "claude-sonnet-4-6",
@@ -32,6 +34,8 @@ func TestPreflightMessageRequestWithinLimit(t *testing.T) {
 	}
 }
 
+// TestPreflightMessageRequestExceedsLimit verifies the behavior covered by preflight message
+// request exceeds limit.
 func TestPreflightMessageRequestExceedsLimit(t *testing.T) {
 	hugeContent := make([]byte, 800_000)
 	for i := range hugeContent {
@@ -52,6 +56,8 @@ func TestPreflightMessageRequestExceedsLimit(t *testing.T) {
 	}
 }
 
+// TestPreflightMessageRequestExceedsConfiguredEffectiveContextWindow verifies the behavior
+// covered by preflight message request exceeds configured effective context window.
 func TestPreflightMessageRequestExceedsConfiguredEffectiveContextWindow(t *testing.T) {
 	request := &MessageRequest{
 		Model:                  "claude-sonnet-4-6",
@@ -72,6 +78,9 @@ func TestPreflightMessageRequestExceedsConfiguredEffectiveContextWindow(t *testi
 	}
 }
 
+// TestPreflightMessageRequestUsesConfiguredEffectiveContextWindowForUnknownModel verifies the
+// behavior covered by preflight message request uses configured effective context window for
+// unknown model.
 func TestPreflightMessageRequestUsesConfiguredEffectiveContextWindowForUnknownModel(t *testing.T) {
 	request := &MessageRequest{
 		Model:                  "local/custom-model",
@@ -92,6 +101,7 @@ func TestPreflightMessageRequestUsesConfiguredEffectiveContextWindowForUnknownMo
 	}
 }
 
+// TestEffectiveContextWindowTokens verifies the behavior covered by effective context window tokens.
 func TestEffectiveContextWindowTokens(t *testing.T) {
 	if got := EffectiveContextWindowTokens("claude-sonnet-4-6", 1234); got != 1234 {
 		t.Fatalf("expected configured window 1234, got %d", got)
@@ -112,6 +122,8 @@ func TestEstimateSerializedTokensNil(t *testing.T) {
 	}
 }
 
+// TestEstimateSerializedTokensString verifies the behavior covered by estimate serialized
+// tokens string.
 func TestEstimateSerializedTokensString(t *testing.T) {
 	// "hello" serializes as "\"hello\"" = 7 bytes → 7/4+1 = 2
 	got := estimateSerializedTokens("hello")
@@ -120,6 +132,7 @@ func TestEstimateSerializedTokensString(t *testing.T) {
 	}
 }
 
+// TestEstimateSerializedTokensSlice verifies the behavior covered by estimate serialized tokens slice.
 func TestEstimateSerializedTokensSlice(t *testing.T) {
 	msg := []InputMessage{UserText("hi")}
 	got := estimateSerializedTokens(msg)
@@ -144,6 +157,8 @@ func TestEstimateMessageRequestInputTokens(t *testing.T) {
 	}
 }
 
+// TestEstimateMessageRequestInputTokensEmpty verifies the behavior covered by estimate message
+// request input tokens empty.
 func TestEstimateMessageRequestInputTokensEmpty(t *testing.T) {
 	request := &MessageRequest{
 		Model:     "claude-sonnet-4-6",
@@ -171,6 +186,8 @@ func TestAnthropicMissingCredentialsHintNoForeignCreds(t *testing.T) {
 	}
 }
 
+// TestAnthropicMissingCredentialsHintOpenAIKey verifies the behavior covered by anthropic
+// missing credentials hint open ai key.
 func TestAnthropicMissingCredentialsHintOpenAIKey(t *testing.T) {
 	os.Setenv("OPENAI_API_KEY", "sk-test123")
 	defer os.Unsetenv("OPENAI_API_KEY")
@@ -187,6 +204,8 @@ func TestAnthropicMissingCredentialsHintOpenAIKey(t *testing.T) {
 	}
 }
 
+// TestAnthropicMissingCredentialsHintXAIKey verifies the behavior covered by anthropic missing
+// credentials hint xai key.
 func TestAnthropicMissingCredentialsHintXAIKey(t *testing.T) {
 	os.Unsetenv("OPENAI_API_KEY")
 	os.Setenv("XAI_API_KEY", "x-ai-key")
@@ -201,6 +220,8 @@ func TestAnthropicMissingCredentialsHintXAIKey(t *testing.T) {
 	}
 }
 
+// TestAnthropicMissingCredentialsHintDashScopeKey verifies the behavior covered by anthropic
+// missing credentials hint dash scope key.
 func TestAnthropicMissingCredentialsHintDashScopeKey(t *testing.T) {
 	os.Unsetenv("OPENAI_API_KEY")
 	os.Unsetenv("XAI_API_KEY")
@@ -219,6 +240,8 @@ func TestAnthropicMissingCredentialsHintDashScopeKey(t *testing.T) {
 	}
 }
 
+// TestAnthropicMissingCredentialsHintPriority verifies the behavior covered by anthropic
+// missing credentials hint priority.
 func TestAnthropicMissingCredentialsHintPriority(t *testing.T) {
 	os.Setenv("OPENAI_API_KEY", "sk-test")
 	os.Setenv("XAI_API_KEY", "x-ai-key")
@@ -256,6 +279,8 @@ func TestAnthropicMissingCredentialsNoHint(t *testing.T) {
 	}
 }
 
+// TestAnthropicMissingCredentialsWithHint verifies the behavior covered by anthropic missing
+// credentials with hint.
 func TestAnthropicMissingCredentialsWithHint(t *testing.T) {
 	os.Setenv("OPENAI_API_KEY", "sk-test")
 	defer os.Unsetenv("OPENAI_API_KEY")
@@ -276,6 +301,7 @@ func TestAnthropicMissingCredentialsWithHint(t *testing.T) {
 	}
 }
 
+// asApiError implements the as api error operation.
 func asApiError(err error, target **ApiError) bool {
 	if apiErr, ok := err.(*ApiError); ok {
 		*target = apiErr

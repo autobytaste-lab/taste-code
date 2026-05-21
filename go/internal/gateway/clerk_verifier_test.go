@@ -18,6 +18,8 @@ import (
 	"time"
 )
 
+// TestClerkVerifierAcceptsValidToken verifies the behavior covered by clerk verifier accepts
+// valid token.
 func TestClerkVerifierAcceptsValidToken(t *testing.T) {
 	fixture := newClerkVerifierFixture(t)
 	claims := fixture.validClaims()
@@ -44,6 +46,8 @@ func TestClerkVerifierAcceptsValidToken(t *testing.T) {
 	}
 }
 
+// TestClerkVerifierRejectsExpiredToken verifies the behavior covered by clerk verifier rejects
+// expired token.
 func TestClerkVerifierRejectsExpiredToken(t *testing.T) {
 	fixture := newClerkVerifierFixture(t)
 	claims := fixture.validClaims()
@@ -55,6 +59,8 @@ func TestClerkVerifierRejectsExpiredToken(t *testing.T) {
 	}
 }
 
+// TestClerkVerifierRejectsWrongIssuer verifies the behavior covered by clerk verifier rejects
+// wrong issuer.
 func TestClerkVerifierRejectsWrongIssuer(t *testing.T) {
 	fixture := newClerkVerifierFixture(t)
 	claims := fixture.validClaims()
@@ -66,6 +72,8 @@ func TestClerkVerifierRejectsWrongIssuer(t *testing.T) {
 	}
 }
 
+// TestClerkVerifierRejectsWrongAudience verifies the behavior covered by clerk verifier
+// rejects wrong audience.
 func TestClerkVerifierRejectsWrongAudience(t *testing.T) {
 	fixture := newClerkVerifierFixture(t)
 	claims := fixture.validClaims()
@@ -77,6 +85,8 @@ func TestClerkVerifierRejectsWrongAudience(t *testing.T) {
 	}
 }
 
+// TestClerkVerifierRejectsWrongAuthorizedParty verifies the behavior covered by clerk verifier
+// rejects wrong authorized party.
 func TestClerkVerifierRejectsWrongAuthorizedParty(t *testing.T) {
 	fixture := newClerkVerifierFixture(t)
 	claims := fixture.validClaims()
@@ -88,6 +98,8 @@ func TestClerkVerifierRejectsWrongAuthorizedParty(t *testing.T) {
 	}
 }
 
+// TestClerkVerifierRejectsUnsupportedAlgorithm verifies the behavior covered by clerk verifier
+// rejects unsupported algorithm.
 func TestClerkVerifierRejectsUnsupportedAlgorithm(t *testing.T) {
 	fixture := newClerkVerifierFixture(t)
 	claims := fixture.validClaims()
@@ -98,6 +110,8 @@ func TestClerkVerifierRejectsUnsupportedAlgorithm(t *testing.T) {
 	}
 }
 
+// TestClerkVerifierRefreshesJWKSForUnknownKID verifies the behavior covered by clerk verifier
+// refreshes jwks for unknown kid.
 func TestClerkVerifierRefreshesJWKSForUnknownKID(t *testing.T) {
 	fixture := newClerkVerifierFixture(t)
 	var requests atomic.Int32
@@ -126,6 +140,7 @@ type clerkVerifierFixture struct {
 	jwksHandler atomic.Value
 }
 
+// newClerkVerifierFixture implements the new clerk verifier fixture operation.
 func newClerkVerifierFixture(t *testing.T) *clerkVerifierFixture {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -151,6 +166,8 @@ func newClerkVerifierFixture(t *testing.T) *clerkVerifierFixture {
 	return f
 }
 
+// clerkVerifierFixture.validClaims implements the valid claims operation for the
+// clerkVerifierFixture receiver.
 func (f *clerkVerifierFixture) validClaims() map[string]any {
 	return map[string]any{
 		"sub":            "user_123",
@@ -168,6 +185,7 @@ func (f *clerkVerifierFixture) validClaims() map[string]any {
 	}
 }
 
+// clerkVerifierFixture.jwk implements the jwk operation for the clerkVerifierFixture receiver.
 func (f *clerkVerifierFixture) jwk(kid string) map[string]any {
 	pub := f.key.PublicKey
 	return map[string]any{
@@ -180,6 +198,8 @@ func (f *clerkVerifierFixture) jwk(kid string) map[string]any {
 	}
 }
 
+// clerkVerifierFixture.signToken implements the sign token operation for the
+// clerkVerifierFixture receiver.
 func (f *clerkVerifierFixture) signToken(t *testing.T, kid, alg string, claims map[string]any) string {
 	t.Helper()
 	header := map[string]any{"typ": "JWT", "alg": alg, "kid": kid}
@@ -203,6 +223,8 @@ func (f *clerkVerifierFixture) signToken(t *testing.T, kid, alg string, claims m
 	return signingInput + "." + strings.TrimRight(base64.RawURLEncoding.EncodeToString(sig), "=")
 }
 
+// TestClerkVerifierJWKThumbprintParseKeepsKeyValid verifies the behavior covered by clerk
+// verifier jwk thumbprint parse keeps key valid.
 func TestClerkVerifierJWKThumbprintParseKeepsKeyValid(t *testing.T) {
 	// Guard that test fixture keys are standard PKIX-compatible RSA keys; useful when refactoring JWK helpers.
 	fixture := newClerkVerifierFixture(t)

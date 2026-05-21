@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestReduceBuildsTeamAndAgentSnapshot verifies the behavior covered by reduce builds team and
+// agent snapshot.
 func TestReduceBuildsTeamAndAgentSnapshot(t *testing.T) {
 	workspace := filepath.Join(t.TempDir(), "repo")
 	events := []Event{
@@ -41,6 +43,8 @@ func TestReduceBuildsTeamAndAgentSnapshot(t *testing.T) {
 	}
 }
 
+// TestLedgerSnapshotUsesReplayFilter verifies the behavior covered by ledger snapshot uses
+// replay filter.
 func TestLedgerSnapshotUsesReplayFilter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	ledger := New(path)

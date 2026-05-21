@@ -73,6 +73,7 @@ const (
 	SessionControlErrorWorkspaceMismatch
 )
 
+// SessionControlError.Error returns the error message for this error value.
 func (e *SessionControlError) Error() string {
 	switch e.Kind {
 	case SessionControlErrorWorkspaceMismatch:
@@ -200,6 +201,8 @@ func (s *SessionStore) ResolveManagedPath(sessionID string) (string, error) {
 	return canonicalPath, nil
 }
 
+// SessionStore.resolveManagedFamily implements the resolve managed family operation for the
+// SessionStore receiver.
 func (s *SessionStore) resolveManagedFamily(sessionID string) (sessionFileFamily, string, error) {
 	canonicalPath := filepath.Join(s.sessionsRoot, fmt.Sprintf("%s.%s", sessionID, primarySessionExtension))
 	family := sessionFileFamily{ID: sessionID, Canonical: canonicalPath}
@@ -243,6 +246,8 @@ func (s *SessionStore) resolveManagedFamily(sessionID string) (sessionFileFamily
 	return family, family.Canonical, nil
 }
 
+// SessionStore.rotatedCandidatesForSessionID implements the rotated candidates for session id
+// operation for the SessionStore receiver.
 func (s *SessionStore) rotatedCandidatesForSessionID(directory string, sessionID string) []sessionFileCandidate {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -261,6 +266,8 @@ func (s *SessionStore) rotatedCandidatesForSessionID(directory string, sessionID
 	return out
 }
 
+// SessionStore.legacyCandidateMatchesWorkspace implements the legacy candidate matches
+// workspace operation for the SessionStore receiver.
 func (s *SessionStore) legacyCandidateMatchesWorkspace(path string) bool {
 	if !fileExists(path) {
 		return false
@@ -332,6 +339,8 @@ func (s *SessionStore) LoadSession(reference string) (LoadedManagedSession, erro
 	}, nil
 }
 
+// SessionStore.loadSessionFileOnly implements the load session file only operation for the
+// SessionStore receiver.
 func (s *SessionStore) loadSessionFileOnly(handle SessionHandle) (LoadedManagedSession, error) {
 	sess, err := LoadFromPath(handle.Path)
 	if err != nil {
@@ -438,6 +447,8 @@ type sessionFileFamily struct {
 	Files     []sessionFileCandidate
 }
 
+// SessionStore.legacySessionsRoot implements the legacy sessions root operation for the
+// SessionStore receiver.
 func (s *SessionStore) legacySessionsRoot() string {
 	parent := filepath.Dir(s.sessionsRoot)
 	if filepath.Base(parent) != "sessions" {
@@ -446,6 +457,8 @@ func (s *SessionStore) legacySessionsRoot() string {
 	return parent
 }
 
+// SessionStore.validateLoadedSession implements the validate loaded session operation for the
+// SessionStore receiver.
 func (s *SessionStore) validateLoadedSession(sessionPath string, session *Session) error {
 	wr := session.WorkspaceRoot()
 	if wr == "" {
@@ -468,6 +481,8 @@ func (s *SessionStore) validateLoadedSession(sessionPath string, session *Sessio
 	}
 }
 
+// SessionStore.collectSessionsFromDir implements the collect sessions from dir operation for
+// the SessionStore receiver.
 func (s *SessionStore) collectSessionsFromDir(directory string, sessions *[]ManagedSessionSummary) error {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -504,6 +519,8 @@ func (s *SessionStore) collectSessionsFromDir(directory string, sessions *[]Mana
 	return nil
 }
 
+// SessionStore.summaryForSessionFileFamily implements the summary for session file family
+// operation for the SessionStore receiver.
 func (s *SessionStore) summaryForSessionFileFamily(family sessionFileFamily) (ManagedSessionSummary, bool) {
 	if len(family.Files) == 0 {
 		return ManagedSessionSummary{}, false
@@ -549,6 +566,8 @@ func (s *SessionStore) summaryForSessionFileFamily(family sessionFileFamily) (Ma
 	}, true
 }
 
+// SessionStore.loadMergedSessionFamily implements the load merged session family operation for
+// the SessionStore receiver.
 func (s *SessionStore) loadMergedSessionFamily(family sessionFileFamily, canonicalPath string) (*Session, uint64, error) {
 	var merged *Session
 	var modifiedMillis uint64
@@ -603,6 +622,7 @@ func workspaceFingerprint(workspaceRoot string) string {
 	return fmt.Sprintf("%016x", hash)
 }
 
+// sortManagedSessions implements the sort managed sessions operation.
 func sortManagedSessions(sessions *[]ManagedSessionSummary) {
 	s := *sessions
 	for i := 1; i < len(s); i++ {
@@ -623,6 +643,7 @@ func sortManagedSessions(sessions *[]ManagedSessionSummary) {
 	}
 }
 
+// isSessionReferenceAlias implements the is session reference alias operation.
 func isSessionReferenceAlias(reference string) bool {
 	lower := strings.ToLower(reference)
 	for _, alias := range sessionReferenceAliases {
@@ -633,6 +654,7 @@ func isSessionReferenceAlias(reference string) bool {
 	return false
 }
 
+// isManagedSessionFile implements the is managed session file operation.
 func isManagedSessionFile(path string) bool {
 	_, ok := classifySessionFile(path)
 	if !ok {
@@ -641,16 +663,19 @@ func isManagedSessionFile(path string) bool {
 	return !isRotatedSessionFileName(filepath.Base(path))
 }
 
+// isRotatedSessionFileName implements the is rotated session file name operation.
 func isRotatedSessionFileName(name string) bool {
 	_, ok := rotatedSessionBaseAndTimestamp(name)
 	return ok
 }
 
+// rotatedSessionBaseAndTimestamp implements the rotated session base and timestamp operation.
 func rotatedSessionBaseAndTimestamp(name string) (string, bool) {
 	base, _, ok := rotatedSessionBaseTimestampParts(name)
 	return base, ok
 }
 
+// rotatedSessionBaseTimestampParts implements the rotated session base timestamp parts operation.
 func rotatedSessionBaseTimestampParts(name string) (string, uint64, bool) {
 	name = strings.TrimSpace(filepath.Base(name))
 	if !strings.HasSuffix(name, "."+primarySessionExtension) {
@@ -673,6 +698,7 @@ func rotatedSessionBaseTimestampParts(name string) (string, uint64, bool) {
 	return stem[:idx], ts, true
 }
 
+// classifySessionFile implements the classify session file operation.
 func classifySessionFile(path string) (sessionFileCandidate, bool) {
 	name := filepath.Base(path)
 	if baseID, rotatedAt, ok := rotatedSessionBaseTimestampParts(name); ok {
@@ -689,6 +715,7 @@ func classifySessionFile(path string) (sessionFileCandidate, bool) {
 	return sessionFileCandidate{ID: id, Path: path}, true
 }
 
+// appendCandidateToFamilies implements the append candidate to families operation.
 func appendCandidateToFamilies(families map[string]*sessionFileFamily, candidate sessionFileCandidate) {
 	family := families[candidate.ID]
 	if family == nil {
@@ -701,6 +728,7 @@ func appendCandidateToFamilies(families map[string]*sessionFileFamily, candidate
 	family.Files = append(family.Files, candidate)
 }
 
+// sortSessionFileFamilies implements the sort session file families operation.
 func sortSessionFileFamilies(families []*sessionFileFamily) {
 	for _, family := range families {
 		sortSessionFileCandidates(family.Files)
@@ -712,6 +740,7 @@ func sortSessionFileFamilies(families []*sessionFileFamily) {
 	}
 }
 
+// sortSessionFileCandidates implements the sort session file candidates operation.
 func sortSessionFileCandidates(files []sessionFileCandidate) {
 	for i := 1; i < len(files); i++ {
 		for j := i; j > 0; j-- {
@@ -724,6 +753,7 @@ func sortSessionFileCandidates(files []sessionFileCandidate) {
 	}
 }
 
+// sessionFileCandidateLessOrEqual implements the session file candidate less or equal operation.
 func sessionFileCandidateLessOrEqual(a, b sessionFileCandidate) bool {
 	if a.Rotated != b.Rotated {
 		return a.Rotated
@@ -734,6 +764,7 @@ func sessionFileCandidateLessOrEqual(a, b sessionFileCandidate) bool {
 	return a.Path <= b.Path
 }
 
+// referenceResolvesToExistingPath implements the reference resolves to existing path operation.
 func referenceResolvesToExistingPath(reference string, workspaceRoot string) bool {
 	candidate := reference
 	if !filepath.IsAbs(reference) {
@@ -743,6 +774,7 @@ func referenceResolvesToExistingPath(reference string, workspaceRoot string) boo
 	return looksLikePath && fileExists(candidate)
 }
 
+// shouldLoadSessionFamilyFileOnly implements the should load session family file only operation.
 func shouldLoadSessionFamilyFileOnly(family sessionFileFamily, handlePath string, sessionsRoot string) bool {
 	if len(family.Files) != 1 {
 		return false
@@ -757,6 +789,7 @@ func shouldLoadSessionFamilyFileOnly(family sessionFileFamily, handlePath string
 	return filepath.Ext(handlePath) == "."+legacySessionExtension
 }
 
+// mergeSessionMetadata implements the merge session metadata operation.
 func mergeSessionMetadata(target *Session, source *Session) {
 	if source.Version > target.Version {
 		target.Version = source.Version
@@ -784,6 +817,7 @@ func mergeSessionMetadata(target *Session, source *Session) {
 	}
 }
 
+// mergeConversationMessages implements the merge conversation messages operation.
 func mergeConversationMessages(existing []types.ConversationMessage, next []types.ConversationMessage) []types.ConversationMessage {
 	seen := make(map[string]bool, len(existing)+len(next))
 	out := make([]types.ConversationMessage, 0, len(existing)+len(next))
@@ -803,6 +837,7 @@ func mergeConversationMessages(existing []types.ConversationMessage, next []type
 	return out
 }
 
+// conversationMessageKey implements the conversation message key operation.
 func conversationMessageKey(msg types.ConversationMessage) string {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -811,6 +846,7 @@ func conversationMessageKey(msg types.ConversationMessage) string {
 	return string(data)
 }
 
+// mergePromptHistory implements the merge prompt history operation.
 func mergePromptHistory(existing []SessionPromptEntry, next []SessionPromptEntry) []SessionPromptEntry {
 	seen := make(map[string]bool, len(existing)+len(next))
 	out := make([]SessionPromptEntry, 0, len(existing)+len(next))
@@ -830,6 +866,7 @@ func mergePromptHistory(existing []SessionPromptEntry, next []SessionPromptEntry
 	return out
 }
 
+// promptHistoryKey implements the prompt history key operation.
 func promptHistoryKey(entry SessionPromptEntry) string {
 	data, err := json.Marshal(entry)
 	if err != nil {
@@ -838,6 +875,7 @@ func promptHistoryKey(entry SessionPromptEntry) string {
 	return string(data)
 }
 
+// sessionIDFromPath implements the session id from path operation.
 func sessionIDFromPath(path string) string {
 	name := filepath.Base(path)
 	for _, ext := range []string{"." + primarySessionExtension, "." + legacySessionExtension} {
@@ -848,6 +886,7 @@ func sessionIDFromPath(path string) string {
 	return ""
 }
 
+// formatMissingSessionReference implements the format missing session reference operation.
 func formatMissingSessionReference(reference string) string {
 	return fmt.Sprintf(
 		"session not found: %s\nHint: managed sessions live in .tastecode/sessions/. Try `%s` for the most recent session or `/session list` in the REPL.",
@@ -855,6 +894,7 @@ func formatMissingSessionReference(reference string) string {
 	)
 }
 
+// formatNoManagedSessions implements the format no managed sessions operation.
 func formatNoManagedSessions() string {
 	return fmt.Sprintf(
 		"no managed sessions found in .tastecode/sessions/\nStart `claw` to create a session, then rerun with `--resume %s`.",
@@ -862,12 +902,14 @@ func formatNoManagedSessions() string {
 	)
 }
 
+// workspaceRootsMatch implements the workspace roots match operation.
 func workspaceRootsMatch(left, right string) bool {
 	canonicalLeft := canonicalizeForCompare(left)
 	canonicalRight := canonicalizeForCompare(right)
 	return canonicalLeft == canonicalRight
 }
 
+// canonicalizeForCompare implements the canonicalize for compare operation.
 func canonicalizeForCompare(path string) string {
 	c, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -876,12 +918,14 @@ func canonicalizeForCompare(path string) string {
 	return c
 }
 
+// pathIsWithinWorkspace implements the path is within workspace operation.
 func pathIsWithinWorkspace(path, workspaceRoot string) bool {
 	cPath := canonicalizeForCompare(path)
 	cRoot := canonicalizeForCompare(workspaceRoot)
 	return strings.HasPrefix(cPath, cRoot+string(os.PathSeparator)) || cPath == cRoot
 }
 
+// derefString implements the deref string operation.
 func derefString(s *string) string {
 	if s == nil {
 		return ""

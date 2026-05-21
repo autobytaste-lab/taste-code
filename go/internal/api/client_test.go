@@ -45,6 +45,7 @@ func newTestClient(t *testing.T, provider config.Provider, baseURL string) *Clie
 	return client
 }
 
+// newTestClientWithModel implements the new test client with model operation.
 func newTestClientWithModel(t *testing.T, provider config.Provider, baseURL string, model string) *Client {
 	t.Helper()
 	if envName := config.ProviderBaseURLEnv(provider); envName != "" {
@@ -71,6 +72,7 @@ func newTestClientWithModel(t *testing.T, provider config.Provider, baseURL stri
 	return client
 }
 
+// TestDefaultBaseURL verifies the behavior covered by default base url.
 func TestDefaultBaseURL(t *testing.T) {
 	tests := []struct {
 		provider config.Provider
@@ -97,6 +99,8 @@ func TestDefaultBaseURL(t *testing.T) {
 	}
 }
 
+// TestClientOfficialOpenAIDefaultsToResponsesAPI verifies the behavior covered by client
+// official open ai defaults to responses api.
 func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := config.ProviderOpenAI.String()
@@ -117,6 +121,8 @@ func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {
 	}
 }
 
+// TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault verifies the behavior
+// covered by client explicit open ai chat completions overrides responses default.
 func TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := config.ProviderOpenAI.String()
@@ -138,6 +144,8 @@ func TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault(t *testing
 	}
 }
 
+// TestClientExplicitConfigBaseURLOverridesGlobalOpenAIBaseURLEnv verifies the behavior covered
+// by client explicit config base url overrides global open ai base url env.
 func TestClientExplicitConfigBaseURLOverridesGlobalOpenAIBaseURLEnv(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "http://localhost:1234/v1")
 	provider := "codex"
@@ -166,6 +174,8 @@ func TestClientExplicitConfigBaseURLOverridesGlobalOpenAIBaseURLEnv(t *testing.T
 	}
 }
 
+// TestClientNamedProviderBaseURLOverridesGlobalOpenAIBaseURLEnv verifies the behavior covered
+// by client named provider base url overrides global open ai base url env.
 func TestClientNamedProviderBaseURLOverridesGlobalOpenAIBaseURLEnv(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "http://localhost:1234/v1")
 	provider := "codex"
@@ -198,6 +208,8 @@ func TestClientNamedProviderBaseURLOverridesGlobalOpenAIBaseURLEnv(t *testing.T)
 	}
 }
 
+// TestSharedHTTPClientDoesNotUseWholeRequestTimeout verifies the behavior covered by shared
+// http client does not use whole request timeout.
 func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
 	client := newSharedHTTPClient()
 	if client.Timeout != 0 {
@@ -212,6 +224,8 @@ func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
 	}
 }
 
+// TestSharedHTTPClientUsesConfiguredWholeRequestTimeout verifies the behavior covered by
+// shared http client uses configured whole request timeout.
 func TestSharedHTTPClientUsesConfiguredWholeRequestTimeout(t *testing.T) {
 	client := newSharedHTTPClient(2500 * time.Millisecond)
 	if client.Timeout != 2500*time.Millisecond {
@@ -219,6 +233,8 @@ func TestSharedHTTPClientUsesConfiguredWholeRequestTimeout(t *testing.T) {
 	}
 }
 
+// TestClientCheckHealthUsesProviderModelsEndpoint verifies the behavior covered by client
+// check health uses provider models endpoint.
 func TestClientCheckHealthUsesProviderModelsEndpoint(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	var gotPath string
@@ -243,6 +259,8 @@ func TestClientCheckHealthUsesProviderModelsEndpoint(t *testing.T) {
 	}
 }
 
+// TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing verifies the behavior
+// covered by client check health uses codex chat gpto auth token when open ai key missing.
 func TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_AUTH_TOKEN", "")
@@ -291,6 +309,8 @@ func TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing(t *test
 	}
 }
 
+// TestClientDoesNotSendCodexOAuthToCustomOpenAIBaseURLByDefault verifies the behavior covered
+// by client does not send codex o auth to custom open ai base url by default.
 func TestClientDoesNotSendCodexOAuthToCustomOpenAIBaseURLByDefault(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_AUTH_TOKEN", "")
@@ -321,6 +341,8 @@ func TestClientDoesNotSendCodexOAuthToCustomOpenAIBaseURLByDefault(t *testing.T)
 	}
 }
 
+// TestClientNamedOpenAIProviderCanRequireOAuthTokenEnv verifies the behavior covered by client
+// named open ai provider can require o auth token env.
 func TestClientNamedOpenAIProviderCanRequireOAuthTokenEnv(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -375,6 +397,8 @@ func TestClientNamedOpenAIProviderCanRequireOAuthTokenEnv(t *testing.T) {
 	}
 }
 
+// TestClientChatGPTAliasUsesResponsesAPIWithOAuthBearer verifies the behavior covered by
+// client chat gpt alias uses responses api with o auth bearer.
 func TestClientChatGPTAliasUsesResponsesAPIWithOAuthBearer(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -442,6 +466,8 @@ func TestClientChatGPTAliasUsesResponsesAPIWithOAuthBearer(t *testing.T) {
 	}
 }
 
+// TestClientCodexOAuthRoutesOfficialBaseURLToCodexBackend verifies the behavior covered by
+// client codex o auth routes official base url to codex backend.
 func TestClientCodexOAuthRoutesOfficialBaseURLToCodexBackend(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -536,6 +562,8 @@ func TestClientCodexOAuthRoutesOfficialBaseURLToCodexBackend(t *testing.T) {
 	}
 }
 
+// TestClientCodexDefaultProviderIgnoresStaleLocalOpenAIBaseURL verifies the behavior covered
+// by client codex default provider ignores stale local open ai base url.
 func TestClientCodexDefaultProviderIgnoresStaleLocalOpenAIBaseURL(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "http://127.0.0.1:1234/v1")
 	oldCodexBaseURL := openAICodexBackendBaseURL
@@ -564,6 +592,8 @@ func TestClientCodexDefaultProviderIgnoresStaleLocalOpenAIBaseURL(t *testing.T) 
 	}
 }
 
+// TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls verifies the behavior
+// covered by client send message displays responses api streaming text and tool calls.
 func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -634,6 +664,8 @@ func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testi
 	}
 }
 
+// TestClientSendMessageResponsesAPILargeStreamingToolArguments verifies the behavior covered
+// by client send message responses api large streaming tool arguments.
 func TestClientSendMessageResponsesAPILargeStreamingToolArguments(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -702,6 +734,8 @@ func TestClientSendMessageResponsesAPILargeStreamingToolArguments(t *testing.T) 
 	}
 }
 
+// TestClientSendMessageAnthropicLargeInputJSONDelta verifies the behavior covered by client
+// send message anthropic large input json delta.
 func TestClientSendMessageAnthropicLargeInputJSONDelta(t *testing.T) {
 	largePayload := strings.Repeat("y", 1024*1024+4096)
 	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
@@ -757,6 +791,8 @@ func TestClientSendMessageAnthropicLargeInputJSONDelta(t *testing.T) {
 	}
 }
 
+// TestClientSendMessageResponsesAPIOutputTextDoneEmitsShortText verifies the behavior covered
+// by client send message responses api output text done emits short text.
 func TestClientSendMessageResponsesAPIOutputTextDoneEmitsShortText(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -806,6 +842,8 @@ func TestClientSendMessageResponsesAPIOutputTextDoneEmitsShortText(t *testing.T)
 	}
 }
 
+// TestClientSendMessageResponsesAPIOutputTextDoneDoesNotDuplicateDelta verifies the behavior
+// covered by client send message responses api output text done does not duplicate delta.
 func TestClientSendMessageResponsesAPIOutputTextDoneDoesNotDuplicateDelta(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -855,6 +893,8 @@ func TestClientSendMessageResponsesAPIOutputTextDoneDoesNotDuplicateDelta(t *tes
 	}
 }
 
+// TestClientSendMessageResponsesAPIStreamsRefusal verifies the behavior covered by client send
+// message responses api streams refusal.
 func TestClientSendMessageResponsesAPIStreamsRefusal(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -904,6 +944,8 @@ func TestClientSendMessageResponsesAPIStreamsRefusal(t *testing.T) {
 	}
 }
 
+// TestClientSendMessageResponsesAPIStreamsReasoningSummary verifies the behavior covered by
+// client send message responses api streams reasoning summary.
 func TestClientSendMessageResponsesAPIStreamsReasoningSummary(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -951,6 +993,8 @@ func TestClientSendMessageResponsesAPIStreamsReasoningSummary(t *testing.T) {
 	}
 }
 
+// TestClientSendMessageResponsesAPIIncompleteReturnsError verifies the behavior covered by
+// client send message responses api incomplete returns error.
 func TestClientSendMessageResponsesAPIIncompleteReturnsError(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -995,6 +1039,8 @@ func TestClientSendMessageResponsesAPIIncompleteReturnsError(t *testing.T) {
 	}
 }
 
+// TestTextFromOpenAIResponsesResponseRefusal verifies the behavior covered by text from open
+// ai responses response refusal.
 func TestTextFromOpenAIResponsesResponseRefusal(t *testing.T) {
 	text, err := textFromOpenAIResponsesResponse([]byte(`{
 		"output":[{"type":"message","content":[{"type":"refusal","refusal":"I can't help with that."}]}]
@@ -1007,6 +1053,8 @@ func TestTextFromOpenAIResponsesResponseRefusal(t *testing.T) {
 	}
 }
 
+// TestBuildOpenAIResponsesRequestUsesCreateResponseShape verifies the behavior covered by
+// build open ai responses request uses create response shape.
 func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	temp := 0.2
@@ -1066,6 +1114,8 @@ func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 	}
 }
 
+// TestBuildOpenAIResponsesPromptCacheKeyIgnoresNewestUserInput verifies the behavior covered
+// by build open ai responses prompt cache key ignores newest user input.
 func TestBuildOpenAIResponsesPromptCacheKeyIgnoresNewestUserInput(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	opts := SendOptions{
@@ -1131,6 +1181,8 @@ func TestBuildOpenAIResponsesPromptCacheKeyIgnoresNewestUserInput(t *testing.T) 
 	}
 }
 
+// TestBuildOpenAIResponsesRequestIncludesReasoningEffort verifies the behavior covered by
+// build open ai responses request includes reasoning effort.
 func TestBuildOpenAIResponsesRequestIncludesReasoningEffort(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-5.5")
 	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
@@ -1153,6 +1205,8 @@ func TestBuildOpenAIResponsesRequestIncludesReasoningEffort(t *testing.T) {
 	}
 }
 
+// TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs verifies the behavior covered by
+// build open ai responses request includes image and file inputs.
 func TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	imagePath := writeTempAttachment(t, "screen.png", []byte("pngdata"))
@@ -1189,6 +1243,8 @@ func TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs(t *testing.T) {
 	}
 }
 
+// TestBuildOpenAIResponsesRequestReplaysFunctionCallWithCallIDOnly verifies the behavior
+// covered by build open ai responses request replays function call with call id only.
 func TestBuildOpenAIResponsesRequestReplaysFunctionCallWithCallIDOnly(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
@@ -1220,6 +1276,8 @@ func TestBuildOpenAIResponsesRequestReplaysFunctionCallWithCallIDOnly(t *testing
 	}
 }
 
+// TestBuildOpenAIResponsesRequestDropsFunctionCallsWithoutOutputs verifies the behavior
+// covered by build open ai responses request drops function calls without outputs.
 func TestBuildOpenAIResponsesRequestDropsFunctionCallsWithoutOutputs(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
@@ -1250,6 +1308,8 @@ func TestBuildOpenAIResponsesRequestDropsFunctionCallsWithoutOutputs(t *testing.
 	}
 }
 
+// TestOpenAIResponsesToolsRequireAllPropertiesForStrictSchemas verifies the behavior covered
+// by open ai responses tools require all properties for strict schemas.
 func TestOpenAIResponsesToolsRequireAllPropertiesForStrictSchemas(t *testing.T) {
 	desc := "Execute a shell command"
 	tools := openAIResponsesTools([]ToolDef{{
@@ -1298,6 +1358,8 @@ func TestOpenAIResponsesToolsRequireAllPropertiesForStrictSchemas(t *testing.T) 
 	}
 }
 
+// TestOpenAIResponsesToolsStripUnsupportedFormatKeyword verifies the behavior covered by open
+// ai responses tools strip unsupported format keyword.
 func TestOpenAIResponsesToolsStripUnsupportedFormatKeyword(t *testing.T) {
 	desc := "Fetch a URL"
 	tools := openAIResponsesTools([]ToolDef{{
@@ -1322,6 +1384,8 @@ func TestOpenAIResponsesToolsStripUnsupportedFormatKeyword(t *testing.T) {
 	requireStringSet(t, params["required"], []string{"prompt", "url"})
 }
 
+// TestClientCheckHealthReportsHTTPFailure verifies the behavior covered by client check health
+// reports http failure.
 func TestClientCheckHealthReportsHTTPFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad auth", http.StatusUnauthorized)
@@ -1335,6 +1399,8 @@ func TestClientCheckHealthReportsHTTPFailure(t *testing.T) {
 	}
 }
 
+// TestClientSendMessageInvalidModelShowsProviderModelList verifies the behavior covered by
+// client send message invalid model shows provider model list.
 func TestClientSendMessageInvalidModelShowsProviderModelList(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-test")
 	var sawModelsRequest bool
@@ -1382,6 +1448,8 @@ func TestClientSendMessageInvalidModelShowsProviderModelList(t *testing.T) {
 	}
 }
 
+// TestClientGenerateTextInvalidModelShowsProviderModelList verifies the behavior covered by
+// client generate text invalid model shows provider model list.
 func TestClientGenerateTextInvalidModelShowsProviderModelList(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -1411,6 +1479,7 @@ func TestClientGenerateTextInvalidModelShowsProviderModelList(t *testing.T) {
 	}
 }
 
+// TestEstimateTokens verifies the behavior covered by estimate tokens.
 func TestEstimateTokens(t *testing.T) {
 	client := newTestClient(t, config.ProviderAnthropic, "")
 
@@ -1431,6 +1500,7 @@ func TestEstimateTokens(t *testing.T) {
 	}
 }
 
+// TestBuildRequestAnthropic verifies the behavior covered by build request anthropic.
 func TestBuildRequestAnthropic(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-sonnet-4-20250514")
 
@@ -1478,6 +1548,7 @@ func TestBuildRequestAnthropic(t *testing.T) {
 	}
 }
 
+// TestBuildRequestOpenAI verifies the behavior covered by build request open ai.
 func TestBuildRequestOpenAI(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 
@@ -1521,6 +1592,8 @@ func TestBuildRequestOpenAI(t *testing.T) {
 	}
 }
 
+// TestBuildRequestAnthropicIncludesTools verifies the behavior covered by build request
+// anthropic includes tools.
 func TestBuildRequestAnthropicIncludesTools(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-sonnet-4-20250514")
 	desc := "Write a file"
@@ -1556,6 +1629,8 @@ func TestBuildRequestAnthropicIncludesTools(t *testing.T) {
 	}
 }
 
+// TestBuildRequestOpenAIIncludesFunctionTools verifies the behavior covered by build request
+// open ai includes function tools.
 func TestBuildRequestOpenAIIncludesFunctionTools(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 	desc := "Edit a file"
@@ -1599,6 +1674,8 @@ func TestBuildRequestOpenAIIncludesFunctionTools(t *testing.T) {
 	}
 }
 
+// TestBuildRequestOpenAINormalizesToolParametersProperties verifies the behavior covered by
+// build request open ai normalizes tool parameters properties.
 func TestBuildRequestOpenAINormalizesToolParametersProperties(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 	desc := "Return structured output"
@@ -1632,6 +1709,8 @@ func TestBuildRequestOpenAINormalizesToolParametersProperties(t *testing.T) {
 	}
 }
 
+// TestBuildRequestOpenAINormalizesNestedObjectSchemas verifies the behavior covered by build
+// request open ai normalizes nested object schemas.
 func TestBuildRequestOpenAINormalizesNestedObjectSchemas(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 	desc := "Update todos"
@@ -1678,6 +1757,8 @@ func TestBuildRequestOpenAINormalizesNestedObjectSchemas(t *testing.T) {
 	}
 }
 
+// TestClientOpenAICompatibleEndpointAcceptsFullChatCompletionsBaseURL verifies the behavior
+// covered by client open ai compatible endpoint accepts full chat completions base url.
 func TestClientOpenAICompatibleEndpointAcceptsFullChatCompletionsBaseURL(t *testing.T) {
 	var gotPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1703,6 +1784,8 @@ func TestClientOpenAICompatibleEndpointAcceptsFullChatCompletionsBaseURL(t *test
 	}
 }
 
+// TestBuildRequestDefaultsMaxTokensWhenUnset verifies the behavior covered by build request
+// defaults max tokens when unset.
 func TestBuildRequestDefaultsMaxTokensWhenUnset(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 
@@ -1722,6 +1805,8 @@ func TestBuildRequestDefaultsMaxTokensWhenUnset(t *testing.T) {
 	}
 }
 
+// TestBuildRequestOpenAITranslatesToolConversation verifies the behavior covered by build
+// request open ai translates tool conversation.
 func TestBuildRequestOpenAITranslatesToolConversation(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 
@@ -1771,6 +1856,7 @@ func TestBuildRequestOpenAITranslatesToolConversation(t *testing.T) {
 	}
 }
 
+// TestBuildRequestWithTemperature verifies the behavior covered by build request with temperature.
 func TestBuildRequestWithTemperature(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-sonnet-4-20250514")
 
@@ -1792,6 +1878,8 @@ func TestBuildRequestWithTemperature(t *testing.T) {
 	}
 }
 
+// TestBuildRequestWithStopSequences verifies the behavior covered by build request with stop
+// sequences.
 func TestBuildRequestWithStopSequences(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-sonnet-4-20250514")
 
@@ -1869,6 +1957,7 @@ func TestClientStreaming(t *testing.T) {
 	}
 }
 
+// TestClientStreamingOpenAI verifies the behavior covered by client streaming open ai.
 func TestClientStreamingOpenAI(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -1926,6 +2015,8 @@ func TestClientStreamingOpenAI(t *testing.T) {
 	}
 }
 
+// TestClientGenerateTextOpenAICompatibleUsesNonStreamingAPI verifies the behavior covered by
+// client generate text open ai compatible uses non streaming api.
 func TestClientGenerateTextOpenAICompatibleUsesNonStreamingAPI(t *testing.T) {
 	var sawStream bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1954,6 +2045,8 @@ func TestClientGenerateTextOpenAICompatibleUsesNonStreamingAPI(t *testing.T) {
 	}
 }
 
+// TestClientGenerateTextOpenAICompatibleAcceptsArrayContentWithoutUsage verifies the behavior
+// covered by client generate text open ai compatible accepts array content without usage.
 func TestClientGenerateTextOpenAICompatibleAcceptsArrayContentWithoutUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1973,6 +2066,9 @@ func TestClientGenerateTextOpenAICompatibleAcceptsArrayContentWithoutUsage(t *te
 	}
 }
 
+// TestClientGenerateTextOpenAICompatibleExtractsQuestionFromReasoningOnlyResponse verifies the
+// behavior covered by client generate text open ai compatible extracts question from reasoning
+// only response.
 func TestClientGenerateTextOpenAICompatibleExtractsQuestionFromReasoningOnlyResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1992,6 +2088,8 @@ func TestClientGenerateTextOpenAICompatibleExtractsQuestionFromReasoningOnlyResp
 	}
 }
 
+// TestClientGenerateTextOpenAICompatibleConsumesStreamingResponse verifies the behavior
+// covered by client generate text open ai compatible consumes streaming response.
 func TestClientGenerateTextOpenAICompatibleConsumesStreamingResponse(t *testing.T) {
 	var sawStream bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2022,6 +2120,8 @@ func TestClientGenerateTextOpenAICompatibleConsumesStreamingResponse(t *testing.
 	}
 }
 
+// TestClientGenerateTextConsumesResponsesAPIStreamingResponse verifies the behavior covered by
+// client generate text consumes responses api streaming response.
 func TestClientGenerateTextConsumesResponsesAPIStreamingResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -2045,6 +2145,9 @@ func TestClientGenerateTextConsumesResponsesAPIStreamingResponse(t *testing.T) {
 	}
 }
 
+// TestClientGenerateTextConsumesAnthropicStyleStreamingResponseFromCompatProvider verifies the
+// behavior covered by client generate text consumes anthropic style streaming response from
+// compat provider.
 func TestClientGenerateTextConsumesAnthropicStyleStreamingResponseFromCompatProvider(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -2069,6 +2172,8 @@ func TestClientGenerateTextConsumesAnthropicStyleStreamingResponseFromCompatProv
 	}
 }
 
+// TestClientGenerateTextAnthropicUsesNonStreamingAPI verifies the behavior covered by client
+// generate text anthropic uses non streaming api.
 func TestClientGenerateTextAnthropicUsesNonStreamingAPI(t *testing.T) {
 	var sawStream bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2097,6 +2202,8 @@ func TestClientGenerateTextAnthropicUsesNonStreamingAPI(t *testing.T) {
 	}
 }
 
+// TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500 verifies the behavior covered
+// by client streaming open ai retries with base tools after gateway 500.
 func TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500(t *testing.T) {
 	requestCount := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2183,6 +2290,8 @@ func TestClientStreamingOpenAIRetriesWithBaseToolsAfterGateway500(t *testing.T) 
 	}
 }
 
+// TestClientStreamingOpenAIDataWithoutSpace verifies the behavior covered by client streaming
+// open ai data without space.
 func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -2216,6 +2325,8 @@ func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
 	}
 }
 
+// TestClientStreamingOpenAIForwardsPromptProcessingEvents verifies the behavior covered by
+// client streaming open ai forwards prompt processing events.
 func TestClientStreamingOpenAIForwardsPromptProcessingEvents(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -2255,6 +2366,8 @@ func TestClientStreamingOpenAIForwardsPromptProcessingEvents(t *testing.T) {
 	}
 }
 
+// TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks verifies the behavior covered by
+// client streaming open ai accumulates tool call argument chunks.
 func TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -2297,6 +2410,8 @@ func TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks(t *testing.T) {
 	}
 }
 
+// TestBuildRequestOpenAIDropsMalformedFragmentedToolCalls verifies the behavior covered by
+// build request open ai drops malformed fragmented tool calls.
 func TestBuildRequestOpenAIDropsMalformedFragmentedToolCalls(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4o")
 	body, err := client.buildRequest([]types.ConversationMessage{
@@ -2329,6 +2444,8 @@ func TestBuildRequestOpenAIDropsMalformedFragmentedToolCalls(t *testing.T) {
 	}
 }
 
+// TestClientStreamingOpenAINonSSEJSONFallback verifies the behavior covered by client
+// streaming open ai non ssejson fallback.
 func TestClientStreamingOpenAINonSSEJSONFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -2360,6 +2477,7 @@ func TestClientStreamingOpenAINonSSEJSONFallback(t *testing.T) {
 	}
 }
 
+// TestClientHTTPError verifies the behavior covered by client http error.
 func TestClientHTTPError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
@@ -2388,6 +2506,7 @@ func TestClientHTTPError(t *testing.T) {
 	}
 }
 
+// TestClientModelFromConfig verifies the behavior covered by client model from config.
 func TestClientModelFromConfig(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-3-opus-20240229")
 
@@ -2400,6 +2519,7 @@ func TestClientModelFromConfig(t *testing.T) {
 	}
 }
 
+// TestClientBaseURLFromConfig verifies the behavior covered by client base url from config.
 func TestClientBaseURLFromConfig(t *testing.T) {
 	customURL := "http://localhost:8080"
 	client := newTestClientWithModel(t, config.ProviderAnthropic, customURL, "model")
@@ -2409,6 +2529,8 @@ func TestClientBaseURLFromConfig(t *testing.T) {
 	}
 }
 
+// TestClientCapabilitiesFromConfigOverride verifies the behavior covered by client
+// capabilities from config override.
 func TestClientCapabilitiesFromConfigOverride(t *testing.T) {
 	model := "local-multimodal"
 	cfg := &config.RuntimeConfig{
@@ -2436,6 +2558,8 @@ func TestClientCapabilitiesFromConfigOverride(t *testing.T) {
 	}
 }
 
+// TestClientOpenAIBaseURLConfigOverridesEnv verifies the behavior covered by client open ai
+// base url config overrides env.
 func TestClientOpenAIBaseURLConfigOverridesEnv(t *testing.T) {
 	configURL := "https://settings.example.com/v1"
 	envURL := "http://localhost:12345/v1"
@@ -2459,6 +2583,8 @@ func TestClientOpenAIBaseURLConfigOverridesEnv(t *testing.T) {
 	}
 }
 
+// TestClientAPIKeyConfigOverridesEnv verifies the behavior covered by client api key config
+// overrides env.
 func TestClientAPIKeyConfigOverridesEnv(t *testing.T) {
 	model := "gpt-4o"
 	configKey := "sk-settings"
@@ -2481,6 +2607,8 @@ func TestClientAPIKeyConfigOverridesEnv(t *testing.T) {
 	}
 }
 
+// TestNewClientHTTPClientTimeoutFromConfig verifies the behavior covered by new client http
+// client timeout from config.
 func TestNewClientHTTPClientTimeoutFromConfig(t *testing.T) {
 	model := "gpt-4o"
 	timeoutURL := "http://localhost:8080/v1"
@@ -2502,6 +2630,7 @@ func TestNewClientHTTPClientTimeoutFromConfig(t *testing.T) {
 	}
 }
 
+// TestNewClientValidConfig verifies the behavior covered by new client valid config.
 func TestNewClientValidConfig(t *testing.T) {
 	model := "claude-sonnet-4"
 	cfg := &config.RuntimeConfig{
@@ -2520,6 +2649,7 @@ func TestNewClientValidConfig(t *testing.T) {
 	}
 }
 
+// TestNewTextDeltaEvent verifies the behavior covered by new text delta event.
 func TestNewTextDeltaEvent(t *testing.T) {
 	evt := types.NewTextDeltaEvent("Hello world")
 	if evt.Type != "text_delta" {
@@ -2530,6 +2660,7 @@ func TestNewTextDeltaEvent(t *testing.T) {
 	}
 }
 
+// TestNewToolUseEvent verifies the behavior covered by new tool use event.
 func TestNewToolUseEvent(t *testing.T) {
 	evt := types.NewToolUseEvent("tool_1", "bash", `{"cmd":"ls"}`)
 	if evt.Type != "tool_use" {
@@ -2543,6 +2674,7 @@ func TestNewToolUseEvent(t *testing.T) {
 	}
 }
 
+// TestNewUsageEvent verifies the behavior covered by new usage event.
 func TestNewUsageEvent(t *testing.T) {
 	usage := types.TokenUsage{
 		InputTokens:    10,
@@ -2562,6 +2694,7 @@ func TestNewUsageEvent(t *testing.T) {
 	}
 }
 
+// TestNewMessageStopEvent verifies the behavior covered by new message stop event.
 func TestNewMessageStopEvent(t *testing.T) {
 	evt := types.NewMessageStopEvent()
 	if evt.Type != "message_stop" {
@@ -2569,10 +2702,12 @@ func TestNewMessageStopEvent(t *testing.T) {
 	}
 }
 
+// boolPtr implements the bool ptr operation.
 func boolPtr(value bool) *bool {
 	return &value
 }
 
+// requireStringSet implements the require string set operation.
 func requireStringSet(t *testing.T, value interface{}, want []string) {
 	t.Helper()
 	got := map[string]bool{}
@@ -2602,6 +2737,7 @@ func requireStringSet(t *testing.T, value interface{}, want []string) {
 	}
 }
 
+// schemaTypeContains implements the schema type contains operation.
 func schemaTypeContains(schema map[string]interface{}, want string) bool {
 	switch values := schema["type"].(type) {
 	case string:
@@ -2622,6 +2758,7 @@ func schemaTypeContains(schema map[string]interface{}, want string) bool {
 	return false
 }
 
+// enumContainsNull implements the enum contains null operation.
 func enumContainsNull(value interface{}) bool {
 	switch values := value.(type) {
 	case []interface{}:
@@ -2634,6 +2771,7 @@ func enumContainsNull(value interface{}) bool {
 	return false
 }
 
+// testJWT implements the test jwt operation.
 func testJWT(exp time.Time) string {
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
 	claims, _ := json.Marshal(map[string]int64{"exp": exp.Unix()})
@@ -2641,6 +2779,8 @@ func testJWT(exp time.Time) string {
 	return header + "." + payload + ".sig"
 }
 
+// TestClientEstimateTokensIncludesToolResultOutput verifies the behavior covered by client
+// estimate tokens includes tool result output.
 func TestClientEstimateTokensIncludesToolResultOutput(t *testing.T) {
 	client := newTestClient(t, config.ProviderAnthropic, "")
 	messages := []types.ConversationMessage{

@@ -88,6 +88,7 @@ type knowledgeGraphMultiSearchInput struct {
 	MaxResults int      `json:"max_results,omitempty"`
 }
 
+// handleKnowledgeGraphBuildBuiltin implements the handle knowledge graph build builtin operation.
 func handleKnowledgeGraphBuildBuiltin(input string) (string, error) {
 	var params knowledgeGraphRootInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil && strings.TrimSpace(input) != "" {
@@ -101,6 +102,7 @@ func handleKnowledgeGraphBuildBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphUpdateBuiltin implements the handle knowledge graph update builtin operation.
 func handleKnowledgeGraphUpdateBuiltin(input string) (string, error) {
 	var params knowledgeGraphRootInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil && strings.TrimSpace(input) != "" {
@@ -113,6 +115,7 @@ func handleKnowledgeGraphUpdateBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphStatusBuiltin implements the handle knowledge graph status builtin operation.
 func handleKnowledgeGraphStatusBuiltin(input string) (string, error) {
 	var params knowledgeGraphRootInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil && strings.TrimSpace(input) != "" {
@@ -125,6 +128,7 @@ func handleKnowledgeGraphStatusBuiltin(input string) (string, error) {
 	return toJSON(stats)
 }
 
+// handleKnowledgeGraphSearchBuiltin implements the handle knowledge graph search builtin operation.
 func handleKnowledgeGraphSearchBuiltin(input string) (string, error) {
 	var params knowledgeGraphSearchInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -141,6 +145,7 @@ func handleKnowledgeGraphSearchBuiltin(input string) (string, error) {
 	})
 }
 
+// handleKnowledgeGraphQueryBuiltin implements the handle knowledge graph query builtin operation.
 func handleKnowledgeGraphQueryBuiltin(input string) (string, error) {
 	var params knowledgeGraphQueryInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -153,6 +158,7 @@ func handleKnowledgeGraphQueryBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphImpactBuiltin implements the handle knowledge graph impact builtin operation.
 func handleKnowledgeGraphImpactBuiltin(input string) (string, error) {
 	var params knowledgeGraphImpactInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -165,6 +171,8 @@ func handleKnowledgeGraphImpactBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphReviewContextBuiltin implements the handle knowledge graph review
+// context builtin operation.
 func handleKnowledgeGraphReviewContextBuiltin(input string) (string, error) {
 	var params knowledgeGraphContextInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -177,6 +185,8 @@ func handleKnowledgeGraphReviewContextBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphRelatedContextBuiltin implements the handle knowledge graph related
+// context builtin operation.
 func handleKnowledgeGraphRelatedContextBuiltin(input string) (string, error) {
 	var params knowledgeGraphContextInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -196,6 +206,8 @@ func handleKnowledgeGraphRelatedContextBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphArchitectureBuiltin implements the handle knowledge graph architecture
+// builtin operation.
 func handleKnowledgeGraphArchitectureBuiltin(input string) (string, error) {
 	var params knowledgeGraphArchitectureInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil && strings.TrimSpace(input) != "" {
@@ -208,6 +220,7 @@ func handleKnowledgeGraphArchitectureBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphEmbedBuiltin implements the handle knowledge graph embed builtin operation.
 func handleKnowledgeGraphEmbedBuiltin(input string) (string, error) {
 	var params knowledgeGraphEmbeddingInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil && strings.TrimSpace(input) != "" {
@@ -222,6 +235,8 @@ func handleKnowledgeGraphEmbedBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphSemanticSearchBuiltin implements the handle knowledge graph semantic
+// search builtin operation.
 func handleKnowledgeGraphSemanticSearchBuiltin(input string) (string, error) {
 	var params knowledgeGraphEmbeddingInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -236,6 +251,7 @@ func handleKnowledgeGraphSemanticSearchBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphExportBuiltin implements the handle knowledge graph export builtin operation.
 func handleKnowledgeGraphExportBuiltin(input string) (string, error) {
 	var params knowledgeGraphExportInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil && strings.TrimSpace(input) != "" {
@@ -248,6 +264,8 @@ func handleKnowledgeGraphExportBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphMultiSearchBuiltin implements the handle knowledge graph multi search
+// builtin operation.
 func handleKnowledgeGraphMultiSearchBuiltin(input string) (string, error) {
 	var params knowledgeGraphMultiSearchInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -266,6 +284,8 @@ func handleKnowledgeGraphMultiSearchBuiltin(input string) (string, error) {
 	return toJSON(result)
 }
 
+// handleKnowledgeGraphMCPManifestBuiltin implements the handle knowledge graph mcp manifest
+// builtin operation.
 func handleKnowledgeGraphMCPManifestBuiltin(input string) (string, error) {
 	var params knowledgeGraphRootInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil && strings.TrimSpace(input) != "" {
@@ -274,6 +294,7 @@ func handleKnowledgeGraphMCPManifestBuiltin(input string) (string, error) {
 	return toJSON(knowledgegraph.MCPManifest(firstKnowledgeGraphRoot(params.Root, params.CWD)))
 }
 
+// firstKnowledgeGraphRoot implements the first knowledge graph root operation.
 func firstKnowledgeGraphRoot(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -283,6 +304,8 @@ func firstKnowledgeGraphRoot(values ...string) string {
 	return ""
 }
 
+// applyKnowledgeGraphEmbeddingSettings implements the apply knowledge graph embedding settings
+// operation.
 func applyKnowledgeGraphEmbeddingSettings(root string, params knowledgeGraphEmbeddingInput) knowledgeGraphEmbeddingInput {
 	settings := knowledgegraph.ConfigForRoot(root).Embeddings
 	if !settings.Enabled {
@@ -303,6 +326,8 @@ func applyKnowledgeGraphEmbeddingSettings(root string, params knowledgeGraphEmbe
 	return params
 }
 
+// knowledgeGraphRelatedContextOptions implements the knowledge graph related context options
+// operation.
 func knowledgeGraphRelatedContextOptions(root string, params knowledgeGraphContextInput) knowledgegraph.RelatedContextOptions {
 	cfg := knowledgegraph.ConfigForRoot(root)
 	useSemantic := cfg.Embeddings.Enabled

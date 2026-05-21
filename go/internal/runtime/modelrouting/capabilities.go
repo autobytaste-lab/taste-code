@@ -6,6 +6,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 )
 
+// InferCapabilities infers capabilities.
 func InferCapabilities(req RouteRequest) CapabilityPlan {
 	required := []api.ModelCapability{api.CapabilityTextInput, api.CapabilityTextOutput}
 	preferred := []api.ModelCapability{}
@@ -49,6 +50,7 @@ func InferCapabilities(req RouteRequest) CapabilityPlan {
 	}
 }
 
+// responsibilityUsesToolsByDefault implements the responsibility uses tools by default operation.
 func responsibilityUsesToolsByDefault(responsibility AgentResponsibility) bool {
 	switch responsibility {
 	case ResponsibilityResearch, ResponsibilityPlan, ResponsibilityArchitecture, ResponsibilityImplement, ResponsibilityQA, ResponsibilityReview, ResponsibilityDebug, ResponsibilityDocs:
@@ -58,11 +60,13 @@ func responsibilityUsesToolsByDefault(responsibility AgentResponsibility) bool {
 	}
 }
 
+// promptLooksLikeImageInput implements the prompt looks like image input operation.
 func promptLooksLikeImageInput(prompt string) bool {
 	lower := strings.ToLower(prompt)
 	return containsAny(lower, "screenshot", "attached image", "image input", "vision", "look at image")
 }
 
+// InferPrivacy infers privacy.
 func InferPrivacy(req RouteRequest) PrivacyHint {
 	if hint := NormalizePrivacyHint(string(req.Privacy)); hint != PrivacyInferred {
 		return hint
@@ -78,6 +82,7 @@ func InferPrivacy(req RouteRequest) PrivacyHint {
 	}
 }
 
+// NormalizePrivacyHint normalizes privacy hint.
 func NormalizePrivacyHint(value string) PrivacyHint {
 	key := strings.ToLower(strings.TrimSpace(value))
 	key = strings.ReplaceAll(key, "-", "_")

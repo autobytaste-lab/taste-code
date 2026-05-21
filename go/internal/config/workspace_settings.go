@@ -81,6 +81,7 @@ type SecretState struct {
 	Source     string `json:"source"`
 }
 
+// DefaultTeamAgentSettings implements the default team agent settings operation.
 func DefaultTeamAgentSettings() TeamAgentSettings {
 	return TeamAgentSettings{
 		LaneCount:        3,
@@ -90,11 +91,13 @@ func DefaultTeamAgentSettings() TeamAgentSettings {
 	}
 }
 
+// DefaultTailscaleSettingsView implements the default tailscale settings view operation.
 func DefaultTailscaleSettingsView() TailscaleSettingsView {
 	cfg := DefaultTailscaleConfig()
 	return tailscaleSettingsViewFromConfig(cfg)
 }
 
+// LoadWorkspaceSettingsView loads data for workspace settings view.
 func LoadWorkspaceSettingsView(workspace string) (*WorkspaceSettingsView, error) {
 	settingsPath := filepath.Join(workspace, ".tastecode", "settings.json")
 	raw, err := os.ReadFile(settingsPath)
@@ -115,6 +118,7 @@ func LoadWorkspaceSettingsView(workspace string) (*WorkspaceSettingsView, error)
 	return view, nil
 }
 
+// defaultWorkspaceSettingsView implements the default workspace settings view operation.
 func defaultWorkspaceSettingsView(workspace, settingsPath, raw string) *WorkspaceSettingsView {
 	return &WorkspaceSettingsView{
 		WorkspacePath: workspace,
@@ -135,6 +139,7 @@ func defaultWorkspaceSettingsView(workspace, settingsPath, raw string) *Workspac
 	}
 }
 
+// workspaceSettingsViewFromDocument implements the workspace settings view from document operation.
 func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[string]any) *WorkspaceSettingsView {
 	view := defaultWorkspaceSettingsView(workspace, settingsPath, "")
 	if team, ok := doc["teamAgent"].(map[string]any); ok {
@@ -165,6 +170,7 @@ func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[s
 	return view
 }
 
+// parseTeamAgentSettings implements the parse team agent settings operation.
 func parseTeamAgentSettings(raw map[string]any) TeamAgentSettings {
 	cfg := DefaultTeamAgentSettings()
 	if n, ok := raw["laneCount"].(float64); ok && n > 0 {
@@ -205,6 +211,7 @@ func parseTeamAgentSettings(raw map[string]any) TeamAgentSettings {
 	return cfg
 }
 
+// parseMonitorSettingsView implements the parse monitor settings view operation.
 func parseMonitorSettingsView(raw map[string]any) MonitorSettingsView {
 	cfg := MonitorSettingsView{Labels: map[string]string{}, SnapshotIntervalMS: 5000, QueueSize: 128}
 	if b, ok := raw["enabled"].(bool); ok {
@@ -235,10 +242,12 @@ func parseMonitorSettingsView(raw map[string]any) MonitorSettingsView {
 	return cfg
 }
 
+// parseTailscaleSettingsView implements the parse tailscale settings view operation.
 func parseTailscaleSettingsView(raw map[string]any) TailscaleSettingsView {
 	return tailscaleSettingsViewFromConfig(parseTailscaleConfig(raw))
 }
 
+// tailscaleSettingsViewFromConfig implements the tailscale settings view from config operation.
 func tailscaleSettingsViewFromConfig(cfg TailscaleConfig) TailscaleSettingsView {
 	return TailscaleSettingsView{
 		Enabled:         cfg.Enabled,
@@ -260,6 +269,7 @@ func tailscaleSettingsViewFromConfig(cfg TailscaleConfig) TailscaleSettingsView 
 	}
 }
 
+// recordTailscaleSecrets implements the record tailscale secrets operation.
 func recordTailscaleSecrets(secrets map[string]SecretState, raw map[string]any) {
 	for _, key := range []string{"authKey", "clientSecret"} {
 		if s, ok := raw[key].(string); ok && strings.TrimSpace(s) != "" {
@@ -283,6 +293,7 @@ func recordTailscaleSecrets(secrets map[string]SecretState, raw map[string]any) 
 	}
 }
 
+// cloneMap implements the clone map operation.
 func cloneMap(input map[string]any) map[string]any {
 	out := make(map[string]any, len(input))
 	for k, v := range input {
@@ -295,6 +306,7 @@ func cloneMap(input map[string]any) map[string]any {
 	return out
 }
 
+// redactSecretFields implements the redact secret fields operation.
 func redactSecretFields(input map[string]any) map[string]any {
 	for k, v := range input {
 		if isSecretFieldName(k) {
@@ -323,10 +335,12 @@ type WorkspaceSettingsValidationError struct {
 	Fields []WorkspaceSettingsFieldError `json:"fields"`
 }
 
+// WorkspaceSettingsValidationError.Error returns the error message for this error value.
 func (e *WorkspaceSettingsValidationError) Error() string {
 	return "workspace settings validation failed"
 }
 
+// ValidateWorkspaceSettingsPatch validates workspace settings patch.
 func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, error) {
 	var fields []WorkspaceSettingsFieldError
 	team := patch.Settings.TeamAgent
@@ -394,6 +408,7 @@ func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, err
 	return warnings, nil
 }
 
+// SaveWorkspaceSettingsPatch persists data for workspace settings patch.
 func SaveWorkspaceSettingsPatch(workspace string, patch WorkspaceSettingsPatch) (*WorkspaceSettingsView, error) {
 	if _, err := ValidateWorkspaceSettingsPatch(patch); err != nil {
 		return nil, err
@@ -421,6 +436,7 @@ func SaveWorkspaceSettingsPatch(workspace string, patch WorkspaceSettingsPatch) 
 	return view, nil
 }
 
+// mergeWorkspaceSettingsPatch implements the merge workspace settings patch operation.
 func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatch) {
 	team := patch.Settings.TeamAgent
 	doc["teamAgent"] = map[string]any{
@@ -504,6 +520,7 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 	}
 }
 
+// emptyOrURL implements the empty or url operation.
 func emptyOrURL(value string) bool {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -513,6 +530,7 @@ func emptyOrURL(value string) bool {
 	return err == nil && u.Scheme != "" && u.Host != ""
 }
 
+// containsSecretWrite implements the contains secret write operation.
 func containsSecretWrite(value any) bool {
 	switch typed := value.(type) {
 	case map[string]any:
@@ -536,6 +554,7 @@ func containsSecretWrite(value any) bool {
 	return false
 }
 
+// isZeroTailscaleSettingsView implements the is zero tailscale settings view operation.
 func isZeroTailscaleSettingsView(value TailscaleSettingsView) bool {
 	return !value.Enabled &&
 		strings.TrimSpace(value.Hostname) == "" &&
@@ -553,6 +572,7 @@ func isZeroTailscaleSettingsView(value TailscaleSettingsView) bool {
 		len(value.AdminAPI.Scopes) == 0
 }
 
+// isSecretFieldName implements the is secret field name operation.
 func isSecretFieldName(key string) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(key, "_", ""))
 	return strings.Contains(normalized, "apikey") ||
@@ -561,6 +581,7 @@ func isSecretFieldName(key string) bool {
 		strings.Contains(normalized, "authkey")
 }
 
+// writeJSONAtomic implements the write json atomic operation.
 func writeJSONAtomic(path string, doc map[string]any) error {
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {

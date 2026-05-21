@@ -85,6 +85,7 @@ func (r *Repository) Close() error {
 	return r.db.Close()
 }
 
+// Repository.applySchema implements the apply schema operation for the Repository receiver.
 func (r *Repository) applySchema() error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS session_schema_migrations(
@@ -146,6 +147,7 @@ func (r *Repository) applySchema() error {
 	return nil
 }
 
+// Repository.applyPragmas implements the apply pragmas operation for the Repository receiver.
 func (r *Repository) applyPragmas() error {
 	stmts := []string{
 		`PRAGMA busy_timeout = 5000`,
@@ -642,6 +644,7 @@ func (r *Repository) ImportFrom(ctx context.Context, source persist.Repository, 
 	return result, nil
 }
 
+// withDefaultOperationDeadline implements the with default operation deadline operation.
 func withDefaultOperationDeadline(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx = contextOrBackground(ctx)
 	if _, ok := ctx.Deadline(); ok {
@@ -650,6 +653,7 @@ func withDefaultOperationDeadline(ctx context.Context) (context.Context, context
 	return context.WithTimeout(ctx, defaultOperationDeadline)
 }
 
+// contextOrBackground implements the context or background operation.
 func contextOrBackground(ctx context.Context) context.Context {
 	if ctx != nil {
 		return ctx
@@ -657,6 +661,7 @@ func contextOrBackground(ctx context.Context) context.Context {
 	return context.Background()
 }
 
+// Repository.ready implements the ready operation for the Repository receiver.
 func (r *Repository) ready(ctx context.Context) error {
 	if r == nil || r.db == nil {
 		return fmt.Errorf("sqlite session repository is not configured")
@@ -672,6 +677,7 @@ func (r *Repository) ready(ctx context.Context) error {
 	}
 }
 
+// Repository.queryWorkspace implements the query workspace operation for the Repository receiver.
 func (r *Repository) queryWorkspace(workspaceRoot string) string {
 	if strings.TrimSpace(workspaceRoot) != "" {
 		return strings.TrimSpace(workspaceRoot)
@@ -679,10 +685,12 @@ func (r *Repository) queryWorkspace(workspaceRoot string) string {
 	return strings.TrimSpace(r.workspaceRoot)
 }
 
+// Repository.handleWorkspace implements the handle workspace operation for the Repository receiver.
 func (r *Repository) handleWorkspace(handle persist.SessionHandle) string {
 	return r.queryWorkspace(handle.WorkspaceRoot)
 }
 
+// Repository.handle implements the handle operation for the Repository receiver.
 func (r *Repository) handle(workspaceRoot string, id string) persist.SessionHandle {
 	return persist.SessionHandle{
 		ID:            id,
@@ -692,6 +700,7 @@ func (r *Repository) handle(workspaceRoot string, id string) persist.SessionHand
 	}
 }
 
+// Repository.loadByID implements the load by id operation for the Repository receiver.
 func (r *Repository) loadByID(ctx context.Context, workspaceRoot string, id string, includeArchived bool) (*sessionpkg.Session, error) {
 	var title, model, compactionJSON, forkJSON, superpowerJSON string
 	var createdAt, updatedAt uint64
@@ -750,6 +759,7 @@ func (r *Repository) loadByID(ctx context.Context, workspaceRoot string, id stri
 	return sess, nil
 }
 
+// Repository.loadMessages implements the load messages operation for the Repository receiver.
 func (r *Repository) loadMessages(ctx context.Context, workspaceRoot string, id string) ([]types.ConversationMessage, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT role, blocks_json, usage_json FROM session_messages WHERE workspace_root = ? AND session_id = ? ORDER BY ordinal ASC`, workspaceRoot, id)
 	if err != nil {
@@ -781,6 +791,7 @@ func (r *Repository) loadMessages(ctx context.Context, workspaceRoot string, id 
 	return messages, rows.Err()
 }
 
+// Repository.loadPrompts implements the load prompts operation for the Repository receiver.
 func (r *Repository) loadPrompts(ctx context.Context, workspaceRoot string, id string) ([]sessionpkg.SessionPromptEntry, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT timestamp_ms, text FROM session_prompt_history WHERE workspace_root = ? AND session_id = ? ORDER BY ordinal ASC`, workspaceRoot, id)
 	if err != nil {
@@ -806,6 +817,7 @@ type queryRower interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+// insertMessage implements the insert message operation.
 func insertMessage(ctx context.Context, exec execer, workspaceRoot string, id string, ordinal int, msg types.ConversationMessage, createdAt uint64) error {
 	blocksJSON, err := json.Marshal(msg.Blocks)
 	if err != nil {
@@ -823,12 +835,14 @@ func insertMessage(ctx context.Context, exec execer, workspaceRoot string, id st
 	return err
 }
 
+// ensureSessionRow implements the ensure session row operation.
 func ensureSessionRow(ctx context.Context, exec execer, workspaceRoot string, id string) error {
 	now := nowMS()
 	_, err := exec.ExecContext(ctx, `INSERT INTO sessions(workspace_root, session_id, created_at_ms, updated_at_ms, status) VALUES(?, ?, ?, ?, 'saved') ON CONFLICT(workspace_root, session_id) DO NOTHING`, workspaceRoot, id, now, now)
 	return err
 }
 
+// nextMessageOrdinal implements the next message ordinal operation.
 func nextMessageOrdinal(ctx context.Context, q queryRower, workspaceRoot string, id string) (int, error) {
 	var ordinal sql.NullInt64
 	if err := q.QueryRowContext(ctx, `SELECT MAX(ordinal) + 1 FROM session_messages WHERE workspace_root = ? AND session_id = ?`, workspaceRoot, id).Scan(&ordinal); err != nil {
@@ -840,6 +854,7 @@ func nextMessageOrdinal(ctx context.Context, q queryRower, workspaceRoot string,
 	return int(ordinal.Int64), nil
 }
 
+// nextPromptOrdinal implements the next prompt ordinal operation.
 func nextPromptOrdinal(ctx context.Context, q queryRower, workspaceRoot string, id string) (int, error) {
 	var ordinal sql.NullInt64
 	if err := q.QueryRowContext(ctx, `SELECT MAX(ordinal) + 1 FROM session_prompt_history WHERE workspace_root = ? AND session_id = ?`, workspaceRoot, id).Scan(&ordinal); err != nil {
@@ -851,12 +866,14 @@ func nextPromptOrdinal(ctx context.Context, q queryRower, workspaceRoot string, 
 	return int(ordinal.Int64), nil
 }
 
+// Repository.messageCount implements the message count operation for the Repository receiver.
 func (r *Repository) messageCount(ctx context.Context, workspaceRoot string, id string) (int, error) {
 	var count int
 	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_messages WHERE workspace_root = ? AND session_id = ?`, workspaceRoot, id).Scan(&count)
 	return count, err
 }
 
+// Repository.latestSessionID implements the latest session id operation for the Repository receiver.
 func (r *Repository) latestSessionID(ctx context.Context, workspaceRoot string) (string, error) {
 	var id string
 	err := r.db.QueryRowContext(ctx, `SELECT session_id FROM sessions WHERE workspace_root = ? AND archived_at_ms = 0 ORDER BY updated_at_ms DESC, session_id DESC LIMIT 1`, workspaceRoot).Scan(&id)
@@ -866,6 +883,7 @@ func (r *Repository) latestSessionID(ctx context.Context, workspaceRoot string) 
 	return id, err
 }
 
+// marshalOptional implements the marshal optional operation.
 func marshalOptional(value any) (string, error) {
 	if value == nil {
 		return "", nil
@@ -877,6 +895,7 @@ func marshalOptional(value any) (string, error) {
 	return string(data), nil
 }
 
+// sessionTitle implements the session title operation.
 func sessionTitle(sess *sessionpkg.Session, fallback string) string {
 	if sess == nil {
 		return fallback
@@ -899,6 +918,7 @@ func sessionTitle(sess *sessionpkg.Session, fallback string) string {
 	return fallback
 }
 
+// sessionPreview implements the session preview operation.
 func sessionPreview(sess *sessionpkg.Session) string {
 	if sess == nil {
 		return ""
@@ -915,6 +935,7 @@ func sessionPreview(sess *sessionpkg.Session) string {
 	return ""
 }
 
+// sessionRoleCounts implements the session role counts operation.
 func sessionRoleCounts(sess *sessionpkg.Session) (int, int) {
 	if sess == nil {
 		return 0, 0
@@ -932,6 +953,7 @@ func sessionRoleCounts(sess *sessionpkg.Session) (int, int) {
 	return userCount, assistantCount
 }
 
+// compactText implements the compact text operation.
 func compactText(text string, max int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
@@ -944,10 +966,12 @@ func compactText(text string, max int) string {
 	return strings.TrimSpace(string(runes[:max-3])) + "..."
 }
 
+// nowMS implements the now ms operation.
 func nowMS() uint64 {
 	return uint64(time.Now().UnixMilli())
 }
 
+// sourceModifiedEpochMS implements the source modified epoch ms operation.
 func sourceModifiedEpochMS(uri string) uint64 {
 	path := strings.TrimSpace(uri)
 	path = strings.TrimPrefix(path, "file://")
@@ -961,6 +985,7 @@ func sourceModifiedEpochMS(uri string) uint64 {
 	return uint64(info.ModTime().UnixMilli())
 }
 
+// boolInt implements the bool int operation.
 func boolInt(v bool) int {
 	if v {
 		return 1
@@ -968,6 +993,7 @@ func boolInt(v bool) int {
 	return 0
 }
 
+// isLatestAlias implements the is latest alias operation.
 func isLatestAlias(alias string) bool {
 	switch strings.ToLower(strings.TrimSpace(alias)) {
 	case "latest", "last", "recent":

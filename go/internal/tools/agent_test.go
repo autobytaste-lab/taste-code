@@ -17,6 +17,7 @@ func strPtr(s string) *string {
 	return &s
 }
 
+// TestNormalizeSubagentType verifies the behavior covered by normalize subagent type.
 func TestNormalizeSubagentType(t *testing.T) {
 	cases := []struct {
 		in  *string
@@ -257,6 +258,8 @@ func TestPersistAgentTerminalStatus_Error(t *testing.T) {
 	}
 }
 
+// TestPersistAgentTerminalStatus_AlreadyFailedIsIdempotent verifies the behavior covered by
+// persist agent terminal status already failed is idempotent.
 func TestPersistAgentTerminalStatus_AlreadyFailedIsIdempotent(t *testing.T) {
 	tmpDir := t.TempDir()
 	manifestFile := filepath.Join(tmpDir, "test.json")
@@ -290,6 +293,8 @@ func TestPersistAgentTerminalStatus_AlreadyFailedIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestClassifyLaneBlockerProviderFailures verifies the behavior covered by classify lane
+// blocker provider failures.
 func TestClassifyLaneBlockerProviderFailures(t *testing.T) {
 	cases := []struct {
 		name string
@@ -645,6 +650,8 @@ func TestMakeAgentIDUniqueness(t *testing.T) {
 	}
 }
 
+// TestExecuteAgentStartsJobsInParallel verifies the behavior covered by execute agent starts
+// jobs in parallel.
 func TestExecuteAgentStartsJobsInParallel(t *testing.T) {
 	store := NewAgentStore(t.TempDir())
 	started := make(chan string, 2)
@@ -692,6 +699,7 @@ func TestExecuteAgentStartsJobsInParallel(t *testing.T) {
 	waitForAgentTestStatus(t, second.ManifestFile, "completed")
 }
 
+// waitForAgentTestStatus implements the wait for agent test status operation.
 func waitForAgentTestStatus(t *testing.T, manifestFile string, want string) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
@@ -710,6 +718,8 @@ func waitForAgentTestStatus(t *testing.T, manifestFile string, want string) {
 	}
 }
 
+// TestExecuteAgentCanCreateIsolatedGitWorktree verifies the behavior covered by execute agent
+// can create isolated git worktree.
 func TestExecuteAgentCanCreateIsolatedGitWorktree(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -769,6 +779,8 @@ func TestExecuteAgentCanCreateIsolatedGitWorktree(t *testing.T) {
 	}
 }
 
+// TestExecuteAgentIsolatesWhenWorkspaceDirProvided verifies the behavior covered by execute
+// agent isolates when workspace dir provided.
 func TestExecuteAgentIsolatesWhenWorkspaceDirProvided(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

@@ -83,6 +83,8 @@ func (t *SessionTracer) RecordToolFailedWithDetails(iteration int, toolName stri
 	t.recordToolFinished(iteration, toolName, true, durationMs, rawInput, rawOutput, failureOutput, errMsg)
 }
 
+// SessionTracer.recordToolFinished implements the record tool finished operation for the
+// SessionTracer receiver.
 func (t *SessionTracer) recordToolFinished(iteration int, toolName string, isError bool, durationMs int64, rawInput string, rawOutput string, failureOutput string, errMsg string) {
 	if t.sink == nil {
 		return
@@ -279,6 +281,7 @@ func (t *SessionTracer) record(name string, attributes map[string]interface{}) {
 	}
 }
 
+// cloneTraceAttributes implements the clone trace attributes operation.
 func cloneTraceAttributes(attrs map[string]interface{}) map[string]interface{} {
 	if attrs == nil {
 		return nil
@@ -290,6 +293,7 @@ func cloneTraceAttributes(attrs map[string]interface{}) map[string]interface{} {
 	return cloned
 }
 
+// truncateTraceString implements the truncate trace string operation.
 func truncateTraceString(value string, maxLen int) string {
 	if maxLen <= 0 || len(value) <= maxLen {
 		return value
@@ -442,6 +446,7 @@ func mergeTraceFields(method, path string, attempt uint32, attrs map[string]inte
 	return attrs
 }
 
+// addDurationTraceField implements the add duration trace field operation.
 func addDurationTraceField(attrs map[string]interface{}, durationMs int64) {
 	if attrs == nil || durationMs < 0 {
 		return
@@ -449,6 +454,7 @@ func addDurationTraceField(attrs map[string]interface{}, durationMs int64) {
 	attrs["duration_ms"] = durationMs
 }
 
+// durationSinceMillis implements the duration since millis operation.
 func durationSinceMillis(start time.Time) int64 {
 	if start.IsZero() {
 		return 0

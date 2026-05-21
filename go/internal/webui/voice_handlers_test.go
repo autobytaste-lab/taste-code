@@ -11,6 +11,8 @@ import (
 	"testing"
 )
 
+// TestHandleVoiceTranscribeRequiresPost verifies the behavior covered by handle voice
+// transcribe requires post.
 func TestHandleVoiceTranscribeRequiresPost(t *testing.T) {
 	s := &Server{}
 	req := httptest.NewRequest(http.MethodGet, "/api/voice/transcribe", nil)
@@ -23,6 +25,8 @@ func TestHandleVoiceTranscribeRequiresPost(t *testing.T) {
 	}
 }
 
+// TestHandleVoiceTranscribeRequiresFile verifies the behavior covered by handle voice
+// transcribe requires file.
 func TestHandleVoiceTranscribeRequiresFile(t *testing.T) {
 	s := &Server{}
 	var body bytes.Buffer
@@ -43,6 +47,8 @@ func TestHandleVoiceTranscribeRequiresFile(t *testing.T) {
 	}
 }
 
+// TestHandleVoiceTranscribeProxiesToWhisperService verifies the behavior covered by handle
+// voice transcribe proxies to whisper service.
 func TestHandleVoiceTranscribeProxiesToWhisperService(t *testing.T) {
 	var gotLanguage string
 	var gotFile string

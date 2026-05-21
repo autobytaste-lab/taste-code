@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit verifies the behavior covered by
+// sq lite repository persists owner device project worker audit.
 func TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "gateway.sqlite")
@@ -59,6 +61,8 @@ func TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit(t *testing.T) {
 	}
 }
 
+// TestSQLiteRepositoryPersistsProjectSuperpowerState verifies the behavior covered by sq lite
+// repository persists project superpower state.
 func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "gateway.sqlite")

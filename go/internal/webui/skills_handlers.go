@@ -33,6 +33,7 @@ type skillsMarketplaceInstallResponse struct {
 	Result skillspkg.MarketplaceInstallResult `json:"result"`
 }
 
+// Server.handleSkills implements the handle skills operation for the Server receiver.
 func (s *Server) handleSkills(w http.ResponseWriter, r *http.Request) {
 	svc := skillspkg.NewService(s.requestWorkspaceRoot(r))
 	switch r.Method {
@@ -61,6 +62,7 @@ func (s *Server) handleSkills(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleSkillsDoctor implements the handle skills doctor operation for the Server receiver.
 func (s *Server) handleSkillsDoctor(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -70,6 +72,8 @@ func (s *Server) handleSkillsDoctor(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, skillsDoctorResponse{Doctor: doctor})
 }
 
+// Server.handleSkillsMarketplaceCatalog implements the handle skills marketplace catalog
+// operation for the Server receiver.
 func (s *Server) handleSkillsMarketplaceCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -88,6 +92,8 @@ func (s *Server) handleSkillsMarketplaceCatalog(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, skillsMarketplaceCatalogResponse{Catalog: catalog})
 }
 
+// Server.handleSkillsMarketplaceInstall implements the handle skills marketplace install
+// operation for the Server receiver.
 func (s *Server) handleSkillsMarketplaceInstall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -106,6 +112,7 @@ func (s *Server) handleSkillsMarketplaceInstall(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusCreated, skillsMarketplaceInstallResponse{Result: result})
 }
 
+// Server.handleSkillAction implements the handle skill action operation for the Server receiver.
 func (s *Server) handleSkillAction(w http.ResponseWriter, r *http.Request) {
 	svc := skillspkg.NewService(s.requestWorkspaceRoot(r))
 	path := strings.TrimPrefix(r.URL.Path, "/api/skills/")
@@ -164,6 +171,7 @@ func (s *Server) handleSkillAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleSkillCopy implements the handle skill copy operation for the Server receiver.
 func (s *Server) handleSkillCopy(w http.ResponseWriter, r *http.Request, svc skillspkg.Service, id string) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)

@@ -91,6 +91,7 @@ var (
 	changedFileSummaryRemoveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#D01B1B"))
 )
 
+// renderUserBlock implements the render user block operation.
 func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []string {
 	content := strings.TrimRight(entry.Content, "\n")
 	if looksLikeMarkdownContent(content) {
@@ -112,10 +113,12 @@ func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []strin
 	return lines
 }
 
+// renderAssistantBlock implements the render assistant block operation.
 func renderAssistantBlock(entry bubbleEntry, width int) []string {
 	return renderAssistantBlockWithFrame(entry, width, 0)
 }
 
+// renderAssistantBlockWithFrame implements the render assistant block with frame operation.
 func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
 	content := normalizeAssistantDisplayContent(entry.Content)
 	if content == "" {
@@ -167,10 +170,13 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	return lines
 }
 
+// renderAssistantTextLine implements the render assistant text line operation.
 func renderAssistantTextLine(line string) string {
 	return renderAssistantTextLineWithMarkdown(line, true)
 }
 
+// renderAssistantTextLineWithMarkdown implements the render assistant text line with markdown
+// operation.
 func renderAssistantTextLineWithMarkdown(line string, markdownFormatted bool) string {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
@@ -190,6 +196,7 @@ func renderAssistantTextLineWithMarkdown(line string, markdownFormatted bool) st
 	return responseStyle.Render(line)
 }
 
+// wrapAssistantDisplaySegments implements the wrap assistant display segments operation.
 func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, frame int, markdownFormatted bool) []string {
 	if width <= 0 {
 		width = 80
@@ -228,6 +235,7 @@ func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, 
 	return out
 }
 
+// renderAssistantDisplayRunes implements the render assistant display runes operation.
 func renderAssistantDisplayRunes(runes []rune, lineStart int, freshStart int, freshEnd int, animateFresh bool, freshAge int, markdownFormatted bool) string {
 	if len(runes) == 0 {
 		return ""
@@ -266,6 +274,7 @@ func renderAssistantDisplayRunes(runes []rune, lineStart int, freshStart int, fr
 	return b.String()
 }
 
+// writeAssistantDisplaySegment implements the write assistant display segment operation.
 func writeAssistantDisplaySegment(b *strings.Builder, text string, fresh bool, freshAge int, baseStyle lipgloss.Style) {
 	if text == "" {
 		return
@@ -277,6 +286,8 @@ func writeAssistantDisplaySegment(b *strings.Builder, text string, fresh bool, f
 	b.WriteString(assistantRevealStyle(freshAge).Render(text))
 }
 
+// renderAssistantDisplayLineWithPrefix implements the render assistant display line with
+// prefix operation.
 func renderAssistantDisplayLineWithPrefix(prefix string, renderedLine string) string {
 	if renderedLine == "" {
 		return responseStyle.Render(prefix)
@@ -284,10 +295,12 @@ func renderAssistantDisplayLineWithPrefix(prefix string, renderedLine string) st
 	return responseStyle.Render(prefix) + renderedLine
 }
 
+// assistantRevealAnimationFrames implements the assistant reveal animation frames operation.
 func assistantRevealAnimationFrames() int {
 	return 6
 }
 
+// assistantRevealStyle implements the assistant reveal style operation.
 func assistantRevealStyle(age int) lipgloss.Style {
 	if age < 0 {
 		age = 0
@@ -306,10 +319,12 @@ func assistantRevealStyle(age int) lipgloss.Style {
 	return style
 }
 
+// renderAssistantStreamingStatusLine implements the render assistant streaming status line operation.
 func renderAssistantStreamingStatusLine(entry bubbleEntry, frame int) string {
 	return assistantBullet(entry, frame) + " " + animatedPhaseLabel("Writing", frame) + assistantSpeedSuffix(entry)
 }
 
+// isGuideLabelLine implements the is guide label line operation.
 func isGuideLabelLine(line string) bool {
 	switch strings.TrimSuffix(line, ":") {
 	case "Guide", "Next", "Tips", "Recommended answers":
@@ -319,6 +334,7 @@ func isGuideLabelLine(line string) bool {
 	}
 }
 
+// containsSlashCommand implements the contains slash command operation.
 func containsSlashCommand(line string) bool {
 	for _, field := range strings.Fields(line) {
 		token := strings.Trim(field, " \t\r\n.,;:()[]{}<>\"'")
@@ -329,6 +345,7 @@ func containsSlashCommand(line string) bool {
 	return false
 }
 
+// looksLikeMarkdownContent implements the looks like markdown content operation.
 func looksLikeMarkdownContent(content string) bool {
 	content = strings.ReplaceAll(strings.TrimRight(content, "\r\n"), "\r\n", "\n")
 	if strings.TrimSpace(content) == "" {
@@ -362,6 +379,7 @@ func looksLikeMarkdownContent(content string) bool {
 	return false
 }
 
+// hasMarkdownInlineEmphasis implements the has markdown inline emphasis operation.
 func hasMarkdownInlineEmphasis(text string) bool {
 	if strings.Contains(text, "`") || strings.Contains(text, "**") || strings.Contains(text, "__") {
 		return true
@@ -372,6 +390,7 @@ func hasMarkdownInlineEmphasis(text string) bool {
 	return false
 }
 
+// markdownDisplayContent implements the markdown display content operation.
 func markdownDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
@@ -402,6 +421,7 @@ func markdownDisplayContent(content string) string {
 	return strings.Join(out, "\n")
 }
 
+// markdownDisplayLine implements the markdown display line operation.
 func markdownDisplayLine(line string) string {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
@@ -426,6 +446,7 @@ func markdownDisplayLine(line string) string {
 	return stripMarkdownInlineEmphasis(line)
 }
 
+// markdownHeadingText implements the markdown heading text operation.
 func markdownHeadingText(trimmed string) string {
 	count := 0
 	for count < len(trimmed) && trimmed[count] == '#' {
@@ -437,6 +458,7 @@ func markdownHeadingText(trimmed string) string {
 	return stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[count:]))
 }
 
+// markdownTaskItem implements the markdown task item operation.
 func markdownTaskItem(trimmed string) (string, bool) {
 	if len(trimmed) < 6 {
 		return "", false
@@ -456,6 +478,7 @@ func markdownTaskItem(trimmed string) (string, bool) {
 	return symbol + " " + stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[5:])), true
 }
 
+// markdownBulletItem implements the markdown bullet item operation.
 func markdownBulletItem(trimmed string) (string, bool) {
 	if len(trimmed) >= 3 {
 		marker := trimmed[:2]
@@ -474,11 +497,13 @@ func markdownBulletItem(trimmed string) (string, bool) {
 	return "", false
 }
 
+// stripMarkdownInlineEmphasis implements the strip markdown inline emphasis operation.
 func stripMarkdownInlineEmphasis(text string) string {
 	replacer := strings.NewReplacer("**", "", "__", "", "`", "")
 	return replacer.Replace(text)
 }
 
+// isMarkdownRuleSource implements the is markdown rule source operation.
 func isMarkdownRuleSource(trimmed string) bool {
 	if len(trimmed) < 3 {
 		return false
@@ -495,6 +520,7 @@ func isMarkdownRuleSource(trimmed string) bool {
 	return true
 }
 
+// isMarkdownRuleLine implements the is markdown rule line operation.
 func isMarkdownRuleLine(trimmed string) bool {
 	if trimmed == "" {
 		return false
@@ -507,18 +533,22 @@ func isMarkdownRuleLine(trimmed string) bool {
 	return true
 }
 
+// isMarkdownCodeDisplayLine implements the is markdown code display line operation.
 func isMarkdownCodeDisplayLine(trimmed string) bool {
 	return trimmed == "Code" || strings.HasPrefix(trimmed, "Code (") || strings.HasPrefix(trimmed, "│")
 }
 
+// isMarkdownCodeAddedLine implements the is markdown code added line operation.
 func isMarkdownCodeAddedLine(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "│ +") && !strings.HasPrefix(trimmed, "│ +++")
 }
 
+// isMarkdownCodeRemovedLine implements the is markdown code removed line operation.
 func isMarkdownCodeRemovedLine(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "│ -") && !strings.HasPrefix(trimmed, "│ ---")
 }
 
+// markdownDisplayBaseStyle implements the markdown display base style operation.
 func markdownDisplayBaseStyle(line string) (lipgloss.Style, bool) {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
@@ -552,6 +582,7 @@ func markdownDisplayBaseStyle(line string) (lipgloss.Style, bool) {
 	}
 }
 
+// renderMarkdownDisplayStyledLine implements the render markdown display styled line operation.
 func renderMarkdownDisplayStyledLine(line string) (string, bool) {
 	trimmed := strings.TrimSpace(line)
 	if strings.HasPrefix(trimmed, "│") && !isMarkdownCodeAddedLine(trimmed) && !isMarkdownCodeRemovedLine(trimmed) {
@@ -564,6 +595,7 @@ func renderMarkdownDisplayStyledLine(line string) (string, bool) {
 	return style.Render(line), true
 }
 
+// renderMarkdownCodeLine implements the render markdown code line operation.
 func renderMarkdownCodeLine(line string) string {
 	idx := strings.Index(line, "│")
 	if idx < 0 {
@@ -579,6 +611,7 @@ func renderMarkdownCodeLine(line string) string {
 	return markdownCodeHeaderStyle.Render(prefix) + markdownCodeStyle.Render(leading) + syntaxColorMarkdownCode(rest)
 }
 
+// syntaxColorMarkdownCode implements the syntax color markdown code operation.
 func syntaxColorMarkdownCode(code string) string {
 	if code == "" {
 		return markdownCodeStyle.Render(code)
@@ -648,14 +681,17 @@ func syntaxColorMarkdownCode(code string) string {
 	return b.String()
 }
 
+// isASCIIIdentStart implements the is ascii ident start operation.
 func isASCIIIdentStart(ch byte) bool {
 	return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'
 }
 
+// isASCIIIdentPart implements the is ascii ident part operation.
 func isASCIIIdentPart(ch byte) bool {
 	return isASCIIIdentStart(ch) || (ch >= '0' && ch <= '9')
 }
 
+// renderMarkdownToolDisplayLine implements the render markdown tool display line operation.
 func renderMarkdownToolDisplayLine(line string) string {
 	if styled, ok := renderMarkdownDisplayStyledLine(line); ok {
 		return styled
@@ -663,6 +699,7 @@ func renderMarkdownToolDisplayLine(line string) string {
 	return toolDoneBodyStyle.Render(line)
 }
 
+// isMarkdownNumberedDisplayLine implements the is markdown numbered display line operation.
 func isMarkdownNumberedDisplayLine(trimmed string) bool {
 	idx := 0
 	for idx < len(trimmed) && trimmed[idx] >= '0' && trimmed[idx] <= '9' {
@@ -671,6 +708,7 @@ func isMarkdownNumberedDisplayLine(trimmed string) bool {
 	return idx > 0 && idx+1 < len(trimmed) && trimmed[idx] == '.' && trimmed[idx+1] == ' '
 }
 
+// looksLikeMarkdownDisplayHeading implements the looks like markdown display heading operation.
 func looksLikeMarkdownDisplayHeading(trimmed string) bool {
 	if trimmed == "" || strings.ContainsAny(trimmed, "\t") {
 		return false
@@ -685,6 +723,7 @@ func looksLikeMarkdownDisplayHeading(trimmed string) bool {
 	return len(words) <= 6 && len([]rune(trimmed)) <= 72
 }
 
+// normalizeAssistantDisplayContent implements the normalize assistant display content operation.
 func normalizeAssistantDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
@@ -692,10 +731,12 @@ func normalizeAssistantDisplayContent(content string) string {
 	return strings.TrimLeft(content, " \t\r\n")
 }
 
+// assistantBullet implements the assistant bullet operation.
 func assistantBullet(entry bubbleEntry, frame int) string {
 	return doneBulletStyle.Render("●")
 }
 
+// assistantBulletFrame implements the assistant bullet frame operation.
 func assistantBulletFrame(frame int) string {
 	return "●"
 }

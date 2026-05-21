@@ -54,6 +54,7 @@ type GuideBundleResult struct {
 	Manifest     pluginpkg.PluginManifest
 }
 
+// AnalyzeGuideSource implements the analyze guide source operation.
 func AnalyzeGuideSource(input GuideSourceInput) (GuideServerCandidate, error) {
 	source := strings.TrimSpace(input.Source)
 	if source == "" {
@@ -78,6 +79,7 @@ func AnalyzeGuideSource(input GuideSourceInput) (GuideServerCandidate, error) {
 	return analyzeInstallCommand(source, serverName, input)
 }
 
+// analyzeInstallCommand implements the analyze install command operation.
 func analyzeInstallCommand(source, serverName string, input GuideSourceInput) (GuideServerCandidate, error) {
 	parts, err := splitSafeCommand(source)
 	if err != nil {
@@ -99,6 +101,7 @@ func analyzeInstallCommand(source, serverName string, input GuideSourceInput) (G
 	return GuideServerCandidate{Kind: GuideSourceInstallCommand, ServerName: serverName, Server: server}, nil
 }
 
+// analyzeLocalProject implements the analyze local project operation.
 func analyzeLocalProject(source, serverName string, input GuideSourceInput) (GuideServerCandidate, error) {
 	abs, err := filepath.Abs(source)
 	if err != nil {
@@ -121,6 +124,7 @@ func analyzeLocalProject(source, serverName string, input GuideSourceInput) (Gui
 	return GuideServerCandidate{Kind: GuideSourceLocalProject, ServerName: serverName, Server: server, Setup: setup}, nil
 }
 
+// analyzeRemoteRepo implements the analyze remote repo operation.
 func analyzeRemoteRepo(source, serverName string, input GuideSourceInput) (GuideServerCandidate, error) {
 	stageDir := "${TASTECODE_CONFIG_HOME:-$HOME/.tastecode}/plugins/mcp-sources/" + serverName
 	clone := "git clone " + shellQuote(source) + " " + stageDir
@@ -138,6 +142,7 @@ func analyzeRemoteRepo(source, serverName string, input GuideSourceInput) (Guide
 	return GuideServerCandidate{Kind: GuideSourceRemoteRepo, ServerName: serverName, Server: server, Setup: setup}, nil
 }
 
+// WriteGuideBundle writes data for guide bundle.
 func WriteGuideBundle(spec GuideBundleSpec) (GuideBundleResult, error) {
 	bundleDir := strings.TrimSpace(spec.BundleDir)
 	if bundleDir == "" {
@@ -185,6 +190,7 @@ func WriteGuideBundle(spec GuideBundleSpec) (GuideBundleResult, error) {
 	return GuideBundleResult{ManifestPath: manifestPath, Manifest: manifest}, nil
 }
 
+// applyManifestDefaults implements the apply manifest defaults operation.
 func applyManifestDefaults(manifest *pluginpkg.PluginManifest) {
 	if strings.TrimSpace(manifest.Name) == "" {
 		manifest.Name = "user-mcp"
@@ -203,6 +209,7 @@ func applyManifestDefaults(manifest *pluginpkg.PluginManifest) {
 	}
 }
 
+// secretRefs implements the secret refs operation.
 func secretRefs(required map[string]string) map[string]pluginpkg.PluginMcpSecretSpec {
 	if len(required) == 0 {
 		return nil
@@ -218,6 +225,7 @@ func secretRefs(required map[string]string) map[string]pluginpkg.PluginMcpSecret
 	return refs
 }
 
+// splitSafeCommand implements the split safe command operation.
 func splitSafeCommand(command string) ([]string, error) {
 	if strings.ContainsAny(command, "\n\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
 		return nil, fmt.Errorf("install command contains unsupported shell operators")
@@ -225,6 +233,7 @@ func splitSafeCommand(command string) ([]string, error) {
 	return splitFieldsWithQuotes(command)
 }
 
+// splitFieldsWithQuotes implements the split fields with quotes operation.
 func splitFieldsWithQuotes(value string) ([]string, error) {
 	var fields []string
 	var current strings.Builder
@@ -270,6 +279,7 @@ func splitFieldsWithQuotes(value string) ([]string, error) {
 	return fields, nil
 }
 
+// detectLocalProjectSetup implements the detect local project setup operation.
 func detectLocalProjectSetup(dir string) GuideSetupMetadata {
 	setup := GuideSetupMetadata{WorkingDirectory: dir}
 	packagePath := filepath.Join(dir, "package.json")
@@ -302,6 +312,7 @@ func detectLocalProjectSetup(dir string) GuideSetupMetadata {
 	return setup
 }
 
+// isRemoteRepo implements the is remote repo operation.
 func isRemoteRepo(source string) bool {
 	parsed, err := url.Parse(source)
 	if err != nil {
@@ -313,6 +324,7 @@ func isRemoteRepo(source string) bool {
 	return strings.HasSuffix(parsed.Path, ".git") || strings.Contains(parsed.Host, "github.com") || strings.Contains(parsed.Host, "gitlab.com")
 }
 
+// inferServerNameFromSource implements the infer server name from source operation.
 func inferServerNameFromSource(source string) string {
 	if isRemoteRepo(source) {
 		parsed, _ := url.Parse(source)
@@ -330,6 +342,7 @@ func inferServerNameFromSource(source string) string {
 
 var guideServerNameInvalid = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
+// sanitizeGuideServerName implements the sanitize guide server name operation.
 func sanitizeGuideServerName(value string) string {
 	value = strings.TrimSpace(value)
 	value = strings.TrimSuffix(filepath.Base(value), ".git")
@@ -338,6 +351,7 @@ func sanitizeGuideServerName(value string) string {
 	return value
 }
 
+// shellQuote implements the shell quote operation.
 func shellQuote(value string) string {
 	if value == "" {
 		return "''"

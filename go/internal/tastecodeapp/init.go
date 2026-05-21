@@ -10,6 +10,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// handleInitCommand implements the handle init command operation.
 func handleInitCommand() {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -122,6 +123,7 @@ const (
 	initStatusSkipped
 )
 
+// initStatus.label implements the label operation for the initStatus receiver.
 func (s initStatus) label() string {
 	switch s {
 	case initStatusCreated:

@@ -3,8 +3,7 @@ part of '../tastecode_ui.dart';
 
 const _tcNeoLightShadow = Color(0xc8ffffff);
 const _tcNeoDarkShadow = Color(0x1f8aa8c2);
-const _tcGlassPanel = Color(0xccfbfeff);
-const _tcGlassPanelSoft = Color(0xaaf7fbff);
+const _tcLightComposerBackdrop = Color(0x00ffffff);
 List<BoxShadow> _tcRaisedSoftShadows(
     {double blur = 18, Offset offset = const Offset(7, 8)}) {
   return [
@@ -148,7 +147,7 @@ class _Composer extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: palette.darkPanels
               ? [const Color(0x00000000), const Color(0xee000000)]
-              : const [Color(0x00ffffff), Color(0xeeeff8ff)],
+              : const [Color(0x00ffffff), _tcLightComposerBackdrop],
         ),
       ),
       padding: padding,
@@ -199,8 +198,7 @@ class _Composer extends StatelessWidget {
                   filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color:
-                          palette.darkPanels ? palette.surface : _tcGlassPanel,
+                      color: palette.sidebarBackground,
                       borderRadius: BorderRadius.circular(24),
                       border: dropActive || palette.darkPanels
                           ? Border.all(
@@ -329,7 +327,7 @@ class _Composer extends StatelessWidget {
                   palette.conversationBackground.withValues(alpha: 0),
                   palette.conversationBackground
                 ]
-              : const [Color(0x00ffffff), Color(0xeeeff8ff)],
+              : const [Color(0x00ffffff), _tcLightComposerBackdrop],
         ),
       ),
       padding: padding,
@@ -377,8 +375,7 @@ class _Composer extends StatelessWidget {
               filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color:
-                      palette.darkPanels ? palette.surface : _tcGlassPanelSoft,
+                  color: palette.sidebarBackground,
                   borderRadius: BorderRadius.circular(30),
                   border: dropActive || palette.darkPanels
                       ? Border.all(

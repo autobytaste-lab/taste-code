@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+// TestKnowledgeGraphBuiltinsBuildStatusAndSearch verifies the behavior covered by knowledge
+// graph builtins build status and search.
 func TestKnowledgeGraphBuiltinsBuildStatusAndSearch(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
@@ -17,10 +19,12 @@ func TestKnowledgeGraphBuiltinsBuildStatusAndSearch(t *testing.T) {
 
 type Service struct{}
 
+// Service.Run runs run for the Service receiver.
 func (s *Service) Run() {
 	helper()
 }
 
+// helper implements the helper operation.
 func helper() {}
 `), 0o644); err != nil {
 		t.Fatalf("write fixture failed: %v", err)
@@ -150,10 +154,13 @@ func helper() {}
 	}
 }
 
+// TestKnowledgeGraphEmbeddingToolsUseProjectSettings verifies the behavior covered by
+// knowledge graph embedding tools use project settings.
 func TestKnowledgeGraphEmbeddingToolsUseProjectSettings(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package sample
 
+// RunSemanticSearch runs semantic search.
 func RunSemanticSearch() {}
 `), 0o644); err != nil {
 		t.Fatalf("write fixture failed: %v", err)
@@ -213,10 +220,13 @@ func RunSemanticSearch() {}
 	}
 }
 
+// TestKnowledgeGraphRelatedContextUsesConfiguredProviderEmbeddings verifies the behavior
+// covered by knowledge graph related context uses configured provider embeddings.
 func TestKnowledgeGraphRelatedContextUsesConfiguredProviderEmbeddings(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "routes.go"), []byte(`package sample
 
+// Handler handles r.
 func Handler() {
 	// landing route returns missing page when the home page is not registered
 }
@@ -279,12 +289,15 @@ func Handler() {
 	}
 }
 
+// TestKnowledgeGraphEmbeddingToolsUseUserSettings verifies the behavior covered by knowledge
+// graph embedding tools use user settings.
 func TestKnowledgeGraphEmbeddingToolsUseUserSettings(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package sample
 
+// RunSemanticSearch runs semantic search.
 func RunSemanticSearch() {}
 `), 0o644); err != nil {
 		t.Fatalf("write fixture failed: %v", err)
@@ -333,10 +346,13 @@ func RunSemanticSearch() {}
 	}
 }
 
+// TestKnowledgeGraphEmbeddingToolsAcceptBaseUrlInput verifies the behavior covered by
+// knowledge graph embedding tools accept base url input.
 func TestKnowledgeGraphEmbeddingToolsAcceptBaseUrlInput(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package sample
 
+// RunSemanticSearch runs semantic search.
 func RunSemanticSearch() {}
 `), 0o644); err != nil {
 		t.Fatalf("write fixture failed: %v", err)

@@ -3250,10 +3250,6 @@ String formatRuntimeCompactionNotice(
   bool continuing = true,
 }) {
   final details = <String>[];
-  final reason = runtimeCompactionReasonLabel(compaction.reason);
-  if (reason.isNotEmpty) {
-    details.add('reason: $reason');
-  }
   if (compaction.beforeTokens > 0 && compaction.afterTokens > 0) {
     details.add(
       '${formatContextTokens(compaction.beforeTokens)} -> '

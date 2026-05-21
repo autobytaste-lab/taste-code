@@ -35,6 +35,7 @@ func PluginToolsFromManifestsForWorkspace(tools []*pluginpkg.PluginTool, workspa
 	return result
 }
 
+// pluginToolAdapter.Definition implements the definition operation for the pluginToolAdapter receiver.
 func (t pluginToolAdapter) Definition() ToolDefinition {
 	schema := map[string]interface{}{"type": "object"}
 	if len(t.tool.InputSchema) > 0 && json.Valid(t.tool.InputSchema) {
@@ -51,10 +52,13 @@ func (t pluginToolAdapter) Definition() ToolDefinition {
 	}
 }
 
+// pluginToolAdapter.Execute implements the execute operation for the pluginToolAdapter receiver.
 func (t pluginToolAdapter) Execute(input string) (string, error) {
 	return t.tool.ExecuteJSONWithWorkspace(input, t.workspace)
 }
 
+// pluginToolAdapter.RequiredPermission implements the required permission operation for the
+// pluginToolAdapter receiver.
 func (t pluginToolAdapter) RequiredPermission() string {
 	if t.tool.Permission == "" {
 		return "danger-full-access"

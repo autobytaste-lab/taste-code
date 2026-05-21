@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// TestRegistersAndRetrievesServer verifies the behavior covered by registers and retrieves server.
 func TestRegistersAndRetrievesServer(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, strPtr("/workspace"), []string{"hover", "completion"})
@@ -26,6 +27,7 @@ func TestRegistersAndRetrievesServer(t *testing.T) {
 	}
 }
 
+// TestFindsServerByFileExtension verifies the behavior covered by finds server by file extension.
 func TestFindsServerByFileExtension(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -46,6 +48,7 @@ func TestFindsServerByFileExtension(t *testing.T) {
 	}
 }
 
+// TestManagesDiagnostics verifies the behavior covered by manages diagnostics.
 func TestManagesDiagnostics(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -74,6 +77,7 @@ func TestManagesDiagnostics(t *testing.T) {
 	}
 }
 
+// TestReplaceDiagnosticsForPath verifies the behavior covered by replace diagnostics for path.
 func TestReplaceDiagnosticsForPath(t *testing.T) {
 	registry := New()
 	registry.Register("go", LspServerStatusConnected, nil, nil)
@@ -98,6 +102,7 @@ func TestReplaceDiagnosticsForPath(t *testing.T) {
 	}
 }
 
+// TestDiagnosticsFromPublishParams verifies the behavior covered by diagnostics from publish params.
 func TestDiagnosticsFromPublishParams(t *testing.T) {
 	path, diagnostics, err := DiagnosticsFromPublishParams(map[string]interface{}{
 		"uri": "file:///tmp/work/main.go",
@@ -132,6 +137,7 @@ func TestDiagnosticsFromPublishParams(t *testing.T) {
 	}
 }
 
+// TestDispatchesDiagnosticsAction verifies the behavior covered by dispatches diagnostics action.
 func TestDispatchesDiagnosticsAction(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -153,6 +159,7 @@ func TestDispatchesDiagnosticsAction(t *testing.T) {
 	}
 }
 
+// TestDispatchesHoverAction verifies the behavior covered by dispatches hover action.
 func TestDispatchesHoverAction(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -172,6 +179,8 @@ func TestDispatchesHoverAction(t *testing.T) {
 	}
 }
 
+// TestDispatchUsesLiveInvokerWhenCommandConfigured verifies the behavior covered by dispatch
+// uses live invoker when command configured.
 func TestDispatchUsesLiveInvokerWhenCommandConfigured(t *testing.T) {
 	registry := New()
 	registry.RegisterWithCommandArgs("go", LspServerStatusConnected, nil, []string{"hover"}, "fake-lsp", []string{"serve"})
@@ -214,6 +223,8 @@ func TestDispatchUsesLiveInvokerWhenCommandConfigured(t *testing.T) {
 	}
 }
 
+// TestServerHealthAndRestartMetadata verifies the behavior covered by server health and
+// restart metadata.
 func TestServerHealthAndRestartMetadata(t *testing.T) {
 	registry := New()
 	registry.RegisterWithCommandArgs("go", LspServerStatusConnected, nil, []string{"hover"}, "gopls", []string{"serve"})
@@ -252,6 +263,8 @@ func TestServerHealthAndRestartMetadata(t *testing.T) {
 	}
 }
 
+// TestRejectsActionOnDisconnectedServer verifies the behavior covered by rejects action on
+// disconnected server.
 func TestRejectsActionOnDisconnectedServer(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusDisconnected, nil, nil)
@@ -265,6 +278,7 @@ func TestRejectsActionOnDisconnectedServer(t *testing.T) {
 	}
 }
 
+// TestRejectsUnknownAction verifies the behavior covered by rejects unknown action.
 func TestRejectsUnknownAction(t *testing.T) {
 	registry := New()
 	path := "file.rs"
@@ -274,6 +288,7 @@ func TestRejectsUnknownAction(t *testing.T) {
 	}
 }
 
+// TestDisconnectsServer verifies the behavior covered by disconnects server.
 func TestDisconnectsServer(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -290,6 +305,7 @@ func TestDisconnectsServer(t *testing.T) {
 	}
 }
 
+// TestLspActionFromStrAllAliases verifies the behavior covered by lsp action from str all aliases.
 func TestLspActionFromStrAllAliases(t *testing.T) {
 	cases := []struct {
 		input    string
@@ -322,6 +338,8 @@ func TestLspActionFromStrAllAliases(t *testing.T) {
 	}
 }
 
+// TestLspServerStatusDisplayAllVariants verifies the behavior covered by lsp server status
+// display all variants.
 func TestLspServerStatusDisplayAllVariants(t *testing.T) {
 	cases := []struct {
 		status   LspServerStatus
@@ -340,6 +358,8 @@ func TestLspServerStatusDisplayAllVariants(t *testing.T) {
 	}
 }
 
+// TestDispatchDiagnosticsWithoutPathAggregates verifies the behavior covered by dispatch
+// diagnostics without path aggregates.
 func TestDispatchDiagnosticsWithoutPathAggregates(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -381,6 +401,8 @@ func TestDispatchDiagnosticsWithoutPathAggregates(t *testing.T) {
 	}
 }
 
+// TestDispatchNonDiagnosticsRequiresPath verifies the behavior covered by dispatch non
+// diagnostics requires path.
 func TestDispatchNonDiagnosticsRequiresPath(t *testing.T) {
 	registry := New()
 	line := 1
@@ -394,6 +416,8 @@ func TestDispatchNonDiagnosticsRequiresPath(t *testing.T) {
 	}
 }
 
+// TestDispatchNoServerForPathErrors verifies the behavior covered by dispatch no server for
+// path errors.
 func TestDispatchNoServerForPathErrors(t *testing.T) {
 	registry := New()
 	path := "notes.md"
@@ -408,6 +432,8 @@ func TestDispatchNoServerForPathErrors(t *testing.T) {
 	}
 }
 
+// TestDispatchDisconnectedServerErrorPayload verifies the behavior covered by dispatch
+// disconnected server error payload.
 func TestDispatchDisconnectedServerErrorPayload(t *testing.T) {
 	registry := New()
 	registry.Register("typescript", LspServerStatusDisconnected, nil, nil)
@@ -427,6 +453,7 @@ func TestDispatchDisconnectedServerErrorPayload(t *testing.T) {
 	}
 }
 
+// TestFindServerForAllExtensions verifies the behavior covered by find server for all extensions.
 func TestFindServerForAllExtensions(t *testing.T) {
 	registry := New()
 	for _, language := range []string{
@@ -465,6 +492,7 @@ func TestFindServerForAllExtensions(t *testing.T) {
 	}
 }
 
+// TestFindServerForPathNoExtension verifies the behavior covered by find server for path no extension.
 func TestFindServerForPathNoExtension(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -474,6 +502,7 @@ func TestFindServerForPathNoExtension(t *testing.T) {
 	}
 }
 
+// TestListServersWithMultiple verifies the behavior covered by list servers with multiple.
 func TestListServersWithMultiple(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -496,6 +525,7 @@ func TestListServersWithMultiple(t *testing.T) {
 	}
 }
 
+// TestGetMissingServerReturnsNone verifies the behavior covered by get missing server returns none.
 func TestGetMissingServerReturnsNone(t *testing.T) {
 	registry := New()
 	if registry.Get("missing") != nil {
@@ -503,6 +533,8 @@ func TestGetMissingServerReturnsNone(t *testing.T) {
 	}
 }
 
+// TestAddDiagnosticsMissingLanguageErrors verifies the behavior covered by add diagnostics
+// missing language errors.
 func TestAddDiagnosticsMissingLanguageErrors(t *testing.T) {
 	registry := New()
 	err := registry.AddDiagnostics("missing", nil)
@@ -514,6 +546,7 @@ func TestAddDiagnosticsMissingLanguageErrors(t *testing.T) {
 	}
 }
 
+// TestGetDiagnosticsAcrossServers verifies the behavior covered by get diagnostics across servers.
 func TestGetDiagnosticsAcrossServers(t *testing.T) {
 	registry := New()
 	sharedPath := "shared/file.txt"
@@ -549,6 +582,8 @@ func TestGetDiagnosticsAcrossServers(t *testing.T) {
 	}
 }
 
+// TestClearDiagnosticsMissingLanguageErrors verifies the behavior covered by clear diagnostics
+// missing language errors.
 func TestClearDiagnosticsMissingLanguageErrors(t *testing.T) {
 	registry := New()
 	err := registry.ClearDiagnostics("missing")
@@ -560,6 +595,8 @@ func TestClearDiagnosticsMissingLanguageErrors(t *testing.T) {
 	}
 }
 
+// TestEvictStaleRemovesDisconnectedServersBeyondTTL verifies the behavior covered by evict
+// stale removes disconnected servers beyond ttl.
 func TestEvictStaleRemovesDisconnectedServersBeyondTTL(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusDisconnected, nil, nil)
@@ -581,6 +618,8 @@ func TestEvictStaleRemovesDisconnectedServersBeyondTTL(t *testing.T) {
 	}
 }
 
+// TestEvictStalePreservesConnectedAndStarting verifies the behavior covered by evict stale
+// preserves connected and starting.
 func TestEvictStalePreservesConnectedAndStarting(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -596,6 +635,8 @@ func TestEvictStalePreservesConnectedAndStarting(t *testing.T) {
 	}
 }
 
+// TestEvictStaleDefaultUses30minTTL verifies the behavior covered by evict stale default uses
+// 30 min ttl.
 func TestEvictStaleDefaultUses30minTTL(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusDisconnected, nil, nil)
@@ -607,6 +648,7 @@ func TestEvictStaleDefaultUses30minTTL(t *testing.T) {
 	}
 }
 
+// TestServerStateHasRegisteredAt verifies the behavior covered by server state has registered at.
 func TestServerStateHasRegisteredAt(t *testing.T) {
 	registry := New()
 	registry.Register("rust", LspServerStatusConnected, nil, nil)
@@ -619,6 +661,7 @@ func TestServerStateHasRegisteredAt(t *testing.T) {
 	}
 }
 
+// strPtr implements the str ptr operation.
 func strPtr(s string) *string {
 	return &s
 }

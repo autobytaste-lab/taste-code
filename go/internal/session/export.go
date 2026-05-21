@@ -8,7 +8,9 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
-// ExportFormat identifies a supported session export format.
+// ExportFormat identifies a supported session export format. Markdown and text
+// are intended for humans, while JSON and JSONL preserve structured data for
+// tooling or round-trip persistence workflows.
 type ExportFormat string
 
 const (
@@ -18,7 +20,9 @@ const (
 	ExportFormatJSONL    ExportFormat = "jsonl"
 )
 
-// ParseExportFormat parses a user-facing export format string.
+// ParseExportFormat parses a user-facing export format string. Empty input
+// defaults to Markdown because it is the safest readable format for ad-hoc CLI
+// exports, while common aliases such as "md" and "txt" are accepted.
 func ParseExportFormat(value string) (ExportFormat, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "md", "markdown":
@@ -52,7 +56,9 @@ func InferExportFormat(path string, fallback ExportFormat) ExportFormat {
 	}
 }
 
-// RenderExport renders a session in the requested export format.
+// RenderExport renders a session in the requested export format. It centralizes
+// export dispatch so CLI and API callers get consistent validation, nil-session
+// errors, and serialization behavior regardless of the selected format.
 func RenderExport(sess *Session, format ExportFormat) ([]byte, error) {
 	if sess == nil {
 		return nil, fmt.Errorf("session is nil")
@@ -173,6 +179,7 @@ func RenderTextExport(sess *Session) string {
 	return b.String()
 }
 
+// renderJSONExport implements the render json export operation.
 func renderJSONExport(sess *Session) ([]byte, error) {
 	payload := map[string]interface{}{
 		"version":        sess.Version,
@@ -190,6 +197,7 @@ func renderJSONExport(sess *Session) ([]byte, error) {
 	return json.MarshalIndent(payload, "", "  ")
 }
 
+// exportRoleLabel implements the export role label operation.
 func exportRoleLabel(role types.MessageRole) string {
 	switch role {
 	case types.MessageRoleSystem:

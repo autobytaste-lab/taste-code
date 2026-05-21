@@ -109,6 +109,7 @@ func themeDark() ColorTheme {
 	}
 }
 
+// themeLight implements the theme light operation.
 func themeLight() ColorTheme {
 	return ColorTheme{
 		Heading:         RgbColor{13, 71, 161},
@@ -132,6 +133,7 @@ func themeLight() ColorTheme {
 	}
 }
 
+// themeSolarized implements the theme solarized operation.
 func themeSolarized() ColorTheme {
 	return ColorTheme{
 		Heading:         RgbColor{38, 139, 210},
@@ -155,6 +157,7 @@ func themeSolarized() ColorTheme {
 	}
 }
 
+// themeCatppuccinMocha implements the theme catppuccin mocha operation.
 func themeCatppuccinMocha() ColorTheme {
 	return ColorTheme{
 		Heading:         RgbColor{137, 180, 250},
@@ -178,6 +181,7 @@ func themeCatppuccinMocha() ColorTheme {
 	}
 }
 
+// themeNord implements the theme nord operation.
 func themeNord() ColorTheme {
 	return ColorTheme{
 		Heading:         RgbColor{136, 192, 208},
@@ -201,6 +205,7 @@ func themeNord() ColorTheme {
 	}
 }
 
+// themeDracula implements the theme dracula operation.
 func themeDracula() ColorTheme {
 	return ColorTheme{
 		Heading:         RgbColor{139, 233, 253},
@@ -224,6 +229,7 @@ func themeDracula() ColorTheme {
 	}
 }
 
+// themeMonokai implements the theme monokai operation.
 func themeMonokai() ColorTheme {
 	return ColorTheme{
 		Heading:         RgbColor{102, 217, 239},
@@ -247,6 +253,7 @@ func themeMonokai() ColorTheme {
 	}
 }
 
+// themeDeuteranopia implements the theme deuteranopia operation.
 func themeDeuteranopia() ColorTheme {
 	return ColorTheme{
 		Heading:         RgbColor{0, 150, 200},

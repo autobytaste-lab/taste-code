@@ -81,10 +81,12 @@ type Coordinator struct {
 	state   map[string]PluginStatus
 }
 
+// NewCoordinator constructs and returns coordinator.
 func NewCoordinator(runtime MCPRuntime, secrets SecretResolver) *Coordinator {
 	return &Coordinator{runtime: runtime, secrets: secrets, state: map[string]PluginStatus{}}
 }
 
+// Coordinator.EnablePlugin implements the enable plugin operation for the Coordinator receiver.
 func (c *Coordinator) EnablePlugin(ctx context.Context, plugin *pluginpkg.RegisteredPlugin) PluginStatus {
 	status := PluginStatus{}
 	if plugin == nil {
@@ -108,6 +110,7 @@ func (c *Coordinator) EnablePlugin(ctx context.Context, plugin *pluginpkg.Regist
 	return status
 }
 
+// Coordinator.DisablePlugin implements the disable plugin operation for the Coordinator receiver.
 func (c *Coordinator) DisablePlugin(ctx context.Context, pluginID string) {
 	c.mu.Lock()
 	status := c.state[pluginID]
@@ -120,6 +123,7 @@ func (c *Coordinator) DisablePlugin(ctx context.Context, pluginID string) {
 	}
 }
 
+// Coordinator.Status implements the status operation for the Coordinator receiver.
 func (c *Coordinator) Status(pluginID string) (PluginStatus, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -127,6 +131,7 @@ func (c *Coordinator) Status(pluginID string) (PluginStatus, bool) {
 	return status, ok
 }
 
+// Coordinator.Summary implements the summary operation for the Coordinator receiver.
 func (c *Coordinator) Summary(pluginID string) Summary {
 	status, _ := c.Status(pluginID)
 	summary := Summary{DeclaredCount: len(status.Servers)}
@@ -143,12 +148,14 @@ func (c *Coordinator) Summary(pluginID string) Summary {
 	return summary
 }
 
+// Coordinator.store implements the store operation for the Coordinator receiver.
 func (c *Coordinator) store(status PluginStatus) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.state[status.PluginID] = status
 }
 
+// Coordinator.startServer implements the start server operation for the Coordinator receiver.
 func (c *Coordinator) startServer(ctx context.Context, pluginID, pluginRoot, declaredName string, spec pluginpkg.PluginMcpServerSpec) ServerStatus {
 	runtimeName := pluginpkg.PluginMcpRuntimeServerName(pluginID, declaredName)
 	serverStatus := ServerStatus{DeclaredName: declaredName, RuntimeName: runtimeName, State: StateValidating}
@@ -185,6 +192,7 @@ func (c *Coordinator) startServer(ctx context.Context, pluginID, pluginRoot, dec
 	return serverStatus
 }
 
+// Coordinator.resolveSecrets implements the resolve secrets operation for the Coordinator receiver.
 func (c *Coordinator) resolveSecrets(pluginID, declaredName string, spec pluginpkg.PluginMcpServerSpec) ([]MissingSecret, map[string]string, map[string]string) {
 	missing := []MissingSecret{}
 	env := map[string]string{}
@@ -224,6 +232,7 @@ func (c *Coordinator) resolveSecrets(pluginID, declaredName string, spec pluginp
 	return missing, env, headers
 }
 
+// Coordinator.resolveSecret implements the resolve secret operation for the Coordinator receiver.
 func (c *Coordinator) resolveSecret(pluginID, declaredName, key string) (string, bool) {
 	if c.secrets == nil {
 		return "", false
@@ -231,6 +240,7 @@ func (c *Coordinator) resolveSecret(pluginID, declaredName, key string) (string,
 	return c.secrets.ResolveUserSecret(pluginID, declaredName, key)
 }
 
+// Coordinator.runSmokeTests implements the run smoke tests operation for the Coordinator receiver.
 func (c *Coordinator) runSmokeTests(ctx context.Context, runtimeName string, tests []pluginpkg.PluginMcpSmokeTestSpec) []SmokeStatus {
 	statuses := make([]SmokeStatus, 0, len(tests))
 	for _, test := range tests {
@@ -262,6 +272,7 @@ func (c *Coordinator) runSmokeTests(ctx context.Context, runtimeName string, tes
 	return statuses
 }
 
+// countTools implements the count tools operation.
 func countTools(report *mcppkg.McpToolDiscoveryReport, runtimeName string) int {
 	if report == nil {
 		return 0
@@ -275,6 +286,7 @@ func countTools(report *mcppkg.McpToolDiscoveryReport, runtimeName string) int {
 	return count
 }
 
+// sanitize implements the sanitize operation.
 func sanitize(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -287,6 +299,7 @@ func sanitize(value string) string {
 	return value
 }
 
+// redactCredentialLikeText implements the redact credential like text operation.
 func redactCredentialLikeText(value string) string {
 	redacted := value
 	patterns := []string{
@@ -315,6 +328,7 @@ func redactCredentialLikeText(value string) string {
 	return redacted
 }
 
+// resolvePluginMcpCommand implements the resolve plugin mcp command operation.
 func resolvePluginMcpCommand(pluginRoot, command string) string {
 	command = strings.TrimSpace(command)
 	if command == "" || filepath.IsAbs(command) || !strings.HasPrefix(command, "./") {
@@ -327,6 +341,7 @@ func resolvePluginMcpCommand(pluginRoot, command string) string {
 	return filepath.Join(pluginRoot, strings.TrimPrefix(command, "./"))
 }
 
+// MissingSecretStorageKey implements the missing secret storage key operation.
 func MissingSecretStorageKey(pluginID, serverName, key string) string {
 	return fmt.Sprintf("plugin-mcp/%s/%s/%s", pluginID, serverName, key)
 }

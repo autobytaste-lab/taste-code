@@ -78,6 +78,7 @@ func NewToolExecutorWithMCP(baseDir string, manager *mcppkg.McpServerManager) To
 	}
 }
 
+// NewToolExecutorWithMCPApproval constructs and returns tool executor with mcp approval.
 func NewToolExecutorWithMCPApproval(baseDir string, manager *mcppkg.McpServerManager, prompter PermissionPrompter) ToolExecutor {
 	return &toolExecutor{
 		baseDir:             baseDir,
@@ -97,6 +98,8 @@ func NewToolExecutorWithAskUserQuestionAndMCP(baseDir string, handler AskUserQue
 	}
 }
 
+// NewToolExecutorWithAskUserQuestionMCPAndApproval constructs and returns tool executor with
+// ask user question mcp and approval.
 func NewToolExecutorWithAskUserQuestionMCPAndApproval(baseDir string, handler AskUserQuestionHandler, manager *mcppkg.McpServerManager, prompter PermissionPrompter) ToolExecutor {
 	return &toolExecutor{
 		baseDir:             baseDir,
@@ -134,6 +137,7 @@ func NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(baseDir strin
 
 var _ ToolExecutor = (*toolExecutor)(nil) // compile-time check
 
+// toolExecutor.SetSearchParallelism sets search parallelism for the toolExecutor receiver.
 func (t *toolExecutor) SetSearchParallelism(n int) {
 	if t == nil || t.fileOps == nil {
 		return
@@ -141,6 +145,8 @@ func (t *toolExecutor) SetSearchParallelism(n int) {
 	t.fileOps.SetSearchParallelism(n)
 }
 
+// toolExecutor.BindTodoSession implements the bind todo session operation for the toolExecutor
+// receiver.
 func (t *toolExecutor) BindTodoSession(workspaceRoot, sessionID, persistencePath string) {
 	if t == nil {
 		return
@@ -164,6 +170,7 @@ func (t *toolExecutor) handleTeamCreate(input string) (string, error) {
 	})
 }
 
+// toolExecutor.Execute implements the execute operation for the toolExecutor receiver.
 func (t *toolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	canonicalName := canonicalExecutorToolName(toolName)
 	switch canonicalName {
@@ -302,6 +309,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 	}
 }
 
+// canonicalExecutorToolName implements the canonical executor tool name operation.
 func canonicalExecutorToolName(toolName string) string {
 	trimmed := strings.TrimSpace(toolName)
 	if isMVPToolName(trimmed) {
@@ -396,6 +404,7 @@ func canonicalExecutorToolName(toolName string) string {
 	return normalized
 }
 
+// toolExecutor.handleReadFile implements the handle read file operation for the toolExecutor receiver.
 func (t *toolExecutor) handleReadFile(input string) (string, error) {
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -435,6 +444,8 @@ func (t *toolExecutor) handleReadFile(input string) (string, error) {
 	return result, nil
 }
 
+// toolExecutor.handleWriteFile implements the handle write file operation for the toolExecutor
+// receiver.
 func (t *toolExecutor) handleWriteFile(input string) (string, error) {
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -462,6 +473,7 @@ func (t *toolExecutor) handleWriteFile(input string) (string, error) {
 	return result, nil
 }
 
+// toolExecutor.handleEditFile implements the handle edit file operation for the toolExecutor receiver.
 func (t *toolExecutor) handleEditFile(input string) (string, error) {
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -495,6 +507,8 @@ func (t *toolExecutor) handleEditFile(input string) (string, error) {
 	return result, nil
 }
 
+// toolExecutor.handleGlobSearch implements the handle glob search operation for the
+// toolExecutor receiver.
 func (t *toolExecutor) handleGlobSearch(input string) (string, error) {
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -526,6 +540,8 @@ func (t *toolExecutor) handleGlobSearch(input string) (string, error) {
 	return result, nil
 }
 
+// toolExecutor.handleGrepSearch implements the handle grep search operation for the
+// toolExecutor receiver.
 func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (string, error) {
 	_ = ctx
 	var grepInput tools.GrepSearchInput
@@ -578,6 +594,7 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 	return result, nil
 }
 
+// toolExecutor.handleBash implements the handle bash operation for the toolExecutor receiver.
 func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, error) {
 	bashInput := parseBashToolInput(input)
 	if strings.TrimSpace(bashInput.Command) == "" {
@@ -610,6 +627,7 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 	return result, nil
 }
 
+// normalizeAssistantBashPathOperands implements the normalize assistant bash path operands operation.
 func normalizeAssistantBashPathOperands(command string, workspaceRoot string) string {
 	workspaceRoot = strings.TrimSpace(workspaceRoot)
 	if strings.TrimSpace(command) == "" || workspaceRoot == "" {
@@ -624,6 +642,7 @@ func normalizeAssistantBashPathOperands(command string, workspaceRoot string) st
 	})
 }
 
+// normalizeAssistantBashPathWord implements the normalize assistant bash path word operation.
 func normalizeAssistantBashPathWord(word string, workspaceRoot string, gitRoot string) string {
 	trimmed := strings.TrimSpace(word)
 	if trimmed == "" || filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "-") {
@@ -654,6 +673,7 @@ func normalizeAssistantBashPathWord(word string, workspaceRoot string, gitRoot s
 	return word
 }
 
+// looksLikeWorkspacePathOperand implements the looks like workspace path operand operation.
 func looksLikeWorkspacePathOperand(word string) bool {
 	if strings.Contains(word, "/") {
 		return true
@@ -669,6 +689,7 @@ func looksLikeWorkspacePathOperand(word string) bool {
 	}
 }
 
+// nearestGitRoot implements the nearest git root operation.
 func nearestGitRoot(dir string) string {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
@@ -689,11 +710,13 @@ func nearestGitRoot(dir string) string {
 	return filepath.Clean(root)
 }
 
+// pathExists implements the path exists operation.
 func pathExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
 
+// rewriteShellCommandWords implements the rewrite shell command words operation.
 func rewriteShellCommandWords(command string, rewrite func(string) string) string {
 	var out strings.Builder
 	var word strings.Builder
@@ -747,6 +770,7 @@ func rewriteShellCommandWords(command string, rewrite func(string) string) strin
 	return out.String()
 }
 
+// parseBashToolInput implements the parse bash tool input operation.
 func parseBashToolInput(input string) tools.BashCommandInput {
 	trimmed := strings.TrimSpace(input)
 	var bashInput tools.BashCommandInput
@@ -772,6 +796,7 @@ func parseBashToolInput(input string) tools.BashCommandInput {
 	return bashInput
 }
 
+// looksLikeJSONToolInput implements the looks like json tool input operation.
 func looksLikeJSONToolInput(input string) bool {
 	trimmed := strings.TrimSpace(input)
 	return strings.HasPrefix(trimmed, "{") ||
@@ -781,6 +806,7 @@ func looksLikeJSONToolInput(input string) bool {
 		strings.Contains(trimmed, `"allowed_mounts"`)
 }
 
+// malformedJSONToolStringField implements the malformed json tool string field operation.
 func malformedJSONToolStringField(input string, key string) string {
 	needle := `"` + key + `"`
 	offset := 0
@@ -821,6 +847,7 @@ func malformedJSONToolStringField(input string, key string) string {
 	}
 }
 
+// skipJSONWhitespace implements the skip json whitespace operation.
 func skipJSONWhitespace(input string, index int) int {
 	for index < len(input) {
 		switch input[index] {
@@ -833,6 +860,7 @@ func skipJSONWhitespace(input string, index int) int {
 	return index
 }
 
+// disableModelBashTimeouts implements the disable model bash timeouts operation.
 func disableModelBashTimeouts(input tools.BashCommandInput) tools.BashCommandInput {
 	// Chat tools should keep running until the process exits or the user stops
 	// the turn. Model-supplied hard/idle timeouts are too eager for builds,
@@ -842,10 +870,12 @@ func disableModelBashTimeouts(input tools.BashCommandInput) tools.BashCommandInp
 	return input
 }
 
+// shellQuote implements the shell quote operation.
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
+// toolExecutor.handleWebFetch implements the handle web fetch operation for the toolExecutor receiver.
 func (t *toolExecutor) handleWebFetch(ctx context.Context, input string) (string, error) {
 	var params struct {
 		URL    string `json:"url"`
@@ -866,6 +896,8 @@ func (t *toolExecutor) handleWebFetch(ctx context.Context, input string) (string
 	return toJSON(result)
 }
 
+// toolExecutor.handleTaskCreate implements the handle task create operation for the
+// toolExecutor receiver.
 func (t *toolExecutor) handleTaskCreate(input string) (string, error) {
 	var pkt tools.TaskPacket
 	if err := json.Unmarshal([]byte(input), &pkt); err != nil {
@@ -878,6 +910,7 @@ func (t *toolExecutor) handleTaskCreate(input string) (string, error) {
 	return fmt.Sprintf("Created task: %s", id), nil
 }
 
+// toolExecutor.handleTaskGet implements the handle task get operation for the toolExecutor receiver.
 func (t *toolExecutor) handleTaskGet(input string) (string, error) {
 	id := strings.TrimSpace(input)
 	task, err := tools.NewManager("").GetTask(id)
@@ -887,6 +920,7 @@ func (t *toolExecutor) handleTaskGet(input string) (string, error) {
 	return fmt.Sprintf("Task %s: status=%s", task.ID, task.Status), nil
 }
 
+// toolExecutor.handleTaskList implements the handle task list operation for the toolExecutor receiver.
 func (t *toolExecutor) handleTaskList() (string, error) {
 	tasks, err := tools.NewManager("").ListTasks()
 	if err != nil {
@@ -935,6 +969,7 @@ var _ ToolExecutor = (*StaticToolExecutor)(nil) // compile-time check
 var lspRegistry = lsp.New()
 var liveLSPClients sync.Map
 
+// init performs package initialization before normal execution starts.
 func init() {
 	lspRegistry.SetInvoker(invokeLiveLSP)
 }
@@ -944,6 +979,7 @@ func GetLspRegistry() *lsp.LspRegistry {
 	return lspRegistry
 }
 
+// invokeLiveLSP implements the invoke live lsp operation.
 func invokeLiveLSP(ctx context.Context, server lsp.LspServerState, action lsp.LspAction, path string, line *int, character *int, query *string) (map[string]interface{}, error) {
 	client := getLiveLSPClient(server)
 	client.SetNotificationHandler(func(method string, params interface{}) {
@@ -1027,6 +1063,7 @@ func invokeLiveLSP(ctx context.Context, server lsp.LspServerState, action lsp.Ls
 	return out, nil
 }
 
+// getLiveLSPClient implements the get live lsp client operation.
 func getLiveLSPClient(server lsp.LspServerState) *tools.LSPClient {
 	key := liveLSPClientKey(server)
 	if existing, ok := liveLSPClients.Load(key); ok {
@@ -1040,6 +1077,7 @@ func getLiveLSPClient(server lsp.LspServerState) *tools.LSPClient {
 	return actual.(*tools.LSPClient)
 }
 
+// closeLiveLSPClient implements the close live lsp client operation.
 func closeLiveLSPClient(server lsp.LspServerState) {
 	key := liveLSPClientKey(server)
 	if existing, ok := liveLSPClients.LoadAndDelete(key); ok {
@@ -1066,6 +1104,7 @@ func LiveLSPClientCount() int {
 	return count
 }
 
+// liveLSPClientKey implements the live lsp client key operation.
 func liveLSPClientKey(server lsp.LspServerState) string {
 	root := ""
 	if server.RootPath != nil {
@@ -1178,6 +1217,7 @@ type todoItem struct {
 	VerificationNudge *bool  `json:"verificationNudgeNeeded,omitempty"`
 }
 
+// todoItem.UnmarshalJSON unmarshals json for the todoItem receiver.
 func (t *todoItem) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		Content           string `json:"content"`
@@ -1209,6 +1249,8 @@ type todoWriteOutput struct {
 	VerificationNudge *bool      `json:"verificationNudgeNeeded,omitempty"`
 }
 
+// toolExecutor.handleTodoWrite implements the handle todo write operation for the toolExecutor
+// receiver.
 func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
 	storePath, err := t.todoStorePath()
 	if err != nil {
@@ -1217,6 +1259,7 @@ func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
 	return executeTodoWriteAtPath(storePath, input)
 }
 
+// executeTodoWrite implements the execute todo write operation.
 func executeTodoWrite(baseDir, input string) (string, error) {
 	storePath, err := todoStorePath(baseDir)
 	if err != nil {
@@ -1225,6 +1268,7 @@ func executeTodoWrite(baseDir, input string) (string, error) {
 	return executeTodoWriteAtPath(storePath, input)
 }
 
+// executeTodoWriteAtPath implements the execute todo write at path operation.
 func executeTodoWriteAtPath(storePath, input string) (string, error) {
 	var params struct {
 		Todos []todoItem `json:"todos"`
@@ -1292,6 +1336,8 @@ func executeTodoWriteAtPath(storePath, input string) (string, error) {
 	return toJSON(output)
 }
 
+// toolExecutor.handleMcpListResources implements the handle mcp list resources operation for
+// the toolExecutor receiver.
 func (t *toolExecutor) handleMcpListResources(ctx context.Context, input string) (string, error) {
 	var params struct {
 		Server string `json:"server,omitempty"`
@@ -1335,6 +1381,8 @@ func (t *toolExecutor) handleMcpListResources(ctx context.Context, input string)
 	return toJSON(result)
 }
 
+// toolExecutor.handleMcpReadResource implements the handle mcp read resource operation for the
+// toolExecutor receiver.
 func (t *toolExecutor) handleMcpReadResource(ctx context.Context, input string) (string, error) {
 	var params struct {
 		Server string `json:"server,omitempty"`
@@ -1363,6 +1411,7 @@ func (t *toolExecutor) handleMcpReadResource(ctx context.Context, input string) 
 	return toJSON(result)
 }
 
+// toolExecutor.handleMcpAuth implements the handle mcp auth operation for the toolExecutor receiver.
 func (t *toolExecutor) handleMcpAuth(ctx context.Context, input string) (string, error) {
 	var params mcppkg.McpOAuthRequest
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -1379,6 +1428,7 @@ func (t *toolExecutor) handleMcpAuth(ctx context.Context, input string) (string,
 	return toJSON(result)
 }
 
+// mcpAuthUnsupportedStatus implements the mcp auth unsupported status operation.
 func mcpAuthUnsupportedStatus(server mcppkg.UnsupportedMcpServer) map[string]interface{} {
 	status := "unsupported"
 	if server.AuthRequired {
@@ -1397,6 +1447,7 @@ func mcpAuthUnsupportedStatus(server mcppkg.UnsupportedMcpServer) map[string]int
 	return out
 }
 
+// mcpOAuthAuthPayload implements the mcp o auth auth payload operation.
 func mcpOAuthAuthPayload(oauth *config.McpOAuthConfig) map[string]interface{} {
 	payload := map[string]interface{}{
 		"type": "oauth_pkce",
@@ -1425,6 +1476,7 @@ func mcpOAuthAuthPayload(oauth *config.McpOAuthConfig) map[string]interface{} {
 	return payload
 }
 
+// toolExecutor.handleMcpTool implements the handle mcp tool operation for the toolExecutor receiver.
 func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string, error) {
 	var params struct {
 		Server    string                 `json:"server"`
@@ -1477,6 +1529,8 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 	return toJSON(result)
 }
 
+// toolExecutor.resolveMcpServerName implements the resolve mcp server name operation for the
+// toolExecutor receiver.
 func (t *toolExecutor) resolveMcpServerName(serverName string) string {
 	if t.mcpManager == nil {
 		return strings.TrimSpace(serverName)
@@ -1488,6 +1542,8 @@ func (t *toolExecutor) resolveMcpServerName(serverName string) string {
 	return serverName
 }
 
+// toolExecutor.authorizeMcpToolCall implements the authorize mcp tool call operation for the
+// toolExecutor receiver.
 func (t *toolExecutor) authorizeMcpToolCall(serverName, toolName, input string) error {
 	if t == nil || t.mcpManager == nil {
 		return nil
@@ -1540,6 +1596,7 @@ func (t *toolExecutor) authorizeMcpToolCall(serverName, toolName, input string) 
 	return nil
 }
 
+// qualifyMcpToolName implements the qualify mcp tool name operation.
 func qualifyMcpToolName(serverName, toolName string) string {
 	toolName = strings.TrimSpace(toolName)
 	if strings.Contains(toolName, "::") || strings.Contains(toolName, "/") {
@@ -1548,14 +1605,17 @@ func qualifyMcpToolName(serverName, toolName string) string {
 	return strings.TrimSpace(serverName) + "::" + toolName
 }
 
+// todoMergeKey implements the todo merge key operation.
 func todoMergeKey(content string) string {
 	return strings.TrimSpace(content)
 }
 
+// todoStorePath implements the todo store path operation.
 func todoStorePath(baseDir string) (string, error) {
 	return sessionpkg.TodoStorePath(baseDir, "", "")
 }
 
+// toolExecutor.todoStorePath implements the todo store path operation for the toolExecutor receiver.
 func (t *toolExecutor) todoStorePath() (string, error) {
 	if t == nil {
 		return todoStorePath("")
@@ -1567,6 +1627,7 @@ func (t *toolExecutor) todoStorePath() (string, error) {
 	return sessionpkg.TodoStorePath(baseDir, t.todoSessionID, t.todoSessionPath)
 }
 
+// readPersistedTodos implements the read persisted todos operation.
 func readPersistedTodos(path string) []todoItem {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -1579,6 +1640,7 @@ func readPersistedTodos(path string) []todoItem {
 	return todos
 }
 
+// writePersistedTodos implements the write persisted todos operation.
 func writePersistedTodos(path string, todos []todoItem) error {
 	data, err := json.MarshalIndent(todos, "", "  ")
 	if err != nil {
@@ -1697,6 +1759,7 @@ func (t *toolExecutor) handleNotebookEdit(input string) (string, error) {
 // handleSleep dispatches a Sleep tool call.
 const maxSleepDurationMs = 60_000 // 1 minute max, matching Rust's MAX_SLEEP_DURATION_MS
 
+// toolExecutor.handleSleep implements the handle sleep operation for the toolExecutor receiver.
 func (t *toolExecutor) handleSleep(input string) (string, error) {
 	var params struct {
 		DurationMs uint64 `json:"duration_ms"`
@@ -1856,6 +1919,7 @@ func (t *toolExecutor) handleExitPlanMode() (string, error) {
 	})
 }
 
+// runtimePermissionModeFromConfig implements the runtime permission mode from config operation.
 func runtimePermissionModeFromConfig(mode config.PermissionMode) PermissionMode {
 	switch mode {
 	case config.PermissionReadOnly:
@@ -1867,6 +1931,8 @@ func runtimePermissionModeFromConfig(mode config.PermissionMode) PermissionMode 
 	}
 }
 
+// runtimePermissionModeFromConfigState implements the runtime permission mode from config
+// state operation.
 func runtimePermissionModeFromConfigState(mode *config.PermissionMode) PermissionMode {
 	if mode == nil {
 		return ""
@@ -1925,6 +1991,7 @@ func (t *toolExecutor) handleREPL(ctx context.Context, input string) (string, er
 	return out.ToJSON()
 }
 
+// isPythonREPLLanguage implements the is python repl language operation.
 func isPythonREPLLanguage(language string) bool {
 	switch strings.TrimSpace(strings.ToLower(language)) {
 	case "python", "py":
@@ -1934,6 +2001,8 @@ func isPythonREPLLanguage(language string) bool {
 	}
 }
 
+// toolExecutor.tryRecoverPythonREPLDependency implements the try recover python repl
+// dependency operation for the toolExecutor receiver.
 func (t *toolExecutor) tryRecoverPythonREPLDependency(ctx context.Context, input ReplInput, original *ReplOutput) (string, bool, error) {
 	if original == nil {
 		return "", false, nil
@@ -2130,6 +2199,7 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 	return result, nil
 }
 
+// shellOutputFailure implements the shell output failure operation.
 func shellOutputFailure(output tools.BashCommandOutput, label string) error {
 	if output.Interrupted {
 		return fmt.Errorf("%s interrupted", label)

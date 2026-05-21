@@ -40,6 +40,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// testWebUISessionDir implements the test web ui session dir operation.
 func testWebUISessionDir(t *testing.T, workspaceRoot string) string {
 	t.Helper()
 	store, err := sessionpkg.FromCwd(workspaceRoot)
@@ -49,6 +50,8 @@ func testWebUISessionDir(t *testing.T, workspaceRoot string) string {
 	return store.SessionsDir()
 }
 
+// TestRuntimeAuthSessionSatisfiesPairingAuth verifies the behavior covered by runtime auth
+// session satisfies pairing auth.
 func TestRuntimeAuthSessionSatisfiesPairingAuth(t *testing.T) {
 	repo := gatewaypkg.NewMemoryRepository()
 	now := time.Unix(1700000000, 0).UTC()
@@ -96,6 +99,7 @@ func TestRuntimeAuthSessionSatisfiesPairingAuth(t *testing.T) {
 	}
 }
 
+// TestSessionEndpoint verifies the behavior covered by session endpoint.
 func TestSessionEndpoint(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:          noopSubmit,
@@ -131,6 +135,8 @@ func TestSessionEndpoint(t *testing.T) {
 	}
 }
 
+// TestRootDoesNotServeEmbeddedGoWebUI verifies the behavior covered by root does not serve
+// embedded go web ui.
 func TestRootDoesNotServeEmbeddedGoWebUI(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -144,6 +150,8 @@ func TestRootDoesNotServeEmbeddedGoWebUI(t *testing.T) {
 	}
 }
 
+// TestRuntimePprofRequiresBearerToken verifies the behavior covered by runtime pprof requires
+// bearer token.
 func TestRuntimePprofRequiresBearerToken(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, RuntimePprofToken: "secret"})
 	req := httptest.NewRequest(http.MethodGet, "/admin/runtime/debug/pprof/goroutine?debug=1", nil)
@@ -162,6 +170,8 @@ func TestRuntimePprofRequiresBearerToken(t *testing.T) {
 	}
 }
 
+// TestTailnetStatusEndpointDefaultsDisabled verifies the behavior covered by tailnet status
+// endpoint defaults disabled.
 func TestTailnetStatusEndpointDefaultsDisabled(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodGet, "/api/tailscale/status", nil)
@@ -179,6 +189,8 @@ func TestTailnetStatusEndpointDefaultsDisabled(t *testing.T) {
 	}
 }
 
+// TestTailnetStatusEndpointUsesConfigCallback verifies the behavior covered by tailnet status
+// endpoint uses config callback.
 func TestTailnetStatusEndpointUsesConfigCallback(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: noopSubmit,
@@ -222,10 +234,12 @@ type fakeTailnetAdminWriter struct {
 	policyWrite   *tailnetpkg.RawPolicyView
 }
 
+// fakeTailnetAdmin.ListDeviceViews lists device views for the fakeTailnetAdmin receiver.
 func (f fakeTailnetAdmin) ListDeviceViews(context.Context) ([]tailnetpkg.DeviceView, error) {
 	return f.devices, nil
 }
 
+// fakeTailnetAdmin.GetDeviceView returns device view for the fakeTailnetAdmin receiver.
 func (f fakeTailnetAdmin) GetDeviceView(_ context.Context, id string) (*tailnetpkg.DeviceView, error) {
 	for _, device := range f.devices {
 		if device.ID == id || device.NodeID == id {
@@ -235,10 +249,12 @@ func (f fakeTailnetAdmin) GetDeviceView(_ context.Context, id string) (*tailnetp
 	return nil, os.ErrNotExist
 }
 
+// fakeTailnetAdmin.ListUserViews lists user views for the fakeTailnetAdmin receiver.
 func (f fakeTailnetAdmin) ListUserViews(context.Context) ([]tailnetpkg.UserView, error) {
 	return f.users, nil
 }
 
+// fakeTailnetAdmin.GetUserView returns user view for the fakeTailnetAdmin receiver.
 func (f fakeTailnetAdmin) GetUserView(_ context.Context, id string) (*tailnetpkg.UserView, error) {
 	for _, user := range f.users {
 		if user.ID == id {
@@ -248,65 +264,84 @@ func (f fakeTailnetAdmin) GetUserView(_ context.Context, id string) (*tailnetpkg
 	return nil, os.ErrNotExist
 }
 
+// fakeTailnetAdmin.ListKeyViews lists key views for the fakeTailnetAdmin receiver.
 func (f fakeTailnetAdmin) ListKeyViews(context.Context, bool) ([]tailnetpkg.KeyView, error) {
 	return f.keys, nil
 }
 
+// fakeTailnetAdmin.GetRawPolicy returns raw policy for the fakeTailnetAdmin receiver.
 func (f fakeTailnetAdmin) GetRawPolicy(context.Context) (*tailnetpkg.RawPolicyView, error) {
 	return f.policy, nil
 }
 
+// fakeTailnetAdmin.GetTailnetSettings returns tailnet settings for the fakeTailnetAdmin receiver.
 func (f fakeTailnetAdmin) GetTailnetSettings(context.Context) (*tailnetpkg.TailnetSettingsView, error) {
 	return f.settings, nil
 }
 
+// fakeTailnetAdminWriter.SetDeviceAuthorized sets device authorized for the
+// fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) SetDeviceAuthorized(_ context.Context, id string, authorized bool) error {
 	f.actions = append(f.actions, fmt.Sprintf("device.authorized:%s:%t", id, authorized))
 	return nil
 }
 
+// fakeTailnetAdminWriter.DeleteDevice deletes device for the fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) DeleteDevice(_ context.Context, id string) error {
 	f.actions = append(f.actions, "device.delete:"+id)
 	return nil
 }
 
+// fakeTailnetAdminWriter.RenameDevice implements the rename device operation for the
+// fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) RenameDevice(_ context.Context, id string, name string) error {
 	f.actions = append(f.actions, "device.rename:"+id+":"+name)
 	return nil
 }
 
+// fakeTailnetAdminWriter.SetDeviceTags sets device tags for the fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) SetDeviceTags(_ context.Context, id string, tags []string) error {
 	f.actions = append(f.actions, "device.tags:"+id+":"+strings.Join(tags, ","))
 	return nil
 }
 
+// fakeTailnetAdminWriter.SetDeviceKeyExpiryDisabled sets device key expiry disabled for the
+// fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) SetDeviceKeyExpiryDisabled(_ context.Context, id string, disabled bool) error {
 	f.actions = append(f.actions, fmt.Sprintf("device.key:%s:%t", id, disabled))
 	return nil
 }
 
+// fakeTailnetAdminWriter.SetDeviceSubnetRoutes sets device subnet routes for the
+// fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) SetDeviceSubnetRoutes(_ context.Context, id string, routes []string) error {
 	f.actions = append(f.actions, "device.routes:"+id+":"+strings.Join(routes, ","))
 	return nil
 }
 
+// fakeTailnetAdminWriter.CreateAuthKeyView creates auth key view for the
+// fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) CreateAuthKeyView(_ context.Context, req tailnetpkg.AuthKeyCreateRequest) (*tailnetpkg.KeyView, error) {
 	f.actions = append(f.actions, "key.create")
 	f.authKeyCreate = &req
 	return &tailnetpkg.KeyView{ID: "key-created", Description: req.Description, Tags: append([]string{}, req.Tags...)}, nil
 }
 
+// fakeTailnetAdminWriter.DeleteKey deletes key for the fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) DeleteKey(_ context.Context, id string) error {
 	f.actions = append(f.actions, "key.delete:"+id)
 	return nil
 }
 
+// fakeTailnetAdminWriter.SetRawPolicy sets raw policy for the fakeTailnetAdminWriter receiver.
 func (f *fakeTailnetAdminWriter) SetRawPolicy(_ context.Context, huJSON string, etag string) error {
 	f.actions = append(f.actions, "policy.set:"+etag)
 	f.policyWrite = &tailnetpkg.RawPolicyView{HuJSON: huJSON, ETag: etag}
 	return nil
 }
 
+// TestTailnetAdminEndpointsRequireConfiguredAdmin verifies the behavior covered by tailnet
+// admin endpoints require configured admin.
 func TestTailnetAdminEndpointsRequireConfiguredAdmin(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodGet, "/api/tailscale/devices", nil)
@@ -317,6 +352,8 @@ func TestTailnetAdminEndpointsRequireConfiguredAdmin(t *testing.T) {
 	}
 }
 
+// TestTailnetAdminEndpointsReturnReadModels verifies the behavior covered by tailnet admin
+// endpoints return read models.
 func TestTailnetAdminEndpointsReturnReadModels(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:            noopSubmit,
@@ -368,6 +405,8 @@ func TestTailnetAdminEndpointsReturnReadModels(t *testing.T) {
 	}
 }
 
+// TestTailnetMutationEndpointsRequireConfirmation verifies the behavior covered by tailnet
+// mutation endpoints require confirmation.
 func TestTailnetMutationEndpointsRequireConfirmation(t *testing.T) {
 	admin := &fakeTailnetAdminWriter{}
 	handler := NewHandler(Config{Submit: noopSubmit, TailnetAdmin: admin})
@@ -385,6 +424,8 @@ func TestTailnetMutationEndpointsRequireConfirmation(t *testing.T) {
 	}
 }
 
+// TestTailnetMutationEndpointsCallWriterWithConfirmation verifies the behavior covered by
+// tailnet mutation endpoints call writer with confirmation.
 func TestTailnetMutationEndpointsCallWriterWithConfirmation(t *testing.T) {
 	admin := &fakeTailnetAdminWriter{}
 	handler := NewHandler(Config{Submit: noopSubmit, TailnetAdmin: admin})
@@ -433,6 +474,8 @@ func TestTailnetMutationEndpointsCallWriterWithConfirmation(t *testing.T) {
 	}
 }
 
+// TestServeStartsTailnetRuntimeListenerBestEffort verifies the behavior covered by serve
+// starts tailnet runtime listener best effort.
 func TestServeStartsTailnetRuntimeListenerBestEffort(t *testing.T) {
 	local, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -471,6 +514,8 @@ func TestServeStartsTailnetRuntimeListenerBestEffort(t *testing.T) {
 	}
 }
 
+// TestServeDoesNotStartTunnelWhenAddressIsInUse verifies the behavior covered by serve does
+// not start tunnel when address is in use.
 func TestServeDoesNotStartTunnelWhenAddressIsInUse(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -495,6 +540,8 @@ func TestServeDoesNotStartTunnelWhenAddressIsInUse(t *testing.T) {
 	}
 }
 
+// TestSessionIncludesSuperpowerStatus verifies the behavior covered by session includes
+// superpower status.
 func TestSessionIncludesSuperpowerStatus(t *testing.T) {
 	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
 	state.MarkMilestone(runtimepkg.MilestoneContextExplored)
@@ -526,6 +573,7 @@ func TestSessionIncludesSuperpowerStatus(t *testing.T) {
 	}
 }
 
+// TestWorkspacesEndpointStartsEmpty verifies the behavior covered by workspaces endpoint starts empty.
 func TestWorkspacesEndpointStartsEmpty(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:     noopSubmit,
@@ -549,6 +597,8 @@ func TestWorkspacesEndpointStartsEmpty(t *testing.T) {
 	}
 }
 
+// TestWorkspacesEndpointAddsAndPersistsWorkspace verifies the behavior covered by workspaces
+// endpoint adds and persists workspace.
 func TestWorkspacesEndpointAddsAndPersistsWorkspace(t *testing.T) {
 	configHome := t.TempDir()
 	workspace := t.TempDir()
@@ -591,6 +641,8 @@ func TestWorkspacesEndpointAddsAndPersistsWorkspace(t *testing.T) {
 	}
 }
 
+// TestWorkspacesEndpointRemovesWorkspace verifies the behavior covered by workspaces endpoint
+// removes workspace.
 func TestWorkspacesEndpointRemovesWorkspace(t *testing.T) {
 	configHome := t.TempDir()
 	workspace := t.TempDir()
@@ -632,6 +684,8 @@ func TestWorkspacesEndpointRemovesWorkspace(t *testing.T) {
 	}
 }
 
+// TestWorkspacesEndpointDeduplicatesTrailingSlash verifies the behavior covered by workspaces
+// endpoint deduplicates trailing slash.
 func TestWorkspacesEndpointDeduplicatesTrailingSlash(t *testing.T) {
 	workspace := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: t.TempDir()})
@@ -657,6 +711,8 @@ func TestWorkspacesEndpointDeduplicatesTrailingSlash(t *testing.T) {
 	}
 }
 
+// TestWorkspacesEndpointRejectsMissingFolder verifies the behavior covered by workspaces
+// endpoint rejects missing folder.
 func TestWorkspacesEndpointRejectsMissingFolder(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: t.TempDir()})
@@ -673,6 +729,8 @@ func TestWorkspacesEndpointRejectsMissingFolder(t *testing.T) {
 	}
 }
 
+// TestHealthEndpointIsUnauthenticatedPreflight verifies the behavior covered by health
+// endpoint is unauthenticated preflight.
 func TestHealthEndpointIsUnauthenticatedPreflight(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:         noopSubmit,
@@ -701,6 +759,8 @@ func TestHealthEndpointIsUnauthenticatedPreflight(t *testing.T) {
 	}
 }
 
+// TestGatewayStatusEndpointReportsPairingAndTunnel verifies the behavior covered by gateway
+// status endpoint reports pairing and tunnel.
 func TestGatewayStatusEndpointReportsPairingAndTunnel(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:         noopSubmit,
@@ -734,6 +794,7 @@ func TestGatewayStatusEndpointReportsPairingAndTunnel(t *testing.T) {
 	}
 }
 
+// TestPairingEndpointVerifiesCode verifies the behavior covered by pairing endpoint verifies code.
 func TestPairingEndpointVerifiesCode(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -773,6 +834,8 @@ func TestPairingEndpointVerifiesCode(t *testing.T) {
 	}
 }
 
+// TestPairingEndpointAdvertisesCloudflarePublicURL verifies the behavior covered by pairing
+// endpoint advertises cloudflare public url.
 func TestPairingEndpointAdvertisesCloudflarePublicURL(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:        noopSubmit,
@@ -799,6 +862,8 @@ func TestPairingEndpointAdvertisesCloudflarePublicURL(t *testing.T) {
 	}
 }
 
+// TestCloudflareForwardedAPIRequiresPairingToken verifies the behavior covered by cloudflare
+// forwarded api requires pairing token.
 func TestCloudflareForwardedAPIRequiresPairingToken(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:        noopSubmit,
@@ -852,6 +917,8 @@ func TestCloudflareForwardedAPIRequiresPairingToken(t *testing.T) {
 	}
 }
 
+// TestRequirePairingAuthForcesAPIAuthWithoutPublicURL verifies the behavior covered by require
+// pairing auth forces api auth without public url.
 func TestRequirePairingAuthForcesAPIAuthWithoutPublicURL(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:             noopSubmit,
@@ -897,6 +964,8 @@ func TestRequirePairingAuthForcesAPIAuthWithoutPublicURL(t *testing.T) {
 	}
 }
 
+// TestAPIOptionsPreflightAllowsFlutterWebClient verifies the behavior covered by api options
+// preflight allows flutter web client.
 func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodOptions, "/api/turn", nil)
@@ -921,6 +990,8 @@ func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointReturnsAndPersistsWebUISettings verifies the behavior covered by
+// settings endpoint returns and persists web ui settings.
 func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
@@ -981,6 +1052,8 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointPreservesAgentModelRoutingResponsibilities verifies the behavior covered
+// by settings endpoint preserves agent model routing responsibilities.
 func TestSettingsEndpointPreservesAgentModelRoutingResponsibilities(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
@@ -1046,6 +1119,8 @@ func TestSettingsEndpointPreservesAgentModelRoutingResponsibilities(t *testing.T
 	}
 }
 
+// TestSettingsEndpointPersistsRawSettingsJSON verifies the behavior covered by settings
+// endpoint persists raw settings json.
 func TestSettingsEndpointPersistsRawSettingsJSON(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
@@ -1103,6 +1178,8 @@ func TestSettingsEndpointPersistsRawSettingsJSON(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointPersistsUserSettingsJSON verifies the behavior covered by settings
+// endpoint persists user settings json.
 func TestSettingsEndpointPersistsUserSettingsJSON(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
@@ -1149,6 +1226,8 @@ func TestSettingsEndpointPersistsUserSettingsJSON(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointRejectsInvalidRawSettingsJSON verifies the behavior covered by settings
+// endpoint rejects invalid raw settings json.
 func TestSettingsEndpointRejectsInvalidRawSettingsJSON(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, "user", ".tastecode")})
@@ -1163,6 +1242,8 @@ func TestSettingsEndpointRejectsInvalidRawSettingsJSON(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointPersistsPermissionMode verifies the behavior covered by settings
+// endpoint persists permission mode.
 func TestSettingsEndpointPersistsPermissionMode(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
@@ -1203,6 +1284,8 @@ func TestSettingsEndpointPersistsPermissionMode(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointRejectsInvalidPermissionMode verifies the behavior covered by settings
+// endpoint rejects invalid permission mode.
 func TestSettingsEndpointRejectsInvalidPermissionMode(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
 	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"permissionMode":"root-everywhere"}`))
@@ -1213,6 +1296,8 @@ func TestSettingsEndpointRejectsInvalidPermissionMode(t *testing.T) {
 	}
 }
 
+// TestProvidersEndpointListsAndSwitchesActiveProvider verifies the behavior covered by
+// providers endpoint lists and switches active provider.
 func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	active := "local"
 	handler := NewHandler(Config{
@@ -1330,6 +1415,7 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	}
 }
 
+// TestCodexOAuthLoginEndpoint verifies the behavior covered by codex o auth login endpoint.
 func TestCodexOAuthLoginEndpoint(t *testing.T) {
 	called := false
 	handler := NewHandler(Config{
@@ -1364,6 +1450,8 @@ func TestCodexOAuthLoginEndpoint(t *testing.T) {
 	}
 }
 
+// TestFilesEndpointReturnsProjectTree verifies the behavior covered by files endpoint returns
+// project tree.
 func TestFilesEndpointReturnsProjectTree(t *testing.T) {
 	dir := t.TempDir()
 	otherDir := t.TempDir()
@@ -1405,6 +1493,8 @@ func TestFilesEndpointReturnsProjectTree(t *testing.T) {
 	}
 }
 
+// TestFileEndpointReturnsWorkspaceFileContent verifies the behavior covered by file endpoint
+// returns workspace file content.
 func TestFileEndpointReturnsWorkspaceFileContent(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, ".planning"), 0o755); err != nil {
@@ -1433,6 +1523,8 @@ func TestFileEndpointReturnsWorkspaceFileContent(t *testing.T) {
 	}
 }
 
+// TestFileEndpointRejectsOutsideWorkspace verifies the behavior covered by file endpoint
+// rejects outside workspace.
 func TestFileEndpointRejectsOutsideWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
@@ -1448,6 +1540,8 @@ func TestFileEndpointRejectsOutsideWorkspace(t *testing.T) {
 	}
 }
 
+// TestFileEndpointRejectsSymlinkOutsideWorkspace verifies the behavior covered by file
+// endpoint rejects symlink outside workspace.
 func TestFileEndpointRejectsSymlinkOutsideWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
@@ -1467,6 +1561,8 @@ func TestFileEndpointRejectsSymlinkOutsideWorkspace(t *testing.T) {
 	}
 }
 
+// TestFileOpenEndpointOpensWorkspaceFileFromJSONWorkspaceRoot verifies the behavior covered by
+// file open endpoint opens workspace file from json workspace root.
 func TestFileOpenEndpointOpensWorkspaceFileFromJSONWorkspaceRoot(t *testing.T) {
 	dir := t.TempDir()
 	nested := filepath.Join(dir, "lib")
@@ -1514,6 +1610,8 @@ func TestFileOpenEndpointOpensWorkspaceFileFromJSONWorkspaceRoot(t *testing.T) {
 	}
 }
 
+// TestFileOpenEndpointNormalizesRelativeWorkspaceRoot verifies the behavior covered by file
+// open endpoint normalizes relative workspace root.
 func TestFileOpenEndpointNormalizesRelativeWorkspaceRoot(t *testing.T) {
 	base := t.TempDir()
 	workspace := filepath.Join(base, "workspace")
@@ -1558,6 +1656,8 @@ func TestFileOpenEndpointNormalizesRelativeWorkspaceRoot(t *testing.T) {
 	}
 }
 
+// TestFileOpenEndpointRejectsOutsideWorkspace verifies the behavior covered by file open
+// endpoint rejects outside workspace.
 func TestFileOpenEndpointRejectsOutsideWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
@@ -1582,6 +1682,8 @@ func TestFileOpenEndpointRejectsOutsideWorkspace(t *testing.T) {
 	}
 }
 
+// TestTodosEndpointReturnsPersistedTodoStore verifies the behavior covered by todos endpoint
+// returns persisted todo store.
 func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 	dir := t.TempDir()
 	raw := `[
@@ -1617,6 +1719,8 @@ func TestTodosEndpointReturnsPersistedTodoStore(t *testing.T) {
 	}
 }
 
+// TestTodosEndpointUsesChatIDWithDefaultTodoStoreResolver verifies the behavior covered by
+// todos endpoint uses chat id with default todo store resolver.
 func TestTodosEndpointUsesChatIDWithDefaultTodoStoreResolver(t *testing.T) {
 	dir := t.TempDir()
 	chatPath, err := sessionpkg.TodoStorePath(dir, "chat-active", "")
@@ -1659,6 +1763,8 @@ func TestTodosEndpointUsesChatIDWithDefaultTodoStoreResolver(t *testing.T) {
 	}
 }
 
+// TestTodosEndpointCanResolveChatScopedTodoStore verifies the behavior covered by todos
+// endpoint can resolve chat scoped todo store.
 func TestTodosEndpointCanResolveChatScopedTodoStore(t *testing.T) {
 	dir := t.TempDir()
 	chatPath, err := sessionpkg.TodoStorePath(dir, "session-chat-a", "")
@@ -1702,6 +1808,8 @@ func TestTodosEndpointCanResolveChatScopedTodoStore(t *testing.T) {
 	}
 }
 
+// TestTodosEndpointReturnsEmptyWhenStoreMissing verifies the behavior covered by todos
+// endpoint returns empty when store missing.
 func TestTodosEndpointReturnsEmptyWhenStoreMissing(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
 	req := httptest.NewRequest(http.MethodGet, "/api/todos", nil)
@@ -1719,6 +1827,8 @@ func TestTodosEndpointReturnsEmptyWhenStoreMissing(t *testing.T) {
 	}
 }
 
+// TestLogsEndpointReturnsRecentLogLines verifies the behavior covered by logs endpoint returns
+// recent log lines.
 func TestLogsEndpointReturnsRecentLogLines(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "tastecode.jsonl")
@@ -1757,6 +1867,8 @@ func TestLogsEndpointReturnsRecentLogLines(t *testing.T) {
 	}
 }
 
+// TestLogsEndpointScopesLinesToActiveChat verifies the behavior covered by logs endpoint
+// scopes lines to active chat.
 func TestLogsEndpointScopesLinesToActiveChat(t *testing.T) {
 	dir := t.TempDir()
 	processLog := filepath.Join(dir, "tastecode.jsonl")
@@ -1814,6 +1926,8 @@ func TestLogsEndpointScopesLinesToActiveChat(t *testing.T) {
 	}
 }
 
+// TestLogsEndpointReturnsOKWhenLogFileMissing verifies the behavior covered by logs endpoint
+// returns ok when log file missing.
 func TestLogsEndpointReturnsOKWhenLogFileMissing(t *testing.T) {
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "missing.jsonl")
@@ -1839,6 +1953,8 @@ func TestLogsEndpointReturnsOKWhenLogFileMissing(t *testing.T) {
 	}
 }
 
+// TestPluginsEndpointListsAndPersistsPluginState verifies the behavior covered by plugins
+// endpoint lists and persists plugin state.
 func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "demo")
@@ -1890,6 +2006,8 @@ func TestPluginsEndpointListsAndPersistsPluginState(t *testing.T) {
 	}
 }
 
+// TestPluginsEndpointListsMCPConnectRegistryClients verifies the behavior covered by plugins
+// endpoint lists mcp connect registry clients.
 func TestPluginsEndpointListsMCPConnectRegistryClients(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, ".tastecode")
@@ -1944,6 +2062,8 @@ func TestPluginsEndpointListsMCPConnectRegistryClients(t *testing.T) {
 	}
 }
 
+// TestPluginsResponseIncludesMcpSummaryWithoutSecrets verifies the behavior covered by plugins
+// response includes mcp summary without secrets.
 func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -2011,6 +2131,8 @@ func TestPluginsResponseIncludesMcpSummaryWithoutSecrets(t *testing.T) {
 	}
 }
 
+// TestMCPProvidersEndpointDoesNotBlockRequiredLiteralNonSecretEnv verifies the behavior
+// covered by mcp providers endpoint does not block required literal non secret env.
 func TestMCPProvidersEndpointDoesNotBlockRequiredLiteralNonSecretEnv(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "tiktok")
@@ -2064,6 +2186,8 @@ func TestMCPProvidersEndpointDoesNotBlockRequiredLiteralNonSecretEnv(t *testing.
 	}
 }
 
+// TestMCPProvidersEndpointListsPluginProviderWithoutSecrets verifies the behavior covered by
+// mcp providers endpoint lists plugin provider without secrets.
 func TestMCPProvidersEndpointListsPluginProviderWithoutSecrets(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -2137,6 +2261,9 @@ func TestMCPProvidersEndpointListsPluginProviderWithoutSecrets(t *testing.T) {
 	}
 }
 
+// TestMCPProvidersEndpointHidesTasteCodeOwnedBuiltinFromListButKeepsDetail verifies the
+// behavior covered by mcp providers endpoint hides taste code owned builtin from list but
+// keeps detail.
 func TestMCPProvidersEndpointHidesTasteCodeOwnedBuiltinFromListButKeepsDetail(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "tastecode-internal")
@@ -2198,6 +2325,8 @@ func TestMCPProvidersEndpointHidesTasteCodeOwnedBuiltinFromListButKeepsDetail(t 
 	}
 }
 
+// TestMCPProvidersEndpointListsMCPConnectRegistryClient verifies the behavior covered by mcp
+// providers endpoint lists mcp connect registry client.
 func TestMCPProvidersEndpointListsMCPConnectRegistryClient(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, ".tastecode")
@@ -2275,6 +2404,8 @@ func TestMCPProvidersEndpointListsMCPConnectRegistryClient(t *testing.T) {
 	}
 }
 
+// TestMCPProviderEnableActionReactivatesMCPConnectFromRegistryConfig verifies the behavior
+// covered by mcp provider enable action reactivates mcp connect from registry config.
 func TestMCPProviderEnableActionReactivatesMCPConnectFromRegistryConfig(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, ".tastecode")
@@ -2340,6 +2471,8 @@ func TestMCPProviderEnableActionReactivatesMCPConnectFromRegistryConfig(t *testi
 	}
 }
 
+// TestMCPProviderInstallTemplateWritesMarketplaceProvider verifies the behavior covered by mcp
+// provider install template writes marketplace provider.
 func TestMCPProviderInstallTemplateWritesMarketplaceProvider(t *testing.T) {
 	dir := t.TempDir()
 	manager := mcppkg.NewMcpServerManager(nil, 1000, 1000)
@@ -2391,6 +2524,8 @@ func TestMCPProviderInstallTemplateWritesMarketplaceProvider(t *testing.T) {
 	}
 }
 
+// TestMCPProviderInstallTemplateReportsMissingParameter verifies the behavior covered by mcp
+// provider install template reports missing parameter.
 func TestMCPProviderInstallTemplateReportsMissingParameter(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
@@ -2421,6 +2556,8 @@ func TestMCPProviderInstallTemplateReportsMissingParameter(t *testing.T) {
 	}
 }
 
+// TestMCPProviderInstallTemplateReportsStructuredValidationError verifies the behavior covered
+// by mcp provider install template reports structured validation error.
 func TestMCPProviderInstallTemplateReportsStructuredValidationError(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
@@ -2448,6 +2585,8 @@ func TestMCPProviderInstallTemplateReportsStructuredValidationError(t *testing.T
 	}
 }
 
+// TestMCPProviderCatalogEndpointReportsStructuredFetchError verifies the behavior covered by
+// mcp provider catalog endpoint reports structured fetch error.
 func TestMCPProviderCatalogEndpointReportsStructuredFetchError(t *testing.T) {
 	dir := t.TempDir()
 	catalogServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2473,6 +2612,8 @@ func TestMCPProviderCatalogEndpointReportsStructuredFetchError(t *testing.T) {
 	}
 }
 
+// TestMCPProviderInstallDeepLinkDecodesTemplate verifies the behavior covered by mcp provider
+// install deep link decodes template.
 func TestMCPProviderInstallDeepLinkDecodesTemplate(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
@@ -2494,6 +2635,8 @@ func TestMCPProviderInstallDeepLinkDecodesTemplate(t *testing.T) {
 	}
 }
 
+// TestMCPProviderCatalogEndpointFetchesTemplates verifies the behavior covered by mcp provider
+// catalog endpoint fetches templates.
 func TestMCPProviderCatalogEndpointFetchesTemplates(t *testing.T) {
 	dir := t.TempDir()
 	catalogServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2517,6 +2660,8 @@ func TestMCPProviderCatalogEndpointFetchesTemplates(t *testing.T) {
 	}
 }
 
+// TestMCPProvidersEndpointListsManualConfigWithoutConfigValues verifies the behavior covered
+// by mcp providers endpoint lists manual config without config values.
 func TestMCPProvidersEndpointListsManualConfigWithoutConfigValues(t *testing.T) {
 	dir := t.TempDir()
 	runtimeConfig := config.RuntimeConfig{
@@ -2568,6 +2713,8 @@ func TestMCPProvidersEndpointListsManualConfigWithoutConfigValues(t *testing.T) 
 	}
 }
 
+// TestMCPProvidersEndpointListsCachedPromptsAndResources verifies the behavior covered by mcp
+// providers endpoint lists cached prompts and resources.
 func TestMCPProvidersEndpointListsCachedPromptsAndResources(t *testing.T) {
 	dir := t.TempDir()
 	mcpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2673,6 +2820,8 @@ func TestMCPProvidersEndpointListsCachedPromptsAndResources(t *testing.T) {
 	}
 }
 
+// TestMCPProviderEnableActionPersistsManualProviderState verifies the behavior covered by mcp
+// provider enable action persists manual provider state.
 func TestMCPProviderEnableActionPersistsManualProviderState(t *testing.T) {
 	dir := t.TempDir()
 	runtimeConfig := config.RuntimeConfig{
@@ -2749,6 +2898,8 @@ func TestMCPProviderEnableActionPersistsManualProviderState(t *testing.T) {
 	}
 }
 
+// TestMCPProviderApprovalActionPersistsPolicyAndUpdatesRuntimeServer verifies the behavior
+// covered by mcp provider approval action persists policy and updates runtime server.
 func TestMCPProviderApprovalActionPersistsPolicyAndUpdatesRuntimeServer(t *testing.T) {
 	dir := t.TempDir()
 	runtimeConfig := config.RuntimeConfig{
@@ -2794,6 +2945,8 @@ func TestMCPProviderApprovalActionPersistsPolicyAndUpdatesRuntimeServer(t *testi
 	}
 }
 
+// TestMCPProviderEnableActionDisablesPluginProviderAndRuntimeServer verifies the behavior
+// covered by mcp provider enable action disables plugin provider and runtime server.
 func TestMCPProviderEnableActionDisablesPluginProviderAndRuntimeServer(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -2844,6 +2997,8 @@ func TestMCPProviderEnableActionDisablesPluginProviderAndRuntimeServer(t *testin
 	}
 }
 
+// TestMCPProviderDisableRemovesModelFacingMCPTools verifies the behavior covered by mcp
+// provider disable removes model facing mcp tools.
 func TestMCPProviderDisableRemovesModelFacingMCPTools(t *testing.T) {
 	dir := t.TempDir()
 	mcpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2933,6 +3088,7 @@ func TestMCPProviderDisableRemovesModelFacingMCPTools(t *testing.T) {
 	}
 }
 
+// writeMCPJSONRPCResponse implements the write mcpjsonrpc response operation.
 func writeMCPJSONRPCResponse(t *testing.T, w http.ResponseWriter, id mcppkg.JsonRpcId, result interface{}) {
 	t.Helper()
 	if err := json.NewEncoder(w).Encode(mcppkg.JsonRpcResponse{
@@ -2944,6 +3100,8 @@ func writeMCPJSONRPCResponse(t *testing.T, w http.ResponseWriter, id mcppkg.Json
 	}
 }
 
+// TestMCPProviderEnableActionEnablesPluginProviderAndRuntimeServer verifies the behavior
+// covered by mcp provider enable action enables plugin provider and runtime server.
 func TestMCPProviderEnableActionEnablesPluginProviderAndRuntimeServer(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -3002,6 +3160,8 @@ func TestMCPProviderEnableActionEnablesPluginProviderAndRuntimeServer(t *testing
 	}
 }
 
+// TestMCPProviderSecretActionStoresSecretAndRegistersRuntimeServer verifies the behavior
+// covered by mcp provider secret action stores secret and registers runtime server.
 func TestMCPProviderSecretActionStoresSecretAndRegistersRuntimeServer(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -3083,6 +3243,8 @@ func TestMCPProviderSecretActionStoresSecretAndRegistersRuntimeServer(t *testing
 	}
 }
 
+// TestMCPProviderSecretActionRejectsUndeclaredSecret verifies the behavior covered by mcp
+// provider secret action rejects undeclared secret.
 func TestMCPProviderSecretActionRejectsUndeclaredSecret(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -3114,6 +3276,8 @@ func TestMCPProviderSecretActionRejectsUndeclaredSecret(t *testing.T) {
 	}
 }
 
+// TestMCPProviderRetryActionReturnsProviderList verifies the behavior covered by mcp provider
+// retry action returns provider list.
 func TestMCPProviderRetryActionReturnsProviderList(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -3151,6 +3315,8 @@ func TestMCPProviderRetryActionReturnsProviderList(t *testing.T) {
 	}
 }
 
+// TestPluginMcpOAuthBeginOpensAuthorizationURL verifies the behavior covered by plugin mcp o
+// auth begin opens authorization url.
 func TestPluginMcpOAuthBeginOpensAuthorizationURL(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	dir := t.TempDir()
@@ -3233,6 +3399,8 @@ func TestPluginMcpOAuthBeginOpensAuthorizationURL(t *testing.T) {
 	}
 }
 
+// TestPluginMcpOAuthBeginPrefersPluginRuntimeServer verifies the behavior covered by plugin
+// mcp o auth begin prefers plugin runtime server.
 func TestPluginMcpOAuthBeginPrefersPluginRuntimeServer(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	dir := t.TempDir()
@@ -3315,6 +3483,8 @@ func TestPluginMcpOAuthBeginPrefersPluginRuntimeServer(t *testing.T) {
 	}
 }
 
+// TestMcpOAuthCallbackExchangesCodeAndPersistsToken verifies the behavior covered by mcp o
+// auth callback exchanges code and persists token.
 func TestMcpOAuthCallbackExchangesCodeAndPersistsToken(t *testing.T) {
 	t.Setenv("TASTECODE_HOME", t.TempDir())
 	dir := t.TempDir()
@@ -3417,6 +3587,8 @@ func TestMcpOAuthCallbackExchangesCodeAndPersistsToken(t *testing.T) {
 	}
 }
 
+// TestPluginMcpRoutesRejectSecretEchoAndSupportRetryShape verifies the behavior covered by
+// plugin mcp routes reject secret echo and support retry shape.
 func TestPluginMcpRoutesRejectSecretEchoAndSupportRetryShape(t *testing.T) {
 	dir := t.TempDir()
 	pluginRoot := filepath.Join(dir, "go", "plugins", "mcp-demo")
@@ -3491,6 +3663,8 @@ func TestPluginMcpRoutesRejectSecretEchoAndSupportRetryShape(t *testing.T) {
 	}
 }
 
+// TestPluginMcpGuideEndpointWritesExternalBundleAndEnablesIt verifies the behavior covered by
+// plugin mcp guide endpoint writes external bundle and enables it.
 func TestPluginMcpGuideEndpointWritesExternalBundleAndEnablesIt(t *testing.T) {
 	dir := t.TempDir()
 	installRoot := filepath.Join(dir, ".tastecode", "plugins", "installed")
@@ -3551,6 +3725,8 @@ func TestPluginMcpGuideEndpointWritesExternalBundleAndEnablesIt(t *testing.T) {
 	}
 }
 
+// TestPluginMcpGuideEndpointRejectsUnsafeCommand verifies the behavior covered by plugin mcp
+// guide endpoint rejects unsafe command.
 func TestPluginMcpGuideEndpointRejectsUnsafeCommand(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, ".tastecode")})
@@ -3563,6 +3739,8 @@ func TestPluginMcpGuideEndpointRejectsUnsafeCommand(t *testing.T) {
 	}
 }
 
+// TestChatHistoryEndpointReturnsProjectChatItems verifies the behavior covered by chat history
+// endpoint returns project chat items.
 func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
@@ -3603,6 +3781,8 @@ func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 	}
 }
 
+// TestChatHistoryEndpointScopesSessionsByWorkspace verifies the behavior covered by chat
+// history endpoint scopes sessions by workspace.
 func TestChatHistoryEndpointScopesSessionsByWorkspace(t *testing.T) {
 	projectA := t.TempDir()
 	projectB := t.TempDir()
@@ -3654,6 +3834,8 @@ func TestChatHistoryEndpointScopesSessionsByWorkspace(t *testing.T) {
 	}
 }
 
+// TestChatHistoryDTOFromSummaryUsesPersistedProjection verifies the behavior covered by chat
+// history dto from summary uses persisted projection.
 func TestChatHistoryDTOFromSummaryUsesPersistedProjection(t *testing.T) {
 	dto, ok := chatHistoryDTOFromSummary(persist.SessionSummary{
 		ID:                    "session-1778593658340-1",
@@ -3662,15 +3844,15 @@ func TestChatHistoryDTOFromSummaryUsesPersistedProjection(t *testing.T) {
 		MessageCount:          8,
 		UserMessageCount:      4,
 		AssistantMessageCount: 4,
-		Title:                 "session-1778593658340-1",
-		Preview:               "Build a useful chat title",
+		Title:                 "Build a useful chat title",
+		Preview:               "Latest user follow-up prompt",
 		Active:                true,
 		Status:                "active",
 	})
 	if !ok {
 		t.Fatal("summary projection was not usable")
 	}
-	if dto.ChatID != "session-1778593658340-1" || dto.Title != "Build a useful chat title" || dto.Preview != "Build a useful chat title" {
+	if dto.ChatID != "session-1778593658340-1" || dto.Title != "Build a useful chat title" || dto.Preview != "Latest user follow-up prompt" {
 		t.Fatalf("dto = %+v", dto)
 	}
 	if !dto.Active || !dto.Running || dto.Status != "active" || dto.MessageCount != 8 || dto.UserCount != 4 || dto.AssistantCount != 4 {
@@ -3682,6 +3864,8 @@ func TestChatHistoryDTOFromSummaryUsesPersistedProjection(t *testing.T) {
 	}
 }
 
+// TestChatHistorySummaryCacheAvoidsRepeatedFallbackLoads verifies the behavior covered by chat
+// history summary cache avoids repeated fallback loads.
 func TestChatHistorySummaryCacheAvoidsRepeatedFallbackLoads(t *testing.T) {
 	workspace := t.TempDir()
 	repo := &countingChatHistoryRepository{
@@ -3753,6 +3937,28 @@ func TestChatHistorySummaryCacheAvoidsRepeatedFallbackLoads(t *testing.T) {
 	if got := repo.loads.Load(); got != 2 {
 		t.Fatalf("loads after summary fingerprint change = %d, want 2", got)
 	}
+
+	repo.summary = persist.SessionSummary{
+		ID:                  "fallback-chat",
+		WorkspaceRoot:       workspace,
+		ModifiedEpochMillis: 3000,
+		Title:               "Assistant generated session title",
+		Status:              "saved",
+	}
+	repo.loaded.Session.Messages = append(repo.loaded.Session.Messages, types.NewUserText("Latest user prompt should appear in sidebar"))
+	fourth := requestHistory(t)
+	if len(fourth.History) != 1 {
+		t.Fatalf("fourth history = %+v", fourth.History)
+	}
+	if fourth.History[0].Title != "Assistant generated session title" {
+		t.Fatalf("fourth title = %q", fourth.History[0].Title)
+	}
+	if fourth.History[0].Preview != "Latest user prompt should appear in sidebar" {
+		t.Fatalf("fourth preview = %q, want latest user prompt", fourth.History[0].Preview)
+	}
+	if got := repo.loads.Load(); got != 3 {
+		t.Fatalf("loads after missing-preview summary = %d, want 3", got)
+	}
 }
 
 type countingChatHistoryRepository struct {
@@ -3761,10 +3967,13 @@ type countingChatHistoryRepository struct {
 	loads   atomic.Int32
 }
 
+// countingChatHistoryRepository.Create creates create for the countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) Create(ctx context.Context, req persist.CreateSessionRequest) (persist.LoadedSession, error) {
 	return persist.LoadedSession{}, fmt.Errorf("not implemented")
 }
 
+// countingChatHistoryRepository.Load loads data for load for the countingChatHistoryRepository
+// receiver.
 func (r *countingChatHistoryRepository) Load(ctx context.Context, ref persist.SessionRef) (persist.LoadedSession, error) {
 	if strings.TrimSpace(ref.ID) != r.summary.ID {
 		return persist.LoadedSession{}, fmt.Errorf("session not found: %s", ref.ID)
@@ -3773,38 +3982,54 @@ func (r *countingChatHistoryRepository) Load(ctx context.Context, ref persist.Se
 	return r.loaded, nil
 }
 
+// countingChatHistoryRepository.List lists list for the countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) List(ctx context.Context, query persist.ListSessionsQuery) ([]persist.SessionSummary, error) {
 	return []persist.SessionSummary{r.summary}, nil
 }
 
+// countingChatHistoryRepository.SaveSnapshot persists data for snapshot for the
+// countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) SaveSnapshot(ctx context.Context, handle persist.SessionHandle, sess *sessionpkg.Session) error {
 	return fmt.Errorf("not implemented")
 }
 
+// countingChatHistoryRepository.AppendMessage appends message for the
+// countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) AppendMessage(ctx context.Context, handle persist.SessionHandle, msg types.ConversationMessage) error {
 	return fmt.Errorf("not implemented")
 }
 
+// countingChatHistoryRepository.AppendPrompt appends prompt for the
+// countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) AppendPrompt(ctx context.Context, handle persist.SessionHandle, entry sessionpkg.SessionPromptEntry) error {
 	return fmt.Errorf("not implemented")
 }
 
+// countingChatHistoryRepository.Fork implements the fork operation for the
+// countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) Fork(ctx context.Context, handle persist.SessionHandle, req persist.ForkSessionRequest) (persist.LoadedSession, error) {
 	return persist.LoadedSession{}, fmt.Errorf("not implemented")
 }
 
+// countingChatHistoryRepository.Archive implements the archive operation for the
+// countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) Archive(ctx context.Context, handle persist.SessionHandle) error {
 	return nil
 }
 
+// countingChatHistoryRepository.Delete deletes delete for the countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) Delete(ctx context.Context, handle persist.SessionHandle) error {
 	return nil
 }
 
+// countingChatHistoryRepository.Prune implements the prune operation for the
+// countingChatHistoryRepository receiver.
 func (r *countingChatHistoryRepository) Prune(ctx context.Context, query persist.PruneSessionsQuery) error {
 	return nil
 }
 
+// TestChatHistoryEndpointUsesInjectedSessionRepository verifies the behavior covered by chat
+// history endpoint uses injected session repository.
 func TestChatHistoryEndpointUsesInjectedSessionRepository(t *testing.T) {
 	workspace := t.TempDir()
 	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
@@ -3859,6 +4084,8 @@ func TestChatHistoryEndpointUsesInjectedSessionRepository(t *testing.T) {
 	}
 }
 
+// TestChatHistoryEndpointSkipsEmptyRepositorySessions verifies the behavior covered by chat
+// history endpoint skips empty repository sessions.
 func TestChatHistoryEndpointSkipsEmptyRepositorySessions(t *testing.T) {
 	workspace := t.TempDir()
 	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
@@ -3920,6 +4147,8 @@ func TestChatHistoryEndpointSkipsEmptyRepositorySessions(t *testing.T) {
 	}
 }
 
+// TestChatHistoryEndpointHidesAssistantMessageWhenNoUserMessage verifies the behavior covered
+// by chat history endpoint hides assistant message when no user message.
 func TestChatHistoryEndpointHidesAssistantMessageWhenNoUserMessage(t *testing.T) {
 	workspace := t.TempDir()
 	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
@@ -3958,6 +4187,8 @@ func TestChatHistoryEndpointHidesAssistantMessageWhenNoUserMessage(t *testing.T)
 	}
 }
 
+// TestSessionsEndpointUsesInjectedSessionRepository verifies the behavior covered by sessions
+// endpoint uses injected session repository.
 func TestSessionsEndpointUsesInjectedSessionRepository(t *testing.T) {
 	workspace := t.TempDir()
 	repo, err := sqliterepo.Open(filepath.Join(workspace, ".tastecode", "sessions.sqlite"), workspace)
@@ -4005,6 +4236,8 @@ func TestSessionsEndpointUsesInjectedSessionRepository(t *testing.T) {
 	}
 }
 
+// TestSessionPersistenceEndpointMigratesAndRestores verifies the behavior covered by session
+// persistence endpoint migrates and restores.
 func TestSessionPersistenceEndpointMigratesAndRestores(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -4086,6 +4319,8 @@ func TestSessionPersistenceEndpointMigratesAndRestores(t *testing.T) {
 	}
 }
 
+// TestSessionPersistenceConfiguredSQLiteWebIntegration verifies the behavior covered by
+// session persistence configured sq lite web integration.
 func TestSessionPersistenceConfiguredSQLiteWebIntegration(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -4228,6 +4463,8 @@ func TestSessionPersistenceConfiguredSQLiteWebIntegration(t *testing.T) {
 	}
 }
 
+// TestChatHistoryItemIncludesHydrationMetadata verifies the behavior covered by chat history
+// item includes hydration metadata.
 func TestChatHistoryItemIncludesHydrationMetadata(t *testing.T) {
 	workspace := t.TempDir()
 	sessionsDir := testWebUISessionDir(t, workspace)
@@ -4252,6 +4489,8 @@ func TestChatHistoryItemIncludesHydrationMetadata(t *testing.T) {
 	}
 }
 
+// TestChatHistorySummaryIncludesLiveCompatibleFields verifies the behavior covered by chat
+// history summary includes live compatible fields.
 func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
 	workspace := t.TempDir()
 	sessionsDir := testWebUISessionDir(t, workspace)
@@ -4313,6 +4552,8 @@ func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
 	}
 }
 
+// TestChatHistoryItemEndpointReturnsSavedConversation verifies the behavior covered by chat
+// history item endpoint returns saved conversation.
 func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
@@ -4359,6 +4600,8 @@ func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 	}
 }
 
+// TestChatHistoryItemEndpointLoadsMergedRotatedFamily verifies the behavior covered by chat
+// history item endpoint loads merged rotated family.
 func TestChatHistoryItemEndpointLoadsMergedRotatedFamily(t *testing.T) {
 	dir := t.TempDir()
 	store, err := sessionpkg.FromCwd(dir)
@@ -4419,6 +4662,8 @@ func TestChatHistoryItemEndpointLoadsMergedRotatedFamily(t *testing.T) {
 	}
 }
 
+// TestChatHistoryItemEndpointArchivesSavedConversation verifies the behavior covered by chat
+// history item endpoint archives saved conversation.
 func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
@@ -4473,6 +4718,8 @@ func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
 	}
 }
 
+// TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction verifies the behavior
+// covered by chat history item endpoint archives saved conversation with post action.
 func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
@@ -4511,6 +4758,8 @@ func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testi
 	}
 }
 
+// TestChatHistoryEndpointArchivesProjectHistory verifies the behavior covered by chat history
+// endpoint archives project history.
 func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
@@ -4572,6 +4821,8 @@ func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
 	}
 }
 
+// TestChatHistoryEndpointArchivesProjectHistoryWithPostAction verifies the behavior covered by
+// chat history endpoint archives project history with post action.
 func TestChatHistoryEndpointArchivesProjectHistoryWithPostAction(t *testing.T) {
 	dir := t.TempDir()
 	sessionDir := testWebUISessionDir(t, dir)
@@ -4618,6 +4869,8 @@ func TestChatHistoryEndpointArchivesProjectHistoryWithPostAction(t *testing.T) {
 	}
 }
 
+// TestGitEndpointsReturnStatusCheckoutAndReviewComments verifies the behavior covered by git
+// endpoints return status checkout and review comments.
 func TestGitEndpointsReturnStatusCheckoutAndReviewComments(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -4688,6 +4941,8 @@ func TestGitEndpointsReturnStatusCheckoutAndReviewComments(t *testing.T) {
 	}
 }
 
+// TestGitApplyPatchEndpointCanUndoAndReapplyTurnPatch verifies the behavior covered by git
+// apply patch endpoint can undo and reapply turn patch.
 func TestGitApplyPatchEndpointCanUndoAndReapplyTurnPatch(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -4754,6 +5009,8 @@ func TestGitApplyPatchEndpointCanUndoAndReapplyTurnPatch(t *testing.T) {
 	}
 }
 
+// TestGitCheckoutRemoteBranchCreatesTrackingBranch verifies the behavior covered by git
+// checkout remote branch creates tracking branch.
 func TestGitCheckoutRemoteBranchCreatesTrackingBranch(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -4798,6 +5055,8 @@ func TestGitCheckoutRemoteBranchCreatesTrackingBranch(t *testing.T) {
 	}
 }
 
+// TestHandleDiffUsesDefaultBranchBaseline verifies the behavior covered by handle diff uses
+// default branch baseline.
 func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -4846,6 +5105,8 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	}
 }
 
+// TestTerminalEndpointCreatesAndRunsCommand verifies the behavior covered by terminal endpoint
+// creates and runs command.
 func TestTerminalEndpointCreatesAndRunsCommand(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
@@ -4874,6 +5135,8 @@ func TestTerminalEndpointCreatesAndRunsCommand(t *testing.T) {
 	}
 }
 
+// TestRunTerminalCommandWaitsForCompletionUnlessContextCancelled verifies the behavior covered
+// by run terminal command waits for completion unless context cancelled.
 func TestRunTerminalCommandWaitsForCompletionUnlessContextCancelled(t *testing.T) {
 	ctx := context.Background()
 	started := time.Now()
@@ -4893,6 +5156,7 @@ func TestRunTerminalCommandWaitsForCompletionUnlessContextCancelled(t *testing.T
 	}
 }
 
+// TestTerminalWebSocketStreamsPTY verifies the behavior covered by terminal web socket streams pty.
 func TestTerminalWebSocketStreamsPTY(t *testing.T) {
 	shell := "/bin/bash"
 	if _, err := os.Stat(shell); err != nil {
@@ -4945,6 +5209,8 @@ func TestTerminalWebSocketStreamsPTY(t *testing.T) {
 	t.Fatalf("terminal websocket did not stream command output, last error: %v", lastErr)
 }
 
+// TestTerminalEnvironmentForcesColor verifies the behavior covered by terminal environment
+// forces color.
 func TestTerminalEnvironmentForcesColor(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("TERM", "dumb")
@@ -4970,6 +5236,7 @@ func TestTerminalEnvironmentForcesColor(t *testing.T) {
 	}
 }
 
+// terminalEnvMap implements the terminal env map operation.
 func terminalEnvMap(env []string) map[string]string {
 	out := make(map[string]string, len(env))
 	for _, item := range env {
@@ -4981,11 +5248,13 @@ func terminalEnvMap(env []string) map[string]string {
 	return out
 }
 
+// runTestGit implements the run test git operation.
 func runTestGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	_ = runTestGitOutput(t, dir, args...)
 }
 
+// runTestGitOutput implements the run test git output operation.
 func runTestGitOutput(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -4997,6 +5266,8 @@ func runTestGitOutput(t *testing.T, dir string, args ...string) string {
 	return string(output)
 }
 
+// TestTurnEndpointStreamsRuntimeEvents verifies the behavior covered by turn endpoint streams
+// runtime events.
 func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -5048,6 +5319,8 @@ func TestTurnEndpointStreamsRuntimeEvents(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointPassesModelRouteToChatSubmit verifies the behavior covered by turn endpoint
+// passes model route to chat submit.
 func TestTurnEndpointPassesModelRouteToChatSubmit(t *testing.T) {
 	var gotChatID string
 	var gotWorkspace string
@@ -5080,6 +5353,8 @@ func TestTurnEndpointPassesModelRouteToChatSubmit(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointPassesAttachmentsToChatSubmit verifies the behavior covered by turn endpoint
+// passes attachments to chat submit.
 func TestTurnEndpointPassesAttachmentsToChatSubmit(t *testing.T) {
 	var gotAttachments []ChatAttachment
 	handler := NewHandler(Config{
@@ -5108,6 +5383,8 @@ func TestTurnEndpointPassesAttachmentsToChatSubmit(t *testing.T) {
 	}
 }
 
+// TestTurnEventHubLastSeqTracksPublishedEvents verifies the behavior covered by turn event hub
+// last seq tracks published events.
 func TestTurnEventHubLastSeqTracksPublishedEvents(t *testing.T) {
 	hub := newTurnEventHub()
 	if got := hub.LastSeq(); got != 0 {
@@ -5126,6 +5403,8 @@ func TestTurnEventHubLastSeqTracksPublishedEvents(t *testing.T) {
 	}
 }
 
+// TestChatMessagesFromSessionPreservesPluginAttachments verifies the behavior covered by chat
+// messages from session preserves plugin attachments.
 func TestChatMessagesFromSessionPreservesPluginAttachments(t *testing.T) {
 	sess := sessionpkg.New()
 	sess.Messages = []types.ConversationMessage{
@@ -5151,6 +5430,8 @@ func TestChatMessagesFromSessionPreservesPluginAttachments(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointStreamsCompactionBeforeContinuationDone verifies the behavior covered by
+// turn endpoint streams compaction before continuation done.
 func TestTurnEndpointStreamsCompactionBeforeContinuationDone(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -5215,6 +5496,8 @@ func TestTurnEndpointStreamsCompactionBeforeContinuationDone(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointStreamsExplicitCompactionContinuationFailure verifies the behavior covered
+// by turn endpoint streams explicit compaction continuation failure.
 func TestTurnEndpointStreamsExplicitCompactionContinuationFailure(t *testing.T) {
 	failure := "Context was compacted, but the model stopped without continuing the task after 2 retry attempts."
 	handler := NewHandler(Config{
@@ -5252,6 +5535,8 @@ func TestTurnEndpointStreamsExplicitCompactionContinuationFailure(t *testing.T) 
 	}
 }
 
+// TestTurnEndpointReturnsLatestTurnGitDiff verifies the behavior covered by turn endpoint
+// returns latest turn git diff.
 func TestTurnEndpointReturnsLatestTurnGitDiff(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not available")
@@ -5307,6 +5592,8 @@ func TestTurnEndpointReturnsLatestTurnGitDiff(t *testing.T) {
 	}
 }
 
+// TestUIErrorsEndpointRecordsAppErrorInDiagnosticsArtifacts verifies the behavior covered by
+// ui errors endpoint records app error in diagnostics artifacts.
 func TestUIErrorsEndpointRecordsAppErrorInDiagnosticsArtifacts(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	handler := NewHandler(Config{
@@ -5352,6 +5639,8 @@ func TestUIErrorsEndpointRecordsAppErrorInDiagnosticsArtifacts(t *testing.T) {
 	}
 }
 
+// TestUIErrorsEndpointReadsAppErrorsFromDiagnosticsArtifacts verifies the behavior covered by
+// ui errors endpoint reads app errors from diagnostics artifacts.
 func TestUIErrorsEndpointReadsAppErrorsFromDiagnosticsArtifacts(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	firstHandler := NewHandler(Config{
@@ -5386,6 +5675,8 @@ func TestUIErrorsEndpointReadsAppErrorsFromDiagnosticsArtifacts(t *testing.T) {
 	}
 }
 
+// TestUIErrorsEndpointStoresBoundedClientErrors verifies the behavior covered by ui errors
+// endpoint stores bounded client errors.
 func TestUIErrorsEndpointStoresBoundedClientErrors(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
 	req := httptest.NewRequest(http.MethodPost, "/api/ui/errors", bytes.NewBufferString(`{"kind":"flutter","message":"RenderFlex overflow","stack":"stack trace","context":"conversation"}`))
@@ -5417,6 +5708,8 @@ func TestUIErrorsEndpointStoresBoundedClientErrors(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointSummarizesAppErrorsFromDiagnosticsArtifacts verifies the behavior covered by
+// turn endpoint summarizes app errors from diagnostics artifacts.
 func TestTurnEndpointSummarizesAppErrorsFromDiagnosticsArtifacts(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	firstHandler := NewHandler(Config{
@@ -5458,6 +5751,8 @@ func TestTurnEndpointSummarizesAppErrorsFromDiagnosticsArtifacts(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointDrainsUIErrorsIntoSummaryEvent verifies the behavior covered by turn
+// endpoint drains ui errors into summary event.
 func TestTurnEndpointDrainsUIErrorsIntoSummaryEvent(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -5508,6 +5803,8 @@ func TestTurnEndpointDrainsUIErrorsIntoSummaryEvent(t *testing.T) {
 	}
 }
 
+// TestUIErrorsEndpointPersistsThroughRuntimeSQLiteStore verifies the behavior covered by ui
+// errors endpoint persists through runtime sq lite store.
 func TestUIErrorsEndpointPersistsThroughRuntimeSQLiteStore(t *testing.T) {
 	store, err := runtimepkg.OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
 	if err != nil {
@@ -5546,6 +5843,8 @@ func TestUIErrorsEndpointPersistsThroughRuntimeSQLiteStore(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointDrainsSQLiteUIErrorsIntoSummaryEvent verifies the behavior covered by turn
+// endpoint drains sq lite ui errors into summary event.
 func TestTurnEndpointDrainsSQLiteUIErrorsIntoSummaryEvent(t *testing.T) {
 	store, err := runtimepkg.OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
 	if err != nil {
@@ -5595,6 +5894,8 @@ func TestTurnEndpointDrainsSQLiteUIErrorsIntoSummaryEvent(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointMarksContextWindowOverLimit verifies the behavior covered by turn endpoint
+// marks context window over limit.
 func TestTurnEndpointMarksContextWindowOverLimit(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
@@ -5639,6 +5940,8 @@ func TestTurnEndpointMarksContextWindowOverLimit(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy verifies the behavior covered by turn
+// endpoint sends heartbeat while runtime is busy.
 func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
 	oldHeartbeat := turnStreamHeartbeatInterval
 	turnStreamHeartbeatInterval = 20 * time.Millisecond
@@ -5724,6 +6027,8 @@ func TestTurnEndpointSendsHeartbeatWhileRuntimeIsBusy(t *testing.T) {
 	}
 }
 
+// TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot verifies the behavior covered by
+// workforce endpoint falls back to team list behavior snapshot.
 func TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	old := webUITeamListWorkforce
@@ -5780,6 +6085,8 @@ func TestWorkforceEndpointFallsBackToTeamListBehaviorSnapshot(t *testing.T) {
 	}
 }
 
+// TestWorkforceEventsEndpointPublishesChangedSnapshots verifies the behavior covered by
+// workforce events endpoint publishes changed snapshots.
 func TestWorkforceEventsEndpointPublishesChangedSnapshots(t *testing.T) {
 	oldInterval := workforcePubSubInterval
 	workforcePubSubInterval = 20 * time.Millisecond
@@ -5892,6 +6199,8 @@ func TestWorkforceEventsEndpointPublishesChangedSnapshots(t *testing.T) {
 	}
 }
 
+// TestChatTurnCanResumeAfterClientStreamCloses verifies the behavior covered by chat turn can
+// resume after client stream closes.
 func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {
 	entered := make(chan context.Context, 1)
 	release := make(chan struct{})
@@ -5962,6 +6271,8 @@ func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {
 	}
 }
 
+// TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent verifies the behavior
+// covered by chat turn duplicate request attaches to running stream before first event.
 func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -6037,6 +6348,8 @@ func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *test
 	}
 }
 
+// TestTurnEndpointStreamsSuperpowerStateChanged verifies the behavior covered by turn endpoint
+// streams superpower state changed.
 func TestTurnEndpointStreamsSuperpowerStateChanged(t *testing.T) {
 	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
 	handler := NewHandler(Config{
@@ -6073,6 +6386,8 @@ func TestTurnEndpointStreamsSuperpowerStateChanged(t *testing.T) {
 	}
 }
 
+// TestTurnStopEndpointCancelsActiveChatTurn verifies the behavior covered by turn stop
+// endpoint cancels active chat turn.
 func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
 	entered := make(chan struct{})
 	cancelled := make(chan error, 1)
@@ -6121,6 +6436,8 @@ func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointQueuesConcurrentStreams verifies the behavior covered by turn endpoint
+// queues concurrent streams.
 func TestTurnEndpointQueuesConcurrentStreams(t *testing.T) {
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
@@ -6189,6 +6506,8 @@ func TestTurnEndpointQueuesConcurrentStreams(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointPassesWorkspaceRootToChatSubmit verifies the behavior covered by turn
+// endpoint passes workspace root to chat submit.
 func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
 	var gotWorkspaceRoot string
 	var gotDangerouslyDisableSandbox bool
@@ -6217,6 +6536,8 @@ func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
 	}
 }
 
+// TestTurnEndpointRunsDifferentChatStreamsConcurrently verifies the behavior covered by turn
+// endpoint runs different chat streams concurrently.
 func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
@@ -6281,6 +6602,7 @@ func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
 	}
 }
 
+// TestAskPromptRoundTrip verifies the behavior covered by ask prompt round trip.
 func TestAskPromptRoundTrip(t *testing.T) {
 	answerSeen := make(chan string, 1)
 	handler := NewHandler(Config{
@@ -6352,6 +6674,8 @@ func TestAskPromptRoundTrip(t *testing.T) {
 	}
 }
 
+// TestDisplayURLUsesLocalhostForWildcard verifies the behavior covered by display url uses
+// localhost for wildcard.
 func TestDisplayURLUsesLocalhostForWildcard(t *testing.T) {
 	got := DisplayURL("0.0.0.0:8123")
 	if got != "http://localhost:8123" {
@@ -6359,10 +6683,12 @@ func TestDisplayURLUsesLocalhostForWildcard(t *testing.T) {
 	}
 }
 
+// noopSubmit implements the noop submit operation.
 func noopSubmit(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 	return tui.BubbleREPLSubmitResult{}, nil
 }
 
+// hasEvent implements the has event operation.
 func hasEvent(events []streamEvent, kind string) bool {
 	for _, event := range events {
 		if event.Type == kind {
@@ -6372,6 +6698,7 @@ func hasEvent(events []streamEvent, kind string) bool {
 	return false
 }
 
+// scanNDJSON implements the scan ndjson operation.
 func scanNDJSON(r io.Reader, handle func(streamEvent) error) error {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
@@ -6390,6 +6717,7 @@ func scanNDJSON(r io.Reader, handle func(streamEvent) error) error {
 	return scanner.Err()
 }
 
+// scanSSE implements the scan sse operation.
 func scanSSE(r io.Reader, handle func(event string, data string) error) error {
 	scanner := bufio.NewScanner(r)
 	eventName := ""
@@ -6426,6 +6754,8 @@ func scanSSE(r io.Reader, handle func(event string, data string) error) error {
 	return scanner.Err()
 }
 
+// TestPushEndpointsRequirePairingAuthOnPublicRuntime verifies the behavior covered by push
+// endpoints require pairing auth on public runtime.
 func TestPushEndpointsRequirePairingAuthOnPublicRuntime(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:        noopSubmit,
@@ -6442,6 +6772,8 @@ func TestPushEndpointsRequirePairingAuthOnPublicRuntime(t *testing.T) {
 	}
 }
 
+// TestPushRegistrationAcceptsPairedToken verifies the behavior covered by push registration
+// accepts paired token.
 func TestPushRegistrationAcceptsPairedToken(t *testing.T) {
 	handler := NewHandler(Config{
 		Submit:        noopSubmit,
@@ -6487,6 +6819,7 @@ func TestPushRegistrationAcceptsPairedToken(t *testing.T) {
 	}
 }
 
+// newTestPushServer implements the new test push server operation.
 func newTestPushServer(t *testing.T, cfg Config) *Server {
 	t.Helper()
 	return newServer(cfg)
@@ -6496,14 +6829,21 @@ type recordingPushRelay struct {
 	events []pushEvent
 }
 
+// recordingPushRelay.RegisterDevice implements the register device operation for the
+// recordingPushRelay receiver.
 func (r *recordingPushRelay) RegisterDevice(context.Context, pushDeviceRegistration) error {
 	return nil
 }
+
+// recordingPushRelay.SendEvent implements the send event operation for the recordingPushRelay
+// receiver.
 func (r *recordingPushRelay) SendEvent(_ context.Context, event pushEvent) error {
 	r.events = append(r.events, event)
 	return nil
 }
 
+// TestEmitPushEventSkipsWhenNoDeviceRegistered verifies the behavior covered by emit push
+// event skips when no device registered.
 func TestEmitPushEventSkipsWhenNoDeviceRegistered(t *testing.T) {
 	server := newTestPushServer(t, Config{Submit: noopSubmit, CWD: t.TempDir()})
 	relay := &recordingPushRelay{}
@@ -6515,6 +6855,8 @@ func TestEmitPushEventSkipsWhenNoDeviceRegistered(t *testing.T) {
 	}
 }
 
+// TestEmitPushEventSendsAfterDeviceRegistration verifies the behavior covered by emit push
+// event sends after device registration.
 func TestEmitPushEventSendsAfterDeviceRegistration(t *testing.T) {
 	server := newTestPushServer(t, Config{Submit: noopSubmit, CWD: t.TempDir()})
 	relay := &recordingPushRelay{}
@@ -6536,6 +6878,8 @@ func TestEmitPushEventSendsAfterDeviceRegistration(t *testing.T) {
 	}
 }
 
+// TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState verifies the behavior covered
+// by gateway project superpower start transformer uses runtime state.
 func TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState(t *testing.T) {
 	var saved runtimepkg.SuperpowerState
 	handler := NewHandler(Config{
@@ -6566,6 +6910,8 @@ func TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState(t *testing.T) 
 	}
 }
 
+// TestGatewayProjectSuperpowerStartIsScopedByChatID verifies the behavior covered by gateway
+// project superpower start is scoped by chat id.
 func TestGatewayProjectSuperpowerStartIsScopedByChatID(t *testing.T) {
 	states := map[string]runtimepkg.SuperpowerState{}
 	handler := NewHandler(Config{
@@ -6620,6 +6966,8 @@ func TestGatewayProjectSuperpowerStartIsScopedByChatID(t *testing.T) {
 	}
 }
 
+// TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart verifies the behavior covered by
+// gateway project superpower events stay open and publish start.
 func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
 	var saved runtimepkg.SuperpowerState
 	handler := NewHandler(Config{
@@ -6713,6 +7061,8 @@ func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
 	cancel()
 }
 
+// TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState verifies the behavior covered
+// by gateway project superpower start requires writable runtime state.
 func TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
 	req := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj/superpower/start", strings.NewReader(`{"skill":"brainstorming"}`))
@@ -6723,6 +7073,8 @@ func TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState(t *testing.T)
 	}
 }
 
+// TestSettingsValidateEndpointReportsSemanticErrors verifies the behavior covered by settings
+// validate endpoint reports semantic errors.
 func TestSettingsValidateEndpointReportsSemanticErrors(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir(), ConfigHome: t.TempDir()})
 	req := httptest.NewRequest(http.MethodPost, "/api/settings/validate", strings.NewReader(`{"rawJson":"{\"webUI\":{\"port\":70000}}"}`))
@@ -6740,6 +7092,8 @@ func TestSettingsValidateEndpointReportsSemanticErrors(t *testing.T) {
 	}
 }
 
+// TestSettingsResetEndpointRestoresDefaultSettings verifies the behavior covered by settings
+// reset endpoint restores default settings.
 func TestSettingsResetEndpointRestoresDefaultSettings(t *testing.T) {
 	cwd := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: cwd, ConfigHome: t.TempDir(), Settings: config.WebUIConfig{Host: "0.0.0.0", Port: 9999}, PermissionMode: "workspace-write"})
@@ -6764,6 +7118,8 @@ func TestSettingsResetEndpointRestoresDefaultSettings(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointReturnsStructuredWorkspaceSettings verifies the behavior covered by
+// settings endpoint returns structured workspace settings.
 func TestSettingsEndpointReturnsStructuredWorkspaceSettings(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
@@ -6799,6 +7155,8 @@ func TestSettingsEndpointReturnsStructuredWorkspaceSettings(t *testing.T) {
 	}
 }
 
+// TestSettingsEndpointStructuredSavePersistsAndRequiresRestart verifies the behavior covered
+// by settings endpoint structured save persists and requires restart.
 func TestSettingsEndpointStructuredSavePersistsAndRequiresRestart(t *testing.T) {
 	dir := t.TempDir()
 	configHome := filepath.Join(dir, "user", ".tastecode")
@@ -6835,6 +7193,8 @@ func TestSettingsEndpointStructuredSavePersistsAndRequiresRestart(t *testing.T) 
 	}
 }
 
+// TestSettingsEndpointStructuredSaveRejectsSecretPatch verifies the behavior covered by
+// settings endpoint structured save rejects secret patch.
 func TestSettingsEndpointStructuredSaveRejectsSecretPatch(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, "user", ".tastecode")})
@@ -6850,6 +7210,8 @@ func TestSettingsEndpointStructuredSaveRejectsSecretPatch(t *testing.T) {
 	}
 }
 
+// TestTurnStreamWriterCoalescesRapidTextFlushes verifies the behavior covered by turn stream
+// writer coalesces rapid text flushes.
 func TestTurnStreamWriterCoalescesRapidTextFlushes(t *testing.T) {
 	var buf bytes.Buffer
 	flusher := &countingFlusher{}
@@ -6896,10 +7258,13 @@ type countingFlusher struct {
 	count int
 }
 
+// countingFlusher.Flush implements the flush operation for the countingFlusher receiver.
 func (f *countingFlusher) Flush() {
 	f.count++
 }
 
+// TestSkillsAPIListCreateGetUpdateCopyDelete verifies the behavior covered by skills api list
+// create get update copy delete.
 func TestSkillsAPIListCreateGetUpdateCopyDelete(t *testing.T) {
 	cwd := t.TempDir()
 	handler := NewHandler(Config{CWD: cwd})
@@ -6965,6 +7330,8 @@ func TestSkillsAPIListCreateGetUpdateCopyDelete(t *testing.T) {
 	}
 }
 
+// TestProviderModelProfilesCRUDPersistsCompactContextWindow verifies the behavior covered by
+// provider model profiles crud persists compact context window.
 func TestProviderModelProfilesCRUDPersistsCompactContextWindow(t *testing.T) {
 	workspace := t.TempDir()
 	settingsDir := filepath.Join(workspace, ".tastecode")
@@ -7072,6 +7439,8 @@ func TestProviderModelProfilesCRUDPersistsCompactContextWindow(t *testing.T) {
 	}
 }
 
+// TestProviderModelProfileRejectsCompactWindowAboveContextWindow verifies the behavior covered
+// by provider model profile rejects compact window above context window.
 func TestProviderModelProfileRejectsCompactWindowAboveContextWindow(t *testing.T) {
 	workspace := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})

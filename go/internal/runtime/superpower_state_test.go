@@ -2,6 +2,7 @@ package runtime
 
 import "testing"
 
+// TestSuperpowerStateDefaultStatus verifies the behavior covered by superpower state default status.
 func TestSuperpowerStateDefaultStatus(t *testing.T) {
 	state := SuperpowerState{}
 	if state.IsActive() {
@@ -13,6 +14,8 @@ func TestSuperpowerStateDefaultStatus(t *testing.T) {
 	}
 }
 
+// TestActivateBundledBrainstormingGate verifies the behavior covered by activate bundled
+// brainstorming gate.
 func TestActivateBundledBrainstormingGate(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	if !state.IsActive() {
@@ -35,6 +38,8 @@ func TestActivateBundledBrainstormingGate(t *testing.T) {
 	}
 }
 
+// TestSuperpowerMilestonesClearBrainstormingGate verifies the behavior covered by superpower
+// milestones clear brainstorming gate.
 func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	for _, milestone := range []SuperpowerMilestone{
@@ -61,6 +66,8 @@ func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
 	}
 }
 
+// TestSuperpowerBlocksImplementationIntent verifies the behavior covered by superpower blocks
+// implementation intent.
 func TestSuperpowerBlocksImplementationIntent(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	result := state.CheckAssistantText("I’ll implement this now by editing internal/runtime/conversation.go.")
@@ -72,6 +79,8 @@ func TestSuperpowerBlocksImplementationIntent(t *testing.T) {
 	}
 }
 
+// TestSuperpowerStateSessionRoundTrip verifies the behavior covered by superpower state
+// session round trip.
 func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	state.MarkMilestone(MilestoneContextExplored)
@@ -85,6 +94,7 @@ func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSuperpowerInfersSpecWrite verifies the behavior covered by superpower infers spec write.
 func TestSuperpowerInfersSpecWrite(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	state.InferFromToolResult("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md"}`, "")
@@ -96,6 +106,8 @@ func TestSuperpowerInfersSpecWrite(t *testing.T) {
 	}
 }
 
+// TestSuperpowerInfersUserApprovalAfterSpecCommit verifies the behavior covered by superpower
+// infers user approval after spec commit.
 func TestSuperpowerInfersUserApprovalAfterSpecCommit(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	state.MarkMilestone(MilestoneSpecWritten)
@@ -109,6 +121,8 @@ func TestSuperpowerInfersUserApprovalAfterSpecCommit(t *testing.T) {
 	}
 }
 
+// TestSuperpowerInfersSpecCommitAndSelfReview verifies the behavior covered by superpower
+// infers spec commit and self review.
 func TestSuperpowerInfersSpecCommitAndSelfReview(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	state.MarkMilestone(MilestoneSpecWritten)
@@ -132,6 +146,7 @@ func TestSuperpowerInfersSpecCommitAndSelfReview(t *testing.T) {
 	}
 }
 
+// TestNewTransformerSuperpowerState verifies the behavior covered by new transformer superpower state.
 func TestNewTransformerSuperpowerState(t *testing.T) {
 	state := NewTransformerSuperpowerState(" build pairing recovery ")
 	if !state.IsActive() {
@@ -157,6 +172,8 @@ func TestNewTransformerSuperpowerState(t *testing.T) {
 	}
 }
 
+// TestTransformerAutoClearsAfterSpecCommitAndSelfReview verifies the behavior covered by
+// transformer auto clears after spec commit and self review.
 func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
 	state := NewTransformerSuperpowerState("build thing")
 	state.MarkMilestone(MilestoneSpecWritten)
@@ -180,6 +197,8 @@ func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
 	}
 }
 
+// TestNormalBrainstormingStillWaitsForUserReview verifies the behavior covered by normal
+// brainstorming still waits for user review.
 func TestNormalBrainstormingStillWaitsForUserReview(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	state.MarkMilestone(MilestoneSpecWritten)
@@ -197,6 +216,8 @@ func TestNormalBrainstormingStillWaitsForUserReview(t *testing.T) {
 	}
 }
 
+// TestTransformerSuperpowerStateSessionRoundTrip verifies the behavior covered by transformer
+// superpower state session round trip.
 func TestTransformerSuperpowerStateSessionRoundTrip(t *testing.T) {
 	state := NewTransformerSuperpowerState("build transformer")
 	state.MarkMilestone(MilestoneContextExplored)

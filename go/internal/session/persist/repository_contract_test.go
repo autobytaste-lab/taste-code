@@ -12,6 +12,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestRepositoryContract verifies the behavior covered by repository contract.
 func TestRepositoryContract(t *testing.T) {
 	type factory struct {
 		name string
@@ -48,6 +49,7 @@ func TestRepositoryContract(t *testing.T) {
 	}
 }
 
+// runRepositoryContract implements the run repository contract operation.
 func runRepositoryContract(t *testing.T, open func(*testing.T, string) (persist.Repository, func())) {
 	t.Helper()
 	ctx := context.Background()

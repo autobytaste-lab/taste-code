@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// TestProxyConfigFromEnv verifies the behavior covered by proxy config from env.
 func TestProxyConfigFromEnv(t *testing.T) {
 	os.Setenv("HTTP_PROXY", "http://proxy:8080")
 	os.Setenv("HTTPS_PROXY", "https://secure-proxy:8443")
@@ -29,6 +30,7 @@ func TestProxyConfigFromEnv(t *testing.T) {
 	}
 }
 
+// TestProxyConfigFromEnvLowercase verifies the behavior covered by proxy config from env lowercase.
 func TestProxyConfigFromEnvLowercase(t *testing.T) {
 	os.Setenv("http_proxy", "http://lower:3128")
 	defer os.Unsetenv("http_proxy")
@@ -39,6 +41,7 @@ func TestProxyConfigFromEnvLowercase(t *testing.T) {
 	}
 }
 
+// TestProxyConfigFromProxyURL verifies the behavior covered by proxy config from proxy url.
 func TestProxyConfigFromProxyURL(t *testing.T) {
 	cfg := ProxyConfigFromProxyURL("http://unified-proxy:9090")
 	if cfg.ProxyURL != "http://unified-proxy:9090" {
@@ -49,6 +52,7 @@ func TestProxyConfigFromProxyURL(t *testing.T) {
 	}
 }
 
+// TestProxyConfigIsEmpty verifies the behavior covered by proxy config is empty.
 func TestProxyConfigIsEmpty(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -71,6 +75,7 @@ func TestProxyConfigIsEmpty(t *testing.T) {
 	}
 }
 
+// TestBuildHTTPClient verifies the behavior covered by build http client.
 func TestBuildHTTPClient(t *testing.T) {
 	cfg := ProxyConfig{ProxyURL: "http://test-proxy:8080"}
 	client, err := BuildHTTPClient(cfg)
@@ -85,6 +90,7 @@ func TestBuildHTTPClient(t *testing.T) {
 	}
 }
 
+// TestBuildHTTPClientInvalidProxy verifies the behavior covered by build http client invalid proxy.
 func TestBuildHTTPClientInvalidProxy(t *testing.T) {
 	cfg := ProxyConfig{ProxyURL: "://invalid-url"}
 	_, err := BuildHTTPClient(cfg)
@@ -93,6 +99,7 @@ func TestBuildHTTPClientInvalidProxy(t *testing.T) {
 	}
 }
 
+// TestBuildHTTPClientOrDefault verifies the behavior covered by build http client or default.
 func TestBuildHTTPClientOrDefault(t *testing.T) {
 	client := BuildHTTPClientOrDefault()
 	if client == nil {
@@ -112,6 +119,7 @@ func TestBuildHTTPClientOrDefault(t *testing.T) {
 	}
 }
 
+// TestFirstNonEmpty verifies the behavior covered by first non empty.
 func TestFirstNonEmpty(t *testing.T) {
 	os.Setenv("TEST_KEY1", "value1")
 	os.Setenv("TEST_KEY2", "value2")
@@ -131,6 +139,7 @@ func TestFirstNonEmpty(t *testing.T) {
 	}
 }
 
+// TestResolveProxyURLs verifies the behavior covered by resolve proxy ur ls.
 func TestResolveProxyURLs(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -171,6 +180,7 @@ func TestResolveProxyURLs(t *testing.T) {
 	}
 }
 
+// TestParseNoProxy verifies the behavior covered by parse no proxy.
 func TestParseNoProxy(t *testing.T) {
 	if parseNoProxy("") != nil {
 		t.Error("expected nil for empty no-proxy")
@@ -182,6 +192,7 @@ func TestParseNoProxy(t *testing.T) {
 	}
 }
 
+// TestBuildHTTPClientWithHTTPSOnly verifies the behavior covered by build http client with https only.
 func TestBuildHTTPClientWithHTTPSOnly(t *testing.T) {
 	cfg := ProxyConfig{HTTPSProxy: "https://secure:8443"}
 	client, err := BuildHTTPClient(cfg)
@@ -193,6 +204,7 @@ func TestBuildHTTPClientWithHTTPSOnly(t *testing.T) {
 	}
 }
 
+// TestBuildHTTPClientWithHTTPOnly verifies the behavior covered by build http client with http only.
 func TestBuildHTTPClientWithHTTPOnly(t *testing.T) {
 	cfg := ProxyConfig{HTTPProxy: "http://http-only:8080"}
 	client, err := BuildHTTPClient(cfg)
@@ -204,6 +216,8 @@ func TestBuildHTTPClientWithHTTPOnly(t *testing.T) {
 	}
 }
 
+// TestBuildHTTPClientTransportSettings verifies the behavior covered by build http client
+// transport settings.
 func TestBuildHTTPClientTransportSettings(t *testing.T) {
 	cfg := ProxyConfig{}
 	client, err := BuildHTTPClient(cfg)

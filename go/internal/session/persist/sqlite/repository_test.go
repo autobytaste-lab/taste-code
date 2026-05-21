@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestWithDefaultOperationDeadline verifies the behavior covered by with default operation deadline.
 func TestWithDefaultOperationDeadline(t *testing.T) {
 	ctx, cancel := withDefaultOperationDeadline(context.Background())
 	defer cancel()
@@ -41,6 +42,8 @@ func TestWithDefaultOperationDeadline(t *testing.T) {
 	}
 }
 
+// TestRepositoryCreateAppendSnapshotAndLoad verifies the behavior covered by repository create
+// append snapshot and load.
 func TestRepositoryCreateAppendSnapshotAndLoad(t *testing.T) {
 	ctx := context.Background()
 	repo := mustRepository(t, t.TempDir())
@@ -104,6 +107,8 @@ func TestRepositoryCreateAppendSnapshotAndLoad(t *testing.T) {
 	}
 }
 
+// TestRepositoryListIsWorkspaceScoped verifies the behavior covered by repository list is
+// workspace scoped.
 func TestRepositoryListIsWorkspaceScoped(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "sessions.sqlite")
@@ -143,6 +148,8 @@ func TestRepositoryListIsWorkspaceScoped(t *testing.T) {
 	}
 }
 
+// TestRepositoryForkArchiveDeleteAndPrune verifies the behavior covered by repository fork
+// archive delete and prune.
 func TestRepositoryForkArchiveDeleteAndPrune(t *testing.T) {
 	ctx := context.Background()
 	repo := mustRepository(t, t.TempDir())
@@ -217,6 +224,8 @@ func TestRepositoryForkArchiveDeleteAndPrune(t *testing.T) {
 	}
 }
 
+// TestRepositoryTracksSchemaVersionAndImportsJSONLSources verifies the behavior covered by
+// repository tracks schema version and imports jsonl sources.
 func TestRepositoryTracksSchemaVersionAndImportsJSONLSources(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -313,6 +322,8 @@ func TestRepositoryTracksSchemaVersionAndImportsJSONLSources(t *testing.T) {
 	}
 }
 
+// TestRepositoryConcurrentAppendsSerializeOrdinals verifies the behavior covered by repository
+// concurrent appends serialize ordinals.
 func TestRepositoryConcurrentAppendsSerializeOrdinals(t *testing.T) {
 	ctx := context.Background()
 	repo := mustRepository(t, t.TempDir())
@@ -347,6 +358,8 @@ func TestRepositoryConcurrentAppendsSerializeOrdinals(t *testing.T) {
 	}
 }
 
+// TestRepositoryConcurrentAppendsAcrossConnections verifies the behavior covered by repository
+// concurrent appends across connections.
 func TestRepositoryConcurrentAppendsAcrossConnections(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -400,11 +413,13 @@ func TestRepositoryConcurrentAppendsAcrossConnections(t *testing.T) {
 	}
 }
 
+// mustRepository implements the must repository operation.
 func mustRepository(t *testing.T, workspace string) *Repository {
 	t.Helper()
 	return mustRepositoryAt(t, filepath.Join(t.TempDir(), "sessions.sqlite"), workspace)
 }
 
+// mustRepositoryAt implements the must repository at operation.
 func mustRepositoryAt(t *testing.T, path string, workspace string) *Repository {
 	t.Helper()
 	repo, err := Open(path, workspace)
@@ -414,6 +429,7 @@ func mustRepositoryAt(t *testing.T, path string, workspace string) *Repository {
 	return repo
 }
 
+// hasSummaryStatus implements the has summary status operation.
 func hasSummaryStatus(summaries []persist.SessionSummary, id string, status string) bool {
 	for _, summary := range summaries {
 		if summary.ID == id && summary.Status == status {

@@ -145,6 +145,7 @@ func (l *Ledger) Replay(filter Filter) ([]Event, error) {
 // Replay reads matching events from the default ledger.
 func Replay(filter Filter) ([]Event, error) { return Default().Replay(filter) }
 
+// replayFromReader implements the replay from reader operation.
 func replayFromReader(reader io.Reader, filter Filter) ([]Event, error) {
 	filter.WorkspaceRoot = filepath.Clean(strings.TrimSpace(filter.WorkspaceRoot))
 	if filter.WorkspaceRoot == "." {
@@ -180,6 +181,7 @@ func replayFromReader(reader io.Reader, filter Filter) ([]Event, error) {
 	return matches, nil
 }
 
+// matchEvent implements the match event operation.
 func matchEvent(event Event, filter Filter) bool {
 	if filter.WorkspaceRoot != "" && filepath.Clean(strings.TrimSpace(event.WorkspaceRoot)) != filter.WorkspaceRoot {
 		return false
@@ -202,6 +204,7 @@ func matchEvent(event Event, filter Filter) bool {
 	return true
 }
 
+// normalizeEvent implements the normalize event operation.
 func normalizeEvent(event Event) Event {
 	now := time.Now().UTC()
 	if strings.TrimSpace(event.At) == "" {
@@ -358,6 +361,7 @@ func (l *Ledger) Prune(opts PruneOptions) (PruneResult, error) {
 // Prune rewrites the default ledger using retention constraints.
 func Prune(opts PruneOptions) (PruneResult, error) { return Default().Prune(opts) }
 
+// readValidEvents implements the read valid events operation.
 func readValidEvents(reader io.Reader) ([]Event, error) {
 	events := []Event{}
 	scanner := bufio.NewScanner(reader)
@@ -380,6 +384,7 @@ func readValidEvents(reader io.Reader) ([]Event, error) {
 	return events, nil
 }
 
+// eventTime implements the event time operation.
 func eventTime(event Event) (time.Time, bool) {
 	at, err := time.Parse(time.RFC3339Nano, event.At)
 	if err != nil {

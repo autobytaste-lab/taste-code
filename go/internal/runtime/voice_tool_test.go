@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// TestToolExecutorVoiceBuiltinStatusUsesWorkspace verifies the behavior covered by tool
+// executor voice builtin status uses workspace.
 func TestToolExecutorVoiceBuiltinStatusUsesWorkspace(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -32,6 +34,7 @@ func TestToolExecutorVoiceBuiltinStatusUsesWorkspace(t *testing.T) {
 	}
 }
 
+// TestVoiceToolDryRunWorkflows verifies the behavior covered by voice tool dry run workflows.
 func TestVoiceToolDryRunWorkflows(t *testing.T) {
 	baseDir := t.TempDir()
 	media := filepath.Join(baseDir, "clip.mp4")
@@ -79,6 +82,8 @@ func TestVoiceToolDryRunWorkflows(t *testing.T) {
 	}
 }
 
+// TestVoiceToolSchemaExposesProductionOptions verifies the behavior covered by voice tool
+// schema exposes production options.
 func TestVoiceToolSchemaExposesProductionOptions(t *testing.T) {
 	schema := voiceToolInputSchema()
 	properties, ok := schema["properties"].(map[string]interface{})

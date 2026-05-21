@@ -51,6 +51,7 @@ func NewCachingAdminReader(reader AdminReader, ttl time.Duration) AdminReader {
 	return cached
 }
 
+// newCachedAdminReader implements the new cached admin reader operation.
 func newCachedAdminReader(reader AdminReader, ttl time.Duration, now adminCacheClock) *cachedAdminReader {
 	if ttl <= 0 {
 		ttl = DefaultAdminCacheTTL
@@ -67,6 +68,7 @@ func newCachedAdminReader(reader AdminReader, ttl time.Duration, now adminCacheC
 	}
 }
 
+// cachedAdminReader.ListDeviceViews lists device views for the cachedAdminReader receiver.
 func (c *cachedAdminReader) ListDeviceViews(ctx context.Context) ([]DeviceView, error) {
 	value, err := c.cached(ctx, "devices", func(context.Context) (any, error) {
 		return c.reader.ListDeviceViews(ctx)
@@ -77,6 +79,7 @@ func (c *cachedAdminReader) ListDeviceViews(ctx context.Context) ([]DeviceView, 
 	return cloneDeviceViews(value.([]DeviceView)), nil
 }
 
+// cachedAdminReader.GetDeviceView returns device view for the cachedAdminReader receiver.
 func (c *cachedAdminReader) GetDeviceView(ctx context.Context, id string) (*DeviceView, error) {
 	key := "device:" + id
 	value, err := c.cached(ctx, key, func(context.Context) (any, error) {
@@ -88,6 +91,7 @@ func (c *cachedAdminReader) GetDeviceView(ctx context.Context, id string) (*Devi
 	return cloneDeviceViewPtr(value.(*DeviceView)), nil
 }
 
+// cachedAdminReader.ListUserViews lists user views for the cachedAdminReader receiver.
 func (c *cachedAdminReader) ListUserViews(ctx context.Context) ([]UserView, error) {
 	value, err := c.cached(ctx, "users", func(context.Context) (any, error) {
 		return c.reader.ListUserViews(ctx)
@@ -98,6 +102,7 @@ func (c *cachedAdminReader) ListUserViews(ctx context.Context) ([]UserView, erro
 	return cloneUserViews(value.([]UserView)), nil
 }
 
+// cachedAdminReader.GetUserView returns user view for the cachedAdminReader receiver.
 func (c *cachedAdminReader) GetUserView(ctx context.Context, id string) (*UserView, error) {
 	key := "user:" + id
 	value, err := c.cached(ctx, key, func(context.Context) (any, error) {
@@ -109,6 +114,7 @@ func (c *cachedAdminReader) GetUserView(ctx context.Context, id string) (*UserVi
 	return cloneUserViewPtr(value.(*UserView)), nil
 }
 
+// cachedAdminReader.ListKeyViews lists key views for the cachedAdminReader receiver.
 func (c *cachedAdminReader) ListKeyViews(ctx context.Context, all bool) ([]KeyView, error) {
 	key := fmt.Sprintf("keys:%t", all)
 	value, err := c.cached(ctx, key, func(context.Context) (any, error) {
@@ -120,6 +126,7 @@ func (c *cachedAdminReader) ListKeyViews(ctx context.Context, all bool) ([]KeyVi
 	return cloneKeyViews(value.([]KeyView)), nil
 }
 
+// cachedAdminReader.GetRawPolicy returns raw policy for the cachedAdminReader receiver.
 func (c *cachedAdminReader) GetRawPolicy(ctx context.Context) (*RawPolicyView, error) {
 	value, err := c.cached(ctx, "policy", func(context.Context) (any, error) {
 		return c.reader.GetRawPolicy(ctx)
@@ -130,6 +137,7 @@ func (c *cachedAdminReader) GetRawPolicy(ctx context.Context) (*RawPolicyView, e
 	return cloneRawPolicyViewPtr(value.(*RawPolicyView)), nil
 }
 
+// cachedAdminReader.GetTailnetSettings returns tailnet settings for the cachedAdminReader receiver.
 func (c *cachedAdminReader) GetTailnetSettings(ctx context.Context) (*TailnetSettingsView, error) {
 	value, err := c.cached(ctx, "settings", func(context.Context) (any, error) {
 		return c.reader.GetTailnetSettings(ctx)
@@ -140,6 +148,7 @@ func (c *cachedAdminReader) GetTailnetSettings(ctx context.Context) (*TailnetSet
 	return cloneTailnetSettingsViewPtr(value.(*TailnetSettingsView)), nil
 }
 
+// cachedAdminReader.cached implements the cached operation for the cachedAdminReader receiver.
 func (c *cachedAdminReader) cached(ctx context.Context, key string, load func(context.Context) (any, error)) (any, error) {
 	now := c.now()
 	c.mu.Lock()
@@ -173,12 +182,15 @@ func (c *cachedAdminReader) cached(ctx context.Context, key string, load func(co
 	return call.value, call.err
 }
 
+// cachedAdminReader.invalidate implements the invalidate operation for the cachedAdminReader receiver.
 func (c *cachedAdminReader) invalidate() {
 	c.mu.Lock()
 	c.entries = map[string]adminCacheEntry{}
 	c.mu.Unlock()
 }
 
+// cachedAdminReadWriter.SetDeviceAuthorized sets device authorized for the
+// cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) SetDeviceAuthorized(ctx context.Context, id string, authorized bool) error {
 	if err := c.writer.SetDeviceAuthorized(ctx, id, authorized); err != nil {
 		return err
@@ -187,6 +199,7 @@ func (c *cachedAdminReadWriter) SetDeviceAuthorized(ctx context.Context, id stri
 	return nil
 }
 
+// cachedAdminReadWriter.DeleteDevice deletes device for the cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) DeleteDevice(ctx context.Context, id string) error {
 	if err := c.writer.DeleteDevice(ctx, id); err != nil {
 		return err
@@ -195,6 +208,8 @@ func (c *cachedAdminReadWriter) DeleteDevice(ctx context.Context, id string) err
 	return nil
 }
 
+// cachedAdminReadWriter.RenameDevice implements the rename device operation for the
+// cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) RenameDevice(ctx context.Context, id string, name string) error {
 	if err := c.writer.RenameDevice(ctx, id, name); err != nil {
 		return err
@@ -203,6 +218,7 @@ func (c *cachedAdminReadWriter) RenameDevice(ctx context.Context, id string, nam
 	return nil
 }
 
+// cachedAdminReadWriter.SetDeviceTags sets device tags for the cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) SetDeviceTags(ctx context.Context, id string, tags []string) error {
 	if err := c.writer.SetDeviceTags(ctx, id, tags); err != nil {
 		return err
@@ -211,6 +227,8 @@ func (c *cachedAdminReadWriter) SetDeviceTags(ctx context.Context, id string, ta
 	return nil
 }
 
+// cachedAdminReadWriter.SetDeviceKeyExpiryDisabled sets device key expiry disabled for the
+// cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) SetDeviceKeyExpiryDisabled(ctx context.Context, id string, disabled bool) error {
 	if err := c.writer.SetDeviceKeyExpiryDisabled(ctx, id, disabled); err != nil {
 		return err
@@ -219,6 +237,8 @@ func (c *cachedAdminReadWriter) SetDeviceKeyExpiryDisabled(ctx context.Context, 
 	return nil
 }
 
+// cachedAdminReadWriter.SetDeviceSubnetRoutes sets device subnet routes for the
+// cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) SetDeviceSubnetRoutes(ctx context.Context, id string, routes []string) error {
 	if err := c.writer.SetDeviceSubnetRoutes(ctx, id, routes); err != nil {
 		return err
@@ -227,6 +247,8 @@ func (c *cachedAdminReadWriter) SetDeviceSubnetRoutes(ctx context.Context, id st
 	return nil
 }
 
+// cachedAdminReadWriter.CreateAuthKeyView creates auth key view for the cachedAdminReadWriter
+// receiver.
 func (c *cachedAdminReadWriter) CreateAuthKeyView(ctx context.Context, req AuthKeyCreateRequest) (*KeyView, error) {
 	key, err := c.writer.CreateAuthKeyView(ctx, req)
 	if err != nil {
@@ -236,6 +258,7 @@ func (c *cachedAdminReadWriter) CreateAuthKeyView(ctx context.Context, req AuthK
 	return key, nil
 }
 
+// cachedAdminReadWriter.DeleteKey deletes key for the cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) DeleteKey(ctx context.Context, id string) error {
 	if err := c.writer.DeleteKey(ctx, id); err != nil {
 		return err
@@ -244,6 +267,7 @@ func (c *cachedAdminReadWriter) DeleteKey(ctx context.Context, id string) error 
 	return nil
 }
 
+// cachedAdminReadWriter.SetRawPolicy sets raw policy for the cachedAdminReadWriter receiver.
 func (c *cachedAdminReadWriter) SetRawPolicy(ctx context.Context, huJSON string, etag string) error {
 	if err := c.writer.SetRawPolicy(ctx, huJSON, etag); err != nil {
 		return err
@@ -252,6 +276,7 @@ func (c *cachedAdminReadWriter) SetRawPolicy(ctx context.Context, huJSON string,
 	return nil
 }
 
+// cloneDeviceViews implements the clone device views operation.
 func cloneDeviceViews(values []DeviceView) []DeviceView {
 	out := append([]DeviceView(nil), values...)
 	for i := range out {
@@ -263,6 +288,7 @@ func cloneDeviceViews(values []DeviceView) []DeviceView {
 	return out
 }
 
+// cloneDeviceViewPtr implements the clone device view ptr operation.
 func cloneDeviceViewPtr(value *DeviceView) *DeviceView {
 	if value == nil {
 		return nil
@@ -271,10 +297,12 @@ func cloneDeviceViewPtr(value *DeviceView) *DeviceView {
 	return &cloned[0]
 }
 
+// cloneUserViews implements the clone user views operation.
 func cloneUserViews(values []UserView) []UserView {
 	return append([]UserView(nil), values...)
 }
 
+// cloneUserViewPtr implements the clone user view ptr operation.
 func cloneUserViewPtr(value *UserView) *UserView {
 	if value == nil {
 		return nil
@@ -283,6 +311,7 @@ func cloneUserViewPtr(value *UserView) *UserView {
 	return &cloned
 }
 
+// cloneKeyViews implements the clone key views operation.
 func cloneKeyViews(values []KeyView) []KeyView {
 	out := append([]KeyView(nil), values...)
 	for i := range out {
@@ -292,6 +321,7 @@ func cloneKeyViews(values []KeyView) []KeyView {
 	return out
 }
 
+// cloneRawPolicyViewPtr implements the clone raw policy view ptr operation.
 func cloneRawPolicyViewPtr(value *RawPolicyView) *RawPolicyView {
 	if value == nil {
 		return nil
@@ -300,6 +330,7 @@ func cloneRawPolicyViewPtr(value *RawPolicyView) *RawPolicyView {
 	return &cloned
 }
 
+// cloneTailnetSettingsViewPtr implements the clone tailnet settings view ptr operation.
 func cloneTailnetSettingsViewPtr(value *TailnetSettingsView) *TailnetSettingsView {
 	if value == nil {
 		return nil

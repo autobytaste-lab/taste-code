@@ -19,6 +19,7 @@ const (
 	OutputJSON
 )
 
+// OutputFormat.String returns the string representation used for display and logging.
 func (f OutputFormat) String() string {
 	switch f {
 	case OutputText:
@@ -53,6 +54,7 @@ type DumpManifests struct {
 	ManifestsDir string
 }
 
+// DumpManifests.isCliAction implements the is cli action operation for the DumpManifests receiver.
 func (*DumpManifests) isCliAction() {}
 
 // BootstrapPlan prints the bootstrap plan phases.
@@ -60,6 +62,7 @@ type BootstrapPlan struct {
 	OutputFormat OutputFormat
 }
 
+// BootstrapPlan.isCliAction implements the is cli action operation for the BootstrapPlan receiver.
 func (*BootstrapPlan) isCliAction() {}
 
 // Agents handles agents subcommand.
@@ -68,6 +71,7 @@ type Agents struct {
 	OutputFormat OutputFormat
 }
 
+// Agents.isCliAction implements the is cli action operation for the Agents receiver.
 func (*Agents) isCliAction() {}
 
 // Mcp handles MCP server management.
@@ -76,6 +80,7 @@ type Mcp struct {
 	OutputFormat OutputFormat
 }
 
+// Mcp.isCliAction implements the is cli action operation for the Mcp receiver.
 func (*Mcp) isCliAction() {}
 
 // Skills handles skills subcommand.
@@ -84,6 +89,7 @@ type Skills struct {
 	OutputFormat OutputFormat
 }
 
+// Skills.isCliAction implements the is cli action operation for the Skills receiver.
 func (*Skills) isCliAction() {}
 
 // Auth handles provider authentication commands.
@@ -92,6 +98,7 @@ type Auth struct {
 	OutputFormat OutputFormat
 }
 
+// Auth.isCliAction implements the is cli action operation for the Auth receiver.
 func (*Auth) isCliAction() {}
 
 // PrintSystemPrompt prints the system prompt.
@@ -101,6 +108,8 @@ type PrintSystemPrompt struct {
 	OutputFormat OutputFormat
 }
 
+// PrintSystemPrompt.isCliAction implements the is cli action operation for the
+// PrintSystemPrompt receiver.
 func (*PrintSystemPrompt) isCliAction() {}
 
 // Version prints version information.
@@ -108,6 +117,7 @@ type Version struct {
 	OutputFormat OutputFormat
 }
 
+// Version.isCliAction implements the is cli action operation for the Version receiver.
 func (*Version) isCliAction() {}
 
 // ResumeSession resumes a saved session with optional slash commands.
@@ -117,6 +127,7 @@ type ResumeSession struct {
 	OutputFormat OutputFormat
 }
 
+// ResumeSession.isCliAction implements the is cli action operation for the ResumeSession receiver.
 func (*ResumeSession) isCliAction() {}
 
 // Status shows the current workspace status snapshot.
@@ -126,6 +137,7 @@ type Status struct {
 	OutputFormat   OutputFormat
 }
 
+// Status.isCliAction implements the is cli action operation for the Status receiver.
 func (*Status) isCliAction() {}
 
 // Sandbox shows sandbox isolation status.
@@ -133,6 +145,7 @@ type Sandbox struct {
 	OutputFormat OutputFormat
 }
 
+// Sandbox.isCliAction implements the is cli action operation for the Sandbox receiver.
 func (*Sandbox) isCliAction() {}
 
 // Prompt sends a single prompt and exits (non-interactive).
@@ -149,6 +162,7 @@ type Prompt struct {
 	AllowBroadCwd   bool
 }
 
+// Prompt.isCliAction implements the is cli action operation for the Prompt receiver.
 func (*Prompt) isCliAction() {}
 
 // Doctor runs diagnostics on local auth, config, workspace, sandbox, and stored tool errors.
@@ -160,6 +174,7 @@ type Doctor struct {
 	OutputFormat OutputFormat
 }
 
+// Doctor.isCliAction implements the is cli action operation for the Doctor receiver.
 func (*Doctor) isCliAction() {}
 
 // Acp shows ACP/Zed editor integration status.
@@ -167,6 +182,7 @@ type Acp struct {
 	OutputFormat OutputFormat
 }
 
+// Acp.isCliAction implements the is cli action operation for the Acp receiver.
 func (*Acp) isCliAction() {}
 
 // Acpx runs or diagnoses the openclaw/acpx headless ACP client.
@@ -175,6 +191,7 @@ type Acpx struct {
 	OutputFormat OutputFormat
 }
 
+// Acpx.isCliAction implements the is cli action operation for the Acpx receiver.
 func (*Acpx) isCliAction() {}
 
 // State reads and prints worker state file.
@@ -182,6 +199,7 @@ type State struct {
 	OutputFormat OutputFormat
 }
 
+// State.isCliAction implements the is cli action operation for the State receiver.
 func (*State) isCliAction() {}
 
 // Init initializes tastecode in the current directory.
@@ -189,6 +207,7 @@ type Init struct {
 	OutputFormat OutputFormat
 }
 
+// Init.isCliAction implements the is cli action operation for the Init receiver.
 func (*Init) isCliAction() {}
 
 // Export exports a session to markdown or text.
@@ -198,6 +217,7 @@ type Export struct {
 	OutputFormat     OutputFormat
 }
 
+// Export.isCliAction implements the is cli action operation for the Export receiver.
 func (*Export) isCliAction() {}
 
 // SessionPersistenceCommand manages session persistence import/export utilities.
@@ -206,6 +226,8 @@ type SessionPersistenceCommand struct {
 	OutputFormat OutputFormat
 }
 
+// SessionPersistenceCommand.isCliAction implements the is cli action operation for the
+// SessionPersistenceCommand receiver.
 func (*SessionPersistenceCommand) isCliAction() {}
 
 // Repl starts the interactive REPL.
@@ -219,6 +241,7 @@ type Repl struct {
 	Theme           string
 }
 
+// Repl.isCliAction implements the is cli action operation for the Repl receiver.
 func (*Repl) isCliAction() {}
 
 // Monitor starts the central read-only runtime monitor coordinator.
@@ -231,6 +254,7 @@ type Monitor struct {
 	Pprof         bool
 }
 
+// Monitor.isCliAction implements the is cli action operation for the Monitor receiver.
 func (*Monitor) isCliAction() {}
 
 // Web starts the HTTP runtime API used by Flutter clients.
@@ -251,6 +275,7 @@ type Web struct {
 	NoTunnel         bool
 }
 
+// Web.isCliAction implements the is cli action operation for the Web receiver.
 func (*Web) isCliAction() {}
 
 // HelpTopic shows help for a specific topic.
@@ -258,6 +283,7 @@ type HelpTopic struct {
 	Topic string
 }
 
+// HelpTopic.isCliAction implements the is cli action operation for the HelpTopic receiver.
 func (*HelpTopic) isCliAction() {}
 
 // Help shows general help.
@@ -265,11 +291,13 @@ type Help struct {
 	OutputFormat OutputFormat
 }
 
+// Help.isCliAction implements the is cli action operation for the Help receiver.
 func (*Help) isCliAction() {}
 
 // ChatAction represents the legacy chat command (kept for backward compatibility).
 type ChatAction struct{}
 
+// ChatAction.isCliAction implements the is cli action operation for the ChatAction receiver.
 func (*ChatAction) isCliAction() {}
 
 // ParseArgs parses command-line arguments and returns a CliAction.
@@ -682,6 +710,7 @@ func isLocalHelpSubcommand(arg string) bool {
 	}
 }
 
+// isSubcommand implements the is subcommand operation.
 func isSubcommand(arg string) bool {
 	switch arg {
 	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
@@ -692,6 +721,7 @@ func isSubcommand(arg string) bool {
 	}
 }
 
+// parseLocalHelpAction implements the parse local help action operation.
 func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, error) {
 	if len(rest) != 1 {
 		return nil, fmt.Errorf("invalid help flag usage")
@@ -730,10 +760,12 @@ func parseLocalHelpAction(rest []string, outputFormat OutputFormat) (CliAction, 
 	}
 }
 
+// isHelpFlag implements the is help flag operation.
 func isHelpFlag(value string) bool {
 	return value == "--help" || value == "-h"
 }
 
+// parseSingleWordCommandAlias implements the parse single word command alias operation.
 func parseSingleWordCommandAlias(
 	arg, model string,
 	permissionModeOverride *config.PermissionMode,
@@ -763,6 +795,7 @@ func parseSingleWordCommandAlias(
 	}
 }
 
+// parseDoctorArgs implements the parse doctor args operation.
 func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
 	var sessionID string
 	var agentMode string
@@ -874,6 +907,7 @@ func parseDoctorArgs(args []string, outputFormat OutputFormat) (CliAction, error
 	return &Doctor{SessionID: sessionID, AgentMode: agentMode, FixMode: fixMode, ReportMode: reportMode, OutputFormat: outputFormat}, nil
 }
 
+// parseMonitorArgs implements the parse monitor args operation.
 func parseMonitorArgs(args []string) (CliAction, error) {
 	monitor := &Monitor{Host: "127.0.0.1", Port: 8775, RetentionDays: 30}
 	for i := 0; i < len(args); i++ {
@@ -950,6 +984,7 @@ func parseMonitorArgs(args []string) (CliAction, error) {
 	return monitor, nil
 }
 
+// parseWebArgs implements the parse web args operation.
 func parseWebArgs(args []string, model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string) (CliAction, error) {
 	host := "0.0.0.0"
 	port := config.DefaultWebUIPort
@@ -1035,6 +1070,7 @@ func parseWebArgs(args []string, model string, allowedTools []string, mode confi
 	}, nil
 }
 
+// parseWebPort implements the parse web port operation.
 func parseWebPort(value string) (int, error) {
 	port, err := strconv.Atoi(value)
 	if err != nil {
@@ -1046,6 +1082,7 @@ func parseWebPort(value string) (int, error) {
 	return port, nil
 }
 
+// parseResumeArgs implements the parse resume args operation.
 func parseResumeArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
 	sessionPath := "latest"
 	var commands []string
@@ -1084,6 +1121,7 @@ func parseResumeArgs(args []string, outputFormat OutputFormat) (CliAction, error
 	}, nil
 }
 
+// parseDumpManifestsArgs implements the parse dump manifests args operation.
 func parseDumpManifestsArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
 	var manifestsDir string
 
@@ -1110,6 +1148,7 @@ func parseDumpManifestsArgs(args []string, outputFormat OutputFormat) (CliAction
 	}, nil
 }
 
+// parseSystemPromptArgs implements the parse system prompt args operation.
 func parseSystemPromptArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
 	cwd, _ := os.Getwd()
 	date := "unknown"
@@ -1140,6 +1179,7 @@ func parseSystemPromptArgs(args []string, outputFormat OutputFormat) (CliAction,
 	}, nil
 }
 
+// parseExportArgs implements the parse export args operation.
 func parseExportArgs(args []string, outputFormat OutputFormat) (CliAction, error) {
 	sessionReference := "latest"
 	var outputPath string
@@ -1185,6 +1225,7 @@ func parseExportArgs(args []string, outputFormat OutputFormat) (CliAction, error
 	}, nil
 }
 
+// parseDirectSlashCLIAction implements the parse direct slash cli action operation.
 func parseDirectSlashCLIAction(
 	rest []string, model string, outputFormat OutputFormat,
 	allowedTools []string, mode config.PermissionMode,
@@ -1240,6 +1281,7 @@ func parseDirectSlashCLIAction(
 	}
 }
 
+// resolveModelAliasWithConfig implements the resolve model alias with config operation.
 func resolveModelAliasWithConfig(model string) string {
 	trimmed := strings.TrimSpace(model)
 	if trimmed == "" {
@@ -1254,6 +1296,7 @@ func resolveModelAliasWithConfig(model string) string {
 	return resolveModel(trimmed)
 }
 
+// resolveModel implements the resolve model operation.
 func resolveModel(model string) string {
 	switch strings.ToLower(model) {
 	case "opus":
@@ -1267,6 +1310,7 @@ func resolveModel(model string) string {
 	}
 }
 
+// getDefaultModel implements the get default model operation.
 func getDefaultModel() string {
 	return "claude-opus-4-6"
 }
@@ -1282,6 +1326,7 @@ func getConfigAlias(alias string) string {
 	return ""
 }
 
+// isValidReasoningEffort implements the is valid reasoning effort operation.
 func isValidReasoningEffort(value string) bool {
 	switch value {
 	case "none", "minimal", "low", "medium", "high", "xhigh":
@@ -1291,6 +1336,7 @@ func isValidReasoningEffort(value string) bool {
 	}
 }
 
+// permissionModeOverrideOrDefault implements the permission mode override or default operation.
 func permissionModeOverrideOrDefault(override *config.PermissionMode) config.PermissionMode {
 	if override != nil {
 		return *override
@@ -1309,6 +1355,7 @@ func permissionModeOverrideOrDefault(override *config.PermissionMode) config.Per
 	return mode
 }
 
+// joinOptionalArgs implements the join optional args operation.
 func joinOptionalArgs(args []string) string {
 	joined := strings.Join(args, " ")
 	trimmed := strings.TrimSpace(joined)
@@ -1318,6 +1365,7 @@ func joinOptionalArgs(args []string) string {
 	return trimmed
 }
 
+// fmtUnknownOption implements the fmt unknown option operation.
 func fmtUnknownOption(option string) error {
 	message := fmt.Sprintf("unknown option: %s", option)
 
@@ -1340,6 +1388,7 @@ func fmtUnknownOption(option string) error {
 	return fmt.Errorf("%s", message)
 }
 
+// levenshteinDistance implements the levenshtein distance operation.
 func levenshteinDistance(a, b string) int {
 	if len(a) == 0 {
 		return len(b)
@@ -1374,6 +1423,7 @@ func levenshteinDistance(a, b string) int {
 	return matrix[len(a)][len(b)]
 }
 
+// defaultConfigHome implements the default config home operation.
 func defaultConfigHome() string {
 	if home := os.Getenv("TASTECODE_CONFIG_HOME"); home != "" {
 		return home

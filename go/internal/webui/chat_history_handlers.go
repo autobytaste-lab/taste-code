@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 )
 
+// Server.handleChatHistory implements the handle chat history operation for the Server receiver.
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodDelete && r.Method != http.MethodPost {
 		methodNotAllowed(w, "GET, DELETE, POST")
@@ -61,6 +62,8 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, chatHistoryResponse{History: history})
 }
 
+// Server.handleChatHistoryItem implements the handle chat history item operation for the
+// Server receiver.
 func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodDelete && r.Method != http.MethodPost {
 		methodNotAllowed(w, "GET, DELETE, POST")
@@ -130,6 +133,7 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// parseChatHistoryMutationAction implements the parse chat history mutation action operation.
 func parseChatHistoryMutationAction(r *http.Request) (string, error) {
 	action := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("action")))
 	if action != "" || r.Body == nil {
@@ -145,6 +149,7 @@ func parseChatHistoryMutationAction(r *http.Request) (string, error) {
 	return strings.ToLower(strings.TrimSpace(req.Action)), nil
 }
 
+// Server.handleSessions implements the handle sessions operation for the Server receiver.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -185,6 +190,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sessionListResponse{Sessions: sessions})
 }
 
+// sessionDTOFromSummary implements the session dto from summary operation.
 func sessionDTOFromSummary(workspaceRoot string, summary persist.SessionSummary, handle persist.SessionHandle) sessionDTO {
 	backend := strings.TrimSpace(handle.Backend)
 	uri := strings.TrimSpace(handle.URI)
@@ -214,6 +220,7 @@ func sessionDTOFromSummary(workspaceRoot string, summary persist.SessionSummary,
 	return dto
 }
 
+// localSessionURIPath implements the local session uri path operation.
 func localSessionURIPath(uri string) string {
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
@@ -230,6 +237,7 @@ func localSessionURIPath(uri string) string {
 	return ""
 }
 
+// firstNonZeroUint64 implements the first non zero uint 64 operation.
 func firstNonZeroUint64(values ...uint64) uint64 {
 	for _, value := range values {
 		if value != 0 {

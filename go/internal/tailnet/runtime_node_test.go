@@ -23,6 +23,7 @@ type fakeEmbeddedServer struct {
 	certDomains  []string
 }
 
+// fakeEmbeddedServer.Start starts start for the fakeEmbeddedServer receiver.
 func (f *fakeEmbeddedServer) Start() error {
 	if f.startErr != nil {
 		return f.startErr
@@ -31,28 +32,37 @@ func (f *fakeEmbeddedServer) Start() error {
 	return nil
 }
 
+// fakeEmbeddedServer.Close closes resources used by close for the fakeEmbeddedServer receiver.
 func (f *fakeEmbeddedServer) Close() error {
 	f.closed = true
 	return nil
 }
 
+// fakeEmbeddedServer.Listen lists en for the fakeEmbeddedServer receiver.
 func (f *fakeEmbeddedServer) Listen(network, addr string) (net.Listener, error) {
 	return net.Listen(network, "127.0.0.1:0")
 }
 
+// fakeEmbeddedServer.ListenFunnel lists en funnel for the fakeEmbeddedServer receiver.
 func (f *fakeEmbeddedServer) ListenFunnel(network, addr string) (net.Listener, error) {
 	f.funnelListen = true
 	return net.Listen(network, "127.0.0.1:0")
 }
 
+// fakeEmbeddedServer.HTTPClient implements the http client operation for the
+// fakeEmbeddedServer receiver.
 func (f *fakeEmbeddedServer) HTTPClient() *http.Client {
 	return http.DefaultClient
 }
 
+// fakeEmbeddedServer.TailscaleIPs implements the tailscale i ps operation for the
+// fakeEmbeddedServer receiver.
 func (f *fakeEmbeddedServer) TailscaleIPs() (netip.Addr, netip.Addr) {
 	return f.ip4, f.ip6
 }
 
+// fakeEmbeddedServer.BackendStatus implements the backend status operation for the
+// fakeEmbeddedServer receiver.
 func (f *fakeEmbeddedServer) BackendStatus(context.Context) (backendStatus, error) {
 	if f.statusErr != nil {
 		return backendStatus{}, f.statusErr
@@ -71,6 +81,8 @@ func (f *fakeEmbeddedServer) BackendStatus(context.Context) (backendStatus, erro
 	return backendStatus{State: state, AuthURL: f.authURL, TailscaleIPs: ips, DNSName: f.dnsName, CertDomains: f.certDomains}, nil
 }
 
+// TestRuntimeNodeDisabledDoesNotStartServer verifies the behavior covered by runtime node
+// disabled does not start server.
 func TestRuntimeNodeDisabledDoesNotStartServer(t *testing.T) {
 	fake := &fakeEmbeddedServer{}
 	node := newRuntimeNodeWithServer(RuntimeConfig{}, fake)
@@ -87,6 +99,7 @@ func TestRuntimeNodeDisabledDoesNotStartServer(t *testing.T) {
 	}
 }
 
+// TestRuntimeNodeStartOnlineStatus verifies the behavior covered by runtime node start online status.
 func TestRuntimeNodeStartOnlineStatus(t *testing.T) {
 	ip4 := netip.MustParseAddr("100.64.0.10")
 	fake := &fakeEmbeddedServer{ip4: ip4}
@@ -111,6 +124,8 @@ func TestRuntimeNodeStartOnlineStatus(t *testing.T) {
 	}
 }
 
+// TestRuntimeNodeStartFailureStatus verifies the behavior covered by runtime node start
+// failure status.
 func TestRuntimeNodeStartFailureStatus(t *testing.T) {
 	fake := &fakeEmbeddedServer{startErr: fmt.Errorf("boom")}
 	node := newRuntimeNodeWithServer(RuntimeConfig{Enabled: true}, fake)
@@ -124,6 +139,8 @@ func TestRuntimeNodeStartFailureStatus(t *testing.T) {
 	}
 }
 
+// TestRuntimeNodeStartWaitingForAuthStatus verifies the behavior covered by runtime node start
+// waiting for auth status.
 func TestRuntimeNodeStartWaitingForAuthStatus(t *testing.T) {
 	fake := &fakeEmbeddedServer{
 		backendState: "NeedsLogin",
@@ -145,6 +162,8 @@ func TestRuntimeNodeStartWaitingForAuthStatus(t *testing.T) {
 	}
 }
 
+// TestRuntimeNodeFunnelStatusUsesHTTPSURL verifies the behavior covered by runtime node funnel
+// status uses httpsurl.
 func TestRuntimeNodeFunnelStatusUsesHTTPSURL(t *testing.T) {
 	fake := &fakeEmbeddedServer{
 		certDomains: []string{"tastecode-dev.example.ts.net"},
@@ -174,6 +193,8 @@ func TestRuntimeNodeFunnelStatusUsesHTTPSURL(t *testing.T) {
 	}
 }
 
+// TestRuntimeNodeStartConnectingWhenBackendStatusUnavailable verifies the behavior covered by
+// runtime node start connecting when backend status unavailable.
 func TestRuntimeNodeStartConnectingWhenBackendStatusUnavailable(t *testing.T) {
 	fake := &fakeEmbeddedServer{statusErr: fmt.Errorf("local status unavailable")}
 	node := newRuntimeNodeWithServer(RuntimeConfig{Enabled: true}, fake)

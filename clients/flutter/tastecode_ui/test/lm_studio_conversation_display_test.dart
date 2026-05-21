@@ -338,7 +338,8 @@ void main() {
     expect(find.textContaining('Then inspect files.'), findsOneWidget);
   });
 
-  testWidgets('local provider tool details stay on one line', (tester) async {
+  testWidgets('local provider tool summary hides details in light mode',
+      (tester) async {
     const prompt =
         'first local provider tool argument line\nsecond local provider tool argument line\nthird local provider tool argument line';
     final tool = RuntimeTool(
@@ -367,16 +368,16 @@ void main() {
       ),
     ));
 
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(find.textContaining('first local provider tool argument line'),
+        findsNothing);
+
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pumpAndSettle();
 
-    final detailFinder =
-        find.textContaining('first local provider tool argument line');
-    expect(detailFinder, findsOneWidget);
-    final detailText = tester.widget<Text>(detailFinder);
-    expect(detailText.maxLines, 1);
-    expect(detailText.softWrap, isFalse);
-    expect(detailText.overflow, TextOverflow.ellipsis);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(find.textContaining('first local provider tool argument line'),
+        findsNothing);
   });
 
   testWidgets('LM Studio flow keeps one row for consecutive tool calls',
@@ -412,7 +413,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('tool-row')), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
   });
 
   testWidgets('LM Studio groups tools after reasoning despite empty reasoning',
@@ -449,7 +450,7 @@ void main() {
     await tester.tap(summaryFinder);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('tool-row')), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
   });
 
   testWidgets('LM Studio keeps separate tool phases in one turn',
@@ -506,7 +507,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('tool-row')), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
   });
 
   testWidgets('failed tool loop stays compact and expandable', (tester) async {
@@ -529,6 +530,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
   });
 }

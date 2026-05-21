@@ -16,6 +16,7 @@ var terminalWSUpgrader = websocket.Upgrader{
 	},
 }
 
+// Server.handleTerminals implements the handle terminals operation for the Server receiver.
 func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -38,6 +39,7 @@ func (s *Server) handleTerminals(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleTerminalAction implements the handle terminal action operation for the Server receiver.
 func (s *Server) handleTerminalAction(w http.ResponseWriter, r *http.Request) {
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/terminals/")
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
@@ -64,6 +66,7 @@ func (s *Server) handleTerminalAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleTerminalRun implements the handle terminal run operation for the Server receiver.
 func (s *Server) handleTerminalRun(w http.ResponseWriter, r *http.Request, id string) {
 	var req terminalRunRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -93,6 +96,8 @@ func (s *Server) handleTerminalRun(w http.ResponseWriter, r *http.Request, id st
 	writeJSON(w, http.StatusOK, event)
 }
 
+// Server.handleTerminalWebSocket implements the handle terminal web socket operation for the
+// Server receiver.
 func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request, id string) {
 	terminal, ok := s.terminalByID(id)
 	if !ok {
@@ -161,6 +166,7 @@ func (s *Server) handleTerminalWebSocket(w http.ResponseWriter, r *http.Request,
 	<-writeDone
 }
 
+// Server.terminalByID implements the terminal by id operation for the Server receiver.
 func (s *Server) terminalByID(id string) (*terminalSession, bool) {
 	s.terminalMu.Lock()
 	defer s.terminalMu.Unlock()
@@ -168,6 +174,7 @@ func (s *Server) terminalByID(id string) (*terminalSession, bool) {
 	return terminal, ok
 }
 
+// Server.terminalDTOs implements the terminal dt os operation for the Server receiver.
 func (s *Server) terminalDTOs() []terminalDTO {
 	s.terminalMu.Lock()
 	defer s.terminalMu.Unlock()
@@ -181,6 +188,7 @@ func (s *Server) terminalDTOs() []terminalDTO {
 	return terminals
 }
 
+// Server.createTerminalLocked implements the create terminal locked operation for the Server receiver.
 func (s *Server) createTerminalLocked(name string, cwd string) *terminalSession {
 	s.nextTerminalID++
 	id := fmt.Sprintf("term-%d", s.nextTerminalID)

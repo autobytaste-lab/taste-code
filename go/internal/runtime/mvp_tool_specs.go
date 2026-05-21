@@ -1487,6 +1487,7 @@ func mvpToolSpecs() []ToolSpec {
 	}
 }
 
+// teamCreateLaneArraySchema implements the team create lane array schema operation.
 func teamCreateLaneArraySchema(description string) map[string]interface{} {
 	return map[string]interface{}{
 		"type":        "array",
@@ -1580,12 +1581,14 @@ func mvpToolSpecsByName() map[string]ToolSpec {
 	return m
 }
 
+// isMVPToolName implements the is mvp tool name operation.
 func isMVPToolName(name string) bool {
 	ensureMVPToolSpecCache()
 	_, ok := mvpToolSpecCache.byName[name]
 	return ok
 }
 
+// ensureMVPToolSpecCache implements the ensure mvp tool spec cache operation.
 func ensureMVPToolSpecCache() {
 	mvpToolSpecCache.once.Do(func() {
 		specs := mvpToolSpecs()
@@ -1641,6 +1644,7 @@ func canonicalToolToken(value string) string {
 	return canonical
 }
 
+// toLowerRune implements the to lower rune operation.
 func toLowerRune(ch rune) rune {
 	if ch >= 'A' && ch <= 'Z' {
 		return ch + ('a' - 'A')
@@ -1660,6 +1664,7 @@ func normalizeDescriptionForSearch(desc string) string {
 	return strings.Join(canonical, " ")
 }
 
+// toolSearchTokens implements the tool search tokens operation.
 func toolSearchTokens(value string) []string {
 	return strings.FieldsFunc(strings.TrimSpace(value), func(ch rune) bool {
 		switch ch {
@@ -1671,6 +1676,7 @@ func toolSearchTokens(value string) []string {
 	})
 }
 
+// canonicalToolSearchTokens implements the canonical tool search tokens operation.
 func canonicalToolSearchTokens(value string) []string {
 	rawTokens := toolSearchTokens(value)
 	tokens := make([]string, 0, len(rawTokens))
@@ -1682,6 +1688,7 @@ func canonicalToolSearchTokens(value string) []string {
 	return tokens
 }
 
+// toolSearchTokenMatches implements the tool search token matches operation.
 func toolSearchTokenMatches(tokens []string, canonicalTerm string) bool {
 	if canonicalTerm == "" {
 		return false
@@ -1694,6 +1701,7 @@ func toolSearchTokenMatches(tokens []string, canonicalTerm string) bool {
 	return false
 }
 
+// toolSearchTermScore implements the tool search term score operation.
 func toolSearchTermScore(term string, spec SearchableToolSpec) int {
 	canonicalTerm := canonicalToolToken(term)
 	if canonicalTerm == "" {

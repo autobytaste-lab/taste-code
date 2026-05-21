@@ -19,6 +19,7 @@ type resolvedAttachmentBlock struct {
 	Data      string
 }
 
+// anthropicContentFromBlocks implements the anthropic content from blocks operation.
 func anthropicContentFromBlocks(blocks []types.ContentBlock) interface{} {
 	content := make([]map[string]interface{}, 0, len(blocks))
 	for _, block := range blocks {
@@ -55,6 +56,7 @@ func anthropicContentFromBlocks(blocks []types.ContentBlock) interface{} {
 	return content
 }
 
+// openAIChatContentFromBlocks implements the open ai chat content from blocks operation.
 func openAIChatContentFromBlocks(blocks []types.ContentBlock) interface{} {
 	if !blocksHaveAttachments(blocks) {
 		return textFromBlocks(blocks)
@@ -96,6 +98,7 @@ func openAIChatContentFromBlocks(blocks []types.ContentBlock) interface{} {
 	return content
 }
 
+// openAIResponsesContentFromBlocks implements the open ai responses content from blocks operation.
 func openAIResponsesContentFromBlocks(blocks []types.ContentBlock) interface{} {
 	if !blocksHaveAttachments(blocks) {
 		return textFromBlocks(blocks)
@@ -133,6 +136,7 @@ func openAIResponsesContentFromBlocks(blocks []types.ContentBlock) interface{} {
 	return content
 }
 
+// blocksHaveAttachments implements the blocks have attachments operation.
 func blocksHaveAttachments(blocks []types.ContentBlock) bool {
 	for _, block := range blocks {
 		if block.Type == "image" || block.Type == "file" {
@@ -142,6 +146,7 @@ func blocksHaveAttachments(blocks []types.ContentBlock) bool {
 	return false
 }
 
+// textFromBlocks implements the text from blocks operation.
 func textFromBlocks(blocks []types.ContentBlock) string {
 	var out strings.Builder
 	for _, block := range blocks {
@@ -152,6 +157,7 @@ func textFromBlocks(blocks []types.ContentBlock) string {
 	return out.String()
 }
 
+// resolveAttachmentBlock implements the resolve attachment block operation.
 func resolveAttachmentBlock(block types.ContentBlock) (resolvedAttachmentBlock, error) {
 	path := strings.TrimSpace(block.Path)
 	if path == "" {
@@ -181,10 +187,12 @@ func resolveAttachmentBlock(block types.ContentBlock) (resolvedAttachmentBlock, 
 	}, nil
 }
 
+// dataURL implements the data url operation.
 func dataURL(mediaType, data string) string {
 	return "data:" + mediaType + ";base64," + data
 }
 
+// attachmentFallbackText implements the attachment fallback text operation.
 func attachmentFallbackText(block types.ContentBlock, err error) string {
 	label := "file"
 	if block.Type == "image" {

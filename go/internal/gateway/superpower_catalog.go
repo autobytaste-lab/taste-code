@@ -23,6 +23,7 @@ type SuperpowerMilestoneSpec struct {
 	Prerequisites    []string `json:"prerequisites,omitempty"`
 }
 
+// NewBundledSuperpowerCatalog constructs and returns bundled superpower catalog.
 func NewBundledSuperpowerCatalog() *SuperpowerCatalog {
 	brainstorming := SuperpowerWorkflow{
 		Skill:       "brainstorming",
@@ -53,6 +54,7 @@ func NewBundledSuperpowerCatalog() *SuperpowerCatalog {
 	}
 }
 
+// SuperpowerCatalog.Workflow implements the workflow operation for the SuperpowerCatalog receiver.
 func (c *SuperpowerCatalog) Workflow(skill string) (SuperpowerWorkflow, bool) {
 	if c == nil {
 		return SuperpowerWorkflow{}, false
@@ -61,6 +63,7 @@ func (c *SuperpowerCatalog) Workflow(skill string) (SuperpowerWorkflow, bool) {
 	return workflow, ok
 }
 
+// SuperpowerCatalog.Actions implements the actions operation for the SuperpowerCatalog receiver.
 func (c *SuperpowerCatalog) Actions() []SuperpowerAction {
 	if c == nil {
 		return nil
@@ -70,6 +73,7 @@ func (c *SuperpowerCatalog) Actions() []SuperpowerAction {
 	return out
 }
 
+// SuperpowerWorkflow.Milestone implements the milestone operation for the SuperpowerWorkflow receiver.
 func (w SuperpowerWorkflow) Milestone(id string) (SuperpowerMilestoneSpec, bool) {
 	for _, milestone := range w.Milestones {
 		if milestone.ID == id {

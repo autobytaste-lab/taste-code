@@ -47,6 +47,7 @@ const (
 	FilesystemAllowList                                    // AllowList
 )
 
+// FilesystemIsolationMode.String returns the string representation used for display and logging.
 func (m FilesystemIsolationMode) String() string {
 	switch m {
 	case FilesystemOff:
@@ -117,6 +118,7 @@ type LinuxSandboxCommand struct {
 	Env     [][2]string `json:"env"`
 }
 
+// boolPtr implements the bool ptr operation.
 func boolPtr(b bool) *bool { return &b }
 
 // ResolveRequest resolves a SandboxConfig into a SandboxRequest with optional overrides.
@@ -195,6 +197,7 @@ func detectContainerEnvironment() ContainerEnvironment {
 	})
 }
 
+// fileExists implements the file exists operation.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
@@ -347,6 +350,7 @@ func BuildLinuxSandboxCommand(command string, cwd string, status *SandboxStatus)
 	}
 }
 
+// normalizeMounts implements the normalize mounts operation.
 func normalizeMounts(mounts []string, cwd string) []string {
 	result := make([]string, 0, len(mounts))
 	for _, mount := range mounts {
@@ -361,10 +365,12 @@ func normalizeMounts(mounts []string, cwd string) []string {
 	return result
 }
 
+// isLinux implements the is linux operation.
 func isLinux() bool {
 	return os.Getenv("GOOS") == "linux" || runtimeIsLinux()
 }
 
+// runtimeIsLinux implements the runtime is linux operation.
 func runtimeIsLinux() bool {
 	// Check by trying to read /proc/1/cgroup as a heuristic.
 	_, err := os.ReadFile("/proc/1/cgroup")

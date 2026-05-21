@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// TestServerDevRuntimeAuthFlow verifies the behavior covered by server dev runtime auth flow.
 func TestServerDevRuntimeAuthFlow(t *testing.T) {
 	t.Setenv("TASTECODE_DEV_AUTH", "1")
 	repo := NewMemoryRepository()
@@ -76,6 +77,8 @@ func TestServerDevRuntimeAuthFlow(t *testing.T) {
 	}
 }
 
+// TestServerTailscaleRuntimeAuthFlow verifies the behavior covered by server tailscale runtime
+// auth flow.
 func TestServerTailscaleRuntimeAuthFlow(t *testing.T) {
 	_ = os.Unsetenv("TASTECODE_DEV_AUTH")
 	repo := NewMemoryRepository()

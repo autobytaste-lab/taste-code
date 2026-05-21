@@ -40,6 +40,7 @@ type Diagnostic struct {
 
 type Diagnostics []Diagnostic
 
+// Diagnostics.HasErrors reports whether errors for the Diagnostics receiver.
 func (d Diagnostics) HasErrors() bool {
 	for _, item := range d {
 		if item.Kind == "error" {
@@ -99,6 +100,7 @@ type Registry struct {
 	Policy    RoutingPolicy
 }
 
+// ProviderConfigName implements the provider config name operation.
 func ProviderConfigName(provider ProviderEndpoint) string {
 	if id := strings.TrimSpace(provider.ID); id != "" && id != "default" {
 		return id
@@ -172,6 +174,7 @@ type RouteDecision struct {
 	SelectedBy             string
 }
 
+// EffectiveContextWindow implements the effective context window operation.
 func EffectiveContextWindow(contextWindow, compactContextWindow uint32) uint32 {
 	if compactContextWindow > 0 {
 		return compactContextWindow
@@ -179,6 +182,7 @@ func EffectiveContextWindow(contextWindow, compactContextWindow uint32) uint32 {
 	return contextWindow
 }
 
+// ApplyRouteToConfig implements the apply route to config operation.
 func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *config.RuntimeConfig {
 	if cfg == nil {
 		cfg = &config.RuntimeConfig{}
@@ -207,6 +211,7 @@ func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *conf
 	return &copyCfg
 }
 
+// sortedModelCapabilities implements the sorted model capabilities operation.
 func sortedModelCapabilities(values []api.ModelCapability) []api.ModelCapability {
 	seen := map[api.ModelCapability]bool{}
 	result := make([]api.ModelCapability, 0, len(values))
@@ -225,6 +230,7 @@ func sortedModelCapabilities(values []api.ModelCapability) []api.ModelCapability
 	return result
 }
 
+// addImpliedCapabilities implements the add implied capabilities operation.
 func addImpliedCapabilities(result *[]api.ModelCapability, seen map[api.ModelCapability]bool, value api.ModelCapability) {
 	var implied []api.ModelCapability
 	switch value {
@@ -249,6 +255,7 @@ func addImpliedCapabilities(result *[]api.ModelCapability, seen map[api.ModelCap
 	}
 }
 
+// hasCapability implements the has capability operation.
 func hasCapability(caps []api.ModelCapability, want api.ModelCapability) bool {
 	if parsed, ok := api.ParseModelCapability(string(want)); ok {
 		want = parsed
@@ -261,6 +268,7 @@ func hasCapability(caps []api.ModelCapability, want api.ModelCapability) bool {
 	return false
 }
 
+// normalizeCapabilityNames implements the normalize capability names operation.
 func normalizeCapabilityNames(names []string) []api.ModelCapability {
 	caps := make([]api.ModelCapability, 0, len(names))
 	for _, name := range names {
@@ -271,6 +279,7 @@ func normalizeCapabilityNames(names []string) []api.ModelCapability {
 	return sortedModelCapabilities(caps)
 }
 
+// stringList implements the string list operation.
 func stringList(values []api.ModelCapability) []string {
 	out := make([]string, 0, len(values))
 	for _, value := range values {
@@ -280,6 +289,7 @@ func stringList(values []api.ModelCapability) []string {
 	return out
 }
 
+// reasonCapabilities implements the reason capabilities operation.
 func reasonCapabilities(values []api.ModelCapability) string {
 	names := stringList(values)
 	if len(names) == 0 {
@@ -288,6 +298,7 @@ func reasonCapabilities(values []api.ModelCapability) string {
 	return strings.Join(names, "+")
 }
 
+// clampScore implements the clamp score operation.
 func clampScore(value, fallback int) int {
 	if value == 0 {
 		value = fallback
@@ -301,6 +312,7 @@ func clampScore(value, fallback int) int {
 	return value
 }
 
+// providerTypeToConfigProvider implements the provider type to config provider operation.
 func providerTypeToConfigProvider(value string) (config.Provider, string, bool) {
 	normalized := strings.ToLower(strings.TrimSpace(value))
 	normalized = strings.ReplaceAll(normalized, "_", "-")
@@ -326,6 +338,7 @@ func providerTypeToConfigProvider(value string) (config.Provider, string, bool) 
 	}
 }
 
+// defaultProviderString implements the default provider string operation.
 func defaultProviderString(cfg *config.RuntimeConfig) string {
 	if cfg != nil && cfg.FeatureConfig.DefaultProvider != nil && strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider) != "" {
 		return strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
@@ -333,6 +346,7 @@ func defaultProviderString(cfg *config.RuntimeConfig) string {
 	return config.ProviderAnthropic.String()
 }
 
+// defaultModelString implements the default model string operation.
 func defaultModelString(cfg *config.RuntimeConfig) string {
 	if cfg != nil && cfg.FeatureConfig.Model != nil && strings.TrimSpace(*cfg.FeatureConfig.Model) != "" {
 		return strings.TrimSpace(*cfg.FeatureConfig.Model)
@@ -340,6 +354,7 @@ func defaultModelString(cfg *config.RuntimeConfig) string {
 	return ""
 }
 
+// defaultBaseURLString implements the default base url string operation.
 func defaultBaseURLString(cfg *config.RuntimeConfig) string {
 	if cfg != nil && cfg.FeatureConfig.BaseURL != nil {
 		return strings.TrimSpace(*cfg.FeatureConfig.BaseURL)
@@ -347,6 +362,7 @@ func defaultBaseURLString(cfg *config.RuntimeConfig) string {
 	return ""
 }
 
+// modelLimitDefaults implements the model limit defaults operation.
 func modelLimitDefaults(model string) (uint32, uint32) {
 	if limit := api.GetModelTokenLimit(model); limit != nil {
 		return limit.ContextWindowTokens, limit.MaxOutputTokens
@@ -354,6 +370,7 @@ func modelLimitDefaults(model string) (uint32, uint32) {
 	return 0, api.MaxTokensForModel(model)
 }
 
+// describeRoute implements the describe route operation.
 func describeRoute(decision RouteDecision) string {
 	required := reasonCapabilities(decision.RequiredCapabilities)
 	fallbacks := "none"

@@ -106,6 +106,7 @@ func renderEnvSignature(env map[string]string) string {
 	return strings.Join(pairs, ";")
 }
 
+// renderOAuthSignature implements the render o auth signature operation.
 func renderOAuthSignature(oauth *config.McpOAuthConfig) string {
 	if oauth == nil {
 		return ""
@@ -129,6 +130,7 @@ func renderOAuthSignature(oauth *config.McpOAuthConfig) string {
 	return fmt.Sprintf("%s|%s|%s|%s", clientID, callbackPort, authURL, xaa)
 }
 
+// renderConfigSignature implements the render config signature operation.
 func renderConfigSignature(cfg config.ScopedMcpServerConfig) string {
 	switch c := cfg.Config.(type) {
 	case config.McpStdioServerConfig:
@@ -169,6 +171,7 @@ func renderConfigSignature(cfg config.ScopedMcpServerConfig) string {
 	}
 }
 
+// optrString implements the optr string operation.
 func optrString(s *string) string {
 	if s == nil {
 		return ""

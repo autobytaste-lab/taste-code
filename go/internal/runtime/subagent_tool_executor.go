@@ -19,6 +19,7 @@ type SubagentToolExecutor struct {
 	delegate     ToolExecutor
 }
 
+// NewSubagentToolExecutor constructs and returns subagent tool executor.
 func NewSubagentToolExecutor(allowedTools []string) *SubagentToolExecutor {
 	m := make(map[string]struct{}, len(allowedTools))
 	for _, t := range allowedTools {
@@ -315,8 +316,14 @@ type branchFreshness interface {
 	branchFreshness()
 }
 
-func (branchFresh) branchFreshness()    {}
-func (branchStale) branchFreshness()    {}
+// branchFresh.branchFreshness implements the branch freshness operation for the branchFresh receiver.
+func (branchFresh) branchFreshness() {}
+
+// branchStale.branchFreshness implements the branch freshness operation for the branchStale receiver.
+func (branchStale) branchFreshness() {}
+
+// branchDiverged.branchFreshness implements the branch freshness operation for the
+// branchDiverged receiver.
 func (branchDiverged) branchFreshness() {}
 
 // checkFreshness checks if a branch is fresh, stale, or diverged relative to main.
@@ -352,6 +359,7 @@ func checkFreshness(branch, mainRef string) branchFreshness {
 	return branchFresh{}
 }
 
+// parseCount implements the parse count operation.
 func parseCount(s string) int {
 	n := 0
 	for _, c := range s {
@@ -364,4 +372,5 @@ func parseCount(s string) int {
 	return n
 }
 
+// strPtr implements the str ptr operation.
 func strPtr(s string) *string { return &s }

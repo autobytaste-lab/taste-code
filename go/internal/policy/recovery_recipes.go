@@ -213,6 +213,7 @@ const (
 	StatusRetryable RecoveryStatus = "retryable"
 )
 
+// nowUnix implements the now unix operation.
 func nowUnix() int64 {
 	return time.Now().Unix()
 }

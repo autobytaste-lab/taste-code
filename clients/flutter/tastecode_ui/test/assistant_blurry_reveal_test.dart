@@ -417,10 +417,11 @@ Selected browser element context:
     final thinking = find.text('Thinking');
 
     expect(activity, findsOneWidget);
-    expect(thinking, findsOneWidget);
+    expect(thinking, findsNothing);
+    expect(find.text('Partial paragraph'), findsOneWidget);
     expect(
-      tester.getTopLeft(thinking).dy,
-      greaterThan(tester.getTopLeft(activity).dy),
+      tester.getTopLeft(find.text('Partial paragraph')).dy,
+      lessThan(tester.getTopLeft(activity).dy),
     );
   });
 

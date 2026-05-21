@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestProviderKindString verifies the behavior covered by provider kind string.
 func TestProviderKindString(t *testing.T) {
 	tests := []struct {
 		kind ProviderKind
@@ -26,6 +27,7 @@ func TestProviderKindString(t *testing.T) {
 	}
 }
 
+// TestResolveModelAliasRouting verifies the behavior covered by resolve model alias routing.
 func TestResolveModelAliasRouting(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -56,6 +58,7 @@ func TestResolveModelAliasRouting(t *testing.T) {
 	}
 }
 
+// TestMetadataForModel verifies the behavior covered by metadata for model.
 func TestMetadataForModel(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -92,6 +95,8 @@ func TestMetadataForModel(t *testing.T) {
 	})
 }
 
+// TestGetModelTokenLimitForLMStudioLocalModels verifies the behavior covered by get model
+// token limit for lm studio local models.
 func TestGetModelTokenLimitForLMStudioLocalModels(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -117,6 +122,7 @@ func TestGetModelTokenLimitForLMStudioLocalModels(t *testing.T) {
 	}
 }
 
+// TestDetectProviderKind verifies the behavior covered by detect provider kind.
 func TestDetectProviderKind(t *testing.T) {
 	os.Unsetenv("OPENAI_BASE_URL")
 	os.Unsetenv("ANTHROPIC_API_KEY")
@@ -187,6 +193,7 @@ func TestDetectProviderKind(t *testing.T) {
 	})
 }
 
+// TestMaxTokensForModel verifies the behavior covered by max tokens for model.
 func TestMaxTokensForModel(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -211,6 +218,8 @@ func TestMaxTokensForModel(t *testing.T) {
 	}
 }
 
+// TestMaxTokensForModelWithOverride verifies the behavior covered by max tokens for model with
+// override.
 func TestMaxTokensForModelWithOverride(t *testing.T) {
 	override := uint32(10000)
 	if got := MaxTokensForModelWithOverride("claude-sonnet", &override); got != 10000 {
@@ -224,6 +233,7 @@ func TestMaxTokensForModelWithOverride(t *testing.T) {
 	}
 }
 
+// TestGetModelTokenLimit verifies the behavior covered by get model token limit.
 func TestGetModelTokenLimit(t *testing.T) {
 	tests := []struct {
 		model         string
@@ -263,6 +273,7 @@ func TestGetModelTokenLimit(t *testing.T) {
 	}
 }
 
+// TestIsReasoningModel verifies the behavior covered by is reasoning model.
 func TestIsReasoningModel(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -299,6 +310,8 @@ func TestIsReasoningModel(t *testing.T) {
 	})
 }
 
+// TestModelCapabilitiesForKnownModels verifies the behavior covered by model capabilities for
+// known models.
 func TestModelCapabilitiesForKnownModels(t *testing.T) {
 	claude := CapabilitiesForModel("claude-sonnet-4-6")
 	for _, cap := range []ModelCapability{CapabilityTextInput, CapabilityTextOutput, CapabilityToolCall, CapabilityVision, CapabilityImageToText} {
@@ -321,6 +334,7 @@ func TestModelCapabilitiesForKnownModels(t *testing.T) {
 	}
 }
 
+// TestRegisterModelCapabilities verifies the behavior covered by register model capabilities.
 func TestRegisterModelCapabilities(t *testing.T) {
 	restore := RegisterModelCapabilities("local-video-model", ProviderOpenAI, CapabilityTextToVideo, CapabilityToolCall)
 	defer restore()
@@ -334,6 +348,7 @@ func TestRegisterModelCapabilities(t *testing.T) {
 	}
 }
 
+// TestParseModelCapabilityAliases verifies the behavior covered by parse model capability aliases.
 func TestParseModelCapabilityAliases(t *testing.T) {
 	tests := map[string]ModelCapability{
 		"tool all":      CapabilityToolCall,
@@ -350,6 +365,8 @@ func TestParseModelCapabilityAliases(t *testing.T) {
 	}
 }
 
+// TestProviderRouting_ModelRejectsIsErrorField verifies the behavior covered by provider
+// routing model rejects is error field.
 func TestProviderRouting_ModelRejectsIsErrorField(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -373,6 +390,7 @@ func TestProviderRouting_ModelRejectsIsErrorField(t *testing.T) {
 	}
 }
 
+// TestStripRoutingPrefix verifies the behavior covered by strip routing prefix.
 func TestStripRoutingPrefix(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -396,6 +414,7 @@ func TestStripRoutingPrefix(t *testing.T) {
 	}
 }
 
+// TestHasAPIKey verifies the behavior covered by has api key.
 func TestHasAPIKey(t *testing.T) {
 	os.Unsetenv("TEST_API_KEY")
 	if hasAPIKey("TEST_API_KEY") {
@@ -409,6 +428,7 @@ func TestHasAPIKey(t *testing.T) {
 	}
 }
 
+// TestHasAnthropicAuth verifies the behavior covered by has anthropic auth.
 func TestHasAnthropicAuth(t *testing.T) {
 	os.Unsetenv("ANTHROPIC_API_KEY")
 	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
@@ -430,6 +450,7 @@ func TestHasAnthropicAuth(t *testing.T) {
 	}
 }
 
+// TestDefaultBaseURLs verifies the behavior covered by default base ur ls.
 func TestDefaultBaseURLs(t *testing.T) {
 	if AnthropicDefaultBaseURL != "https://api.anthropic.com" {
 		t.Errorf("unexpected AnthropicDefaultBaseURL: %s", AnthropicDefaultBaseURL)

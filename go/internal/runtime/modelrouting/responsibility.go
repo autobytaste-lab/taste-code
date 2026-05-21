@@ -2,6 +2,7 @@ package modelrouting
 
 import "strings"
 
+// NormalizeResponsibility normalizes responsibility.
 func NormalizeResponsibility(value string) AgentResponsibility {
 	key := strings.ToLower(strings.TrimSpace(value))
 	key = strings.ReplaceAll(key, "-", "_")
@@ -43,6 +44,7 @@ func NormalizeResponsibility(value string) AgentResponsibility {
 	}
 }
 
+// ClassifyResponsibility implements the classify responsibility operation.
 func ClassifyResponsibility(input ResponsibilityInput) AgentResponsibility {
 	if responsibility := NormalizeResponsibility(input.Responsibility); responsibility != "" {
 		return responsibility
@@ -78,6 +80,7 @@ func ClassifyResponsibility(input ResponsibilityInput) AgentResponsibility {
 	}
 }
 
+// containsAny implements the contains any operation.
 func containsAny(text string, needles ...string) bool {
 	for _, needle := range needles {
 		if strings.Contains(text, needle) {

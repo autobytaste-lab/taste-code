@@ -17,6 +17,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// installStubAgentRunner implements the install stub agent runner operation.
 func installStubAgentRunner(t *testing.T) {
 	t.Helper()
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
@@ -32,6 +33,8 @@ func installStubAgentRunner(t *testing.T) {
 	})
 }
 
+// TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult verifies the behavior covered by
+// runtime backed agent runner runs conversation and writes result.
 func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", filepath.Join(tmp, "home"))
@@ -110,6 +113,8 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	}
 }
 
+// TestAgentRunAttemptsPreferManifestCodexRouteMetadata verifies the behavior covered by agent
+// run attempts prefer manifest codex route metadata.
 func TestAgentRunAttemptsPreferManifestCodexRouteMetadata(t *testing.T) {
 	provider := "codex"
 	model := "gpt-5.5"
@@ -148,6 +153,8 @@ func TestAgentRunAttemptsPreferManifestCodexRouteMetadata(t *testing.T) {
 	}
 }
 
+// TestAgentRunAttemptsRepairGenericOpenAIProviderFromModelEntry verifies the behavior covered
+// by agent run attempts repair generic open ai provider from model entry.
 func TestAgentRunAttemptsRepairGenericOpenAIProviderFromModelEntry(t *testing.T) {
 	manifestProvider := "openai"
 	model := "gpt-5.5"
@@ -194,6 +201,8 @@ func TestAgentRunAttemptsRepairGenericOpenAIProviderFromModelEntry(t *testing.T)
 	}
 }
 
+// TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts verifies the behavior covered by
+// runtime backed agent runner falls back before work starts.
 func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", filepath.Join(tmp, "home"))
@@ -282,6 +291,8 @@ func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
 	}
 }
 
+// TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing verifies the behavior
+// covered by runtime backed agent runner finds configured fallback when chain missing.
 func TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", filepath.Join(tmp, "home"))
@@ -371,6 +382,9 @@ func TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing(t *test
 	}
 }
 
+// TestRuntimeBackedAgentRunnerAsksForModelConfirmationWhenFallbacksExhausted verifies the
+// behavior covered by runtime backed agent runner asks for model confirmation when fallbacks
+// exhausted.
 func TestRuntimeBackedAgentRunnerAsksForModelConfirmationWhenFallbacksExhausted(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", filepath.Join(tmp, "home"))
@@ -434,6 +448,8 @@ func TestRuntimeBackedAgentRunnerAsksForModelConfirmationWhenFallbacksExhausted(
 	}
 }
 
+// TestRuntimeBackedAgentRunnerRecordsDoctorIssueOnFailure verifies the behavior covered by
+// runtime backed agent runner records doctor issue on failure.
 func TestRuntimeBackedAgentRunnerRecordsDoctorIssueOnFailure(t *testing.T) {
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "home")
@@ -508,6 +524,8 @@ func TestRuntimeBackedAgentRunnerRecordsDoctorIssueOnFailure(t *testing.T) {
 	}
 }
 
+// TestAgentRunTrackerBlocksFallbackAfterMutatingTool verifies the behavior covered by agent
+// run tracker blocks fallback after mutating tool.
 func TestAgentRunTrackerBlocksFallbackAfterMutatingTool(t *testing.T) {
 	tracker := &agentRunTracker{}
 	if !tracker.canFallback() {
@@ -523,6 +541,8 @@ func TestAgentRunTrackerBlocksFallbackAfterMutatingTool(t *testing.T) {
 	}
 }
 
+// TestRuntimeBackedAgentRunnerUsesDefaultUnlimitedIterations verifies the behavior covered by
+// runtime backed agent runner uses default unlimited iterations.
 func TestRuntimeBackedAgentRunnerUsesDefaultUnlimitedIterations(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {

@@ -18,6 +18,7 @@ const (
 	minToolResultTailChars               = 1_000
 )
 
+// projectMessagesForProviderContext implements the project messages for provider context operation.
 func projectMessagesForProviderContext(messages []types.ConversationMessage, maxTokens int, estimate func([]types.ConversationMessage) int) ([]types.ConversationMessage, bool) {
 	projected, changed := messagesForProviderContext(messages)
 	if len(projected) == 0 || maxTokens <= 0 || estimate == nil || estimate(projected) <= maxTokens {
@@ -28,6 +29,7 @@ func projectMessagesForProviderContext(messages []types.ConversationMessage, max
 	return reduced, changed || reducedChanged
 }
 
+// compactToolResultMessageForContext implements the compact tool result message for context operation.
 func compactToolResultMessageForContext(msg types.ConversationMessage) (types.ConversationMessage, bool) {
 	if msg.Role != types.MessageRoleTool {
 		return msg, false
@@ -51,6 +53,7 @@ func compactToolResultMessageForContext(msg types.ConversationMessage) (types.Co
 	return compacted, changed
 }
 
+// toolResultContextBudgetTokens implements the tool result context budget tokens operation.
 func toolResultContextBudgetTokens(toolName string) int {
 	switch canonicalExecutorToolName(toolName) {
 	case "read_file":
@@ -62,6 +65,7 @@ func toolResultContextBudgetTokens(toolName string) int {
 	}
 }
 
+// compactToolOutput implements the compact tool output operation.
 func compactToolOutput(toolName, output string, maxTokens int) (string, bool) {
 	if maxTokens <= 0 {
 		maxTokens = defaultToolResultContextBudgetTokens
@@ -98,6 +102,7 @@ func compactToolOutput(toolName, output string, maxTokens int) (string, bool) {
 	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
 }
 
+// messagesForProviderContext implements the messages for provider context operation.
 func messagesForProviderContext(messages []types.ConversationMessage) ([]types.ConversationMessage, bool) {
 	if len(messages) == 0 {
 		return nil, false
@@ -118,6 +123,7 @@ func messagesForProviderContext(messages []types.ConversationMessage) ([]types.C
 	return messages, false
 }
 
+// reduceProviderContextToSummaryTail implements the reduce provider context to summary tail operation.
 func reduceProviderContextToSummaryTail(messages []types.ConversationMessage, maxTokens int, estimate func([]types.ConversationMessage) int) ([]types.ConversationMessage, bool) {
 	if len(messages) <= 1 || maxTokens <= 0 || estimate == nil || estimate(messages) <= maxTokens {
 		return messages, false
@@ -142,6 +148,7 @@ func reduceProviderContextToSummaryTail(messages []types.ConversationMessage, ma
 	return reduced, true
 }
 
+// providerContextTailStart implements the provider context tail start operation.
 func providerContextTailStart(messages []types.ConversationMessage, tailMessages int) int {
 	if tailMessages <= 0 {
 		tailMessages = defaultProviderContextTailMessages
@@ -159,6 +166,7 @@ func providerContextTailStart(messages []types.ConversationMessage, tailMessages
 	return start
 }
 
+// providerContextSummaryPlusTail implements the provider context summary plus tail operation.
 func providerContextSummaryPlusTail(older, tail []types.ConversationMessage) []types.ConversationMessage {
 	summary := CompressSummaryText(FormatCompactSummary(summarizeMessages(older)))
 	text := strings.TrimSpace("This provider request is using a bounded summary for older conversation messages. The full local transcript remains stored outside this request.\n\nSummary:\n" + summary)
@@ -171,6 +179,7 @@ func providerContextSummaryPlusTail(older, tail []types.ConversationMessage) []t
 	return reduced
 }
 
+// dropProviderContextTailHead implements the drop provider context tail head operation.
 func dropProviderContextTailHead(tail []types.ConversationMessage) []types.ConversationMessage {
 	if len(tail) <= 1 {
 		return tail
@@ -189,10 +198,12 @@ func dropProviderContextTailHead(tail []types.ConversationMessage) []types.Conve
 	return next
 }
 
+// startsWithToolResult implements the starts with tool result operation.
 func startsWithToolResult(msg types.ConversationMessage) bool {
 	return len(msg.Blocks) > 0 && msg.Blocks[0].Type == "tool_result"
 }
 
+// compactMessageForProviderContext implements the compact message for provider context operation.
 func compactMessageForProviderContext(msg types.ConversationMessage) (types.ConversationMessage, bool) {
 	if len(msg.Blocks) == 0 {
 		return msg, false
@@ -233,6 +244,7 @@ func compactMessageForProviderContext(msg types.ConversationMessage) (types.Conv
 	return compacted, true
 }
 
+// compactTextBlockForProviderContext implements the compact text block for provider context operation.
 func compactTextBlockForProviderContext(role types.MessageRole, text string, maxTokens int) (string, bool) {
 	if maxTokens <= 0 {
 		maxTokens = defaultTextContextBudgetTokens
@@ -269,6 +281,7 @@ func compactTextBlockForProviderContext(role types.MessageRole, text string, max
 	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
 }
 
+// splitHeadTailByRunes implements the split head tail by runes operation.
 func splitHeadTailByRunes(text string, totalRunes, headRunes, tailRunes int) (string, string) {
 	if totalRunes == len(text) {
 		return text[:headRunes], text[len(text)-tailRunes:]
@@ -278,6 +291,7 @@ func splitHeadTailByRunes(text string, totalRunes, headRunes, tailRunes int) (st
 	return text[:headEnd], text[tailStart:]
 }
 
+// byteIndexAfterRunes implements the byte index after runes operation.
 func byteIndexAfterRunes(text string, runeCount int) int {
 	if runeCount <= 0 {
 		return 0

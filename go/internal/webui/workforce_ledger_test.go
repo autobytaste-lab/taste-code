@@ -11,6 +11,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
+// TestWorkforceEventsReplayReadsWorkLedger verifies the behavior covered by workforce events
+// replay reads work ledger.
 func TestWorkforceEventsReplayReadsWorkLedger(t *testing.T) {
 	workspace := t.TempDir()
 	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
@@ -49,6 +51,8 @@ func TestWorkforceEventsReplayReadsWorkLedger(t *testing.T) {
 	}
 }
 
+// TestWorkforceSnapshotReadsWorkLedger verifies the behavior covered by workforce snapshot
+// reads work ledger.
 func TestWorkforceSnapshotReadsWorkLedger(t *testing.T) {
 	workspace := t.TempDir()
 	otherWorkspace := t.TempDir()
@@ -94,6 +98,8 @@ func TestWorkforceSnapshotReadsWorkLedger(t *testing.T) {
 	}
 }
 
+// TestWorkforceSnapshotRejectsUnsupportedMethod verifies the behavior covered by workforce
+// snapshot rejects unsupported method.
 func TestWorkforceSnapshotRejectsUnsupportedMethod(t *testing.T) {
 	workspace := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
@@ -105,6 +111,8 @@ func TestWorkforceSnapshotRejectsUnsupportedMethod(t *testing.T) {
 	}
 }
 
+// TestWorkforceLedgerPruneDryRunEndpoint verifies the behavior covered by workforce ledger
+// prune dry run endpoint.
 func TestWorkforceLedgerPruneDryRunEndpoint(t *testing.T) {
 	workspace := t.TempDir()
 	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
@@ -144,6 +152,8 @@ func TestWorkforceLedgerPruneDryRunEndpoint(t *testing.T) {
 	}
 }
 
+// TestWorkforceLedgerPruneApplyEndpoint verifies the behavior covered by workforce ledger
+// prune apply endpoint.
 func TestWorkforceLedgerPruneApplyEndpoint(t *testing.T) {
 	workspace := t.TempDir()
 	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
@@ -173,6 +183,8 @@ func TestWorkforceLedgerPruneApplyEndpoint(t *testing.T) {
 	}
 }
 
+// TestWorkforceLedgerPruneRejectsUnsafeRequest verifies the behavior covered by workforce
+// ledger prune rejects unsafe request.
 func TestWorkforceLedgerPruneRejectsUnsafeRequest(t *testing.T) {
 	workspace := t.TempDir()
 	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
@@ -191,6 +203,8 @@ func TestWorkforceLedgerPruneRejectsUnsafeRequest(t *testing.T) {
 	}
 }
 
+// TestWorkforceLedgerPruneRejectsUnsupportedMethod verifies the behavior covered by workforce
+// ledger prune rejects unsupported method.
 func TestWorkforceLedgerPruneRejectsUnsupportedMethod(t *testing.T) {
 	workspace := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})

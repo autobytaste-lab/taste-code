@@ -23,6 +23,8 @@ func TestPromptContextFilterContract_KeepsMandatoryInstructions(t *testing.T) {
 	}, "filter policy/logic must explicitly preserve mandatory instructions")
 }
 
+// TestPromptContextFilterContract_FiltersUnrelatedGitStatus verifies the behavior covered by
+// prompt context filter contract filters unrelated git status.
 func TestPromptContextFilterContract_FiltersUnrelatedGitStatus(t *testing.T) {
 	src := readRuntimeSourceForPromptFilterContract(t)
 	assertContainsAll(t, src, []string{
@@ -32,6 +34,8 @@ func TestPromptContextFilterContract_FiltersUnrelatedGitStatus(t *testing.T) {
 	}, "first PR must filter git status lines by task-relevant paths and track relevant paths")
 }
 
+// TestPromptContextFilterContract_FiltersGitDiffByRelevantPath verifies the behavior covered
+// by prompt context filter contract filters git diff by relevant path.
 func TestPromptContextFilterContract_FiltersGitDiffByRelevantPath(t *testing.T) {
 	src := readRuntimeSourceForPromptFilterContract(t)
 	assertContainsAll(t, src, []string{
@@ -41,6 +45,8 @@ func TestPromptContextFilterContract_FiltersGitDiffByRelevantPath(t *testing.T) 
 	}, "first PR must scope git diff commands to relevant paths instead of always injecting global diff")
 }
 
+// TestPromptContextFilterContract_FallsBackSafelyWithNoTaskSignals verifies the behavior
+// covered by prompt context filter contract falls back safely with no task signals.
 func TestPromptContextFilterContract_FallsBackSafelyWithNoTaskSignals(t *testing.T) {
 	src := readRuntimeSourceForPromptFilterContract(t)
 	assertContainsAll(t, src, []string{
@@ -50,6 +56,8 @@ func TestPromptContextFilterContract_FallsBackSafelyWithNoTaskSignals(t *testing
 	}, "filter must detect weak/no task signals and fall back to a safe broader summary/context mode")
 }
 
+// TestPromptContextFilterContract_AppliesAgentSpecificSubAgentFiltering verifies the behavior
+// covered by prompt context filter contract applies agent specific sub agent filtering.
 func TestPromptContextFilterContract_AppliesAgentSpecificSubAgentFiltering(t *testing.T) {
 	src := readRuntimeSourceForPromptFilterContract(t)
 	assertContainsAll(t, src, []string{
@@ -72,6 +80,8 @@ func TestPromptContextFilterContract_AppliesAgentSpecificSubAgentFiltering(t *te
 	}
 }
 
+// TestPromptContextFilterContract_ReportsAccurateStats verifies the behavior covered by prompt
+// context filter contract reports accurate stats.
 func TestPromptContextFilterContract_ReportsAccurateStats(t *testing.T) {
 	src := readRuntimeSourceForPromptFilterContract(t)
 	assertContainsAll(t, src, []string{
@@ -84,6 +94,8 @@ func TestPromptContextFilterContract_ReportsAccurateStats(t *testing.T) {
 	}, "filter stats must report original/filtered/removed chars plus included/omitted sections")
 }
 
+// readRuntimeSourceForPromptFilterContract implements the read runtime source for prompt
+// filter contract operation.
 func readRuntimeSourceForPromptFilterContract(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(runtimeDir(t), "prompt_context_filter.go")
@@ -94,6 +106,7 @@ func readRuntimeSourceForPromptFilterContract(t *testing.T) string {
 	return string(data)
 }
 
+// runtimeDir implements the runtime dir operation.
 func runtimeDir(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()
@@ -103,6 +116,7 @@ func runtimeDir(t *testing.T) string {
 	return wd
 }
 
+// assertContainsAll implements the assert contains all operation.
 func assertContainsAll(t *testing.T, haystack string, needles []string, context string) {
 	t.Helper()
 	for _, needle := range needles {

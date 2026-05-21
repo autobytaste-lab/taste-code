@@ -8,6 +8,7 @@ import (
 	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
 )
 
+// runSkillsCommand implements the run skills command operation.
 func runSkillsCommand(args string, format cli.OutputFormat) error {
 	cwd, err := os.Getwd()
 	if err != nil {

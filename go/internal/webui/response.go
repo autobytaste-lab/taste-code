@@ -10,17 +10,20 @@ import (
 	"strings"
 )
 
+// methodNotAllowed implements the method not allowed operation.
 func methodNotAllowed(w http.ResponseWriter, allowed string) {
 	w.Header().Set("Allow", allowed)
 	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 }
 
+// writeJSON implements the write json operation.
 func writeJSON(w http.ResponseWriter, status int, value interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// writeSSEEvent implements the write sse event operation.
 func writeSSEEvent(w http.ResponseWriter, event string, value interface{}) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -35,6 +38,7 @@ func writeSSEEvent(w http.ResponseWriter, event string, value interface{}) {
 	}
 }
 
+// randomDigits implements the random digits operation.
 func randomDigits(n int) string {
 	if n <= 0 {
 		return ""
@@ -50,6 +54,7 @@ func randomDigits(n int) string {
 	return out.String()
 }
 
+// randomURLToken implements the random url token operation.
 func randomURLToken(n int) string {
 	if n <= 0 {
 		return ""
@@ -61,6 +66,7 @@ func randomURLToken(n int) string {
 	return strings.TrimRight(base64.URLEncoding.EncodeToString(buf), "=")
 }
 
+// firstNonEmpty implements the first non empty operation.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		value = strings.TrimSpace(value)
@@ -71,6 +77,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// defaultSessionBackend implements the default session backend operation.
 func defaultSessionBackend(autosavePath string) string {
 	if strings.TrimSpace(autosavePath) == "" {
 		return ""
@@ -78,6 +85,7 @@ func defaultSessionBackend(autosavePath string) string {
 	return "jsonl"
 }
 
+// uniqueSortedStrings implements the unique sorted strings operation.
 func uniqueSortedStrings(values []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(values))

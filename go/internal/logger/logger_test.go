@@ -8,6 +8,7 @@ import (
 	"testing"
 )
 
+// TestLoggerWritesJSONL verifies the behavior covered by logger writes jsonl.
 func TestLoggerWritesJSONL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tastecode.jsonl")
 	l, err := New(Config{Path: path, Level: "debug"})
@@ -41,6 +42,8 @@ func TestLoggerWritesJSONL(t *testing.T) {
 	}
 }
 
+// TestLoggerDisabledDoesNotCreateFile verifies the behavior covered by logger disabled does
+// not create file.
 func TestLoggerDisabledDoesNotCreateFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tastecode.jsonl")
 	l, err := New(Config{Path: path, Disabled: true})
@@ -56,6 +59,8 @@ func TestLoggerDisabledDoesNotCreateFile(t *testing.T) {
 	}
 }
 
+// TestDefaultTracePathSanitizesSessionID verifies the behavior covered by default trace path
+// sanitizes session id.
 func TestDefaultTracePathSanitizesSessionID(t *testing.T) {
 	path := DefaultTracePath("../session:123")
 	if strings.Contains(path, "..") || strings.Contains(filepath.Base(path), ":") {
@@ -66,6 +71,8 @@ func TestDefaultTracePathSanitizesSessionID(t *testing.T) {
 	}
 }
 
+// TestSessionLoggerWritesDifferentFilePerSession verifies the behavior covered by session
+// logger writes different file per session.
 func TestSessionLoggerWritesDifferentFilePerSession(t *testing.T) {
 	root := t.TempDir()
 	base, err := New(Config{Path: filepath.Join(root, "tastecode.jsonl")})

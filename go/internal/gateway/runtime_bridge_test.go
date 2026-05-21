@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// TestMemoryRuntimeBridgeCreatesSessionAndPublishesMessageEvent verifies the behavior covered
+// by memory runtime bridge creates session and publishes message event.
 func TestMemoryRuntimeBridgeCreatesSessionAndPublishesMessageEvent(t *testing.T) {
 	ctx := context.Background()
 	bridge := NewMemoryRuntimeBridge(func() time.Time { return time.Unix(1700000000, 0).UTC() })
@@ -39,6 +41,8 @@ func TestMemoryRuntimeBridgeCreatesSessionAndPublishesMessageEvent(t *testing.T)
 	}
 }
 
+// TestMemoryRuntimeBridgeExecutesInjectedTool verifies the behavior covered by memory runtime
+// bridge executes injected tool.
 func TestMemoryRuntimeBridgeExecutesInjectedTool(t *testing.T) {
 	ctx := context.Background()
 	bridge := NewMemoryRuntimeBridge(func() time.Time { return time.Unix(1700000000, 0).UTC() })
@@ -62,6 +66,7 @@ func TestMemoryRuntimeBridgeExecutesInjectedTool(t *testing.T) {
 
 type staticToolExecutor struct{ output string }
 
+// staticToolExecutor.Execute implements the execute operation for the staticToolExecutor receiver.
 func (s staticToolExecutor) Execute(context.Context, string, string) (string, error) {
 	return s.output, nil
 }

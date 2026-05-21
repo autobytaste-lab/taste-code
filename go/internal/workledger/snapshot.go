@@ -121,6 +121,7 @@ func (l *Ledger) Snapshot(filter Filter) (Snapshot, error) {
 // Snapshot replays and reduces matching events from the default ledger.
 func SnapshotFor(filter Filter) (Snapshot, error) { return Default().Snapshot(filter) }
 
+// applyTeamEvent implements the apply team event operation.
 func applyTeamEvent(team *TeamSnapshot, event Event) {
 	team.WorkspaceRoot = firstNonBlank(event.WorkspaceRoot, team.WorkspaceRoot)
 	team.Status = firstNonBlank(event.Status, team.Status)
@@ -138,6 +139,7 @@ func applyTeamEvent(team *TeamSnapshot, event Event) {
 	}
 }
 
+// applyAgentEvent implements the apply agent event operation.
 func applyAgentEvent(agent *AgentSnapshot, event Event) {
 	agent.TeamID = firstNonBlank(event.TeamID, agent.TeamID)
 	agent.WorkspaceRoot = firstNonBlank(event.WorkspaceRoot, agent.WorkspaceRoot)
@@ -154,6 +156,7 @@ func applyAgentEvent(agent *AgentSnapshot, event Event) {
 	}
 }
 
+// firstNonBlank implements the first non blank operation.
 func firstNonBlank(values ...string) string {
 	for _, value := range values {
 		if trimmed := strings.TrimSpace(value); trimmed != "" {
@@ -163,6 +166,7 @@ func firstNonBlank(values ...string) string {
 	return ""
 }
 
+// stringFromAny implements the string from any operation.
 func stringFromAny(value any) string {
 	switch typed := value.(type) {
 	case string:
@@ -172,6 +176,7 @@ func stringFromAny(value any) string {
 	}
 }
 
+// intFromAny implements the int from any operation.
 func intFromAny(value any, fallback int) int {
 	switch typed := value.(type) {
 	case int:
@@ -190,6 +195,7 @@ func intFromAny(value any, fallback int) int {
 
 type jsonNumberLike interface{ IntValue() (int, bool) }
 
+// stringsFromAny implements the strings from any operation.
 func stringsFromAny(value any, fallback []string) []string {
 	var out []string
 	switch typed := value.(type) {

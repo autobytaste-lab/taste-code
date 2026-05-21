@@ -36,6 +36,7 @@ func AllPhases() []McpLifecyclePhase {
 	}
 }
 
+// McpLifecyclePhase.String returns the string representation used for display and logging.
 func (p McpLifecyclePhase) String() string {
 	switch p {
 	case PhaseConfigLoad:
@@ -127,6 +128,7 @@ func NewErrorSurface(phase McpLifecyclePhase, serverName *string, message string
 	}
 }
 
+// McpErrorSurface.String returns the string representation used for display and logging.
 func (e McpErrorSurface) String() string {
 	msg := fmt.Sprintf("MCP lifecycle error during %s: %s", e.Phase.String(), e.Message)
 	if e.ServerName != nil {
@@ -428,6 +430,8 @@ func (v *McpLifecycleValidator) CanResumeAfterError() bool {
 	return v.canResumeAfterErrorLocked()
 }
 
+// McpLifecycleValidator.canResumeAfterErrorLocked implements the can resume after error locked
+// operation for the McpLifecycleValidator receiver.
 func (v *McpLifecycleValidator) canResumeAfterErrorLocked() bool {
 	if len(v.phaseResults) == 0 {
 		return false
@@ -442,6 +446,8 @@ func (v *McpLifecycleValidator) canResumeAfterErrorLocked() bool {
 	return false
 }
 
+// McpLifecycleValidator.recordFailureLocked implements the record failure locked operation for
+// the McpLifecycleValidator receiver.
 func (v *McpLifecycleValidator) recordFailureLocked(error McpErrorSurface) *McpPhaseResult {
 	v.phaseErrors[error.Phase] = append(v.phaseErrors[error.Phase], error)
 	v.currentPhase = Ptr(PhaseErrorSurfacing)
@@ -596,6 +602,7 @@ func Ptr[T any](v T) *T {
 	return &v
 }
 
+// dedupeSorted implements the dedupe sorted operation.
 func dedupeSorted(values []string) []string {
 	if len(values) == 0 {
 		return nil

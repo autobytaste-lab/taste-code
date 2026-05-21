@@ -26,11 +26,13 @@ type APIError struct {
 	Metadata   map[string]string `json:"metadata,omitempty"`
 }
 
+// writeAPIError implements the write api error operation.
 func writeAPIError(w http.ResponseWriter, status int, apiErr APIError) {
 	apiErr = normalizeAPIError(apiErr)
 	writeJSON(w, status, APIErrorResponse{Error: apiErr, Message: apiErr.Message})
 }
 
+// writeAPIErrorWithMissing implements the write api error with missing operation.
 func writeAPIErrorWithMissing(w http.ResponseWriter, status int, apiErr APIError, response mcpProviderInstallTemplateResponse) {
 	apiErr = normalizeAPIError(apiErr)
 	response.Error = &apiErr
@@ -38,6 +40,7 @@ func writeAPIErrorWithMissing(w http.ResponseWriter, status int, apiErr APIError
 	writeJSON(w, status, response)
 }
 
+// normalizeAPIError implements the normalize api error operation.
 func normalizeAPIError(apiErr APIError) APIError {
 	apiErr.Code = strings.TrimSpace(apiErr.Code)
 	apiErr.Message = strings.TrimSpace(apiErr.Message)
@@ -54,6 +57,7 @@ func normalizeAPIError(apiErr APIError) APIError {
 	return apiErr
 }
 
+// apiErrorFrom implements the api error from operation.
 func apiErrorFrom(err error, fallbackCode, fallbackMessage string) APIError {
 	if err == nil {
 		return normalizeAPIError(APIError{Code: fallbackCode, Message: fallbackMessage})

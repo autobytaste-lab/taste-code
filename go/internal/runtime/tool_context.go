@@ -6,6 +6,8 @@ type toolContextKey string
 
 const dangerouslyDisableSandboxContextKey toolContextKey = "dangerously_disable_sandbox"
 
+// ContextWithDangerouslyDisableSandbox implements the context with dangerously disable sandbox
+// operation.
 func ContextWithDangerouslyDisableSandbox(ctx context.Context) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
@@ -13,6 +15,8 @@ func ContextWithDangerouslyDisableSandbox(ctx context.Context) context.Context {
 	return context.WithValue(ctx, dangerouslyDisableSandboxContextKey, true)
 }
 
+// DangerouslyDisableSandboxFromContext implements the dangerously disable sandbox from context
+// operation.
 func DangerouslyDisableSandboxFromContext(ctx context.Context) bool {
 	if ctx == nil {
 		return false

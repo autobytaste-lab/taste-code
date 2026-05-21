@@ -186,6 +186,7 @@ func (s MarketplaceService) Install(req MarketplaceInstallRequest) (MarketplaceI
 	return result, nil
 }
 
+// lookupMarketplaceSkill implements the lookup marketplace skill operation.
 func lookupMarketplaceSkill(requested string, byID, byPath, byName map[string]MarketplaceSkillEntry) (MarketplaceSkillEntry, bool) {
 	requested = strings.TrimSpace(requested)
 	if requested == "" {
@@ -201,6 +202,7 @@ func lookupMarketplaceSkill(requested string, byID, byPath, byName map[string]Ma
 	return entry, ok
 }
 
+// scanMarketplaceRoot implements the scan marketplace root operation.
 func scanMarketplaceRoot(root string, resolved repositoryRef) (MarketplaceCatalog, error) {
 	catalog := MarketplaceCatalog{
 		Repository: resolved.Repository,
@@ -282,6 +284,7 @@ func scanMarketplaceRoot(root string, resolved repositoryRef) (MarketplaceCatalo
 	return catalog, nil
 }
 
+// marketplaceEntryFromSkill implements the marketplace entry from skill operation.
 func marketplaceEntryFromSkill(skill Skill, rel string, resolved repositoryRef) MarketplaceSkillEntry {
 	name := strings.TrimSpace(skill.Name)
 	if name == "" {
@@ -302,6 +305,7 @@ func marketplaceEntryFromSkill(skill Skill, rel string, resolved repositoryRef) 
 	}
 }
 
+// parseClaudePluginMarketplace implements the parse claude plugin marketplace operation.
 func parseClaudePluginMarketplace(data []byte) ([]MarketplaceSkillBundle, error) {
 	var raw struct {
 		Plugins []struct {
@@ -334,6 +338,7 @@ func parseClaudePluginMarketplace(data []byte) ([]MarketplaceSkillBundle, error)
 	return bundles, nil
 }
 
+// readMarketplaceLicense implements the read marketplace license operation.
 func readMarketplaceLicense(skillDir string) string {
 	for _, name := range []string{"LICENSE.txt", "LICENSE", "LICENSE.md"} {
 		data, err := os.ReadFile(filepath.Join(skillDir, name))
@@ -349,6 +354,7 @@ func readMarketplaceLicense(skillDir string) string {
 	return ""
 }
 
+// inspectMarketplaceSkillDir implements the inspect marketplace skill dir operation.
 func inspectMarketplaceSkillDir(skillDir string) (bool, bool) {
 	hasScripts := false
 	hasAssets := false
@@ -381,6 +387,7 @@ func inspectMarketplaceSkillDir(skillDir string) (bool, bool) {
 	return hasScripts, hasAssets
 }
 
+// marketplaceEntryWarnings implements the marketplace entry warnings operation.
 func marketplaceEntryWarnings(entry MarketplaceSkillEntry) []string {
 	var warnings []string
 	if entry.HasScripts {
@@ -392,6 +399,7 @@ func marketplaceEntryWarnings(entry MarketplaceSkillEntry) []string {
 	return warnings
 }
 
+// writeMarketplaceOrigin implements the write marketplace origin operation.
 func writeMarketplaceOrigin(targetDir string, catalog MarketplaceCatalog, entry MarketplaceSkillEntry) error {
 	origin := map[string]any{
 		"source":      catalog.Source,
@@ -414,6 +422,8 @@ type repositoryRef struct {
 	Source     string
 }
 
+// MarketplaceService.materializeRepository implements the materialize repository operation for
+// the MarketplaceService receiver.
 func (s MarketplaceService) materializeRepository(repository string, ref string) (string, func(), repositoryRef, error) {
 	repository = strings.TrimSpace(repository)
 	if repository == "" {
@@ -445,6 +455,8 @@ func (s MarketplaceService) materializeRepository(repository string, ref string)
 	return root, cleanup, repositoryRef{Repository: owner + "/" + repo, Ref: ref, Source: "github"}, nil
 }
 
+// MarketplaceService.resolveTasteCodeSkillsCollection implements the resolve taste code skills
+// collection operation for the MarketplaceService receiver.
 func (s MarketplaceService) resolveTasteCodeSkillsCollection(repository string) (string, bool) {
 	normalized := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(repository, ".git")))
 	normalized = strings.TrimPrefix(normalized, "https://github.com/")
@@ -467,6 +479,7 @@ func (s MarketplaceService) resolveTasteCodeSkillsCollection(repository string) 
 	return "", false
 }
 
+// resolveLocalMarketplaceRepository implements the resolve local marketplace repository operation.
 func resolveLocalMarketplaceRepository(repository string) (string, string, bool) {
 	if strings.HasPrefix(repository, "file://") {
 		u, err := url.Parse(repository)
@@ -494,6 +507,7 @@ func resolveLocalMarketplaceRepository(repository string) (string, string, bool)
 	return "", "", false
 }
 
+// parseGitHubRepository implements the parse git hub repository operation.
 func parseGitHubRepository(repository string) (string, string, error) {
 	repository = strings.TrimSpace(strings.TrimSuffix(repository, ".git"))
 	if strings.HasPrefix(repository, "https://github.com/") || strings.HasPrefix(repository, "http://github.com/") {
@@ -513,6 +527,8 @@ func parseGitHubRepository(repository string) (string, string, error) {
 	return "", "", fmt.Errorf("repository must be a local path, file:// URL, GitHub URL, or owner/name")
 }
 
+// MarketplaceService.downloadGitHubArchive implements the download git hub archive operation
+// for the MarketplaceService receiver.
 func (s MarketplaceService) downloadGitHubArchive(owner, repo, ref, dst string) (string, error) {
 	archiveURL := fmt.Sprintf("https://codeload.github.com/%s/%s/zip/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(ref))
 	resp, err := s.client.Get(archiveURL)
@@ -542,6 +558,7 @@ func (s MarketplaceService) downloadGitHubArchive(owner, repo, ref, dst string) 
 	return root, nil
 }
 
+// unzipMarketplaceArchive implements the unzip marketplace archive operation.
 func unzipMarketplaceArchive(archivePath string, dst string) (string, error) {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
@@ -599,6 +616,7 @@ func unzipMarketplaceArchive(archivePath string, dst string) (string, error) {
 	return dst, nil
 }
 
+// cleanMarketplacePath implements the clean marketplace path operation.
 func cleanMarketplacePath(path string) string {
 	path = strings.TrimSpace(path)
 	path = strings.TrimPrefix(path, "./")
@@ -610,6 +628,7 @@ func cleanMarketplacePath(path string) string {
 	return path
 }
 
+// ensureMarketplaceChild implements the ensure marketplace child operation.
 func ensureMarketplaceChild(root, target string) error {
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
@@ -629,6 +648,7 @@ func ensureMarketplaceChild(root, target string) error {
 	return nil
 }
 
+// dedupeStrings implements the dedupe strings operation.
 func dedupeStrings(values []string) []string {
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(values))

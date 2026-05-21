@@ -234,9 +234,10 @@ class _RightSidebarTabButton<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final foreground = tab.selected ? palette.text : palette.muted;
-    final selectedBackground =
-        palette.darkPanels ? const Color(0xff242426) : palette.selectedFill;
+    final foreground = tab.selected
+        ? palette.rightPanelTabSelectedForeground
+        : palette.rightPanelTabForeground;
+    final selectedBackground = palette.rightPanelTabSelectedFill;
     final showLabel = tab.selected;
     final useCase = (tab.useCase ?? '').trim();
     final tooltip = useCase.isEmpty ? tab.label : '${tab.label}: $useCase';

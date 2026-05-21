@@ -17,6 +17,7 @@ import (
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
+// Server.handleFiles implements the handle files operation for the Server receiver.
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -45,6 +46,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, fileTreeResponse{CWD: root, Root: entry})
 }
 
+// Server.handleFileContent implements the handle file content operation for the Server receiver.
 func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -109,6 +111,7 @@ func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
 
 var openWorkspacePathCommand = openWorkspacePath
 
+// Server.handleFileOpen implements the handle file open operation for the Server receiver.
 func (s *Server) handleFileOpen(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -170,6 +173,7 @@ func (s *Server) handleFileOpen(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// normalizeRequestWorkspaceRoot implements the normalize request workspace root operation.
 func normalizeRequestWorkspaceRoot(root string) string {
 	root = strings.TrimSpace(root)
 	if root == "" {
@@ -190,6 +194,7 @@ func normalizeRequestWorkspaceRoot(root string) string {
 	return filepath.Clean(root)
 }
 
+// resolveWorkspacePath implements the resolve workspace path operation.
 func resolveWorkspacePath(root string, rawPath string) (string, error) {
 	path := strings.TrimSpace(rawPath)
 	if path == "" {
@@ -201,6 +206,7 @@ func resolveWorkspacePath(root string, rawPath string) (string, error) {
 	return filepath.Abs(path)
 }
 
+// normalizeOpenFileApp implements the normalize open file app operation.
 func normalizeOpenFileApp(app string) string {
 	switch strings.ToLower(strings.TrimSpace(app)) {
 	case "", "default", "open", "os":
@@ -216,6 +222,7 @@ func normalizeOpenFileApp(app string) string {
 	}
 }
 
+// openWorkspacePath implements the open workspace path operation.
 func openWorkspacePath(path string, app string, isDir bool) error {
 	switch app {
 	case "vscode":
@@ -263,6 +270,7 @@ func openWorkspacePath(path string, app string, isDir bool) error {
 	}
 }
 
+// openFileMessage implements the open file message operation.
 func openFileMessage(app string) string {
 	switch app {
 	case "vscode":
@@ -279,6 +287,7 @@ func openFileMessage(app string) string {
 	}
 }
 
+// Server.handleImageAsset implements the handle image asset operation for the Server receiver.
 func (s *Server) handleImageAsset(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -339,6 +348,7 @@ func (s *Server) handleImageAsset(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, realPath)
 }
 
+// imageAssetURLs implements the image asset ur ls operation.
 func imageAssetURLs(paths []string) []string {
 	urls := make([]string, 0, len(paths))
 	for _, path := range paths {
@@ -350,6 +360,7 @@ func imageAssetURLs(paths []string) []string {
 	return urls
 }
 
+// pathWithinRoot implements the path within root operation.
 func pathWithinRoot(path string, root string) bool {
 	path = filepath.Clean(path)
 	root = filepath.Clean(root)
@@ -360,6 +371,7 @@ func pathWithinRoot(path string, root string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
+// Server.handleTodos implements the handle todos operation for the Server receiver.
 func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -385,6 +397,7 @@ func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// Server.todoStorePath implements the todo store path operation for the Server receiver.
 func (s *Server) todoStorePath(chatID string, workspaceRoot string) (string, error) {
 	if s.cfg.TodoStorePath != nil {
 		return s.cfg.TodoStorePath(chatID, workspaceRoot)
@@ -401,10 +414,12 @@ func (s *Server) todoStorePath(chatID string, workspaceRoot string) (string, err
 	return todoStorePath(root, sessionID, persistencePath)
 }
 
+// todoStorePath implements the todo store path operation.
 func todoStorePath(baseDir, sessionID, persistencePath string) (string, error) {
 	return sessionpkg.TodoStorePath(baseDir, sessionID, persistencePath)
 }
 
+// readTodoStore implements the read todo store operation.
 func readTodoStore(path string) ([]todoDTO, string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -424,6 +439,7 @@ func readTodoStore(path string) ([]todoDTO, string, error) {
 	return todos, info.ModTime().Format(time.RFC3339), nil
 }
 
+// parseTodoStore implements the parse todo store operation.
 func parseTodoStore(data []byte) ([]todoDTO, error) {
 	var decoded interface{}
 	if err := json.Unmarshal(data, &decoded); err != nil {
@@ -432,6 +448,7 @@ func parseTodoStore(data []byte) ([]todoDTO, error) {
 	return collectTodoDTOs(decoded), nil
 }
 
+// collectTodoDTOs implements the collect todo dt os operation.
 func collectTodoDTOs(value interface{}) []todoDTO {
 	switch typed := value.(type) {
 	case []interface{}:
@@ -464,6 +481,7 @@ func collectTodoDTOs(value interface{}) []todoDTO {
 	}
 }
 
+// firstListValue implements the first list value operation.
 func firstListValue(values map[string]interface{}, keys ...string) interface{} {
 	for _, key := range keys {
 		if list, ok := values[key].([]interface{}); ok {
@@ -473,6 +491,7 @@ func firstListValue(values map[string]interface{}, keys ...string) interface{} {
 	return nil
 }
 
+// firstStringValue implements the first string value operation.
 func firstStringValue(values map[string]interface{}, keys ...string) string {
 	for _, key := range keys {
 		if value, ok := values[key]; ok && value != nil {
@@ -485,6 +504,7 @@ func firstStringValue(values map[string]interface{}, keys ...string) string {
 	return ""
 }
 
+// normalizeTodoStatus implements the normalize todo status operation.
 func normalizeTodoStatus(status string) string {
 	status = strings.ToLower(strings.TrimSpace(strings.ReplaceAll(status, "-", "_")))
 	switch {
@@ -497,6 +517,7 @@ func normalizeTodoStatus(status string) string {
 	}
 }
 
+// buildFileEntryTree implements the build file entry tree operation.
 func buildFileEntryTree(root string, rel string, depth int) (fileEntryDTO, error) {
 	root = filepath.Clean(root)
 	path := filepath.Join(root, filepath.FromSlash(rel))
@@ -548,6 +569,7 @@ func buildFileEntryTree(root string, rel string, depth int) (fileEntryDTO, error
 	return entry, nil
 }
 
+// shouldSkipFileTreeEntry implements the should skip file tree entry operation.
 func shouldSkipFileTreeEntry(name string) bool {
 	switch name {
 	case ".git", ".dart_tool", "build", "node_modules", "target", ".idea", ".vscode", ".DS_Store":

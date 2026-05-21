@@ -175,12 +175,12 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
             ),
       ],
       child: Container(
-        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
         padding: EdgeInsets.symmetric(
-          horizontal: totalSelected > 0 ? 9 : 0,
+          horizontal: totalSelected > 0 ? 7 : 0,
           vertical: 0,
         ),
-        height: 32,
+        height: 26,
         decoration: BoxDecoration(
           color: selected
               ? Color.alphaBlend(color.withValues(alpha: 0.12), tcSurface)
@@ -196,7 +196,7 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add, color: color, size: 18),
+            Icon(Icons.add, color: color, size: 14),
             if (totalSelected > 0) ...[
               const SizedBox(width: 5),
               Text(
@@ -204,7 +204,7 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
                 style: TextStyle(
                   color: color,
                   fontWeight: tcAppStrongFontWeight,
-                  fontSize: 12,
+                  fontSize: 11,
                 ),
               ),
             ],
@@ -256,6 +256,8 @@ class _WorkflowModeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _workflowModeColor(value);
+    final controlColor =
+        context.tcPalette.darkPanels ? color : context.tcPalette.text;
     return PopupMenuButton<TasteCodeUIMode>(
       tooltip: 'Workflow mode',
       color: context.tcPalette.surface,
@@ -299,30 +301,32 @@ class _WorkflowModeMenu extends StatelessWidget {
       }).toList(),
       child: compact
           ? Container(
-              width: 32,
-              height: 32,
+              width: 26,
+              height: 26,
               decoration: BoxDecoration(
-                color:
-                    Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface),
+                color: context.tcPalette.darkPanels
+                    ? Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface)
+                    : Colors.transparent,
                 shape: BoxShape.circle,
-                border: Border.all(color: color.withValues(alpha: 0.35)),
+                border: Border.all(color: context.tcPalette.line),
               ),
-              child: Icon(tasteCodeUIModeIcon(value), color: color, size: 17),
+              child: Icon(tasteCodeUIModeIcon(value),
+                  color: controlColor, size: 14),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(tasteCodeUIModeIcon(value), color: color, size: 16),
-                const SizedBox(width: 5),
+                Icon(tasteCodeUIModeIcon(value), color: controlColor, size: 14),
+                const SizedBox(width: 3),
                 Text(
                   tasteCodeUIModeLabel(value),
                   style: TextStyle(
-                    color: color,
+                    color: controlColor,
                     fontWeight: tcAppFontWeight,
-                    fontSize: 12,
+                    fontSize: 11,
                   ),
                 ),
-                Icon(Icons.expand_more, color: color, size: 16),
+                Icon(Icons.expand_more, color: controlColor, size: 13),
               ],
             ),
     );
@@ -382,6 +386,8 @@ class _PermissionModeMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final normalized = normalizePermissionMode(value);
     final color = permissionModeColor(normalized);
+    final controlColor =
+        context.tcPalette.darkPanels ? color : context.tcPalette.text;
     return PopupMenuButton<String>(
       tooltip: 'Permission mode',
       color: context.tcPalette.surface,
@@ -425,31 +431,33 @@ class _PermissionModeMenu extends StatelessWidget {
       }).toList(),
       child: compact
           ? Container(
-              width: 32,
-              height: 32,
+              width: 26,
+              height: 26,
               decoration: BoxDecoration(
-                color:
-                    Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface),
+                color: context.tcPalette.darkPanels
+                    ? Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface)
+                    : Colors.transparent,
                 shape: BoxShape.circle,
-                border: Border.all(color: color.withValues(alpha: 0.35)),
+                border: Border.all(color: context.tcPalette.line),
               ),
-              child:
-                  Icon(permissionModeIcon(normalized), color: color, size: 17),
+              child: Icon(permissionModeIcon(normalized),
+                  color: controlColor, size: 14),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(permissionModeIcon(normalized), color: color, size: 16),
-                const SizedBox(width: 5),
+                Icon(permissionModeIcon(normalized),
+                    color: controlColor, size: 14),
+                const SizedBox(width: 3),
                 Text(
                   permissionModeLabel(normalized),
                   style: TextStyle(
-                    color: color,
+                    color: controlColor,
                     fontWeight: tcAppFontWeight,
-                    fontSize: 12,
+                    fontSize: 11,
                   ),
                 ),
-                Icon(Icons.expand_more, color: color, size: 16),
+                Icon(Icons.expand_more, color: controlColor, size: 13),
               ],
             ),
     );
@@ -595,20 +603,8 @@ class _ComposerMetaPill extends StatelessWidget {
             : lightMode
                 ? palette.neutralActive
                 : color;
-    final borderColor = lightMode
-        ? Colors.transparent
-        : error
-            ? const Color(0x44ff6b8a)
-            : color == tcToolRunningText
-                ? const Color(0x183b4352)
-                : color.withValues(alpha: 0.18);
-    final backgroundColor = lightMode
-        ? Colors.transparent
-        : error
-            ? const Color(0x0cff6b8a)
-            : color == tcToolRunningText
-                ? Colors.transparent
-                : color.withValues(alpha: 0.035);
+    final borderColor = Colors.transparent;
+    final backgroundColor = Colors.transparent;
     return Container(
       height: 24,
       constraints: const BoxConstraints(maxWidth: 210),

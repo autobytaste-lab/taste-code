@@ -211,6 +211,7 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 	return retry, retryErr
 }
 
+// executeForegroundOnce implements the execute foreground once operation.
 func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
 	cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
 	attachCommandStdin(cmd, input.stdinText())
@@ -286,6 +287,7 @@ type boundedOutputBuffer struct {
 	limit int
 }
 
+// boundedOutputBuffer.Write writes data for write for the boundedOutputBuffer receiver.
 func (b *boundedOutputBuffer) Write(p []byte) (int, error) {
 	if b.limit <= 0 {
 		return len(p), nil
@@ -300,10 +302,12 @@ func (b *boundedOutputBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// boundedOutputBuffer.String returns the string representation used for display and logging.
 func (b *boundedOutputBuffer) String() string {
 	return b.buf.String()
 }
 
+// createForegroundCaptureFiles implements the create foreground capture files operation.
 func createForegroundCaptureFiles() (*os.File, *os.File, func(), error) {
 	stdoutFile, err := os.CreateTemp("", "tastecode-fg-*.stdout")
 	if err != nil {
@@ -324,6 +328,7 @@ func createForegroundCaptureFiles() (*os.File, *os.File, func(), error) {
 	return stdoutFile, stderrFile, cleanup, nil
 }
 
+// readLimitedFileString implements the read limited file string operation.
 func readLimitedFileString(path string, limit int64) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -337,6 +342,7 @@ func readLimitedFileString(path string, limit int64) (string, error) {
 	return string(data), nil
 }
 
+// shouldAutoInstallMissingTool implements the should auto install missing tool operation.
 func shouldAutoInstallMissingTool(input BashCommandInput, output BashCommandOutput) bool {
 	if input.AutoInstallMissingTools != nil && !*input.AutoInstallMissingTools {
 		return false
@@ -467,6 +473,7 @@ func DetectMissingCommandForAutoInstall(stdout, stderr, command string) string {
 	return ""
 }
 
+// sanitizeMissingCommand implements the sanitize missing command operation.
 func sanitizeMissingCommand(candidate string) string {
 	value := strings.TrimSpace(candidate)
 	value = strings.Trim(value, "`'\"“”‘’.,;:()[]{}<>")
@@ -527,6 +534,7 @@ func InstallMissingCommandForBash(ctx context.Context, missing string) BashAutoI
 	return result
 }
 
+// buildBashAutoInstallPlan implements the build bash auto install plan operation.
 func buildBashAutoInstallPlan(missing string) bashAutoInstallPlan {
 	pkg := bashPackageNameForCommand(missing, bashAutoInstallGOOS())
 	plan := bashAutoInstallPlan{MissingCommand: missing, Package: pkg}
@@ -548,6 +556,7 @@ func buildBashAutoInstallPlan(missing string) bashAutoInstallPlan {
 	return plan
 }
 
+// buildLinuxAutoInstallPlan implements the build linux auto install plan operation.
 func buildLinuxAutoInstallPlan(plan bashAutoInstallPlan) bashAutoInstallPlan {
 	if program, err := bashAutoInstallLookPath("apt-get"); err == nil {
 		plan.Manager = "apt-get"
@@ -585,6 +594,7 @@ func buildLinuxAutoInstallPlan(plan bashAutoInstallPlan) bashAutoInstallPlan {
 	return plan
 }
 
+// privilegedInstallCommand implements the privileged install command operation.
 func privilegedInstallCommand(program string, args ...string) (string, []string) {
 	if os.Geteuid() == 0 {
 		return program, args
@@ -596,6 +606,7 @@ func privilegedInstallCommand(program string, args ...string) (string, []string)
 	return sudo, append([]string{"-n", program}, args...)
 }
 
+// bashPackageNameForCommand implements the bash package name for command operation.
 func bashPackageNameForCommand(command string, goos string) string {
 	command = sanitizeMissingCommand(command)
 	if command == "" {
@@ -612,6 +623,7 @@ func bashPackageNameForCommand(command string, goos string) string {
 	return command
 }
 
+// runBashAutoInstallCommand implements the run bash auto install command operation.
 func runBashAutoInstallCommand(ctx context.Context, program string, args []string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, program, args...)
 	var stdout, stderr bytes.Buffer
@@ -622,6 +634,7 @@ func runBashAutoInstallCommand(ctx context.Context, program string, args []strin
 	return stdout.String(), stderr.String(), err
 }
 
+// shellCommandForDisplay implements the shell command for display operation.
 func shellCommandForDisplay(program string, args []string) string {
 	if strings.TrimSpace(program) == "" {
 		return ""
@@ -670,6 +683,7 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 	return cmd
 }
 
+// hardenToolCommand implements the harden tool command operation.
 func hardenToolCommand(cmd *exec.Cmd) {
 	isolateCommandTerminal(cmd)
 	env := cmd.Environ()
@@ -681,6 +695,7 @@ func hardenToolCommand(cmd *exec.Cmd) {
 	cmd.Env = env
 }
 
+// upsertCommandEnv implements the upsert command env operation.
 func upsertCommandEnv(env []string, key, value string) []string {
 	prefix := key + "="
 	entry := prefix + value
@@ -693,6 +708,7 @@ func upsertCommandEnv(env []string, key, value string) []string {
 	return append(env, entry)
 }
 
+// BashCommandInput.stdinText implements the stdin text operation for the BashCommandInput receiver.
 func (input BashCommandInput) stdinText() string {
 	if input.Stdin != nil {
 		return *input.Stdin
@@ -703,6 +719,7 @@ func (input BashCommandInput) stdinText() string {
 	return ""
 }
 
+// attachCommandStdin implements the attach command stdin operation.
 func attachCommandStdin(cmd *exec.Cmd, stdin string) {
 	if stdin == "" {
 		cmd.Stdin = nil
@@ -716,6 +733,7 @@ var bashOutputExcludedPathFragments = []string{
 	"./.git/",
 }
 
+// appendSuppressedExcludedNotice implements the append suppressed excluded notice operation.
 func appendSuppressedExcludedNotice(stderr string, count int) string {
 	if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
 		stderr += "\n"
@@ -723,6 +741,7 @@ func appendSuppressedExcludedNotice(stderr string, count int) string {
 	return stderr + fmt.Sprintf("[tastecode] suppressed %d excluded-path output lines", count)
 }
 
+// filterBashExcludedOutput implements the filter bash excluded output operation.
 func filterBashExcludedOutput(command, stdout, stderr string) (string, string, int) {
 	if !shouldFilterExcludedOutput(command) {
 		return stdout, stderr, 0
@@ -732,6 +751,7 @@ func filterBashExcludedOutput(command, stdout, stderr string) (string, string, i
 	return filteredStdout, filteredStderr, suppressedStdout + suppressedStderr
 }
 
+// shouldFilterExcludedOutput implements the should filter excluded output operation.
 func shouldFilterExcludedOutput(command string) bool {
 	lower := strings.ToLower(command)
 	if strings.Contains(lower, ".git") {
@@ -746,6 +766,7 @@ func shouldFilterExcludedOutput(command string) bool {
 	return false
 }
 
+// filterExcludedPathLines implements the filter excluded path lines operation.
 func filterExcludedPathLines(output string) (string, int) {
 	if strings.TrimSpace(output) == "" {
 		return output, 0
@@ -764,6 +785,7 @@ func filterExcludedPathLines(output string) (string, int) {
 	return strings.Join(filtered, ""), suppressed
 }
 
+// isExcludedPathOutputLine implements the is excluded path output line operation.
 func isExcludedPathOutputLine(line string) bool {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == ".git" || trimmed == "./.git" || strings.HasPrefix(trimmed, ".git/") {
@@ -784,6 +806,7 @@ type stdoutStderrSplit struct {
 	stderr string
 }
 
+// splitStdoutStderr implements the split stdout stderr operation.
 func splitStdoutStderr(output []byte) stdoutStderrSplit {
 	return stdoutStderrSplit{stdout: string(output)}
 }
@@ -867,9 +890,13 @@ func startBgReaper() {
 }
 
 // Helper functions
-func boolPtr(b bool) *bool       { return &b }
+func boolPtr(b bool) *bool { return &b }
+
+// stringPtr implements the string ptr operation.
 func stringPtr(s string) *string { return &s }
-func intPtr(i int) *int          { return &i }
+
+// intPtr implements the int ptr operation.
+func intPtr(i int) *int { return &i }
 
 // parseJSON unmarshals JSON from a string.
 func parseJSON(s string, v interface{}) error {

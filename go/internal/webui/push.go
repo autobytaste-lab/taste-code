@@ -31,6 +31,7 @@ type pushEvent struct {
 	CreatedAt time.Time
 }
 
+// pushEvent.payload implements the payload operation for the pushEvent receiver.
 func (e pushEvent) payload() map[string]any {
 	createdAt := e.CreatedAt
 	if createdAt.IsZero() {
@@ -53,6 +54,7 @@ func (e pushEvent) payload() map[string]any {
 	return payload
 }
 
+// genericPushMessage implements the generic push message operation.
 func genericPushMessage(eventType pushEventType) string {
 	switch eventType {
 	case pushEventApprovalNeeded:
@@ -95,8 +97,12 @@ type pushRelay interface {
 
 type noopPushRelay struct{}
 
+// noopPushRelay.RegisterDevice implements the register device operation for the noopPushRelay
+// receiver.
 func (noopPushRelay) RegisterDevice(context.Context, pushDeviceRegistration) error { return nil }
-func (noopPushRelay) SendEvent(context.Context, pushEvent) error                   { return nil }
+
+// noopPushRelay.SendEvent implements the send event operation for the noopPushRelay receiver.
+func (noopPushRelay) SendEvent(context.Context, pushEvent) error { return nil }
 
 type httpPushRelay struct {
 	URL    string
@@ -104,14 +110,18 @@ type httpPushRelay struct {
 	Client *http.Client
 }
 
+// httpPushRelay.RegisterDevice implements the register device operation for the httpPushRelay
+// receiver.
 func (r httpPushRelay) RegisterDevice(ctx context.Context, reg pushDeviceRegistration) error {
 	return r.post(ctx, "/devices", reg)
 }
 
+// httpPushRelay.SendEvent implements the send event operation for the httpPushRelay receiver.
 func (r httpPushRelay) SendEvent(ctx context.Context, event pushEvent) error {
 	return r.post(ctx, "/events", event.payload())
 }
 
+// httpPushRelay.post implements the post operation for the httpPushRelay receiver.
 func (r httpPushRelay) post(ctx context.Context, path string, body any) error {
 	base := strings.TrimRight(strings.TrimSpace(r.URL), "/")
 	if base == "" {

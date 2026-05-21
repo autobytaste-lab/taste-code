@@ -28,10 +28,12 @@ const (
 	maxEmbeddingSnippetLines   = 120
 )
 
+// BuildEmbeddings builds the data needed by embeddings.
 func BuildEmbeddings(root, provider, model string, dimensions int) (EmbeddingBuildResult, error) {
 	return BuildEmbeddingsWithOptions(root, provider, model, "", dimensions)
 }
 
+// BuildEmbeddingsWithOptions builds the data needed by embeddings with options.
 func BuildEmbeddingsWithOptions(root, provider, model, baseURL string, dimensions int) (EmbeddingBuildResult, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -154,6 +156,7 @@ func BuildEmbeddingsWithOptions(root, provider, model, baseURL string, dimension
 	}, nil
 }
 
+// embeddingStatusForConfig implements the embedding status for config operation.
 func embeddingStatusForConfig(root string, cfg Config, graphNodeCount int, graphStale bool) (EmbeddingStats, error) {
 	embeddings := cfg.Embeddings
 	provider := strings.TrimSpace(embeddings.Provider)
@@ -219,10 +222,12 @@ func embeddingStatusForConfig(root string, cfg Config, graphNodeCount int, graph
 	return status, nil
 }
 
+// SearchEmbeddings searches for embeddings.
 func SearchEmbeddings(root, query, provider, model string, limit int) (EmbeddingSearchResult, error) {
 	return SearchEmbeddingsWithOptions(root, query, provider, model, "", limit)
 }
 
+// SearchEmbeddingsWithOptions searches for embeddings with options.
 func SearchEmbeddingsWithOptions(root, query, provider, model, baseURL string, limit int) (EmbeddingSearchResult, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -324,6 +329,7 @@ func SearchEmbeddingsWithOptions(root, query, provider, model, baseURL string, l
 	}, nil
 }
 
+// insertEmbeddingVector implements the insert embedding vector operation.
 func insertEmbeddingVector(stmt *sql.Stmt, nodeID int, provider, model string, vector []float64, updatedAt int64) error {
 	data, err := json.Marshal(vector)
 	if err != nil {
@@ -333,6 +339,7 @@ func insertEmbeddingVector(stmt *sql.Stmt, nodeID int, provider, model string, v
 	return err
 }
 
+// embeddingQueryVector implements the embedding query vector operation.
 func embeddingQueryVector(provider, model, baseURL, query string, dimensions int) ([]float64, error) {
 	switch provider {
 	case defaultEmbeddingProvider:
@@ -356,10 +363,13 @@ type embeddingSourceCache struct {
 	files map[string][]string
 }
 
+// newEmbeddingSourceCache implements the new embedding source cache operation.
 func newEmbeddingSourceCache(root string) *embeddingSourceCache {
 	return &embeddingSourceCache{root: root, files: map[string][]string{}}
 }
 
+// embeddingSourceCache.nodeText implements the node text operation for the
+// embeddingSourceCache receiver.
 func (c *embeddingSourceCache) nodeText(node Node) string {
 	parts := []string{
 		"kind: " + node.Kind,
@@ -377,6 +387,8 @@ func (c *embeddingSourceCache) nodeText(node Node) string {
 	return strings.Join(parts, "\n")
 }
 
+// embeddingSourceCache.nodeSnippet implements the node snippet operation for the
+// embeddingSourceCache receiver.
 func (c *embeddingSourceCache) nodeSnippet(node Node) string {
 	if c == nil || strings.TrimSpace(node.FilePath) == "" {
 		return ""
@@ -412,6 +424,8 @@ func (c *embeddingSourceCache) nodeSnippet(node Node) string {
 	return truncateRunes(text, maxEmbeddingSnippetChars)
 }
 
+// embeddingSourceCache.fileLines implements the file lines operation for the
+// embeddingSourceCache receiver.
 func (c *embeddingSourceCache) fileLines(path string) ([]string, bool) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -438,6 +452,7 @@ func (c *embeddingSourceCache) fileLines(path string) ([]string, bool) {
 	return lines, true
 }
 
+// localHashEmbedding implements the local hash embedding operation.
 func localHashEmbedding(text string, dimensions int) []float64 {
 	vector := make([]float64, dimensions)
 	for _, token := range embeddingTokens(text) {
@@ -455,12 +470,14 @@ func localHashEmbedding(text string, dimensions int) []float64 {
 	return vector
 }
 
+// embeddingTokens implements the embedding tokens operation.
 func embeddingTokens(text string) []string {
 	return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '$')
 	})
 }
 
+// normalizeVector implements the normalize vector operation.
 func normalizeVector(vector []float64) {
 	sum := 0.0
 	for _, v := range vector {
@@ -475,6 +492,7 @@ func normalizeVector(vector []float64) {
 	}
 }
 
+// cosineSimilarity implements the cosine similarity operation.
 func cosineSimilarity(a, b []float64) float64 {
 	n := len(a)
 	if len(b) < n {
@@ -508,6 +526,7 @@ type openAIEmbeddingData struct {
 	Embedding []float64 `json:"embedding"`
 }
 
+// newOpenAIEmbeddingClient implements the new open ai embedding client operation.
 func newOpenAIEmbeddingClient(baseURL string) openAIEmbeddingClient {
 	return openAIEmbeddingClient{
 		baseURL: normalizedEmbeddingBaseURL(baseURL),
@@ -518,6 +537,7 @@ func newOpenAIEmbeddingClient(baseURL string) openAIEmbeddingClient {
 	}
 }
 
+// openAIEmbeddingClient.embed implements the embed operation for the openAIEmbeddingClient receiver.
 func (c openAIEmbeddingClient) embed(inputs []string, model string) ([][]float64, error) {
 	model = strings.TrimSpace(model)
 	if model == "" {
@@ -568,6 +588,7 @@ func (c openAIEmbeddingClient) embed(inputs []string, model string) ([][]float64
 	return vectors, nil
 }
 
+// normalizedEmbeddingBaseURL implements the normalized embedding base url operation.
 func normalizedEmbeddingBaseURL(baseURL string) string {
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {
@@ -579,6 +600,7 @@ func normalizedEmbeddingBaseURL(baseURL string) string {
 	return strings.TrimRight(baseURL, "/")
 }
 
+// firstNonEmptyEnv implements the first non empty env operation.
 func firstNonEmptyEnv(names ...string) string {
 	for _, name := range names {
 		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
@@ -588,6 +610,7 @@ func firstNonEmptyEnv(names ...string) string {
 	return ""
 }
 
+// truncateString implements the truncate string operation.
 func truncateString(value string, limit int) string {
 	if len(value) <= limit {
 		return value
@@ -595,6 +618,7 @@ func truncateString(value string, limit int) string {
 	return value[:limit]
 }
 
+// truncateRunes implements the truncate runes operation.
 func truncateRunes(value string, limit int) string {
 	if limit <= 0 {
 		return ""

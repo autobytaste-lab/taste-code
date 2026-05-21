@@ -21,6 +21,7 @@ const (
 	LlmExecutingTool
 )
 
+// LlmStatus.String returns the string representation used for display and logging.
 func (s LlmStatus) String() string {
 	switch s {
 	case LlmIdle:
@@ -176,6 +177,7 @@ func (s *StatusBar) FormatPlain(maxWidth int) string {
 	}
 }
 
+// StatusBar.sessionDisplay implements the session display operation for the StatusBar receiver.
 func (s *StatusBar) sessionDisplay(aggressive bool) string {
 	if s.SessionID == "" {
 		return "—"
@@ -196,6 +198,7 @@ func (s *StatusBar) sessionDisplay(aggressive bool) string {
 	return prefix + "…"
 }
 
+// StatusBar.composePlain implements the compose plain operation for the StatusBar receiver.
 func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, includeBudget bool) string {
 	total := s.TotalTokens()
 	var tokensBody string
@@ -435,6 +438,7 @@ func formatUSDShort(cost float64) string {
 	return fmt.Sprintf("$%.3f", cost)
 }
 
+// formatStatusTokenSpeed implements the format status token speed operation.
 func formatStatusTokenSpeed(tokensPerSecond float64) string {
 	return formatTokenSpeed(tokensPerSecond)
 }

@@ -94,6 +94,7 @@ func readBranch() string {
 	return readBranchAt("")
 }
 
+// readBranchAt implements the read branch at operation.
 func readBranchAt(cwd string) string {
 	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
 	if cwd != "" {
@@ -115,6 +116,7 @@ func readRecentCommits() []CommitEntry {
 	return readRecentCommitsAt("")
 }
 
+// readRecentCommitsAt implements the read recent commits at operation.
 func readRecentCommitsAt(cwd string) []CommitEntry {
 	cmd := exec.Command("git", "--no-optional-locks", "log", "--oneline", "-n",
 		string(rune('0'+maxRecentCommits)), "--no-decorate")
@@ -135,6 +137,7 @@ func readStagedFiles() []string {
 	return readStagedFilesAt("")
 }
 
+// readStagedFilesAt implements the read staged files at operation.
 func readStagedFilesAt(cwd string) []string {
 	cmd := exec.Command("git", "--no-optional-locks", "diff", "--cached", "--name-only")
 	if cwd != "" {

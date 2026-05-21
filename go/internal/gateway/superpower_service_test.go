@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestBundledSuperpowerCatalogBrainstormingOrder verifies the behavior covered by bundled
+// superpower catalog brainstorming order.
 func TestBundledSuperpowerCatalogBrainstormingOrder(t *testing.T) {
 	catalog := NewBundledSuperpowerCatalog()
 	workflow, ok := catalog.Workflow("brainstorming")
@@ -23,6 +25,8 @@ func TestBundledSuperpowerCatalogBrainstormingOrder(t *testing.T) {
 	}
 }
 
+// TestBundledSuperpowerCatalogRejectsUnknownSkill verifies the behavior covered by bundled
+// superpower catalog rejects unknown skill.
 func TestBundledSuperpowerCatalogRejectsUnknownSkill(t *testing.T) {
 	catalog := NewBundledSuperpowerCatalog()
 	if _, ok := catalog.Workflow("external-demo"); ok {
@@ -30,6 +34,8 @@ func TestBundledSuperpowerCatalogRejectsUnknownSkill(t *testing.T) {
 	}
 }
 
+// TestSuperpowerServiceStartsBrainstormingPerProject verifies the behavior covered by
+// superpower service starts brainstorming per project.
 func TestSuperpowerServiceStartsBrainstormingPerProject(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
@@ -50,6 +56,8 @@ func TestSuperpowerServiceStartsBrainstormingPerProject(t *testing.T) {
 	}
 }
 
+// TestSuperpowerServiceRejectsOutOfOrderMilestone verifies the behavior covered by superpower
+// service rejects out of order milestone.
 func TestSuperpowerServiceRejectsOutOfOrderMilestone(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
@@ -69,6 +77,8 @@ func TestSuperpowerServiceRejectsOutOfOrderMilestone(t *testing.T) {
 	}
 }
 
+// TestSuperpowerServiceRequiresEvidenceForSpecWritten verifies the behavior covered by
+// superpower service requires evidence for spec written.
 func TestSuperpowerServiceRequiresEvidenceForSpecWritten(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
@@ -90,6 +100,8 @@ func TestSuperpowerServiceRequiresEvidenceForSpecWritten(t *testing.T) {
 	}
 }
 
+// TestSuperpowerServiceApprovalClearsGateAndPublishesEvent verifies the behavior covered by
+// superpower service approval clears gate and publishes event.
 func TestSuperpowerServiceApprovalClearsGateAndPublishesEvent(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
@@ -129,6 +141,8 @@ func TestSuperpowerServiceApprovalClearsGateAndPublishesEvent(t *testing.T) {
 	}
 }
 
+// TestSuperpowerServiceTransformerModePayloadStartsBrainstorming verifies the behavior covered
+// by superpower service transformer mode payload starts brainstorming.
 func TestSuperpowerServiceTransformerModePayloadStartsBrainstorming(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()
@@ -148,6 +162,8 @@ func TestSuperpowerServiceTransformerModePayloadStartsBrainstorming(t *testing.T
 	}
 }
 
+// TestSuperpowerServiceTransformerAutoClearsUserReview verifies the behavior covered by
+// superpower service transformer auto clears user review.
 func TestSuperpowerServiceTransformerAutoClearsUserReview(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()

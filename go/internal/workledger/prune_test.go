@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestLedgerPruneDryRunDoesNotRewrite verifies the behavior covered by ledger prune dry run
+// does not rewrite.
 func TestLedgerPruneDryRunDoesNotRewrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	ledger := New(path)
@@ -38,6 +40,7 @@ func TestLedgerPruneDryRunDoesNotRewrite(t *testing.T) {
 	}
 }
 
+// TestLedgerPruneBeforeAndKeepLast verifies the behavior covered by ledger prune before and keep last.
 func TestLedgerPruneBeforeAndKeepLast(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	ledger := New(path)
@@ -74,6 +77,8 @@ func TestLedgerPruneBeforeAndKeepLast(t *testing.T) {
 	}
 }
 
+// TestLedgerPruneRequiresRetentionConstraint verifies the behavior covered by ledger prune
+// requires retention constraint.
 func TestLedgerPruneRequiresRetentionConstraint(t *testing.T) {
 	ledger := New(filepath.Join(t.TempDir(), "events.jsonl"))
 	if _, err := ledger.Append(Event{Type: "team.created"}); err != nil {

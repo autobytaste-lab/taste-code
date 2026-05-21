@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestLedgerAppendReplayFiltersAndLimit verifies the behavior covered by ledger append replay
+// filters and limit.
 func TestLedgerAppendReplayFiltersAndLimit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	ledger := New(path)
@@ -39,6 +41,8 @@ func TestLedgerAppendReplayFiltersAndLimit(t *testing.T) {
 	}
 }
 
+// TestLedgerReplaySkipsInvalidLinesAndAfter verifies the behavior covered by ledger replay
+// skips invalid lines and after.
 func TestLedgerReplaySkipsInvalidLinesAndAfter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	ledger := New(path)

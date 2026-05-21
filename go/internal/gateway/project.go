@@ -13,6 +13,7 @@ type ProjectService struct {
 	clock Clock
 }
 
+// NewProjectService constructs and returns project service.
 func NewProjectService(repo ProjectRepository, clock Clock) *ProjectService {
 	if clock == nil {
 		clock = time.Now
@@ -20,6 +21,7 @@ func NewProjectService(repo ProjectRepository, clock Clock) *ProjectService {
 	return &ProjectService{repo: repo, clock: clock}
 }
 
+// ProjectService.OpenProject opens project for the ProjectService receiver.
 func (s *ProjectService) OpenProject(ctx context.Context, workspacePath, displayName string) (Project, error) {
 	abs, err := filepath.Abs(strings.TrimSpace(workspacePath))
 	if err != nil {
@@ -41,6 +43,7 @@ func (s *ProjectService) OpenProject(ctx context.Context, workspacePath, display
 	return project, s.repo.SaveProject(ctx, project)
 }
 
+// ProjectService.ResolveProjectPath resolves project path for the ProjectService receiver.
 func (s *ProjectService) ResolveProjectPath(ctx context.Context, projectID ProjectID, relativePath string) (string, error) {
 	project, ok, err := s.repo.GetProject(ctx, projectID)
 	if err != nil {
@@ -72,6 +75,7 @@ func (s *ProjectService) ResolveProjectPath(ctx context.Context, projectID Proje
 	return candidate, nil
 }
 
+// verifyProjectPathWithinBoundary implements the verify project path within boundary operation.
 func verifyProjectPathWithinBoundary(candidate, canonicalRoot string) error {
 	if resolved, err := filepath.EvalSymlinks(candidate); err == nil {
 		if !gatewayPathWithinBase(resolved, canonicalRoot) {
@@ -97,6 +101,7 @@ func verifyProjectPathWithinBoundary(candidate, canonicalRoot string) error {
 	}
 }
 
+// gatewayPathWithinBase implements the gateway path within base operation.
 func gatewayPathWithinBase(path, base string) bool {
 	cleanPath := filepath.Clean(path)
 	cleanBase := filepath.Clean(base)

@@ -47,6 +47,7 @@ func DiscoverProjectContextNoGit(cwd, currentDate string) *ProjectContext {
 	return discoverWithContext(cwd, currentDate, false)
 }
 
+// discoverWithContext implements the discover with context operation.
 func discoverWithContext(cwd, currentDate string, withGit bool) *ProjectContext {
 	pc := &ProjectContext{
 		CWD:              cwd,
@@ -98,6 +99,7 @@ func discoverInstructionFiles(cwd string) []ContextFile {
 	return dedupeInstructionFiles(files)
 }
 
+// pushContextFile implements the push context file operation.
 func pushContextFile(files *[]ContextFile, path string) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -128,6 +130,7 @@ func dedupeInstructionFiles(files []ContextFile) []ContextFile {
 	return deduped
 }
 
+// normalizeContent implements the normalize content operation.
 func normalizeContent(content string) string {
 	result := collapseBlankLines(strings.TrimSpace(content))
 	return result
@@ -181,6 +184,7 @@ func readGitDiff(cwd string) *string {
 	return &result
 }
 
+// runGitOutput implements the run git output operation.
 func runGitOutput(cwd string, args ...string) string {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = cwd
@@ -209,28 +213,36 @@ func NewSystemPromptBuilder() *SystemPromptBuilder {
 	}
 }
 
+// SystemPromptBuilder.WithOutputStyle implements the with output style operation for the
+// SystemPromptBuilder receiver.
 func (b *SystemPromptBuilder) WithOutputStyle(name, prompt string) *SystemPromptBuilder {
 	b.OutputStyleName = &name
 	b.OutputStylePrompt = &prompt
 	return b
 }
 
+// SystemPromptBuilder.WithOS implements the with os operation for the SystemPromptBuilder receiver.
 func (b *SystemPromptBuilder) WithOS(osName, osVersion string) *SystemPromptBuilder {
 	b.OSName = &osName
 	b.OSVersion = &osVersion
 	return b
 }
 
+// SystemPromptBuilder.WithProjectContext implements the with project context operation for the
+// SystemPromptBuilder receiver.
 func (b *SystemPromptBuilder) WithProjectContext(pc *ProjectContext) *SystemPromptBuilder {
 	b.ProjectContext = pc
 	return b
 }
 
+// SystemPromptBuilder.WithConfigJSON implements the with config json operation for the
+// SystemPromptBuilder receiver.
 func (b *SystemPromptBuilder) WithConfigJSON(json string) *SystemPromptBuilder {
 	b.ConfigJSON = json
 	return b
 }
 
+// SystemPromptBuilder.AppendSection appends section for the SystemPromptBuilder receiver.
 func (b *SystemPromptBuilder) AppendSection(section string) *SystemPromptBuilder {
 	b.AppendSections = append(b.AppendSections, section)
 	return b
@@ -270,6 +282,8 @@ func (b *SystemPromptBuilder) Render() string {
 	return strings.Join(b.Build(), "\n\n")
 }
 
+// SystemPromptBuilder.environmentSection implements the environment section operation for the
+// SystemPromptBuilder receiver.
 func (b *SystemPromptBuilder) environmentSection() string {
 	cwd := "unknown"
 	date := "unknown"
@@ -309,6 +323,7 @@ func LoadSystemPrompt(cwd, currentDate, osName, osVersion string) []string {
 	return builder.Build()
 }
 
+// renderConfigFromWorkspace implements the render config from workspace operation.
 func renderConfigFromWorkspace(cwd string) string {
 	// Try to load settings.json from the workspace .tastecode directory.
 	settingsPath := filepath.Join(cwd, ".tastecode", "settings.json")
@@ -401,6 +416,7 @@ func renderInstructionFiles(files ...ContextFile) string {
 	return strings.Join(sections, "\n\n")
 }
 
+// describeScope implements the describe scope operation.
 func describeScope(filePath string, files []ContextFile) string {
 	for _, candidate := range files {
 		parent := filepath.Dir(candidate.Path)
@@ -411,6 +427,7 @@ func describeScope(filePath string, files []ContextFile) string {
 	return "workspace"
 }
 
+// describePath implements the describe path operation.
 func describePath(path string) string {
 	base := filepath.Base(path)
 	if base != "" {
@@ -419,6 +436,7 @@ func describePath(path string) string {
 	return path
 }
 
+// truncateContent implements the truncate content operation.
 func truncateContent(content string, remainingChars int) string {
 	hardLimit := min(maxInstructionFileChars, remainingChars)
 	trimmed := strings.TrimSpace(content)
@@ -430,6 +448,7 @@ func truncateContent(content string, remainingChars int) string {
 	return output + "\n\n[truncated]"
 }
 
+// renderInstructionContent implements the render instruction content operation.
 func renderInstructionContent(content string) string {
 	return truncateContent(content, maxInstructionFileChars)
 }
@@ -442,6 +461,7 @@ func getIntroSection(hasOutputStyle bool) string {
 	return "You are an interactive agent that helps users with software engineering tasks.\n\nIMPORTANT: You must NEVER generate or guess URLs for the user unless you are confident that the URLs are for helping the user with programming. You may use URLs provided by the user in their messages or local files."
 }
 
+// getSystemSection implements the get system section operation.
 func getSystemSection() string {
 	items := prependBullets([]string{
 		"All text you output outside of tool use is displayed to the user.",
@@ -457,6 +477,7 @@ func getSystemSection() string {
 	return strings.Join(lines, "\n")
 }
 
+// getDoingTasksSection implements the get doing tasks section operation.
 func getDoingTasksSection() string {
 	items := prependBullets([]string{
 		"Read relevant code before changing it and keep changes tightly scoped to the request.",
@@ -473,10 +494,12 @@ func getDoingTasksSection() string {
 	return strings.Join(lines, "\n")
 }
 
+// getActionsSection implements the get actions section operation.
 func getActionsSection() string {
 	return "# Executing actions with care\nCarefully consider reversibility and blast radius. Local, reversible actions like editing files or running tests are usually fine. Actions that affect shared systems, publish state, delete data, or otherwise have high blast radius should be explicitly authorized by the user or durable workspace instructions."
 }
 
+// renderConfigSection implements the render config section operation.
 func renderConfigSection(configJSON string) string {
 	lines := []string{"# Runtime config"}
 	bullets := prependBullets([]string{fmt.Sprintf("Loaded configuration (JSON):\n%s", configJSON)})

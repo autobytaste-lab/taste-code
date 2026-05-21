@@ -13,6 +13,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 )
 
+// runAcpxCommand implements the run acpx command operation.
 func runAcpxCommand(args []string, format cli.OutputFormat) error {
 	if len(args) == 0 || isAcpxHelpArg(args[0]) {
 		if format == cli.OutputJSON {
@@ -64,6 +65,8 @@ func runAcpxCommand(args []string, format cli.OutputFormat) error {
 		Stderr: os.Stderr,
 	})
 }
+
+// isAcpxHelpArg implements the is acpx help arg operation.
 func isAcpxHelpArg(arg string) bool {
 	switch arg {
 	case "help", "--help", "-h":
@@ -72,6 +75,8 @@ func isAcpxHelpArg(arg string) bool {
 		return false
 	}
 }
+
+// runAcpxRepl implements the run acpx repl operation.
 func runAcpxRepl(args []string, format cli.OutputFormat) error {
 	if len(args) > 0 && isAcpxHelpArg(args[0]) {
 		plan, _ := acpxpkg.BuildReplPlan(nil)
@@ -162,6 +167,8 @@ func runAcpxRepl(args []string, format cli.OutputFormat) error {
 		CWD:            cwd,
 	}, submit)
 }
+
+// acpxReplSlashArgs implements the acpx repl slash args operation.
 func acpxReplSlashArgs(plan acpxpkg.ReplPlan, input string) ([]string, bool) {
 	switch strings.TrimSpace(input) {
 	case "/status":
@@ -174,6 +181,8 @@ func acpxReplSlashArgs(plan acpxpkg.ReplPlan, input string) ([]string, bool) {
 		return nil, false
 	}
 }
+
+// acpxTUIProviderInfo implements the acpx tui provider info operation.
 func acpxTUIProviderInfo(plan acpxpkg.ReplPlan) *tui.BubbleREPLProviderInfo {
 	return &tui.BubbleREPLProviderInfo{
 		Model:          plan.AgentLabel,

@@ -174,6 +174,7 @@ type apiModelPricing struct {
 	cacheReadCostPerMillion     float64
 }
 
+// apiPricingForModel implements the api pricing for model operation.
 func apiPricingForModel(model string) apiModelPricing {
 	norm := strings.ToLower(model)
 	switch {
@@ -188,6 +189,7 @@ func apiPricingForModel(model string) apiModelPricing {
 	}
 }
 
+// defaultAPISonnetTier implements the default api sonnet tier operation.
 func defaultAPISonnetTier() apiModelPricing {
 	return apiModelPricing{
 		inputCostPerMillion:         15.0,
@@ -197,6 +199,7 @@ func defaultAPISonnetTier() apiModelPricing {
 	}
 }
 
+// apiCostForTokens implements the api cost for tokens operation.
 func apiCostForTokens(tokens uint32, usdPerMillion float64) float64 {
 	return float64(tokens) / 1_000_000.0 * usdPerMillion
 }

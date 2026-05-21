@@ -521,6 +521,7 @@ func DiagnosticsFromPublishParams(params interface{}) (string, []LspDiagnostic, 
 	return path, diagnostics, nil
 }
 
+// pathFromURI implements the path from uri operation.
 func pathFromURI(uri string) string {
 	if uri == "" {
 		return ""
@@ -539,6 +540,7 @@ func pathFromURI(uri string) string {
 	return filepath.FromSlash(path)
 }
 
+// severityName implements the severity name operation.
 func severityName(severity int) string {
 	switch severity {
 	case 1:
@@ -554,10 +556,12 @@ func severityName(severity int) string {
 	}
 }
 
+// nowSeconds implements the now seconds operation.
 func nowSeconds() int64 {
 	return time.Now().Unix()
 }
 
+// copyServerState implements the copy server state operation.
 func copyServerState(server *LspServerState) LspServerState {
 	copied := *server
 	if server.Capabilities != nil {

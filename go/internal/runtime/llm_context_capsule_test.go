@@ -14,6 +14,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestLLMContextCapsuleUnitDisabledSkipsProvider verifies the behavior covered by llm context
+// capsule unit disabled skips provider.
 func TestLLMContextCapsuleUnitDisabledSkipsProvider(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +40,8 @@ func TestLLMContextCapsuleUnitDisabledSkipsProvider(t *testing.T) {
 	}
 }
 
+// TestLLMContextCapsuleUnitRejectsInvalidProviderResponse verifies the behavior covered by llm
+// context capsule unit rejects invalid provider response.
 func TestLLMContextCapsuleUnitRejectsInvalidProviderResponse(t *testing.T) {
 	t.Setenv(llmContextCapsulesEnvVar, "1")
 	requests := 0
@@ -64,6 +68,8 @@ func TestLLMContextCapsuleUnitRejectsInvalidProviderResponse(t *testing.T) {
 	}
 }
 
+// TestLLMContextCapsuleUnitCompactedMessagesExcludePreservedRanges verifies the behavior
+// covered by llm context capsule unit compacted messages exclude preserved ranges.
 func TestLLMContextCapsuleUnitCompactedMessagesExcludePreservedRanges(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("compact-a"),
@@ -91,6 +97,8 @@ func TestLLMContextCapsuleUnitCompactedMessagesExcludePreservedRanges(t *testing
 	}
 }
 
+// TestRunTurnIntegrationLLMContextCapsuleCompactsThenStreams verifies the behavior covered by
+// run turn integration llm context capsule compacts then streams.
 func TestRunTurnIntegrationLLMContextCapsuleCompactsThenStreams(t *testing.T) {
 	t.Setenv(llmContextCapsulesEnvVar, "1")
 
@@ -158,6 +166,8 @@ func TestRunTurnIntegrationLLMContextCapsuleCompactsThenStreams(t *testing.T) {
 	}
 }
 
+// newLLMContextCapsuleCompactionSession implements the new llm context capsule compaction
+// session operation.
 func newLLMContextCapsuleCompactionSession(t *testing.T) *session.Session {
 	t.Helper()
 	sess := session.New().WithWorkspaceRoot(t.TempDir())

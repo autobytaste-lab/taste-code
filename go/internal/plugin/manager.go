@@ -95,6 +95,8 @@ func (pm *PluginManager) Register(p Plugin) error {
 	return pm.registerLocked(p)
 }
 
+// PluginManager.registerLocked implements the register locked operation for the PluginManager
+// receiver.
 func (pm *PluginManager) registerLocked(p Plugin) error {
 	if _, exists := pm.plugins[p.Name()]; exists {
 		return fmt.Errorf("plugin already registered: %s", p.Name())
@@ -329,6 +331,7 @@ func (pm *PluginManager) EnabledMCPServerConfigs() []mcp.ServerConfig {
 	return configs
 }
 
+// pluginProviderDisplayName implements the plugin provider display name operation.
 func pluginProviderDisplayName(pluginName, declaredName string) string {
 	pluginName = strings.TrimSpace(pluginName)
 	declaredName = strings.TrimSpace(declaredName)
@@ -341,6 +344,7 @@ func pluginProviderDisplayName(pluginName, declaredName string) string {
 	return fmt.Sprintf("%s: %s", pluginName, declaredName)
 }
 
+// MCPServerConfigFromPluginSpec implements the mcp server config from plugin spec operation.
 func MCPServerConfigFromPluginSpec(name string, spec PluginMcpServerSpec) mcp.ServerConfig {
 	return mcp.ServerConfig{
 		Name:          name,
@@ -356,6 +360,8 @@ func MCPServerConfigFromPluginSpec(name string, spec PluginMcpServerSpec) mcp.Se
 	}
 }
 
+// resolvePluginRelativeMCPServerConfig implements the resolve plugin relative mcp server
+// config operation.
 func resolvePluginRelativeMCPServerConfig(cfg *mcp.ServerConfig, pluginRoot string) {
 	if cfg == nil || strings.TrimSpace(pluginRoot) == "" {
 		return
@@ -364,6 +370,7 @@ func resolvePluginRelativeMCPServerConfig(cfg *mcp.ServerConfig, pluginRoot stri
 	cfg.HeadersHelper = resolvePluginRelativeShellCommand(pluginRoot, cfg.HeadersHelper)
 }
 
+// resolvePluginRelativePathEntry implements the resolve plugin relative path entry operation.
 func resolvePluginRelativePathEntry(pluginRoot, entry string) string {
 	entry = strings.TrimSpace(entry)
 	if entry == "" || isLiteralPluginCommand(entry) {
@@ -375,6 +382,7 @@ func resolvePluginRelativePathEntry(pluginRoot, entry string) string {
 	return filepath.Join(pluginRoot, entry)
 }
 
+// resolvePluginRelativeShellCommand implements the resolve plugin relative shell command operation.
 func resolvePluginRelativeShellCommand(pluginRoot, command string) string {
 	command = strings.TrimSpace(command)
 	if command == "" {
@@ -392,6 +400,7 @@ func resolvePluginRelativeShellCommand(pluginRoot, command string) string {
 	return strings.Join(fields, " ")
 }
 
+// shellQuote implements the shell quote operation.
 func shellQuote(value string) string {
 	if value == "" {
 		return "''"
@@ -402,6 +411,7 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
+// mcpStringValuesFromSecretSpecs implements the mcp string values from secret specs operation.
 func mcpStringValuesFromSecretSpecs(values map[string]PluginMcpSecretSpec) map[string]string {
 	if len(values) == 0 {
 		return nil
@@ -455,6 +465,8 @@ func (pm *PluginManager) InstallFromPath(source string) (*RegisteredPlugin, erro
 	return pm.installFromPathLocked(source, false)
 }
 
+// PluginManager.installFromPathLocked implements the install from path locked operation for
+// the PluginManager receiver.
 func (pm *PluginManager) installFromPathLocked(source string, replace bool) (*RegisteredPlugin, error) {
 	if pm.config == nil {
 		return nil, fmt.Errorf("plugin manager config is required")
@@ -613,6 +625,8 @@ func (pm *PluginManager) Uninstall(target string) (*RegisteredPlugin, error) {
 	return rp, nil
 }
 
+// PluginManager.removeInstalledPluginLocked implements the remove installed plugin locked
+// operation for the PluginManager receiver.
 func (pm *PluginManager) removeInstalledPluginLocked(rp *RegisteredPlugin) error {
 	if err := rp.Cleanup(); err != nil {
 		return err
@@ -627,6 +641,7 @@ func (pm *PluginManager) removeInstalledPluginLocked(rp *RegisteredPlugin) error
 	return nil
 }
 
+// PluginManager.setEnabled implements the set enabled operation for the PluginManager receiver.
 func (pm *PluginManager) setEnabled(target string, enabled bool) (*RegisteredPlugin, error) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
@@ -649,6 +664,8 @@ func (pm *PluginManager) setEnabled(target string, enabled bool) (*RegisteredPlu
 	return rp, nil
 }
 
+// PluginManager.findRegisteredPluginLocked implements the find registered plugin locked
+// operation for the PluginManager receiver.
 func (pm *PluginManager) findRegisteredPluginLocked(target string) (*RegisteredPlugin, error) {
 	target = strings.TrimSpace(target)
 	for id, p := range pm.plugins {
@@ -739,17 +756,26 @@ func NewLogPlugin(logger Logger) *LogPlugin {
 	}
 }
 
-func (p *LogPlugin) Name() string        { return p.name }
-func (p *LogPlugin) Description() string { return "Logs all lifecycle events" }
-func (p *LogPlugin) Version() string     { return "1.0.0" }
-func (p *LogPlugin) Enabled() bool       { return p.enabled }
+// LogPlugin.Name implements the name operation for the LogPlugin receiver.
+func (p *LogPlugin) Name() string { return p.name }
 
+// LogPlugin.Description implements the description operation for the LogPlugin receiver.
+func (p *LogPlugin) Description() string { return "Logs all lifecycle events" }
+
+// LogPlugin.Version implements the version operation for the LogPlugin receiver.
+func (p *LogPlugin) Version() string { return "1.0.0" }
+
+// LogPlugin.Enabled implements the enabled operation for the LogPlugin receiver.
+func (p *LogPlugin) Enabled() bool { return p.enabled }
+
+// LogPlugin.OnHook implements the on hook operation for the LogPlugin receiver.
 func (p *LogPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
 	msg := fmt.Sprintf("[hook:%s] %v", hook, data)
 	p.logger.Log(msg)
 	return nil
 }
 
+// LogPlugin.Cleanup implements the cleanup operation for the LogPlugin receiver.
 func (p *LogPlugin) Cleanup() error { return nil }
 
 // MetricsPlugin collects basic metrics about plugin activity.
@@ -771,11 +797,19 @@ func NewMetricsPlugin() *MetricsPlugin {
 	}
 }
 
-func (p *MetricsPlugin) Name() string        { return p.name }
-func (p *MetricsPlugin) Description() string { return "Collects plugin activity metrics" }
-func (p *MetricsPlugin) Version() string     { return "1.0.0" }
-func (p *MetricsPlugin) Enabled() bool       { return p.enabled }
+// MetricsPlugin.Name implements the name operation for the MetricsPlugin receiver.
+func (p *MetricsPlugin) Name() string { return p.name }
 
+// MetricsPlugin.Description implements the description operation for the MetricsPlugin receiver.
+func (p *MetricsPlugin) Description() string { return "Collects plugin activity metrics" }
+
+// MetricsPlugin.Version implements the version operation for the MetricsPlugin receiver.
+func (p *MetricsPlugin) Version() string { return "1.0.0" }
+
+// MetricsPlugin.Enabled implements the enabled operation for the MetricsPlugin receiver.
+func (p *MetricsPlugin) Enabled() bool { return p.enabled }
+
+// MetricsPlugin.OnHook implements the on hook operation for the MetricsPlugin receiver.
 func (p *MetricsPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -787,6 +821,7 @@ func (p *MetricsPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) 
 	return nil
 }
 
+// MetricsPlugin.Cleanup implements the cleanup operation for the MetricsPlugin receiver.
 func (p *MetricsPlugin) Cleanup() error { return nil }
 
 // HookStats returns the count of calls per hook.
@@ -812,6 +847,7 @@ func allHooks() []LifecycleHook {
 	}
 }
 
+// isTestError implements the is test error operation.
 func isTestError(err error) bool {
 	if err == nil {
 		return false
@@ -865,6 +901,7 @@ func resolveEntry(root, entry string) string {
 	return filepath.Join(root, entry)
 }
 
+// readPluginManifest implements the read plugin manifest operation.
 func readPluginManifest(dir string) (PluginManifest, error) {
 	manifestPath := findManifestPath(dir)
 	if manifestPath == "" {
@@ -884,6 +921,7 @@ func readPluginManifest(dir string) (PluginManifest, error) {
 	return manifest, nil
 }
 
+// validatePluginManifest implements the validate plugin manifest operation.
 func validatePluginManifest(root string, manifest PluginManifest) error {
 	seenPermissions := make(map[string]struct{}, len(manifest.Permissions))
 	for _, permission := range manifest.Permissions {
@@ -942,6 +980,7 @@ func validatePluginManifest(root string, manifest PluginManifest) error {
 	return nil
 }
 
+// validatePluginCommandEntry implements the validate plugin command entry operation.
 func validatePluginCommandEntry(root, entry, kind string) error {
 	entry = strings.TrimSpace(entry)
 	if entry == "" {
@@ -967,10 +1006,12 @@ func validatePluginCommandEntry(root, entry, kind string) error {
 	return nil
 }
 
+// isLiteralPluginCommand implements the is literal plugin command operation.
 func isLiteralPluginCommand(entry string) bool {
 	return !strings.HasPrefix(entry, "./") && !strings.HasPrefix(entry, "../") && !filepath.IsAbs(entry)
 }
 
+// safePluginDirName implements the safe plugin dir name operation.
 func safePluginDirName(name string) string {
 	name = filepath.Base(strings.TrimSpace(name))
 	var b strings.Builder
@@ -995,6 +1036,7 @@ func safePluginDirName(name string) string {
 	return cleaned
 }
 
+// copyPluginDirectory implements the copy plugin directory operation.
 func copyPluginDirectory(source, target string) error {
 	sourceInfo, err := os.Lstat(source)
 	if err != nil {
@@ -1032,6 +1074,7 @@ func copyPluginDirectory(source, target string) error {
 	})
 }
 
+// copyRegularFile implements the copy regular file operation.
 func copyRegularFile(source, target string, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return err
@@ -1052,6 +1095,7 @@ func copyRegularFile(source, target string, perm os.FileMode) error {
 	return out.Close()
 }
 
+// pathWithin implements the path within operation.
 func pathWithin(root, child string) bool {
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
@@ -1068,6 +1112,7 @@ func pathWithin(root, child string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
+// removeString implements the remove string operation.
 func removeString(values []string, target string) []string {
 	filtered := values[:0]
 	for _, value := range values {
@@ -1097,6 +1142,8 @@ type PluginRegistryEntry struct {
 	Source      string `json:"source,omitempty"`
 }
 
+// PluginRegistryEntry.DisplayName implements the display name operation for the
+// PluginRegistryEntry receiver.
 func (e PluginRegistryEntry) DisplayName() string {
 	if strings.TrimSpace(e.ID) != "" {
 		return e.ID
@@ -1108,6 +1155,7 @@ type pluginRegistryFile struct {
 	Plugins []PluginRegistryEntry `json:"plugins"`
 }
 
+// NewManagerConfig constructs and returns manager config.
 func NewManagerConfig(configHome string) *ManagerConfig {
 	return &ManagerConfig{
 		ConfigHome:     configHome,
@@ -1117,6 +1165,7 @@ func NewManagerConfig(configHome string) *ManagerConfig {
 	}
 }
 
+// readPluginRegistry implements the read plugin registry operation.
 func readPluginRegistry(path string) ([]PluginRegistryEntry, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -1140,6 +1189,7 @@ func readPluginRegistry(path string) ([]PluginRegistryEntry, error) {
 	return entries, nil
 }
 
+// findPluginRegistryEntry implements the find plugin registry entry operation.
 func findPluginRegistryEntry(entries []PluginRegistryEntry, target string) (PluginRegistryEntry, bool) {
 	target = strings.TrimSpace(target)
 	for _, entry := range entries {
@@ -1194,6 +1244,8 @@ func (pm *PluginManager) discoverDirectory(dir string, kind PluginKind) ([]*Regi
 	return plugins, failures
 }
 
+// PluginManager.loadPluginDirectoryLocked implements the load plugin directory locked
+// operation for the PluginManager receiver.
 func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) (*RegisteredPlugin, *PluginLoadFailure) {
 	manifestPath := findManifestPath(dir)
 	if manifestPath == "" {

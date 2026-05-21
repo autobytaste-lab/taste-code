@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// TestClassifyGitHubRepositoryURL verifies the behavior covered by classify git hub repository url.
 func TestClassifyGitHubRepositoryURL(t *testing.T) {
 	proposal, err := BuildProposal(ProposalInput{
 		SourceURL: "https://github.com/modelcontextprotocol/servers",
@@ -37,6 +38,8 @@ func TestClassifyGitHubRepositoryURL(t *testing.T) {
 	}
 }
 
+// TestClassifyRemoteDocsURLWithExplicitEndpoint verifies the behavior covered by classify
+// remote docs url with explicit endpoint.
 func TestClassifyRemoteDocsURLWithExplicitEndpoint(t *testing.T) {
 	proposal, err := BuildProposal(ProposalInput{
 		SourceURL: "https://docs.example.com/mcp",
@@ -59,6 +62,8 @@ func TestClassifyRemoteDocsURLWithExplicitEndpoint(t *testing.T) {
 	}
 }
 
+// TestClassifyLocalOnlyDocsDoesNotAutoAdd verifies the behavior covered by classify local only
+// docs does not auto add.
 func TestClassifyLocalOnlyDocsDoesNotAutoAdd(t *testing.T) {
 	_, err := BuildProposal(ProposalInput{
 		SourceURL: "https://docs.example.com/local-mcp",
@@ -72,6 +77,8 @@ func TestClassifyLocalOnlyDocsDoesNotAutoAdd(t *testing.T) {
 	}
 }
 
+// TestRegistryUpsertsMCPClientWithoutSecrets verifies the behavior covered by registry upserts
+// mcp client without secrets.
 func TestRegistryUpsertsMCPClientWithoutSecrets(t *testing.T) {
 	path := t.TempDir() + "/mcp-connect-clients.json"
 	registry := NewRegistry(path)
@@ -117,6 +124,8 @@ func TestRegistryUpsertsMCPClientWithoutSecrets(t *testing.T) {
 	}
 }
 
+// TestRegistryUpsertUpdatesExistingEntry verifies the behavior covered by registry upsert
+// updates existing entry.
 func TestRegistryUpsertUpdatesExistingEntry(t *testing.T) {
 	path := t.TempDir() + "/mcp-connect-clients.json"
 	registry := NewRegistry(path)
@@ -145,6 +154,8 @@ func TestRegistryUpsertUpdatesExistingEntry(t *testing.T) {
 	}
 }
 
+// TestServiceConfirmWritesSettingsAndCreatesNotConnectedEntry verifies the behavior covered by
+// service confirm writes settings and creates not connected entry.
 func TestServiceConfirmWritesSettingsAndCreatesNotConnectedEntry(t *testing.T) {
 	dir := t.TempDir()
 	settingsPath := dir + "/settings.json"
@@ -189,6 +200,8 @@ func TestServiceConfirmWritesSettingsAndCreatesNotConnectedEntry(t *testing.T) {
 	}
 }
 
+// TestServerConfigFromEntryFallsBackToTransportSummary verifies the behavior covered by server
+// config from entry falls back to transport summary.
 func TestServerConfigFromEntryFallsBackToTransportSummary(t *testing.T) {
 	cfg, ok := ServerConfigFromEntry(ClientEntry{
 		ID:               "mcp-client-docs",
@@ -205,8 +218,11 @@ func TestServerConfigFromEntryFallsBackToTransportSummary(t *testing.T) {
 
 type fakeTester struct{ result ConnectionResult }
 
+// fakeTester.Test verifies the behavior covered by test for the fakeTester receiver.
 func (f fakeTester) Test(serverKey string) ConnectionResult { return f.result }
 
+// TestServiceConnectReportsMissingCredentialsWithoutSecretLeak verifies the behavior covered
+// by service connect reports missing credentials without secret leak.
 func TestServiceConnectReportsMissingCredentialsWithoutSecretLeak(t *testing.T) {
 	dir := t.TempDir()
 	settingsPath := dir + "/settings.json"

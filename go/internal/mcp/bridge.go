@@ -19,6 +19,7 @@ const (
 	StatusError
 )
 
+// McpConnectionStatus.String returns the string representation used for display and logging.
 func (s McpConnectionStatus) String() string {
 	switch s {
 	case StatusDisconnected:
@@ -65,6 +66,7 @@ type McpServerState struct {
 // Default stale MCP server TTL: 30 minutes in seconds.
 const defaultMCPStaleTTLSecs = 1800
 
+// mcpNowUnix implements the mcp now unix operation.
 func mcpNowUnix() int64 {
 	return time.Now().Unix()
 }

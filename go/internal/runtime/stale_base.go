@@ -17,6 +17,7 @@ const (
 	BaseNotAGitRepo
 )
 
+// BaseCommitState.String returns the string representation used for display and logging.
 func (s BaseCommitState) String() string {
 	switch s {
 	case BaseMatches:
@@ -38,10 +39,12 @@ type BaseCommitSource struct {
 	Value string
 }
 
+// NewBaseCommitSourceFlag constructs and returns base commit source flag.
 func NewBaseCommitSourceFlag(value string) *BaseCommitSource {
 	return &BaseCommitSource{Type: "flag", Value: value}
 }
 
+// NewBaseCommitSourceFile constructs and returns base commit source file.
 func NewBaseCommitSourceFile(value string) *BaseCommitSource {
 	return &BaseCommitSource{Type: "file", Value: value}
 }
@@ -109,10 +112,12 @@ func FormatStaleBaseWarning(state BaseCommitState) string {
 	}
 }
 
+// resolveHeadSHA implements the resolve head sha operation.
 func resolveHeadSHA(cwd string) string {
 	return resolveRev(cwd, "HEAD")
 }
 
+// resolveRev implements the resolve rev operation.
 func resolveRev(cwd, rev string) string {
 	output, err := exec.Command("git", "rev-parse", rev).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(output)) == "" {

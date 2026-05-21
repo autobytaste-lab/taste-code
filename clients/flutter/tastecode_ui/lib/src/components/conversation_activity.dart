@@ -309,22 +309,32 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final failed = display.status == TurnActivityStatus.failed;
     final success = display.status == TurnActivityStatus.success;
     final latestTool = display.tools.isEmpty ? null : display.tools.last.tool;
-    final statusColor = failed
-        ? tcRed
-        : running
-            ? tcToolRunningText
-            : success
-                ? tcGreen
-                : tcMuted;
-    final titleColor = failed
-        ? tcRed
-        : running
-            ? tcToolRunningText
-            : success
-                ? tcToolDoneText
-                : tcMuted;
-    final hasExpandedDetails = widget.allowExpandedDetails &&
+    final palette = context.tcPalette;
+    final neutralToolDisplay = palette.brightness == Brightness.light;
+    final statusColor = neutralToolDisplay
+        ? palette.toolDoneText
+        : failed
+            ? tcRed
+            : running
+                ? tcToolRunningText
+                : success
+                    ? tcGreen
+                    : tcMuted;
+    final titleColor = neutralToolDisplay
+        ? (running ? palette.toolRunningText : palette.toolDoneText)
+        : failed
+            ? tcRed
+            : running
+                ? tcToolRunningText
+                : success
+                    ? tcToolDoneText
+                    : tcMuted;
+    final hasExpandedDetails = !neutralToolDisplay &&
+        widget.allowExpandedDetails &&
         (display.tools.isNotEmpty || display.changedFiles.isNotEmpty);
+    final collapsedLabel = neutralToolDisplay
+        ? _neutralTurnActivityLabel(display.collapsedLabel)
+        : display.collapsedLabel;
     final changedFiles = display.changedFiles.take(8).toList();
     final extraFiles = display.changedFiles.length - changedFiles.length;
     final imageRefs = _toolImageAssetRefs(
@@ -357,14 +367,16 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
             Row(
               key: const ValueKey('turn-activity-summary-row'),
               children: [
-                Icon(
-                  _expanded
-                      ? Icons.keyboard_arrow_down
-                      : Icons.keyboard_arrow_right,
-                  size: 12,
-                  color: context.tcPalette.muted,
-                ),
-                const SizedBox(width: 4),
+                if (hasExpandedDetails) ...[
+                  Icon(
+                    _expanded
+                        ? Icons.keyboard_arrow_down
+                        : Icons.keyboard_arrow_right,
+                    size: 12,
+                    color: context.tcPalette.muted,
+                  ),
+                  const SizedBox(width: 4),
+                ],
                 Icon(
                   latestTool == null
                       ? Icons.difference_outlined
@@ -376,7 +388,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 Expanded(
                   child: toolLoopActive
                       ? _RunningToolRevealText(
-                          display.collapsedLabel,
+                          collapsedLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -386,7 +398,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                           ),
                         )
                       : Text(
-                          display.collapsedLabel,
+                          collapsedLabel,
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
@@ -500,6 +512,18 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       ),
     );
   }
+}
+
+String _neutralTurnActivityLabel(String label) {
+  final parts = label.split(' · ').map((part) => part.trim()).where((part) {
+    final normalized = part.toLowerCase();
+    return normalized != 'success' &&
+        normalized != 'failed' &&
+        normalized != 'fail' &&
+        normalized != 'failure' &&
+        normalized != 'error';
+  }).toList();
+  return parts.isEmpty ? label : parts.join(' · ');
 }
 
 class _SummaryPill extends StatelessWidget {

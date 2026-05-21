@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestNewTextDeltaEvent verifies the behavior covered by new text delta event.
 func TestNewTextDeltaEvent(t *testing.T) {
 	e := NewTextDeltaEvent("hello world")
 	if e.Type != EventTextDelta {
@@ -21,6 +22,7 @@ func TestNewTextDeltaEvent(t *testing.T) {
 	}
 }
 
+// TestNewReasoningDeltaEvent verifies the behavior covered by new reasoning delta event.
 func TestNewReasoningDeltaEvent(t *testing.T) {
 	e := NewReasoningDeltaEvent("thinking")
 	if e.Type != EventReasoningDelta {
@@ -34,6 +36,7 @@ func TestNewReasoningDeltaEvent(t *testing.T) {
 	}
 }
 
+// TestNewToolUseEvent verifies the behavior covered by new tool use event.
 func TestNewToolUseEvent(t *testing.T) {
 	e := NewToolUseEvent("tool-1", "bash", "ls -la")
 	if e.Type != EventToolUse {
@@ -53,6 +56,7 @@ func TestNewToolUseEvent(t *testing.T) {
 	}
 }
 
+// TestNewUsageEvent verifies the behavior covered by new usage event.
 func TestNewUsageEvent(t *testing.T) {
 	usage := TokenUsage{InputTokens: 100, OutputTokens: 50, TotalTokens: 150}
 	e := NewUsageEvent(usage)
@@ -67,6 +71,7 @@ func TestNewUsageEvent(t *testing.T) {
 	}
 }
 
+// TestNewPromptCacheEvent verifies the behavior covered by new prompt cache event.
 func TestNewPromptCacheEvent(t *testing.T) {
 	pce := PromptCacheEvent{Unexpected: false, Reason: "normal"}
 	e := NewPromptCacheEvent(pce)
@@ -81,6 +86,7 @@ func TestNewPromptCacheEvent(t *testing.T) {
 	}
 }
 
+// TestNewAutoCompactionEvent verifies the behavior covered by new auto compaction event.
 func TestNewAutoCompactionEvent(t *testing.T) {
 	compaction := AutoCompactionEvent{RemovedMessageCount: 3, Reason: "emergency"}
 	e := NewAutoCompactionEvent(compaction)
@@ -95,6 +101,7 @@ func TestNewAutoCompactionEvent(t *testing.T) {
 	}
 }
 
+// TestNewMessageStopEvent verifies the behavior covered by new message stop event.
 func TestNewMessageStopEvent(t *testing.T) {
 	e := NewMessageStopEvent()
 	if e.Type != EventMessageStop {
@@ -105,6 +112,7 @@ func TestNewMessageStopEvent(t *testing.T) {
 	}
 }
 
+// TestEventTypeConstants verifies the behavior covered by event type constants.
 func TestEventTypeConstants(t *testing.T) {
 	expected := []EventType{
 		EventTextDelta, EventReasoningDelta, EventToolUse, EventUsage,
@@ -118,6 +126,7 @@ func TestEventTypeConstants(t *testing.T) {
 	}
 }
 
+// TestAutoCompactionEvent verifies the behavior covered by auto compaction event.
 func TestAutoCompactionEvent(t *testing.T) {
 	ace := AutoCompactionEvent{RemovedMessageCount: 5}
 	if ace.RemovedMessageCount != 5 {
@@ -125,6 +134,7 @@ func TestAutoCompactionEvent(t *testing.T) {
 	}
 }
 
+// TestTurnSummary verifies the behavior covered by turn summary.
 func TestTurnSummary(t *testing.T) {
 	usage := TokenUsage{InputTokens: 200, OutputTokens: 100, TotalTokens: 300}
 	ace := &AutoCompactionEvent{RemovedMessageCount: 3}
@@ -148,6 +158,7 @@ func TestTurnSummary(t *testing.T) {
 	}
 }
 
+// TestAssistantEvent_JSONRoundTrip verifies the behavior covered by assistant event json round trip.
 func TestAssistantEvent_JSONRoundTrip(t *testing.T) {
 	e := NewToolUseEvent("t-1", "read_file", `{"path":"test.go"}`)
 	data, err := json.Marshal(e)
@@ -164,6 +175,8 @@ func TestAssistantEvent_JSONRoundTrip(t *testing.T) {
 	}
 }
 
+// TestAssistantEvent_JSONRoundTrip_Usage verifies the behavior covered by assistant event json
+// round trip usage.
 func TestAssistantEvent_JSONRoundTrip_Usage(t *testing.T) {
 	usage := TokenUsage{InputTokens: 50, OutputTokens: 25, CacheReadInput: 10}
 	e := NewUsageEvent(usage)

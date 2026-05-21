@@ -16,6 +16,7 @@ const (
 	ServerFailed                       // Unavailable
 )
 
+// ServerStatus.String returns the string representation used for display and logging.
 func (s ServerStatus) String() string {
 	switch s {
 	case ServerHealthy:
@@ -49,6 +50,7 @@ const (
 	PluginStopped
 )
 
+// PluginState.String returns the string representation used for display and logging.
 func (s PluginState) String() string {
 	switch s {
 	case PluginUnconfigured:
@@ -347,6 +349,7 @@ const (
 	EventShutdown
 )
 
+// LifecycleEvent.String returns the string representation used for display and logging.
 func (e LifecycleEvent) String() string {
 	switch e {
 	case EventConfigValidated:

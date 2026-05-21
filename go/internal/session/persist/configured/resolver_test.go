@@ -9,6 +9,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 )
 
+// TestResolverDefaultsToJSONL verifies the behavior covered by resolver defaults to jsonl.
 func TestResolverDefaultsToJSONL(t *testing.T) {
 	workspace := t.TempDir()
 	resolver := NewResolver(config.SessionPersistenceConfig{}, workspace)
@@ -27,6 +28,8 @@ func TestResolverDefaultsToJSONL(t *testing.T) {
 	}
 }
 
+// TestResolverSelectsSQLiteAndImportsJSONL verifies the behavior covered by resolver selects
+// sq lite and imports jsonl.
 func TestResolverSelectsSQLiteAndImportsJSONL(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -61,6 +64,8 @@ func TestResolverSelectsSQLiteAndImportsJSONL(t *testing.T) {
 	}
 }
 
+// TestResolverPostgresRequiresDSNEnv verifies the behavior covered by resolver postgres
+// requires dsn env.
 func TestResolverPostgresRequiresDSNEnv(t *testing.T) {
 	t.Setenv(config.DefaultSessionPersistencePostgresDsnEnv, "")
 	resolver := NewResolver(config.SessionPersistenceConfig{Backend: persist.BackendPostgres}, t.TempDir())

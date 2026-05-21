@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 )
 
+// Server.handleLogs implements the handle logs operation for the Server receiver.
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -98,6 +99,7 @@ type logRequestScope struct {
 	agentIDs      map[string]bool
 }
 
+// Server.logRequestScope implements the log request scope operation for the Server receiver.
 func (s *Server) logRequestScope(r *http.Request) logRequestScope {
 	scope := logRequestScope{agentIDs: map[string]bool{}}
 	if r != nil {
@@ -130,14 +132,18 @@ func (s *Server) logRequestScope(r *http.Request) logRequestScope {
 	return scope
 }
 
+// logRequestScope.active implements the active operation for the logRequestScope receiver.
 func (s logRequestScope) active() bool {
 	return s.chatID != "" || s.sessionID != ""
 }
 
+// logRequestScope.primarySessionID implements the primary session id operation for the
+// logRequestScope receiver.
 func (s logRequestScope) primarySessionID() string {
 	return strings.TrimSpace(s.sessionID)
 }
 
+// logRequestScope.sessionIDs implements the session i ds operation for the logRequestScope receiver.
 func (s logRequestScope) sessionIDs() []string {
 	if strings.TrimSpace(s.sessionID) == "" {
 		return nil
@@ -145,6 +151,7 @@ func (s logRequestScope) sessionIDs() []string {
 	return []string{strings.TrimSpace(s.sessionID)}
 }
 
+// logRequestScope.matches implements the matches operation for the logRequestScope receiver.
 func (s logRequestScope) matches(line logLineDTO, source logSource) bool {
 	if !s.active() {
 		return true
@@ -176,6 +183,7 @@ type logSource struct {
 	SessionID string
 }
 
+// candidateLogSources implements the candidate log sources operation.
 func candidateLogSources(cfg Config, scopedSessionIDs []string) []logSource {
 	seen := map[string]bool{}
 	sources := make([]logSource, 0, 6)
@@ -213,6 +221,7 @@ func candidateLogSources(cfg Config, scopedSessionIDs []string) []logSource {
 	return sources
 }
 
+// tailLogLines implements the tail log lines operation.
 func tailLogLines(path string, maxLines int, maxBytes int64) ([]string, error) {
 	if maxLines <= 0 {
 		return nil, nil
@@ -256,6 +265,7 @@ func tailLogLines(path string, maxLines int, maxBytes int64) ([]string, error) {
 	return lines, nil
 }
 
+// parseLogLineDTO implements the parse log line dto operation.
 func parseLogLineDTO(source logSource, line string) logLineDTO {
 	dto := logLineDTO{
 		Kind:      source.Kind,
@@ -283,6 +293,7 @@ func parseLogLineDTO(source logSource, line string) logLineDTO {
 	return dto
 }
 
+// compactLogFields implements the compact log fields operation.
 func compactLogFields(parsed map[string]interface{}) map[string]string {
 	keys := []string{
 		"tool", "tool_name", "toolName", "command", "path", "file", "cwd",
@@ -306,6 +317,7 @@ func compactLogFields(parsed map[string]interface{}) map[string]string {
 	return fields
 }
 
+// firstLogString implements the first log string operation.
 func firstLogString(parsed map[string]interface{}, keys ...string) string {
 	for _, key := range keys {
 		if value, ok := parsed[key]; ok {
@@ -318,6 +330,7 @@ func firstLogString(parsed map[string]interface{}, keys ...string) string {
 	return ""
 }
 
+// previewLogMessage implements the preview log message operation.
 func previewLogMessage(line string) string {
 	line = strings.TrimSpace(line)
 	if len(line) > 160 {

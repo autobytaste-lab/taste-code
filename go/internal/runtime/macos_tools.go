@@ -60,12 +60,14 @@ type macOSVMServiceScreenshotInput struct {
 	OpenAfter      bool   `json:"open_after,omitempty"`
 }
 
+// handleMacOSSystemProfilerBuiltin implements the handle mac os system profiler builtin operation.
 func handleMacOSSystemProfilerBuiltin(input string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return handleMacOSSystemProfiler(ctx, input)
 }
 
+// handleMacOSSpotlightSearchBuiltin implements the handle mac os spotlight search builtin operation.
 func handleMacOSSpotlightSearchBuiltin(input string) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -76,10 +78,12 @@ func handleMacOSSpotlightSearchBuiltin(input string) (string, error) {
 	return handleMacOSSpotlightSearch(ctx, input, cwd)
 }
 
+// handleMacOSAppListBuiltin implements the handle mac os app list builtin operation.
 func handleMacOSAppListBuiltin(input string) (string, error) {
 	return handleMacOSAppList(input)
 }
 
+// handleMacOSOpenBuiltin implements the handle mac os open builtin operation.
 func handleMacOSOpenBuiltin(input string) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -90,6 +94,7 @@ func handleMacOSOpenBuiltin(input string) (string, error) {
 	return handleMacOSOpen(ctx, input, cwd)
 }
 
+// handleMacOSScreenRecordBuiltin implements the handle mac os screen record builtin operation.
 func handleMacOSScreenRecordBuiltin(input string) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -100,6 +105,8 @@ func handleMacOSScreenRecordBuiltin(input string) (string, error) {
 	return handleMacOSScreenRecord(ctx, input, cwd)
 }
 
+// handleMacOSVMServiceScreenshotBuiltin implements the handle mac osvm service screenshot
+// builtin operation.
 func handleMacOSVMServiceScreenshotBuiltin(input string) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -110,6 +117,7 @@ func handleMacOSVMServiceScreenshotBuiltin(input string) (string, error) {
 	return handleMacOSVMServiceScreenshot(ctx, input, cwd)
 }
 
+// handleMacOSSystemProfiler implements the handle mac os system profiler operation.
 func handleMacOSSystemProfiler(ctx context.Context, input string) (string, error) {
 	if err := requireDarwinTool("macos_system_profiler"); err != nil {
 		return "", err
@@ -165,6 +173,7 @@ func handleMacOSSystemProfiler(ctx context.Context, input string) (string, error
 	})
 }
 
+// handleMacOSSpotlightSearch implements the handle mac os spotlight search operation.
 func handleMacOSSpotlightSearch(ctx context.Context, input string, baseDir string) (string, error) {
 	if err := requireDarwinTool("macos_spotlight_search"); err != nil {
 		return "", err
@@ -208,6 +217,7 @@ func handleMacOSSpotlightSearch(ctx context.Context, input string, baseDir strin
 	})
 }
 
+// handleMacOSAppList implements the handle mac os app list operation.
 func handleMacOSAppList(input string) (string, error) {
 	if err := requireDarwinTool("macos_app_list"); err != nil {
 		return "", err
@@ -262,6 +272,7 @@ func handleMacOSAppList(input string) (string, error) {
 	})
 }
 
+// handleMacOSOpen implements the handle mac os open operation.
 func handleMacOSOpen(ctx context.Context, input string, baseDir string) (string, error) {
 	if err := requireDarwinTool("macos_open"); err != nil {
 		return "", err
@@ -307,6 +318,7 @@ func handleMacOSOpen(ctx context.Context, input string, baseDir string) (string,
 	})
 }
 
+// handleMacOSScreenRecord implements the handle mac os screen record operation.
 func handleMacOSScreenRecord(ctx context.Context, input string, baseDir string) (string, error) {
 	if err := requireDarwinTool("macos_screen_record"); err != nil {
 		return "", err
@@ -384,6 +396,7 @@ func handleMacOSScreenRecord(ctx context.Context, input string, baseDir string) 
 	})
 }
 
+// handleMacOSVMServiceScreenshot implements the handle mac osvm service screenshot operation.
 func handleMacOSVMServiceScreenshot(ctx context.Context, input string, baseDir string) (string, error) {
 	if err := requireDarwinTool("macos_vm_service_screenshot"); err != nil {
 		return "", err
@@ -481,6 +494,7 @@ func ImagePathsForToolResult(toolName string, output string) []string {
 	}
 }
 
+// imagePathsFromToolOutput implements the image paths from tool output operation.
 func imagePathsFromToolOutput(output string, keys ...string) []string {
 	output = strings.TrimSpace(output)
 	if output == "" {
@@ -510,6 +524,7 @@ func imagePathsFromToolOutput(output string, keys ...string) []string {
 	return paths
 }
 
+// macOSVMServiceScreenshotImagePaths implements the mac osvm service screenshot image paths operation.
 func macOSVMServiceScreenshotImagePaths(output string) []string {
 	return imagePathsFromToolOutput(output, "output_path")
 }
@@ -519,6 +534,7 @@ type vmServiceRPCClient struct {
 	nextID int64
 }
 
+// newVMServiceRPCClient implements the new vm service rpc client operation.
 func newVMServiceRPCClient(ctx context.Context, wsURI string) (*vmServiceRPCClient, error) {
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURI, nil)
 	if err != nil {
@@ -527,12 +543,14 @@ func newVMServiceRPCClient(ctx context.Context, wsURI string) (*vmServiceRPCClie
 	return &vmServiceRPCClient{conn: conn}, nil
 }
 
+// vmServiceRPCClient.close implements the close operation for the vmServiceRPCClient receiver.
 func (c *vmServiceRPCClient) close() {
 	if c != nil && c.conn != nil {
 		_ = c.conn.Close()
 	}
 }
 
+// vmServiceRPCClient.call implements the call operation for the vmServiceRPCClient receiver.
 func (c *vmServiceRPCClient) call(ctx context.Context, method string, params map[string]interface{}) (map[string]interface{}, error) {
 	if c == nil || c.conn == nil {
 		return nil, fmt.Errorf("VM Service client is not connected")
@@ -570,6 +588,7 @@ func (c *vmServiceRPCClient) call(ctx context.Context, method string, params map
 	}
 }
 
+// jsonNumberInt64 implements the json number int 64 operation.
 func jsonNumberInt64(value interface{}) (int64, bool) {
 	switch v := value.(type) {
 	case float64:
@@ -586,6 +605,7 @@ func jsonNumberInt64(value interface{}) (int64, bool) {
 	}
 }
 
+// firstVMServiceIsolateID implements the first vm service isolate id operation.
 func firstVMServiceIsolateID(vm map[string]interface{}) (string, error) {
 	is, ok := vm["isolates"].([]interface{})
 	if !ok || len(is) == 0 {
@@ -605,6 +625,7 @@ func firstVMServiceIsolateID(vm map[string]interface{}) (string, error) {
 	return "", fmt.Errorf("VM Service getVM returned isolates without ids")
 }
 
+// extractVMServiceScreenshotBase64 implements the extract vm service screenshot base 64 operation.
 func extractVMServiceScreenshotBase64(result map[string]interface{}) (string, error) {
 	for _, key := range []string{"screenshot", "data", "image"} {
 		if value, ok := result[key].(string); ok && strings.TrimSpace(value) != "" {
@@ -617,6 +638,7 @@ func extractVMServiceScreenshotBase64(result map[string]interface{}) (string, er
 	return "", fmt.Errorf("VM Service screenshot response did not contain screenshot data")
 }
 
+// normalizeVMServiceWebSocketURI implements the normalize vm service web socket uri operation.
 func normalizeVMServiceWebSocketURI(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -652,6 +674,7 @@ func normalizeVMServiceWebSocketURI(raw string) (string, error) {
 	return u.String(), nil
 }
 
+// isLoopbackHost implements the is loopback host operation.
 func isLoopbackHost(host string) bool {
 	host = strings.Trim(strings.ToLower(host), "[]")
 	if host == "localhost" {
@@ -661,6 +684,7 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// resolveMacOSVMScreenshotOutputPath implements the resolve mac osvm screenshot output path operation.
 func resolveMacOSVMScreenshotOutputPath(baseDir string, outputPath string) (string, error) {
 	outputPath = strings.TrimSpace(outputPath)
 	if outputPath == "" {
@@ -679,6 +703,7 @@ func resolveMacOSVMScreenshotOutputPath(baseDir string, outputPath string) (stri
 	return resolved, nil
 }
 
+// resolveMacOSRecordingOutputPath implements the resolve mac os recording output path operation.
 func resolveMacOSRecordingOutputPath(baseDir string, outputPath string) (string, error) {
 	outputPath = strings.TrimSpace(outputPath)
 	if outputPath == "" {
@@ -694,6 +719,7 @@ func resolveMacOSRecordingOutputPath(baseDir string, outputPath string) (string,
 	return resolved, nil
 }
 
+// isSafeScreenCaptureRegion implements the is safe screen capture region operation.
 func isSafeScreenCaptureRegion(value string) bool {
 	parts := strings.Split(strings.TrimSpace(value), ",")
 	if len(parts) != 4 {
@@ -707,6 +733,7 @@ func isSafeScreenCaptureRegion(value string) bool {
 	return true
 }
 
+// requireDarwinTool implements the require darwin tool operation.
 func requireDarwinTool(name string) error {
 	if goruntime.GOOS != "darwin" {
 		return fmt.Errorf("%s is only available on macOS", name)
@@ -714,6 +741,7 @@ func requireDarwinTool(name string) error {
 	return nil
 }
 
+// runMacOSCommand implements the run mac os command operation.
 func runMacOSCommand(parent context.Context, timeout time.Duration, name string, args ...string) (string, string, error) {
 	ctx := parent
 	cancel := func() {}
@@ -732,6 +760,7 @@ func runMacOSCommand(parent context.Context, timeout time.Duration, name string,
 	return stdout.String(), stderr.String(), err
 }
 
+// resolveMacOSPath implements the resolve mac os path operation.
 func resolveMacOSPath(baseDir string, path string) (string, error) {
 	if strings.TrimSpace(baseDir) == "" {
 		baseDir = "."
@@ -755,6 +784,7 @@ func resolveMacOSPath(baseDir string, path string) (string, error) {
 	return filepath.Abs(path)
 }
 
+// boundedTimeout implements the bounded timeout operation.
 func boundedTimeout(seconds int, minSeconds int, maxSeconds int, defaultSeconds int) time.Duration {
 	if seconds <= 0 {
 		seconds = defaultSeconds
@@ -768,6 +798,7 @@ func boundedTimeout(seconds int, minSeconds int, maxSeconds int, defaultSeconds 
 	return time.Duration(seconds) * time.Second
 }
 
+// isSafeSystemProfilerDataType implements the is safe system profiler data type operation.
 func isSafeSystemProfilerDataType(value string) bool {
 	if value == "" {
 		return false
@@ -781,6 +812,7 @@ func isSafeSystemProfilerDataType(value string) bool {
 	return true
 }
 
+// commandError implements the command error operation.
 func commandError(name string, stderr string, err error) error {
 	stderr = strings.TrimSpace(stderr)
 	if stderr == "" {
@@ -789,6 +821,7 @@ func commandError(name string, stderr string, err error) error {
 	return fmt.Errorf("%s failed: %w: %s", name, err, stderr)
 }
 
+// splitNonEmptyLines implements the split non empty lines operation.
 func splitNonEmptyLines(value string) []string {
 	lines := strings.Split(value, "\n")
 	result := make([]string, 0, len(lines))
@@ -801,6 +834,7 @@ func splitNonEmptyLines(value string) []string {
 	return result
 }
 
+// looksLikeURL implements the looks like url operation.
 func looksLikeURL(value string) bool {
 	idx := strings.Index(value, "://")
 	if idx <= 0 {

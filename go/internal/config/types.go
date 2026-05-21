@@ -173,6 +173,7 @@ const (
 	ProviderDashScope
 )
 
+// Provider.String returns the string representation used for display and logging.
 func (p Provider) String() string {
 	switch p {
 	case ProviderAnthropic:
@@ -238,6 +239,7 @@ const (
 	PermissionDangerFullAccess
 )
 
+// PermissionMode.String returns the string representation used for display and logging.
 func (m PermissionMode) String() string {
 	switch m {
 	case PermissionReadOnly:
@@ -277,6 +279,7 @@ const (
 	McpTransportManagedProxy
 )
 
+// McpTransport.String returns the string representation used for display and logging.
 func (t McpTransport) String() string {
 	switch t {
 	case McpTransportStdio:
@@ -305,6 +308,7 @@ const (
 	ConfigSourceLocal
 )
 
+// ConfigSource.String returns the string representation used for display and logging.
 func (s ConfigSource) String() string {
 	switch s {
 	case ConfigSourceUser:
@@ -379,6 +383,7 @@ type McpConfigCollection struct {
 	Servers map[string]ScopedMcpServerConfig
 }
 
+// McpConfigCollection.Get returns get for the McpConfigCollection receiver.
 func (c *McpConfigCollection) Get(name string) *ScopedMcpServerConfig {
 	if c == nil {
 		return nil
@@ -459,6 +464,7 @@ type RuntimeMCPInstalledProvider struct {
 	ServerKey   string `json:"serverKey,omitempty"`
 }
 
+// NormalizeMCPProviderApprovalPolicy normalizes mcp provider approval policy.
 func NormalizeMCPProviderApprovalPolicy(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case MCPProviderApprovalAlways:
@@ -489,6 +495,8 @@ func (p *RuntimeMCPProviderConfig) SetProviderState(id string, enabled bool) {
 	p.EnabledProviders[id] = enabled
 }
 
+// RuntimeMCPProviderConfig.ApprovalPolicyFor implements the approval policy for operation for
+// the RuntimeMCPProviderConfig receiver.
 func (p *RuntimeMCPProviderConfig) ApprovalPolicyFor(id string) string {
 	if p == nil {
 		return MCPProviderApprovalNever
@@ -496,6 +504,8 @@ func (p *RuntimeMCPProviderConfig) ApprovalPolicyFor(id string) string {
 	return NormalizeMCPProviderApprovalPolicy(p.ApprovalPolicies[strings.TrimSpace(id)])
 }
 
+// RuntimeMCPProviderConfig.SetApprovalPolicy sets approval policy for the
+// RuntimeMCPProviderConfig receiver.
 func (p *RuntimeMCPProviderConfig) SetApprovalPolicy(id string, policy string) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -507,6 +517,8 @@ func (p *RuntimeMCPProviderConfig) SetApprovalPolicy(id string, policy string) {
 	p.ApprovalPolicies[id] = NormalizeMCPProviderApprovalPolicy(policy)
 }
 
+// RuntimeMCPProviderConfig.SetInstalledProvider sets installed provider for the
+// RuntimeMCPProviderConfig receiver.
 func (p *RuntimeMCPProviderConfig) SetInstalledProvider(id string, metadata RuntimeMCPInstalledProvider) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -740,6 +752,7 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	}, nil
 }
 
+// setOrDeleteStringSetting implements the set or delete string setting operation.
 func setOrDeleteStringSetting(settings map[string]interface{}, key string, value string) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -749,6 +762,7 @@ func setOrDeleteStringSetting(settings map[string]interface{}, key string, value
 	settings[key] = value
 }
 
+// providerEndpointSettingsMap implements the provider endpoint settings map operation.
 func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]interface{} {
 	out := make(map[string]interface{})
 	if endpoint.Type != "" {
@@ -942,6 +956,7 @@ func ReadPlanModeFromSettings(configDir string) (*PlanModeSettingsState, error) 
 	}, nil
 }
 
+// readSettingsMap implements the read settings map operation.
 func readSettingsMap(configDir string) (map[string]interface{}, string, error) {
 	if filepath.Base(configDir) != ".tastecode" {
 		configDir = filepath.Join(configDir, ".tastecode")
@@ -1004,6 +1019,7 @@ func WriteSettingsJSON(configDir string, raw string) (string, string, error) {
 	return settingsPath, string(formatted), nil
 }
 
+// formatSettingsJSON implements the format settings json operation.
 func formatSettingsJSON(data []byte) ([]byte, error) {
 	var raw interface{}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -1026,6 +1042,7 @@ func formatSettingsJSON(data []byte) ([]byte, error) {
 	return formatted.Bytes(), nil
 }
 
+// writeSettingsMap implements the write settings map operation.
 func writeSettingsMap(settingsPath string, settings map[string]interface{}) error {
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -1038,6 +1055,7 @@ func writeSettingsMap(settingsPath string, settings map[string]interface{}) erro
 	return nil
 }
 
+// parsePlanPreviousPermissionMode implements the parse plan previous permission mode operation.
 func parsePlanPreviousPermissionMode(planMode map[string]interface{}) (PermissionMode, bool) {
 	if planMode == nil {
 		return 0, false
@@ -1075,6 +1093,7 @@ type ProviderFallbackConfig struct {
 	Fallbacks []string `json:"fallbacks,omitempty"`
 }
 
+// ProviderFallbackConfig.IsEmpty reports whether empty for the ProviderFallbackConfig receiver.
 func (f *ProviderFallbackConfig) IsEmpty() bool {
 	return f.Primary == nil && len(f.Fallbacks) == 0
 }
@@ -1086,6 +1105,7 @@ type CompactionConfig struct {
 	MaxTokens            int `json:"max_tokens,omitempty"`
 }
 
+// CompactionConfig.IsEmpty reports whether empty for the CompactionConfig receiver.
 func (c *CompactionConfig) IsEmpty() bool {
 	return c.InputTokenThreshold == 0 && c.OutputTokenThreshold == 0 && c.MaxTokens == 0
 }
@@ -1125,6 +1145,7 @@ type WebUIConfig struct {
 	AutoStartFirecrawlLocal bool   `json:"autoStartFirecrawlLocal,omitempty"`
 }
 
+// DefaultWebUIConfig implements the default web ui config operation.
 func DefaultWebUIConfig() WebUIConfig {
 	return WebUIConfig{
 		Host:                 DefaultWebUIHost,
@@ -1143,6 +1164,7 @@ type SessionPersistenceConfig struct {
 	PostgresDsnEnv string `json:"postgresDsnEnv,omitempty"`
 }
 
+// DefaultSessionPersistenceConfig implements the default session persistence config operation.
 func DefaultSessionPersistenceConfig() SessionPersistenceConfig {
 	return SessionPersistenceConfig{
 		Backend:        DefaultSessionPersistenceBackend,
@@ -1151,6 +1173,8 @@ func DefaultSessionPersistenceConfig() SessionPersistenceConfig {
 	}
 }
 
+// SessionPersistenceConfig.NormalizedBackend normalizes d backend for the
+// SessionPersistenceConfig receiver.
 func (c SessionPersistenceConfig) NormalizedBackend() string {
 	backend := strings.ToLower(strings.TrimSpace(c.Backend))
 	if backend == "" {
@@ -1171,6 +1195,7 @@ type MonitorConfig struct {
 	QueueSize          int               `json:"queueSize,omitempty"`
 }
 
+// DefaultMonitorConfig implements the default monitor config operation.
 func DefaultMonitorConfig() MonitorConfig {
 	return MonitorConfig{
 		SnapshotIntervalMS: DefaultMonitorSnapshotIntervalMS,
@@ -1205,6 +1230,7 @@ type TailscaleAdminAPIConfig struct {
 	Scopes            []string `json:"scopes,omitempty"`
 }
 
+// DefaultTailscaleConfig implements the default tailscale config operation.
 func DefaultTailscaleConfig() TailscaleConfig {
 	return TailscaleConfig{
 		Ephemeral:       true,
@@ -2001,6 +2027,7 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 	}
 }
 
+// parseMcpOAuthConfig implements the parse mcp o auth config operation.
 func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
 	obj, ok := raw.(map[string]interface{})
 	if !ok {
@@ -2028,6 +2055,7 @@ func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
 	return cfg
 }
 
+// firstMcpStringValue implements the first mcp string value operation.
 func firstMcpStringValue(obj map[string]interface{}, keys ...string) (string, bool) {
 	for _, key := range keys {
 		if value, ok := obj[key].(string); ok && strings.TrimSpace(value) != "" {
@@ -2037,6 +2065,7 @@ func firstMcpStringValue(obj map[string]interface{}, keys ...string) (string, bo
 	return "", false
 }
 
+// firstMcpUint16Value implements the first mcp uint 16 value operation.
 func firstMcpUint16Value(obj map[string]interface{}, keys ...string) (uint16, bool) {
 	for _, key := range keys {
 		switch value := obj[key].(type) {
@@ -2053,6 +2082,7 @@ func firstMcpUint16Value(obj map[string]interface{}, keys ...string) (uint16, bo
 	return 0, false
 }
 
+// firstMcpBoolValue implements the first mcp bool value operation.
 func firstMcpBoolValue(obj map[string]interface{}, keys ...string) (bool, bool) {
 	for _, key := range keys {
 		if value, ok := obj[key].(bool); ok {
@@ -2062,6 +2092,7 @@ func firstMcpBoolValue(obj map[string]interface{}, keys ...string) (bool, bool) 
 	return false, false
 }
 
+// parseLspServerConfig implements the parse lsp server config operation.
 func parseLspServerConfig(language string, val interface{}) LspServerConfig {
 	cfg := LspServerConfig{Language: language}
 	obj, ok := val.(map[string]interface{})
@@ -2100,6 +2131,7 @@ func parseLspServerConfig(language string, val interface{}) LspServerConfig {
 	return cfg
 }
 
+// parseKnowledgeGraphConfig implements the parse knowledge graph config operation.
 func parseKnowledgeGraphConfig(kg map[string]interface{}) KnowledgeGraphConfig {
 	var cfg KnowledgeGraphConfig
 	if enabled, ok := kg["enabled"].(bool); ok {
@@ -2132,6 +2164,7 @@ func parseKnowledgeGraphConfig(kg map[string]interface{}) KnowledgeGraphConfig {
 	return cfg
 }
 
+// parseKnowledgeGraphEmbeddingConfig implements the parse knowledge graph embedding config operation.
 func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGraphEmbeddingConfig {
 	var cfg KnowledgeGraphEmbeddingConfig
 	if enabled, ok := raw["enabled"].(bool); ok {
@@ -2160,6 +2193,7 @@ func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGra
 	return cfg
 }
 
+// parseModelCapabilityOverrides implements the parse model capability overrides operation.
 func parseModelCapabilityOverrides(raw interface{}) map[string]ModelCapabilityOverride {
 	models, ok := raw.(map[string]interface{})
 	if !ok {
@@ -2198,6 +2232,7 @@ func parseModelCapabilityOverrides(raw interface{}) map[string]ModelCapabilityOv
 	return overrides
 }
 
+// parseProviderEndpointConfigs implements the parse provider endpoint configs operation.
 func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]ProviderEndpointConfig {
 	providers := make(map[string]ProviderEndpointConfig)
 	for id, value := range raw {
@@ -2267,6 +2302,7 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 	return providers
 }
 
+// parseModelRegistryEntryConfigs implements the parse model registry entry configs operation.
 func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]ModelRegistryEntryConfig {
 	models := make(map[string]ModelRegistryEntryConfig)
 	for id, value := range raw {
@@ -2326,6 +2362,7 @@ func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]Model
 	return models
 }
 
+// parseAgentModelRoutingConfig implements the parse agent model routing config operation.
 func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingConfig {
 	var cfg AgentModelRoutingConfig
 	if enabled, ok := raw["enabled"].(bool); ok {
@@ -2379,6 +2416,7 @@ func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingC
 	return cfg
 }
 
+// parseTailscaleConfig implements the parse tailscale config operation.
 func parseTailscaleConfig(raw map[string]interface{}) TailscaleConfig {
 	cfg := DefaultTailscaleConfig()
 	if enabled, ok := firstBoolMapValue(raw, "enabled"); ok {
@@ -2427,6 +2465,7 @@ func parseTailscaleConfig(raw map[string]interface{}) TailscaleConfig {
 	return cfg
 }
 
+// parseTailscaleAdminAPIConfig implements the parse tailscale admin api config operation.
 func parseTailscaleAdminAPIConfig(raw map[string]interface{}, cfg TailscaleAdminAPIConfig) TailscaleAdminAPIConfig {
 	if enabled, ok := firstBoolMapValue(raw, "enabled"); ok {
 		cfg.Enabled = enabled
@@ -2449,6 +2488,7 @@ func parseTailscaleAdminAPIConfig(raw map[string]interface{}, cfg TailscaleAdmin
 	return cfg
 }
 
+// applyTailscaleEnvOverrides implements the apply tailscale env overrides operation.
 func applyTailscaleEnvOverrides(cfg *TailscaleConfig) {
 	if cfg == nil {
 		return
@@ -2488,6 +2528,7 @@ func applyTailscaleEnvOverrides(cfg *TailscaleConfig) {
 	}
 }
 
+// envBool implements the env bool operation.
 func envBool(key string) (bool, bool) {
 	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
@@ -2503,6 +2544,7 @@ func envBool(key string) (bool, bool) {
 	}
 }
 
+// cleanStringSlice implements the clean string slice operation.
 func cleanStringSlice(values []string) []string {
 	out := make([]string, 0, len(values))
 	for _, value := range values {
@@ -2514,6 +2556,7 @@ func cleanStringSlice(values []string) []string {
 	return out
 }
 
+// parseStringList implements the parse string list operation.
 func parseStringList(raw []interface{}) []string {
 	seen := map[string]bool{}
 	var values []string
@@ -2532,6 +2575,7 @@ func parseStringList(raw []interface{}) []string {
 	return values
 }
 
+// parseHooks implements the parse hooks operation.
 func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {
 	var cfg RuntimeHookConfig
 	for _, key := range []string{"pre_tool_use", "PreToolUse"} {
@@ -2570,6 +2614,7 @@ func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {
 	return cfg
 }
 
+// parsePermissionRules implements the parse permission rules operation.
 func parsePermissionRules(perms map[string]interface{}) RuntimePermissionRuleConfig {
 	var cfg RuntimePermissionRuleConfig
 	for _, key := range []string{"allow"} {
@@ -2608,6 +2653,7 @@ func parsePermissionRules(perms map[string]interface{}) RuntimePermissionRuleCon
 	return cfg
 }
 
+// parsePluginConfig implements the parse plugin config operation.
 func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 	var cfg RuntimePluginConfig
 	if enabledRaw, ok := plugins["enabled"]; ok {
@@ -2655,6 +2701,7 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 	return cfg
 }
 
+// parseMCPProviderConfig implements the parse mcp provider config operation.
 func parseMCPProviderConfig(providers map[string]interface{}) RuntimeMCPProviderConfig {
 	var cfg RuntimeMCPProviderConfig
 	if enabledRaw, ok := providers["enabled"]; ok {
@@ -2699,6 +2746,7 @@ func parseMCPProviderConfig(providers map[string]interface{}) RuntimeMCPProvider
 	return cfg
 }
 
+// firstMapValue implements the first map value operation.
 func firstMapValue(values map[string]interface{}, keys ...string) (interface{}, bool) {
 	for _, key := range keys {
 		if value, ok := values[key]; ok {
@@ -2708,6 +2756,7 @@ func firstMapValue(values map[string]interface{}, keys ...string) (interface{}, 
 	return nil, false
 }
 
+// firstNumberMapValue implements the first number map value operation.
 func firstNumberMapValue(values map[string]interface{}, keys ...string) (float64, bool) {
 	value, ok := firstMapValue(values, keys...)
 	if !ok {
@@ -2729,6 +2778,7 @@ func firstNumberMapValue(values map[string]interface{}, keys ...string) (float64
 	}
 }
 
+// firstStringMapValue implements the first string map value operation.
 func firstStringMapValue(values map[string]interface{}, keys ...string) (string, bool) {
 	value, ok := firstMapValue(values, keys...)
 	if !ok {
@@ -2738,6 +2788,7 @@ func firstStringMapValue(values map[string]interface{}, keys ...string) (string,
 	return s, ok
 }
 
+// firstStringValue implements the first string value operation.
 func firstStringValue(values map[string]interface{}, keys ...string) string {
 	value, ok := firstStringMapValue(values, keys...)
 	if !ok {
@@ -2746,6 +2797,7 @@ func firstStringValue(values map[string]interface{}, keys ...string) string {
 	return strings.TrimSpace(value)
 }
 
+// firstBoolMapValue implements the first bool map value operation.
 func firstBoolMapValue(values map[string]interface{}, keys ...string) (bool, bool) {
 	value, ok := firstMapValue(values, keys...)
 	if !ok {
@@ -2755,6 +2807,7 @@ func firstBoolMapValue(values map[string]interface{}, keys ...string) (bool, boo
 	return b, ok
 }
 
+// firstStringSliceMapValue implements the first string slice map value operation.
 func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]string, bool) {
 	value, ok := firstMapValue(values, keys...)
 	if !ok {
@@ -2776,6 +2829,7 @@ func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]
 	}
 }
 
+// parseRuntimeAuthConfig implements the parse runtime auth config operation.
 func parseRuntimeAuthConfig(auth map[string]interface{}) RuntimeAuthConfig {
 	var cfg RuntimeAuthConfig
 	if required, ok := firstBoolMapValue(auth, "required"); ok {
@@ -2793,6 +2847,7 @@ func parseRuntimeAuthConfig(auth map[string]interface{}) RuntimeAuthConfig {
 	return cfg
 }
 
+// parseClerkAuthConfig implements the parse clerk auth config operation.
 func parseClerkAuthConfig(provider map[string]interface{}) ClerkAuthConfig {
 	var cfg ClerkAuthConfig
 	if enabled, ok := firstBoolMapValue(provider, "enabled"); ok {
@@ -2813,6 +2868,7 @@ func parseClerkAuthConfig(provider map[string]interface{}) ClerkAuthConfig {
 	return cfg
 }
 
+// trimStringSlice implements the trim string slice operation.
 func trimStringSlice(values []string) []string {
 	result := make([]string, 0, len(values))
 	for _, value := range values {
@@ -2823,6 +2879,7 @@ func trimStringSlice(values []string) []string {
 	return result
 }
 
+// parseSandboxConfig implements the parse sandbox config operation.
 func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
 	var cfg SandboxConfig
 	if e, ok := sb["enabled"].(bool); ok {
@@ -2847,6 +2904,7 @@ func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
 	return cfg
 }
 
+// parseProviderFallbacks implements the parse provider fallbacks operation.
 func parseProviderFallbacks(pf map[string]interface{}) ProviderFallbackConfig {
 	var cfg ProviderFallbackConfig
 	if p, ok := pf["primary"].(string); ok && p != "" {
@@ -2875,6 +2933,7 @@ func deepMerge(target, source map[string]interface{}) {
 	}
 }
 
+// contains implements the contains operation.
 func contains(slice []string, item string) bool {
 	for _, s := range slice {
 		if s == item {
@@ -2894,6 +2953,7 @@ func LoadFromDir(dir string) (*RuntimeConfig, error) {
 	return l.Load()
 }
 
+// ensureDefaultSettings implements the ensure default settings operation.
 func ensureDefaultSettings(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
@@ -2964,6 +3024,7 @@ func UpsertGlobalMCPServer(settingsPath, serverKey string, serverConfig map[stri
 	return true, nil
 }
 
+// jsonEqual implements the json equal operation.
 func jsonEqual(a, b any) bool {
 	aj, _ := json.Marshal(a)
 	bj, _ := json.Marshal(b)

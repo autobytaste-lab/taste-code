@@ -183,6 +183,7 @@ func (s Service) Copy(id string, req CopyRequest) (CatalogEntry, error) {
 	return s.Create(CreateRequest{Name: name, Description: entry.Description, Markdown: string(data)})
 }
 
+// Service.resolveCatalogEntry implements the resolve catalog entry operation for the Service receiver.
 func (s Service) resolveCatalogEntry(id string) (CatalogEntry, Skill, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -201,6 +202,7 @@ func (s Service) resolveCatalogEntry(id string) (CatalogEntry, Skill, error) {
 	return CatalogEntry{}, Skill{}, fmt.Errorf("unknown skill: %s", id)
 }
 
+// Service.allSkills implements the all skills operation for the Service receiver.
 func (s Service) allSkills() ([]Skill, error) {
 	items, err := s.manager.List()
 	if err != nil {
@@ -210,6 +212,7 @@ func (s Service) allSkills() ([]Skill, error) {
 	return items, nil
 }
 
+// Service.bundledSkills implements the bundled skills operation for the Service receiver.
 func (s Service) bundledSkills() []Skill {
 	var out []Skill
 	for _, root := range s.bundledSkillRoots() {
@@ -222,6 +225,7 @@ func (s Service) bundledSkills() []Skill {
 	return out
 }
 
+// Service.bundledSkillRoots implements the bundled skill roots operation for the Service receiver.
 func (s Service) bundledSkillRoots() []Root {
 	var roots []Root
 	seenBases := map[string]struct{}{}
@@ -248,6 +252,8 @@ func (s Service) bundledSkillRoots() []Root {
 	return roots
 }
 
+// Service.bundledSkillBaseDirs implements the bundled skill base dirs operation for the
+// Service receiver.
 func (s Service) bundledSkillBaseDirs() []string {
 	candidates := []string{s.manager.cwd}
 	if executable, err := os.Executable(); err == nil {
@@ -285,6 +291,7 @@ func (s Service) bundledSkillBaseDirs() []string {
 	return bases
 }
 
+// bundledSkillBaseVariants implements the bundled skill base variants operation.
 func bundledSkillBaseVariants(candidate string) []string {
 	if strings.TrimSpace(candidate) == "" {
 		return nil
@@ -303,6 +310,7 @@ func bundledSkillBaseVariants(candidate string) []string {
 	return variants
 }
 
+// hasBundledSkillAssets implements the has bundled skill assets operation.
 func hasBundledSkillAssets(base string) (string, bool) {
 	for _, path := range []string{
 		filepath.Join(base, "assets", "skills"),
@@ -315,6 +323,7 @@ func hasBundledSkillAssets(base string) (string, bool) {
 	return "", false
 }
 
+// Service.bundledSkillEntries implements the bundled skill entries operation for the Service receiver.
 func (s Service) bundledSkillEntries() []CatalogEntry {
 	items := s.bundledSkills()
 	entries := make([]CatalogEntry, 0, len(items))
@@ -328,6 +337,7 @@ func (s Service) bundledSkillEntries() []CatalogEntry {
 	return entries
 }
 
+// dedupeCatalogEntries implements the dedupe catalog entries operation.
 func dedupeCatalogEntries(entries []CatalogEntry) []CatalogEntry {
 	seen := map[string]struct{}{}
 	out := make([]CatalogEntry, 0, len(entries))
@@ -341,6 +351,7 @@ func dedupeCatalogEntries(entries []CatalogEntry) []CatalogEntry {
 	return out
 }
 
+// Service.entryFromSkill implements the entry from skill operation for the Service receiver.
 func (s Service) entryFromSkill(item Skill) CatalogEntry {
 	source := skillSource(item)
 	editable := s.isTasteCodeProjectSkillPath(item.Path)
@@ -365,6 +376,7 @@ func (s Service) entryFromSkill(item Skill) CatalogEntry {
 	}
 }
 
+// skillSource implements the skill source operation.
 func skillSource(item Skill) string {
 	origin := strings.ToLower(strings.TrimSpace(item.Origin))
 	path := filepath.ToSlash(item.Path)
@@ -382,6 +394,7 @@ func skillSource(item Skill) string {
 	}
 }
 
+// bundledSkillProvider implements the bundled skill provider operation.
 func bundledSkillProvider(item Skill) string {
 	origin := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(item.Origin), "bundled "))
 	if origin != "" && origin != strings.ToLower(strings.TrimSpace(item.Origin)) {
@@ -397,6 +410,7 @@ func bundledSkillProvider(item Skill) string {
 	return "superpower"
 }
 
+// shortPathID implements the short path id operation.
 func shortPathID(path string) string {
 	clean := filepath.ToSlash(filepath.Clean(path))
 	clean = strings.Trim(clean, "/")
@@ -408,6 +422,8 @@ func shortPathID(path string) string {
 	return clean
 }
 
+// Service.isTasteCodeProjectSkillPath implements the is taste code project skill path
+// operation for the Service receiver.
 func (s Service) isTasteCodeProjectSkillPath(path string) bool {
 	root := s.manager.TasteCodeProjectSkillsDir()
 	if err := ensureManagedSkillPath(root, path); err != nil {
@@ -416,6 +432,7 @@ func (s Service) isTasteCodeProjectSkillPath(path string) bool {
 	return filepath.Base(path) == "SKILL.md"
 }
 
+// skillMarkdownWithFrontmatter implements the skill markdown with frontmatter operation.
 func skillMarkdownWithFrontmatter(name, description, markdown string) string {
 	markdown = strings.TrimSpace(markdown)
 	if strings.HasPrefix(markdown, "---\n") {
@@ -437,6 +454,7 @@ func skillMarkdownWithFrontmatter(name, description, markdown string) string {
 	return b.String()
 }
 
+// ensureManagedSkillPath implements the ensure managed skill path operation.
 func ensureManagedSkillPath(root, path string) error {
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
@@ -469,6 +487,7 @@ func ensureManagedSkillPath(root, path string) error {
 	return nil
 }
 
+// existingPhysicalPath implements the existing physical path operation.
 func existingPhysicalPath(path string) (string, error) {
 	path = filepath.Clean(path)
 	eval, err := filepath.EvalSymlinks(path)

@@ -296,6 +296,7 @@ func CompactSessionWithPlan(session *Session, plan CompactionPlan) (*CompactResu
 	}, nil
 }
 
+// compactTailStart implements the compact tail start operation.
 func compactTailStart(messages []types.ConversationMessage, compactedPrefixLen int, preserveRecentMessages int) int {
 	rawKeepFrom := len(messages) - preserveRecentMessages
 	if rawKeepFrom < 0 {
@@ -327,6 +328,7 @@ func compactTailStart(messages []types.ConversationMessage, compactedPrefixLen i
 	return keepFrom
 }
 
+// normalizeMessageRanges implements the normalize message ranges operation.
 func normalizeMessageRanges(ranges []MessageRange, minStart int, maxEnd int) []MessageRange {
 	if len(ranges) == 0 || maxEnd <= minStart {
 		return nil
@@ -361,6 +363,7 @@ func normalizeMessageRanges(ranges []MessageRange, minStart int, maxEnd int) []M
 	return merged
 }
 
+// sortMessageRanges implements the sort message ranges operation.
 func sortMessageRanges(ranges []MessageRange) {
 	for i := 0; i < len(ranges); i++ {
 		for j := i + 1; j < len(ranges); j++ {
@@ -371,6 +374,7 @@ func sortMessageRanges(ranges []MessageRange) {
 	}
 }
 
+// expandRangeForToolPairs implements the expand range for tool pairs operation.
 func expandRangeForToolPairs(messages []types.ConversationMessage, r MessageRange) MessageRange {
 	for r.Start > 0 && r.Start < len(messages) && messages[r.Start].HasToolResult() {
 		preceding := messages[r.Start-1]
@@ -403,6 +407,7 @@ func expandRangeForToolPairs(messages []types.ConversationMessage, r MessageRang
 	return r
 }
 
+// annotateCompactSummary implements the annotate compact summary operation.
 func annotateCompactSummary(summary string, config CompactionConfig) string {
 	reason := strings.TrimSpace(config.Reason)
 	taskKind := strings.TrimSpace(config.TaskKind)
@@ -685,6 +690,7 @@ func summarizeBlocks(blocks []types.ContentBlock) string {
 	return strings.Join(parts, " | ")
 }
 
+// summarizeBlock implements the summarize block operation.
 func summarizeBlock(block types.ContentBlock) string {
 	switch block.Type {
 	case "text":
@@ -702,6 +708,7 @@ func summarizeBlock(block types.ContentBlock) string {
 	}
 }
 
+// collectRecentRoleSummaries implements the collect recent role summaries operation.
 func collectRecentRoleSummaries(messages []types.ConversationMessage, role types.MessageRole, limit int) []string {
 	var result []string
 	filtered := make([]types.ConversationMessage, 0)
@@ -725,6 +732,7 @@ func collectRecentRoleSummaries(messages []types.ConversationMessage, role types
 	return result
 }
 
+// inferPendingWork implements the infer pending work operation.
 func inferPendingWork(messages []types.ConversationMessage) []string {
 	var result []string
 	for i := len(messages) - 1; i >= 0 && len(result) < 3; i-- {
@@ -745,6 +753,7 @@ func inferPendingWork(messages []types.ConversationMessage) []string {
 	return result
 }
 
+// collectKeyFiles implements the collect key files operation.
 func collectKeyFiles(messages []types.ConversationMessage) []string {
 	var files []string
 	interestingExts := map[string]bool{
@@ -776,6 +785,7 @@ func collectKeyFiles(messages []types.ConversationMessage) []string {
 	return files[:min(len(files), 8)]
 }
 
+// inferCurrentWork implements the infer current work operation.
 func inferCurrentWork(messages []types.ConversationMessage) string {
 	for i := len(messages) - 1; i >= 0; i-- {
 		msg := &messages[i]
@@ -790,6 +800,7 @@ func inferCurrentWork(messages []types.ConversationMessage) string {
 	return ""
 }
 
+// firstTextBlock implements the first text block operation.
 func firstTextBlock(msg *types.ConversationMessage) string {
 	for _, block := range msg.Blocks {
 		if block.Type == "text" && strings.TrimSpace(block.Text) != "" {
@@ -799,6 +810,7 @@ func firstTextBlock(msg *types.ConversationMessage) string {
 	return ""
 }
 
+// hasInterestingExtension implements the has interesting extension operation.
 func hasInterestingExtension(candidate string, exts map[string]bool) bool {
 	ext := filepath.Ext(candidate)
 	if ext == "" {
@@ -808,6 +820,7 @@ func hasInterestingExtension(candidate string, exts map[string]bool) bool {
 	return exts[ext]
 }
 
+// trimPunctuation implements the trim punctuation operation.
 func trimPunctuation(s string) string {
 	runes := []rune(s)
 	start := 0
@@ -821,10 +834,12 @@ func trimPunctuation(s string) string {
 	return string(runes[start:end])
 }
 
+// isPunct implements the is punct operation.
 func isPunct(c rune) bool {
 	return strings.ContainsRune(",.:(;)'\"`)", c)
 }
 
+// extractAssistantConclusions implements the extract assistant conclusions operation.
 func extractAssistantConclusions(messages []types.ConversationMessage) []string {
 	var conclusions []string
 	for i := len(messages) - 1; i >= 0 && len(conclusions) < 5; i-- {
@@ -851,6 +866,7 @@ func extractAssistantConclusions(messages []types.ConversationMessage) []string 
 	return conclusions
 }
 
+// extractSummaryHighlights implements the extract summary highlights operation.
 func extractSummaryHighlights(summary string) []string {
 	var lines []string
 	inTimeline := false
@@ -873,6 +889,7 @@ func extractSummaryHighlights(summary string) []string {
 	return lines
 }
 
+// extractSummaryTimeline implements the extract summary timeline operation.
 func extractSummaryTimeline(summary string) []string {
 	var lines []string
 	inTimeline := false
@@ -906,6 +923,7 @@ func contains(slice []string, item string) bool {
 	return false
 }
 
+// containsAny implements the contains any operation.
 func containsAny(s string, substrs ...string) bool {
 	for _, sub := range substrs {
 		if strings.Contains(s, sub) {
@@ -915,6 +933,7 @@ func containsAny(s string, substrs ...string) bool {
 	return false
 }
 
+// roleString implements the role string operation.
 func roleString(role types.MessageRole) string {
 	switch role {
 	case types.MessageRoleSystem:
@@ -930,6 +949,7 @@ func roleString(role types.MessageRole) string {
 	}
 }
 
+// truncateSummary implements the truncate summary operation.
 func truncateSummary(content string, maxChars int) string {
 	runes := []rune(content)
 	if len(runes) <= maxChars {
@@ -938,6 +958,7 @@ func truncateSummary(content string, maxChars int) string {
 	return string(runes[:maxChars]) + "…"
 }
 
+// stripTagBlock implements the strip tag block operation.
 func stripTagBlock(text, tag string) string {
 	for {
 		startIdx := strings.Index(text, "<"+tag+">")
@@ -953,6 +974,7 @@ func stripTagBlock(text, tag string) string {
 	return text
 }
 
+// extractTagBlock implements the extract tag block operation.
 func extractTagBlock(text, tag string) string {
 	startIdx := strings.Index(text, "<"+tag+">")
 	if startIdx < 0 {
@@ -965,6 +987,7 @@ func extractTagBlock(text, tag string) string {
 	return text[startIdx+len("<"+tag+">") : startIdx+endIdx]
 }
 
+// collapseBlankLines implements the collapse blank lines operation.
 func collapseBlankLines(s string) string {
 	var result []string
 	lastEmpty := false
@@ -979,6 +1002,7 @@ func collapseBlankLines(s string) string {
 	return strings.Join(result, "\n")
 }
 
+// sortStrings implements the sort strings operation.
 func sortStrings(s []string) {
 	for i := 1; i < len(s); i++ {
 		for j := i; j > 0 && s[j] < s[j-1]; j-- {
@@ -987,6 +1011,7 @@ func sortStrings(s []string) {
 	}
 }
 
+// sortStringsUnique implements the sort strings unique operation.
 func sortStringsUnique(s []string) {
 	sortStrings(s)
 	dedup := make([]string, 0, len(s))
@@ -1001,6 +1026,7 @@ func sortStringsUnique(s []string) {
 	}
 }
 
+// min implements the min operation.
 func min(a, b int) int {
 	if a < b {
 		return a

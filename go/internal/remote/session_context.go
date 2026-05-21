@@ -159,6 +159,7 @@ func envTruthy(key string) bool {
 	return lower == "1" || lower == "true" || lower == "yes" || lower == "on"
 }
 
+// getEnvOrDefault implements the get env or default operation.
 func getEnvOrDefault(key, def string) string {
 	val := os.Getenv(key)
 	if val == "" {
@@ -167,6 +168,7 @@ func getEnvOrDefault(key, def string) string {
 	return val
 }
 
+// getEnvTruthy implements the get env truthy operation.
 func getEnvTruthy(key string) bool {
 	return envTruthy(key)
 }

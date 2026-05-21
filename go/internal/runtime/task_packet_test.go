@@ -4,6 +4,7 @@ import (
 	"testing"
 )
 
+// TestTaskScopeString verifies the behavior covered by task scope string.
 func TestTaskScopeString(t *testing.T) {
 	tests := []struct {
 		scope    TaskScope
@@ -25,6 +26,7 @@ func TestTaskScopeString(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_ValidPasses verifies the behavior covered by validate packet valid passes.
 func TestValidatePacket_ValidPasses(t *testing.T) {
 	scopePath := "runtime/task system"
 	worktree := "/tmp/wt-1"
@@ -56,6 +58,8 @@ func TestValidatePacket_ValidPasses(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_AccumulatesErrors verifies the behavior covered by validate packet
+// accumulates errors.
 func TestValidatePacket_AccumulatesErrors(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         " ", // whitespace only
@@ -116,6 +120,8 @@ func TestValidatePacket_AccumulatesErrors(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_ScopePathRequiredForModule verifies the behavior covered by validate
+// packet scope path required for module.
 func TestValidatePacket_ScopePathRequiredForModule(t *testing.T) {
 	scopePath := "" // empty string
 	packet := TaskPacket{
@@ -151,6 +157,8 @@ func TestValidatePacket_ScopePathRequiredForModule(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_ScopePathRequiredForSingleFile verifies the behavior covered by validate
+// packet scope path required for single file.
 func TestValidatePacket_ScopePathRequiredForSingleFile(t *testing.T) {
 	scopePath := "  " // whitespace only
 	packet := TaskPacket{
@@ -186,6 +194,8 @@ func TestValidatePacket_ScopePathRequiredForSingleFile(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_ScopePathRequiredForCustom verifies the behavior covered by validate
+// packet scope path required for custom.
 func TestValidatePacket_ScopePathRequiredForCustom(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test",
@@ -220,6 +230,8 @@ func TestValidatePacket_ScopePathRequiredForCustom(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_NoScopePathRequiredForWorkspace verifies the behavior covered by validate
+// packet no scope path required for workspace.
 func TestValidatePacket_NoScopePathRequiredForWorkspace(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test workspace scope",
@@ -239,6 +251,8 @@ func TestValidatePacket_NoScopePathRequiredForWorkspace(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_EmptyAcceptanceTestAtIndex verifies the behavior covered by validate
+// packet empty acceptance test at index.
 func TestValidatePacket_EmptyAcceptanceTestAtIndex(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test",
@@ -273,6 +287,8 @@ func TestValidatePacket_EmptyAcceptanceTestAtIndex(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_WhitespaceAcceptanceTestAtIndex verifies the behavior covered by validate
+// packet whitespace acceptance test at index.
 func TestValidatePacket_WhitespaceAcceptanceTestAtIndex(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test",
@@ -307,6 +323,8 @@ func TestValidatePacket_WhitespaceAcceptanceTestAtIndex(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_AllRequiredFieldsWhitespace verifies the behavior covered by validate
+// packet all required fields whitespace.
 func TestValidatePacket_AllRequiredFieldsWhitespace(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "   ",
@@ -335,6 +353,7 @@ func TestValidatePacket_AllRequiredFieldsWhitespace(t *testing.T) {
 	}
 }
 
+// TestNewTaskPacketValidationError verifies the behavior covered by new task packet validation error.
 func TestNewTaskPacketValidationError(t *testing.T) {
 	errs := []string{"error1", "error2", "error3"}
 	validationErr := NewTaskPacketValidationError(errs)
@@ -355,6 +374,8 @@ func TestNewTaskPacketValidationError(t *testing.T) {
 	}
 }
 
+// TestTaskPacketValidationError_ErrorFormat verifies the behavior covered by task packet
+// validation error error format.
 func TestTaskPacketValidationError_ErrorFormat(t *testing.T) {
 	errs := []string{"error1", "error2"}
 	validationErr := NewTaskPacketValidationError(errs)
@@ -366,6 +387,8 @@ func TestTaskPacketValidationError_ErrorFormat(t *testing.T) {
 	}
 }
 
+// TestValidatedPacket_PacketReturnsPointer verifies the behavior covered by validated packet
+// packet returns pointer.
 func TestValidatedPacket_PacketReturnsPointer(t *testing.T) {
 	scopePath := "/test/path"
 	packet := TaskPacket{
@@ -395,6 +418,8 @@ func TestValidatedPacket_PacketReturnsPointer(t *testing.T) {
 	}
 }
 
+// TestValidatedPacket_IntoInnerReturnsValue verifies the behavior covered by validated packet
+// into inner returns value.
 func TestValidatedPacket_IntoInnerReturnsValue(t *testing.T) {
 	scopePath := "/test/path"
 	packet := TaskPacket{
@@ -420,6 +445,8 @@ func TestValidatedPacket_IntoInnerReturnsValue(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_WhitespaceObjective verifies the behavior covered by validate packet
+// whitespace objective.
 func TestValidatePacket_WhitespaceObjective(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "   ", // whitespace only, not empty string
@@ -453,6 +480,8 @@ func TestValidatePacket_WhitespaceObjective(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_WhitespaceBranchPolicy verifies the behavior covered by validate packet
+// whitespace branch policy.
 func TestValidatePacket_WhitespaceBranchPolicy(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test",
@@ -486,6 +515,8 @@ func TestValidatePacket_WhitespaceBranchPolicy(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_WhitespaceCommitPolicy verifies the behavior covered by validate packet
+// whitespace commit policy.
 func TestValidatePacket_WhitespaceCommitPolicy(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test",
@@ -519,6 +550,8 @@ func TestValidatePacket_WhitespaceCommitPolicy(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_WhitespaceReportingContract verifies the behavior covered by validate
+// packet whitespace reporting contract.
 func TestValidatePacket_WhitespaceReportingContract(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test",
@@ -552,6 +585,8 @@ func TestValidatePacket_WhitespaceReportingContract(t *testing.T) {
 	}
 }
 
+// TestValidatePacket_WhitespaceEscalationPolicy verifies the behavior covered by validate
+// packet whitespace escalation policy.
 func TestValidatePacket_WhitespaceEscalationPolicy(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "Test",

@@ -19,6 +19,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
+// toolErrorDiagnosticsRuntimeOption implements the tool error diagnostics runtime option operation.
 func toolErrorDiagnosticsRuntimeOption(cwd string, sess *session.Session, monitor *logger.Logger) runtimepkg.Option {
 	workspaceRoot := strings.TrimSpace(cwd)
 	if sess != nil && strings.TrimSpace(sess.WorkspaceRoot()) != "" {
@@ -48,6 +49,8 @@ func toolErrorDiagnosticsRuntimeOption(cwd string, sess *session.Session, monito
 		},
 	}))
 }
+
+// replRuntimeOptions implements the repl runtime options operation.
 func replRuntimeOptions(
 	cwd string,
 	mode config.PermissionMode,
@@ -93,6 +96,8 @@ func replRuntimeOptions(
 	}
 	return options
 }
+
+// replPermissionPolicy implements the repl permission policy operation.
 func replPermissionPolicy(mode config.PermissionMode, allowedTools []string, pluginTools []runtimepkg.PluginTool) runtimepkg.PermissionPolicy {
 	policy := runtimepkg.NewPermissionPolicy(runtimePermissionMode(mode), allowedTools, nil, nil)
 	for _, tool := range pluginTools {
@@ -103,10 +108,13 @@ func replPermissionPolicy(mode config.PermissionMode, allowedTools []string, plu
 	}
 	return policy
 }
+
+// mcpServerManagerFromConfig implements the mcp server manager from config operation.
 func mcpServerManagerFromConfig(collection config.McpConfigCollection, configHome string) *mcppkg.McpServerManager {
 	return mcpServerManagerFromConfigs(mcpServerConfigsFromConfig(collection), nil, configHome)
 }
 
+// mcpServerManagerFromConfigs implements the mcp server manager from configs operation.
 func mcpServerManagerFromConfigs(configs []mcppkg.ServerConfig, unsupported []mcppkg.UnsupportedMcpServer, configHome string) *mcppkg.McpServerManager {
 	if len(configs) == 0 && len(unsupported) == 0 {
 		return nil
@@ -119,6 +127,7 @@ func mcpServerManagerFromConfigs(configs []mcppkg.ServerConfig, unsupported []mc
 	return manager
 }
 
+// mcpServerConfigsFromRuntimeConfig implements the mcp server configs from runtime config operation.
 func mcpServerConfigsFromRuntimeConfig(collection config.McpConfigCollection, manager *pluginpkg.PluginManager, providerConfig config.RuntimeMCPProviderConfig) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
 	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
 	applyMCPProviderConfigToServerConfigs(configs, providerConfig)
@@ -132,6 +141,8 @@ func mcpServerConfigsFromRuntimeConfig(collection config.McpConfigCollection, ma
 	return configs, unsupported
 }
 
+// applyMCPProviderConfigToServerConfigs implements the apply mcp provider config to server
+// configs operation.
 func applyMCPProviderConfigToServerConfigs(configs []mcppkg.ServerConfig, providerConfig config.RuntimeMCPProviderConfig) {
 	for i := range configs {
 		id := mcpproviderpkg.ManualProviderID(configs[i].Name)
@@ -146,6 +157,8 @@ func applyMCPProviderConfigToServerConfigs(configs []mcppkg.ServerConfig, provid
 		configs[i].ApprovalPolicy = providerConfig.ApprovalPolicyFor(id)
 	}
 }
+
+// pluginManagerFromConfig implements the plugin manager from config operation.
 func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome string, cwd string) (*pluginpkg.PluginManager, []pluginpkg.PluginLoadFailure) {
 	if filepath.Base(configHome) != ".tastecode" {
 		configHome = filepath.Join(configHome, ".tastecode")
@@ -168,6 +181,8 @@ func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome
 	_, failures := manager.DiscoverConfigured()
 	return manager, failures
 }
+
+// copyBoolMap implements the copy bool map operation.
 func copyBoolMap(values map[string]bool) map[string]bool {
 	copied := make(map[string]bool, len(values))
 	for key, value := range values {
@@ -175,6 +190,8 @@ func copyBoolMap(values map[string]bool) map[string]bool {
 	}
 	return copied
 }
+
+// resolvePluginDirs implements the resolve plugin dirs operation.
 func resolvePluginDirs(cwd string, dirs []string) []string {
 	resolved := make([]string, 0, len(dirs))
 	for _, dir := range dirs {
@@ -185,6 +202,8 @@ func resolvePluginDirs(cwd string, dirs []string) []string {
 	}
 	return resolved
 }
+
+// findProjectPluginsRoot implements the find project plugins root operation.
 func findProjectPluginsRoot(cwd string) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -210,6 +229,8 @@ func findProjectPluginsRoot(cwd string) string {
 		abs = parent
 	}
 }
+
+// findBundledPluginsRoot implements the find bundled plugins root operation.
 func findBundledPluginsRoot(cwd string, configHome string) string {
 	if root := findProjectPluginsRoot(cwd); root != "" {
 		return root
@@ -244,6 +265,8 @@ func findBundledPluginsRoot(cwd string, configHome string) string {
 	}
 	return ""
 }
+
+// pluginRootHasManifests implements the plugin root has manifests operation.
 func pluginRootHasManifests(root string) bool {
 	root = strings.TrimSpace(root)
 	if root == "" {
@@ -267,6 +290,8 @@ func pluginRootHasManifests(root string) bool {
 	}
 	return false
 }
+
+// resolveConfigPath implements the resolve config path operation.
 func resolveConfigPath(cwd string, path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" || filepath.IsAbs(path) {
@@ -274,18 +299,24 @@ func resolveConfigPath(cwd string, path string) string {
 	}
 	return filepath.Join(cwd, path)
 }
+
+// enabledPluginTools implements the enabled plugin tools operation.
 func enabledPluginTools(manager *pluginpkg.PluginManager) []*pluginpkg.PluginTool {
 	if manager == nil {
 		return nil
 	}
 	return manager.EnabledTools()
 }
+
+// initializeRegisteredPlugins implements the initialize registered plugins operation.
 func initializeRegisteredPlugins(manager *pluginpkg.PluginManager) error {
 	if manager == nil {
 		return nil
 	}
 	return manager.Initialize()
 }
+
+// runPluginLifecycleCommand implements the run plugin lifecycle command operation.
 func runPluginLifecycleCommand(p *pluginpkg.RegisteredPlugin, phase string, command string) error {
 	tool := &pluginpkg.PluginTool{
 		PluginID:   p.Metadata.ID,
@@ -298,6 +329,8 @@ func runPluginLifecycleCommand(p *pluginpkg.RegisteredPlugin, phase string, comm
 	_, err := tool.ExecuteJSON(`{"phase":` + jsonString(phase) + `}`)
 	return err
 }
+
+// hookConfigsFromFeatureConfig implements the hook configs from feature config operation.
 func hookConfigsFromFeatureConfig(base config.RuntimeHookConfig, manager *pluginpkg.PluginManager) []runtimepkg.HookConfig {
 	builder := runtimepkg.NewHookConfigBuilder(60)
 	addHooks := func(hooks config.RuntimeHookConfig) {
@@ -322,10 +355,15 @@ func hookConfigsFromFeatureConfig(base config.RuntimeHookConfig, manager *plugin
 	}
 	return builder.Build()
 }
+
+// mcpServerConfigsFromConfig implements the mcp server configs from config operation.
 func mcpServerConfigsFromConfig(collection config.McpConfigCollection) []mcppkg.ServerConfig {
 	configs, _ := mcpServerConfigsAndUnsupportedFromConfig(collection)
 	return configs
 }
+
+// mcpServerConfigsAndUnsupportedFromConfig implements the mcp server configs and unsupported
+// from config operation.
 func mcpServerConfigsAndUnsupportedFromConfig(collection config.McpConfigCollection) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
 	if len(collection.Servers) == 0 {
 		return []mcppkg.ServerConfig{defaultGitHubMcpServerConfig()}, nil
@@ -375,6 +413,8 @@ func mcpServerConfigsAndUnsupportedFromConfig(collection config.McpConfigCollect
 	}
 	return configs, unsupported
 }
+
+// remoteMcpTransport implements the remote mcp transport operation.
 func remoteMcpTransport(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "sse":
@@ -385,6 +425,8 @@ func remoteMcpTransport(value string) string {
 		return "http"
 	}
 }
+
+// unsupportedMcpServerFromRemote implements the unsupported mcp server from remote operation.
 func unsupportedMcpServerFromRemote(name, transport, url string, authRequired bool, oauth *config.McpOAuthConfig) mcppkg.UnsupportedMcpServer {
 	reason := fmt.Sprintf("%s MCP transport is configured for %s but native remote transport is not available in this Go runtime yet", transport, url)
 	if authRequired {
@@ -398,6 +440,8 @@ func unsupportedMcpServerFromRemote(name, transport, url string, authRequired bo
 		OAuth:        oauth,
 	}
 }
+
+// mcpServerConfigFromRemote implements the mcp server config from remote operation.
 func mcpServerConfigFromRemote(name, transport, url string, headers map[string]string, headersHelper string, oauth *config.McpOAuthConfig) mcppkg.ServerConfig {
 	copiedHeaders := make(map[string]string, len(headers))
 	for key, value := range headers {
@@ -412,6 +456,8 @@ func mcpServerConfigFromRemote(name, transport, url string, headers map[string]s
 		OAuth:         oauth,
 	}
 }
+
+// mcpServerConfigFromManagedProxy implements the mcp server config from managed proxy operation.
 func mcpServerConfigFromManagedProxy(name string, cfg config.McpManagedProxyServerConfig) mcppkg.ServerConfig {
 	headers := map[string]string{}
 	if strings.TrimSpace(cfg.ID) != "" {
@@ -424,6 +470,8 @@ func mcpServerConfigFromManagedProxy(name string, cfg config.McpManagedProxyServ
 		Headers:   headers,
 	}
 }
+
+// defaultGitHubMcpServerConfig implements the default git hub mcp server config operation.
 func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
 	xaa := true
 	return mcppkg.ServerConfig{
@@ -433,6 +481,8 @@ func defaultGitHubMcpServerConfig() mcppkg.ServerConfig {
 		OAuth:     &config.McpOAuthConfig{XAA: &xaa},
 	}
 }
+
+// mcpServerConfigFromStdio implements the mcp server config from stdio operation.
 func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcppkg.ServerConfig {
 	return mcppkg.ServerConfig{
 		Name:         name,
@@ -442,6 +492,8 @@ func mcpServerConfigFromStdio(name string, cfg config.McpStdioServerConfig) mcpp
 		StdioFraming: cfg.StdioFraming,
 	}
 }
+
+// registerLspServersFromConfig implements the register lsp servers from config operation.
 func registerLspServersFromConfig(collection config.LspConfigCollection, cwd string) []string {
 	if len(collection.Servers) == 0 {
 		return nil
@@ -527,6 +579,7 @@ var defaultLspServers = []lspDefaultServer{
 
 type lspCommandLookup func(string) (string, error)
 
+// configuredLspLanguageSet implements the configured lsp language set operation.
 func configuredLspLanguageSet(collection config.LspConfigCollection) map[string]bool {
 	result := make(map[string]bool, len(collection.Servers))
 	for key, cfg := range collection.Servers {
@@ -540,6 +593,8 @@ func configuredLspLanguageSet(collection config.LspConfigCollection) map[string]
 	}
 	return result
 }
+
+// registerDefaultLspServers implements the register default lsp servers operation.
 func registerDefaultLspServers(cwd string, skip map[string]bool, lookup lspCommandLookup) []string {
 	if lookup == nil {
 		lookup = exec.LookPath
@@ -563,6 +618,8 @@ func registerDefaultLspServers(cwd string, skip map[string]bool, lookup lspComma
 	sort.Strings(registered)
 	return registered
 }
+
+// normalizeLspLanguage implements the normalize lsp language operation.
 func normalizeLspLanguage(language string) string {
 	switch strings.ToLower(strings.TrimSpace(language)) {
 	case "golang":
@@ -575,6 +632,8 @@ func normalizeLspLanguage(language string) string {
 		return strings.ToLower(strings.TrimSpace(language))
 	}
 }
+
+// resolveDefaultLspCommand implements the resolve default lsp command operation.
 func resolveDefaultLspCommand(cwd string, candidates []string, lookup lspCommandLookup) string {
 	for _, command := range candidates {
 		if path, err := lookup(command); err == nil && strings.TrimSpace(path) != "" {
@@ -589,6 +648,8 @@ func resolveDefaultLspCommand(cwd string, candidates []string, lookup lspCommand
 	}
 	return ""
 }
+
+// projectLocalLspCommand implements the project local lsp command operation.
 func projectLocalLspCommand(cwd string, command string) string {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(command) == "" {
 		return ""
@@ -605,6 +666,8 @@ func projectLocalLspCommand(cwd string, command string) string {
 	}
 	return ""
 }
+
+// userLocalLspCommand implements the user local lsp command operation.
 func userLocalLspCommand(command string) string {
 	if command != "gopls" {
 		return ""
@@ -627,6 +690,8 @@ func userLocalLspCommand(command string) string {
 	}
 	return ""
 }
+
+// cloneStringMap implements the clone string map operation.
 func cloneStringMap(values map[string]string) map[string]string {
 	if len(values) == 0 {
 		return nil

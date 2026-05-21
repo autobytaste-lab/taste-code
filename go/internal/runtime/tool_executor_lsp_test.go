@@ -8,6 +8,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 )
 
+// TestHandleLSPRequiresAction verifies the behavior covered by handle lsp requires action.
 func TestHandleLSPRequiresAction(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{"path": "src/main.rs"})
@@ -21,6 +22,8 @@ func TestHandleLSPRequiresAction(t *testing.T) {
 	}
 }
 
+// TestHandleLSPRejectsUnknownAction verifies the behavior covered by handle lsp rejects
+// unknown action.
 func TestHandleLSPRejectsUnknownAction(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{"action": "unknown_action"})
@@ -34,6 +37,8 @@ func TestHandleLSPRejectsUnknownAction(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesDiagnostics verifies the behavior covered by handle lsp dispatches
+// diagnostics.
 func TestHandleLSPDispatchesDiagnostics(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -74,6 +79,7 @@ func TestHandleLSPDispatchesDiagnostics(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesHover verifies the behavior covered by handle lsp dispatches hover.
 func TestHandleLSPDispatchesHover(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -107,6 +113,8 @@ func TestHandleLSPDispatchesHover(t *testing.T) {
 	}
 }
 
+// TestHandleLSPRejectsDisconnectedServer verifies the behavior covered by handle lsp rejects
+// disconnected server.
 func TestHandleLSPRejectsDisconnectedServer(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -128,6 +136,7 @@ func TestHandleLSPRejectsDisconnectedServer(t *testing.T) {
 	}
 }
 
+// TestHandleLSPRejectsMissingPath verifies the behavior covered by handle lsp rejects missing path.
 func TestHandleLSPRejectsMissingPath(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{
@@ -145,6 +154,7 @@ func TestHandleLSPRejectsMissingPath(t *testing.T) {
 	}
 }
 
+// TestHandleLSPRejectsInvalidJSON verifies the behavior covered by handle lsp rejects invalid json.
 func TestHandleLSPRejectsInvalidJSON(t *testing.T) {
 	// given
 	input := "not valid json"
@@ -158,6 +168,7 @@ func TestHandleLSPRejectsInvalidJSON(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesCompletion verifies the behavior covered by handle lsp dispatches completion.
 func TestHandleLSPDispatchesCompletion(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -191,6 +202,7 @@ func TestHandleLSPDispatchesCompletion(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesDefinition verifies the behavior covered by handle lsp dispatches definition.
 func TestHandleLSPDispatchesDefinition(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -224,6 +236,7 @@ func TestHandleLSPDispatchesDefinition(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesReferences verifies the behavior covered by handle lsp dispatches references.
 func TestHandleLSPDispatchesReferences(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -254,6 +267,7 @@ func TestHandleLSPDispatchesReferences(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesSymbols verifies the behavior covered by handle lsp dispatches symbols.
 func TestHandleLSPDispatchesSymbols(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -282,6 +296,7 @@ func TestHandleLSPDispatchesSymbols(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesFormat verifies the behavior covered by handle lsp dispatches format.
 func TestHandleLSPDispatchesFormat(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -310,6 +325,8 @@ func TestHandleLSPDispatchesFormat(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesDiagnosticsWithoutPath verifies the behavior covered by handle lsp
+// dispatches diagnostics without path.
 func TestHandleLSPDispatchesDiagnosticsWithoutPath(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -347,6 +364,7 @@ func TestHandleLSPDispatchesDiagnosticsWithoutPath(t *testing.T) {
 	}
 }
 
+// TestHandleLSPNoServerForPath verifies the behavior covered by handle lsp no server for path.
 func TestHandleLSPNoServerForPath(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{
@@ -365,6 +383,7 @@ func TestHandleLSPNoServerForPath(t *testing.T) {
 	}
 }
 
+// TestHandleLSPAliasActions verifies the behavior covered by handle lsp alias actions.
 func TestHandleLSPAliasActions(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -407,6 +426,7 @@ func TestHandleLSPAliasActions(t *testing.T) {
 	}
 }
 
+// TestHandleLSPWithQuery verifies the behavior covered by handle lsp with query.
 func TestHandleLSPWithQuery(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -438,6 +458,7 @@ func TestHandleLSPWithQuery(t *testing.T) {
 	}
 }
 
+// TestHandleLSPViaToolExecutor verifies the behavior covered by handle lsp via tool executor.
 func TestHandleLSPViaToolExecutor(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -470,6 +491,8 @@ func TestHandleLSPViaToolExecutor(t *testing.T) {
 	}
 }
 
+// TestHandleLSPRequiresNonEmptyAction verifies the behavior covered by handle lsp requires non
+// empty action.
 func TestHandleLSPRequiresNonEmptyAction(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{"action": ""})
@@ -483,6 +506,8 @@ func TestHandleLSPRequiresNonEmptyAction(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesDiagnosticsWithSource verifies the behavior covered by handle lsp
+// dispatches diagnostics with source.
 func TestHandleLSPDispatchesDiagnosticsWithSource(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -523,6 +548,8 @@ func TestHandleLSPDispatchesDiagnosticsWithSource(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesAllExtensions verifies the behavior covered by handle lsp dispatches
+// all extensions.
 func TestHandleLSPDispatchesAllExtensions(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -577,6 +604,8 @@ func TestHandleLSPDispatchesAllExtensions(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithLineAndCharacter verifies the behavior covered by handle lsp
+// dispatches with line and character.
 func TestHandleLSPDispatchesWithLineAndCharacter(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -610,6 +639,8 @@ func TestHandleLSPDispatchesWithLineAndCharacter(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesNoLineOrCharacter verifies the behavior covered by handle lsp
+// dispatches no line or character.
 func TestHandleLSPDispatchesNoLineOrCharacter(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -638,6 +669,8 @@ func TestHandleLSPDispatchesNoLineOrCharacter(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesStartingServerRejected verifies the behavior covered by handle lsp
+// dispatches starting server rejected.
 func TestHandleLSPDispatchesStartingServerRejected(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -659,6 +692,8 @@ func TestHandleLSPDispatchesStartingServerRejected(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesErrorServerRejected verifies the behavior covered by handle lsp
+// dispatches error server rejected.
 func TestHandleLSPDispatchesErrorServerRejected(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -680,6 +715,8 @@ func TestHandleLSPDispatchesErrorServerRejected(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesDiagnosticsAggregatesAcrossServers verifies the behavior covered by
+// handle lsp dispatches diagnostics aggregates across servers.
 func TestHandleLSPDispatchesDiagnosticsAggregatesAcrossServers(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -715,6 +752,8 @@ func TestHandleLSPDispatchesDiagnosticsAggregatesAcrossServers(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithRootPath verifies the behavior covered by handle lsp dispatches
+// with root path.
 func TestHandleLSPDispatchesWithRootPath(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -746,6 +785,8 @@ func TestHandleLSPDispatchesWithRootPath(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithCapabilities verifies the behavior covered by handle lsp
+// dispatches with capabilities.
 func TestHandleLSPDispatchesWithCapabilities(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -776,6 +817,8 @@ func TestHandleLSPDispatchesWithCapabilities(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithLineZero verifies the behavior covered by handle lsp dispatches
+// with line zero.
 func TestHandleLSPDispatchesWithLineZero(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -806,6 +849,8 @@ func TestHandleLSPDispatchesWithLineZero(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithCharacterZero verifies the behavior covered by handle lsp
+// dispatches with character zero.
 func TestHandleLSPDispatchesWithCharacterZero(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -836,6 +881,8 @@ func TestHandleLSPDispatchesWithCharacterZero(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithEmptyQuery verifies the behavior covered by handle lsp dispatches
+// with empty query.
 func TestHandleLSPDispatchesWithEmptyQuery(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -867,6 +914,8 @@ func TestHandleLSPDispatchesWithEmptyQuery(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithEmptyPath verifies the behavior covered by handle lsp dispatches
+// with empty path.
 func TestHandleLSPDispatchesWithEmptyPath(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{
@@ -885,6 +934,8 @@ func TestHandleLSPDispatchesWithEmptyPath(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithNonStringAction verifies the behavior covered by handle lsp
+// dispatches with non string action.
 func TestHandleLSPDispatchesWithNonStringAction(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{"action": 123})
@@ -898,6 +949,8 @@ func TestHandleLSPDispatchesWithNonStringAction(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithNonStringPath verifies the behavior covered by handle lsp
+// dispatches with non string path.
 func TestHandleLSPDispatchesWithNonStringPath(t *testing.T) {
 	// given
 	input, _ := json.Marshal(map[string]interface{}{
@@ -914,6 +967,8 @@ func TestHandleLSPDispatchesWithNonStringPath(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithNonNumericLine verifies the behavior covered by handle lsp
+// dispatches with non numeric line.
 func TestHandleLSPDispatchesWithNonNumericLine(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -945,6 +1000,8 @@ func TestHandleLSPDispatchesWithNonNumericLine(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithNonNumericCharacter verifies the behavior covered by handle lsp
+// dispatches with non numeric character.
 func TestHandleLSPDispatchesWithNonNumericCharacter(t *testing.T) {
 	// given
 	reg := GetLspRegistry()
@@ -976,6 +1033,8 @@ func TestHandleLSPDispatchesWithNonNumericCharacter(t *testing.T) {
 	}
 }
 
+// TestHandleLSPDispatchesWithNonStringQuery verifies the behavior covered by handle lsp
+// dispatches with non string query.
 func TestHandleLSPDispatchesWithNonStringQuery(t *testing.T) {
 	// given
 	reg := GetLspRegistry()

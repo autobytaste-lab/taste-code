@@ -86,6 +86,7 @@ func Paginate(text string) error {
 	return scanner.Err()
 }
 
+// drawPage implements the draw page operation.
 func drawPage(stdout *os.File, lines []string, scroll, visibleRows, cols int) {
 	end := scroll + visibleRows
 	if end > len(lines) {
@@ -114,6 +115,7 @@ func drawPage(stdout *os.File, lines []string, scroll, visibleRows, cols int) {
 	stdout.Sync() // flush
 }
 
+// clearPage implements the clear page operation.
 func clearPage(stdout *os.File, rows int) {
 	for i := 0; i <= rows; i++ {
 		fmt.Printf("\r\x1b[K\n")

@@ -22,6 +22,7 @@ const (
 	TeamDeleted
 )
 
+// TeamStatus.String returns the string representation used for display and logging.
 func (s TeamStatus) String() string {
 	switch s {
 	case TeamCreated:
@@ -39,10 +40,12 @@ func (s TeamStatus) String() string {
 	}
 }
 
+// TeamStatus.MarshalJSON marshals json for the TeamStatus receiver.
 func (s TeamStatus) MarshalJSON() ([]byte, error) {
 	return json.Marshal(s.String())
 }
 
+// TeamStatus.UnmarshalJSON unmarshals json for the TeamStatus receiver.
 func (s *TeamStatus) UnmarshalJSON(data []byte) error {
 	var text string
 	if err := json.Unmarshal(data, &text); err == nil {
@@ -57,6 +60,7 @@ func (s *TeamStatus) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// parseTeamStatus implements the parse team status operation.
 func parseTeamStatus(status string) TeamStatus {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "created":
@@ -88,6 +92,7 @@ const (
 	TeamOrchestrationFailed       TeamOrchestrationStatus = "failed"
 )
 
+// TeamOrchestrationStatus.String returns the string representation used for display and logging.
 func (s TeamOrchestrationStatus) String() string {
 	if strings.TrimSpace(string(s)) == "" {
 		return string(TeamOrchestrationPending)
@@ -95,6 +100,8 @@ func (s TeamOrchestrationStatus) String() string {
 	return string(s)
 }
 
+// TeamOrchestrationStatus.IsTerminal reports whether terminal for the TeamOrchestrationStatus
+// receiver.
 func (s TeamOrchestrationStatus) IsTerminal() bool {
 	switch s {
 	case TeamOrchestrationCompleted, TeamOrchestrationSkipped, TeamOrchestrationFailed:
@@ -104,6 +111,7 @@ func (s TeamOrchestrationStatus) IsTerminal() bool {
 	}
 }
 
+// TeamOrchestrationStatus.IsActive reports whether active for the TeamOrchestrationStatus receiver.
 func (s TeamOrchestrationStatus) IsActive() bool {
 	switch s {
 	case TeamOrchestrationWaiting, TeamOrchestrationRecovering, TeamOrchestrationMerging, TeamOrchestrationVerifying, TeamOrchestrationSynthesizing:
@@ -190,6 +198,7 @@ type TeamRegistry struct {
 	storeDir string
 }
 
+// NewTeamRegistry constructs and returns team registry.
 func NewTeamRegistry() *TeamRegistry {
 	r := &TeamRegistry{
 		teams:    make(map[string]Team),
@@ -252,6 +261,7 @@ func (r *TeamRegistry) UpdateStatus(teamID string, status TeamStatus) (Team, boo
 	return team, true
 }
 
+// TeamRegistry.UpdateOrchestration updates orchestration for the TeamRegistry receiver.
 func (r *TeamRegistry) UpdateOrchestration(teamID string, mutate func(*TeamOrchestration)) (Team, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -271,6 +281,7 @@ func (r *TeamRegistry) UpdateOrchestration(teamID string, mutate func(*TeamOrche
 	return team, true
 }
 
+// TeamRegistry.AppendAgentIDs appends agent i ds for the TeamRegistry receiver.
 func (r *TeamRegistry) AppendAgentIDs(teamID string, agentIDs ...string) (Team, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -368,6 +379,7 @@ var (
 	defaultCronRegistry = NewCronScheduleRegistry()
 )
 
+// defaultTeamStoreDir implements the default team store dir operation.
 func defaultTeamStoreDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -376,6 +388,7 @@ func defaultTeamStoreDir() string {
 	return filepath.Join(home, ".tastecode", "teams")
 }
 
+// teamManifestPath implements the team manifest path operation.
 func teamManifestPath(storeDir, teamID string) string {
 	if storeDir == "" || teamID == "" {
 		return ""
@@ -383,6 +396,8 @@ func teamManifestPath(storeDir, teamID string) string {
 	return filepath.Join(storeDir, teamID+".json")
 }
 
+// TeamRegistry.loadPersistedTeams implements the load persisted teams operation for the
+// TeamRegistry receiver.
 func (r *TeamRegistry) loadPersistedTeams() {
 	if r.storeDir == "" {
 		return
@@ -408,6 +423,7 @@ func (r *TeamRegistry) loadPersistedTeams() {
 	}
 }
 
+// sanitizePersistedTeam implements the sanitize persisted team operation.
 func sanitizePersistedTeam(team Team) Team {
 	team = cloneTeam(team)
 	if team.Status == TeamDeleted {
@@ -416,6 +432,7 @@ func sanitizePersistedTeam(team Team) Team {
 	return team
 }
 
+// cloneTeam implements the clone team operation.
 func cloneTeam(team Team) Team {
 	team.TaskIDs = append([]string(nil), team.TaskIDs...)
 	team.AgentIDs = append([]string(nil), team.AgentIDs...)
@@ -436,6 +453,8 @@ func cloneTeam(team Team) Team {
 	return team
 }
 
+// TeamRegistry.persistTeamLocked implements the persist team locked operation for the
+// TeamRegistry receiver.
 func (r *TeamRegistry) persistTeamLocked(team Team) error {
 	path := teamManifestPath(r.storeDir, team.TeamID)
 	if path == "" {
@@ -468,6 +487,8 @@ func (r *TeamRegistry) persistTeamLocked(team Team) error {
 	return os.Rename(tmpName, path)
 }
 
+// TeamRegistry.removeTeamLocked implements the remove team locked operation for the
+// TeamRegistry receiver.
 func (r *TeamRegistry) removeTeamLocked(teamID string) error {
 	path := teamManifestPath(r.storeDir, teamID)
 	if path == "" {
@@ -486,6 +507,7 @@ type CronScheduleRegistry struct {
 	counter uint64
 }
 
+// NewCronScheduleRegistry constructs and returns cron schedule registry.
 func NewCronScheduleRegistry() *CronScheduleRegistry {
 	return &CronScheduleRegistry{
 		entries: make(map[string]CronScheduleEntry),

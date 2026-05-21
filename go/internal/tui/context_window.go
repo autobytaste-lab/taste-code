@@ -1,5 +1,6 @@
 package tui
 
+// contextWindowPercent implements the context window percent operation.
 func contextWindowPercent(used, maxTokens uint32) uint32 {
 	if maxTokens == 0 {
 		return 0
@@ -14,6 +15,7 @@ func contextWindowPercent(used, maxTokens uint32) uint32 {
 	return uint32(calculated)
 }
 
+// clampContextWindowUsed implements the clamp context window used operation.
 func clampContextWindowUsed(used, maxTokens uint32) (uint32, bool) {
 	if maxTokens > 0 && used > maxTokens {
 		return maxTokens, true
@@ -21,6 +23,7 @@ func clampContextWindowUsed(used, maxTokens uint32) (uint32, bool) {
 	return used, false
 }
 
+// formatContextWindowCompactUsage implements the format context window compact usage operation.
 func formatContextWindowCompactUsage(used, maxTokens uint32) string {
 	display, overLimit := clampContextWindowUsed(used, maxTokens)
 	rendered := formatCompactCount(uint64(display))
@@ -30,6 +33,7 @@ func formatContextWindowCompactUsage(used, maxTokens uint32) string {
 	return rendered
 }
 
+// formatContextWindowNumberUsage implements the format context window number usage operation.
 func formatContextWindowNumberUsage(used, maxTokens uint32) string {
 	display, overLimit := clampContextWindowUsed(used, maxTokens)
 	rendered := formatNumber(display)
@@ -39,6 +43,7 @@ func formatContextWindowNumberUsage(used, maxTokens uint32) string {
 	return rendered
 }
 
+// contextWindowAbovePercent implements the context window above percent operation.
 func contextWindowAbovePercent(used, maxTokens, percent uint32) bool {
 	if maxTokens == 0 {
 		return false

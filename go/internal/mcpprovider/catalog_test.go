@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// TestParseMarketplaceCatalogSupportsWrappedServers verifies the behavior covered by parse
+// marketplace catalog supports wrapped servers.
 func TestParseMarketplaceCatalogSupportsWrappedServers(t *testing.T) {
 	catalog, err := ParseMarketplaceCatalog([]byte(`{
 		"servers": [
@@ -24,6 +26,8 @@ func TestParseMarketplaceCatalogSupportsWrappedServers(t *testing.T) {
 	}
 }
 
+// TestFetchMarketplaceCatalogUsesTTLCache verifies the behavior covered by fetch marketplace
+// catalog uses ttl cache.
 func TestFetchMarketplaceCatalogUsesTTLCache(t *testing.T) {
 	var hits int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

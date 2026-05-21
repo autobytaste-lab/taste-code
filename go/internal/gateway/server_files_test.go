@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+// TestServerReadsAndWritesProjectFilesInsideBoundary verifies the behavior covered by server
+// reads and writes project files inside boundary.
 func TestServerReadsAndWritesProjectFilesInsideBoundary(t *testing.T) {
 	ctx := context.Background()
 	repo, _, credential, server := testGatewayServerWithAuth(t)
@@ -44,6 +46,7 @@ func TestServerReadsAndWritesProjectFilesInsideBoundary(t *testing.T) {
 	}
 }
 
+// TestServerRejectsFilePathEscape verifies the behavior covered by server rejects file path escape.
 func TestServerRejectsFilePathEscape(t *testing.T) {
 	repo, _, credential, server := testGatewayServerWithAuth(t)
 	project, _ := NewProjectService(repo, time.Now).OpenProject(context.Background(), t.TempDir(), "Demo")
@@ -56,6 +59,8 @@ func TestServerRejectsFilePathEscape(t *testing.T) {
 	}
 }
 
+// TestServerRejectsSymlinkFilePathEscape verifies the behavior covered by server rejects
+// symlink file path escape.
 func TestServerRejectsSymlinkFilePathEscape(t *testing.T) {
 	repo, _, credential, server := testGatewayServerWithAuth(t)
 	root := t.TempDir()
@@ -77,6 +82,7 @@ func TestServerRejectsSymlinkFilePathEscape(t *testing.T) {
 	}
 }
 
+// testGatewayServerWithAuth implements the test gateway server with auth operation.
 func testGatewayServerWithAuth(t *testing.T) (*MemoryRepository, *AuthService, string, *Server) {
 	t.Helper()
 	ctx := context.Background()

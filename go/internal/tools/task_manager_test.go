@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestTaskManagerPersistsLifecycleWithoutDeadlock verifies the behavior covered by task
+// manager persists lifecycle without deadlock.
 func TestTaskManagerPersistsLifecycleWithoutDeadlock(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "tasks.json")
 	manager := NewManager(storePath)

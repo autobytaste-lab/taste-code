@@ -39,20 +39,26 @@ class _ToolRowState extends State<_ToolRow> {
             !isFileChangeTool(tool)
         ? null
         : ArtifactFileLink.fromPath(summary.filePath, widget.workspacePath);
+    final palette = context.tcPalette;
+    final neutralToolDisplay = palette.brightness == Brightness.light;
     final failed = toolLineFailed(tool);
-    final statusColor = failed
-        ? tcRed
-        : tool.running
-            ? tcToolRunningText
-            : tcGreen;
-    final titleColor = failed
-        ? tcRed
-        : tool.running
-            ? tcToolRunningText
-            : tcToolDoneText;
+    final statusColor = neutralToolDisplay
+        ? palette.toolDoneText
+        : failed
+            ? tcRed
+            : tool.running
+                ? tcToolRunningText
+                : tcGreen;
+    final titleColor = neutralToolDisplay
+        ? (tool.running ? palette.toolRunningText : palette.toolDoneText)
+        : failed
+            ? tcRed
+            : tool.running
+                ? tcToolRunningText
+                : tcToolDoneText;
     final success = toolLineSucceeded(tool);
-    final hasDetails =
-        tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
+    final hasDetails = !neutralToolDisplay &&
+        (tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty);
     return InkWell(
       onTap: !hasDetails
           ? null
@@ -154,7 +160,8 @@ class _ToolRowState extends State<_ToolRow> {
                     color: context.tcPalette.muted,
                   ),
                 ],
-                if (statusText.isNotEmpty || success) ...[
+                if ((statusText.isNotEmpty || success) &&
+                    !neutralToolDisplay) ...[
                   const SizedBox(width: 8),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 160),

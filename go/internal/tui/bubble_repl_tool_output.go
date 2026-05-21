@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+// renderSmallImagePreview implements the render small image preview operation.
 func renderSmallImagePreview(path string, maxWidth, maxHeight int) []string {
 	if maxWidth <= 0 {
 		maxWidth = 32
@@ -66,6 +67,7 @@ func renderSmallImagePreview(path string, maxWidth, maxHeight int) []string {
 	return lines
 }
 
+// parseJSONMap implements the parse json map operation.
 func parseJSONMap(content string) (map[string]interface{}, bool) {
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &parsed); err != nil {
@@ -74,6 +76,7 @@ func parseJSONMap(content string) (map[string]interface{}, bool) {
 	return parsed, true
 }
 
+// askUserQuestionAnswer implements the ask user question answer operation.
 func askUserQuestionAnswer(content string) string {
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
@@ -82,6 +85,7 @@ func askUserQuestionAnswer(content string) string {
 	return strings.TrimSpace(stringField(parsed, "answer"))
 }
 
+// videoToolHeaderDetail implements the video tool header detail operation.
 func videoToolHeaderDetail(input, output map[string]interface{}, running bool) string {
 	action := firstToolHeaderString(output, input, "action")
 	if action == "" && running {
@@ -102,6 +106,7 @@ func videoToolHeaderDetail(input, output map[string]interface{}, running bool) s
 	return action
 }
 
+// formatVideoToolRunning implements the format video tool running operation.
 func formatVideoToolRunning(input string, frame int) []string {
 	parsed, _ := parseJSONMap(input)
 	action := firstStringField(parsed, "action", "mode")
@@ -116,6 +121,7 @@ func formatVideoToolRunning(input string, frame int) []string {
 	return lines
 }
 
+// formatVideoToolOutput implements the format video tool output operation.
 func formatVideoToolOutput(parsed map[string]interface{}, showFull bool) []string {
 	if !boolField(parsed, "ok") && firstStringField(parsed, "error") != "" {
 		return []string{"error: " + firstStringField(parsed, "error")}
@@ -224,6 +230,7 @@ func formatVideoToolOutput(parsed map[string]interface{}, showFull bool) []strin
 	return lines
 }
 
+// formatTodoToolOutput implements the format todo tool output operation.
 func formatTodoToolOutput(parsed map[string]interface{}) []string {
 	todos := arrayField(parsed, "newTodos", "new_todos", "todos")
 	oldTodos := arrayField(parsed, "oldTodos", "old_todos")
@@ -268,6 +275,7 @@ func formatTodoToolOutput(parsed map[string]interface{}) []string {
 	return lines
 }
 
+// formatAskUserQuestionPrompt implements the format ask user question prompt operation.
 func formatAskUserQuestionPrompt(input string) []string {
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(input)), &parsed); err != nil {
@@ -291,6 +299,7 @@ func formatAskUserQuestionPrompt(input string) []string {
 	return lines
 }
 
+// formatAskUserQuestionResult implements the format ask user question result operation.
 func formatAskUserQuestionResult(parsed map[string]interface{}, input string) []string {
 	lines := formatAskUserQuestionPrompt(input)
 	answer := strings.TrimSpace(stringField(parsed, "answer"))
@@ -306,6 +315,7 @@ func formatAskUserQuestionResult(parsed map[string]interface{}, input string) []
 	return lines
 }
 
+// formatBashRunningToolLines implements the format bash running tool lines operation.
 func formatBashRunningToolLines(input string) []string {
 	lines := make([]string, 0, 2)
 	if command := bashCommandForDisplay(nil, input); command != "" {
@@ -315,6 +325,7 @@ func formatBashRunningToolLines(input string) []string {
 	return lines
 }
 
+// formatBashToolOutput implements the format bash tool output operation.
 func formatBashToolOutput(parsed map[string]interface{}, input string, showFull bool) []string {
 	view := bashToolOutputView(parsed, input)
 	var lines []string
@@ -348,6 +359,7 @@ type bashOutputView struct {
 	AutoInstall         string
 }
 
+// bashToolOutputView implements the bash tool output view operation.
 func bashToolOutputView(parsed map[string]interface{}, input string) bashOutputView {
 	status, ok := bashExitStatus(parsed)
 	return bashOutputView{
@@ -366,6 +378,7 @@ func bashToolOutputView(parsed map[string]interface{}, input string) bashOutputV
 	}
 }
 
+// bashSummaryLine implements the bash summary line operation.
 func bashSummaryLine(view bashOutputView) string {
 	var parts []string
 	if view.BackgroundTaskID != "" {
@@ -396,6 +409,7 @@ func bashSummaryLine(view bashOutputView) string {
 	return strings.Join(parts, " · ")
 }
 
+// bashAutoInstallSummary implements the bash auto install summary operation.
 func bashAutoInstallSummary(parsed map[string]interface{}) string {
 	install := mapField(parsed, "autoInstall", "auto_install")
 	if len(install) == 0 {
@@ -429,6 +443,7 @@ func bashAutoInstallSummary(parsed map[string]interface{}) string {
 	return ""
 }
 
+// bashPreviewLine implements the bash preview line operation.
 func bashPreviewLine(value string, limit int) string {
 	text := strings.Join(strings.Fields(value), " ")
 	if limit <= 0 || len(text) <= limit {
@@ -437,6 +452,7 @@ func bashPreviewLine(value string, limit int) string {
 	return strings.TrimSpace(text[:limit]) + "..."
 }
 
+// bashStatusMeta implements the bash status meta operation.
 func bashStatusMeta(parsed map[string]interface{}) string {
 	if bg := firstStringField(parsed, "backgroundTaskId", "background_task_id"); bg != "" {
 		return "background " + bg
@@ -445,6 +461,7 @@ func bashStatusMeta(parsed map[string]interface{}) string {
 	return status
 }
 
+// bashExitStatus implements the bash exit status operation.
 func bashExitStatus(parsed map[string]interface{}) (string, bool) {
 	if parsed == nil {
 		return "", true
@@ -487,6 +504,7 @@ func bashExitStatus(parsed map[string]interface{}) (string, bool) {
 	}
 }
 
+// bashDurationText implements the bash duration text operation.
 func bashDurationText(parsed map[string]interface{}) string {
 	durationMs := intField(parsed, "durationMs", "duration_ms")
 	if durationMs <= 0 {
@@ -498,6 +516,7 @@ func bashDurationText(parsed map[string]interface{}) string {
 	return fmt.Sprintf("%.1fs", float64(durationMs)/1000)
 }
 
+// bashOutputLines implements the bash output lines operation.
 func bashOutputLines(output string) []string {
 	output = strings.TrimRight(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
 	if strings.TrimSpace(output) == "" {
@@ -506,6 +525,7 @@ func bashOutputLines(output string) []string {
 	return strings.Split(output, "\n")
 }
 
+// bashCompactOutputPreview implements the bash compact output preview operation.
 func bashCompactOutputPreview(stdoutLines, stderrLines []string, limit int) ([]string, int) {
 	if limit <= 0 {
 		limit = 1
@@ -535,6 +555,7 @@ func bashCompactOutputPreview(stdoutLines, stderrLines []string, limit int) ([]s
 	return lines, hidden
 }
 
+// pluralCount implements the plural count operation.
 func pluralCount(prefix string, count int, noun string) string {
 	if count == 1 {
 		return fmt.Sprintf("%s %d %s", prefix, count, noun)
@@ -542,6 +563,7 @@ func pluralCount(prefix string, count int, noun string) string {
 	return fmt.Sprintf("%s %d %ss", prefix, count, noun)
 }
 
+// bashCommandForDisplay implements the bash command for display operation.
 func bashCommandForDisplay(output map[string]interface{}, input string) string {
 	if output != nil {
 		for _, key := range []string{"command", "cmd"} {
@@ -565,10 +587,12 @@ func bashCommandForDisplay(output map[string]interface{}, input string) string {
 	return ""
 }
 
+// formatWriteToolOutput implements the format write tool output operation.
 func formatWriteToolOutput(parsed map[string]interface{}, showFull bool) []string {
 	return formatWriteToolOutputWithInput(parsed, nil, showFull)
 }
 
+// formatWriteToolOutputWithInput implements the format write tool output with input operation.
 func formatWriteToolOutputWithInput(parsed map[string]interface{}, input map[string]interface{}, showFull bool) []string {
 	path := firstToolHeaderString(parsed, input, "path", "filePath", "file_path", "filename", "filepath")
 	if path == "" {
@@ -599,6 +623,8 @@ func formatWriteToolOutputWithInput(parsed map[string]interface{}, input map[str
 	return lines
 }
 
+// formatWriteToolResultDataInfoLines implements the format write tool result data info lines
+// operation.
 func formatWriteToolResultDataInfoLines(parsed map[string]interface{}) []string {
 	if parsed == nil {
 		return nil
@@ -618,6 +644,7 @@ func formatWriteToolResultDataInfoLines(parsed map[string]interface{}) []string 
 	return lines
 }
 
+// countWrittenContentLines implements the count written content lines operation.
 func countWrittenContentLines(content string) int {
 	if content == "" {
 		return 0
@@ -629,10 +656,12 @@ func countWrittenContentLines(content string) int {
 	return len(strings.Split(trimmed, "\n"))
 }
 
+// formatEditToolOutput implements the format edit tool output operation.
 func formatEditToolOutput(parsed map[string]interface{}, showFull bool) []string {
 	return formatEditToolOutputWithInput(parsed, nil, showFull)
 }
 
+// formatEditToolOutputWithInput implements the format edit tool output with input operation.
 func formatEditToolOutputWithInput(parsed map[string]interface{}, input map[string]interface{}, showFull bool) []string {
 	path := firstToolHeaderString(parsed, input, "path", "filePath", "file_path", "filename", "filepath")
 	if path == "" {
@@ -654,6 +683,7 @@ func formatEditToolOutputWithInput(parsed map[string]interface{}, input map[stri
 	return lines
 }
 
+// formatEditToolInputDiffLines implements the format edit tool input diff lines operation.
 func formatEditToolInputDiffLines(input map[string]interface{}, showFull bool) []string {
 	if input == nil {
 		return nil
@@ -702,6 +732,7 @@ func formatEditToolInputDiffLines(input map[string]interface{}, showFull bool) [
 	return lines
 }
 
+// formatStructuredPatchLines implements the format structured patch lines operation.
 func formatStructuredPatchLines(parsed map[string]interface{}, showFull bool) []string {
 	patch, ok := parsed["structuredPatch"].([]interface{})
 	if !ok || len(patch) == 0 {
@@ -760,6 +791,7 @@ type structuredPatchLine struct {
 	hidden  int
 }
 
+// numberStructuredPatchLines implements the number structured patch lines operation.
 func numberStructuredPatchLines(lines []string, oldStart int, newStart int) []structuredPatchLine {
 	if oldStart <= 0 {
 		oldStart = 1
@@ -799,6 +831,7 @@ func numberStructuredPatchLines(lines []string, oldStart int, newStart int) []st
 	return result
 }
 
+// trimStructuredPatchContext implements the trim structured patch context operation.
 func trimStructuredPatchContext(lines []structuredPatchLine, padding int) []structuredPatchLine {
 	if padding < 0 {
 		padding = 0
@@ -845,6 +878,7 @@ func trimStructuredPatchContext(lines []structuredPatchLine, padding int) []stru
 	return result
 }
 
+// structuredPatchLine.display implements the display operation for the structuredPatchLine receiver.
 func (line structuredPatchLine) display() string {
 	if line.hidden > 0 {
 		return fmt.Sprintf("... %d unchanged lines hidden", line.hidden)
@@ -863,6 +897,7 @@ func (line structuredPatchLine) display() string {
 	}
 }
 
+// formatReadToolOutput implements the format read tool output operation.
 func formatReadToolOutput(parsed map[string]interface{}) []string {
 	path := firstStringField(parsed, "path", "filePath", "file_path")
 	if file, ok := parsed["file"].(map[string]interface{}); ok {
@@ -888,6 +923,7 @@ func formatReadToolOutput(parsed map[string]interface{}) []string {
 	return []string{path}
 }
 
+// formatCountToolOutput implements the format count tool output operation.
 func formatCountToolOutput(parsed map[string]interface{}, field string, label string) []string {
 	count := intField(parsed, field)
 	if count == 0 {
@@ -896,6 +932,7 @@ func formatCountToolOutput(parsed map[string]interface{}, field string, label st
 	return []string{fmt.Sprintf("%d %s", count, label)}
 }
 
+// formatMarkdownToolOutput implements the format markdown tool output operation.
 func formatMarkdownToolOutput(parsed map[string]interface{}) []string {
 	markdown := markdownToolText(parsed)
 	if strings.TrimSpace(markdown) == "" {
@@ -904,6 +941,7 @@ func formatMarkdownToolOutput(parsed map[string]interface{}) []string {
 	return renderMarkdownToolLines(markdown)
 }
 
+// markdownToolText implements the markdown tool text operation.
 func markdownToolText(parsed map[string]interface{}) string {
 	if len(parsed) == 0 {
 		return ""
@@ -928,6 +966,7 @@ func markdownToolText(parsed map[string]interface{}) string {
 	return ""
 }
 
+// renderMarkdownToolLines implements the render markdown tool lines operation.
 func renderMarkdownToolLines(markdown string) []string {
 	markdown = strings.ReplaceAll(strings.TrimRight(markdown, "\r\n"), "\r\n", "\n")
 	if strings.TrimSpace(markdown) == "" {
@@ -960,6 +999,7 @@ func renderMarkdownToolLines(markdown string) []string {
 	return lines
 }
 
+// renderMarkdownToolLine implements the render markdown tool line operation.
 func renderMarkdownToolLine(line string) string {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
@@ -986,6 +1026,7 @@ func renderMarkdownToolLine(line string) string {
 	return strings.TrimSpace(line)
 }
 
+// isMarkdownHorizontalRule implements the is markdown horizontal rule operation.
 func isMarkdownHorizontalRule(trimmed string) bool {
 	if len(trimmed) < 3 {
 		return false
@@ -1002,6 +1043,7 @@ func isMarkdownHorizontalRule(trimmed string) bool {
 	return true
 }
 
+// splitMarkdownBullet implements the split markdown bullet operation.
 func splitMarkdownBullet(trimmed string) (string, string, bool) {
 	if len(trimmed) >= 2 {
 		marker := trimmed[0]
@@ -1019,6 +1061,7 @@ func splitMarkdownBullet(trimmed string) (string, string, bool) {
 	return "", "", false
 }
 
+// formatGenericToolOutput implements the format generic tool output operation.
 func formatGenericToolOutput(parsed map[string]interface{}) []string {
 	if len(parsed) == 0 {
 		return nil
@@ -1065,6 +1108,7 @@ func formatGenericToolOutput(parsed map[string]interface{}) []string {
 	return lines
 }
 
+// summarizeGenericToolValue implements the summarize generic tool value operation.
 func summarizeGenericToolValue(value interface{}) string {
 	switch typed := value.(type) {
 	case nil:
@@ -1096,6 +1140,7 @@ func summarizeGenericToolValue(value interface{}) string {
 	}
 }
 
+// humanizeToolKey implements the humanize tool key operation.
 func humanizeToolKey(key string) string {
 	key = strings.ReplaceAll(key, "_", " ")
 	var b strings.Builder
@@ -1110,6 +1155,7 @@ func humanizeToolKey(key string) string {
 	return strings.ToLower(b.String())
 }
 
+// arrayField implements the array field operation.
 func arrayField(parsed map[string]interface{}, names ...string) []interface{} {
 	for _, name := range names {
 		if values, ok := parsed[name].([]interface{}); ok {
@@ -1119,6 +1165,7 @@ func arrayField(parsed map[string]interface{}, names ...string) []interface{} {
 	return nil
 }
 
+// mapField implements the map field operation.
 func mapField(parsed map[string]interface{}, names ...string) map[string]interface{} {
 	for _, name := range names {
 		if values, ok := parsed[name].(map[string]interface{}); ok {
@@ -1128,6 +1175,7 @@ func mapField(parsed map[string]interface{}, names ...string) map[string]interfa
 	return nil
 }
 
+// stringArrayField implements the string array field operation.
 func stringArrayField(parsed map[string]interface{}, names ...string) []string {
 	values := arrayField(parsed, names...)
 	if len(values) == 0 {
@@ -1144,6 +1192,7 @@ func stringArrayField(parsed map[string]interface{}, names ...string) []string {
 	return lines
 }
 
+// firstStringField implements the first string field operation.
 func firstStringField(parsed map[string]interface{}, names ...string) string {
 	for _, name := range names {
 		if value := stringField(parsed, name); value != "" {
@@ -1153,6 +1202,7 @@ func firstStringField(parsed map[string]interface{}, names ...string) string {
 	return ""
 }
 
+// stringField implements the string field operation.
 func stringField(parsed map[string]interface{}, name string) string {
 	if parsed == nil {
 		return ""
@@ -1169,6 +1219,7 @@ func stringField(parsed map[string]interface{}, name string) string {
 	}
 }
 
+// intField implements the int field operation.
 func intField(parsed map[string]interface{}, names ...string) int {
 	for _, name := range names {
 		value, ok := parsed[name]
@@ -1188,6 +1239,7 @@ func intField(parsed map[string]interface{}, names ...string) int {
 	return 0
 }
 
+// boolField implements the bool field operation.
 func boolField(parsed map[string]interface{}, names ...string) bool {
 	for _, name := range names {
 		value, ok := parsed[name]

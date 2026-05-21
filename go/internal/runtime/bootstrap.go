@@ -65,6 +65,7 @@ func Bootstrap(plan *BootstrapPlan) ([]*BootstrapResult, error) {
 	return results, nil
 }
 
+// bootstrapConfig implements the bootstrap config operation.
 func bootstrapConfig(plan *BootstrapPlan) *BootstrapResult {
 	if plan.ConfigPath == "" {
 		// Try default config locations
@@ -94,6 +95,7 @@ func bootstrapConfig(plan *BootstrapPlan) *BootstrapResult {
 	}
 }
 
+// bootstrapSession implements the bootstrap session operation.
 func bootstrapSession(plan *BootstrapPlan) *BootstrapResult {
 	if plan.SessionDir == "" {
 		plan.SessionDir = filepath.Join(homeDir(), ".tastecode", "sessions")
@@ -114,6 +116,7 @@ func bootstrapSession(plan *BootstrapPlan) *BootstrapResult {
 	}
 }
 
+// bootstrapMCP implements the bootstrap mcp operation.
 func bootstrapMCP(plan *BootstrapPlan) *BootstrapResult {
 	if len(plan.MCPServers) == 0 {
 		return &BootstrapResult{
@@ -140,6 +143,7 @@ func bootstrapMCP(plan *BootstrapPlan) *BootstrapResult {
 	}
 }
 
+// homeDir implements the home dir operation.
 func homeDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {

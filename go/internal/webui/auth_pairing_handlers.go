@@ -13,6 +13,7 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 )
 
+// withRuntimeAPICORS implements the with runtime apicors operation.
 func withRuntimeAPICORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -29,6 +30,7 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 	})
 }
 
+// Server.withPairingAuth implements the with pairing auth operation for the Server receiver.
 func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") || r.Method == http.MethodOptions || isPairingPath(r.URL.Path) {
@@ -47,10 +49,12 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 	})
 }
 
+// isPairingPath implements the is pairing path operation.
 func isPairingPath(path string) bool {
 	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status" || strings.HasPrefix(path, "/api/auth/")
 }
 
+// Server.requiresPairingAuth implements the requires pairing auth operation for the Server receiver.
 func (s *Server) requiresPairingAuth(r *http.Request) bool {
 	if s.cfg.RuntimeConfig.FeatureConfig.AuthConfig.Required {
 		return true
@@ -68,6 +72,7 @@ func (s *Server) requiresPairingAuth(r *http.Request) bool {
 	return isCloudflareForwardedRequest(r)
 }
 
+// bearerToken implements the bearer token operation.
 func bearerToken(r *http.Request) string {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
 	if len(auth) < len("Bearer ") || !strings.EqualFold(auth[:len("Bearer ")], "Bearer ") {
@@ -76,6 +81,7 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(auth[len("Bearer "):])
 }
 
+// Server.validPairingToken implements the valid pairing token operation for the Server receiver.
 func (s *Server) validPairingToken(token string) bool {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -96,6 +102,7 @@ func (s *Server) validPairingToken(token string) bool {
 	return token == s.pairingToken && now.Before(s.pairingExpires)
 }
 
+// Server.handleAuthProviders implements the handle auth providers operation for the Server receiver.
 func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -126,6 +133,7 @@ func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
 }
 
+// Server.handleAuthMe implements the handle auth me operation for the Server receiver.
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -153,6 +161,7 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "session": session, "user": user, "identity": identity})
 }
 
+// Server.handleAuthLogout implements the handle auth logout operation for the Server receiver.
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -168,6 +177,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// Server.handleClerkExchange implements the handle clerk exchange operation for the Server receiver.
 func (s *Server) handleClerkExchange(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -217,6 +227,7 @@ func (s *Server) handleClerkExchange(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Server.handleTailscaleLogin implements the handle tailscale login operation for the Server receiver.
 func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -230,6 +241,7 @@ func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
 	s.issueRuntimeLogin(w, r, input)
 }
 
+// Server.handleDevLogin implements the handle dev login operation for the Server receiver.
 func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -255,6 +267,7 @@ func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	s.issueRuntimeLogin(w, r, gatewaypkg.ExternalIdentityInput{Provider: gatewaypkg.AuthProviderDev, ProviderSubject: subject, Email: email, EmailVerified: true, DisplayName: name})
 }
 
+// Server.issueRuntimeLogin implements the issue runtime login operation for the Server receiver.
 func (s *Server) issueRuntimeLogin(w http.ResponseWriter, r *http.Request, input gatewaypkg.ExternalIdentityInput) {
 	if s.cfg.GatewayAuth == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "runtime auth is not configured"})
@@ -274,6 +287,8 @@ func (s *Server) issueRuntimeLogin(w http.ResponseWriter, r *http.Request, input
 	writeJSON(w, http.StatusOK, result)
 }
 
+// Server.validateRuntimeAuthRequest implements the validate runtime auth request operation for
+// the Server receiver.
 func (s *Server) validateRuntimeAuthRequest(r *http.Request) (gatewaypkg.RuntimeAuthSession, bool, error) {
 	if s.cfg.GatewayAuth == nil {
 		return gatewaypkg.RuntimeAuthSession{}, false, nil
@@ -285,11 +300,14 @@ func (s *Server) validateRuntimeAuthRequest(r *http.Request) (gatewaypkg.Runtime
 	return s.cfg.GatewayAuth.ValidateRuntimeAuthSession(r.Context(), token)
 }
 
+// Server.validRuntimeAuthToken implements the valid runtime auth token operation for the
+// Server receiver.
 func (s *Server) validRuntimeAuthToken(r *http.Request) bool {
 	_, ok, err := s.validateRuntimeAuthRequest(r)
 	return err == nil && ok
 }
 
+// runtimeAuthToken implements the runtime auth token operation.
 func runtimeAuthToken(r *http.Request) string {
 	if token := bearerToken(r); strings.HasPrefix(token, "tcsess_") {
 		return token
@@ -300,14 +318,17 @@ func runtimeAuthToken(r *http.Request) string {
 	return ""
 }
 
+// setRuntimeSessionCookie implements the set runtime session cookie operation.
 func setRuntimeSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: token, Path: "/", Expires: expires, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 
+// clearRuntimeSessionCookie implements the clear runtime session cookie operation.
 func clearRuntimeSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 
+// webTailscaleIdentityFromRequest implements the web tailscale identity from request operation.
 func webTailscaleIdentityFromRequest(r *http.Request) gatewaypkg.ExternalIdentityInput {
 	loginName := firstHeader(r, "Tailscale-User-Login", "X-Tailscale-User-Login", "Tailscale-Login", "X-Webauth-User")
 	name := firstHeader(r, "Tailscale-User-Name", "X-Tailscale-User-Name", "Tailscale-Name", "X-Webauth-Name")
@@ -321,6 +342,7 @@ func webTailscaleIdentityFromRequest(r *http.Request) gatewaypkg.ExternalIdentit
 	return gatewaypkg.ExternalIdentityInput{Provider: gatewaypkg.AuthProviderTailscale, ProviderSubject: subject, Email: strings.ToLower(strings.TrimSpace(email)), EmailVerified: email != "", DisplayName: firstNonEmpty(name, loginName, email, device), TailnetUser: loginName, TailnetDevice: device, TailnetNodeID: nodeID}
 }
 
+// firstHeader implements the first header operation.
 func firstHeader(r *http.Request, names ...string) string {
 	for _, name := range names {
 		if value := strings.TrimSpace(r.Header.Get(name)); value != "" {
@@ -330,6 +352,7 @@ func firstHeader(r *http.Request, names ...string) string {
 	return ""
 }
 
+// Server.handlePairing implements the handle pairing operation for the Server receiver.
 func (s *Server) handlePairing(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -338,6 +361,7 @@ func (s *Server) handlePairing(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.currentPairingResponse(r, false))
 }
 
+// Server.handlePairingVerify implements the handle pairing verify operation for the Server receiver.
 func (s *Server) handlePairingVerify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -364,6 +388,8 @@ func (s *Server) handlePairingVerify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.pairingResponseLocked(r, true))
 }
 
+// Server.currentPairingResponse implements the current pairing response operation for the
+// Server receiver.
 func (s *Server) currentPairingResponse(r *http.Request, includeToken bool) pairingResponse {
 	s.pairingMu.Lock()
 	defer s.pairingMu.Unlock()
@@ -374,6 +400,8 @@ func (s *Server) currentPairingResponse(r *http.Request, includeToken bool) pair
 	return s.pairingResponseLocked(r, includeToken)
 }
 
+// Server.pairingResponseLocked implements the pairing response locked operation for the Server
+// receiver.
 func (s *Server) pairingResponseLocked(r *http.Request, includeToken bool) pairingResponse {
 	token := ""
 	if includeToken {
@@ -397,12 +425,14 @@ func (s *Server) pairingResponseLocked(r *http.Request, includeToken bool) pairi
 	}
 }
 
+// Server.rotatePairingLocked implements the rotate pairing locked operation for the Server receiver.
 func (s *Server) rotatePairingLocked(now time.Time) {
 	s.pairingCode = randomDigits(6)
 	s.pairingToken = randomURLToken(24)
 	s.pairingExpires = now.Add(10 * time.Minute)
 }
 
+// requestBaseURL implements the request base url operation.
 func requestBaseURL(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
@@ -418,6 +448,7 @@ func requestBaseURL(r *http.Request) string {
 	return scheme + "://" + host
 }
 
+// requestForwardedBaseURL implements the request forwarded base url operation.
 func requestForwardedBaseURL(r *http.Request) string {
 	scheme := firstForwardedValue(r.Header.Get("X-Forwarded-Proto"))
 	if scheme == "" {
@@ -433,6 +464,7 @@ func requestForwardedBaseURL(r *http.Request) string {
 	return strings.TrimRight(scheme+"://"+host, "/")
 }
 
+// firstForwardedValue implements the first forwarded value operation.
 func firstForwardedValue(value string) string {
 	if idx := strings.Index(value, ","); idx >= 0 {
 		value = value[:idx]
@@ -440,6 +472,7 @@ func firstForwardedValue(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
 }
 
+// sameRequestHost implements the same request host operation.
 func sameRequestHost(r *http.Request, rawURL string) bool {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -450,6 +483,7 @@ func sameRequestHost(r *http.Request, rawURL string) bool {
 	return host != "" && target != "" && host == target
 }
 
+// stripPort implements the strip port operation.
 func stripPort(host string) string {
 	host = strings.TrimSpace(host)
 	if strings.HasPrefix(host, "[") {
@@ -467,12 +501,14 @@ func stripPort(host string) string {
 	return host
 }
 
+// isCloudflareForwardedRequest implements the is cloudflare forwarded request operation.
 func isCloudflareForwardedRequest(r *http.Request) bool {
 	return strings.TrimSpace(r.Header.Get("CF-Ray")) != "" ||
 		strings.TrimSpace(r.Header.Get("CF-Connecting-IP")) != "" ||
 		strings.TrimSpace(r.Header.Get("CF-Visitor")) != ""
 }
 
+// envBool implements the env bool operation.
 func envBool(key string) bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
 	case "1", "true", "yes", "on":
@@ -482,6 +518,7 @@ func envBool(key string) bool {
 	}
 }
 
+// localNetworkURLs implements the local network ur ls operation.
 func localNetworkURLs(r *http.Request) []string {
 	_, port, err := net.SplitHostPort(r.Host)
 	if err != nil || port == "" {
@@ -509,6 +546,7 @@ func localNetworkURLs(r *http.Request) []string {
 	return urls
 }
 
+// prioritizedNetworkURLs implements the prioritized network ur ls operation.
 func prioritizedNetworkURLs(primary string, urls []string) []string {
 	primary = strings.TrimSpace(primary)
 	seen := make(map[string]bool, len(urls)+1)

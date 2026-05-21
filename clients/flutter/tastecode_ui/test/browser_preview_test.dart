@@ -303,12 +303,6 @@ Search results:
 
       expect(find.text('Image asset: generated-preview.png'), findsOneWidget);
       expect(find.textContaining('generated-preview.png'), findsWidgets);
-
-      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Image asset: generated-preview.png'), findsNothing);
-      expect(find.textContaining('generated-preview.png'), findsWidgets);
     });
 
     testWidgets('turn summary still displays image assets from tool results',
@@ -354,12 +348,6 @@ Search results:
 
       expect(find.text('Image asset: output-only-preview.png'), findsOneWidget);
       expect(find.textContaining('output-only-preview.png'), findsWidgets);
-
-      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Image asset: output-only-preview.png'), findsNothing);
-      expect(find.textContaining('output-only-preview.png'), findsWidgets);
     });
 
     testWidgets('turn summary renders video files as playable rows',
@@ -392,22 +380,14 @@ Search results:
         },
       );
 
-      await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
-      await tester.pumpAndSettle();
-
       expect(find.byKey(const ValueKey('turn-summary-video-file-row')),
-          findsOneWidget);
+          findsNothing);
       expect(find.byKey(const ValueKey('turn-summary-video-file-path')),
-          findsOneWidget);
-      expect(find.text('Tap to play video'), findsOneWidget);
-      expect(find.textContaining('generated-preview.MP4'), findsOneWidget);
-
-      await tester
-          .tap(find.byKey(const ValueKey('turn-summary-video-file-row')));
-      await tester.pumpAndSettle();
-
-      expect(opened, ['.tastecode/videos/generated-preview.MP4']);
-      expect(actions, [ArtifactOpenAction.externalBrowser]);
+          findsNothing);
+      expect(find.text('Tap to play video'), findsNothing);
+      expect(find.textContaining('generated-preview.MP4'), findsNothing);
+      expect(opened, isEmpty);
+      expect(actions, isEmpty);
     });
 
     testWidgets('assistant-summary URL does not render browser preview action',

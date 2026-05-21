@@ -115,6 +115,7 @@ type Element struct {
 	Name     string `json:"name,omitempty"`
 }
 
+// NewManager constructs and returns manager.
 func NewManager(baseDir string) *Manager {
 	if strings.TrimSpace(baseDir) == "" {
 		baseDir, _ = os.Getwd()
@@ -122,6 +123,7 @@ func NewManager(baseDir string) *Manager {
 	return &Manager{baseDir: baseDir, sessions: make(map[string]*Session)}
 }
 
+// Manager.Start starts start for the Manager receiver.
 func (m *Manager) Start(ctx context.Context, in StartInput) (*Observation, error) {
 	port, err := freePort()
 	if err != nil {
@@ -173,6 +175,7 @@ func (m *Manager) Start(ctx context.Context, in StartInput) (*Observation, error
 	return s.Snapshot(ctx, SnapshotInput{MaxTextChars: 12000})
 }
 
+// Manager.get implements the get operation for the Manager receiver.
 func (m *Manager) get(id string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -188,6 +191,7 @@ func (m *Manager) get(id string) (*Session, error) {
 	return s, nil
 }
 
+// Manager.Navigate implements the navigate operation for the Manager receiver.
 func (m *Manager) Navigate(ctx context.Context, in NavigateInput) (*Observation, error) {
 	s, err := m.get(in.SessionID)
 	if err != nil {
@@ -195,6 +199,8 @@ func (m *Manager) Navigate(ctx context.Context, in NavigateInput) (*Observation,
 	}
 	return s.Navigate(ctx, in)
 }
+
+// Manager.Snapshot implements the snapshot operation for the Manager receiver.
 func (m *Manager) Snapshot(ctx context.Context, in SnapshotInput) (*Observation, error) {
 	s, err := m.get(in.SessionID)
 	if err != nil {
@@ -202,6 +208,8 @@ func (m *Manager) Snapshot(ctx context.Context, in SnapshotInput) (*Observation,
 	}
 	return s.Snapshot(ctx, in)
 }
+
+// Manager.Screenshot implements the screenshot operation for the Manager receiver.
 func (m *Manager) Screenshot(ctx context.Context, in ScreenshotInput) (*Observation, error) {
 	s, err := m.get(in.SessionID)
 	if err != nil {
@@ -209,6 +217,8 @@ func (m *Manager) Screenshot(ctx context.Context, in ScreenshotInput) (*Observat
 	}
 	return s.Screenshot(ctx, m.baseDir, in)
 }
+
+// Manager.Click implements the click operation for the Manager receiver.
 func (m *Manager) Click(ctx context.Context, in ClickInput) (*Observation, error) {
 	s, err := m.get(in.SessionID)
 	if err != nil {
@@ -216,6 +226,8 @@ func (m *Manager) Click(ctx context.Context, in ClickInput) (*Observation, error
 	}
 	return s.Click(ctx, in)
 }
+
+// Manager.Type implements the type operation for the Manager receiver.
 func (m *Manager) Type(ctx context.Context, in TypeInput) (*Observation, error) {
 	s, err := m.get(in.SessionID)
 	if err != nil {
@@ -223,6 +235,8 @@ func (m *Manager) Type(ctx context.Context, in TypeInput) (*Observation, error) 
 	}
 	return s.Type(ctx, in)
 }
+
+// Manager.Press implements the press operation for the Manager receiver.
 func (m *Manager) Press(ctx context.Context, in PressInput) (*Observation, error) {
 	s, err := m.get(in.SessionID)
 	if err != nil {
@@ -230,6 +244,8 @@ func (m *Manager) Press(ctx context.Context, in PressInput) (*Observation, error
 	}
 	return s.Press(ctx, in)
 }
+
+// Manager.Close closes resources used by close for the Manager receiver.
 func (m *Manager) Close(in CloseInput) (map[string]string, error) {
 	s, err := m.get(in.SessionID)
 	if err != nil {
@@ -242,6 +258,7 @@ func (m *Manager) Close(in CloseInput) (map[string]string, error) {
 	return map[string]string{"session_id": s.ID, "status": "closed"}, nil
 }
 
+// Session.connect implements the connect operation for the Session receiver.
 func (s *Session) connect(ctx context.Context) error {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -261,6 +278,7 @@ func (s *Session) connect(ctx context.Context) error {
 	return errors.New("timed out waiting for browser debugging endpoint")
 }
 
+// Session.Navigate implements the navigate operation for the Session receiver.
 func (s *Session) Navigate(ctx context.Context, in NavigateInput) (*Observation, error) {
 	if strings.TrimSpace(in.URL) == "" {
 		return nil, errors.New("url is required")
@@ -283,6 +301,7 @@ func (s *Session) Navigate(ctx context.Context, in NavigateInput) (*Observation,
 	return s.Snapshot(ctx, SnapshotInput{MaxTextChars: 12000})
 }
 
+// Session.Snapshot implements the snapshot operation for the Session receiver.
 func (s *Session) Snapshot(ctx context.Context, in SnapshotInput) (*Observation, error) {
 	max := in.MaxTextChars
 	if max <= 0 {
@@ -302,6 +321,7 @@ func (s *Session) Snapshot(ctx context.Context, in SnapshotInput) (*Observation,
 	return &obs, nil
 }
 
+// Session.Screenshot implements the screenshot operation for the Session receiver.
 func (s *Session) Screenshot(ctx context.Context, baseDir string, in ScreenshotInput) (*Observation, error) {
 	params := map[string]any{"format": "png", "fromSurface": true}
 	if in.FullPage {
@@ -332,6 +352,7 @@ func (s *Session) Screenshot(ctx context.Context, baseDir string, in ScreenshotI
 	return obs, nil
 }
 
+// Session.Click implements the click operation for the Session receiver.
 func (s *Session) Click(ctx context.Context, in ClickInput) (*Observation, error) {
 	if in.Selector == "" && in.Text == "" {
 		return nil, errors.New("selector or text is required")
@@ -345,6 +366,7 @@ func (s *Session) Click(ctx context.Context, in ClickInput) (*Observation, error
 	return s.Snapshot(ctx, SnapshotInput{MaxTextChars: 12000})
 }
 
+// Session.Type implements the type operation for the Session receiver.
 func (s *Session) Type(ctx context.Context, in TypeInput) (*Observation, error) {
 	if in.Selector == "" {
 		return nil, errors.New("selector is required")
@@ -357,6 +379,7 @@ func (s *Session) Type(ctx context.Context, in TypeInput) (*Observation, error) 
 	return s.Snapshot(ctx, SnapshotInput{MaxTextChars: 12000})
 }
 
+// Session.Press implements the press operation for the Session receiver.
 func (s *Session) Press(ctx context.Context, in PressInput) (*Observation, error) {
 	key := in.Key
 	if key == "" {
@@ -373,6 +396,7 @@ func (s *Session) Press(ctx context.Context, in PressInput) (*Observation, error
 	return s.Snapshot(ctx, SnapshotInput{MaxTextChars: 12000})
 }
 
+// Session.eval implements the eval operation for the Session receiver.
 func (s *Session) eval(ctx context.Context, expression string) (any, error) {
 	res, err := s.call(ctx, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true, "awaitPromise": true})
 	if err != nil {
@@ -385,6 +409,7 @@ func (s *Session) eval(ctx context.Context, expression string) (any, error) {
 	return result["value"], nil
 }
 
+// Session.call implements the call operation for the Session receiver.
 func (s *Session) call(ctx context.Context, method string, params map[string]any) (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -423,6 +448,7 @@ func (s *Session) call(ctx context.Context, method string, params map[string]any
 	}
 }
 
+// Session.close implements the close operation for the Session receiver.
 func (s *Session) close() {
 	s.mu.Lock()
 	if s.closed {
@@ -444,6 +470,7 @@ func (s *Session) close() {
 	}
 }
 
+// pageWebSocket implements the page web socket operation.
 func pageWebSocket(ctx context.Context, port int) (string, error) {
 	client := &http.Client{Timeout: 500 * time.Millisecond}
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
@@ -469,6 +496,7 @@ func pageWebSocket(ctx context.Context, port int) (string, error) {
 	return "", errors.New("no page websocket")
 }
 
+// findChrome implements the find chrome operation.
 func findChrome() (string, error) {
 	if v := os.Getenv("TASTECODE_BROWSER_CHROME"); v != "" {
 		return v, nil
@@ -489,6 +517,7 @@ func findChrome() (string, error) {
 	return "", errors.New("Chrome/Chromium not found; set TASTECODE_BROWSER_CHROME to the browser executable")
 }
 
+// freePort implements the free port operation.
 func freePort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -498,6 +527,7 @@ func freePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
+// validateURL implements the validate url operation.
 func validateURL(raw string) error {
 	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") || raw == "about:blank" {
 		return nil
@@ -505,6 +535,7 @@ func validateURL(raw string) error {
 	return fmt.Errorf("unsupported browser URL %q: only http(s) and about:blank are allowed", raw)
 }
 
+// intFrom implements the int from operation.
 func intFrom(v any) int {
 	switch x := v.(type) {
 	case float64:
@@ -516,6 +547,7 @@ func intFrom(v any) int {
 	}
 }
 
+// snapshotJS implements the snapshot js operation.
 func snapshotJS(max int, includeHTML bool) string {
 	return fmt.Sprintf(`(function(){
 const css=(e)=>{if(e.id)return '#'+CSS.escape(e.id); const name=e.getAttribute('name'); if(name)return e.tagName.toLowerCase()+'[name="'+CSS.escape(name)+'"]'; const aria=e.getAttribute('aria-label'); if(aria)return e.tagName.toLowerCase()+'[aria-label="'+CSS.escape(aria)+'"]'; return e.tagName.toLowerCase();};

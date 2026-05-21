@@ -19,6 +19,7 @@ import (
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
+// TestStaticToolExecutor verifies the behavior covered by static tool executor.
 func TestStaticToolExecutor(t *testing.T) {
 	t.Run("execute registered handler", func(t *testing.T) {
 		exec := NewStaticToolExecutor().Register("test_tool", func(input string) (string, error) {
@@ -69,6 +70,8 @@ func TestStaticToolExecutor(t *testing.T) {
 	})
 }
 
+// TestToolExecutorBashRunsFromBaseDir verifies the behavior covered by tool executor bash runs
+// from base dir.
 func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	baseDir := t.TempDir()
 	nestedDir := filepath.Join(baseDir, "clients", "flutter", "tastecode_ui", "lib")
@@ -96,6 +99,8 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	}
 }
 
+// TestParseBashToolInputHandlesLocalProviderNullMetadata verifies the behavior covered by
+// parse bash tool input handles local provider null metadata.
 func TestParseBashToolInputHandlesLocalProviderNullMetadata(t *testing.T) {
 	input := `{"allowedMounts":null,"autoInstallMissingTools":true,"command":"printf ok","namespaceRestrictions":null,"stdin":null}`
 	parsed := parseBashToolInput(input)
@@ -110,6 +115,8 @@ func TestParseBashToolInputHandlesLocalProviderNullMetadata(t *testing.T) {
 	}
 }
 
+// TestParseBashToolInputExtractsCommandFromMalformedLocalProviderInput verifies the behavior
+// covered by parse bash tool input extracts command from malformed local provider input.
 func TestParseBashToolInputExtractsCommandFromMalformedLocalProviderInput(t *testing.T) {
 	input := `"allowedMounts":null,"command":"printf local-ok","stdin":null`
 	parsed := parseBashToolInput(input)
@@ -118,6 +125,8 @@ func TestParseBashToolInputExtractsCommandFromMalformedLocalProviderInput(t *tes
 	}
 }
 
+// TestParseBashToolInputDoesNotExecuteMalformedJSONAsCommand verifies the behavior covered by
+// parse bash tool input does not execute malformed json as command.
 func TestParseBashToolInputDoesNotExecuteMalformedJSONAsCommand(t *testing.T) {
 	input := `{"allowedMounts":null,"stdin":null`
 	parsed := parseBashToolInput(input)
@@ -126,6 +135,8 @@ func TestParseBashToolInputDoesNotExecuteMalformedJSONAsCommand(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace verifies the behavior covered
+// by tool executor bash rewrites repo relative find from sub workspace.
 func TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace(t *testing.T) {
 	repoRoot := t.TempDir()
 	workspaceRoot := filepath.Join(repoRoot, "clients", "flutter", "tastecode_ui")
@@ -151,6 +162,8 @@ func TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace(t *testing.T) 
 	}
 }
 
+// TestNormalizeAssistantBashPathOperandsPreservesQuotedPatterns verifies the behavior covered
+// by normalize assistant bash path operands preserves quoted patterns.
 func TestNormalizeAssistantBashPathOperandsPreservesQuotedPatterns(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(workspaceRoot, "lib"), 0o755); err != nil {
@@ -173,6 +186,8 @@ func TestNormalizeAssistantBashPathOperandsPreservesQuotedPatterns(t *testing.T)
 	}
 }
 
+// TestToolExecutorVideoBuiltinStatusUsesWorkspace verifies the behavior covered by tool
+// executor video builtin status uses workspace.
 func TestToolExecutorVideoBuiltinStatusUsesWorkspace(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -196,6 +211,8 @@ func TestToolExecutorVideoBuiltinStatusUsesWorkspace(t *testing.T) {
 	}
 }
 
+// TestVideoToolSchemaExposesSmartZoomOptions verifies the behavior covered by video tool
+// schema exposes smart zoom options.
 func TestVideoToolSchemaExposesSmartZoomOptions(t *testing.T) {
 	schema := videoToolInputSchema()
 	properties, ok := schema["properties"].(map[string]interface{})
@@ -232,6 +249,7 @@ func TestVideoToolSchemaExposesSmartZoomOptions(t *testing.T) {
 	}
 }
 
+// TestToolExecutorRgSearchBuiltin verifies the behavior covered by tool executor rg search builtin.
 func TestToolExecutorRgSearchBuiltin(t *testing.T) {
 	baseDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(baseDir, "alpha.txt"), []byte("hello rg\nneedle one\n"), 0o644); err != nil {
@@ -255,6 +273,8 @@ func TestToolExecutorRgSearchBuiltin(t *testing.T) {
 	}
 }
 
+// TestToolExecutorAcceptsCanonicalMvpToolNames verifies the behavior covered by tool executor
+// accepts canonical mvp tool names.
 func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	baseDir := t.TempDir()
@@ -273,6 +293,8 @@ func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 	}
 }
 
+// TestToolExecutorAcceptsRustMvpToolNamesAsAliases verifies the behavior covered by tool
+// executor accepts rust mvp tool names as aliases.
 func TestToolExecutorAcceptsRustMvpToolNamesAsAliases(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	baseDir := t.TempDir()
@@ -291,6 +313,8 @@ func TestToolExecutorAcceptsRustMvpToolNamesAsAliases(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashAcceptsRustCompatibleJSONInput verifies the behavior covered by tool
+// executor bash accepts rust compatible json input.
 func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -314,6 +338,8 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashContextForcesDangerouslyDisableSandbox verifies the behavior covered by
+// tool executor bash context forces dangerously disable sandbox.
 func TestToolExecutorBashContextForcesDangerouslyDisableSandbox(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	ctx := ContextWithDangerouslyDisableSandbox(context.Background())
@@ -332,6 +358,8 @@ func TestToolExecutorBashContextForcesDangerouslyDisableSandbox(t *testing.T) {
 	}
 }
 
+// TestBashToolSchemaExposesAutoInstallOptOut verifies the behavior covered by bash tool schema
+// exposes auto install opt out.
 func TestBashToolSchemaExposesAutoInstallOptOut(t *testing.T) {
 	specs := mvpToolSpecs()
 	var bashSpec *ToolSpec
@@ -357,6 +385,8 @@ func TestBashToolSchemaExposesAutoInstallOptOut(t *testing.T) {
 	}
 }
 
+// TestBuiltInFileToolSchemasAskForAbsolutePaths verifies the behavior covered by built in file
+// tool schemas ask for absolute paths.
 func TestBuiltInFileToolSchemasAskForAbsolutePaths(t *testing.T) {
 	for _, spec := range mvpToolSpecs() {
 		switch spec.Name {
@@ -386,6 +416,8 @@ func TestBuiltInFileToolSchemasAskForAbsolutePaths(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashPassesStdinToCommand verifies the behavior covered by tool executor bash
+// passes stdin to command.
 func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -403,6 +435,8 @@ func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashIgnoresModelTimeout verifies the behavior covered by tool executor bash
+// ignores model timeout.
 func TestToolExecutorBashIgnoresModelTimeout(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	input, err := json.Marshal(map[string]interface{}{
@@ -435,6 +469,8 @@ func TestToolExecutorBashIgnoresModelTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashIgnoresModelIdleTimeout verifies the behavior covered by tool executor
+// bash ignores model idle timeout.
 func TestToolExecutorBashIgnoresModelIdleTimeout(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	input, err := json.Marshal(map[string]interface{}{
@@ -462,6 +498,8 @@ func TestToolExecutorBashIgnoresModelIdleTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashIgnoresTimeoutForPipedRunResult verifies the behavior covered by tool
+// executor bash ignores timeout for piped run result.
 func TestToolExecutorBashIgnoresTimeoutForPipedRunResult(t *testing.T) {
 	if _, err := osexec.LookPath("rg"); err != nil {
 		t.Skip("rg is required for this regression test")
@@ -521,6 +559,8 @@ func TestToolExecutorBashIgnoresTimeoutForPipedRunResult(t *testing.T) {
 	}
 }
 
+// TestBashBuiltinIgnoresModelTimeout verifies the behavior covered by bash builtin ignores
+// model timeout.
 func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
 	input, err := json.Marshal(map[string]interface{}{
 		"command": `python3 -c 'import time; time.sleep(0.05); print("builtin-ok", end="")'`,
@@ -547,6 +587,8 @@ func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWritePersistsAndReturnsPreviousState verifies the behavior covered by
+// tool executor todo write persists and returns previous state.
 func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -604,6 +646,8 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWriteCanBeScopedToSession verifies the behavior covered by tool executor
+// todo write can be scoped to session.
 func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 	baseDir := t.TempDir()
 	first := NewToolExecutor(baseDir).(*toolExecutor)
@@ -642,6 +686,8 @@ func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoBindingPrefersSessionIDOverPath verifies the behavior covered by tool
+// executor todo binding prefers session id over path.
 func TestToolExecutorTodoBindingPrefersSessionIDOverPath(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir).(*toolExecutor)
@@ -663,6 +709,8 @@ func TestToolExecutorTodoBindingPrefersSessionIDOverPath(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWritePreservesOldIncompleteTodos verifies the behavior covered by tool
+// executor todo write preserves old incomplete todos.
 func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -702,6 +750,8 @@ func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWriteReplacesExistingTodoStatus verifies the behavior covered by tool
+// executor todo write replaces existing todo status.
 func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -732,6 +782,8 @@ func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm verifies the behavior covered by tool
+// executor todo write accepts snake case active form.
 func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -748,6 +800,8 @@ func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpUsesConfiguredManager verifies the behavior covered by tool executor mcp
+// uses configured manager.
 func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
 		Name:    "github",
@@ -781,6 +835,8 @@ func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpAuthReportsUnsupportedTransport verifies the behavior covered by tool
+// executor mcp auth reports unsupported transport.
 func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
 	clientID := "client-123"
 	callbackPort := uint16(8765)
@@ -814,6 +870,8 @@ func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpAuthReportsSupportedRemoteTransport verifies the behavior covered by tool
+// executor mcp auth reports supported remote transport.
 func TestToolExecutorMcpAuthReportsSupportedRemoteTransport(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
 		Name:      "remote",
@@ -833,6 +891,8 @@ func TestToolExecutorMcpAuthReportsSupportedRemoteTransport(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpFallbackResolvesGitAlias verifies the behavior covered by tool executor
+// mcp fallback resolves git alias.
 func TestToolExecutorMcpFallbackResolvesGitAlias(t *testing.T) {
 	defaultMcpRegistry = NewMcpToolRegistry()
 	defaultMcpRegistry.RegisterServer(
@@ -853,6 +913,8 @@ func TestToolExecutorMcpFallbackResolvesGitAlias(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpListToolsFailureUsesEmptyToolsAndStableFailedShape verifies the behavior
+// covered by tool executor mcp list tools failure uses empty tools and stable failed shape.
 func TestToolExecutorMcpListToolsFailureUsesEmptyToolsAndStableFailedShape(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "bad-mcp.py")
@@ -886,6 +948,8 @@ sys.exit(1)
 	}
 }
 
+// TestToolExecutorMcpApprovalPolicyAlwaysSkipsPrompt verifies the behavior covered by tool
+// executor mcp approval policy always skips prompt.
 func TestToolExecutorMcpApprovalPolicyAlwaysSkipsPrompt(t *testing.T) {
 	server, callCount := newRuntimeMCPApprovalTestServer(t)
 	defer server.Close()
@@ -915,6 +979,8 @@ func TestToolExecutorMcpApprovalPolicyAlwaysSkipsPrompt(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt verifies the behavior covered by tool
+// executor mcp approval policy once requires prompt.
 func TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt(t *testing.T) {
 	server, callCount := newRuntimeMCPApprovalTestServer(t)
 	defer server.Close()
@@ -937,6 +1003,8 @@ func TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpApprovalPolicyOnceCachesGrant verifies the behavior covered by tool
+// executor mcp approval policy once caches grant.
 func TestToolExecutorMcpApprovalPolicyOnceCachesGrant(t *testing.T) {
 	server, callCount := newRuntimeMCPApprovalTestServer(t)
 	defer server.Close()
@@ -968,6 +1036,7 @@ func TestToolExecutorMcpApprovalPolicyOnceCachesGrant(t *testing.T) {
 	}
 }
 
+// newRuntimeMCPApprovalTestServer implements the new runtime mcp approval test server operation.
 func newRuntimeMCPApprovalTestServer(t *testing.T) (*httptest.Server, *int) {
 	t.Helper()
 	callCount := 0
@@ -1017,6 +1086,8 @@ type countingMCPApprovalPrompter struct {
 	calls int
 }
 
+// countingMCPApprovalPrompter.Decide implements the decide operation for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) Decide(req *PermissionRequest) PermissionPromptDecision {
 	p.calls++
 	if p.allow {
@@ -1025,26 +1096,48 @@ func (p *countingMCPApprovalPrompter) Decide(req *PermissionRequest) PermissionP
 	return PromptDeny
 }
 
+// countingMCPApprovalPrompter.GetDeniedReason returns denied reason for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) GetDeniedReason() string { return "denied" }
+
+// countingMCPApprovalPrompter.FormatDenyReason formats deny reason for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) FormatDenyReason(toolName, ruleRaw string) string {
 	return "denied"
 }
+
+// countingMCPApprovalPrompter.FormatHookDenied formats hook denied for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) FormatHookDenied(toolName string) string {
 	return "denied"
 }
+
+// countingMCPApprovalPrompter.FormatHookAskReason formats hook ask reason for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) FormatHookAskReason(toolName string) string {
 	return "ask"
 }
+
+// countingMCPApprovalPrompter.FormatAskReason formats ask reason for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) FormatAskReason(toolName, ruleRaw string) string {
 	return "ask"
 }
+
+// countingMCPApprovalPrompter.FormatEscalationReason formats escalation reason for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) FormatEscalationReason(toolName, currentMode, requiredMode string) string {
 	return "approval required"
 }
+
+// countingMCPApprovalPrompter.FormatDefaultDenied formats default denied for the
+// countingMCPApprovalPrompter receiver.
 func (p *countingMCPApprovalPrompter) FormatDefaultDenied(toolName, requiredMode, currentMode string) string {
 	return "denied"
 }
 
+// TestQualifyMcpToolNamePreservesQualifiedNames verifies the behavior covered by qualify mcp
+// tool name preserves qualified names.
 func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 	if got := qualifyMcpToolName("github", "search"); got != "github::search" {
 		t.Fatalf("raw tool qualification = %q", got)
@@ -1057,6 +1150,8 @@ func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTeamLifecycleMatchesRustShape verifies the behavior covered by tool executor
+// team lifecycle matches rust shape.
 func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)
@@ -1110,6 +1205,8 @@ func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	}
 }
 
+// TestToolExecutorCronLifecycleMatchesRustShape verifies the behavior covered by tool executor
+// cron lifecycle matches rust shape.
 func TestToolExecutorCronLifecycleMatchesRustShape(t *testing.T) {
 	defaultCronRegistry = NewCronScheduleRegistry()
 	exec := NewToolExecutor(t.TempDir())
@@ -1155,6 +1252,8 @@ func TestToolExecutorCronLifecycleMatchesRustShape(t *testing.T) {
 	}
 }
 
+// TestToolExecutorREPLUsesRustCompatibleSchema verifies the behavior covered by tool executor
+// repl uses rust compatible schema.
 func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -1187,6 +1286,8 @@ func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
 	}
 }
 
+// TestToolExecutorREPLIgnoresModelTimeout verifies the behavior covered by tool executor repl
+// ignores model timeout.
 func TestToolExecutorREPLIgnoresModelTimeout(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -1203,6 +1304,8 @@ func TestToolExecutorREPLIgnoresModelTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorAskUserQuestionUsesInjectedHandler verifies the behavior covered by tool
+// executor ask user question uses injected handler.
 func TestToolExecutorAskUserQuestionUsesInjectedHandler(t *testing.T) {
 	exec := NewToolExecutorWithAskUserQuestion(t.TempDir(), func(ctx context.Context, input string) (string, error) {
 		if input != `{"question":"Pick","options":["a","b"]}` {
@@ -1220,6 +1323,7 @@ func TestToolExecutorAskUserQuestionUsesInjectedHandler(t *testing.T) {
 	}
 }
 
+// nonExecutingProbeInput implements the non executing probe input operation.
 func nonExecutingProbeInput(toolName string, roots ...string) string {
 	root := ""
 	if len(roots) > 0 {
@@ -1390,6 +1494,7 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 	}
 }
 
+// rustToolNameAliases implements the rust tool name aliases operation.
 func rustToolNameAliases() map[string]string {
 	return map[string]string{
 		"bash":                         "bash",
@@ -1471,6 +1576,7 @@ func rustToolNameAliases() map[string]string {
 	}
 }
 
+// TestRailwayMCPConfigAction verifies the behavior covered by railway mcp config action.
 func TestRailwayMCPConfigAction(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	output, err := exec.Execute(context.Background(), "railway", `{"action":"mcp_config","server_name":"railway"}`)
@@ -1505,6 +1611,8 @@ func TestRailwayMCPConfigAction(t *testing.T) {
 	}
 }
 
+// TestSuperpowerGateBlocksImplementationTool verifies the behavior covered by superpower gate
+// blocks implementation tool.
 func TestSuperpowerGateBlocksImplementationTool(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`)
@@ -1513,6 +1621,8 @@ func TestSuperpowerGateBlocksImplementationTool(t *testing.T) {
 	}
 }
 
+// TestSuperpowerGateAllowsImplementationToolInDangerFullAccess verifies the behavior covered
+// by superpower gate allows implementation tool in danger full access.
 func TestSuperpowerGateAllowsImplementationToolInDangerFullAccess(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`, PermissionDangerFull)
@@ -1521,6 +1631,8 @@ func TestSuperpowerGateAllowsImplementationToolInDangerFullAccess(t *testing.T) 
 	}
 }
 
+// TestSuperpowerGateAllowsSpecWrite verifies the behavior covered by superpower gate allows
+// spec write.
 func TestSuperpowerGateAllowsSpecWrite(t *testing.T) {
 	state := NewBundledBrainstormingSuperpowerState()
 	result := state.CheckToolAllowed("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md","content":"# Demo"}`)

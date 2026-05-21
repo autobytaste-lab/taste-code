@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+// TestToolErrorDiagnosticsRecorderRecordsFirstFailure verifies the behavior covered by tool
+// error diagnostics recorder records first failure.
 func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -74,6 +76,8 @@ func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 	}
 }
 
+// TestToolErrorDiagnosticsRecorderGroupsVolatileFailures verifies the behavior covered by tool
+// error diagnostics recorder groups volatile failures.
 func TestToolErrorDiagnosticsRecorderGroupsVolatileFailures(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -100,6 +104,8 @@ func TestToolErrorDiagnosticsRecorderGroupsVolatileFailures(t *testing.T) {
 	}
 }
 
+// TestToolErrorDiagnosticsRecorderSeparatesDifferentTools verifies the behavior covered by
+// tool error diagnostics recorder separates different tools.
 func TestToolErrorDiagnosticsRecorderSeparatesDifferentTools(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -115,6 +121,8 @@ func TestToolErrorDiagnosticsRecorderSeparatesDifferentTools(t *testing.T) {
 	}
 }
 
+// TestNormalizeToolErrorRemovesVolatileDetails verifies the behavior covered by normalize tool
+// error removes volatile details.
 func TestNormalizeToolErrorRemovesVolatileDetails(t *testing.T) {
 	root := "/tmp/workspace-root"
 	sessionID := "session-1778304252260-2"
@@ -133,6 +141,8 @@ func TestNormalizeToolErrorRemovesVolatileDetails(t *testing.T) {
 	}
 }
 
+// TestToolErrorDiagnosticsRecorderPreservesRawEventFields verifies the behavior covered by
+// tool error diagnostics recorder preserves raw event fields.
 func TestToolErrorDiagnosticsRecorderPreservesRawEventFields(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -160,6 +170,8 @@ func TestToolErrorDiagnosticsRecorderPreservesRawEventFields(t *testing.T) {
 	}
 }
 
+// TestToolErrorDiagnosticsRecorderConcurrentRecords verifies the behavior covered by tool
+// error diagnostics recorder concurrent records.
 func TestToolErrorDiagnosticsRecorderConcurrentRecords(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -201,6 +213,8 @@ func TestToolErrorDiagnosticsRecorderConcurrentRecords(t *testing.T) {
 	}
 }
 
+// TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure verifies the behavior covered
+// by tool error diagnostics recorder notifies on third repeated failure.
 func TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -256,6 +270,8 @@ func TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure(t *testing.T
 	}
 }
 
+// TestToolErrorDiagnosticsRecorderCustomNotificationThreshold verifies the behavior covered by
+// tool error diagnostics recorder custom notification threshold.
 func TestToolErrorDiagnosticsRecorderCustomNotificationThreshold(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -279,10 +295,12 @@ func TestToolErrorDiagnosticsRecorderCustomNotificationThreshold(t *testing.T) {
 	}
 }
 
+// testBoolPtr implements the test bool ptr operation.
 func testBoolPtr(value bool) *bool {
 	return &value
 }
 
+// readToolDiagnosticsSummaryForTest implements the read tool diagnostics summary for test operation.
 func readToolDiagnosticsSummaryForTest(t *testing.T, root, sessionID string) ToolErrorDiagnosticsSummary {
 	t.Helper()
 	path := filepath.Join(root, ".tastecode", "doctor", sessionID, "issues.json")
@@ -297,6 +315,7 @@ func readToolDiagnosticsSummaryForTest(t *testing.T, root, sessionID string) Too
 	return summary
 }
 
+// readToolDiagnosticEventsForTest implements the read tool diagnostic events for test operation.
 func readToolDiagnosticEventsForTest(t *testing.T, root, sessionID string) []ToolErrorDiagnosticEvent {
 	t.Helper()
 	path := filepath.Join(root, ".tastecode", "doctor", sessionID, "events.jsonl")

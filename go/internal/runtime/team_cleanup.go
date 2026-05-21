@@ -14,6 +14,7 @@ import (
 
 const teamCleanupGitTimeout = 30 * time.Second
 
+// cleanupTeamManagedWorktrees implements the cleanup team managed worktrees operation.
 func cleanupTeamManagedWorktrees(team Team) []string {
 	warnings := []string{}
 	for _, agentID := range team.AgentIDs {
@@ -27,6 +28,7 @@ func cleanupTeamManagedWorktrees(team Team) []string {
 	return warnings
 }
 
+// cleanupTeamAgentFiles implements the cleanup team agent files operation.
 func cleanupTeamAgentFiles(team Team) []string {
 	warnings := []string{}
 	for _, agentID := range team.AgentIDs {
@@ -40,6 +42,7 @@ func cleanupTeamAgentFiles(team Team) []string {
 	return warnings
 }
 
+// cleanupAgentFiles implements the cleanup agent files operation.
 func cleanupAgentFiles(agent *tools.AgentOutput) []string {
 	if agent == nil {
 		return nil
@@ -73,6 +76,7 @@ func cleanupAgentFiles(agent *tools.AgentOutput) []string {
 	return warnings
 }
 
+// cleanupManagedAgentWorktree implements the cleanup managed agent worktree operation.
 func cleanupManagedAgentWorktree(agent *tools.AgentOutput) []string {
 	if agent == nil || !agent.WorkspaceManaged || agent.WorkspaceMode != "git_worktree" || strings.TrimSpace(agent.WorkspaceDir) == "" {
 		return nil

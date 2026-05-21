@@ -15,6 +15,7 @@ const (
 	CommandSourceFeatureGated               // requires feature flag
 )
 
+// CommandSource.String returns the string representation used for display and logging.
 func (s CommandSource) String() string {
 	switch s {
 	case CommandSourceBuiltin:
@@ -57,6 +58,7 @@ const (
 	SkillDispatchInvoke                           // invokes an external skill
 )
 
+// strPtr implements the str ptr operation.
 func strPtr(s string) *string { return &s }
 
 // slashCommandSpecs returns all slash command static specs.
@@ -468,6 +470,7 @@ func LevenshteinDistance(left, right string) int {
 	return prev[len(rightRunes)]
 }
 
+// min3 implements the min 3 operation.
 func min3(a, b, c int) int {
 	if a < b {
 		if a < c {
@@ -541,6 +544,7 @@ func SuggestSlashCommands(input string, limit int) []string {
 	return result
 }
 
+// SuggestSlashCommandArguments implements the suggest slash command arguments operation.
 func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumentSuggestion {
 	if limit <= 0 {
 		return nil
@@ -570,6 +574,7 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 	}
 }
 
+// suggestSuperpowerArguments implements the suggest superpower arguments operation.
 func suggestSuperpowerArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/superpower guide", Summary: "Show the full Superpowers software-development flow"},
@@ -599,6 +604,7 @@ func suggestSuperpowerArguments(remainder string, limit int) []SlashCommandArgum
 	return result
 }
 
+// suggestVideoArguments implements the suggest video arguments operation.
 func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/video new", Hint: "\"<objective>\"", Summary: "Create a short-form video production session"},
@@ -631,6 +637,7 @@ func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSu
 	return result
 }
 
+// suggestVoiceArguments implements the suggest voice arguments operation.
 func suggestVoiceArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/voice plan", Hint: "\"<objective>\"", Summary: "Create a voice/audio planning session"},
@@ -663,6 +670,7 @@ func suggestVoiceArguments(remainder string, limit int) []SlashCommandArgumentSu
 	return result
 }
 
+// suggestProviderArguments implements the suggest provider arguments operation.
 func suggestProviderArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/provider list", Summary: "Show selectable provider profiles"},
@@ -684,6 +692,7 @@ func suggestProviderArguments(remainder string, limit int) []SlashCommandArgumen
 	return result
 }
 
+// suggestModelsArguments implements the suggest models arguments operation.
 func suggestModelsArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/models status", Summary: "List configured providers, models, policy, and diagnostics"},
@@ -707,6 +716,7 @@ func suggestModelsArguments(remainder string, limit int) []SlashCommandArgumentS
 	return result
 }
 
+// suggestGSDArguments implements the suggest gsd arguments operation.
 func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/gsd new", Hint: "\"<objective>\"", Summary: "Start interactive project discovery before creating .planning files"},
@@ -747,6 +757,7 @@ func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSugg
 	return result
 }
 
+// compareCandidates implements the compare candidates operation.
 func compareCandidates(a, b struct {
 	prefixRank int
 	distance   int
@@ -769,6 +780,7 @@ type SlashCommandParseError struct {
 	Message string
 }
 
+// SlashCommandParseError.Error returns the error message for this error value.
 func (e *SlashCommandParseError) Error() string { return e.Message }
 
 // ValidateSlashCommandInput validates that a slash command input is well-formed.
@@ -878,6 +890,7 @@ type SlashCommandResult struct {
 // PluginsCommandResult carries the parsed outcome of a /plugin invocation.
 type PluginsCommandResult = SlashCommandResult
 
+// optStr implements the opt str operation.
 func optStr(s string) *string {
 	if s == "" {
 		return nil

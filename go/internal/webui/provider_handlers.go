@@ -15,6 +15,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// Server.handleProviders implements the handle providers operation for the Server receiver.
 func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -23,6 +24,8 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.providersResponse())
 }
 
+// Server.handleProviderModelProfiles implements the handle provider model profiles operation
+// for the Server receiver.
 func (s *Server) handleProviderModelProfiles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -45,6 +48,8 @@ func (s *Server) handleProviderModelProfiles(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, providerModelProfilesResponse{Models: profiles})
 }
 
+// Server.handleProviderModelProfile implements the handle provider model profile operation for
+// the Server receiver.
 func (s *Server) handleProviderModelProfile(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/api/providers/model-profiles/")
 	id = strings.Trim(strings.TrimSpace(id), "/")
@@ -65,6 +70,8 @@ func (s *Server) handleProviderModelProfile(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// Server.handleProviderModelProfilePut implements the handle provider model profile put
+// operation for the Server receiver.
 func (s *Server) handleProviderModelProfilePut(w http.ResponseWriter, r *http.Request, id string) {
 	var req providerModelProfileDTO
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -105,6 +112,8 @@ func (s *Server) handleProviderModelProfilePut(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, req)
 }
 
+// Server.handleProviderModelProfileDelete implements the handle provider model profile delete
+// operation for the Server receiver.
 func (s *Server) handleProviderModelProfileDelete(w http.ResponseWriter, r *http.Request, id string) {
 	workspaceRoot := s.requestWorkspaceRoot(r)
 	settings, err := readWorkspaceSettingsMap(workspaceRoot)
@@ -123,6 +132,7 @@ func (s *Server) handleProviderModelProfileDelete(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
+// loadProviderModelSettings implements the load provider model settings operation.
 func loadProviderModelSettings(workspaceRoot string) (map[string]interface{}, error) {
 	settings, err := readWorkspaceSettingsMap(workspaceRoot)
 	if err != nil {
@@ -135,6 +145,7 @@ func loadProviderModelSettings(workspaceRoot string) (map[string]interface{}, er
 	return models, nil
 }
 
+// readWorkspaceSettingsMap implements the read workspace settings map operation.
 func readWorkspaceSettingsMap(workspaceRoot string) (map[string]interface{}, error) {
 	configDir := filepath.Join(workspaceRoot, ".tastecode")
 	settingsPath := filepath.Join(configDir, "settings.json")
@@ -158,6 +169,7 @@ func readWorkspaceSettingsMap(workspaceRoot string) (map[string]interface{}, err
 	return settings, nil
 }
 
+// writeWorkspaceSettingsMap implements the write workspace settings map operation.
 func writeWorkspaceSettingsMap(workspaceRoot string, settings map[string]interface{}) error {
 	configDir := filepath.Join(workspaceRoot, ".tastecode")
 	settingsPath := filepath.Join(configDir, "settings.json")
@@ -175,6 +187,7 @@ func writeWorkspaceSettingsMap(workspaceRoot string, settings map[string]interfa
 	return nil
 }
 
+// providerModelProfileFromSettings implements the provider model profile from settings operation.
 func providerModelProfileFromSettings(id string, raw interface{}) providerModelProfileDTO {
 	obj, ok := raw.(map[string]interface{})
 	if !ok {
@@ -197,6 +210,7 @@ func providerModelProfileFromSettings(id string, raw interface{}) providerModelP
 	return profile
 }
 
+// providerModelProfileSettingsMap implements the provider model profile settings map operation.
 func providerModelProfileSettingsMap(profile providerModelProfileDTO) map[string]interface{} {
 	out := map[string]interface{}{
 		"provider": profile.Provider,
@@ -232,6 +246,7 @@ func providerModelProfileSettingsMap(profile providerModelProfileDTO) map[string
 	return out
 }
 
+// stringFromMap implements the string from map operation.
 func stringFromMap(obj map[string]interface{}, key string) string {
 	if value, ok := obj[key].(string); ok {
 		return strings.TrimSpace(value)
@@ -239,6 +254,7 @@ func stringFromMap(obj map[string]interface{}, key string) string {
 	return ""
 }
 
+// stringsFromMap implements the strings from map operation.
 func stringsFromMap(obj map[string]interface{}, key string) []string {
 	values, ok := obj[key].([]interface{})
 	if !ok {
@@ -253,6 +269,7 @@ func stringsFromMap(obj map[string]interface{}, key string) []string {
 	return out
 }
 
+// trimNonEmptyStrings implements the trim non empty strings operation.
 func trimNonEmptyStrings(values []string) []string {
 	out := make([]string, 0, len(values))
 	for _, value := range values {
@@ -263,6 +280,7 @@ func trimNonEmptyStrings(values []string) []string {
 	return out
 }
 
+// intFromMap implements the int from map operation.
 func intFromMap(obj map[string]interface{}, key string) int {
 	switch value := obj[key].(type) {
 	case float64:
@@ -275,6 +293,7 @@ func intFromMap(obj map[string]interface{}, key string) int {
 	return 0
 }
 
+// uint32FromMap implements the uint 32 from map operation.
 func uint32FromMap(obj map[string]interface{}, keys ...string) uint32 {
 	for _, key := range keys {
 		switch value := obj[key].(type) {
@@ -291,6 +310,7 @@ func uint32FromMap(obj map[string]interface{}, keys ...string) uint32 {
 	return 0
 }
 
+// Server.handleProviderModels implements the handle provider models operation for the Server receiver.
 func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
@@ -312,6 +332,8 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
 }
 
+// Server.handleProviderModelsForConfig implements the handle provider models for config
+// operation for the Server receiver.
 func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Request) {
 	var req providerModelsRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -361,6 +383,7 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
 }
 
+// Server.handleProviderSwitch implements the handle provider switch operation for the Server receiver.
 func (s *Server) handleProviderSwitch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -391,6 +414,8 @@ func (s *Server) handleProviderSwitch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// Server.handleCodexOAuthLogin implements the handle codex o auth login operation for the
+// Server receiver.
 func (s *Server) handleCodexOAuthLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
@@ -408,6 +433,7 @@ func (s *Server) handleCodexOAuthLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
+// Server.providersResponse implements the providers response operation for the Server receiver.
 func (s *Server) providersResponse() providersResponse {
 	choices := []ProviderChoice{}
 	if s.cfg.ProviderChoices != nil {
@@ -436,6 +462,8 @@ func (s *Server) providersResponse() providersResponse {
 	}
 }
 
+// Server.currentProviderResult implements the current provider result operation for the Server
+// receiver.
 func (s *Server) currentProviderResult(choices []ProviderChoice) ProviderSwitchResult {
 	provider := strings.TrimSpace(s.cfg.Provider)
 	model := strings.TrimSpace(s.cfg.Model)
@@ -466,6 +494,7 @@ func (s *Server) currentProviderResult(choices []ProviderChoice) ProviderSwitchR
 	}
 }
 
+// Server.applyProviderResult implements the apply provider result operation for the Server receiver.
 func (s *Server) applyProviderResult(result ProviderSwitchResult) {
 	if model := strings.TrimSpace(result.Model); model != "" {
 		s.cfg.Model = model

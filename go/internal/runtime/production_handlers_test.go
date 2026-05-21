@@ -10,6 +10,8 @@ import (
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 )
 
+// TestWorkerHandlersUseRegistryLifecycle verifies the behavior covered by worker handlers use
+// registry lifecycle.
 func TestWorkerHandlersUseRegistryLifecycle(t *testing.T) {
 	defaultWorkerRegistry = NewWorkerRegistry()
 
@@ -65,6 +67,7 @@ func TestWorkerHandlersUseRegistryLifecycle(t *testing.T) {
 	}
 }
 
+// TestWorkerTrustGateLifecycle verifies the behavior covered by worker trust gate lifecycle.
 func TestWorkerTrustGateLifecycle(t *testing.T) {
 	defaultWorkerRegistry = NewWorkerRegistry()
 	createdJSON, err := handleWorkerCreate(`{"cwd":"/workspace/project"}`)
@@ -95,6 +98,7 @@ func TestWorkerTrustGateLifecycle(t *testing.T) {
 	}
 }
 
+// TestRemoteTriggerExecutesHTTP verifies the behavior covered by remote trigger executes http.
 func TestRemoteTriggerExecutesHTTP(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -117,6 +121,8 @@ func TestRemoteTriggerExecutesHTTP(t *testing.T) {
 	}
 }
 
+// TestWebSearchBuiltinReturnsRustCompatibleEnvelope verifies the behavior covered by web
+// search builtin returns rust compatible envelope.
 func TestWebSearchBuiltinReturnsRustCompatibleEnvelope(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("q") != "go migration" {
@@ -138,6 +144,7 @@ func TestWebSearchBuiltinReturnsRustCompatibleEnvelope(t *testing.T) {
 	}
 }
 
+// TestMcpBuiltinsUseRegistryState verifies the behavior covered by mcp builtins use registry state.
 func TestMcpBuiltinsUseRegistryState(t *testing.T) {
 	defaultMcpRegistry = NewMcpToolRegistry()
 	desc := "demo resource"
@@ -183,6 +190,8 @@ func TestMcpBuiltinsUseRegistryState(t *testing.T) {
 	}
 }
 
+// TestMcpBuiltinsResolveGitHubAliases verifies the behavior covered by mcp builtins resolve
+// git hub aliases.
 func TestMcpBuiltinsResolveGitHubAliases(t *testing.T) {
 	defaultMcpRegistry = NewMcpToolRegistry()
 	desc := "github resource"
@@ -211,6 +220,8 @@ func TestMcpBuiltinsResolveGitHubAliases(t *testing.T) {
 	}
 }
 
+// TestTaskHandlersUseRegistryLifecycle verifies the behavior covered by task handlers use
+// registry lifecycle.
 func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 
@@ -264,6 +275,8 @@ func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
 	}
 }
 
+// TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry verifies the behavior covered by run task
+// packet and team prompt tasks use task registry.
 func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)
@@ -321,6 +334,8 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	}
 }
 
+// TestTeamCreateLaunchesDirectAgentDefinitions verifies the behavior covered by team create
+// launches direct agent definitions.
 func TestTeamCreateLaunchesDirectAgentDefinitions(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)
@@ -365,6 +380,8 @@ func TestTeamCreateLaunchesDirectAgentDefinitions(t *testing.T) {
 	}
 }
 
+// TestTeamCreateGeneratesNameWhenOmitted verifies the behavior covered by team create
+// generates name when omitted.
 func TestTeamCreateGeneratesNameWhenOmitted(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)

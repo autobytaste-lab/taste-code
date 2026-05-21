@@ -118,10 +118,12 @@ type policyPreviewGrant struct {
 
 const defaultPolicyAdminGroup = "group:tastecode-admins"
 
+// PreviewPolicy implements the preview policy operation.
 func PreviewPolicy(raw *RawPolicyView, devices []DeviceView, requiredTags []string) PolicyPreview {
 	return PreviewPolicyWithOptions(raw, devices, PolicyPreviewOptions{RequiredTags: requiredTags})
 }
 
+// DefaultPolicyPreviewOptions implements the default policy preview options operation.
 func DefaultPolicyPreviewOptions(requiredTags []string, listenPort int, serveRuntimeAPI bool, serveMonitor bool) PolicyPreviewOptions {
 	tags := cleanUniqueTags(requiredTags)
 	requirements := make([]PolicyAccessRequirement, 0, len(tags)*2)
@@ -148,6 +150,7 @@ func DefaultPolicyPreviewOptions(requiredTags []string, listenPort int, serveRun
 	}
 }
 
+// PreviewPolicyWithOptions implements the preview policy with options operation.
 func PreviewPolicyWithOptions(raw *RawPolicyView, devices []DeviceView, options PolicyPreviewOptions) PolicyPreview {
 	required := cleanUniqueTags(options.RequiredTags)
 	preview := PolicyPreview{RequiredTags: required}
@@ -173,6 +176,7 @@ func PreviewPolicyWithOptions(raw *RawPolicyView, devices []DeviceView, options 
 	return preview
 }
 
+// parsePolicyPreviewDocument implements the parse policy preview document operation.
 func parsePolicyPreviewDocument(text string) (policyPreviewDocument, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -189,6 +193,7 @@ func parsePolicyPreviewDocument(text string) (policyPreviewDocument, error) {
 	return doc, nil
 }
 
+// declaredPolicyTags implements the declared policy tags operation.
 func declaredPolicyTags(doc policyPreviewDocument) []string {
 	tags := make([]string, 0, len(doc.TagOwners))
 	for tag := range doc.TagOwners {
@@ -197,6 +202,7 @@ func declaredPolicyTags(doc policyPreviewDocument) []string {
 	return sortedUniqueTags(tags)
 }
 
+// declaredPolicyGroups implements the declared policy groups operation.
 func declaredPolicyGroups(doc policyPreviewDocument) []string {
 	groups := make([]string, 0, len(doc.Groups))
 	for group := range doc.Groups {
@@ -205,6 +211,7 @@ func declaredPolicyGroups(doc policyPreviewDocument) []string {
 	return sortedUniqueTags(groups)
 }
 
+// policyTagOwnershipChecks implements the policy tag ownership checks operation.
 func policyTagOwnershipChecks(doc policyPreviewDocument, requiredTags []string) []PolicyTagOwnershipCheck {
 	requiredTags = cleanUniqueTags(requiredTags)
 	configured := make(map[string]bool, len(requiredTags))
@@ -247,6 +254,7 @@ func policyTagOwnershipChecks(doc policyPreviewDocument, requiredTags []string) 
 	return checks
 }
 
+// policyLabelTagMappings implements the policy label tag mappings operation.
 func policyLabelTagMappings(doc policyPreviewDocument, labels map[string]string, configuredTags []string) []PolicyLabelTagMapping {
 	if len(labels) == 0 {
 		return nil
@@ -300,6 +308,7 @@ func policyLabelTagMappings(doc policyPreviewDocument, labels map[string]string,
 	return mappings
 }
 
+// labelTagName implements the label tag name operation.
 func labelTagName(key string, value string) string {
 	key = sanitizePolicyTagSegment(key)
 	value = sanitizePolicyTagSegment(value)
@@ -309,6 +318,7 @@ func labelTagName(key string, value string) string {
 	return "tag:tastecode-" + key + "-" + value
 }
 
+// sanitizePolicyTagSegment implements the sanitize policy tag segment operation.
 func sanitizePolicyTagSegment(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	var b strings.Builder
@@ -328,6 +338,7 @@ func sanitizePolicyTagSegment(value string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// policyPatchProposal implements the policy patch proposal operation.
 func policyPatchProposal(preview PolicyPreview, options PolicyPreviewOptions) *PolicyPatchProposal {
 	proposal := PolicyPatchProposal{}
 	for _, check := range preview.TagOwnershipChecks {
@@ -382,6 +393,7 @@ func policyPatchProposal(preview PolicyPreview, options PolicyPreviewOptions) *P
 	return &proposal
 }
 
+// sortPolicyTagOwnerProposals implements the sort policy tag owner proposals operation.
 func sortPolicyTagOwnerProposals(proposals []PolicyTagOwnerProposal) []PolicyTagOwnerProposal {
 	out := make([]PolicyTagOwnerProposal, 0, len(proposals))
 	seen := map[string]bool{}
@@ -400,6 +412,7 @@ func sortPolicyTagOwnerProposals(proposals []PolicyTagOwnerProposal) []PolicyTag
 	return out
 }
 
+// sortPolicyACLProposals implements the sort policy acl proposals operation.
 func sortPolicyACLProposals(proposals []PolicyACLProposal) []PolicyACLProposal {
 	out := make([]PolicyACLProposal, 0, len(proposals))
 	seen := map[string]bool{}
@@ -422,6 +435,7 @@ func sortPolicyACLProposals(proposals []PolicyACLProposal) []PolicyACLProposal {
 	return out
 }
 
+// policyPatchHuJSONSnippet implements the policy patch hu json snippet operation.
 func policyPatchHuJSONSnippet(proposal PolicyPatchProposal) string {
 	type policyPatchSnippet struct {
 		TagOwners map[string][]string `json:"tagOwners,omitempty"`
@@ -444,6 +458,7 @@ func policyPatchHuJSONSnippet(proposal PolicyPatchProposal) string {
 	return string(data)
 }
 
+// missingReferencedPolicyGroups implements the missing referenced policy groups operation.
 func missingReferencedPolicyGroups(doc policyPreviewDocument) []string {
 	declared := make(map[string]bool, len(doc.Groups))
 	for group := range doc.Groups {
@@ -484,6 +499,7 @@ func missingReferencedPolicyGroups(doc policyPreviewDocument) []string {
 	return missing
 }
 
+// addPolicyGroupReference implements the add policy group reference operation.
 func addPolicyGroupReference(referenced map[string]bool, value string) {
 	value = strings.TrimSpace(value)
 	if !strings.HasPrefix(value, "group:") {
@@ -498,6 +514,7 @@ func addPolicyGroupReference(referenced map[string]bool, value string) {
 	}
 }
 
+// policyAccessChecks implements the policy access checks operation.
 func policyAccessChecks(doc policyPreviewDocument, requirements []PolicyAccessRequirement) []PolicyAccessCheck {
 	requirements = cleanPolicyAccessRequirements(requirements)
 	checks := make([]PolicyAccessCheck, 0, len(requirements))
@@ -517,6 +534,7 @@ func policyAccessChecks(doc policyPreviewDocument, requirements []PolicyAccessRe
 	return checks
 }
 
+// cleanPolicyAccessRequirements implements the clean policy access requirements operation.
 func cleanPolicyAccessRequirements(requirements []PolicyAccessRequirement) []PolicyAccessRequirement {
 	out := make([]PolicyAccessRequirement, 0, len(requirements))
 	seen := map[string]bool{}
@@ -539,6 +557,7 @@ func cleanPolicyAccessRequirements(requirements []PolicyAccessRequirement) []Pol
 	return out
 }
 
+// policyAccessAllowed implements the policy access allowed operation.
 func policyAccessAllowed(doc policyPreviewDocument, req PolicyAccessRequirement) (string, []string, bool) {
 	for _, acl := range doc.ACLs {
 		if !strings.EqualFold(strings.TrimSpace(acl.Action), "accept") {
@@ -572,6 +591,7 @@ func policyAccessAllowed(doc policyPreviewDocument, req PolicyAccessRequirement)
 	return "", nil, false
 }
 
+// aclDestinationAllows implements the acl destination allows operation.
 func aclDestinationAllows(value string, destinationTag string, port int) bool {
 	host, ports := splitACLDestination(value)
 	if host == "*" || host == "*:*" {
@@ -583,6 +603,7 @@ func aclDestinationAllows(value string, destinationTag string, port int) bool {
 	return portSelectorAllows(ports, port)
 }
 
+// splitACLDestination implements the split acl destination operation.
 func splitACLDestination(value string) (string, string) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -603,6 +624,7 @@ func splitACLDestination(value string) (string, string) {
 	return value, ""
 }
 
+// grantDestinationAllows implements the grant destination allows operation.
 func grantDestinationAllows(destinations []string, destinationTag string) bool {
 	for _, dst := range destinations {
 		dst = strings.TrimSpace(dst)
@@ -613,6 +635,7 @@ func grantDestinationAllows(destinations []string, destinationTag string) bool {
 	return false
 }
 
+// grantIPAllows implements the grant ip allows operation.
 func grantIPAllows(ips []string, port int) bool {
 	if port <= 0 {
 		return true
@@ -631,6 +654,7 @@ func grantIPAllows(ips []string, port int) bool {
 	return false
 }
 
+// portSelectorAllows implements the port selector allows operation.
 func portSelectorAllows(selector string, port int) bool {
 	selector = strings.TrimSpace(selector)
 	if selector == "" {
@@ -665,6 +689,7 @@ func portSelectorAllows(selector string, port int) bool {
 	return false
 }
 
+// portInRange implements the port in range operation.
 func portInRange(port int, start string, end string) bool {
 	var first, last int
 	if _, err := fmt.Sscanf(strings.TrimSpace(start), "%d", &first); err != nil {
@@ -676,6 +701,7 @@ func portInRange(port int, start string, end string) bool {
 	return first <= port && port <= last
 }
 
+// missingTags implements the missing tags operation.
 func missingTags(required []string, declared []string) []string {
 	declaredSet := make(map[string]bool, len(declared))
 	for _, tag := range declared {
@@ -690,6 +716,7 @@ func missingTags(required []string, declared []string) []string {
 	return missing
 }
 
+// devicesWithUnexpectedTags implements the devices with unexpected tags operation.
 func devicesWithUnexpectedTags(devices []DeviceView, required []string) []DeviceTagPreview {
 	requiredSet := make(map[string]bool, len(required))
 	for _, tag := range required {
@@ -746,6 +773,7 @@ func devicesWithUnexpectedTags(devices []DeviceView, required []string) []Device
 	return out
 }
 
+// cleanUniqueTags implements the clean unique tags operation.
 func cleanUniqueTags(tags []string) []string {
 	out := make([]string, 0, len(tags))
 	seen := make(map[string]bool, len(tags))
@@ -760,6 +788,7 @@ func cleanUniqueTags(tags []string) []string {
 	return out
 }
 
+// sortedUniqueTags implements the sorted unique tags operation.
 func sortedUniqueTags(tags []string) []string {
 	tags = cleanUniqueTags(tags)
 	sort.Strings(tags)

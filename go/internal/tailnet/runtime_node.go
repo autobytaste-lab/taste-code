@@ -61,10 +61,12 @@ type RuntimeNode struct {
 	status Status
 }
 
+// NewRuntimeNode constructs and returns runtime node.
 func NewRuntimeNode(cfg RuntimeConfig) *RuntimeNode {
 	return newRuntimeNodeWithServer(cfg, newTSNetServer(cfg))
 }
 
+// newRuntimeNodeWithServer implements the new runtime node with server operation.
 func newRuntimeNodeWithServer(cfg RuntimeConfig, server embeddedServer) *RuntimeNode {
 	status := Status{
 		Enabled:         cfg.Enabled,
@@ -82,6 +84,7 @@ func newRuntimeNodeWithServer(cfg RuntimeConfig, server embeddedServer) *Runtime
 	return &RuntimeNode{cfg: cfg, server: server, ready: make(chan struct{}), status: status}
 }
 
+// newTSNetServer implements the new ts net server operation.
 func newTSNetServer(cfg RuntimeConfig) embeddedServer {
 	if !cfg.Enabled {
 		return nil
@@ -103,30 +106,40 @@ type tsnetEmbeddedServer struct {
 	server *tsnet.Server
 }
 
+// tsnetEmbeddedServer.Start starts start for the tsnetEmbeddedServer receiver.
 func (s *tsnetEmbeddedServer) Start() error {
 	return s.server.Start()
 }
 
+// tsnetEmbeddedServer.Close closes resources used by close for the tsnetEmbeddedServer receiver.
 func (s *tsnetEmbeddedServer) Close() error {
 	return s.server.Close()
 }
 
+// tsnetEmbeddedServer.Listen lists en for the tsnetEmbeddedServer receiver.
 func (s *tsnetEmbeddedServer) Listen(network, addr string) (net.Listener, error) {
 	return s.server.Listen(network, addr)
 }
 
+// tsnetEmbeddedServer.ListenFunnel lists en funnel for the tsnetEmbeddedServer receiver.
 func (s *tsnetEmbeddedServer) ListenFunnel(network, addr string) (net.Listener, error) {
 	return s.server.ListenFunnel(network, addr)
 }
 
+// tsnetEmbeddedServer.HTTPClient implements the http client operation for the
+// tsnetEmbeddedServer receiver.
 func (s *tsnetEmbeddedServer) HTTPClient() *http.Client {
 	return s.server.HTTPClient()
 }
 
+// tsnetEmbeddedServer.TailscaleIPs implements the tailscale i ps operation for the
+// tsnetEmbeddedServer receiver.
 func (s *tsnetEmbeddedServer) TailscaleIPs() (netip.Addr, netip.Addr) {
 	return s.server.TailscaleIPs()
 }
 
+// tsnetEmbeddedServer.BackendStatus implements the backend status operation for the
+// tsnetEmbeddedServer receiver.
 func (s *tsnetEmbeddedServer) BackendStatus(ctx context.Context) (backendStatus, error) {
 	lc, err := s.server.LocalClient()
 	if err != nil {
@@ -148,6 +161,7 @@ func (s *tsnetEmbeddedServer) BackendStatus(ctx context.Context) (backendStatus,
 	return backend, nil
 }
 
+// RuntimeNode.Start starts start for the RuntimeNode receiver.
 func (n *RuntimeNode) Start(ctx context.Context) error {
 	if n == nil {
 		return fmt.Errorf("tailnet runtime node is nil")
@@ -185,6 +199,7 @@ func (n *RuntimeNode) Start(ctx context.Context) error {
 	return nil
 }
 
+// RuntimeNode.Close closes resources used by close for the RuntimeNode receiver.
 func (n *RuntimeNode) Close() error {
 	if n == nil || n.server == nil {
 		return nil
@@ -192,6 +207,7 @@ func (n *RuntimeNode) Close() error {
 	return n.server.Close()
 }
 
+// RuntimeNode.ListenHTTP lists en http for the RuntimeNode receiver.
 func (n *RuntimeNode) ListenHTTP(ctx context.Context) (net.Listener, error) {
 	if n == nil || n.server == nil {
 		return nil, fmt.Errorf("tailnet runtime node is not started")
@@ -218,6 +234,7 @@ func (n *RuntimeNode) ListenHTTP(ctx context.Context) (net.Listener, error) {
 	return n.server.Listen("tcp", ":"+strconv.Itoa(port))
 }
 
+// RuntimeNode.HTTPClient implements the http client operation for the RuntimeNode receiver.
 func (n *RuntimeNode) HTTPClient() (*http.Client, error) {
 	if n == nil || n.server == nil {
 		return nil, fmt.Errorf("tailnet runtime node is not started")
@@ -225,6 +242,7 @@ func (n *RuntimeNode) HTTPClient() (*http.Client, error) {
 	return n.server.HTTPClient(), nil
 }
 
+// RuntimeNode.Status implements the status operation for the RuntimeNode receiver.
 func (n *RuntimeNode) Status() Status {
 	if n == nil {
 		return DisabledStatus()
@@ -241,6 +259,8 @@ func (n *RuntimeNode) Status() Status {
 	return out
 }
 
+// RuntimeNode.refreshBackendStatus implements the refresh backend status operation for the
+// RuntimeNode receiver.
 func (n *RuntimeNode) refreshBackendStatus() {
 	if n == nil || n.server == nil || !n.cfg.Enabled {
 		return
@@ -260,6 +280,7 @@ func (n *RuntimeNode) refreshBackendStatus() {
 	n.applyBackendStatus(backend)
 }
 
+// RuntimeNode.setStatus implements the set status operation for the RuntimeNode receiver.
 func (n *RuntimeNode) setStatus(state, lastError string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -267,6 +288,8 @@ func (n *RuntimeNode) setStatus(state, lastError string) {
 	n.status.LastError = lastError
 }
 
+// RuntimeNode.applyBackendStatus implements the apply backend status operation for the
+// RuntimeNode receiver.
 func (n *RuntimeNode) applyBackendStatus(backend backendStatus) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -315,6 +338,7 @@ func (n *RuntimeNode) applyBackendStatus(backend backendStatus) {
 	}
 }
 
+// funnelHost implements the funnel host operation.
 func funnelHost(backend backendStatus) string {
 	for _, domain := range backend.CertDomains {
 		if domain = strings.Trim(strings.TrimSpace(domain), "."); domain != "" {
@@ -324,6 +348,7 @@ func funnelHost(backend backendStatus) string {
 	return strings.Trim(strings.TrimSpace(backend.DNSName), ".")
 }
 
+// httpsURL implements the https url operation.
 func httpsURL(host string, port int) string {
 	host = strings.Trim(strings.TrimSpace(host), ".")
 	if host == "" {
@@ -335,6 +360,7 @@ func httpsURL(host string, port int) string {
 	return "https://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
+// stateFromBackendStatus implements the state from backend status operation.
 func stateFromBackendStatus(state string) string {
 	switch strings.TrimSpace(state) {
 	case "Running":
@@ -348,6 +374,7 @@ func stateFromBackendStatus(state string) string {
 	}
 }
 
+// authMode implements the auth mode operation.
 func authMode(cfg RuntimeConfig) string {
 	switch {
 	case strings.TrimSpace(cfg.AuthKey) != "":

@@ -25,6 +25,7 @@ type terminalSession struct {
 	subscribers map[chan terminalWSMessage]struct{}
 }
 
+// Server.ensureTerminalPTY implements the ensure terminal pty operation for the Server receiver.
 func (s *Server) ensureTerminalPTY(terminal *terminalSession) error {
 	s.terminalMu.Lock()
 	if terminal.ptyFile != nil || terminal.Closed {
@@ -59,6 +60,7 @@ func (s *Server) ensureTerminalPTY(terminal *terminalSession) error {
 	return nil
 }
 
+// startTerminalPTY implements the start terminal pty operation.
 func startTerminalPTY(cwd string) (*exec.Cmd, *os.File, error) {
 	shell := terminalShellExecutable()
 	cmd := exec.Command(shell, terminalShellArguments(shell)...)
@@ -74,6 +76,7 @@ func startTerminalPTY(cwd string) (*exec.Cmd, *os.File, error) {
 	return cmd, ptyFile, nil
 }
 
+// Server.readTerminalOutput implements the read terminal output operation for the Server receiver.
 func (s *Server) readTerminalOutput(terminal *terminalSession) {
 	buf := make([]byte, 4096)
 	for {
@@ -112,6 +115,8 @@ func (s *Server) readTerminalOutput(terminal *terminalSession) {
 	s.closeTerminal(terminal, exitCode)
 }
 
+// Server.publishTerminalMessage implements the publish terminal message operation for the
+// Server receiver.
 func (s *Server) publishTerminalMessage(terminal *terminalSession, msg terminalWSMessage, output []byte) {
 	s.terminalMu.Lock()
 	if len(output) > 0 {
@@ -134,6 +139,7 @@ func (s *Server) publishTerminalMessage(terminal *terminalSession, msg terminalW
 	}
 }
 
+// Server.closeTerminal implements the close terminal operation for the Server receiver.
 func (s *Server) closeTerminal(terminal *terminalSession, exitCode int) {
 	s.terminalMu.Lock()
 	if terminal.Closed {
@@ -160,6 +166,7 @@ func (s *Server) closeTerminal(terminal *terminalSession, exitCode int) {
 	}
 }
 
+// Server.subscribeTerminal implements the subscribe terminal operation for the Server receiver.
 func (s *Server) subscribeTerminal(terminal *terminalSession) ([]byte, bool, int, chan terminalWSMessage) {
 	s.terminalMu.Lock()
 	defer s.terminalMu.Unlock()
@@ -174,6 +181,7 @@ func (s *Server) subscribeTerminal(terminal *terminalSession) ([]byte, bool, int
 	return backlog, terminal.Closed, terminal.ExitCode, updates
 }
 
+// Server.unsubscribeTerminal implements the unsubscribe terminal operation for the Server receiver.
 func (s *Server) unsubscribeTerminal(terminal *terminalSession, updates chan terminalWSMessage) {
 	s.terminalMu.Lock()
 	if _, ok := terminal.subscribers[updates]; ok {
@@ -183,6 +191,7 @@ func (s *Server) unsubscribeTerminal(terminal *terminalSession, updates chan ter
 	s.terminalMu.Unlock()
 }
 
+// Server.writeTerminalInput implements the write terminal input operation for the Server receiver.
 func (s *Server) writeTerminalInput(terminal *terminalSession, data string) error {
 	s.terminalMu.Lock()
 	ptyFile := terminal.ptyFile
@@ -195,6 +204,7 @@ func (s *Server) writeTerminalInput(terminal *terminalSession, data string) erro
 	return err
 }
 
+// Server.resizeTerminal implements the resize terminal operation for the Server receiver.
 func (s *Server) resizeTerminal(terminal *terminalSession, cols int, rows int) error {
 	s.terminalMu.Lock()
 	ptyFile := terminal.ptyFile
@@ -209,6 +219,7 @@ func (s *Server) resizeTerminal(terminal *terminalSession, cols int, rows int) e
 	})
 }
 
+// terminalShellExecutable implements the terminal shell executable operation.
 func terminalShellExecutable() string {
 	shell := strings.TrimSpace(os.Getenv("SHELL"))
 	if shell != "" {
@@ -220,6 +231,7 @@ func terminalShellExecutable() string {
 	return "/bin/sh"
 }
 
+// terminalShellArguments implements the terminal shell arguments operation.
 func terminalShellArguments(shell string) []string {
 	switch strings.ToLower(filepath.Base(shell)) {
 	case "zsh", "bash", "sh", "ksh":
@@ -231,6 +243,7 @@ func terminalShellArguments(shell string) []string {
 	}
 }
 
+// terminalEnvironment implements the terminal environment operation.
 func terminalEnvironment(cwd string) []string {
 	overrides := map[string]string{
 		"TERM":            "xterm-256color",
@@ -277,6 +290,7 @@ func terminalEnvironment(cwd string) []string {
 	return env
 }
 
+// terminalToDTO implements the terminal to dto operation.
 func terminalToDTO(terminal *terminalSession) terminalDTO {
 	if terminal == nil {
 		return terminalDTO{}
@@ -292,6 +306,7 @@ func terminalToDTO(terminal *terminalSession) terminalDTO {
 	}
 }
 
+// safeTerminalCWD implements the safe terminal cwd operation.
 func safeTerminalCWD(root string, requested string) string {
 	root = filepath.Clean(strings.TrimSpace(root))
 	if root == "." || root == "" {
@@ -317,6 +332,7 @@ func safeTerminalCWD(root string, requested string) string {
 	return root
 }
 
+// runTerminalCommand implements the run terminal command operation.
 func runTerminalCommand(ctx context.Context, cwd string, command string) terminalEventDTO {
 	started := time.Now()
 	shell := strings.TrimSpace(os.Getenv("SHELL"))

@@ -42,10 +42,12 @@ type replProviderSwitcher struct {
 	replProviderSwitcherOptions
 }
 
+// newReplProviderSwitcher implements the new repl provider switcher operation.
 func newReplProviderSwitcher(options replProviderSwitcherOptions) *replProviderSwitcher {
 	return &replProviderSwitcher{replProviderSwitcherOptions: options}
 }
 
+// replProviderSwitcher.Switch implements the switch operation for the replProviderSwitcher receiver.
 func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error) {
 	cfg := s.Config
 	client := s.currentClient()
@@ -302,6 +304,8 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 	}, nil
 }
 
+// replProviderSwitcher.currentClient implements the current client operation for the
+// replProviderSwitcher receiver.
 func (s *replProviderSwitcher) currentClient() *api.Client {
 	if s.Client == nil {
 		return nil
@@ -309,6 +313,8 @@ func (s *replProviderSwitcher) currentClient() *api.Client {
 	return *s.Client
 }
 
+// replProviderSwitcher.currentSession implements the current session operation for the
+// replProviderSwitcher receiver.
 func (s *replProviderSwitcher) currentSession() *session.Session {
 	if s.Session == nil {
 		return nil
@@ -316,6 +322,8 @@ func (s *replProviderSwitcher) currentSession() *session.Session {
 	return *s.Session
 }
 
+// replProviderSwitcher.currentMode implements the current mode operation for the
+// replProviderSwitcher receiver.
 func (s *replProviderSwitcher) currentMode() config.PermissionMode {
 	if s.Mode == nil {
 		return config.PermissionDangerFullAccess
@@ -323,6 +331,8 @@ func (s *replProviderSwitcher) currentMode() config.PermissionMode {
 	return *s.Mode
 }
 
+// replProviderSwitcher.currentMonitor implements the current monitor operation for the
+// replProviderSwitcher receiver.
 func (s *replProviderSwitcher) currentMonitor() *logger.Logger {
 	if s.Monitor == nil {
 		return nil
@@ -330,6 +340,8 @@ func (s *replProviderSwitcher) currentMonitor() *logger.Logger {
 	return *s.Monitor
 }
 
+// replProviderSwitcher.telemetryOptions implements the telemetry options operation for the
+// replProviderSwitcher receiver.
 func (s *replProviderSwitcher) telemetryOptions() []runtimepkg.Option {
 	if s.TelemetryOptions == nil {
 		return nil

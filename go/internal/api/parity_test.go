@@ -44,6 +44,7 @@ type harnessWorkspace struct {
 	root, configHome, home string
 }
 
+// buildBinary implements the build binary operation.
 func buildBinary(t *testing.T) string {
 	t.Helper()
 	binPath := filepath.Join(t.TempDir(), "tastecode")
@@ -56,6 +57,7 @@ func buildBinary(t *testing.T) string {
 	return binPath
 }
 
+// runCLI implements the run cli operation.
 func runCLI(t *testing.T, binPath, workspace string, args []string, stdinInput string) (string, string, error) {
 	t.Helper()
 	cmd := exec.Command(binPath, args...)
@@ -75,6 +77,7 @@ func runCLI(t *testing.T, binPath, workspace string, args []string, stdinInput s
 	return stdout.String(), stderr.String(), err
 }
 
+// makeHTTPRequest implements the make http request operation.
 func makeHTTPRequest(t *testing.T, baseURL, rawBody string) (int, string) {
 	t.Helper()
 	resp, err := http.Post(baseURL+"/v1/messages", "application/json",
@@ -136,6 +139,7 @@ func TestDetectScenario(t *testing.T) {
 	}
 }
 
+// TestLatestToolResult verifies the behavior covered by latest tool result.
 func TestLatestToolResult(t *testing.T) {
 	tests := []struct {
 		input          string
@@ -155,6 +159,7 @@ func TestLatestToolResult(t *testing.T) {
 	}
 }
 
+// TestBuildConversationMessage verifies the behavior covered by build conversation message.
 func TestBuildConversationMessage(t *testing.T) {
 	rawBody := `{"messages":[{"role":"user","content":"PARITY_SCENARIO:streaming_text"}]}`
 	msg, err := api.BuildConversationMessage(rawBody)

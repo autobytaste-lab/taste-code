@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// newSuperpowerServerFixture implements the new superpower server fixture operation.
 func newSuperpowerServerFixture(t *testing.T) (*Server, string, Project) {
 	t.Helper()
 	ctx := context.Background()
@@ -31,6 +32,8 @@ func newSuperpowerServerFixture(t *testing.T) (*Server, string, Project) {
 	return server, credential, project
 }
 
+// TestServerSuperpowerStartMilestoneAndApprove verifies the behavior covered by server
+// superpower start milestone and approve.
 func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
 	server, credential, project := newSuperpowerServerFixture(t)
 	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming","args":"make sign-in easier"}`))
@@ -60,6 +63,8 @@ func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
 	}
 }
 
+// TestServerSuperpowerStartThenFetchReturnsActiveState verifies the behavior covered by server
+// superpower start then fetch returns active state.
 func TestServerSuperpowerStartThenFetchReturnsActiveState(t *testing.T) {
 	server, credential, project := newSuperpowerServerFixture(t)
 
@@ -94,6 +99,7 @@ func TestServerSuperpowerStartThenFetchReturnsActiveState(t *testing.T) {
 	}
 }
 
+// TestServerSuperpowerEventsOnce verifies the behavior covered by server superpower events once.
 func TestServerSuperpowerEventsOnce(t *testing.T) {
 	server, credential, project := newSuperpowerServerFixture(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/superpower/events?once=1", nil)
@@ -111,6 +117,8 @@ func TestServerSuperpowerEventsOnce(t *testing.T) {
 	}
 }
 
+// TestServerSuperpowerStartTransformer verifies the behavior covered by server superpower
+// start transformer.
 func TestServerSuperpowerStartTransformer(t *testing.T) {
 	server, credential, project := newSuperpowerServerFixture(t)
 	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"transformer","args":"build pairing recovery"}`))
@@ -138,6 +146,8 @@ func TestServerSuperpowerStartTransformer(t *testing.T) {
 	}
 }
 
+// TestServerSuperpowerStartTransformerModePayload verifies the behavior covered by server
+// superpower start transformer mode payload.
 func TestServerSuperpowerStartTransformerModePayload(t *testing.T) {
 	server, credential, project := newSuperpowerServerFixture(t)
 	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming","mode":"transformer","args":"build pairing recovery"}`))

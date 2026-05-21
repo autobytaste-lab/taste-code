@@ -16,6 +16,7 @@ type SQLiteRepository struct {
 	db *sql.DB
 }
 
+// OpenSQLiteRepository opens sq lite repository.
 func OpenSQLiteRepository(path string) (*SQLiteRepository, error) {
 	if path == "" {
 		return nil, fmt.Errorf("sqlite path is required")
@@ -35,8 +36,11 @@ func OpenSQLiteRepository(path string) (*SQLiteRepository, error) {
 	return repo, nil
 }
 
+// SQLiteRepository.Close closes resources used by close for the SQLiteRepository receiver.
 func (r *SQLiteRepository) Close() error { return r.db.Close() }
 
+// SQLiteRepository.applySchema implements the apply schema operation for the SQLiteRepository
+// receiver.
 func (r *SQLiteRepository) applySchema() error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS gateway_owner (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)`,
@@ -65,6 +69,8 @@ func (r *SQLiteRepository) applySchema() error {
 	return nil
 }
 
+// SQLiteRepository.ensureSuperpowerStateMetadataColumns implements the ensure superpower state
+// metadata columns operation for the SQLiteRepository receiver.
 func (r *SQLiteRepository) ensureSuperpowerStateMetadataColumns() error {
 	rows, err := r.db.Query(`PRAGMA table_info(gateway_superpower_states)`)
 	if err != nil {
@@ -106,8 +112,13 @@ func (r *SQLiteRepository) ensureSuperpowerStateMetadataColumns() error {
 	return nil
 }
 
+// encodeTime implements the encode time operation.
 func encodeTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+// decodeTime implements the decode time operation.
 func decodeTime(s string) time.Time { t, _ := time.Parse(time.RFC3339Nano, s); return t }
+
+// boolInt implements the bool int operation.
 func boolInt(v bool) int {
 	if v {
 		return 1
@@ -115,11 +126,13 @@ func boolInt(v bool) int {
 	return 0
 }
 
+// SQLiteRepository.SaveOwner persists data for owner for the SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveOwner(ctx context.Context, owner LocalUser) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO gateway_owner(id, created_at) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at`, owner.ID, encodeTime(owner.CreatedAt))
 	return err
 }
 
+// SQLiteRepository.GetOwner returns owner for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetOwner(ctx context.Context) (LocalUser, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, created_at FROM gateway_owner ORDER BY created_at LIMIT 1`)
 	var id, created string
@@ -132,6 +145,7 @@ func (r *SQLiteRepository) GetOwner(ctx context.Context) (LocalUser, bool, error
 	return LocalUser{ID: OwnerID(id), CreatedAt: decodeTime(created)}, true, nil
 }
 
+// SQLiteRepository.SaveDevice persists data for device for the SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveDevice(ctx context.Context, d PairedDevice) error {
 	revoked := ""
 	if d.RevokedAt != nil {
@@ -141,6 +155,7 @@ func (r *SQLiteRepository) SaveDevice(ctx context.Context, d PairedDevice) error
 	return err
 }
 
+// SQLiteRepository.GetDevice returns device for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetDevice(ctx context.Context, id DeviceID) (PairedDevice, bool, error) {
 	devices, err := r.ListDevices(ctx)
 	if err != nil {
@@ -154,6 +169,7 @@ func (r *SQLiteRepository) GetDevice(ctx context.Context, id DeviceID) (PairedDe
 	return PairedDevice{}, false, nil
 }
 
+// SQLiteRepository.ListDevices lists devices for the SQLiteRepository receiver.
 func (r *SQLiteRepository) ListDevices(ctx context.Context) ([]PairedDevice, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, owner_id, label, credential_hash, created_at, last_seen_at, revoked_at FROM gateway_devices ORDER BY id`)
 	if err != nil {
@@ -176,11 +192,13 @@ func (r *SQLiteRepository) ListDevices(ctx context.Context) ([]PairedDevice, err
 	return out, rows.Err()
 }
 
+// SQLiteRepository.SaveProject persists data for project for the SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveProject(ctx context.Context, p Project) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO gateway_projects(id, workspace_path, display_name, trusted, sandbox_profile, active_worker_id, created_at, last_opened_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_path=excluded.workspace_path, display_name=excluded.display_name, trusted=excluded.trusted, sandbox_profile=excluded.sandbox_profile, active_worker_id=excluded.active_worker_id, last_opened_at=excluded.last_opened_at`, p.ID, p.WorkspacePath, p.DisplayName, boolInt(p.Trusted), p.SandboxProfile, p.ActiveWorkerID, encodeTime(p.CreatedAt), encodeTime(p.LastOpenedAt))
 	return err
 }
 
+// SQLiteRepository.GetProject returns project for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetProject(ctx context.Context, id ProjectID) (Project, bool, error) {
 	projects, err := r.ListProjects(ctx)
 	if err != nil {
@@ -194,6 +212,7 @@ func (r *SQLiteRepository) GetProject(ctx context.Context, id ProjectID) (Projec
 	return Project{}, false, nil
 }
 
+// SQLiteRepository.ListProjects lists projects for the SQLiteRepository receiver.
 func (r *SQLiteRepository) ListProjects(ctx context.Context) ([]Project, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, workspace_path, display_name, trusted, sandbox_profile, active_worker_id, created_at, last_opened_at FROM gateway_projects ORDER BY id`)
 	if err != nil {
@@ -212,11 +231,13 @@ func (r *SQLiteRepository) ListProjects(ctx context.Context) ([]Project, error) 
 	return out, rows.Err()
 }
 
+// SQLiteRepository.SaveWorker persists data for worker for the SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveWorker(ctx context.Context, w WorkerRecord) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO gateway_workers(id, project_id, state, pid, resource_note, started_at, last_used_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, pid=excluded.pid, resource_note=excluded.resource_note, last_used_at=excluded.last_used_at`, w.ID, w.ProjectID, w.State, w.PID, w.ResourceNote, encodeTime(w.StartedAt), encodeTime(w.LastUsedAt))
 	return err
 }
 
+// SQLiteRepository.GetWorker returns worker for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetWorker(ctx context.Context, id WorkerID) (WorkerRecord, bool, error) {
 	workers, err := r.ListWorkers(ctx)
 	if err != nil {
@@ -230,6 +251,7 @@ func (r *SQLiteRepository) GetWorker(ctx context.Context, id WorkerID) (WorkerRe
 	return WorkerRecord{}, false, nil
 }
 
+// SQLiteRepository.ListWorkers lists workers for the SQLiteRepository receiver.
 func (r *SQLiteRepository) ListWorkers(ctx context.Context) ([]WorkerRecord, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, project_id, state, pid, resource_note, started_at, last_used_at FROM gateway_workers ORDER BY id`)
 	if err != nil {
@@ -248,11 +270,13 @@ func (r *SQLiteRepository) ListWorkers(ctx context.Context) ([]WorkerRecord, err
 	return out, rows.Err()
 }
 
+// SQLiteRepository.SaveSession persists data for session for the SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveSession(ctx context.Context, s GatewaySession) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO gateway_sessions(id, project_id, tastecode_session, created_at, last_used_at) VALUES(?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET tastecode_session=excluded.tastecode_session, last_used_at=excluded.last_used_at`, s.ID, s.ProjectID, s.TasteCodeSession, encodeTime(s.CreatedAt), encodeTime(s.LastUsedAt))
 	return err
 }
 
+// SQLiteRepository.GetSession returns session for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetSession(ctx context.Context, id SessionID) (GatewaySession, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, project_id, tastecode_session, created_at, last_used_at FROM gateway_sessions WHERE id = ?`, id)
 	var sid, project, tastecode, created, used string
@@ -265,6 +289,7 @@ func (r *SQLiteRepository) GetSession(ctx context.Context, id SessionID) (Gatewa
 	return GatewaySession{ID: SessionID(sid), ProjectID: ProjectID(project), TasteCodeSession: tastecode, CreatedAt: decodeTime(created), LastUsedAt: decodeTime(used)}, true, nil
 }
 
+// SQLiteRepository.ListSessions lists sessions for the SQLiteRepository receiver.
 func (r *SQLiteRepository) ListSessions(ctx context.Context, projectID ProjectID) ([]GatewaySession, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, project_id, tastecode_session, created_at, last_used_at FROM gateway_sessions WHERE project_id = ? ORDER BY id`, projectID)
 	if err != nil {
@@ -282,12 +307,15 @@ func (r *SQLiteRepository) ListSessions(ctx context.Context, projectID ProjectID
 	return out, rows.Err()
 }
 
+// SQLiteRepository.InsertAuditEvent implements the insert audit event operation for the
+// SQLiteRepository receiver.
 func (r *SQLiteRepository) InsertAuditEvent(ctx context.Context, e AuditEvent) error {
 	details, _ := json.Marshal(e.Details)
 	_, err := r.db.ExecContext(ctx, `INSERT INTO gateway_audit(id, type, actor_id, device_id, project_id, session_id, target, result, request_id, details, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.ID, e.Type, e.ActorID, e.DeviceID, e.ProjectID, e.SessionID, e.Target, e.Result, e.RequestID, string(details), encodeTime(e.CreatedAt))
 	return err
 }
 
+// SQLiteRepository.ListAuditEvents lists audit events for the SQLiteRepository receiver.
 func (r *SQLiteRepository) ListAuditEvents(ctx context.Context, limit int) ([]AuditEvent, error) {
 	if limit <= 0 {
 		limit = 50
@@ -310,6 +338,8 @@ func (r *SQLiteRepository) ListAuditEvents(ctx context.Context, limit int) ([]Au
 	return out, rows.Err()
 }
 
+// SQLiteRepository.DeleteAuditEventsBefore deletes audit events before for the
+// SQLiteRepository receiver.
 func (r *SQLiteRepository) DeleteAuditEventsBefore(ctx context.Context, cutoff string) (int64, error) {
 	res, err := r.db.ExecContext(ctx, `DELETE FROM gateway_audit WHERE created_at < ?`, cutoff)
 	if err != nil {
@@ -318,6 +348,8 @@ func (r *SQLiteRepository) DeleteAuditEventsBefore(ctx context.Context, cutoff s
 	return res.RowsAffected()
 }
 
+// SQLiteRepository.SaveSuperpowerState persists data for superpower state for the
+// SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveSuperpowerState(ctx context.Context, state SuperpowerProjectState) error {
 	milestones, err := json.Marshal(state.Milestones)
 	if err != nil {
@@ -343,6 +375,7 @@ func (r *SQLiteRepository) SaveSuperpowerState(ctx context.Context, state Superp
 	return err
 }
 
+// SQLiteRepository.GetSuperpowerState returns superpower state for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetSuperpowerState(ctx context.Context, projectID ProjectID) (SuperpowerProjectState, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT project_id, active, skill, mode, requirement, auto_clear_spec_gate, workflow_stage, selected_skills, status, blocked, next_required, milestones, available_actions, spec_path, spec_commit, last_error, updated_at FROM gateway_superpower_states WHERE project_id = ?`, projectID)
 	var id, skill, mode, requirement, workflowStage, selectedSkillsJSON, status, nextRequired, milestonesJSON, actionsJSON, specPath, specCommit, lastErrorJSON, updated string
@@ -382,6 +415,7 @@ func (r *SQLiteRepository) GetSuperpowerState(ctx context.Context, projectID Pro
 	return SuperpowerProjectState{ProjectID: ProjectID(id), Active: active == 1, Skill: skill, Mode: mode, Requirement: requirement, AutoClearSpecGate: autoClearSpecGate == 1, WorkflowStage: workflowStage, SelectedSkills: selectedSkills, Status: SuperpowerStatus(status), Blocked: blocked == 1, NextRequired: nextRequired, Milestones: milestones, AvailableActions: actions, SpecPath: specPath, SpecCommit: specCommit, LastError: lastError, UpdatedAt: decodeTime(updated)}, true, nil
 }
 
+// nullableTimeString implements the nullable time string operation.
 func nullableTimeString(t *time.Time) string {
 	if t == nil {
 		return ""
@@ -389,6 +423,7 @@ func nullableTimeString(t *time.Time) string {
 	return encodeTime(*t)
 }
 
+// decodeNullableTime implements the decode nullable time operation.
 func decodeNullableTime(s string) *time.Time {
 	if s == "" {
 		return nil
@@ -397,16 +432,20 @@ func decodeNullableTime(s string) *time.Time {
 	return &t
 }
 
+// SQLiteRepository.SaveRuntimeUser persists data for runtime user for the SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveRuntimeUser(ctx context.Context, user RuntimeUser) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO runtime_users(id, primary_email, display_name, avatar_url, created_at, last_seen_at, disabled_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET primary_email=excluded.primary_email, display_name=excluded.display_name, avatar_url=excluded.avatar_url, last_seen_at=excluded.last_seen_at, disabled_at=excluded.disabled_at`, user.ID, user.PrimaryEmail, user.DisplayName, user.AvatarURL, encodeTime(user.CreatedAt), encodeTime(user.LastSeenAt), nullableTimeString(user.DisabledAt))
 	return err
 }
 
+// SQLiteRepository.GetRuntimeUser returns runtime user for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetRuntimeUser(ctx context.Context, id RuntimeUserID) (RuntimeUser, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, primary_email, display_name, avatar_url, created_at, last_seen_at, disabled_at FROM runtime_users WHERE id = ?`, id)
 	return scanRuntimeUser(row)
 }
 
+// SQLiteRepository.GetRuntimeUserByEmail returns runtime user by email for the
+// SQLiteRepository receiver.
 func (r *SQLiteRepository) GetRuntimeUserByEmail(ctx context.Context, email string) (RuntimeUser, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, primary_email, display_name, avatar_url, created_at, last_seen_at, disabled_at FROM runtime_users WHERE primary_email = ?`, email)
 	return scanRuntimeUser(row)
@@ -414,6 +453,7 @@ func (r *SQLiteRepository) GetRuntimeUserByEmail(ctx context.Context, email stri
 
 type rowScanner interface{ Scan(dest ...any) error }
 
+// scanRuntimeUser implements the scan runtime user operation.
 func scanRuntimeUser(row rowScanner) (RuntimeUser, bool, error) {
 	var id, email, display, avatar, created, seen, disabled string
 	if err := row.Scan(&id, &email, &display, &avatar, &created, &seen, &disabled); err != nil {
@@ -425,6 +465,8 @@ func scanRuntimeUser(row rowScanner) (RuntimeUser, bool, error) {
 	return RuntimeUser{ID: RuntimeUserID(id), PrimaryEmail: email, DisplayName: display, AvatarURL: avatar, CreatedAt: decodeTime(created), LastSeenAt: decodeTime(seen), DisabledAt: decodeNullableTime(disabled)}, true, nil
 }
 
+// SQLiteRepository.SaveRuntimeIdentity persists data for runtime identity for the
+// SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveRuntimeIdentity(ctx context.Context, identity RuntimeIdentity) error {
 	groups, err := json.Marshal(identity.Groups)
 	if err != nil {
@@ -434,16 +476,20 @@ func (r *SQLiteRepository) SaveRuntimeIdentity(ctx context.Context, identity Run
 	return err
 }
 
+// SQLiteRepository.GetRuntimeIdentity returns runtime identity for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetRuntimeIdentity(ctx context.Context, id RuntimeIdentityID) (RuntimeIdentity, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, provider, provider_subject, email, email_verified, display_name, avatar_url, tailnet_user, tailnet_device, tailnet_node_id, groups_json, created_at, last_seen_at, disabled_at FROM runtime_identities WHERE id = ?`, id)
 	return scanRuntimeIdentity(row)
 }
 
+// SQLiteRepository.GetRuntimeIdentityByProviderSubject returns runtime identity by provider
+// subject for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetRuntimeIdentityByProviderSubject(ctx context.Context, provider AuthProvider, subject string) (RuntimeIdentity, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, provider, provider_subject, email, email_verified, display_name, avatar_url, tailnet_user, tailnet_device, tailnet_node_id, groups_json, created_at, last_seen_at, disabled_at FROM runtime_identities WHERE provider = ? AND provider_subject = ?`, provider, subject)
 	return scanRuntimeIdentity(row)
 }
 
+// SQLiteRepository.ListRuntimeIdentities lists runtime identities for the SQLiteRepository receiver.
 func (r *SQLiteRepository) ListRuntimeIdentities(ctx context.Context, userID RuntimeUserID) ([]RuntimeIdentity, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, user_id, provider, provider_subject, email, email_verified, display_name, avatar_url, tailnet_user, tailnet_device, tailnet_node_id, groups_json, created_at, last_seen_at, disabled_at FROM runtime_identities WHERE user_id = ? ORDER BY id`, userID)
 	if err != nil {
@@ -461,6 +507,7 @@ func (r *SQLiteRepository) ListRuntimeIdentities(ctx context.Context, userID Run
 	return out, rows.Err()
 }
 
+// scanRuntimeIdentity implements the scan runtime identity operation.
 func scanRuntimeIdentity(row rowScanner) (RuntimeIdentity, bool, error) {
 	var id, userID, provider, subject, email, display, avatar, tailUser, tailDevice, tailNode, groupsJSON, created, seen, disabled string
 	var verified int
@@ -475,21 +522,29 @@ func scanRuntimeIdentity(row rowScanner) (RuntimeIdentity, bool, error) {
 	return RuntimeIdentity{ID: RuntimeIdentityID(id), UserID: RuntimeUserID(userID), Provider: AuthProvider(provider), ProviderSubject: subject, Email: email, EmailVerified: verified == 1, DisplayName: display, AvatarURL: avatar, TailnetUser: tailUser, TailnetDevice: tailDevice, TailnetNodeID: tailNode, Groups: groups, CreatedAt: decodeTime(created), LastSeenAt: decodeTime(seen), DisabledAt: decodeNullableTime(disabled)}, true, nil
 }
 
+// SQLiteRepository.SaveRuntimeAuthSession persists data for runtime auth session for the
+// SQLiteRepository receiver.
 func (r *SQLiteRepository) SaveRuntimeAuthSession(ctx context.Context, session RuntimeAuthSession) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO runtime_auth_sessions(id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET token_hash=excluded.token_hash, user_agent=excluded.user_agent, remote_addr=excluded.remote_addr, last_seen_at=excluded.last_seen_at, expires_at=excluded.expires_at, revoked_at=excluded.revoked_at`, session.ID, session.UserID, session.IdentityID, session.TokenHash, session.Provider, session.UserAgent, session.RemoteAddr, encodeTime(session.CreatedAt), encodeTime(session.LastSeenAt), encodeTime(session.ExpiresAt), nullableTimeString(session.RevokedAt))
 	return err
 }
 
+// SQLiteRepository.GetRuntimeAuthSession returns runtime auth session for the SQLiteRepository
+// receiver.
 func (r *SQLiteRepository) GetRuntimeAuthSession(ctx context.Context, id RuntimeAuthSessionID) (RuntimeAuthSession, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at FROM runtime_auth_sessions WHERE id = ?`, id)
 	return scanRuntimeAuthSession(row)
 }
 
+// SQLiteRepository.GetRuntimeAuthSessionByTokenHash returns runtime auth session by token hash
+// for the SQLiteRepository receiver.
 func (r *SQLiteRepository) GetRuntimeAuthSessionByTokenHash(ctx context.Context, tokenHash string) (RuntimeAuthSession, bool, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at FROM runtime_auth_sessions WHERE token_hash = ?`, tokenHash)
 	return scanRuntimeAuthSession(row)
 }
 
+// SQLiteRepository.ListRuntimeAuthSessions lists runtime auth sessions for the
+// SQLiteRepository receiver.
 func (r *SQLiteRepository) ListRuntimeAuthSessions(ctx context.Context, userID RuntimeUserID) ([]RuntimeAuthSession, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, user_id, identity_id, token_hash, provider, user_agent, remote_addr, created_at, last_seen_at, expires_at, revoked_at FROM runtime_auth_sessions WHERE user_id = ? ORDER BY id`, userID)
 	if err != nil {
@@ -507,6 +562,7 @@ func (r *SQLiteRepository) ListRuntimeAuthSessions(ctx context.Context, userID R
 	return out, rows.Err()
 }
 
+// scanRuntimeAuthSession implements the scan runtime auth session operation.
 func scanRuntimeAuthSession(row rowScanner) (RuntimeAuthSession, bool, error) {
 	var id, userID, identityID, tokenHash, provider, userAgent, remoteAddr, created, seen, expires, revoked string
 	if err := row.Scan(&id, &userID, &identityID, &tokenHash, &provider, &userAgent, &remoteAddr, &created, &seen, &expires, &revoked); err != nil {

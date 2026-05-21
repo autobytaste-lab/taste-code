@@ -89,6 +89,7 @@ const (
 	SessionErrorFormat
 )
 
+// SessionError.Error returns the error message for this error value.
 func (e *SessionError) Error() string {
 	if e.Wrap != nil {
 		return fmt.Sprintf("%s: %v", e.Msg, e.Wrap)
@@ -306,6 +307,7 @@ type jsonlRecord struct {
 	Payload json.RawMessage `json:",inline"`
 }
 
+// Session.renderJSONL implements the render jsonl operation for the Session receiver.
 func (s *Session) renderJSONL() (string, error) {
 	var lines []string
 
@@ -383,6 +385,7 @@ func (s *Session) renderJSONL() (string, error) {
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
+// parseJSONL implements the parse jsonl operation.
 func parseJSONL(content string) (*Session, error) {
 	var version uint32
 	var sessionID string
@@ -501,6 +504,7 @@ func parseJSONL(content string) (*Session, error) {
 	}, nil
 }
 
+// parseLegacyJSON implements the parse legacy json operation.
 func parseLegacyJSON(content string) (*Session, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(content), &raw); err != nil {
@@ -544,6 +548,7 @@ func RepairMalformedMessages(messages []types.ConversationMessage) []types.Conve
 	return dropOrphanToolResults(repaired)
 }
 
+// normalizeToolResultMessageRole implements the normalize tool result message role operation.
 func normalizeToolResultMessageRole(msg types.ConversationMessage) types.ConversationMessage {
 	if msg.Role == types.MessageRoleTool || len(msg.Blocks) == 0 {
 		return msg
@@ -557,6 +562,7 @@ func normalizeToolResultMessageRole(msg types.ConversationMessage) types.Convers
 	return msg
 }
 
+// repairMalformedBlocks implements the repair malformed blocks operation.
 func repairMalformedBlocks(msg types.ConversationMessage) types.ConversationMessage {
 	blocks := make([]types.ContentBlock, 0, len(msg.Blocks))
 	switch msg.Role {
@@ -588,6 +594,7 @@ func repairMalformedBlocks(msg types.ConversationMessage) types.ConversationMess
 	return msg
 }
 
+// dropOrphanToolResults implements the drop orphan tool results operation.
 func dropOrphanToolResults(messages []types.ConversationMessage) []types.ConversationMessage {
 	result := make([]types.ConversationMessage, 0, len(messages))
 	for i, msg := range messages {
@@ -622,6 +629,7 @@ func dropOrphanToolResults(messages []types.ConversationMessage) []types.Convers
 	return result
 }
 
+// dropUnpairedToolUses implements the drop unpaired tool uses operation.
 func dropUnpairedToolUses(messages []types.ConversationMessage) []types.ConversationMessage {
 	result := make([]types.ConversationMessage, 0, len(messages))
 	for i, msg := range messages {
@@ -645,6 +653,7 @@ func dropUnpairedToolUses(messages []types.ConversationMessage) []types.Conversa
 	return result
 }
 
+// dropToolUseBlocks implements the drop tool use blocks operation.
 func dropToolUseBlocks(msg types.ConversationMessage, keepIDs map[string]bool) types.ConversationMessage {
 	cleaned := msg
 	cleaned.Blocks = make([]types.ContentBlock, 0, len(msg.Blocks))
@@ -660,6 +669,7 @@ func dropToolUseBlocks(msg types.ConversationMessage, keepIDs map[string]bool) t
 	return cleaned
 }
 
+// followingToolResultIDs implements the following tool result i ds operation.
 func followingToolResultIDs(messages []types.ConversationMessage, assistantIndex int) map[string]bool {
 	ids := make(map[string]bool)
 	for i := assistantIndex + 1; i < len(messages); i++ {
@@ -675,6 +685,7 @@ func followingToolResultIDs(messages []types.ConversationMessage, assistantIndex
 	return ids
 }
 
+// nearestPrecedingNonToolMessage implements the nearest preceding non tool message operation.
 func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index int) int {
 	for i := index - 1; i >= 0; i-- {
 		if messages[i].Role != types.MessageRoleTool {
@@ -700,6 +711,7 @@ func copySuperpowerState(in *SuperpowerState) *SuperpowerState {
 	return &out
 }
 
+// currentTimestampMS implements the current timestamp ms operation.
 func currentTimestampMS() uint64 {
 	wall := uint64(time.Now().UnixMilli())
 	for {
@@ -713,6 +725,7 @@ func currentTimestampMS() uint64 {
 	}
 }
 
+// generateSessionID implements the generate session id operation.
 func generateSessionID() string {
 	ms := currentTimestampMS()
 	counter := sessionIDCounter.Add(1) - 1
@@ -735,6 +748,7 @@ func atomicWrite(path string, data []byte) error {
 	return os.Rename(tmpPath, path)
 }
 
+// rotateIfNeeded implements the rotate if needed operation.
 func rotateIfNeeded(path string) error {
 	info, err := os.Stat(path)
 	if err != nil || info.Size() < rotateAfterBytes {
@@ -745,12 +759,14 @@ func rotateIfNeeded(path string) error {
 	return os.Rename(path, rotated)
 }
 
+// rotatedPath implements the rotated path operation.
 func rotatedPath(path string) string {
 	ext := filepath.Ext(path)
 	base := path[:len(path)-len(ext)]
 	return fmt.Sprintf("%s.rot-%d.jsonl", base, currentTimestampMS())
 }
 
+// cleanupRotated implements the cleanup rotated operation.
 func cleanupRotated(path string) error {
 	dir := filepath.Dir(path)
 	stem := filepath.Base(path)
@@ -785,11 +801,13 @@ func cleanupRotated(path string) error {
 	return nil
 }
 
+// fileExists implements the file exists operation.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return !os.IsNotExist(err)
 }
 
+// fileSize implements the file size operation.
 func fileSize(path string) int64 {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -800,6 +818,8 @@ func fileSize(path string) int64 {
 
 // --- Utility functions (duplicated from types package to avoid import cycle) ---
 
+// copyMessages returns a shallow copy of conversation messages, preserving an
+// empty non-nil slice for nil inputs.
 func copyMessages(msgs []types.ConversationMessage) []types.ConversationMessage {
 	if msgs == nil {
 		return make([]types.ConversationMessage, 0)
@@ -809,6 +829,8 @@ func copyMessages(msgs []types.ConversationMessage) []types.ConversationMessage 
 	return out
 }
 
+// copySlice returns a shallow copy of a generic slice, preserving nil inputs as
+// nil.
 func copySlice[T any](src []T) []T {
 	if src == nil {
 		return nil
@@ -818,6 +840,7 @@ func copySlice[T any](src []T) []T {
 	return out
 }
 
+// touch implements the touch operation.
 func touch(s *Session) {
 	s.UpdatedAtMS = currentTimestampMS()
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestWorkspaceRegistryStartsEmptyWhenMissing verifies the behavior covered by workspace
+// registry starts empty when missing.
 func TestWorkspaceRegistryStartsEmptyWhenMissing(t *testing.T) {
 	registry := newWorkspaceRegistry(t.TempDir())
 
@@ -19,6 +21,8 @@ func TestWorkspaceRegistryStartsEmptyWhenMissing(t *testing.T) {
 	}
 }
 
+// TestWorkspaceRegistryAddPersistsAndReloads verifies the behavior covered by workspace
+// registry add persists and reloads.
 func TestWorkspaceRegistryAddPersistsAndReloads(t *testing.T) {
 	configHome := t.TempDir()
 	workspace := t.TempDir()
@@ -45,6 +49,8 @@ func TestWorkspaceRegistryAddPersistsAndReloads(t *testing.T) {
 	}
 }
 
+// TestWorkspaceRegistryUpsertDeduplicatesNormalizedPath verifies the behavior covered by
+// workspace registry upsert deduplicates normalized path.
 func TestWorkspaceRegistryUpsertDeduplicatesNormalizedPath(t *testing.T) {
 	workspace := t.TempDir()
 	registry := newWorkspaceRegistry(t.TempDir())
@@ -68,6 +74,8 @@ func TestWorkspaceRegistryUpsertDeduplicatesNormalizedPath(t *testing.T) {
 	}
 }
 
+// TestWorkspaceRegistryRejectsMissingDirectory verifies the behavior covered by workspace
+// registry rejects missing directory.
 func TestWorkspaceRegistryRejectsMissingDirectory(t *testing.T) {
 	registry := newWorkspaceRegistry(t.TempDir())
 	missing := filepath.Join(t.TempDir(), "missing")
@@ -85,6 +93,8 @@ func TestWorkspaceRegistryRejectsMissingDirectory(t *testing.T) {
 	}
 }
 
+// TestWorkspaceRegistryRejectsRelativePath verifies the behavior covered by workspace registry
+// rejects relative path.
 func TestWorkspaceRegistryRejectsRelativePath(t *testing.T) {
 	registry := newWorkspaceRegistry(t.TempDir())
 
@@ -94,6 +104,8 @@ func TestWorkspaceRegistryRejectsRelativePath(t *testing.T) {
 	}
 }
 
+// TestWorkspaceRegistryMalformedFileDegradesToEmpty verifies the behavior covered by workspace
+// registry malformed file degrades to empty.
 func TestWorkspaceRegistryMalformedFileDegradesToEmpty(t *testing.T) {
 	configHome := t.TempDir()
 	path := workspaceRegistryPath(configHome)
@@ -113,6 +125,8 @@ func TestWorkspaceRegistryMalformedFileDegradesToEmpty(t *testing.T) {
 	}
 }
 
+// TestWorkspaceRegistryWritesMinimalSchema verifies the behavior covered by workspace registry
+// writes minimal schema.
 func TestWorkspaceRegistryWritesMinimalSchema(t *testing.T) {
 	configHome := t.TempDir()
 	workspace := t.TempDir()

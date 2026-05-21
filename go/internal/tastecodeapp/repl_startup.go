@@ -44,6 +44,7 @@ type replConfigClientSetup struct {
 	InitialLocalModel   string
 }
 
+// newReplConfigClientSetup implements the new repl config client setup operation.
 func newReplConfigClientSetup(model string, mode config.PermissionMode) (replConfigClientSetup, string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -81,6 +82,7 @@ func newReplConfigClientSetup(model string, mode config.PermissionMode) (replCon
 	}, "", nil
 }
 
+// newReplSessionSetup implements the new repl session setup operation.
 func newReplSessionSetup(ctx context.Context, cwd string, cfg *config.RuntimeConfig, client *api.Client) (replSessionSetup, string, error) {
 	store, err := session.FromCwd(cwd)
 	if err != nil {
@@ -117,6 +119,7 @@ func newReplSessionSetup(ctx context.Context, cwd string, cfg *config.RuntimeCon
 	}, "", nil
 }
 
+// startReplSessionLogger implements the start repl session logger operation.
 func startReplSessionLogger(cwd string, client *api.Client, sess *session.Session, sessionHandle persist.SessionHandle, handle session.SessionHandle) (*logger.Logger, *logger.Logger, func()) {
 	processMonitor := logger.Default()
 	monitor := processMonitor
@@ -143,6 +146,7 @@ func startReplSessionLogger(cwd string, client *api.Client, sess *session.Sessio
 	return processMonitor, monitor, cleanup
 }
 
+// startReplMonitorAgent implements the start repl monitor agent operation.
 func startReplMonitorAgent(cfg *config.RuntimeConfig, cwd string, client *api.Client, monitor *logger.Logger, sess *session.Session) (*monitorpkg.Agent, func()) {
 	if cfg == nil || client == nil || monitor == nil || sess == nil {
 		return nil, func() {}
@@ -167,6 +171,7 @@ func startReplMonitorAgent(cfg *config.RuntimeConfig, cwd string, client *api.Cl
 	return monitorAgent, monitorCancel
 }
 
+// startReplTailnet implements the start repl tailnet operation.
 func startReplTailnet(cfg *config.RuntimeConfig, cwd string, monitor *logger.Logger) (*tailnetpkg.RuntimeNode, func(context.Context) (net.Listener, error), tailnetpkg.AdminReader, func()) {
 	cleanup := func() {}
 	var tailnetNode *tailnetpkg.RuntimeNode
@@ -202,6 +207,7 @@ func startReplTailnet(cfg *config.RuntimeConfig, cwd string, monitor *logger.Log
 	return tailnetNode, tailnetListen, newReplTailnetAdmin(cfg, monitor), cleanup
 }
 
+// newReplTailnetAdmin implements the new repl tailnet admin operation.
 func newReplTailnetAdmin(cfg *config.RuntimeConfig, monitor *logger.Logger) tailnetpkg.AdminReader {
 	if cfg == nil {
 		return nil
@@ -236,6 +242,7 @@ type replWebResources struct {
 	GatewayAuth       *gatewaypkg.AuthService
 }
 
+// openReplWebResources implements the open repl web resources operation.
 func openReplWebResources(ctx context.Context, cwd string, webMode bool, monitor *logger.Logger) (replWebResources, func()) {
 	if !webMode {
 		return replWebResources{}, func() {}
@@ -279,6 +286,7 @@ type replRuntimeIntegrations struct {
 	HookConfigs        []runtimepkg.HookConfig
 }
 
+// startReplRuntimeIntegrations implements the start repl runtime integrations operation.
 func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor *logger.Logger, sess *session.Session) (replRuntimeIntegrations, func()) {
 	var integrations replRuntimeIntegrations
 	var cleanups []func()

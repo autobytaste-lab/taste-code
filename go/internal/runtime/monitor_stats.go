@@ -12,6 +12,7 @@ var runtimeMonitorCounters struct {
 	activeTools atomic.Int64
 }
 
+// RuntimeMonitorCounters runs time monitor counters.
 func RuntimeMonitorCounters() MonitorCounters {
 	return MonitorCounters{
 		ActiveTurns: int(maxInt64(0, runtimeMonitorCounters.activeTurns.Load())),
@@ -19,22 +20,27 @@ func RuntimeMonitorCounters() MonitorCounters {
 	}
 }
 
+// recordRuntimeTurnStarted implements the record runtime turn started operation.
 func recordRuntimeTurnStarted() {
 	runtimeMonitorCounters.activeTurns.Add(1)
 }
 
+// recordRuntimeTurnFinished implements the record runtime turn finished operation.
 func recordRuntimeTurnFinished() {
 	runtimeMonitorCounters.activeTurns.Add(-1)
 }
 
+// recordRuntimeToolStarted implements the record runtime tool started operation.
 func recordRuntimeToolStarted() {
 	runtimeMonitorCounters.activeTools.Add(1)
 }
 
+// recordRuntimeToolFinished implements the record runtime tool finished operation.
 func recordRuntimeToolFinished() {
 	runtimeMonitorCounters.activeTools.Add(-1)
 }
 
+// maxInt64 implements the max int 64 operation.
 func maxInt64(a, b int64) int64 {
 	if a > b {
 		return a

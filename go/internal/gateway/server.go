@@ -27,8 +27,10 @@ type Server struct {
 	cfg ServerConfig
 }
 
+// NewServer constructs and returns server.
 func NewServer(cfg ServerConfig) *Server { return &Server{cfg: cfg} }
 
+// Server.ServeHTTP handles an HTTP request and writes the corresponding response.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/gateway/health":
@@ -76,6 +78,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Server.handleHealth implements the handle health operation for the Server receiver.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	status := map[string]any{"status": "ok", "version": s.cfg.Version, "bind_address": s.cfg.BindAddress}
 	if s.cfg.Sandbox != nil {
@@ -84,6 +87,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// Server.handleAuthProviders implements the handle auth providers operation for the Server receiver.
 func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	providers := []map[string]any{
 		{"id": AuthProviderTailscale, "label": "Tailscale", "type": "header", "login_url": "/api/auth/tailscale/login", "enabled": true},
@@ -97,6 +101,7 @@ func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
 }
 
+// Server.handleAuthMe implements the handle auth me operation for the Server receiver.
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	token := runtimeSessionToken(r)
 	if token == "" {
@@ -125,6 +130,7 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "session": session, "user": optionalRuntimeUser(user, userOK), "identity": optionalRuntimeIdentity(identity, identityOK)})
 }
 
+// Server.handleAuthLogout implements the handle auth logout operation for the Server receiver.
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if token := runtimeSessionToken(r); token != "" {
 		if err := s.cfg.Auth.RevokeRuntimeAuthSession(r.Context(), token); err != nil {
@@ -136,6 +142,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// Server.handleTailscaleLogin implements the handle tailscale login operation for the Server receiver.
 func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
 	input := tailscaleIdentityFromRequest(r)
 	if input.ProviderSubject == "" {
@@ -145,6 +152,7 @@ func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
 	s.issueRuntimeLogin(w, r, input)
 }
 
+// Server.handleDevLogin implements the handle dev login operation for the Server receiver.
 func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	if os.Getenv("TASTECODE_DEV_AUTH") != "1" {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
@@ -175,6 +183,7 @@ func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	s.issueRuntimeLogin(w, r, ExternalIdentityInput{Provider: AuthProviderDev, ProviderSubject: subject, Email: email, EmailVerified: true, DisplayName: name})
 }
 
+// Server.issueRuntimeLogin implements the issue runtime login operation for the Server receiver.
 func (s *Server) issueRuntimeLogin(w http.ResponseWriter, r *http.Request, input ExternalIdentityInput) {
 	user, identity, err := s.cfg.Auth.UpsertExternalIdentity(r.Context(), input)
 	if err != nil {
@@ -190,6 +199,7 @@ func (s *Server) issueRuntimeLogin(w http.ResponseWriter, r *http.Request, input
 	writeJSON(w, http.StatusOK, result)
 }
 
+// tailscaleIdentityFromRequest implements the tailscale identity from request operation.
 func tailscaleIdentityFromRequest(r *http.Request) ExternalIdentityInput {
 	loginName := firstHeader(r, "Tailscale-User-Login", "X-Tailscale-User-Login", "Tailscale-Login", "X-Webauth-User")
 	name := firstHeader(r, "Tailscale-User-Name", "X-Tailscale-User-Name", "Tailscale-Name", "X-Webauth-Name")
@@ -203,6 +213,7 @@ func tailscaleIdentityFromRequest(r *http.Request) ExternalIdentityInput {
 	return ExternalIdentityInput{Provider: AuthProviderTailscale, ProviderSubject: subject, Email: strings.ToLower(strings.TrimSpace(email)), EmailVerified: email != "", DisplayName: firstNonEmpty(name, loginName, email, device), TailnetUser: loginName, TailnetDevice: device, TailnetNodeID: nodeID}
 }
 
+// firstHeader implements the first header operation.
 func firstHeader(r *http.Request, names ...string) string {
 	for _, name := range names {
 		if value := strings.TrimSpace(r.Header.Get(name)); value != "" {
@@ -212,6 +223,7 @@ func firstHeader(r *http.Request, names ...string) string {
 	return ""
 }
 
+// firstNonEmpty implements the first non empty operation.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -221,6 +233,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// optionalRuntimeUser implements the optional runtime user operation.
 func optionalRuntimeUser(user RuntimeUser, ok bool) any {
 	if !ok {
 		return nil
@@ -228,6 +241,7 @@ func optionalRuntimeUser(user RuntimeUser, ok bool) any {
 	return user
 }
 
+// optionalRuntimeIdentity implements the optional runtime identity operation.
 func optionalRuntimeIdentity(identity RuntimeIdentity, ok bool) any {
 	if !ok {
 		return nil
@@ -235,14 +249,17 @@ func optionalRuntimeIdentity(identity RuntimeIdentity, ok bool) any {
 	return identity
 }
 
+// setRuntimeSessionCookie implements the set runtime session cookie operation.
 func setRuntimeSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: token, Path: "/", Expires: expires, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 
+// clearRuntimeSessionCookie implements the clear runtime session cookie operation.
 func clearRuntimeSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: "tastecode_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 
+// Server.withAuth implements the with auth operation for the Server receiver.
 func (s *Server) withAuth(w http.ResponseWriter, r *http.Request, next func(http.ResponseWriter, *http.Request, PairedDevice)) {
 	credential := bearerToken(r)
 	if credential != "" && !strings.HasPrefix(credential, "tcsess_") {
@@ -270,6 +287,7 @@ func (s *Server) withAuth(w http.ResponseWriter, r *http.Request, next func(http
 	writeError(w, http.StatusUnauthorized, GatewayError{Code: "unauthenticated", Message: "sign in or pair a device before using this endpoint", RequestID: requestID(r), Details: map[string]any{"auth": "required"}})
 }
 
+// bearerToken implements the bearer token operation.
 func bearerToken(r *http.Request) string {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
 	if !strings.HasPrefix(auth, "Bearer ") {
@@ -278,6 +296,7 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
 }
 
+// runtimeSessionToken implements the runtime session token operation.
 func runtimeSessionToken(r *http.Request) string {
 	if token := bearerToken(r); strings.HasPrefix(token, "tcsess_") {
 		return token
@@ -288,10 +307,12 @@ func runtimeSessionToken(r *http.Request) string {
 	return ""
 }
 
+// virtualDeviceFromRuntimeSession implements the virtual device from runtime session operation.
 func virtualDeviceFromRuntimeSession(session RuntimeAuthSession) PairedDevice {
 	return PairedDevice{ID: DeviceID("session-" + string(session.ID)), OwnerID: OwnerID(session.UserID), Label: string(session.Provider) + " session", CreatedAt: session.CreatedAt, LastSeenAt: session.LastSeenAt}
 }
 
+// Server.handleCreateProject implements the handle create project operation for the Server receiver.
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request, device PairedDevice) {
 	var input struct {
 		WorkspacePath string `json:"workspace_path"`
@@ -317,6 +338,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request, dev
 	writeJSON(w, http.StatusCreated, project)
 }
 
+// Server.handleAudit implements the handle audit operation for the Server receiver.
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	events, err := s.cfg.Audit.ListRecent(r.Context(), 100)
 	if err != nil {
@@ -326,6 +348,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ PairedDev
 	writeJSON(w, http.StatusOK, events)
 }
 
+// projectIDFromFilesPath implements the project id from files path operation.
 func projectIDFromFilesPath(path string) (ProjectID, bool) {
 	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
 	parts := strings.Split(trimmed, "/")
@@ -335,6 +358,8 @@ func projectIDFromFilesPath(path string) (ProjectID, bool) {
 	return ProjectID(parts[0]), true
 }
 
+// Server.handleReadProjectFile implements the handle read project file operation for the
+// Server receiver.
 func (s *Server) handleReadProjectFile(w http.ResponseWriter, r *http.Request, device PairedDevice) {
 	projectID, ok := projectIDFromFilesPath(r.URL.Path)
 	if !ok {
@@ -356,6 +381,8 @@ func (s *Server) handleReadProjectFile(w http.ResponseWriter, r *http.Request, d
 	writeJSON(w, http.StatusOK, map[string]string{"path": relativePath, "content": string(data)})
 }
 
+// Server.handleWriteProjectFile implements the handle write project file operation for the
+// Server receiver.
 func (s *Server) handleWriteProjectFile(w http.ResponseWriter, r *http.Request, device PairedDevice) {
 	projectID, ok := projectIDFromFilesPath(r.URL.Path)
 	if !ok {
@@ -387,6 +414,7 @@ func (s *Server) handleWriteProjectFile(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, map[string]string{"path": input.Path, "status": "written"})
 }
 
+// projectIDFromSessionPath implements the project id from session path operation.
 func projectIDFromSessionPath(path string) (ProjectID, bool) {
 	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
 	parts := strings.Split(trimmed, "/")
@@ -396,6 +424,7 @@ func projectIDFromSessionPath(path string) (ProjectID, bool) {
 	return ProjectID(parts[0]), true
 }
 
+// sessionIDFromNestedPath implements the session id from nested path operation.
 func sessionIDFromNestedPath(path, suffix string) (SessionID, bool) {
 	trimmed := strings.TrimPrefix(path, "/api/gateway/sessions/")
 	trimmed = strings.TrimSuffix(trimmed, suffix)
@@ -406,6 +435,8 @@ func sessionIDFromNestedPath(path, suffix string) (SessionID, bool) {
 	return SessionID(trimmed), true
 }
 
+// Server.handleCreateRuntimeSession implements the handle create runtime session operation for
+// the Server receiver.
 func (s *Server) handleCreateRuntimeSession(w http.ResponseWriter, r *http.Request, device PairedDevice) {
 	projectID, ok := projectIDFromSessionPath(r.URL.Path)
 	if !ok {
@@ -436,6 +467,7 @@ func (s *Server) handleCreateRuntimeSession(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusCreated, session)
 }
 
+// Server.handleRuntimeTool implements the handle runtime tool operation for the Server receiver.
 func (s *Server) handleRuntimeTool(w http.ResponseWriter, r *http.Request, device PairedDevice) {
 	sessionID, ok := sessionIDFromNestedPath(r.URL.Path, "/tools")
 	if !ok {
@@ -463,6 +495,7 @@ func (s *Server) handleRuntimeTool(w http.ResponseWriter, r *http.Request, devic
 	writeJSON(w, http.StatusOK, result)
 }
 
+// Server.handleRuntimeMessage implements the handle runtime message operation for the Server receiver.
 func (s *Server) handleRuntimeMessage(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	sessionID, ok := sessionIDFromNestedPath(r.URL.Path, "/messages")
 	if !ok {
@@ -484,6 +517,7 @@ func (s *Server) handleRuntimeMessage(w http.ResponseWriter, r *http.Request, _ 
 	writeJSON(w, http.StatusAccepted, event)
 }
 
+// Server.handleRuntimeEvents implements the handle runtime events operation for the Server receiver.
 func (s *Server) handleRuntimeEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	sessionID, ok := sessionIDFromNestedPath(r.URL.Path, "/events")
 	if !ok {
@@ -503,6 +537,7 @@ func (s *Server) handleRuntimeEvents(w http.ResponseWriter, r *http.Request, _ P
 	}
 }
 
+// projectIDFromSuperpowerPath implements the project id from superpower path operation.
 func projectIDFromSuperpowerPath(path, suffix string) (ProjectID, bool) {
 	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
 	trimmed = strings.TrimSuffix(trimmed, suffix)
@@ -513,6 +548,7 @@ func projectIDFromSuperpowerPath(path, suffix string) (ProjectID, bool) {
 	return ProjectID(trimmed), true
 }
 
+// Server.requireSuperpower implements the require superpower operation for the Server receiver.
 func (s *Server) requireSuperpower(w http.ResponseWriter, r *http.Request) (*SuperpowerService, bool) {
 	if s.cfg.Superpower == nil {
 		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "superpower_not_configured", Message: "Superpower service is not configured", RequestID: requestID(r)})
@@ -521,6 +557,7 @@ func (s *Server) requireSuperpower(w http.ResponseWriter, r *http.Request) (*Sup
 	return s.cfg.Superpower, true
 }
 
+// Server.ensureProjectExists implements the ensure project exists operation for the Server receiver.
 func (s *Server) ensureProjectExists(w http.ResponseWriter, r *http.Request, projectID ProjectID) bool {
 	if _, found, err := s.cfg.Repository.GetProject(r.Context(), projectID); err != nil || !found {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "project_not_found", Message: "project not found", RequestID: requestID(r)})
@@ -529,6 +566,8 @@ func (s *Server) ensureProjectExists(w http.ResponseWriter, r *http.Request, pro
 	return true
 }
 
+// Server.handleSuperpowerState implements the handle superpower state operation for the Server
+// receiver.
 func (s *Server) handleSuperpowerState(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower")
 	if !ok {
@@ -547,6 +586,8 @@ func (s *Server) handleSuperpowerState(w http.ResponseWriter, r *http.Request, _
 	writeJSON(w, http.StatusOK, state)
 }
 
+// Server.handleSuperpowerStart implements the handle superpower start operation for the Server
+// receiver.
 func (s *Server) handleSuperpowerStart(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/start")
 	if !ok {
@@ -570,6 +611,7 @@ func (s *Server) handleSuperpowerStart(w http.ResponseWriter, r *http.Request, _
 	writeJSON(w, http.StatusCreated, state)
 }
 
+// Server.handleSuperpowerRun implements the handle superpower run operation for the Server receiver.
 func (s *Server) handleSuperpowerRun(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/run")
 	if !ok {
@@ -593,6 +635,8 @@ func (s *Server) handleSuperpowerRun(w http.ResponseWriter, r *http.Request, _ P
 	writeJSON(w, http.StatusOK, state)
 }
 
+// Server.handleSuperpowerMilestone implements the handle superpower milestone operation for
+// the Server receiver.
 func (s *Server) handleSuperpowerMilestone(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/milestones")
 	if !ok {
@@ -616,6 +660,8 @@ func (s *Server) handleSuperpowerMilestone(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, state)
 }
 
+// Server.handleSuperpowerApprove implements the handle superpower approve operation for the
+// Server receiver.
 func (s *Server) handleSuperpowerApprove(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/approve")
 	if !ok {
@@ -638,6 +684,8 @@ func (s *Server) handleSuperpowerApprove(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, http.StatusOK, state)
 }
 
+// Server.handleSuperpowerEvents implements the handle superpower events operation for the
+// Server receiver.
 func (s *Server) handleSuperpowerEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
 	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/events")
 	if !ok {
@@ -662,6 +710,7 @@ func (s *Server) handleSuperpowerEvents(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// Server.writeSuperpowerError implements the write superpower error operation for the Server receiver.
 func (s *Server) writeSuperpowerError(w http.ResponseWriter, r *http.Request, err error) {
 	if validation, ok := err.(SuperpowerValidationError); ok {
 		writeError(w, http.StatusConflict, validation.GatewayError(requestID(r)))
@@ -670,14 +719,17 @@ func (s *Server) writeSuperpowerError(w http.ResponseWriter, r *http.Request, er
 	writeError(w, http.StatusInternalServerError, GatewayError{Code: "superpower_operation_failed", Message: err.Error(), RequestID: requestID(r)})
 }
 
+// writeJSON implements the write json operation.
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// writeError implements the write error operation.
 func writeError(w http.ResponseWriter, status int, err GatewayError) { writeJSON(w, status, err) }
 
+// requestID implements the request id operation.
 func requestID(r *http.Request) string {
 	if v := r.Header.Get("X-Request-ID"); v != "" {
 		return v
@@ -685,6 +737,7 @@ func requestID(r *http.Request) string {
 	return "req-" + randomToken(6)
 }
 
+// contextWithDevice implements the context with device operation.
 func contextWithDevice(ctx context.Context, device PairedDevice) context.Context {
 	return context.WithValue(ctx, deviceContextKey{}, device)
 }

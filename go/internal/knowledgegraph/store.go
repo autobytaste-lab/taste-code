@@ -13,6 +13,7 @@ import (
 
 const SchemaVersion = 1
 
+// DefaultGraphDir implements the default graph dir operation.
 func DefaultGraphDir(root string) string {
 	if dir := configuredGraphDir(root); dir != "" {
 		return dir
@@ -20,14 +21,17 @@ func DefaultGraphDir(root string) string {
 	return filepath.Join(root, ".tastecode", "graph")
 }
 
+// DefaultIndexPath implements the default index path operation.
 func DefaultIndexPath(root string) string {
 	return filepath.Join(DefaultGraphDir(root), "graph.json")
 }
 
+// DefaultDBPath implements the default db path operation.
 func DefaultDBPath(root string) string {
 	return filepath.Join(DefaultGraphDir(root), "graph.db")
 }
 
+// ResolveRoot resolves root.
 func ResolveRoot(root string) (string, error) {
 	root = strings.TrimSpace(root)
 	if root == "" {
@@ -40,6 +44,7 @@ func ResolveRoot(root string) (string, error) {
 	return filepath.Abs(root)
 }
 
+// SaveGraph persists data for graph.
 func SaveGraph(path string, graph *Graph) error {
 	if graph == nil {
 		return fmt.Errorf("graph is nil")
@@ -58,6 +63,7 @@ func SaveGraph(path string, graph *Graph) error {
 	return os.Rename(tmp, path)
 }
 
+// LoadGraph loads data for graph.
 func LoadGraph(path string) (*Graph, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -76,6 +82,7 @@ func LoadGraph(path string) (*Graph, error) {
 	return &graph, nil
 }
 
+// Build builds the data needed by build.
 func Build(root string) (*Graph, BuildResult, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -116,6 +123,7 @@ func Build(root string) (*Graph, BuildResult, error) {
 	}, nil
 }
 
+// newGraphBuilder implements the new graph builder operation.
 func newGraphBuilder(root string) *graphBuilder {
 	return &graphBuilder{
 		root:       root,
@@ -126,6 +134,7 @@ func newGraphBuilder(root string) *graphBuilder {
 	}
 }
 
+// parseFiles implements the parse files operation.
 func parseFiles(builder *graphBuilder, files []string) {
 	for _, file := range files {
 		language := sourceLanguage(file)
@@ -145,6 +154,7 @@ func parseFiles(builder *graphBuilder, files []string) {
 	}
 }
 
+// Update updates update.
 func Update(root string, force bool) (UpdateResult, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -223,6 +233,7 @@ func Update(root string, force bool) (UpdateResult, error) {
 	return result, nil
 }
 
+// embeddingShouldAutoUpdate implements the embedding should auto update operation.
 func embeddingShouldAutoUpdate(cfg Config, status *EmbeddingStats, force bool) bool {
 	if !cfg.Embeddings.Enabled || !cfg.AutoUpdate {
 		return false
@@ -233,6 +244,7 @@ func embeddingShouldAutoUpdate(cfg Config, status *EmbeddingStats, force bool) b
 	return status != nil && status.Stale
 }
 
+// embeddingUpdateReason implements the embedding update reason operation.
 func embeddingUpdateReason(status *EmbeddingStats) string {
 	if status == nil || strings.TrimSpace(status.Reason) == "" {
 		return "embeddings_stale"
@@ -251,6 +263,7 @@ type graphChanges struct {
 	Missing   []string
 }
 
+// detectChanges implements the detect changes operation.
 func detectChanges(root string, graph *Graph) (graphChanges, error) {
 	files, err := collectSourceFiles(root)
 	if err != nil {
@@ -281,6 +294,7 @@ func detectChanges(root string, graph *Graph) (graphChanges, error) {
 	return changes, nil
 }
 
+// updateIncremental implements the update incremental operation.
 func updateIncremental(root string) (BuildResult, error) {
 	graph, err := LoadGraphDefault(root)
 	if err != nil {
@@ -362,6 +376,7 @@ func updateIncremental(root string) (BuildResult, error) {
 	}, nil
 }
 
+// reassignGraphIDs implements the reassign graph i ds operation.
 func reassignGraphIDs(nodes []Node, edges []Edge) {
 	for i := range nodes {
 		nodes[i].ID = i + 1
@@ -371,6 +386,7 @@ func reassignGraphIDs(nodes []Node, edges []Edge) {
 	}
 }
 
+// mergeFileHashes implements the merge file hashes operation.
 func mergeFileHashes(existing, parsed map[string]string, changes graphChanges) map[string]string {
 	merged := make(map[string]string, len(existing)+len(parsed))
 	for file, hash := range existing {
@@ -388,6 +404,7 @@ func mergeFileHashes(existing, parsed map[string]string, changes graphChanges) m
 	return merged
 }
 
+// languagesFromHashes implements the languages from hashes operation.
 func languagesFromHashes(hashes map[string]string) map[string]int {
 	languages := map[string]int{}
 	for file := range hashes {
@@ -398,6 +415,7 @@ func languagesFromHashes(hashes map[string]string) map[string]int {
 	return languages
 }
 
+// Status implements the status operation.
 func Status(root string) (Stats, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -444,6 +462,7 @@ func Status(root string) (Stats, error) {
 	return stats, nil
 }
 
+// Search searches for search.
 func Search(root, query string, limit int) ([]SearchResult, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -467,6 +486,7 @@ func Search(root, query string, limit int) ([]SearchResult, error) {
 	return results, nil
 }
 
+// sortSearchResults implements the sort search results operation.
 func sortSearchResults(results []SearchResult) {
 	sort.Slice(results, func(i, j int) bool {
 		if results[i].Score == results[j].Score {
@@ -476,6 +496,7 @@ func sortSearchResults(results []SearchResult) {
 	})
 }
 
+// scoreNode implements the score node operation.
 func scoreNode(node Node, query string) (float64, string) {
 	name := strings.ToLower(node.Name)
 	qn := strings.ToLower(node.QualifiedName)
@@ -497,6 +518,7 @@ func scoreNode(node Node, query string) (float64, string) {
 	}
 }
 
+// collectSourceFiles implements the collect source files operation.
 func collectSourceFiles(root string) ([]string, error) {
 	files := []string{}
 	allowed := allowedLanguageSet(root)
@@ -529,6 +551,7 @@ func collectSourceFiles(root string) ([]string, error) {
 	return files, err
 }
 
+// collectGoFiles implements the collect go files operation.
 func collectGoFiles(root string) ([]string, error) {
 	files, err := collectSourceFiles(root)
 	if err != nil {
@@ -543,6 +566,7 @@ func collectGoFiles(root string) ([]string, error) {
 	return goFiles, nil
 }
 
+// sourceLanguage implements the source language operation.
 func sourceLanguage(path string) string {
 	name := strings.ToLower(filepath.Base(path))
 	if strings.HasSuffix(name, ".test.ts") || strings.HasSuffix(name, ".spec.ts") ||
@@ -566,6 +590,7 @@ func sourceLanguage(path string) string {
 	}
 }
 
+// shouldSkipDir implements the should skip dir operation.
 func shouldSkipDir(name, path string) bool {
 	switch name {
 	case ".git", "node_modules", "vendor", "dist", "build", "out", "target", ".venv", "venv", "__pycache__":
@@ -577,6 +602,7 @@ func shouldSkipDir(name, path string) bool {
 	}
 }
 
+// fileHash implements the file hash operation.
 func fileHash(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -586,6 +612,7 @@ func fileHash(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// cloneStringIntMap implements the clone string int map operation.
 func cloneStringIntMap(values map[string]int) map[string]int {
 	if len(values) == 0 {
 		return nil

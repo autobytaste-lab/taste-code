@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+// voiceToolInputSchema implements the voice tool input schema operation.
 func voiceToolInputSchema() map[string]interface{} {
 	return map[string]interface{}{
 		"type":                 "object",
@@ -75,15 +76,18 @@ func voiceToolInputSchema() map[string]interface{} {
 	}
 }
 
+// toolExecutor.handleVoice implements the handle voice operation for the toolExecutor receiver.
 func (t *toolExecutor) handleVoice(ctx context.Context, input string) (string, error) {
 	return handleVoiceBuiltinWithWorkspace(ctx, input, t.baseDir)
 }
 
+// handleVoiceBuiltin implements the handle voice builtin operation.
 func handleVoiceBuiltin(input string) (string, error) {
 	cwd, _ := os.Getwd()
 	return handleVoiceBuiltinWithWorkspace(context.Background(), input, cwd)
 }
 
+// handleVoiceBuiltinWithWorkspace implements the handle voice builtin with workspace operation.
 func handleVoiceBuiltinWithWorkspace(ctx context.Context, input string, workspace string) (string, error) {
 	payload, err := voicePayload(input)
 	if err != nil {
@@ -155,6 +159,7 @@ func handleVoiceBuiltinWithWorkspace(ctx context.Context, input string, workspac
 	return out, nil
 }
 
+// voicePayload implements the voice payload operation.
 func voicePayload(input string) (map[string]interface{}, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -173,6 +178,7 @@ func voicePayload(input string) (map[string]interface{}, error) {
 	return payload, nil
 }
 
+// findPythonForVoiceTool implements the find python for voice tool operation.
 func findPythonForVoiceTool() (string, error) {
 	if value := strings.TrimSpace(os.Getenv("TASTECODE_PYTHON")); value != "" {
 		return value, nil
@@ -185,6 +191,7 @@ func findPythonForVoiceTool() (string, error) {
 	return "", fmt.Errorf("voice tool requires python3 or python on PATH")
 }
 
+// findVoiceToolScript implements the find voice tool script operation.
 func findVoiceToolScript(workspace string) (string, string, error) {
 	var candidates []string
 	if value := strings.TrimSpace(os.Getenv("TASTECODE_VOICE_TOOL_PATH")); value != "" {

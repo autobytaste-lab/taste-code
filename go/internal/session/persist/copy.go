@@ -55,6 +55,7 @@ func CopySnapshots(ctx context.Context, source Repository, target Repository, wo
 	return result, nil
 }
 
+// firstNonEmptyString implements the first non empty string operation.
 func firstNonEmptyString(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {

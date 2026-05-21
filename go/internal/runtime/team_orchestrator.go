@@ -48,6 +48,7 @@ type teamOrchestratorCancelEntry struct {
 	seq    uint64
 }
 
+// InstallTeamOrchestratorForTest implements the install team orchestrator for test operation.
 func InstallTeamOrchestratorForTest(runner TeamOrchestratorRunner) func() {
 	teamOrchestratorMu.Lock()
 	previous := defaultTeamOrchestrate
@@ -64,12 +65,14 @@ func InstallTeamOrchestratorForTest(runner TeamOrchestratorRunner) func() {
 	}
 }
 
+// currentTeamOrchestratorRunner implements the current team orchestrator runner operation.
 func currentTeamOrchestratorRunner() TeamOrchestratorRunner {
 	teamOrchestratorMu.RLock()
 	defer teamOrchestratorMu.RUnlock()
 	return defaultTeamOrchestrate
 }
 
+// startTeamOrchestrator implements the start team orchestrator operation.
 func startTeamOrchestrator(registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
 	if registry == nil || len(team.AgentIDs) == 0 || !opts.Enabled {
 		return
@@ -104,6 +107,7 @@ func startTeamOrchestrator(registry *TeamRegistry, team Team, opts teamOrchestra
 	}()
 }
 
+// startTeamWorkflowOrchestrator implements the start team workflow orchestrator operation.
 func startTeamWorkflowOrchestrator(registry *TeamRegistry, team Team, workflow teamWorkflowPlan, opts teamOrchestratorOptions, defaults AgentDefaultRoute, initialAgentIDs []string) {
 	if registry == nil || !opts.Enabled {
 		return
@@ -144,6 +148,7 @@ func startTeamWorkflowOrchestrator(registry *TeamRegistry, team Team, workflow t
 	}()
 }
 
+// registerTeamOrchestratorCancel implements the register team orchestrator cancel operation.
 func registerTeamOrchestratorCancel(teamID string, cancel context.CancelFunc) uint64 {
 	teamOrchestratorCancelMu.Lock()
 	defer teamOrchestratorCancelMu.Unlock()
@@ -156,6 +161,7 @@ func registerTeamOrchestratorCancel(teamID string, cancel context.CancelFunc) ui
 	return seq
 }
 
+// unregisterTeamOrchestratorCancel implements the unregister team orchestrator cancel operation.
 func unregisterTeamOrchestratorCancel(teamID string, seq uint64) {
 	teamOrchestratorCancelMu.Lock()
 	defer teamOrchestratorCancelMu.Unlock()
@@ -164,6 +170,7 @@ func unregisterTeamOrchestratorCancel(teamID string, seq uint64) {
 	}
 }
 
+// cancelTeamOrchestrator implements the cancel team orchestrator operation.
 func cancelTeamOrchestrator(teamID string) bool {
 	teamID = strings.TrimSpace(teamID)
 	if teamID == "" {
@@ -178,6 +185,7 @@ func cancelTeamOrchestrator(teamID string) bool {
 	return ok
 }
 
+// runTeamWorkflowOrchestrator implements the run team workflow orchestrator operation.
 func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry, team Team, workflow teamWorkflowPlan, opts teamOrchestratorOptions, defaults AgentDefaultRoute, initialAgentIDs []string) {
 	ctx := parent
 	cancel := func() {}
@@ -276,6 +284,7 @@ func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry,
 	runTeamOrchestrator(ctx, registry, team, opts)
 }
 
+// runTeamOrchestrator implements the run team orchestrator operation.
 func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
 	ctx := parent
 	cancel := func() {}
@@ -389,6 +398,7 @@ type failedTeamAgent struct {
 	Message string
 }
 
+// waitForTeamAgentsTerminal implements the wait for team agents terminal operation.
 func waitForTeamAgentsTerminal(ctx context.Context, registry *TeamRegistry, team Team) ([]*tools.AgentOutput, []failedTeamAgent, error) {
 	for {
 		if registry != nil {
@@ -433,6 +443,7 @@ func waitForTeamAgentsTerminal(ctx context.Context, registry *TeamRegistry, team
 	}
 }
 
+// recoverFailedTeamLanes implements the recover failed team lanes operation.
 func recoverFailedTeamLanes(ctx context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions, agents []*tools.AgentOutput, failed []failedTeamAgent) ([]*tools.AgentOutput, []failedTeamAgent, error) {
 	if registry == nil || len(failed) == 0 {
 		return completedTeamAgents(agents), failed, nil
@@ -487,6 +498,7 @@ func recoverFailedTeamLanes(ctx context.Context, registry *TeamRegistry, team Te
 	return completedTeamAgents(agents), unresolved, nil
 }
 
+// spawnBackupTeamAgent implements the spawn backup team agent operation.
 func spawnBackupTeamAgent(team Team, opts teamOrchestratorOptions, failure failedTeamAgent) (*tools.AgentOutput, error) {
 	agent := failure.Agent
 	if agent == nil {
@@ -539,6 +551,7 @@ func spawnBackupTeamAgent(team Team, opts teamOrchestratorOptions, failure faile
 	return tools.ExecuteAgent(input)
 }
 
+// buildBackupAgentPrompt implements the build backup agent prompt operation.
 func buildBackupAgentPrompt(team Team, failure failedTeamAgent) string {
 	agent := failure.Agent
 	var b strings.Builder
@@ -561,6 +574,7 @@ func buildBackupAgentPrompt(team Team, failure failedTeamAgent) string {
 	return b.String()
 }
 
+// recordTeamRecoveryStart implements the record team recovery start operation.
 func recordTeamRecoveryStart(registry *TeamRegistry, team Team, failure failedTeamAgent, backup *tools.AgentOutput) {
 	if registry == nil || failure.Agent == nil || backup == nil {
 		return
@@ -596,6 +610,7 @@ func recordTeamRecoveryStart(registry *TeamRegistry, team Team, failure failedTe
 	})
 }
 
+// recordTeamRecoveryFailure implements the record team recovery failure operation.
 func recordTeamRecoveryFailure(registry *TeamRegistry, team Team, failure failedTeamAgent, backupAgentID string, err error) {
 	if registry == nil || failure.Agent == nil || err == nil {
 		return
@@ -630,6 +645,7 @@ func recordTeamRecoveryFailure(registry *TeamRegistry, team Team, failure failed
 	})
 }
 
+// recordTeamRecoveryResults implements the record team recovery results operation.
 func recordTeamRecoveryResults(registry *TeamRegistry, team Team, agents []*tools.AgentOutput) {
 	if registry == nil {
 		return
@@ -686,6 +702,7 @@ func recordTeamRecoveryResults(registry *TeamRegistry, team Team, agents []*tool
 	})
 }
 
+// markTeamCoverageVerification implements the mark team coverage verification operation.
 func markTeamCoverageVerification(registry *TeamRegistry, teamID string, verification *TeamVerificationResult) {
 	if registry == nil || verification == nil {
 		return
@@ -703,6 +720,7 @@ func markTeamCoverageVerification(registry *TeamRegistry, teamID string, verific
 	})
 }
 
+// completedRecoveryAgentID implements the completed recovery agent id operation.
 func completedRecoveryAgentID(registry *TeamRegistry, teamID, originalAgentID string) string {
 	team, ok := registry.Get(teamID)
 	if !ok || team.Orchestration == nil {
@@ -716,6 +734,7 @@ func completedRecoveryAgentID(registry *TeamRegistry, teamID, originalAgentID st
 	return ""
 }
 
+// completedRecoveryOriginals implements the completed recovery originals operation.
 func completedRecoveryOriginals(registry *TeamRegistry, teamID string) map[string]struct{} {
 	covered := map[string]struct{}{}
 	team, ok := registry.Get(teamID)
@@ -730,6 +749,7 @@ func completedRecoveryOriginals(registry *TeamRegistry, teamID string) map[strin
 	return covered
 }
 
+// recoveryAttemptCount implements the recovery attempt count operation.
 func recoveryAttemptCount(registry *TeamRegistry, teamID, originalAgentID string) int {
 	team, ok := registry.Get(teamID)
 	if !ok || team.Orchestration == nil {
@@ -738,6 +758,8 @@ func recoveryAttemptCount(registry *TeamRegistry, teamID, originalAgentID string
 	return recoveryAttemptCountInOrchestration(team.Orchestration, originalAgentID)
 }
 
+// recoveryAttemptCountInOrchestration implements the recovery attempt count in orchestration
+// operation.
 func recoveryAttemptCountInOrchestration(orchestration *TeamOrchestration, originalAgentID string) int {
 	if orchestration == nil {
 		return 0
@@ -751,6 +773,7 @@ func recoveryAttemptCountInOrchestration(orchestration *TeamOrchestration, origi
 	return count
 }
 
+// upsertTeamTaskCoverage implements the upsert team task coverage operation.
 func upsertTeamTaskCoverage(orchestration *TeamOrchestration, coverage TeamTaskCoverage) {
 	if orchestration == nil {
 		return
@@ -769,6 +792,7 @@ func upsertTeamTaskCoverage(orchestration *TeamOrchestration, coverage TeamTaskC
 	orchestration.TaskCoverage = append(orchestration.TaskCoverage, coverage)
 }
 
+// completedTeamAgents implements the completed team agents operation.
 func completedTeamAgents(agents []*tools.AgentOutput) []*tools.AgentOutput {
 	completed := make([]*tools.AgentOutput, 0, len(agents))
 	for _, agent := range agents {
@@ -782,6 +806,7 @@ func completedTeamAgents(agents []*tools.AgentOutput) []*tools.AgentOutput {
 	return completed
 }
 
+// failedTeamAgentMessages implements the failed team agent messages operation.
 func failedTeamAgentMessages(failed []failedTeamAgent) []string {
 	messages := make([]string, 0, len(failed))
 	for _, failure := range failed {
@@ -792,6 +817,7 @@ func failedTeamAgentMessages(failed []failedTeamAgent) []string {
 	return messages
 }
 
+// teamTaskIDForAgent implements the team task id for agent operation.
 func teamTaskIDForAgent(team Team, agentID string) string {
 	for i, id := range team.AgentIDs {
 		if id == agentID && i < len(team.TaskIDs) {
@@ -801,6 +827,7 @@ func teamTaskIDForAgent(team Team, agentID string) string {
 	return ""
 }
 
+// strPtrOrNil implements the str ptr or nil operation.
 func strPtrOrNil(value string) *string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -809,6 +836,7 @@ func strPtrOrNil(value string) *string {
 	return &value
 }
 
+// cloneStringPtr implements the clone string ptr operation.
 func cloneStringPtr(value *string) *string {
 	if value == nil {
 		return nil
@@ -826,6 +854,7 @@ type teamMergeResult struct {
 	warnings []string
 }
 
+// mergeTeamAgentWorktrees implements the merge team agent worktrees operation.
 func mergeTeamAgentWorktrees(ctx context.Context, workspaceDir string, agents []*tools.AgentOutput) (teamMergeResult, error) {
 	result := teamMergeResult{}
 	for _, agent := range agents {
@@ -874,6 +903,7 @@ func mergeTeamAgentWorktrees(ctx context.Context, workspaceDir string, agents []
 	return result, nil
 }
 
+// teamAgentMergePolicy implements the team agent merge policy operation.
 func teamAgentMergePolicy(agent *tools.AgentOutput) string {
 	if agent == nil {
 		return "auto"
@@ -884,6 +914,7 @@ func teamAgentMergePolicy(agent *tools.AgentOutput) string {
 	return "auto"
 }
 
+// isReadOnlyTeamAgent implements the is read only team agent operation.
 func isReadOnlyTeamAgent(agent *tools.AgentOutput) bool {
 	if agent == nil {
 		return false
@@ -913,6 +944,7 @@ func isReadOnlyTeamAgent(agent *tools.AgentOutput) bool {
 	return false
 }
 
+// readOnlyTeamAgentReason implements the read only team agent reason operation.
 func readOnlyTeamAgentReason(agent *tools.AgentOutput) string {
 	if agent == nil {
 		return "read-only"
@@ -931,6 +963,7 @@ func readOnlyTeamAgentReason(agent *tools.AgentOutput) string {
 	return "read-only"
 }
 
+// teamAgentBranchHasDiff implements the team agent branch has diff operation.
 func teamAgentBranchHasDiff(ctx context.Context, parentDir, branch string) (bool, error) {
 	if _, err := gitOutput(ctx, parentDir, "rev-parse", "--verify", branch); err != nil {
 		return false, fmt.Errorf("branch does not exist: %w", err)
@@ -946,6 +979,7 @@ func teamAgentBranchHasDiff(ctx context.Context, parentDir, branch string) (bool
 	return false, err
 }
 
+// commitTeamAgentWorktreeChanges implements the commit team agent worktree changes operation.
 func commitTeamAgentWorktreeChanges(ctx context.Context, worktreeDir, agentID string) (string, error) {
 	worktreeDir = strings.TrimSpace(worktreeDir)
 	if worktreeDir == "" {
@@ -995,6 +1029,7 @@ func commitTeamAgentWorktreeChanges(ctx context.Context, worktreeDir, agentID st
 	return strings.TrimSpace(commitHash), nil
 }
 
+// mergeTeamAgentBranch implements the merge team agent branch operation.
 func mergeTeamAgentBranch(ctx context.Context, parentDir, worktreeDir, branch string) error {
 	if _, err := os.Stat(worktreeDir); err != nil {
 		return fmt.Errorf("worktree unavailable: %w", err)
@@ -1041,6 +1076,7 @@ type fileSnapshot struct {
 	exists bool
 }
 
+// snapshotOrchestratorOwnedFiles implements the snapshot orchestrator owned files operation.
 func snapshotOrchestratorOwnedFiles(parentDir string) []fileSnapshot {
 	paths := []string{
 		filepath.Join(".planning", "STATE.md"),
@@ -1060,6 +1096,7 @@ func snapshotOrchestratorOwnedFiles(parentDir string) []fileSnapshot {
 	return snapshots
 }
 
+// restoreOrchestratorOwnedFiles implements the restore orchestrator owned files operation.
 func restoreOrchestratorOwnedFiles(parentDir string, snapshots []fileSnapshot) []string {
 	restored := []string{}
 	for _, snapshot := range snapshots {
@@ -1084,6 +1121,7 @@ func restoreOrchestratorOwnedFiles(parentDir string, snapshots []fileSnapshot) [
 	return restored
 }
 
+// runTeamPostMergeVerification implements the run team post merge verification operation.
 func runTeamPostMergeVerification(ctx context.Context, workspaceDir string) *TeamVerificationResult {
 	dir, command, args := discoverTeamVerificationCommand(workspaceDir)
 	if command == "" {
@@ -1113,6 +1151,7 @@ func runTeamPostMergeVerification(ctx context.Context, workspaceDir string) *Tea
 	return result
 }
 
+// discoverTeamVerificationCommand implements the discover team verification command operation.
 func discoverTeamVerificationCommand(workspaceDir string) (string, string, []string) {
 	workspaceDir = strings.TrimSpace(workspaceDir)
 	if workspaceDir == "" {
@@ -1139,6 +1178,7 @@ func discoverTeamVerificationCommand(workspaceDir string) (string, string, []str
 	return "", "", nil
 }
 
+// configuredTeamPostMergeCommand implements the configured team post merge command operation.
 func configuredTeamPostMergeCommand(workspaceDir string) string {
 	data, err := os.ReadFile(filepath.Join(workspaceDir, ".tastecode", "settings.json"))
 	if err != nil {
@@ -1161,6 +1201,7 @@ func configuredTeamPostMergeCommand(workspaceDir string) string {
 	return strings.Join(commands, " && ")
 }
 
+// writeTeamOrchestrationReport implements the write team orchestration report operation.
 func writeTeamOrchestrationReport(registry *TeamRegistry, team Team, agents []*tools.AgentOutput, mergeResult teamMergeResult, verification *TeamVerificationResult) (string, string, error) {
 	if registry == nil || strings.TrimSpace(registry.storeDir) == "" {
 		return "", "", fmt.Errorf("team registry store directory is unavailable")
@@ -1236,6 +1277,8 @@ type teamAgentResultDetail struct {
 	Branch  string
 }
 
+// teamAgentResultDetail.DisplayName implements the display name operation for the
+// teamAgentResultDetail receiver.
 func (r teamAgentResultDetail) DisplayName() string {
 	if strings.TrimSpace(r.Name) != "" {
 		return strings.TrimSpace(r.Name)
@@ -1246,6 +1289,7 @@ func (r teamAgentResultDetail) DisplayName() string {
 	return "agent"
 }
 
+// collectTeamAgentResultDetails implements the collect team agent result details operation.
 func collectTeamAgentResultDetails(agents []*tools.AgentOutput) []teamAgentResultDetail {
 	results := make([]teamAgentResultDetail, 0, len(agents))
 	for _, agent := range agents {
@@ -1274,6 +1318,7 @@ func collectTeamAgentResultDetails(agents []*tools.AgentOutput) []teamAgentResul
 	return results
 }
 
+// buildTeamCoordinationSummary implements the build team coordination summary operation.
 func buildTeamCoordinationSummary(team Team, results []teamAgentResultDetail, mergeResult teamMergeResult, verification *TeamVerificationResult) string {
 	var b strings.Builder
 	name := strings.TrimSpace(team.Name)
@@ -1317,6 +1362,7 @@ func buildTeamCoordinationSummary(team Team, results []teamAgentResultDetail, me
 	return strings.TrimSpace(b.String())
 }
 
+// firstNonEmptyTeamString implements the first non empty team string operation.
 func firstNonEmptyTeamString(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -1326,6 +1372,7 @@ func firstNonEmptyTeamString(values ...string) string {
 	return ""
 }
 
+// teamIntegrationSummary implements the team integration summary operation.
 func teamIntegrationSummary(mergeResult teamMergeResult, verification *TeamVerificationResult) string {
 	parts := []string{}
 	if len(mergeResult.merged) > 0 {
@@ -1349,6 +1396,7 @@ func teamIntegrationSummary(mergeResult teamMergeResult, verification *TeamVerif
 	return strings.Join(parts, "\n")
 }
 
+// loadAgentResultDetail implements the load agent result detail operation.
 func loadAgentResultDetail(agent *tools.AgentOutput) string {
 	if agent == nil {
 		return ""
@@ -1365,6 +1413,7 @@ func loadAgentResultDetail(agent *tools.AgentOutput) string {
 	return normalizeTeamReportText(text)
 }
 
+// extractAgentResultText implements the extract agent result text operation.
 func extractAgentResultText(text string) string {
 	marker := "## Result"
 	idx := strings.LastIndex(text, marker)
@@ -1375,6 +1424,7 @@ func extractAgentResultText(text string) string {
 	return text
 }
 
+// normalizeTeamReportText implements the normalize team report text operation.
 func normalizeTeamReportText(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -1404,6 +1454,7 @@ type commandOutput struct {
 	stderr string
 }
 
+// gitOutput implements the git output operation.
 func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
 	output, err := runCommand(ctx, dir, "git", args...)
 	if strings.TrimSpace(output.stderr) != "" && err != nil {
@@ -1412,6 +1463,7 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 	return output.stdout, err
 }
 
+// runCommand implements the run command operation.
 func runCommand(parent context.Context, dir, name string, args ...string) (commandOutput, error) {
 	ctx, cancel := context.WithTimeout(parent, teamOrchestratorCommandTimeout)
 	defer cancel()
@@ -1424,6 +1476,7 @@ func runCommand(parent context.Context, dir, name string, args ...string) (comma
 	return commandOutput{stdout: stdout.String(), stderr: stderr.String()}, err
 }
 
+// markTeamOrchestrationFailed implements the mark team orchestration failed operation.
 func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string) {
 	if registry == nil {
 		return
@@ -1440,6 +1493,8 @@ func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string) {
 	}
 }
 
+// recordTeamOrchestrationWorkLedgerEvent implements the record team orchestration work ledger
+// event operation.
 func recordTeamOrchestrationWorkLedgerEvent(team Team, eventType, message string) {
 	workspaceRoot := ""
 	data := map[string]any{
@@ -1467,6 +1522,7 @@ func recordTeamOrchestrationWorkLedgerEvent(team Team, eventType, message string
 	})
 }
 
+// appendTeamOrchestrationEvent implements the append team orchestration event operation.
 func appendTeamOrchestrationEvent(orchestration *TeamOrchestration, name, detail string, data map[string]any) {
 	if orchestration == nil {
 		return
@@ -1482,6 +1538,7 @@ func appendTeamOrchestrationEvent(orchestration *TeamOrchestration, name, detail
 	}
 }
 
+// appendUniqueStrings implements the append unique strings operation.
 func appendUniqueStrings(existing []string, values []string) []string {
 	seen := make(map[string]struct{}, len(existing)+len(values))
 	out := make([]string, 0, len(existing)+len(values))
@@ -1499,6 +1556,7 @@ func appendUniqueStrings(existing []string, values []string) []string {
 	return out
 }
 
+// capLog implements the cap log operation.
 func capLog(text string) string {
 	text = strings.TrimSpace(text)
 	if len(text) <= teamOrchestratorLogLimit {
@@ -1507,11 +1565,13 @@ func capLog(text string) string {
 	return text[:teamOrchestratorLogLimit] + "\n...[truncated]"
 }
 
+// teamOrchestratorFileExists implements the team orchestrator file exists operation.
 func teamOrchestratorFileExists(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && !st.IsDir()
 }
 
+// teamOrchestratorTimestamp implements the team orchestrator timestamp operation.
 func teamOrchestratorTimestamp() string {
 	return time.Now().UTC().Format(time.RFC3339)
 }

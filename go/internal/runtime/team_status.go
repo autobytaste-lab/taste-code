@@ -100,6 +100,7 @@ type teamStatusSnapshot struct {
 	Warnings      []string                   `json:"warnings,omitempty"`
 }
 
+// buildTeamStatusSnapshot implements the build team status snapshot operation.
 func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 	agents := make([]teamAgentSnapshot, 0, len(team.AgentIDs))
 	warnings := []string{}
@@ -238,6 +239,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 	}
 }
 
+// buildTeamOrchestrationSnapshot implements the build team orchestration snapshot operation.
 func buildTeamOrchestrationSnapshot(orchestration *TeamOrchestration) *teamOrchestrationSnapshot {
 	if orchestration == nil {
 		return nil
@@ -265,10 +267,12 @@ func buildTeamOrchestrationSnapshot(orchestration *TeamOrchestration) *teamOrche
 	return snapshot
 }
 
+// loadAgentResultSummary implements the load agent result summary operation.
 func loadAgentResultSummary(agent *tools.AgentOutput) string {
 	return compactAgentConversationText(loadAgentFullResultDetail(agent))
 }
 
+// loadAgentFullResultDetail implements the load agent full result detail operation.
 func loadAgentFullResultDetail(agent *tools.AgentOutput) string {
 	if agent == nil {
 		return ""
@@ -304,6 +308,7 @@ func loadAgentFullResultDetail(agent *tools.AgentOutput) string {
 	return strings.TrimSpace(strings.TrimLeft(text, "#\r\n \t"))
 }
 
+// loadAgentConversationPreview implements the load agent conversation preview operation.
 func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversationLine {
 	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
 		logger.Default().Debug("team_status conversation preview skipped",
@@ -360,6 +365,7 @@ func loadAgentConversationPreview(agent *tools.AgentOutput) []teamAgentConversat
 	return lines
 }
 
+// loadAgentFullConversation implements the load agent full conversation operation.
 func loadAgentFullConversation(agent *tools.AgentOutput) []teamAgentConversationLine {
 	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
 		return nil
@@ -387,10 +393,12 @@ func loadAgentFullConversation(agent *tools.AgentOutput) []teamAgentConversation
 	return lines
 }
 
+// loadAgentLiveConversationPreview implements the load agent live conversation preview operation.
 func loadAgentLiveConversationPreview(agent *tools.AgentOutput) []teamAgentConversationLine {
 	return loadAgentLiveConversation(agent, true)
 }
 
+// loadAgentLiveConversation implements the load agent live conversation operation.
 func loadAgentLiveConversation(agent *tools.AgentOutput, preview bool) []teamAgentConversationLine {
 	if agent == nil || strings.TrimSpace(agent.ManifestFile) == "" || strings.TrimSpace(agent.AgentID) == "" {
 		return nil
@@ -446,6 +454,7 @@ func loadAgentLiveConversation(agent *tools.AgentOutput, preview bool) []teamAge
 	return lines
 }
 
+// compactAgentConversationText implements the compact agent conversation text operation.
 func compactAgentConversationText(text string) string {
 	text = strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
 	const maxLen = 240
@@ -459,6 +468,7 @@ func compactAgentConversationText(text string) string {
 	return truncated + "..."
 }
 
+// aggregateTeamStatus implements the aggregate team status operation.
 func aggregateTeamStatus(current TeamStatus, summary teamStatusSummary) TeamStatus {
 	if current == TeamDeleted {
 		return TeamDeleted
@@ -481,6 +491,8 @@ func aggregateTeamStatus(current TeamStatus, summary teamStatusSummary) TeamStat
 	return TeamRunning
 }
 
+// aggregateTeamStatusWithOrchestration implements the aggregate team status with orchestration
+// operation.
 func aggregateTeamStatusWithOrchestration(current TeamStatus, summary teamStatusSummary, orchestration *TeamOrchestration) TeamStatus {
 	status := aggregateTeamStatus(current, summary)
 	if orchestration == nil {
@@ -501,6 +513,7 @@ func aggregateTeamStatusWithOrchestration(current TeamStatus, summary teamStatus
 	return status
 }
 
+// normalizeTeamAgentStatus implements the normalize team agent status operation.
 func normalizeTeamAgentStatus(status string) string {
 	status = strings.ToLower(strings.TrimSpace(status))
 	status = strings.ReplaceAll(status, "-", "_")

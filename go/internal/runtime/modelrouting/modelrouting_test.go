@@ -10,6 +10,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// TestLoadRegistryIncludesImplicitAndConfiguredModels verifies the behavior covered by load
+// registry includes implicit and configured models.
 func TestLoadRegistryIncludesImplicitAndConfiguredModels(t *testing.T) {
 	cfg := routingTestConfig()
 	reg, diagnostics := LoadRegistry(cfg)
@@ -36,6 +38,8 @@ func TestLoadRegistryIncludesImplicitAndConfiguredModels(t *testing.T) {
 	}
 }
 
+// TestResolveRoutesResponsibilitiesToConfiguredModels verifies the behavior covered by resolve
+// routes responsibilities to configured models.
 func TestResolveRoutesResponsibilitiesToConfiguredModels(t *testing.T) {
 	cfg := routingTestConfig()
 	tests := []struct {
@@ -105,6 +109,8 @@ func TestResolveRoutesResponsibilitiesToConfiguredModels(t *testing.T) {
 	}
 }
 
+// TestLoadRegistryComputesEffectiveContextWindow verifies the behavior covered by load
+// registry computes effective context window.
 func TestLoadRegistryComputesEffectiveContextWindow(t *testing.T) {
 	cfg := routingTestConfig()
 	model := cfg.FeatureConfig.Models["local-qwopus"]
@@ -127,6 +133,8 @@ func TestLoadRegistryComputesEffectiveContextWindow(t *testing.T) {
 	}
 }
 
+// TestResolveIncludesCompactAndEffectiveContextWindow verifies the behavior covered by resolve
+// includes compact and effective context window.
 func TestResolveIncludesCompactAndEffectiveContextWindow(t *testing.T) {
 	cfg := routingTestConfig()
 	model := cfg.FeatureConfig.Models["local-qwopus"]
@@ -151,6 +159,8 @@ func TestResolveIncludesCompactAndEffectiveContextWindow(t *testing.T) {
 	}
 }
 
+// TestResolveEffectiveContextWindowFallsBackToContextWindow verifies the behavior covered by
+// resolve effective context window falls back to context window.
 func TestResolveEffectiveContextWindowFallsBackToContextWindow(t *testing.T) {
 	cfg := routingTestConfig()
 	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilitySummary, Prompt: "summarize this session"})
@@ -168,6 +178,8 @@ func TestResolveEffectiveContextWindowFallsBackToContextWindow(t *testing.T) {
 	}
 }
 
+// TestResolveReplacesProviderIncompatibleExplicitModelWithDefault verifies the behavior
+// covered by resolve replaces provider incompatible explicit model with default.
 func TestResolveReplacesProviderIncompatibleExplicitModelWithDefault(t *testing.T) {
 	cfg := routingTestConfig()
 	defaultProvider := "codex"
@@ -215,6 +227,8 @@ func TestResolveReplacesProviderIncompatibleExplicitModelWithDefault(t *testing.
 	}
 }
 
+// TestResolveSkipsModelsMissingRequiredToolCapability verifies the behavior covered by resolve
+// skips models missing required tool capability.
 func TestResolveSkipsModelsMissingRequiredToolCapability(t *testing.T) {
 	cfg := routingTestConfig()
 	enabled := true
@@ -239,6 +253,7 @@ func TestResolveSkipsModelsMissingRequiredToolCapability(t *testing.T) {
 	}
 }
 
+// TestResolveSkipsDisabledProvider verifies the behavior covered by resolve skips disabled provider.
 func TestResolveSkipsDisabledProvider(t *testing.T) {
 	cfg := routingTestConfig()
 	disabled := false
@@ -255,6 +270,8 @@ func TestResolveSkipsDisabledProvider(t *testing.T) {
 	}
 }
 
+// TestResolveExplicitOverrideBypassesRouter verifies the behavior covered by resolve explicit
+// override bypasses router.
 func TestResolveExplicitOverrideBypassesRouter(t *testing.T) {
 	cfg := routingTestConfig()
 	decision, err := Resolve(cfg, RouteRequest{
@@ -273,6 +290,8 @@ func TestResolveExplicitOverrideBypassesRouter(t *testing.T) {
 	}
 }
 
+// TestNormalizeResponsibilityIncludesGSDProductionRoles verifies the behavior covered by
+// normalize responsibility includes gsd production roles.
 func TestNormalizeResponsibilityIncludesGSDProductionRoles(t *testing.T) {
 	tests := map[string]AgentResponsibility{
 		"gsd-qa-engineer":     ResponsibilityQA,
@@ -287,6 +306,8 @@ func TestNormalizeResponsibilityIncludesGSDProductionRoles(t *testing.T) {
 	}
 }
 
+// TestResolveLocalFirstPrefersLocalCloseCandidate verifies the behavior covered by resolve
+// local first prefers local close candidate.
 func TestResolveLocalFirstPrefersLocalCloseCandidate(t *testing.T) {
 	cfg := routingTestConfig()
 	cfg.FeatureConfig.AgentModelRouting.LocalFirst = true
@@ -301,6 +322,8 @@ func TestResolveLocalFirstPrefersLocalCloseCandidate(t *testing.T) {
 	}
 }
 
+// TestResolveConcurrentDeterministic verifies the behavior covered by resolve concurrent
+// deterministic.
 func TestResolveConcurrentDeterministic(t *testing.T) {
 	cfg := routingTestConfig()
 	const workers = 32
@@ -328,6 +351,8 @@ func TestResolveConcurrentDeterministic(t *testing.T) {
 	}
 }
 
+// TestResolveRoutingDisabledUsesDefaultModel verifies the behavior covered by resolve routing
+// disabled uses default model.
 func TestResolveRoutingDisabledUsesDefaultModel(t *testing.T) {
 	cfg := routingTestConfig()
 	cfg.FeatureConfig.AgentModelRouting.Enabled = false
@@ -344,6 +369,8 @@ func TestResolveRoutingDisabledUsesDefaultModel(t *testing.T) {
 	}
 }
 
+// TestResolvePrivacyLocalOnlyFiltersCloudModels verifies the behavior covered by resolve
+// privacy local only filters cloud models.
 func TestResolvePrivacyLocalOnlyFiltersCloudModels(t *testing.T) {
 	cfg := routingTestConfig()
 	decision, err := Resolve(cfg, RouteRequest{
@@ -363,6 +390,8 @@ func TestResolvePrivacyLocalOnlyFiltersCloudModels(t *testing.T) {
 	}
 }
 
+// TestResolveInfersPrivacyLocalOnlyFromSensitivePrompt verifies the behavior covered by
+// resolve infers privacy local only from sensitive prompt.
 func TestResolveInfersPrivacyLocalOnlyFromSensitivePrompt(t *testing.T) {
 	cfg := routingTestConfig()
 	decision, err := Resolve(cfg, RouteRequest{
@@ -381,6 +410,8 @@ func TestResolveInfersPrivacyLocalOnlyFromSensitivePrompt(t *testing.T) {
 	}
 }
 
+// TestResolveCloudPreferredCanOverrideLocalResponsibilityOrder verifies the behavior covered
+// by resolve cloud preferred can override local responsibility order.
 func TestResolveCloudPreferredCanOverrideLocalResponsibilityOrder(t *testing.T) {
 	cfg := routingTestConfig()
 	decision, err := Resolve(cfg, RouteRequest{
@@ -397,6 +428,7 @@ func TestResolveCloudPreferredCanOverrideLocalResponsibilityOrder(t *testing.T) 
 	}
 }
 
+// TestResolveFallbackPolicyNone verifies the behavior covered by resolve fallback policy none.
 func TestResolveFallbackPolicyNone(t *testing.T) {
 	cfg := routingTestConfig()
 	cfg.FeatureConfig.AgentModelRouting.FallbackPolicy = "none"
@@ -409,6 +441,8 @@ func TestResolveFallbackPolicyNone(t *testing.T) {
 	}
 }
 
+// TestResolveFallbackPolicyConfiguredOnly verifies the behavior covered by resolve fallback
+// policy configured only.
 func TestResolveFallbackPolicyConfiguredOnly(t *testing.T) {
 	cfg := routingTestConfig()
 	cfg.FeatureConfig.AgentModelRouting.FallbackPolicy = "configured_only"
@@ -422,6 +456,8 @@ func TestResolveFallbackPolicyConfiguredOnly(t *testing.T) {
 	}
 }
 
+// TestResolveFallbackPolicyLocalThenCloud verifies the behavior covered by resolve fallback
+// policy local then cloud.
 func TestResolveFallbackPolicyLocalThenCloud(t *testing.T) {
 	cfg := routingTestConfig()
 	cfg.FeatureConfig.AgentModelRouting.FallbackPolicy = "local_then_cloud"
@@ -435,6 +471,7 @@ func TestResolveFallbackPolicyLocalThenCloud(t *testing.T) {
 	}
 }
 
+// TestResolveLargeConfigStress verifies the behavior covered by resolve large config stress.
 func TestResolveLargeConfigStress(t *testing.T) {
 	cfg := largeRoutingTestConfig(48, 384)
 	reg, diagnostics := LoadRegistry(cfg)
@@ -464,6 +501,8 @@ func TestResolveLargeConfigStress(t *testing.T) {
 	}
 }
 
+// TestResolveLargeConfigConcurrentStress verifies the behavior covered by resolve large config
+// concurrent stress.
 func TestResolveLargeConfigConcurrentStress(t *testing.T) {
 	cfg := largeRoutingTestConfig(24, 240)
 	reg, diagnostics := LoadRegistry(cfg)
@@ -505,6 +544,7 @@ func TestResolveLargeConfigConcurrentStress(t *testing.T) {
 	}
 }
 
+// routingTestConfig implements the routing test config operation.
 func routingTestConfig() *config.RuntimeConfig {
 	defaultProvider := "openai"
 	defaultModel := "gpt-4o"
@@ -609,6 +649,7 @@ func routingTestConfig() *config.RuntimeConfig {
 	}
 }
 
+// largeRoutingTestConfig implements the large routing test config operation.
 func largeRoutingTestConfig(providerCount, modelCount int) *config.RuntimeConfig {
 	defaultProvider := "openai"
 	defaultModel := "gpt-4o"

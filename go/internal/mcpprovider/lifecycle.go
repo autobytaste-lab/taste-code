@@ -39,6 +39,7 @@ type LifecycleResult struct {
 	SkippedReason string          `json:"skippedReason,omitempty"`
 }
 
+// LifecycleManager.ApplyState implements the apply state operation for the LifecycleManager receiver.
 func (m LifecycleManager) ApplyState(ctx context.Context, provider Provider, enabled bool) (LifecycleResult, error) {
 	result := LifecycleResult{
 		Action:      LifecycleActionSkipped,
@@ -86,6 +87,7 @@ func (m LifecycleManager) ApplyState(ctx context.Context, provider Provider, ena
 	return result, nil
 }
 
+// LifecycleManager.Retry implements the retry operation for the LifecycleManager receiver.
 func (m LifecycleManager) Retry(ctx context.Context, provider Provider) (LifecycleResult, error) {
 	result := LifecycleResult{
 		Action:      LifecycleActionSkipped,

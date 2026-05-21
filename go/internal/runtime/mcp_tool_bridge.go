@@ -20,6 +20,7 @@ const (
 	McpError                                   // Error state
 )
 
+// McpConnectionStatus.String returns the string representation used for display and logging.
 func (s McpConnectionStatus) String() string {
 	switch s {
 	case McpDisconnected:
@@ -66,6 +67,7 @@ type McpServerState struct {
 // Default stale MCP server TTL: 30 minutes.
 const DefaultMcpStaleTtlSecs = 1800
 
+// mcpNowSecs implements the mcp now secs operation.
 func mcpNowSecs() uint64 {
 	return uint64(time.Now().Unix())
 }
@@ -154,6 +156,8 @@ func (r *McpToolRegistry) ResolveServerName(serverName string) (string, bool) {
 	return r.resolveServerNameLocked(serverName)
 }
 
+// McpToolRegistry.resolveServerNameLocked implements the resolve server name locked operation
+// for the McpToolRegistry receiver.
 func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bool) {
 	requested := strings.TrimSpace(serverName)
 	if requested == "" {
@@ -184,6 +188,7 @@ func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bo
 	return "", false
 }
 
+// normalizeMcpRegistryServerKey implements the normalize mcp registry server key operation.
 func normalizeMcpRegistryServerKey(name string) string {
 	key := strings.ToLower(strings.TrimSpace(name))
 	key = strings.ReplaceAll(key, "-", "_")
@@ -191,6 +196,7 @@ func normalizeMcpRegistryServerKey(name string) string {
 	return key
 }
 
+// isGitHubMcpRegistryAlias implements the is git hub mcp registry alias operation.
 func isGitHubMcpRegistryAlias(normalized string) bool {
 	switch normalized {
 	case "git", "gh", "github", "github_mcp", "github_mcp_server":

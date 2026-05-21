@@ -2,6 +2,7 @@ package tui
 
 import "strings"
 
+// displayToolName implements the display tool name operation.
 func displayToolName(name string) string {
 	token := strings.ToLower(strings.TrimSpace(name))
 	switch token {

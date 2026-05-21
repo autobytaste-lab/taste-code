@@ -21,6 +21,7 @@ type ExplorerContextProvider struct {
 	snap    *explorer.CodebaseSnapshot
 }
 
+// NewExplorerContextProvider constructs and returns explorer context provider.
 func NewExplorerContextProvider(rootDir string) *ExplorerContextProvider {
 	if strings.TrimSpace(rootDir) == "" {
 		rootDir = "."
@@ -34,6 +35,7 @@ func NewExplorerContextProvider(rootDir string) *ExplorerContextProvider {
 	}
 }
 
+// ExplorerContextProvider.GetGitBranch returns git branch for the ExplorerContextProvider receiver.
 func (p *ExplorerContextProvider) GetGitBranch() (string, error) {
 	snapshot, err := p.snapshot()
 	if err != nil {
@@ -42,6 +44,7 @@ func (p *ExplorerContextProvider) GetGitBranch() (string, error) {
 	return snapshot.Git.Branch, nil
 }
 
+// ExplorerContextProvider.GetGitStatus returns git status for the ExplorerContextProvider receiver.
 func (p *ExplorerContextProvider) GetGitStatus() (string, error) {
 	snapshot, err := p.snapshot()
 	if err != nil {
@@ -50,6 +53,7 @@ func (p *ExplorerContextProvider) GetGitStatus() (string, error) {
 	return snapshot.Git.Status, nil
 }
 
+// ExplorerContextProvider.GetFileTree returns file tree for the ExplorerContextProvider receiver.
 func (p *ExplorerContextProvider) GetFileTree(root string) (string, error) {
 	snapshot, err := p.snapshot()
 	if err != nil {
@@ -66,6 +70,8 @@ func (p *ExplorerContextProvider) GetFileTree(root string) (string, error) {
 	return strings.Join(entries, "\n"), nil
 }
 
+// ExplorerContextProvider.GetRecentFiles returns recent files for the ExplorerContextProvider
+// receiver.
 func (p *ExplorerContextProvider) GetRecentFiles(limit int) ([]string, error) {
 	snapshot, err := p.snapshot()
 	if err != nil {
@@ -81,6 +87,8 @@ func (p *ExplorerContextProvider) GetRecentFiles(limit int) ([]string, error) {
 	return recent, nil
 }
 
+// ExplorerContextProvider.GetWorkspaceInfo returns workspace info for the
+// ExplorerContextProvider receiver.
 func (p *ExplorerContextProvider) GetWorkspaceInfo() (string, error) {
 	snapshot, err := p.snapshot()
 	if err != nil {
@@ -133,6 +141,8 @@ func (p *ExplorerContextProvider) GetWorkspaceInfo() (string, error) {
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
+// ExplorerContextProvider.GetTaskContext returns task context for the ExplorerContextProvider
+// receiver.
 func (p *ExplorerContextProvider) GetTaskContext(query string) (string, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -199,6 +209,8 @@ func (p *ExplorerContextProvider) GetTaskContext(query string) (string, error) {
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
+// ExplorerContextProvider.Invalidate implements the invalidate operation for the
+// ExplorerContextProvider receiver.
 func (p *ExplorerContextProvider) Invalidate() {
 	p.mu.Lock()
 	p.snap = nil
@@ -208,6 +220,8 @@ func (p *ExplorerContextProvider) Invalidate() {
 	}
 }
 
+// ExplorerContextProvider.graphWorkspaceInfo implements the graph workspace info operation for
+// the ExplorerContextProvider receiver.
 func (p *ExplorerContextProvider) graphWorkspaceInfo() string {
 	stats, err := knowledgegraph.Status(p.rootDir)
 	if err != nil || !stats.Exists {
@@ -237,6 +251,7 @@ func (p *ExplorerContextProvider) graphWorkspaceInfo() string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
+// displayGraphPath implements the display graph path operation.
 func displayGraphPath(root, path string) string {
 	if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
 		return filepath.ToSlash(rel)
@@ -244,6 +259,7 @@ func displayGraphPath(root, path string) string {
 	return filepath.ToSlash(path)
 }
 
+// singleLine implements the single line operation.
 func singleLine(value string, limit int) string {
 	value = strings.Join(strings.Fields(value), " ")
 	if limit > 0 && len([]rune(value)) > limit {
@@ -253,6 +269,8 @@ func singleLine(value string, limit int) string {
 	return value
 }
 
+// ExplorerContextProvider.snapshot implements the snapshot operation for the
+// ExplorerContextProvider receiver.
 func (p *ExplorerContextProvider) snapshot() (*explorer.CodebaseSnapshot, error) {
 	p.mu.Lock()
 	if p.snap != nil && time.Since(p.snap.CollectedAt) <= defaultGitContextCacheTTL {

@@ -17,6 +17,7 @@ import (
 	sqliterepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
 )
 
+// runSessionPersistenceCommand implements the run session persistence command operation.
 func runSessionPersistenceCommand(args []string, format cli.OutputFormat) error {
 	subcommand := "status"
 	if len(args) > 0 {
@@ -245,6 +246,7 @@ type sessionRestoreResult struct {
 	Skipped  int
 }
 
+// restoreSessionsToJSONL implements the restore sessions to jsonl operation.
 func restoreSessionsToJSONL(ctx context.Context, source persist.Repository, target persist.Repository, workspaceRoot string) (sessionRestoreResult, error) {
 	var result sessionRestoreResult
 	if source == nil {
@@ -285,6 +287,8 @@ func restoreSessionsToJSONL(ctx context.Context, source persist.Repository, targ
 	}
 	return result, nil
 }
+
+// resolveWorkspacePath implements the resolve workspace path operation.
 func resolveWorkspacePath(cwd string, path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" || filepath.IsAbs(path) {

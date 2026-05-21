@@ -85,6 +85,7 @@ var pythonModulePackageHints = map[string]struct {
 	},
 }
 
+// detectPythonDependencyIssue implements the detect python dependency issue operation.
 func detectPythonDependencyIssue(stderr string) *PythonDependencyIssue {
 	stderr = strings.TrimSpace(stderr)
 	if stderr == "" {
@@ -107,6 +108,7 @@ func detectPythonDependencyIssue(stderr string) *PythonDependencyIssue {
 	return nil
 }
 
+// pythonDependencyIssueForModule implements the python dependency issue for module operation.
 func pythonDependencyIssueForModule(module string) *PythonDependencyIssue {
 	module = strings.TrimSpace(module)
 	if hint, ok := pythonModulePackageHints[module]; ok {
@@ -125,6 +127,7 @@ func pythonDependencyIssueForModule(module string) *PythonDependencyIssue {
 	}
 }
 
+// buildPythonSandboxPlan implements the build python sandbox plan operation.
 func buildPythonSandboxPlan(workspaceRoot, envName string, packages []string) (*PythonSandboxPlan, error) {
 	workspaceRoot = strings.TrimSpace(workspaceRoot)
 	if workspaceRoot == "" {
@@ -165,6 +168,7 @@ func buildPythonSandboxPlan(workspaceRoot, envName string, packages []string) (*
 	}, nil
 }
 
+// ensurePythonSandboxPackages implements the ensure python sandbox packages operation.
 func ensurePythonSandboxPackages(ctx context.Context, plan *PythonSandboxPlan) (string, error) {
 	if plan == nil {
 		return "", fmt.Errorf("nil python sandbox plan")
@@ -201,12 +205,14 @@ func ensurePythonSandboxPackages(ctx context.Context, plan *PythonSandboxPlan) (
 	return combined.String(), nil
 }
 
+// runPythonSandboxCommand implements the run python sandbox command operation.
 func runPythonSandboxCommand(ctx context.Context, program string, args []string) (string, error) {
 	cmd := exec.CommandContext(ctx, program, args...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
+// writePythonSandboxMetadata implements the write python sandbox metadata operation.
 func writePythonSandboxMetadata(plan *PythonSandboxPlan) error {
 	if plan == nil {
 		return nil
@@ -238,6 +244,7 @@ func writePythonSandboxMetadata(plan *PythonSandboxPlan) error {
 	return os.WriteFile(metaPath, data, 0o644)
 }
 
+// isSafePythonPackageSpec implements the is safe python package spec operation.
 func isSafePythonPackageSpec(pkg string) bool {
 	pkg = strings.TrimSpace(pkg)
 	if pkg == "" || strings.ContainsAny(pkg, " ;|&`$\\/\n\r\t") {
@@ -246,6 +253,7 @@ func isSafePythonPackageSpec(pkg string) bool {
 	return pythonPackageNamePattern.MatchString(pkg)
 }
 
+// uniqueNonEmptyStrings implements the unique non empty strings operation.
 func uniqueNonEmptyStrings(values []string) []string {
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(values))
@@ -264,6 +272,7 @@ func uniqueNonEmptyStrings(values []string) []string {
 	return out
 }
 
+// pythonDependencyApprovalPrompt implements the python dependency approval prompt operation.
 func pythonDependencyApprovalPrompt(issue *PythonDependencyIssue, plan *PythonSandboxPlan) string {
 	module := "unknown"
 	if issue != nil && issue.ModuleName != "" {
@@ -310,6 +319,7 @@ This will not modify system Python. Reply yes/approve/allow to proceed.`,
 		}())
 }
 
+// isAffirmativeApproval implements the is affirmative approval operation.
 func isAffirmativeApproval(response string) bool {
 	response = strings.TrimSpace(strings.ToLower(response))
 	if response == "" {

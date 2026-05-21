@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestIsBinaryFileReadsOnlyProbeWindow verifies the behavior covered by is binary file reads
+// only probe window.
 func TestIsBinaryFileReadsOnlyProbeWindow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large-text-with-late-null.txt")
@@ -27,6 +29,8 @@ func TestIsBinaryFileReadsOnlyProbeWindow(t *testing.T) {
 	}
 }
 
+// TestReadFileAllowsLargeTextAfterBoundedBinaryProbe verifies the behavior covered by read
+// file allows large text after bounded binary probe.
 func TestReadFileAllowsLargeTextAfterBoundedBinaryProbe(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large-text.txt")
@@ -47,6 +51,8 @@ func TestReadFileAllowsLargeTextAfterBoundedBinaryProbe(t *testing.T) {
 	}
 }
 
+// TestReadFileClampsInvalidOffsetAndLimit verifies the behavior covered by read file clamps
+// invalid offset and limit.
 func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "read-invalid-range.txt")
@@ -71,6 +77,8 @@ func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
 	}
 }
 
+// TestIsBinaryFileDetectsNullInsideProbeWindow verifies the behavior covered by is binary file
+// detects null inside probe window.
 func TestIsBinaryFileDetectsNullInsideProbeWindow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "early-null.bin")
@@ -88,6 +96,7 @@ func TestIsBinaryFileDetectsNullInsideProbeWindow(t *testing.T) {
 	}
 }
 
+// TestApplyLimitIntsClampsOffset verifies the behavior covered by apply limit ints clamps offset.
 func TestApplyLimitIntsClampsOffset(t *testing.T) {
 	result := applyLimitInts([]string{"one", "two"}, intPtr(10), intPtr(5))
 	if len(result.items) != 0 {

@@ -31,6 +31,7 @@ const (
 	BranchWorkspaceMismatch
 )
 
+// LaneEventName.String returns the string representation used for display and logging.
 func (e LaneEventName) String() string {
 	switch e {
 	case LaneStarted:
@@ -89,6 +90,7 @@ const (
 	LaneClosedStatus
 )
 
+// LaneEventStatus.String returns the string representation used for display and logging.
 func (s LaneEventStatus) String() string {
 	switch s {
 	case LaneRunning:
@@ -136,6 +138,7 @@ const (
 	LaneFailureInfra
 )
 
+// LaneFailureClass.String returns the string representation used for display and logging.
 func (f LaneFailureClass) String() string {
 	switch f {
 	case LaneFailurePromptDelivery:
@@ -178,6 +181,7 @@ const (
 	EventTransport
 )
 
+// EventProvenance.String returns the string representation used for display and logging.
 func (p EventProvenance) String() string {
 	switch p {
 	case EventLiveLane:
@@ -204,6 +208,7 @@ const (
 	WatcherIgnore
 )
 
+// WatcherAction.String returns the string representation used for display and logging.
 func (a WatcherAction) String() string {
 	switch a {
 	case WatcherAct:
@@ -225,10 +230,13 @@ type SessionIdentity struct {
 	PlaceholderReason *string
 }
 
+// NewSessionIdentity constructs and returns session identity.
 func NewSessionIdentity(title, workspace, purpose string) SessionIdentity {
 	return SessionIdentity{Title: title, Workspace: workspace, Purpose: purpose}
 }
 
+// SessionIdentity.WithPlaceholder implements the with placeholder operation for the
+// SessionIdentity receiver.
 func (s SessionIdentity) WithPlaceholder(reason string) SessionIdentity {
 	s.PlaceholderReason = &reason
 	return s
@@ -252,6 +260,7 @@ type LaneEventMetadata struct {
 	TimestampMs      uint64
 }
 
+// NewLaneEventMetadata constructs and returns lane event metadata.
 func NewLaneEventMetadata(seq uint64, provenance EventProvenance) LaneEventMetadata {
 	return LaneEventMetadata{
 		Seq:         seq,
@@ -260,21 +269,29 @@ func NewLaneEventMetadata(seq uint64, provenance EventProvenance) LaneEventMetad
 	}
 }
 
+// LaneEventMetadata.WithSessionIdentity implements the with session identity operation for the
+// LaneEventMetadata receiver.
 func (m LaneEventMetadata) WithSessionIdentity(identity SessionIdentity) LaneEventMetadata {
 	m.SessionIdentity = &identity
 	return m
 }
 
+// LaneEventMetadata.WithOwnership implements the with ownership operation for the
+// LaneEventMetadata receiver.
 func (m LaneEventMetadata) WithOwnership(ownership LaneOwnership) LaneEventMetadata {
 	m.Ownership = &ownership
 	return m
 }
 
+// LaneEventMetadata.WithNudgeID implements the with nudge id operation for the
+// LaneEventMetadata receiver.
 func (m LaneEventMetadata) WithNudgeID(nudgeID string) LaneEventMetadata {
 	m.NudgeID = &nudgeID
 	return m
 }
 
+// LaneEventMetadata.WithFingerprint implements the with fingerprint operation for the
+// LaneEventMetadata receiver.
 func (m LaneEventMetadata) WithFingerprint(fingerprint string) LaneEventMetadata {
 	m.EventFingerprint = &fingerprint
 	return m

@@ -18,6 +18,7 @@ func TestDefaultPlainContainsModelAndTokens(t *testing.T) {
 	}
 }
 
+// TestFullLineWithBranchAndBudget verifies the behavior covered by full line with branch and budget.
 func TestFullLineWithBranchAndBudget(t *testing.T) {
 	budget := uint32(200_000)
 	branch := "main"
@@ -49,6 +50,8 @@ func TestFullLineWithBranchAndBudget(t *testing.T) {
 	}
 }
 
+// TestFormatPlainShowsSuperpowerStatus verifies the behavior covered by format plain shows
+// superpower status.
 func TestFormatPlainShowsSuperpowerStatus(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.Superpower = "brainstorming · gate active"
@@ -58,6 +61,7 @@ func TestFormatPlainShowsSuperpowerStatus(t *testing.T) {
 	}
 }
 
+// TestFormatPlainShowsTokenSpeed verifies the behavior covered by format plain shows token speed.
 func TestFormatPlainShowsTokenSpeed(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.TokensPerSecond = 24.5
@@ -67,6 +71,7 @@ func TestFormatPlainShowsTokenSpeed(t *testing.T) {
 	}
 }
 
+// TestInSegmentShownWithMax verifies the behavior covered by in segment shown with max.
 func TestInSegmentShownWithMax(t *testing.T) {
 	ctxMax := uint32(200_000)
 	bar := DefaultStatusBar()
@@ -84,6 +89,8 @@ func TestInSegmentShownWithMax(t *testing.T) {
 	}
 }
 
+// TestInSegmentClampsOverLimitUsage verifies the behavior covered by in segment clamps over
+// limit usage.
 func TestInSegmentClampsOverLimitUsage(t *testing.T) {
 	ctxMax := uint32(200_000)
 	bar := DefaultStatusBar()
@@ -97,6 +104,7 @@ func TestInSegmentClampsOverLimitUsage(t *testing.T) {
 	}
 }
 
+// TestInSegmentShownWithoutMax verifies the behavior covered by in segment shown without max.
 func TestInSegmentShownWithoutMax(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.ContextWindowUsed = 12_345
@@ -106,6 +114,8 @@ func TestInSegmentShownWithoutMax(t *testing.T) {
 	}
 }
 
+// TestLlmStatusLineClampsContextPercent verifies the behavior covered by llm status line
+// clamps context percent.
 func TestLlmStatusLineClampsContextPercent(t *testing.T) {
 	ctxMax := uint32(200_000)
 	bar := DefaultStatusBar()
@@ -121,6 +131,8 @@ func TestLlmStatusLineClampsContextPercent(t *testing.T) {
 	}
 }
 
+// TestWarningAppendedAbove80Percent verifies the behavior covered by warning appended above 80
+// percent.
 func TestWarningAppendedAbove80Percent(t *testing.T) {
 	ctxMax := uint32(200_000)
 	bar := DefaultStatusBar()
@@ -132,6 +144,7 @@ func TestWarningAppendedAbove80Percent(t *testing.T) {
 	}
 }
 
+// TestNoWarningBelow80Percent verifies the behavior covered by no warning below 80 percent.
 func TestNoWarningBelow80Percent(t *testing.T) {
 	ctxMax := uint32(200_000)
 	bar := DefaultStatusBar()
@@ -143,6 +156,7 @@ func TestNoWarningBelow80Percent(t *testing.T) {
 	}
 }
 
+// TestFormatPlainWithoutCtxMax verifies the behavior covered by format plain without ctx max.
 func TestFormatPlainWithoutCtxMax(t *testing.T) {
 	bar := StatusBar{
 		Model:             "gpt-4",
@@ -159,6 +173,7 @@ func TestFormatPlainWithoutCtxMax(t *testing.T) {
 	}
 }
 
+// TestDropsBranchWhenNarrow verifies the behavior covered by drops branch when narrow.
 func TestDropsBranchWhenNarrow(t *testing.T) {
 	budget := uint32(200_000)
 	branch := "very-long-branch-name"
@@ -204,6 +219,7 @@ func TestLlmStatusString(t *testing.T) {
 	}
 }
 
+// TestLlmStatusStepLabel verifies the behavior covered by llm status step label.
 func TestLlmStatusStepLabel(t *testing.T) {
 	total := uint32(7)
 	label := LlmExecutingTool.StepLabel("bash", 3, &total)
@@ -245,6 +261,7 @@ func TestFormatUSDShort(t *testing.T) {
 	}
 }
 
+// TestTruncateRuneCount verifies the behavior covered by truncate rune count.
 func TestTruncateRuneCount(t *testing.T) {
 	// Short string
 	got := truncateRuneCount("hello", 10)
@@ -278,6 +295,8 @@ func TestFormatPlainZeroWidth(t *testing.T) {
 	}
 }
 
+// TestFormatPlainShortSessionTruncation verifies the behavior covered by format plain short
+// session truncation.
 func TestFormatPlainShortSessionTruncation(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.SessionID = "very-long-session-id-12345"
@@ -294,6 +313,8 @@ func TestFormatPlainShortSessionTruncation(t *testing.T) {
 	}
 }
 
+// TestFormatPlainShortSessionAggressiveTruncation verifies the behavior covered by format
+// plain short session aggressive truncation.
 func TestFormatPlainShortSessionAggressiveTruncation(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.SessionID = "very-long-session-id-12345"
@@ -307,6 +328,7 @@ func TestFormatPlainShortSessionAggressiveTruncation(t *testing.T) {
 	}
 }
 
+// TestFormatPlainNoSession verifies the behavior covered by format plain no session.
 func TestFormatPlainNoSession(t *testing.T) {
 	bar := DefaultStatusBar()
 	line := bar.FormatPlain(200)
@@ -315,6 +337,8 @@ func TestFormatPlainNoSession(t *testing.T) {
 	}
 }
 
+// TestFormatPlainShortSessionNotTruncated verifies the behavior covered by format plain short
+// session not truncated.
 func TestFormatPlainShortSessionNotTruncated(t *testing.T) {
 	bar := DefaultStatusBar()
 	bar.SessionID = "abc123"

@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestTasteCodeSkillsCollectionCatalogAndInstall verifies the behavior covered by taste code
+// skills collection catalog and install.
 func TestTasteCodeSkillsCollectionCatalogAndInstall(t *testing.T) {
 	workspace := t.TempDir()
 	base := filepath.Join(workspace, "go")

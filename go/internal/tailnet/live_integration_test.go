@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// TestLiveTailscaleRuntimeAndAdminIntegration verifies the behavior covered by live tailscale
+// runtime and admin integration.
 func TestLiveTailscaleRuntimeAndAdminIntegration(t *testing.T) {
 	if strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_LIVE")) != "1" {
 		t.Skip("set TASTECODE_TAILSCALE_LIVE=1 to run live Tailscale integration test")

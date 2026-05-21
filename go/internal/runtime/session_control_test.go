@@ -9,6 +9,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
+// TestSessionStoreSaveSessionPrunesOldHistory verifies the behavior covered by session store
+// save session prunes old history.
 func TestSessionStoreSaveSessionPrunesOldHistory(t *testing.T) {
 	workspace := t.TempDir()
 	store, err := FromCwd(workspace)
@@ -53,6 +55,8 @@ func TestSessionStoreSaveSessionPrunesOldHistory(t *testing.T) {
 	}
 }
 
+// TestSessionStorePruneSessionHistoryKeepsExplicitSession verifies the behavior covered by
+// session store prune session history keeps explicit session.
 func TestSessionStorePruneSessionHistoryKeepsExplicitSession(t *testing.T) {
 	workspace := t.TempDir()
 	store, err := FromCwd(workspace)

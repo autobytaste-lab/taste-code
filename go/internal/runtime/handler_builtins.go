@@ -79,6 +79,7 @@ func optionalStringValue(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
+// normalizeDomains implements the normalize domains operation.
 func normalizeDomains(domains []string) []string {
 	if len(domains) == 0 {
 		return nil
@@ -539,6 +540,7 @@ type taskPacketRouteInput struct {
 	PreferredCapabilities []string
 }
 
+// resolveTaskPacketRoute implements the resolve task packet route operation.
 func resolveTaskPacketRoute(params taskPacketRouteInput) (map[string]interface{}, error) {
 	workspaceDir := strings.TrimSpace(firstNonEmpty(params.Cwd, params.Repo))
 	if workspaceDir == "" {
@@ -632,6 +634,8 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{})
 }
 
+// handleTeamCreateBuiltinWithDefaults implements the handle team create builtin with defaults
+// operation.
 func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRoute) (string, error) {
 	var params struct {
 		Name        string        `json:"name"`
@@ -788,10 +792,12 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 	return result, nil
 }
 
+// recordTeamWorkLedgerEvent implements the record team work ledger event operation.
 func recordTeamWorkLedgerEvent(team Team, workspaceRoot, eventType, message string) {
 	recordTeamWorkLedgerEventWithData(team, workspaceRoot, eventType, message, nil)
 }
 
+// recordTeamWorkLedgerEventWithData implements the record team work ledger event with data operation.
 func recordTeamWorkLedgerEventWithData(team Team, workspaceRoot, eventType, message string, extra map[string]any) {
 	data := map[string]any{
 		"name":        team.Name,
@@ -822,6 +828,7 @@ func recordTeamWorkLedgerEventWithData(team Team, workspaceRoot, eventType, mess
 	})
 }
 
+// buildPlanningTeamLaunches implements the build planning team launches operation.
 func buildPlanningTeamLaunches(cwd, planningDir, phaseFilter string) ([]teamAgentLaunch, []string, error) {
 	resolved, workspaceDir, err := resolvePlanningDir(cwd, planningDir)
 	if err != nil {
@@ -856,6 +863,7 @@ func buildPlanningTeamLaunches(cwd, planningDir, phaseFilter string) ([]teamAgen
 	return launches, nil, nil
 }
 
+// resolvedTeamWorkspaceDir implements the resolved team workspace dir operation.
 func resolvedTeamWorkspaceDir(cwd string, launches []teamAgentLaunch) string {
 	if workspace := strings.TrimSpace(cwd); workspace != "" {
 		if abs, err := filepath.Abs(workspace); err == nil {
@@ -877,6 +885,7 @@ func resolvedTeamWorkspaceDir(cwd string, launches []teamAgentLaunch) string {
 	return ""
 }
 
+// teamCreateTaskID implements the team create task id operation.
 func teamCreateTaskID(taskMap map[string]interface{}) string {
 	return firstNonEmpty(
 		stringValue(taskMap["task_id"]),
@@ -885,6 +894,7 @@ func teamCreateTaskID(taskMap map[string]interface{}) string {
 	)
 }
 
+// teamAgentLaunchFromMap implements the team agent launch from map operation.
 func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, existingPrompt, existingDescription string) teamAgentLaunch {
 	prompt := firstNonEmpty(
 		existingPrompt,
@@ -945,6 +955,7 @@ func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, e
 	}
 }
 
+// launchTeamAgentBatch implements the launch team agent batch operation.
 func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute) ([]string, []map[string]interface{}, []string) {
 	agentIDs := make([]string, 0, len(launches))
 	agents := make([]map[string]interface{}, 0, len(launches))
@@ -964,6 +975,7 @@ func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute
 	return agentIDs, agents, warnings
 }
 
+// launchTeamAgentLane implements the launch team agent lane operation.
 func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute) (*tools.AgentOutput, map[string]interface{}, []string, error) {
 	warnings := []string{}
 	var inheritanceWarnings []string
@@ -1061,10 +1073,12 @@ func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute) (*t
 	return agent, teamAgentSummary(launch, agent), warnings, nil
 }
 
+// teamAgentSummary implements the team agent summary operation.
 func teamAgentSummary(launch teamAgentLaunch, agent *tools.AgentOutput) map[string]interface{} {
 	return teamAgentSummaryFromManifest(launch.TaskID, agent)
 }
 
+// teamAgentSummariesFromManifests implements the team agent summaries from manifests operation.
 func teamAgentSummariesFromManifests(agentIDs, taskIDs []string) []map[string]interface{} {
 	agents := make([]map[string]interface{}, 0, len(agentIDs))
 	for i, agentID := range agentIDs {
@@ -1081,6 +1095,7 @@ func teamAgentSummariesFromManifests(agentIDs, taskIDs []string) []map[string]in
 	return agents
 }
 
+// teamAgentSummaryFromManifest implements the team agent summary from manifest operation.
 func teamAgentSummaryFromManifest(taskID string, agent *tools.AgentOutput) map[string]interface{} {
 	return map[string]interface{}{
 		"task_id":                taskID,
@@ -1112,6 +1127,7 @@ func teamAgentSummaryFromManifest(taskID string, agent *tools.AgentOutput) map[s
 	}
 }
 
+// waitForTeamWorkflowLaunchProgress implements the wait for team workflow launch progress operation.
 func waitForTeamWorkflowLaunchProgress(registry *TeamRegistry, teamID string, planned int, timeout time.Duration) Team {
 	deadline := time.Now().Add(timeout)
 	var latest Team
@@ -1129,6 +1145,7 @@ func waitForTeamWorkflowLaunchProgress(registry *TeamRegistry, teamID string, pl
 	}
 }
 
+// planTeamWorkflow implements the plan team workflow operation.
 func planTeamWorkflow(launches []teamAgentLaunch) teamWorkflowPlan {
 	plan := teamWorkflowPlan{Mode: "parallel"}
 	if len(launches) == 0 {
@@ -1181,6 +1198,7 @@ func planTeamWorkflow(launches []teamAgentLaunch) teamWorkflowPlan {
 	return plan
 }
 
+// inferredTeamWorkflowPhase implements the inferred team workflow phase operation.
 func inferredTeamWorkflowPhase(launch teamAgentLaunch) int {
 	switch modelrouting.NormalizeResponsibility(teamLaunchResponsibility(launch)) {
 	case modelrouting.ResponsibilityResearch,
@@ -1205,6 +1223,7 @@ func inferredTeamWorkflowPhase(launch teamAgentLaunch) int {
 	}
 }
 
+// teamWorkflowPhaseName implements the team workflow phase name operation.
 func teamWorkflowPhaseName(phase int) string {
 	switch phase {
 	case 0:
@@ -1222,6 +1241,7 @@ func teamWorkflowPhaseName(phase int) string {
 	}
 }
 
+// buildTeamWorkflowSnapshot implements the build team workflow snapshot operation.
 func buildTeamWorkflowSnapshot(plan teamWorkflowPlan) map[string]interface{} {
 	phases := make([]map[string]interface{}, 0, len(plan.Phases))
 	for _, phase := range plan.Phases {
@@ -1246,6 +1266,7 @@ type planningRoadmapPhase struct {
 	Body   string
 }
 
+// resolvePlanningDir implements the resolve planning dir operation.
 func resolvePlanningDir(cwd, planningDir string) (string, string, error) {
 	workspaceDir := strings.TrimSpace(cwd)
 	if workspaceDir == "" {
@@ -1274,6 +1295,7 @@ func resolvePlanningDir(cwd, planningDir string) (string, string, error) {
 	return resolved, workspaceDir, nil
 }
 
+// parsePlanningRoadmapPhases implements the parse planning roadmap phases operation.
 func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPhase {
 	lines := strings.Split(roadmap, "\n")
 	var phases []planningRoadmapPhase
@@ -1316,6 +1338,7 @@ func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPh
 	return phases
 }
 
+// planningPhasePrompt implements the planning phase prompt operation.
 func planningPhasePrompt(planningDir, workspaceDir, roadmapPath string, phase planningRoadmapPhase) string {
 	body := strings.TrimSpace(phase.Body)
 	if body == "" {
@@ -1339,6 +1362,7 @@ Instructions:
 - Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, roadmapPath, phase.Title, body)
 }
 
+// buildFallbackPlanningLaunch implements the build fallback planning launch operation.
 func buildFallbackPlanningLaunch(planningDir, workspaceDir string, roadmapErr error) ([]teamAgentLaunch, []string, error) {
 	entries, err := os.ReadDir(planningDir)
 	if err != nil {
@@ -1381,6 +1405,7 @@ Instructions:
 	}}, warnings, nil
 }
 
+// compactTeamName implements the compact team name operation.
 func compactTeamName(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1400,6 +1425,7 @@ func compactTeamName(value string) string {
 	return name
 }
 
+// teamLaunchResponsibility implements the team launch responsibility operation.
 func teamLaunchResponsibility(launch teamAgentLaunch) string {
 	if responsibility := modelrouting.NormalizeResponsibility(launch.Responsibility); responsibility != "" {
 		return string(responsibility)
@@ -1413,6 +1439,7 @@ func teamLaunchResponsibility(launch teamAgentLaunch) string {
 	}))
 }
 
+// teamLaunchMergePolicy implements the team launch merge policy operation.
 func teamLaunchMergePolicy(launch teamAgentLaunch) string {
 	if policy := normalizeTeamMergePolicy(launch.MergePolicy); policy != "" {
 		return policy
@@ -1420,6 +1447,7 @@ func teamLaunchMergePolicy(launch teamAgentLaunch) string {
 	return "auto"
 }
 
+// normalizeTeamMergePolicy implements the normalize team merge policy operation.
 func normalizeTeamMergePolicy(value string) string {
 	normalized := strings.ToLower(strings.TrimSpace(value))
 	normalized = strings.ReplaceAll(normalized, "-", "_")
@@ -1436,6 +1464,7 @@ func normalizeTeamMergePolicy(value string) string {
 	}
 }
 
+// inheritTeamLaunchDefaultProvider implements the inherit team launch default provider operation.
 func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefaultRoute) (teamAgentLaunch, []string) {
 	if strings.TrimSpace(launch.Provider) != "" {
 		return launch, nil
@@ -1479,6 +1508,7 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefa
 	return launch, nil
 }
 
+// teamExplicitDefaultProvider implements the team explicit default provider operation.
 func teamExplicitDefaultProvider(cfg *config.RuntimeConfig) string {
 	if cfg == nil {
 		return ""
@@ -1506,6 +1536,8 @@ func teamExplicitDefaultProvider(cfg *config.RuntimeConfig) string {
 	return ""
 }
 
+// teamSettingsDocumentIsGeneratedDefault implements the team settings document is generated
+// default operation.
 func teamSettingsDocumentIsGeneratedDefault(doc map[string]interface{}) bool {
 	var defaults map[string]interface{}
 	if err := json.Unmarshal([]byte(config.DefaultSettingsJSON), &defaults); err != nil {
@@ -1522,6 +1554,7 @@ func teamSettingsDocumentIsGeneratedDefault(doc map[string]interface{}) bool {
 	return string(docData) == string(defaultData)
 }
 
+// resolveTeamAgentRoute implements the resolve team agent route operation.
 func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
 	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
 	if workspaceDir == "" {
@@ -1568,6 +1601,7 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 	return &decision, warnings
 }
 
+// applyTeamRouteToAgentInput implements the apply team route to agent input operation.
 func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.RouteDecision) {
 	if input == nil {
 		return
@@ -1620,6 +1654,7 @@ func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.R
 	input.FallbackChain = append([]string(nil), decision.FallbackChain...)
 }
 
+// parseRawStringList implements the parse raw string list operation.
 func parseRawStringList(value interface{}) []string {
 	seen := map[string]bool{}
 	var values []string
@@ -1650,6 +1685,7 @@ func parseRawStringList(value interface{}) []string {
 	return values
 }
 
+// optionalBool implements the optional bool operation.
 func optionalBool(value interface{}) *bool {
 	if typed, ok := value.(bool); ok {
 		return &typed
@@ -1657,6 +1693,7 @@ func optionalBool(value interface{}) *bool {
 	return nil
 }
 
+// boolValue implements the bool value operation.
 func boolValue(value interface{}) bool {
 	if typed, ok := value.(bool); ok {
 		return typed
@@ -1664,6 +1701,7 @@ func boolValue(value interface{}) bool {
 	return false
 }
 
+// firstOptionalBool implements the first optional bool operation.
 func firstOptionalBool(values ...interface{}) *bool {
 	for _, value := range values {
 		if typed, ok := value.(bool); ok {
@@ -1673,6 +1711,7 @@ func firstOptionalBool(values ...interface{}) *bool {
 	return nil
 }
 
+// firstOptionalInt implements the first optional int operation.
 func firstOptionalInt(values ...interface{}) *int {
 	for _, value := range values {
 		switch typed := value.(type) {
@@ -1701,6 +1740,7 @@ func firstOptionalInt(values ...interface{}) *int {
 	return nil
 }
 
+// sortInts implements the sort ints operation.
 func sortInts(values []int) {
 	for i := 1; i < len(values); i++ {
 		current := values[i]
@@ -1713,6 +1753,7 @@ func sortInts(values []int) {
 	}
 }
 
+// parseRouteCapabilities implements the parse route capabilities operation.
 func parseRouteCapabilities(values []string) []api.ModelCapability {
 	caps := make([]api.ModelCapability, 0, len(values))
 	for _, value := range values {
@@ -1723,6 +1764,7 @@ func parseRouteCapabilities(values []string) []api.ModelCapability {
 	return caps
 }
 
+// capabilityStrings implements the capability strings operation.
 func capabilityStrings(values []api.ModelCapability) []string {
 	if len(values) == 0 {
 		return nil
@@ -1839,6 +1881,7 @@ func handleTeamDeleteBuiltin(input string) (string, error) {
 	return result, nil
 }
 
+// handleTeamOrchestrateBuiltin implements the handle team orchestrate builtin operation.
 func handleTeamOrchestrateBuiltin(input string) (string, error) {
 	var params struct {
 		TeamID       string `json:"team_id"`
@@ -1871,6 +1914,7 @@ func handleTeamOrchestrateBuiltin(input string) (string, error) {
 	return toJSON(buildTeamStatusSnapshot(team))
 }
 
+// handleTeamCleanupBuiltin implements the handle team cleanup builtin operation.
 func handleTeamCleanupBuiltin(input string) (string, error) {
 	var params struct {
 		TeamID           string `json:"team_id"`
@@ -2393,6 +2437,7 @@ func handleAskUserQuestionBuiltin(input string) (string, error) {
 	return result, nil
 }
 
+// handleWorkLedgerPruneBuiltin implements the handle work ledger prune builtin operation.
 func handleWorkLedgerPruneBuiltin(input string) (string, error) {
 	var params struct {
 		WorkspaceRoot string `json:"workspace_root,omitempty"`
@@ -2444,6 +2489,7 @@ func handleWorkLedgerPruneBuiltin(input string) (string, error) {
 	})
 }
 
+// handleWorkLedgerBuiltin implements the handle work ledger builtin operation.
 func handleWorkLedgerBuiltin(input string) (string, error) {
 	var params struct {
 		Action        string `json:"action,omitempty"`

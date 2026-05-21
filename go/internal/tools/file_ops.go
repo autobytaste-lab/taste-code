@@ -47,6 +47,7 @@ func (f *FileOps) SetSearchParallelism(n int) {
 	f.searchParallelism = n
 }
 
+// defaultSearchParallelism implements the default search parallelism operation.
 func defaultSearchParallelism() int {
 	cpu := runtime.GOMAXPROCS(0)
 	if cpu <= 0 {
@@ -636,6 +637,7 @@ func (f *FileOps) resolvePathAllowMissing(path string) (string, error) {
 	return resolved, nil
 }
 
+// canonicalizePathForBoundary implements the canonicalize path for boundary operation.
 func canonicalizePathForBoundary(path string) string {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		return resolved
@@ -647,6 +649,7 @@ func canonicalizePathForBoundary(path string) string {
 	return path
 }
 
+// resolveMissingPathWithinBase implements the resolve missing path within base operation.
 func resolveMissingPathWithinBase(path, base string) (string, error) {
 	cleanPath := filepath.Clean(path)
 	cleanBase := filepath.Clean(base)
@@ -678,6 +681,7 @@ func resolveMissingPathWithinBase(path, base string) (string, error) {
 	}
 }
 
+// pathWithinBase implements the path within base operation.
 func pathWithinBase(path, base string) bool {
 	cleanPath := filepath.Clean(path)
 	cleanBase := filepath.Clean(base)
@@ -748,6 +752,7 @@ func (f *FileOps) matchesFilters(basePath, path string, globFilter glob.Glob, fi
 	return true
 }
 
+// shouldSkipSearchDir implements the should skip search dir operation.
 func shouldSkipSearchDir(name string) bool {
 	switch name {
 	case ".git", ".hg", ".svn", "node_modules", ".next", ".cache", "dist", "build", "target":
@@ -771,6 +776,7 @@ type grepFileResult struct {
 	contentLines []string
 }
 
+// FileOps.grepFile implements the grep file operation for the FileOps receiver.
 func (f *FileOps) grepFile(path string, re *regexp.Regexp, opts grepFileOptions) (grepFileResult, bool) {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() || info.Size() > MaxReadSize || f.isBinaryFile(path) {
@@ -782,6 +788,7 @@ func (f *FileOps) grepFile(path string, re *regexp.Regexp, opts grepFileOptions)
 	return f.grepFileLineCount(path, re)
 }
 
+// FileOps.grepFileLineCount implements the grep file line count operation for the FileOps receiver.
 func (f *FileOps) grepFileLineCount(path string, re *regexp.Regexp) (grepFileResult, bool) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -803,6 +810,8 @@ func (f *FileOps) grepFileLineCount(path string, re *regexp.Regexp) (grepFileRes
 	return grepFileResult{filename: path, matchCount: matchCount}, true
 }
 
+// FileOps.grepFileWithContent implements the grep file with content operation for the FileOps
+// receiver.
 func (f *FileOps) grepFileWithContent(path string, re *regexp.Regexp, opts grepFileOptions) (grepFileResult, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -1179,15 +1188,23 @@ func splitAlternatives(s string) []string {
 
 // --- Helper functions ---
 
-func ptrInt(v int) *int          { return &v }
-func ptrUint(v uint) *uint       { return &v }
+func ptrInt(v int) *int { return &v }
+
+// ptrUint implements the ptr uint operation.
+func ptrUint(v uint) *uint { return &v }
+
+// ptrString implements the ptr string operation.
 func ptrString(v string) *string { return &v }
+
+// minInt implements the min int operation.
 func minInt(a, b int) int {
 	if a < b {
 		return a
 	}
 	return b
 }
+
+// maxInt implements the max int operation.
 func maxInt(a, b int) int {
 	if a > b {
 		return a

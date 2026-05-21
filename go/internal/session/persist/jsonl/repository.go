@@ -275,6 +275,7 @@ func (r *Repository) Prune(ctx context.Context, query persist.PruneSessionsQuery
 	return r.store.PruneSessionHistory(query.Limit, query.KeepSessionIDs...)
 }
 
+// Repository.ready implements the ready operation for the Repository receiver.
 func (r *Repository) ready(ctx context.Context) error {
 	if r == nil || r.store == nil {
 		return fmt.Errorf("jsonl session repository is not configured")
@@ -282,6 +283,7 @@ func (r *Repository) ready(ctx context.Context) error {
 	return checkContext(ctx)
 }
 
+// checkContext implements the check context operation.
 func checkContext(ctx context.Context) error {
 	if ctx == nil {
 		return nil
@@ -294,6 +296,7 @@ func checkContext(ctx context.Context) error {
 	}
 }
 
+// Repository.requireWorkspace implements the require workspace operation for the Repository receiver.
 func (r *Repository) requireWorkspace(workspaceRoot string) error {
 	if workspaceRoot == "" || workspaceMatches(workspaceRoot, r.store.WorkspaceRoot()) {
 		return nil
@@ -301,6 +304,7 @@ func (r *Repository) requireWorkspace(workspaceRoot string) error {
 	return fmt.Errorf("workspace mismatch: repository %q, request %q", r.store.WorkspaceRoot(), workspaceRoot)
 }
 
+// Repository.managedHandle implements the managed handle operation for the Repository receiver.
 func (r *Repository) managedHandle(handle persist.SessionHandle, fallbackID string) sessionpkg.SessionHandle {
 	id := strings.TrimSpace(handle.ID)
 	if id == "" {
@@ -309,6 +313,7 @@ func (r *Repository) managedHandle(handle persist.SessionHandle, fallbackID stri
 	return sessionpkg.SessionHandle{ID: id, Path: handlePath(handle)}
 }
 
+// Repository.loadForHandle implements the load for handle operation for the Repository receiver.
 func (r *Repository) loadForHandle(ctx context.Context, handle persist.SessionHandle) (persist.LoadedSession, error) {
 	if err := r.ready(ctx); err != nil {
 		return persist.LoadedSession{}, err
@@ -321,6 +326,7 @@ func (r *Repository) loadForHandle(ctx context.Context, handle persist.SessionHa
 	return r.Load(ctx, ref)
 }
 
+// Repository.sessionForAppend implements the session for append operation for the Repository receiver.
 func (r *Repository) sessionForAppend(ctx context.Context, handle persist.SessionHandle) (*sessionpkg.Session, sessionpkg.SessionHandle, error) {
 	if err := r.ready(ctx); err != nil {
 		return nil, sessionpkg.SessionHandle{}, err
@@ -348,6 +354,7 @@ func (r *Repository) sessionForAppend(ctx context.Context, handle persist.Sessio
 	return sess, managed, nil
 }
 
+// Repository.familyPaths implements the family paths operation for the Repository receiver.
 func (r *Repository) familyPaths(handle persist.SessionHandle) ([]string, error) {
 	id := strings.TrimSpace(handle.ID)
 	path := handlePath(handle)
@@ -376,6 +383,7 @@ func (r *Repository) familyPaths(handle persist.SessionHandle) ([]string, error)
 	return paths, nil
 }
 
+// fileExists implements the file exists operation.
 func fileExists(path string) bool {
 	if strings.TrimSpace(path) == "" {
 		return false
@@ -384,6 +392,8 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// Repository.matchingSessionFiles implements the matching session files operation for the
+// Repository receiver.
 func (r *Repository) matchingSessionFiles(id string, canonicalPath string) []string {
 	dirs := []string{filepath.Dir(canonicalPath), r.store.SessionsDir()}
 	if legacy := legacySessionsRoot(r.store.SessionsDir()); legacy != "" {
@@ -418,6 +428,7 @@ func (r *Repository) matchingSessionFiles(id string, canonicalPath string) []str
 	return out
 }
 
+// Repository.archivePath implements the archive path operation for the Repository receiver.
 func (r *Repository) archivePath(path string) string {
 	dataRoot := filepath.Dir(filepath.Dir(r.store.SessionsDir()))
 	sessionsRoot := filepath.Join(dataRoot, "sessions")
@@ -428,6 +439,7 @@ func (r *Repository) archivePath(path string) string {
 	return filepath.Join(dataRoot, "archive", "sessions", rel)
 }
 
+// jsonlHandle implements the jsonl handle operation.
 func jsonlHandle(workspaceRoot string, handle sessionpkg.SessionHandle) persist.SessionHandle {
 	metadata := map[string]string{}
 	if handle.Path != "" {
@@ -442,6 +454,7 @@ func jsonlHandle(workspaceRoot string, handle sessionpkg.SessionHandle) persist.
 	}
 }
 
+// referenceString implements the reference string operation.
 func referenceString(ref persist.SessionRef) (string, error) {
 	if id := strings.TrimSpace(ref.ID); id != "" {
 		return id, nil
@@ -457,6 +470,7 @@ func referenceString(ref persist.SessionRef) (string, error) {
 	return "", fmt.Errorf("session reference must include an id, alias, or allowed explicit URI")
 }
 
+// handlePath implements the handle path operation.
 func handlePath(handle persist.SessionHandle) string {
 	if path := handleURIToPath(handle.URI); path != "" {
 		return path
@@ -467,6 +481,7 @@ func handlePath(handle persist.SessionHandle) string {
 	return ""
 }
 
+// handleURIToPath implements the handle uri to path operation.
 func handleURIToPath(uri string) string {
 	uri = strings.TrimSpace(uri)
 	if strings.HasPrefix(uri, "file://") {
@@ -475,6 +490,7 @@ func handleURIToPath(uri string) string {
 	return uri
 }
 
+// workspaceMatches implements the workspace matches operation.
 func workspaceMatches(left string, right string) bool {
 	left = strings.TrimSpace(left)
 	right = strings.TrimSpace(right)
@@ -484,6 +500,7 @@ func workspaceMatches(left string, right string) bool {
 	return filepath.Clean(left) == filepath.Clean(right)
 }
 
+// sessionTitle implements the session title operation.
 func sessionTitle(sess *sessionpkg.Session, fallback string) string {
 	if sess == nil {
 		return fallback
@@ -506,6 +523,7 @@ func sessionTitle(sess *sessionpkg.Session, fallback string) string {
 	return fallback
 }
 
+// sessionPreview implements the session preview operation.
 func sessionPreview(sess *sessionpkg.Session) string {
 	if sess == nil {
 		return ""
@@ -522,6 +540,7 @@ func sessionPreview(sess *sessionpkg.Session) string {
 	return ""
 }
 
+// sessionRoleCounts implements the session role counts operation.
 func sessionRoleCounts(sess *sessionpkg.Session) (int, int) {
 	if sess == nil {
 		return 0, 0
@@ -539,6 +558,7 @@ func sessionRoleCounts(sess *sessionpkg.Session) (int, int) {
 	return userCount, assistantCount
 }
 
+// compactText implements the compact text operation.
 func compactText(text string, max int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
@@ -551,6 +571,7 @@ func compactText(text string, max int) string {
 	return strings.TrimSpace(string(runes[:max-3])) + "..."
 }
 
+// legacySessionsRoot implements the legacy sessions root operation.
 func legacySessionsRoot(sessionsDir string) string {
 	parent := filepath.Dir(sessionsDir)
 	if filepath.Base(parent) != "sessions" {
@@ -559,6 +580,7 @@ func legacySessionsRoot(sessionsDir string) string {
 	return parent
 }
 
+// sessionIDFromPath implements the session id from path operation.
 func sessionIDFromPath(path string) string {
 	name := filepath.Base(path)
 	for _, ext := range []string{".jsonl", ".json"} {
@@ -577,12 +599,14 @@ func sessionIDFromPath(path string) string {
 	return strings.TrimSpace(name)
 }
 
+// matchesSessionFileName implements the matches session file name operation.
 func matchesSessionFileName(name string, id string) bool {
 	return name == id+".jsonl" ||
 		name == id+".json" ||
 		(strings.HasPrefix(name, id+".rot-") && strings.HasSuffix(name, ".jsonl"))
 }
 
+// allDigits implements the all digits operation.
 func allDigits(value string) bool {
 	if value == "" {
 		return false
@@ -595,6 +619,7 @@ func allDigits(value string) bool {
 	return true
 }
 
+// archiveFile implements the archive file operation.
 func archiveFile(source string, target string) (string, error) {
 	target = uniqueArchivePath(target)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -612,6 +637,7 @@ func archiveFile(source string, target string) (string, error) {
 	return target, nil
 }
 
+// copyFile implements the copy file operation.
 func copyFile(source string, target string) error {
 	in, err := os.Open(source)
 	if err != nil {
@@ -633,6 +659,7 @@ func copyFile(source string, target string) error {
 	return out.Close()
 }
 
+// uniqueArchivePath implements the unique archive path operation.
 func uniqueArchivePath(path string) string {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return path

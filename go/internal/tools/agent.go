@@ -140,12 +140,14 @@ var agentCancelRegistry = struct {
 	cancel map[string]context.CancelFunc
 }{cancel: map[string]context.CancelFunc{}}
 
+// currentAgentJobRunner implements the current agent job runner operation.
 func currentAgentJobRunner() AgentJobRunner {
 	agentRunnerMu.RLock()
 	defer agentRunnerMu.RUnlock()
 	return agentJobRunner
 }
 
+// setAgentJobRunnerForTest implements the set agent job runner for test operation.
 func setAgentJobRunnerForTest(runner AgentJobRunner) func() {
 	return InstallAgentJobRunner(runner)
 }
@@ -472,6 +474,7 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 	return nil
 }
 
+// recordAgentWorkLedgerEvent implements the record agent work ledger event operation.
 func recordAgentWorkLedgerEvent(output *AgentOutput, status string, result *string, errMsg *string) {
 	if output == nil {
 		return
@@ -583,6 +586,7 @@ func laneEventStarted() LaneEvent {
 	return LaneEvent{Name: "started", At: iso8601Now()}
 }
 
+// laneEventRouteSelected implements the lane event route selected operation.
 func laneEventRouteSelected(input AgentInput) *LaneEvent {
 	if input.ModelEntryID == nil && input.SelectedBy == nil && input.SelectionReason == nil {
 		return nil
@@ -640,6 +644,7 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 	})
 }
 
+// stringPtrValue implements the string ptr value operation.
 func stringPtrValue(value *string) string {
 	if value == nil {
 		return ""
@@ -647,6 +652,7 @@ func stringPtrValue(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
+// agentLaneLog implements the agent lane log operation.
 func agentLaneLog(output *AgentOutput, msg string, args ...any) {
 	if output == nil {
 		logger.Default().Debug(msg, args...)
@@ -657,6 +663,7 @@ func agentLaneLog(output *AgentOutput, msg string, args ...any) {
 	logger.Default().Debug(msg, base...)
 }
 
+// prepareAgentWorkspace implements the prepare agent workspace operation.
 func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspaceDir string, mode string, repo string, branch string, managed bool, note *string) {
 	isolate := input.IsolateWorkspace != nil && *input.IsolateWorkspace
 	providedWorkspace := ""
@@ -718,6 +725,7 @@ func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspa
 	return worktreeDir, "git_worktree", repoRoot, branch, true, nil
 }
 
+// gitTopLevel implements the git top level operation.
 func gitTopLevel(cwd string) (string, error) {
 	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
 	cmd.Dir = cwd
@@ -732,6 +740,7 @@ func gitTopLevel(cwd string) (string, error) {
 	return root, nil
 }
 
+// pathsResolveSame implements the paths resolve same operation.
 func pathsResolveSame(left, right string) bool {
 	left = strings.TrimSpace(left)
 	right = strings.TrimSpace(right)
@@ -946,6 +955,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	return &output, nil
 }
 
+// normalizeOptionalString implements the normalize optional string operation.
 func normalizeOptionalString(value *string) *string {
 	if value == nil {
 		return nil
@@ -957,6 +967,7 @@ func normalizeOptionalString(value *string) *string {
 	return &trimmed
 }
 
+// agentInputString implements the agent input string operation.
 func agentInputString(value *string) string {
 	if value == nil {
 		return ""
@@ -964,6 +975,7 @@ func agentInputString(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
+// normalizeAgentBaseURL implements the normalize agent base url operation.
 func normalizeAgentBaseURL(input AgentInput) *string {
 	if normalized := normalizeOptionalString(input.BaseURL); normalized != nil {
 		return normalized
@@ -971,6 +983,7 @@ func normalizeAgentBaseURL(input AgentInput) *string {
 	return normalizeOptionalString(input.BaseURLCamel)
 }
 
+// normalizeAgentMergePolicy implements the normalize agent merge policy operation.
 func normalizeAgentMergePolicy(input AgentInput) *string {
 	value := normalizeOptionalString(input.MergePolicy)
 	if value == nil {

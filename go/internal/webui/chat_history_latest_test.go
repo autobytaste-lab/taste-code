@@ -10,7 +10,9 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
-func TestChatHistoryDTOFromSessionUsesLatestMessagePreview(t *testing.T) {
+// TestChatHistoryDTOFromSessionUsesLatestUserMessagePreview verifies the behavior covered by
+// chat history dto from session uses latest user message preview.
+func TestChatHistoryDTOFromSessionUsesLatestUserMessagePreview(t *testing.T) {
 	sess := sessionpkg.New()
 	sess.SessionID = "chat-latest-preview"
 	sess.CreatedAtMS = 1000
@@ -36,10 +38,42 @@ func TestChatHistoryDTOFromSessionUsesLatestMessagePreview(t *testing.T) {
 		t.Fatalf("title = %q", dto.Title)
 	}
 	if dto.Preview != "latest follow-up should be the preview" {
-		t.Fatalf("preview = %q, want latest message", dto.Preview)
+		t.Fatalf("preview = %q, want latest user message", dto.Preview)
 	}
 }
 
+// TestChatHistoryDTOFromSummaryRejectsAssistantOnlyPreview verifies the behavior covered by chat
+// history dto from summary rejects assistant only preview.
+func TestChatHistoryDTOFromSummaryRejectsAssistantOnlyPreview(t *testing.T) {
+	_, ok := chatHistoryDTOFromSummary(persist.SessionSummary{
+		ID:      "assistant-only-summary",
+		Preview: "assistant response should not become sidebar title",
+	})
+	if ok {
+		t.Fatal("expected summary without a user title to require loading full session")
+	}
+}
+
+// TestChatHistoryDTOFromSessionRejectsAssistantOnlyPreview verifies the behavior covered by chat
+// history dto from session rejects assistant only preview.
+func TestChatHistoryDTOFromSessionRejectsAssistantOnlyPreview(t *testing.T) {
+	sess := sessionpkg.New()
+	sess.SessionID = "assistant-only"
+	if err := sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("assistant response should not appear in sidebar")})); err != nil {
+		t.Fatal(err)
+	}
+
+	_, ok := chatHistoryDTOFromSession(persist.SessionSummary{
+		ID:      sess.SessionID,
+		Preview: "assistant response should not become sidebar title",
+	}, sess)
+	if ok {
+		t.Fatal("expected assistant-only session to be omitted from chat history")
+	}
+}
+
+// TestChatHistorySummariesSortsByLatestActivity verifies the behavior covered by chat history
+// summaries sorts by latest activity.
 func TestChatHistorySummariesSortsByLatestActivity(t *testing.T) {
 	olderCreatedNewerActivity := chatHistoryDTO{
 		ChatID:    "older-created-newer-activity",
@@ -56,6 +90,8 @@ func TestChatHistorySummariesSortsByLatestActivity(t *testing.T) {
 	}
 }
 
+// TestProjectChatHistoryFromFileScansPastInitialMessages verifies the behavior covered by
+// project chat history from file scans past initial messages.
 func TestProjectChatHistoryFromFileScansPastInitialMessages(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "chat.jsonl")

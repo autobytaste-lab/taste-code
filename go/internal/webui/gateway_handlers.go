@@ -12,6 +12,7 @@ import (
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 )
 
+// Server.handleHealth implements the handle health operation for the Server receiver.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -34,6 +35,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Server.handleGatewayStatus implements the handle gateway status operation for the Server receiver.
 func (s *Server) handleGatewayStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
@@ -42,6 +44,8 @@ func (s *Server) handleGatewayStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.currentGatewayStatus(r))
 }
 
+// Server.handleGatewayProjectAction implements the handle gateway project action operation for
+// the Server receiver.
 func (s *Server) handleGatewayProjectAction(w http.ResponseWriter, r *http.Request) {
 	projectID, suffix, ok := parseGatewayProjectPath(r.URL.Path)
 	if !ok || !strings.HasPrefix(suffix, "superpower") {
@@ -73,6 +77,7 @@ func (s *Server) handleGatewayProjectAction(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// parseGatewayProjectPath implements the parse gateway project path operation.
 func parseGatewayProjectPath(path string) (string, string, bool) {
 	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
 	parts := strings.SplitN(trimmed, "/", 2)
@@ -94,6 +99,7 @@ type gatewaySuperpowerStartRequest struct {
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 }
 
+// firstNonEmptySuperpowerScope implements the first non empty superpower scope operation.
 func firstNonEmptySuperpowerScope(values ...string) string {
 	for _, value := range values {
 		if trimmed := strings.TrimSpace(value); trimmed != "" {
@@ -103,6 +109,7 @@ func firstNonEmptySuperpowerScope(values ...string) string {
 	return ""
 }
 
+// superpowerRequestScope implements the superpower request scope operation.
 func superpowerRequestScope(r *http.Request, bodyChatID, bodyWorkspaceRoot string) (string, string) {
 	query := r.URL.Query()
 	chatID := strings.TrimSpace(firstNonEmptySuperpowerScope(bodyChatID, query.Get("chatId"), query.Get("chat_id"), r.Header.Get("X-TasteCode-Chat-ID")))
@@ -110,6 +117,8 @@ func superpowerRequestScope(r *http.Request, bodyChatID, bodyWorkspaceRoot strin
 	return chatID, workspaceRoot
 }
 
+// Server.superpowerStatusForScope implements the superpower status for scope operation for the
+// Server receiver.
 func (s *Server) superpowerStatusForScope(chatID, workspaceRoot string) runtimepkg.SuperpowerPublicStatus {
 	if s.cfg.SuperpowerStatusForChat != nil {
 		return s.cfg.SuperpowerStatusForChat(chatID, workspaceRoot)
@@ -120,6 +129,8 @@ func (s *Server) superpowerStatusForScope(chatID, workspaceRoot string) runtimep
 	return runtimepkg.SuperpowerState{}.PublicStatus()
 }
 
+// Server.setSuperpowerForScope implements the set superpower for scope operation for the
+// Server receiver.
 func (s *Server) setSuperpowerForScope(chatID, workspaceRoot string, state runtimepkg.SuperpowerState) bool {
 	if s.cfg.SetSuperpowerForChat != nil {
 		s.cfg.SetSuperpowerForChat(chatID, workspaceRoot, state)
@@ -132,6 +143,8 @@ func (s *Server) setSuperpowerForScope(chatID, workspaceRoot string, state runti
 	return false
 }
 
+// Server.handleGatewaySuperpowerStart implements the handle gateway superpower start operation
+// for the Server receiver.
 func (s *Server) handleGatewaySuperpowerStart(w http.ResponseWriter, r *http.Request, projectID string) {
 	if s.cfg.SetSuperpower == nil && s.cfg.SetSuperpowerForChat == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
@@ -180,6 +193,8 @@ func (s *Server) handleGatewaySuperpowerStart(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusCreated, projectSuperpowerResponse(projectID, state.PublicStatus()))
 }
 
+// Server.handleGatewaySuperpowerEvents implements the handle gateway superpower events
+// operation for the Server receiver.
 func (s *Server) handleGatewaySuperpowerEvents(w http.ResponseWriter, r *http.Request, projectID string) {
 	if _, ok := w.(http.Flusher); !ok {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
@@ -206,11 +221,14 @@ func (s *Server) handleGatewaySuperpowerEvents(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// Server.currentProjectSuperpowerState implements the current project superpower state
+// operation for the Server receiver.
 func (s *Server) currentProjectSuperpowerState(projectID string, chatID string, workspaceRoot string) map[string]any {
 	state := s.superpowerStatusForScope(chatID, workspaceRoot)
 	return projectSuperpowerResponse(projectID, state)
 }
 
+// projectSuperpowerResponse implements the project superpower response operation.
 func projectSuperpowerResponse(projectID string, state runtimepkg.SuperpowerPublicStatus) map[string]any {
 	body := map[string]any{}
 	data, err := json.Marshal(state)
@@ -230,6 +248,8 @@ func projectSuperpowerResponse(projectID string, state runtimepkg.SuperpowerPubl
 	return body
 }
 
+// Server.publishProjectSuperpowerStatus implements the publish project superpower status
+// operation for the Server receiver.
 func (s *Server) publishProjectSuperpowerStatus(projectID string, state runtimepkg.SuperpowerPublicStatus) {
 	if s.superpowerHub == nil {
 		return
@@ -237,6 +257,8 @@ func (s *Server) publishProjectSuperpowerStatus(projectID string, state runtimep
 	s.superpowerHub.Publish(projectID, projectSuperpowerResponse(projectID, state))
 }
 
+// Server.publishSuperpowerStatusToSubscribers implements the publish superpower status to
+// subscribers operation for the Server receiver.
 func (s *Server) publishSuperpowerStatusToSubscribers(state runtimepkg.SuperpowerPublicStatus) {
 	if s.superpowerHub == nil {
 		return
@@ -246,6 +268,7 @@ func (s *Server) publishSuperpowerStatusToSubscribers(state runtimepkg.Superpowe
 	})
 }
 
+// Server.currentGatewayStatus implements the current gateway status operation for the Server receiver.
 func (s *Server) currentGatewayStatus(r *http.Request) gatewayStatusResponse {
 	pairing := s.currentPairingResponse(r, false)
 	publicURL := strings.TrimSpace(pairing.PublicURL)
@@ -282,6 +305,7 @@ func (s *Server) currentGatewayStatus(r *http.Request) gatewayStatusResponse {
 	}
 }
 
+// Server.handleSession implements the handle session operation for the Server receiver.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)

@@ -30,7 +30,7 @@ class _StandaloneChatRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    item.title,
+                    item.promptSummary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -41,16 +41,6 @@ class _StandaloneChatRow extends StatelessWidget {
                       fontWeight: tcAppFontWeight,
                     ),
                   ),
-                  if (item.preview.trim().isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      item.preview,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: context.tcPalette.muted, fontSize: 12),
-                    ),
-                  ],
                   _ConversationStatusLine(item: item),
                 ],
               ),
@@ -410,7 +400,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title,
+                      item.promptSummary,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -419,16 +409,6 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                         fontWeight: tcAppFontWeight,
                       ),
                     ),
-                    if (item.preview.trim().isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        item.preview,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: context.tcPalette.muted, fontSize: 12),
-                      ),
-                    ],
                     _ConversationStatusLine(item: item),
                   ],
                 ),

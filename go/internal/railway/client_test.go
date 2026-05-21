@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestBeginAuthCreatesPKCEURLAndPendingState verifies the behavior covered by begin auth
+// creates pkceurl and pending state.
 func TestBeginAuthCreatesPKCEURLAndPendingState(t *testing.T) {
 	client := NewClient(DefaultStorePath(t.TempDir()))
 
@@ -38,6 +40,8 @@ func TestBeginAuthCreatesPKCEURLAndPendingState(t *testing.T) {
 	}
 }
 
+// TestStatusReportsDisconnectedWithoutToken verifies the behavior covered by status reports
+// disconnected without token.
 func TestStatusReportsDisconnectedWithoutToken(t *testing.T) {
 	t.Setenv("RAILWAY_API_TOKEN", "")
 	client := NewClient(DefaultStorePath(t.TempDir()))
@@ -48,6 +52,8 @@ func TestStatusReportsDisconnectedWithoutToken(t *testing.T) {
 	}
 }
 
+// TestStatusUsesTasteCodeManagedEnvToken verifies the behavior covered by status uses taste
+// code managed env token.
 func TestStatusUsesTasteCodeManagedEnvToken(t *testing.T) {
 	t.Setenv("RAILWAY_API_TOKEN", "managed-token")
 	client := NewClient(DefaultStorePath(t.TempDir()))
@@ -58,6 +64,7 @@ func TestStatusUsesTasteCodeManagedEnvToken(t *testing.T) {
 	}
 }
 
+// TestGraphQLUsesStoredBearerToken verifies the behavior covered by graph ql uses stored bearer token.
 func TestGraphQLUsesStoredBearerToken(t *testing.T) {
 	t.Setenv("RAILWAY_API_TOKEN", "")
 	var gotAuth string

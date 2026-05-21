@@ -22,6 +22,8 @@ const (
 	llmContextCapsuleMaxTokens      = 1_600
 )
 
+// ConversationRuntime.generateLLMContextCapsule implements the generate llm context capsule
+// operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) generateLLMContextCapsule(ctx context.Context, signal ContextTaskSignal, decision ContextCompactionDecision, ledgerSummary string, compactedMessages []types.ConversationMessage) string {
 	if r == nil || r.apiClient == nil || !llmContextCapsulesEnabled() || len(compactedMessages) == 0 {
 		return ""
@@ -59,6 +61,7 @@ func (r *ConversationRuntime) generateLLMContextCapsule(ctx context.Context, sig
 	return capsule
 }
 
+// llmContextCapsulesEnabled implements the llm context capsules enabled operation.
 func llmContextCapsulesEnabled() bool {
 	value := strings.ToLower(strings.TrimSpace(os.Getenv(llmContextCapsulesEnvVar)))
 	switch value {
@@ -69,6 +72,7 @@ func llmContextCapsulesEnabled() bool {
 	}
 }
 
+// llmContextCapsuleTimeout implements the llm context capsule timeout operation.
 func llmContextCapsuleTimeout() time.Duration {
 	value := strings.TrimSpace(os.Getenv(llmContextCapsuleTimeoutEnvVar))
 	if value == "" {
@@ -84,6 +88,7 @@ func llmContextCapsuleTimeout() time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
+// llmContextCapsuleSystemPrompt implements the llm context capsule system prompt operation.
 func llmContextCapsuleSystemPrompt() string {
 	return strings.Join([]string{
 		"You write compact continuation capsules for coding-agent conversations.",
@@ -94,6 +99,7 @@ func llmContextCapsuleSystemPrompt() string {
 	}, "\n")
 }
 
+// buildLLMContextCapsulePrompt implements the build llm context capsule prompt operation.
 func buildLLMContextCapsulePrompt(signal ContextTaskSignal, decision ContextCompactionDecision, ledgerSummary string, messages []types.ConversationMessage) string {
 	var sb strings.Builder
 	sb.WriteString("Create a context capsule for the transcript ranges that are about to be compacted.\n")
@@ -126,6 +132,7 @@ func buildLLMContextCapsulePrompt(signal ContextTaskSignal, decision ContextComp
 	return sb.String()
 }
 
+// renderMessagesForLLMContextCapsule implements the render messages for llm context capsule operation.
 func renderMessagesForLLMContextCapsule(messages []types.ConversationMessage, maxChars int) string {
 	if maxChars <= 0 {
 		maxChars = llmContextCapsuleMaxInputChars
@@ -146,6 +153,7 @@ func renderMessagesForLLMContextCapsule(messages []types.ConversationMessage, ma
 	return sb.String()
 }
 
+// summarizeBlocksForCapsule implements the summarize blocks for capsule operation.
 func summarizeBlocksForCapsule(blocks []types.ContentBlock) string {
 	var parts []string
 	for _, block := range blocks {
@@ -167,6 +175,7 @@ func summarizeBlocksForCapsule(blocks []types.ContentBlock) string {
 	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
+// headTailForCapsule implements the head tail for capsule operation.
 func headTailForCapsule(text string, maxChars int) string {
 	if maxChars <= 0 {
 		return ""
@@ -183,6 +192,7 @@ func headTailForCapsule(text string, maxChars int) string {
 	return string(runes[:head]) + "\n...[omitted for capsule prompt]...\n" + string(runes[len(runes)-tail:])
 }
 
+// sanitizeLLMContextCapsule implements the sanitize llm context capsule operation.
 func sanitizeLLMContextCapsule(text string) string {
 	text = strings.TrimSpace(text)
 	text = strings.TrimPrefix(text, "```text")
@@ -195,6 +205,7 @@ func sanitizeLLMContextCapsule(text string) string {
 	return text
 }
 
+// validLLMContextCapsule implements the valid llm context capsule operation.
 func validLLMContextCapsule(text string) bool {
 	if text == "" || len([]rune(text)) > llmContextCapsuleMaxOutputChars {
 		return false
@@ -218,6 +229,7 @@ func validLLMContextCapsule(text string) bool {
 	return matched >= 3
 }
 
+// compactedMessagesForCapsule implements the compacted messages for capsule operation.
 func compactedMessagesForCapsule(messages []types.ConversationMessage, start, end int, preserveRanges []session.MessageRange) []types.ConversationMessage {
 	if start < 0 {
 		start = 0
@@ -249,6 +261,8 @@ func compactedMessagesForCapsule(messages []types.ConversationMessage, start, en
 	return out
 }
 
+// ConversationRuntime.sessionIDForLog implements the session id for log operation for the
+// ConversationRuntime receiver.
 func (r *ConversationRuntime) sessionIDForLog() string {
 	if r == nil || r.session == nil {
 		return ""

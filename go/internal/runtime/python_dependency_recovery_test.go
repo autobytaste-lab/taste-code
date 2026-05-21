@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestDetectPythonDependencyIssueQuartz verifies the behavior covered by detect python
+// dependency issue quartz.
 func TestDetectPythonDependencyIssueQuartz(t *testing.T) {
 	t.Parallel()
 	stderr := "Traceback (most recent call last):\n  File \"x.py\", line 1, in <module>\nModuleNotFoundError: No module named 'Quartz'"
@@ -26,6 +28,8 @@ func TestDetectPythonDependencyIssueQuartz(t *testing.T) {
 	}
 }
 
+// TestDetectPythonDependencyIssuePIL verifies the behavior covered by detect python dependency
+// issue pil.
 func TestDetectPythonDependencyIssuePIL(t *testing.T) {
 	t.Parallel()
 	issue := detectPythonDependencyIssue("ModuleNotFoundError: No module named 'PIL'")
@@ -37,6 +41,8 @@ func TestDetectPythonDependencyIssuePIL(t *testing.T) {
 	}
 }
 
+// TestDetectPythonDependencyIssueUnknown verifies the behavior covered by detect python
+// dependency issue unknown.
 func TestDetectPythonDependencyIssueUnknown(t *testing.T) {
 	t.Parallel()
 	issue := detectPythonDependencyIssue("ImportError: No module named example_missing_pkg")
@@ -51,6 +57,8 @@ func TestDetectPythonDependencyIssueUnknown(t *testing.T) {
 	}
 }
 
+// TestDetectPythonDependencyIssueNonDependencyError verifies the behavior covered by detect
+// python dependency issue non dependency error.
 func TestDetectPythonDependencyIssueNonDependencyError(t *testing.T) {
 	t.Parallel()
 	if issue := detectPythonDependencyIssue("ValueError: nope"); issue != nil {
@@ -58,6 +66,8 @@ func TestDetectPythonDependencyIssueNonDependencyError(t *testing.T) {
 	}
 }
 
+// TestBuildPythonSandboxPlanUsesWorkspaceLocalEnv verifies the behavior covered by build
+// python sandbox plan uses workspace local env.
 func TestBuildPythonSandboxPlanUsesWorkspaceLocalEnv(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -77,6 +87,8 @@ func TestBuildPythonSandboxPlanUsesWorkspaceLocalEnv(t *testing.T) {
 	}
 }
 
+// TestBuildPythonSandboxPlanRejectsUnsafePackage verifies the behavior covered by build python
+// sandbox plan rejects unsafe package.
 func TestBuildPythonSandboxPlanRejectsUnsafePackage(t *testing.T) {
 	t.Parallel()
 	_, err := buildPythonSandboxPlan(t.TempDir(), "runtime-tools", []string{"good;rm -rf /"})
@@ -85,6 +97,7 @@ func TestBuildPythonSandboxPlanRejectsUnsafePackage(t *testing.T) {
 	}
 }
 
+// TestAffirmativeApproval verifies the behavior covered by affirmative approval.
 func TestAffirmativeApproval(t *testing.T) {
 	t.Parallel()
 	for _, value := range []string{"yes", "Approve", "allow", "ok", `{"answer":"yes"}`} {
@@ -99,6 +112,7 @@ func TestAffirmativeApproval(t *testing.T) {
 	}
 }
 
+// TestWritePythonSandboxMetadata verifies the behavior covered by write python sandbox metadata.
 func TestWritePythonSandboxMetadata(t *testing.T) {
 	t.Parallel()
 	envDir := t.TempDir()
@@ -115,6 +129,8 @@ func TestWritePythonSandboxMetadata(t *testing.T) {
 	}
 }
 
+// TestTryRecoverPythonREPLDependencyNoApprovalHandler verifies the behavior covered by try
+// recover python repl dependency no approval handler.
 func TestTryRecoverPythonREPLDependencyNoApprovalHandler(t *testing.T) {
 	t.Parallel()
 	exec := NewToolExecutor(t.TempDir()).(*toolExecutor)

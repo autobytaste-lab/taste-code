@@ -93,6 +93,7 @@ func SearchWebOutput(input WebSearchInput) (*WebSearchOutput, error) {
 	}, nil
 }
 
+// searchWebResults implements the search web results operation.
 func searchWebResults(input WebSearchInput) ([]SearchResult, time.Duration, error) {
 	started := time.Now()
 	searchURL, err := buildSearchURL(input.Query)
@@ -127,6 +128,7 @@ func searchWebResults(input WebSearchInput) ([]SearchResult, time.Duration, erro
 	return results, time.Since(started), nil
 }
 
+// readLimitedWebBody implements the read limited web body operation.
 func readLimitedWebBody(r io.Reader) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(r, maxWebResponseBytes+1))
 	if err != nil {
@@ -145,6 +147,7 @@ type SearchResult struct {
 	Snippet string `json:"snippet"`
 }
 
+// webSearchSummary implements the web search summary operation.
 func webSearchSummary(query string, results []SearchResult) string {
 	if len(results) == 0 {
 		return fmt.Sprintf("No web search results matched the query %q.", query)
@@ -161,6 +164,7 @@ func webSearchSummary(query string, results []SearchResult) string {
 	return b.String()
 }
 
+// buildSearchURL implements the build search url operation.
 func buildSearchURL(query string) (string, error) {
 	base := os.Getenv("TASTECODE_WEB_SEARCH_BASE_URL")
 	if base == "" {
@@ -179,6 +183,7 @@ func buildSearchURL(query string) (string, error) {
 	return parsed.String(), nil
 }
 
+// extractSearchHits implements the extract search hits operation.
 func extractSearchHits(html string) []SearchResult {
 	var hits []SearchResult
 	remaining := html
@@ -222,6 +227,7 @@ func extractSearchHits(html string) []SearchResult {
 	return hits
 }
 
+// extractDuckDuckGoSnippet implements the extract duck duck go snippet operation.
 func extractDuckDuckGoSnippet(afterAnchor string) string {
 	nextResultIdx := strings.Index(afterAnchor, "result__a")
 	searchArea := afterAnchor
@@ -246,6 +252,7 @@ func extractDuckDuckGoSnippet(afterAnchor string) string {
 	return strings.TrimSpace(extractText(afterTag[:endIdx]))
 }
 
+// extractGenericSearchLinks implements the extract generic search links operation.
 func extractGenericSearchLinks(html string) []SearchResult {
 	var hits []SearchResult
 	remaining := html
@@ -291,6 +298,7 @@ func extractGenericSearchLinks(html string) []SearchResult {
 	return hits
 }
 
+// extractQuotedValue implements the extract quoted value operation.
 func extractQuotedValue(input string) (string, string, bool) {
 	if input == "" {
 		return "", "", false
@@ -307,6 +315,7 @@ func extractQuotedValue(input string) (string, string, bool) {
 	return rest[:end], rest[end+1:], true
 }
 
+// decodeDuckDuckGoRedirect implements the decode duck duck go redirect operation.
 func decodeDuckDuckGoRedirect(raw string) (string, bool) {
 	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
 		return decodeHTMLEntities(raw), true
@@ -331,6 +340,7 @@ func decodeDuckDuckGoRedirect(raw string) (string, bool) {
 	return joined, true
 }
 
+// filterSearchResultsByDomain implements the filter search results by domain operation.
 func filterSearchResultsByDomain(results []SearchResult, allowedDomains, blockedDomains []string) []SearchResult {
 	if len(allowedDomains) == 0 && len(blockedDomains) == 0 {
 		return results
@@ -352,6 +362,7 @@ func filterSearchResultsByDomain(results []SearchResult, allowedDomains, blocked
 	return filtered
 }
 
+// searchResultHost implements the search result host operation.
 func searchResultHost(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Hostname() == "" {
@@ -360,6 +371,7 @@ func searchResultHost(raw string) string {
 	return strings.ToLower(parsed.Hostname())
 }
 
+// matchesDomainList implements the matches domain list operation.
 func matchesDomainList(host string, domains []string) bool {
 	for _, domain := range domains {
 		normalized := normalizeSearchDomain(domain)
@@ -370,6 +382,7 @@ func matchesDomainList(host string, domains []string) bool {
 	return false
 }
 
+// normalizeSearchDomain implements the normalize search domain operation.
 func normalizeSearchDomain(domain string) string {
 	domain = strings.TrimSpace(domain)
 	if domain == "" {
@@ -383,6 +396,7 @@ func normalizeSearchDomain(domain string) string {
 	return strings.ToLower(domain)
 }
 
+// dedupeSearchResults implements the dedupe search results operation.
 func dedupeSearchResults(results []SearchResult) []SearchResult {
 	seen := make(map[string]bool, len(results))
 	deduped := make([]SearchResult, 0, len(results))
@@ -396,6 +410,7 @@ func dedupeSearchResults(results []SearchResult) []SearchResult {
 	return deduped
 }
 
+// decodeHTMLEntities implements the decode html entities operation.
 func decodeHTMLEntities(input string) string {
 	input = strings.ReplaceAll(input, "&amp;", "&")
 	input = strings.ReplaceAll(input, "&lt;", "<")
@@ -427,6 +442,7 @@ func extractText(html string) string {
 	return result
 }
 
+// stripTag implements the strip tag operation.
 func stripTag(s, tag string) string {
 	start := 0
 	for {
@@ -447,6 +463,7 @@ func stripTag(s, tag string) string {
 	return s
 }
 
+// findTagStart implements the find tag start operation.
 func findTagStart(s, tag string) int {
 	idx := strings.Index(s, "<"+tag)
 	if idx < 0 {
@@ -455,6 +472,7 @@ func findTagStart(s, tag string) int {
 	return idx
 }
 
+// stripTags implements the strip tags operation.
 func stripTags(s string) string {
 	var result []byte
 	inTag := false
@@ -476,6 +494,7 @@ func stripTags(s string) string {
 	return string(result)
 }
 
+// normalizeWhitespace implements the normalize whitespace operation.
 func normalizeWhitespace(s string) string {
 	var result []rune
 	lastWasSpace := false

@@ -9,6 +9,8 @@ import (
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 )
 
+// TestPluginToolsFromManifestsAdvertisesAndExecutes verifies the behavior covered by plugin
+// tools from manifests advertises and executes.
 func TestPluginToolsFromManifestsAdvertisesAndExecutes(t *testing.T) {
 	root := t.TempDir()
 	workspace := t.TempDir()
@@ -48,6 +50,8 @@ func TestPluginToolsFromManifestsAdvertisesAndExecutes(t *testing.T) {
 	}
 }
 
+// TestPluginToolsFromManifestsSkipsBuiltinToolConflicts verifies the behavior covered by
+// plugin tools from manifests skips builtin tool conflicts.
 func TestPluginToolsFromManifestsSkipsBuiltinToolConflicts(t *testing.T) {
 	tools := PluginToolsFromManifestsForWorkspace([]*pluginpkg.PluginTool{{
 		PluginID:    "video@bundled",
@@ -62,6 +66,7 @@ func TestPluginToolsFromManifestsSkipsBuiltinToolConflicts(t *testing.T) {
 	}
 }
 
+// assertBundledPluginAdvertises implements the assert bundled plugin advertises operation.
 func assertBundledPluginAdvertises(t *testing.T, pluginID, toolName, permission string) {
 	t.Helper()
 	root := filepath.Join("..", "..", "plugins")
@@ -103,18 +108,26 @@ func assertBundledPluginAdvertises(t *testing.T, pluginID, toolName, permission 
 	t.Fatalf("%s plugin tool was not advertised to runtime; tools=%#v", toolName, tools)
 }
 
+// TestBundledHiggsfieldPluginToolAdvertisesToRuntime verifies the behavior covered by bundled
+// higgsfield plugin tool advertises to runtime.
 func TestBundledHiggsfieldPluginToolAdvertisesToRuntime(t *testing.T) {
 	assertBundledPluginAdvertises(t, "higgsfield@bundled", "higgsfield", "read-only")
 }
 
+// TestBundledEspressifPluginToolAdvertisesToRuntime verifies the behavior covered by bundled
+// espressif plugin tool advertises to runtime.
 func TestBundledEspressifPluginToolAdvertisesToRuntime(t *testing.T) {
 	assertBundledPluginAdvertises(t, "espressif@bundled", "espressif_docs", "workspace-write")
 }
 
+// TestBundledGitHubPluginToolAdvertisesToRuntime verifies the behavior covered by bundled git
+// hub plugin tool advertises to runtime.
 func TestBundledGitHubPluginToolAdvertisesToRuntime(t *testing.T) {
 	assertBundledPluginAdvertises(t, "github@bundled", "github", "read-only")
 }
 
+// TestBundledFirecrawlPluginToolAdvertisesToRuntime verifies the behavior covered by bundled
+// firecrawl plugin tool advertises to runtime.
 func TestBundledFirecrawlPluginToolAdvertisesToRuntime(t *testing.T) {
 	assertBundledPluginAdvertises(t, "firecrawl@bundled", "firecrawl", "read-only")
 }

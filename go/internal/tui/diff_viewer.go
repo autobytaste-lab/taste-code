@@ -33,6 +33,7 @@ func ColorizeGitDiff(text string) string {
 	return string(out)
 }
 
+// diffLineStyle implements the diff line style operation.
 func diffLineStyle(line string) string {
 	if strings.HasPrefix(line, "@@") || isDiffMetaPrefix(line) {
 		return cyanBold + line + reset
@@ -46,6 +47,7 @@ func diffLineStyle(line string) string {
 	return dim + line + reset
 }
 
+// isDiffMetaPrefix implements the is diff meta prefix operation.
 func isDiffMetaPrefix(line string) bool {
 	prefixes := []string{
 		"+++ ", "--- ", "diff --git ", "index ",

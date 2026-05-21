@@ -11,6 +11,7 @@ type WorkerManager struct {
 	clock Clock
 }
 
+// NewWorkerManager constructs and returns worker manager.
 func NewWorkerManager(repo Repository, clock Clock) *WorkerManager {
 	if clock == nil {
 		clock = time.Now
@@ -18,6 +19,7 @@ func NewWorkerManager(repo Repository, clock Clock) *WorkerManager {
 	return &WorkerManager{repo: repo, clock: clock}
 }
 
+// WorkerManager.EnsureWorker implements the ensure worker operation for the WorkerManager receiver.
 func (m *WorkerManager) EnsureWorker(ctx context.Context, projectID ProjectID) (WorkerRecord, error) {
 	workers, err := m.repo.ListWorkers(ctx)
 	if err != nil {
@@ -34,6 +36,8 @@ func (m *WorkerManager) EnsureWorker(ctx context.Context, projectID ProjectID) (
 	return worker, m.repo.SaveWorker(ctx, worker)
 }
 
+// WorkerManager.StopIdleForMemoryPressure stops idle for memory pressure for the WorkerManager
+// receiver.
 func (m *WorkerManager) StopIdleForMemoryPressure(ctx context.Context, maxStops int) (int, error) {
 	if maxStops <= 0 {
 		return 0, nil

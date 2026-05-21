@@ -37,10 +37,20 @@ type ContextBackupMetadata struct {
 	MessageCount       int    `json:"message_count"`
 }
 
+// ContextBackupBaseDir returns the workspace-local directory that stores
+// pre-compaction context snapshots. Backups live under the workspace instead of
+// the global session store so they are easy to inspect, copy, or delete with the
+// project that produced them.
 func ContextBackupBaseDir(workspaceRoot string) string {
 	return filepath.Join(workspaceRoot, ".tastecode", "context-backups")
 }
 
+// ListContextBackups returns metadata for saved context backups, newest first.
+//
+// When sessionID is provided, only that session's backup directory is scanned.
+// When it is empty, all session-* backup directories in the workspace are
+// searched. The returned metadata intentionally excludes message bodies so CLI
+// list commands can display backup history without loading entire transcripts.
 func ListContextBackups(workspaceRoot string, sessionID string) ([]ContextBackupMetadata, error) {
 	baseDir := ContextBackupBaseDir(workspaceRoot)
 	var paths []string
@@ -96,6 +106,10 @@ func ListContextBackups(workspaceRoot string, sessionID string) ([]ContextBackup
 	return metadata, nil
 }
 
+// ReadContextBackupMetadata loads the lightweight, display-safe fields from a
+// backup file. It avoids unmarshalling full conversation messages unless the
+// stored message_count is missing and the count must be recovered for older
+// backup files.
 func ReadContextBackupMetadata(path string) (ContextBackupMetadata, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -135,6 +149,9 @@ func ReadContextBackupMetadata(path string) (ContextBackupMetadata, error) {
 	}, nil
 }
 
+// ReadContextBackupSnapshot loads a full backup, including conversation
+// messages, for restore operations. It backfills MessageCount for snapshots
+// produced before the explicit message_count field existed.
 func ReadContextBackupSnapshot(path string) (*ContextBackupSnapshot, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -150,6 +167,9 @@ func ReadContextBackupSnapshot(path string) (*ContextBackupSnapshot, error) {
 	return &snapshot, nil
 }
 
+// FindContextBackup resolves a user-provided backup identifier to metadata.
+// The identifier may be the short backup ID, the full backup path, or a suffix
+// of the path, matching the forms commonly copied from list command output.
 func FindContextBackup(workspaceRoot string, sessionID string, id string) (ContextBackupMetadata, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -167,6 +187,11 @@ func FindContextBackup(workspaceRoot string, sessionID string, id string) (Conte
 	return ContextBackupMetadata{}, fmt.Errorf("context backup %q not found", id)
 }
 
+// RestoreContextBackup replaces the session transcript with the messages from a
+// backup snapshot. Restored messages are passed through the same repair pipeline
+// used when loading sessions so malformed tool-use/tool-result pairs do not get
+// reintroduced, and prior compaction metadata is cleared because the transcript
+// is no longer compacted.
 func RestoreContextBackup(sess *Session, snapshot *ContextBackupSnapshot) error {
 	if sess == nil {
 		return fmt.Errorf("session is nil")
@@ -182,6 +207,7 @@ func RestoreContextBackup(sess *Session, snapshot *ContextBackupSnapshot) error 
 	return nil
 }
 
+// sanitizeContextBackupComponent implements the sanitize context backup component operation.
 func sanitizeContextBackupComponent(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {

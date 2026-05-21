@@ -121,6 +121,7 @@ func SummaryLinesForModel(label, model string, u types.TokenUsage) []string {
 	}
 }
 
+// estimateCost implements the estimate cost operation.
 func estimateCost(pricing *ModelPricing, u types.TokenUsage) UsageCostEstimate {
 	if pricing == nil {
 		return EstimateCostUSD(u)
@@ -128,6 +129,7 @@ func estimateCost(pricing *ModelPricing, u types.TokenUsage) UsageCostEstimate {
 	return EstimateCostUSDWithPricing(u, *pricing)
 }
 
+// costForTokens implements the cost for tokens operation.
 func costForTokens(tokens uint32, usdPerMillion float64) float64 {
 	return float64(tokens) / 1_000_000.0 * usdPerMillion
 }

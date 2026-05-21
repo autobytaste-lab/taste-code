@@ -126,6 +126,7 @@ type ContextLedger struct {
 	PreservedTokens int
 }
 
+// BuildContextTaskSignal builds the data needed by context task signal.
 func BuildContextTaskSignal(query string) ContextTaskSignal {
 	trimmed := strings.TrimSpace(query)
 	lower := strings.ToLower(trimmed)
@@ -142,6 +143,7 @@ func BuildContextTaskSignal(query string) ContextTaskSignal {
 	return signal
 }
 
+// ForecastContextBudget implements the forecast context budget operation.
 func ForecastContextBudget(signal ContextTaskSignal, currentTokens, modelContextWindow, maxOutputTokens int) ContextBudgetForecast {
 	if modelContextWindow <= 0 {
 		modelContextWindow = defaultUnknownContextWindowTokens
@@ -186,6 +188,7 @@ func ForecastContextBudget(signal ContextTaskSignal, currentTokens, modelContext
 	}
 }
 
+// DecideProactiveCompaction implements the decide proactive compaction operation.
 func DecideProactiveCompaction(signal ContextTaskSignal, forecast ContextBudgetForecast, compactableTokens, totalTokens int, oldSimilarity, recentSimilarity float64, taskShift bool) ContextCompactionDecision {
 	decision := ContextCompactionDecision{
 		Kind:                   ContextCompactionNoOp,
@@ -244,6 +247,7 @@ func DecideProactiveCompaction(signal ContextTaskSignal, forecast ContextBudgetF
 	return decision
 }
 
+// ScoreContextRanges implements the score context ranges operation.
 func ScoreContextRanges(messages []types.ConversationMessage, start, end int, signal ContextTaskSignal, taskTerms map[string]struct{}) []ContextRangeScore {
 	if start < 0 {
 		start = 0
@@ -285,6 +289,7 @@ func ScoreContextRanges(messages []types.ConversationMessage, start, end int, si
 	return scores
 }
 
+// contextRangeEnd implements the context range end operation.
 func contextRangeEnd(messages []types.ConversationMessage, start, end int) int {
 	if start >= end {
 		return end
@@ -303,6 +308,7 @@ func contextRangeEnd(messages []types.ConversationMessage, start, end int) int {
 	return j
 }
 
+// graphRangeScore implements the graph range score operation.
 func graphRangeScore(terms map[string]struct{}, graphTerms map[string]struct{}) float64 {
 	if len(terms) == 0 || len(graphTerms) == 0 {
 		return 0
@@ -314,6 +320,7 @@ func graphRangeScore(terms map[string]struct{}, graphTerms map[string]struct{}) 
 	return float64(overlap) / float64(len(graphTerms))
 }
 
+// fileMentionRangeScore implements the file mention range score operation.
 func fileMentionRangeScore(lowerText string, signal ContextTaskSignal) float64 {
 	var needles []string
 	needles = append(needles, signal.Files...)
@@ -343,6 +350,7 @@ func fileMentionRangeScore(lowerText string, signal ContextTaskSignal) float64 {
 	return float64(matched) / float64(len(seen))
 }
 
+// recencyRangeScore implements the recency range score operation.
 func recencyRangeScore(index, start, end int) float64 {
 	width := end - start
 	if width <= 1 {
@@ -355,6 +363,7 @@ func recencyRangeScore(index, start, end int) float64 {
 	return (float64(position) / float64(width-1)) * 0.1
 }
 
+// toolEvidenceRangeScore implements the tool evidence range score operation.
 func toolEvidenceRangeScore(messages []types.ConversationMessage, kind ContextTaskKind) float64 {
 	score := 0.0
 	for _, msg := range messages {
@@ -378,6 +387,7 @@ func toolEvidenceRangeScore(messages []types.ConversationMessage, kind ContextTa
 	return score
 }
 
+// selectContextPreserveRanges implements the select context preserve ranges operation.
 func selectContextPreserveRanges(scores []ContextRangeScore, compactableTokens int) []session.MessageRange {
 	var candidates []ContextRangeScore
 	for _, score := range scores {
@@ -413,6 +423,7 @@ func selectContextPreserveRanges(scores []ContextRangeScore, compactableTokens i
 	return selected
 }
 
+// BuildContextLedger builds the data needed by context ledger.
 func BuildContextLedger(messages []types.ConversationMessage, scores []ContextRangeScore, signal ContextTaskSignal, compactableTokens int, forecast ContextBudgetForecast) ContextLedger {
 	ledger := ContextLedger{
 		Entries:        make([]ContextLedgerEntry, 0, len(scores)),
@@ -439,6 +450,7 @@ func BuildContextLedger(messages []types.ConversationMessage, scores []ContextRa
 	return ledger
 }
 
+// SelectContextLedgerPreserveRanges implements the select context ledger preserve ranges operation.
 func SelectContextLedgerPreserveRanges(ledger ContextLedger) ([]session.MessageRange, ContextLedger) {
 	if len(ledger.Entries) == 0 || ledger.PreserveBudget <= 0 {
 		return nil, ledger
@@ -509,6 +521,7 @@ func SelectContextLedgerPreserveRanges(ledger ContextLedger) ([]session.MessageR
 	return selected, ledger
 }
 
+// ContextLedger.Summary implements the summary operation for the ContextLedger receiver.
 func (l ContextLedger) Summary() string {
 	if len(l.Entries) == 0 {
 		return ""
@@ -537,6 +550,7 @@ func (l ContextLedger) Summary() string {
 	return strings.Join(parts, ", ")
 }
 
+// contextLedgerPreserveBudget implements the context ledger preserve budget operation.
 func contextLedgerPreserveBudget(compactableTokens int, forecast ContextBudgetForecast, signal ContextTaskSignal) int {
 	if compactableTokens <= 0 {
 		return 0
@@ -555,6 +569,7 @@ func contextLedgerPreserveBudget(compactableTokens int, forecast ContextBudgetFo
 	return minInt(compactableTokens, budget)
 }
 
+// classifyContextLedgerZone implements the classify context ledger zone operation.
 func classifyContextLedgerZone(score ContextRangeScore, lowerText string, signal ContextTaskSignal) ContextLedgerZone {
 	if score.FileMentionScore > 0 || score.GraphScore >= 0.08 || contextTextMentionsSignal(lowerText, signal) {
 		return ContextLedgerActiveCode
@@ -571,6 +586,7 @@ func classifyContextLedgerZone(score ContextRangeScore, lowerText string, signal
 	return ContextLedgerBackgroundHistory
 }
 
+// contextTextMentionsSignal implements the context text mentions signal operation.
 func contextTextMentionsSignal(lowerText string, signal ContextTaskSignal) bool {
 	for _, values := range [][]string{signal.Files, signal.Symbols, signal.Mentions} {
 		for _, value := range values {
@@ -583,6 +599,7 @@ func contextTextMentionsSignal(lowerText string, signal ContextTaskSignal) bool 
 	return false
 }
 
+// contextLedgerZoneBudget implements the context ledger zone budget operation.
 func contextLedgerZoneBudget(zone ContextLedgerZone, totalBudget int) int {
 	if totalBudget <= 0 {
 		return 0
@@ -601,6 +618,7 @@ func contextLedgerZoneBudget(zone ContextLedgerZone, totalBudget int) int {
 	}
 }
 
+// contextLedgerZonePriority implements the context ledger zone priority operation.
 func contextLedgerZonePriority(zone ContextLedgerZone) int {
 	switch zone {
 	case ContextLedgerActiveCode:
@@ -616,10 +634,13 @@ func contextLedgerZonePriority(zone ContextLedgerZone) int {
 	}
 }
 
+// contextLedgerPriorityZone implements the context ledger priority zone operation.
 func contextLedgerPriorityZone(zone ContextLedgerZone) bool {
 	return zone == ContextLedgerActiveCode || zone == ContextLedgerRecentEvidence || zone == ContextLedgerDecisionMemory
 }
 
+// contextLedgerHasSelectedPriorityZone implements the context ledger has selected priority
+// zone operation.
 func contextLedgerHasSelectedPriorityZone(entries []ContextLedgerEntry, selectedByStart map[int]bool) bool {
 	for _, entry := range entries {
 		if selectedByStart[entry.Start] && contextLedgerPriorityZone(entry.Zone) {
@@ -629,6 +650,7 @@ func contextLedgerHasSelectedPriorityZone(entries []ContextLedgerEntry, selected
 	return false
 }
 
+// contextLedgerZoneOrder implements the context ledger zone order operation.
 func contextLedgerZoneOrder() []ContextLedgerZone {
 	return []ContextLedgerZone{
 		ContextLedgerActiveCode,
@@ -639,6 +661,7 @@ func contextLedgerZoneOrder() []ContextLedgerZone {
 	}
 }
 
+// messageHasToolUse implements the message has tool use operation.
 func messageHasToolUse(msg types.ConversationMessage) bool {
 	for _, block := range msg.Blocks {
 		if block.Type == "tool_use" {
@@ -648,6 +671,8 @@ func messageHasToolUse(msg types.ConversationMessage) bool {
 	return false
 }
 
+// ConversationRuntime.maybeProactiveContextCompaction implements the maybe proactive context
+// compaction operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) maybeProactiveContextCompaction(ctx context.Context, userInput string) bool {
 	if r == nil || r.session == nil {
 		return false
@@ -809,6 +834,8 @@ func (r *ConversationRuntime) maybeProactiveContextCompaction(ctx context.Contex
 	return true
 }
 
+// ConversationRuntime.recordPreflightCompactionEvent implements the record preflight
+// compaction event operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) recordPreflightCompactionEvent(event *types.AutoCompactionEvent) {
 	if r == nil || event == nil {
 		return
@@ -819,6 +846,8 @@ func (r *ConversationRuntime) recordPreflightCompactionEvent(event *types.AutoCo
 	r.preflightAutoCompaction = mergeAutoCompactionEvents(r.preflightAutoCompaction, event)
 }
 
+// ConversationRuntime.traceContextCompaction implements the trace context compaction operation
+// for the ConversationRuntime receiver.
 func (r *ConversationRuntime) traceContextCompaction(stage string, event *types.AutoCompactionEvent) {
 	if r == nil || event == nil {
 		return
@@ -849,6 +878,7 @@ func (r *ConversationRuntime) traceContextCompaction(stage string, event *types.
 	)
 }
 
+// mergeAutoCompactionEvents implements the merge auto compaction events operation.
 func mergeAutoCompactionEvents(left, right *types.AutoCompactionEvent) *types.AutoCompactionEvent {
 	if left == nil {
 		return cloneAutoCompactionEvent(right)
@@ -877,6 +907,7 @@ func mergeAutoCompactionEvents(left, right *types.AutoCompactionEvent) *types.Au
 	return &merged
 }
 
+// cloneAutoCompactionEvent implements the clone auto compaction event operation.
 func cloneAutoCompactionEvent(event *types.AutoCompactionEvent) *types.AutoCompactionEvent {
 	if event == nil {
 		return nil
@@ -885,6 +916,7 @@ func cloneAutoCompactionEvent(event *types.AutoCompactionEvent) *types.AutoCompa
 	return &cloned
 }
 
+// joinEventField implements the join event field operation.
 func joinEventField(left, right string) string {
 	left = strings.TrimSpace(left)
 	right = strings.TrimSpace(right)
@@ -897,6 +929,7 @@ func joinEventField(left, right string) string {
 	return left + "+" + right
 }
 
+// inferContextTaskKind implements the infer context task kind operation.
 func inferContextTaskKind(lower string) ContextTaskKind {
 	switch {
 	case contextContainsAny(lower, "/gsd", "autonomous", "team_create", "team create", "roadmap phase", "automation", "cron", "worker", "agent"):
@@ -918,6 +951,7 @@ func inferContextTaskKind(lower string) ContextTaskKind {
 	}
 }
 
+// inferContextTaskComplexity implements the infer context task complexity operation.
 func inferContextTaskComplexity(lower string, kind ContextTaskKind) ContextTaskComplexity {
 	if contextContainsAny(lower, "fully", "complete", "production", "all recommended", "deep research", "architecture", "autonomous", "large", "multi-provider", "knowledge graph") {
 		return ContextTaskComplexityHigh
@@ -935,6 +969,7 @@ func inferContextTaskComplexity(lower string, kind ContextTaskKind) ContextTaskC
 	}
 }
 
+// inferContextToolLikely implements the infer context tool likely operation.
 func inferContextToolLikely(lower string, kind ContextTaskKind) bool {
 	switch kind {
 	case ContextTaskAutomation, ContextTaskImplement, ContextTaskDebug, ContextTaskReview, ContextTaskResearch, ContextTaskArchitecture:
@@ -943,6 +978,7 @@ func inferContextToolLikely(lower string, kind ContextTaskKind) bool {
 	return contextContainsAny(lower, "run", "test", "search", "read", "open", "write", "edit", "grep", "rg", "tool", "lsp")
 }
 
+// contextReservePolicy implements the context reserve policy operation.
 func contextReservePolicy(kind ContextTaskKind) (toolReserve int, outputReserve int, safetyRatio float64) {
 	switch kind {
 	case ContextTaskSummary:
@@ -962,6 +998,7 @@ func contextReservePolicy(kind ContextTaskKind) (toolReserve int, outputReserve 
 	}
 }
 
+// proactivePreserveRecentMessages implements the proactive preserve recent messages operation.
 func proactivePreserveRecentMessages(signal ContextTaskSignal) int {
 	switch signal.TaskKind {
 	case ContextTaskAutomation, ContextTaskDebug, ContextTaskReview, ContextTaskResearch, ContextTaskArchitecture:
@@ -973,6 +1010,7 @@ func proactivePreserveRecentMessages(signal ContextTaskSignal) int {
 	}
 }
 
+// contextTaskNeedsLargeReserve implements the context task needs large reserve operation.
 func contextTaskNeedsLargeReserve(kind ContextTaskKind) bool {
 	switch kind {
 	case ContextTaskAutomation, ContextTaskDebug, ContextTaskReview, ContextTaskResearch, ContextTaskArchitecture:
@@ -982,6 +1020,7 @@ func contextTaskNeedsLargeReserve(kind ContextTaskKind) bool {
 	}
 }
 
+// modelContextWindowForClient implements the model context window for client operation.
 func modelContextWindowForClient(client *api.Client, threshold uint32) int {
 	if client != nil {
 		if effective := client.EffectiveContextWindow(); effective > 0 {
@@ -997,6 +1036,7 @@ func modelContextWindowForClient(client *api.Client, threshold uint32) int {
 	return defaultUnknownContextWindowTokens
 }
 
+// writeContextBackup implements the write context backup operation.
 func writeContextBackup(sess *session.Session, decision ContextCompactionDecision) (string, error) {
 	if sess == nil {
 		return "", fmt.Errorf("session is nil")
@@ -1045,6 +1085,7 @@ func writeContextBackup(sess *session.Session, decision ContextCompactionDecisio
 	return path, nil
 }
 
+// cleanupContextBackups implements the cleanup context backups operation.
 func cleanupContextBackups(dir string, keep int) {
 	if keep <= 0 {
 		return
@@ -1066,6 +1107,7 @@ func cleanupContextBackups(dir string, keep int) {
 	}
 }
 
+// sanitizeBackupPathComponent implements the sanitize backup path component operation.
 func sanitizeBackupPathComponent(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1085,6 +1127,7 @@ func sanitizeBackupPathComponent(value string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// extractContextMentions implements the extract context mentions operation.
 func extractContextMentions(text string) []string {
 	seen := map[string]struct{}{}
 	var mentions []string
@@ -1104,6 +1147,7 @@ func extractContextMentions(text string) []string {
 	return mentions
 }
 
+// extractContextFiles implements the extract context files operation.
 func extractContextFiles(text string) []string {
 	seen := map[string]struct{}{}
 	var files []string
@@ -1121,6 +1165,7 @@ func extractContextFiles(text string) []string {
 	return files
 }
 
+// extractContextSymbols implements the extract context symbols operation.
 func extractContextSymbols(text string) []string {
 	seen := map[string]struct{}{}
 	var symbols []string
@@ -1140,6 +1185,7 @@ func extractContextSymbols(text string) []string {
 	return symbols
 }
 
+// looksLikeFileMention implements the looks like file mention operation.
 func looksLikeFileMention(token string) bool {
 	if token == "" {
 		return false
@@ -1156,6 +1202,7 @@ func looksLikeFileMention(token string) bool {
 	return false
 }
 
+// hasMixedCase implements the has mixed case operation.
 func hasMixedCase(token string) bool {
 	hasLower := false
 	hasUpper := false
@@ -1170,6 +1217,7 @@ func hasMixedCase(token string) bool {
 	return hasLower && hasUpper
 }
 
+// contextContainsAny implements the context contains any operation.
 func contextContainsAny(text string, needles ...string) bool {
 	for _, needle := range needles {
 		if strings.Contains(text, needle) {
@@ -1179,6 +1227,7 @@ func contextContainsAny(text string, needles ...string) bool {
 	return false
 }
 
+// minInt implements the min int operation.
 func minInt(a, b int) int {
 	if a < b {
 		return a

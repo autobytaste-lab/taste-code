@@ -19,6 +19,7 @@ const (
 	DefaultLMStudioAPIKeyEnv = "LM_API_TOKEN"
 )
 
+// shouldPreferLMStudioNativeAPI implements the should prefer lm studio native api operation.
 func shouldPreferLMStudioNativeAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpointConfig) bool {
 	if cfg == nil {
 		return false
@@ -38,6 +39,7 @@ func shouldPreferLMStudioNativeAPI(cfg *config.RuntimeConfig, named *config.Prov
 	return false
 }
 
+// valueLooksLMStudioNative implements the value looks lm studio native operation.
 func valueLooksLMStudioNative(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "lmstudio", "lm-studio", "lm_studio":
@@ -47,6 +49,7 @@ func valueLooksLMStudioNative(value string) bool {
 	}
 }
 
+// lmStudioBaseURLEnvValue implements the lm studio base url env value operation.
 func lmStudioBaseURLEnvValue() string {
 	for _, env := range []string{"LMSTUDIO_BASE_URL", "LM_STUDIO_BASE_URL"} {
 		if value := strings.TrimSpace(os.Getenv(env)); value != "" {
@@ -56,6 +59,8 @@ func lmStudioBaseURLEnvValue() string {
 	return ""
 }
 
+// Client.buildLMStudioChatRequest implements the build lm studio chat request operation for
+// the Client receiver.
 func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, opts SendOptions, model string, maxTokens int, stream bool) ([]byte, error) {
 	wireModel := stripRoutingPrefix(model)
 	payload := map[string]interface{}{
@@ -86,6 +91,7 @@ func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, 
 	return json.Marshal(payload)
 }
 
+// normalizeLMStudioReasoning implements the normalize lm studio reasoning operation.
 func normalizeLMStudioReasoning(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "none", "off":
@@ -103,6 +109,7 @@ func normalizeLMStudioReasoning(value string) string {
 	}
 }
 
+// lmStudioChatInput implements the lm studio chat input operation.
 func lmStudioChatInput(messages []types.ConversationMessage) interface{} {
 	if text, ok := lmStudioSingleUserTextInput(messages); ok {
 		return text
@@ -121,6 +128,7 @@ func lmStudioChatInput(messages []types.ConversationMessage) interface{} {
 	return items
 }
 
+// lmStudioSingleUserTextInput implements the lm studio single user text input operation.
 func lmStudioSingleUserTextInput(messages []types.ConversationMessage) (string, bool) {
 	if len(messages) != 1 || messages[0].Role != types.MessageRoleUser || blocksHaveAttachments(messages[0].Blocks) {
 		return "", false
@@ -133,6 +141,7 @@ func lmStudioSingleUserTextInput(messages []types.ConversationMessage) (string, 
 	return textFromBlocks(messages[0].Blocks), true
 }
 
+// lmStudioTranscript implements the lm studio transcript operation.
 func lmStudioTranscript(messages []types.ConversationMessage) string {
 	var out strings.Builder
 	for _, msg := range messages {
@@ -150,6 +159,7 @@ func lmStudioTranscript(messages []types.ConversationMessage) string {
 	return out.String()
 }
 
+// lmStudioRoleLabel implements the lm studio role label operation.
 func lmStudioRoleLabel(role types.MessageRole) string {
 	switch role {
 	case types.MessageRoleAssistant:
@@ -163,6 +173,7 @@ func lmStudioRoleLabel(role types.MessageRole) string {
 	}
 }
 
+// lmStudioTextForMessage implements the lm studio text for message operation.
 func lmStudioTextForMessage(msg types.ConversationMessage) string {
 	var parts []string
 	for _, block := range msg.Blocks {
@@ -204,6 +215,7 @@ func lmStudioTextForMessage(msg types.ConversationMessage) string {
 	return strings.Join(parts, "\n")
 }
 
+// lmStudioImageInputs implements the lm studio image inputs operation.
 func lmStudioImageInputs(messages []types.ConversationMessage) []map[string]interface{} {
 	var out []map[string]interface{}
 	for _, msg := range messages {
@@ -224,6 +236,8 @@ func lmStudioImageInputs(messages []types.ConversationMessage) []map[string]inte
 	return out
 }
 
+// Client.doLMStudioChatRequest implements the do lm studio chat request operation for the
+// Client receiver.
 func (c *Client) doLMStudioChatRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, lmStudioChatEndpoint(c.baseURL), bytes.NewReader(bodyBytes))
 	if err != nil {
@@ -236,6 +250,7 @@ func (c *Client) doLMStudioChatRequest(ctx context.Context, bodyBytes []byte) (*
 	return c.httpClient.Do(req)
 }
 
+// lmStudioChatEndpoint implements the lm studio chat endpoint operation.
 func lmStudioChatEndpoint(baseURL string) string {
 	base := lmStudioAPIBaseURL(baseURL)
 	if strings.HasSuffix(base, "/api/v1/chat") {
@@ -244,6 +259,7 @@ func lmStudioChatEndpoint(baseURL string) string {
 	return strings.TrimRight(base, "/") + "/api/v1/chat"
 }
 
+// lmStudioModelsEndpoint implements the lm studio models endpoint operation.
 func lmStudioModelsEndpoint(baseURL string) string {
 	base := lmStudioAPIBaseURL(baseURL)
 	if strings.HasSuffix(base, "/api/v1/models") {
@@ -252,6 +268,7 @@ func lmStudioModelsEndpoint(baseURL string) string {
 	return strings.TrimRight(base, "/") + "/api/v1/models"
 }
 
+// lmStudioAPIBaseURL implements the lm studio api base url operation.
 func lmStudioAPIBaseURL(baseURL string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {
@@ -266,6 +283,8 @@ func lmStudioAPIBaseURL(baseURL string) string {
 	return base
 }
 
+// Client.streamLMStudioChatResponse implements the stream lm studio chat response operation
+// for the Client receiver.
 func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
 	var currentText strings.Builder
 	var currentReasoning strings.Builder
@@ -339,6 +358,7 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 	}
 }
 
+// processLMStudioChatFrame implements the process lm studio chat frame operation.
 func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
@@ -410,6 +430,8 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 	return nil
 }
 
+// processLMStudioNativeToolCallFrame implements the process lm studio native tool call frame
+// operation.
 func processLMStudioNativeToolCallFrame(eventType string, frame map[string]interface{}, events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
 	index := uint32FromInterface(firstLMStudioNativeToolCallValue(frame, "index", "tool_call_index", "output_index"))
 	state := toolCalls[index]
@@ -423,6 +445,7 @@ func processLMStudioNativeToolCallFrame(eventType string, frame map[string]inter
 	}
 }
 
+// mergeLMStudioNativeToolCallFrame implements the merge lm studio native tool call frame operation.
 func mergeLMStudioNativeToolCallFrame(state *openAICompatibleToolCallState, frame map[string]interface{}) {
 	if state == nil {
 		return
@@ -459,6 +482,7 @@ func mergeLMStudioNativeToolCallFrame(state *openAICompatibleToolCallState, fram
 	}
 }
 
+// firstLMStudioNativeToolCallValue implements the first lm studio native tool call value operation.
 func firstLMStudioNativeToolCallValue(frame map[string]interface{}, keys ...string) interface{} {
 	for _, key := range keys {
 		if value, ok := frame[key]; ok && value != nil {
@@ -484,11 +508,13 @@ func firstLMStudioNativeToolCallValue(frame map[string]interface{}, keys ...stri
 	return nil
 }
 
+// isLMStudioToolArgumentDelta implements the is lm studio tool argument delta operation.
 func isLMStudioToolArgumentDelta(frame map[string]interface{}) bool {
 	eventType := strings.TrimSpace(textFromUntypedProviderContent(frame["type"]))
 	return eventType == "tool_call.arguments" || eventType == "tool_call.delta"
 }
 
+// textFromLMStudioChatResponse implements the text from lm studio chat response operation.
 func textFromLMStudioChatResponse(body []byte) (string, error) {
 	payload, err := lmStudioChatPayloadFromBody(body)
 	if err != nil {
@@ -497,6 +523,7 @@ func textFromLMStudioChatResponse(body []byte) (string, error) {
 	return textFromLMStudioChatResult(payload), nil
 }
 
+// textFromLMStudioChatResult implements the text from lm studio chat result operation.
 func textFromLMStudioChatResult(raw interface{}) string {
 	payload, ok := raw.(map[string]interface{})
 	if !ok {
@@ -520,6 +547,7 @@ func textFromLMStudioChatResult(raw interface{}) string {
 	return out.String()
 }
 
+// lmStudioChatPayloadFromBody implements the lm studio chat payload from body operation.
 func lmStudioChatPayloadFromBody(body []byte) (map[string]interface{}, error) {
 	var payload map[string]interface{}
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -537,6 +565,7 @@ func lmStudioChatPayloadFromBody(body []byte) (map[string]interface{}, error) {
 	return payload, nil
 }
 
+// emitLMStudioChatResult implements the emit lm studio chat result operation.
 func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, result map[string]interface{}, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
 	if len(result) == 0 {
 		return
@@ -570,6 +599,7 @@ func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, cur
 	*stopReasonEmitted = true
 }
 
+// lmStudioFinishReason implements the lm studio finish reason operation.
 func lmStudioFinishReason(result map[string]interface{}) string {
 	if reason := finishReasonFromProviderPayload(result); reason != "" {
 		return reason
@@ -577,6 +607,7 @@ func lmStudioFinishReason(result map[string]interface{}) string {
 	return "end_turn"
 }
 
+// lmStudioOutputItemText implements the lm studio output item text operation.
 func lmStudioOutputItemText(item map[string]interface{}) string {
 	if len(item) == 0 {
 		return ""
@@ -590,6 +621,7 @@ func lmStudioOutputItemText(item map[string]interface{}) string {
 	}
 }
 
+// lmStudioUsageFromStats implements the lm studio usage from stats operation.
 func lmStudioUsageFromStats(raw interface{}) (types.TokenUsage, bool) {
 	stats, ok := raw.(map[string]interface{})
 	if !ok {

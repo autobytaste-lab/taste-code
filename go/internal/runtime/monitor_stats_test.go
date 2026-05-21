@@ -2,6 +2,8 @@ package runtime
 
 import "testing"
 
+// TestRuntimeMonitorCountersTrackActiveWork verifies the behavior covered by runtime monitor
+// counters track active work.
 func TestRuntimeMonitorCountersTrackActiveWork(t *testing.T) {
 	before := RuntimeMonitorCounters()
 

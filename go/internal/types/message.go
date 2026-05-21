@@ -229,6 +229,7 @@ func (m ConversationMessage) IsAssistant() bool { return m.Role == MessageRoleAs
 // IsTool returns true if this message has the tool role.
 func (m ConversationMessage) IsTool() bool { return m.Role == MessageRoleTool }
 
+// parseUserTextBlocks implements the parse user text blocks operation.
 func parseUserTextBlocks(text string) []ContentBlock {
 	lines := strings.Split(text, "\n")
 	kept := make([]string, 0, len(lines))

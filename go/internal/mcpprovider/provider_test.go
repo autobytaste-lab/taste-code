@@ -2,6 +2,8 @@ package mcpprovider
 
 import "testing"
 
+// TestVisibleResponseFiltersHiddenProvidersButPreservesFailures verifies the behavior covered
+// by visible response filters hidden providers but preserves failures.
 func TestVisibleResponseFiltersHiddenProvidersButPreservesFailures(t *testing.T) {
 	input := Response{
 		Providers: []Provider{
@@ -25,6 +27,8 @@ func TestVisibleResponseFiltersHiddenProvidersButPreservesFailures(t *testing.T)
 	}
 }
 
+// TestProviderUserVisibleDefaultsTrueForBackwardCompatibility verifies the behavior covered by
+// provider user visible defaults true for backward compatibility.
 func TestProviderUserVisibleDefaultsTrueForBackwardCompatibility(t *testing.T) {
 	provider := Provider{ID: "legacy-provider", DisplayName: "Legacy"}
 	if !providerUserVisible(provider) {
@@ -32,6 +36,8 @@ func TestProviderUserVisibleDefaultsTrueForBackwardCompatibility(t *testing.T) {
 	}
 }
 
+// TestProviderUserVisibleHonorsExplicitHidden verifies the behavior covered by provider user
+// visible honors explicit hidden.
 func TestProviderUserVisibleHonorsExplicitHidden(t *testing.T) {
 	provider := Provider{ID: "tastecode-builtin@builtin:status", DisplayName: "TasteCode: status", UserVisible: false}
 	if providerUserVisible(provider) {
@@ -39,6 +45,8 @@ func TestProviderUserVisibleHonorsExplicitHidden(t *testing.T) {
 	}
 }
 
+// TestProviderVisibilityLeavesNonTasteCodeProviderClassesVisible verifies the behavior covered
+// by provider visibility leaves non taste code provider classes visible.
 func TestProviderVisibilityLeavesNonTasteCodeProviderClassesVisible(t *testing.T) {
 	providers := []Provider{
 		{ID: "github@bundled:github", Origin: OriginBundledPlugin, UserVisible: true},
@@ -58,6 +66,9 @@ func TestProviderVisibilityLeavesNonTasteCodeProviderClassesVisible(t *testing.T
 	}
 }
 
+// TestProviderVisibilityDoesNotHideThirdPartyBuiltinWithoutTasteCodeIdentity verifies the
+// behavior covered by provider visibility does not hide third party builtin without taste code
+// identity.
 func TestProviderVisibilityDoesNotHideThirdPartyBuiltinWithoutTasteCodeIdentity(t *testing.T) {
 	provider := Provider{ID: "acme@builtin:server", DisplayName: "Acme", Origin: OriginBuiltinPlugin, UserVisible: true}
 	response := VisibleResponse(Response{Providers: []Provider{provider}})

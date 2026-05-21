@@ -31,6 +31,7 @@ type railwayMCPConfigOutput struct {
 	NextSteps     []string               `json:"next_steps"`
 }
 
+// handleRailwayBuiltinWithWorkspace implements the handle railway builtin with workspace operation.
 func handleRailwayBuiltinWithWorkspace(input string, workspace string) (string, error) {
 	var in railwayToolInput
 	if input != "" {
@@ -98,11 +99,13 @@ func handleRailwayBuiltinWithWorkspace(input string, workspace string) (string, 
 	return string(data), nil
 }
 
+// handleRailwayBuiltin implements the handle railway builtin operation.
 func handleRailwayBuiltin(input string) (string, error) {
 	workspace, _ := os.Getwd()
 	return handleRailwayBuiltinWithWorkspace(input, workspace)
 }
 
+// railwayMCPConfig implements the railway mcp config operation.
 func railwayMCPConfig(serverName string) railwayMCPConfigOutput {
 	if serverName == "" {
 		serverName = "railway-mcp-server"
