@@ -3197,7 +3197,7 @@ String pluginSidebarAssistantWorkflowPrompt({
   if (hasMcpServers) {
     buffer
       ..writeln(
-        '2. Use the configured MCP server only when the workflow needs live external state.',
+        '2. Use the configured MCP server when the workflow needs live external state.',
       )
       ..writeln(
         '3. Discover available MCP tools before attempting live $pluginName operations.',
@@ -3206,7 +3206,7 @@ String pluginSidebarAssistantWorkflowPrompt({
         '4. Ask only for missing blockers, such as required context, credentials, dependencies, or approval for mutations.',
       )
       ..writeln(
-        '5. Do not perform destructive, publishing, deployment, or external-state-changing operations unless the user explicitly approves that mutation in this conversation.',
+        '5. Do not post comments, apply labels, merge, close, create releases, or perform other destructive, publishing, deployment, or external-state-changing operations unless the user explicitly approves that mutation in this conversation.',
       )
       ..writeln(
         '6. If the $pluginName plugin or MCP server is unavailable, explain the recovery steps clearly and avoid exposing raw plugin workflow JSON.',
@@ -3217,16 +3217,19 @@ String pluginSidebarAssistantWorkflowPrompt({
   } else {
     buffer
       ..writeln(
-        '2. Ask only for missing blockers, such as required context, credentials, dependencies, or approval for mutations.',
+        '2. Use the configured MCP server when the workflow needs live external state.',
       )
       ..writeln(
-        '3. Do not perform destructive, publishing, deployment, or external-state-changing operations unless the user explicitly approves that mutation in this conversation.',
+        '3. Ask only for missing blockers, such as required context, credentials, dependencies, or approval for mutations.',
       )
       ..writeln(
-        '4. If the $pluginName plugin is unavailable, explain the recovery steps clearly and avoid exposing raw plugin workflow JSON.',
+        '4. Do not post comments, apply labels, merge, close, create releases, or perform other destructive, publishing, deployment, or external-state-changing operations unless the user explicitly approves that mutation in this conversation.',
       )
       ..writeln(
-        '5. Present the result as a concise assistant response for the user, not as a plugin tool transcript.',
+        '5. If the $pluginName plugin is unavailable, explain the recovery steps clearly and avoid exposing raw plugin workflow JSON.',
+      )
+      ..writeln(
+        '6. Present the result as a concise assistant response for the user, not as a plugin tool transcript.',
       );
   }
   return buffer.toString().trimRight();
