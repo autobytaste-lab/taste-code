@@ -1,0 +1,441 @@
+part of '../tastecode_ui.dart';
+
+class _ComposerTextInput extends StatelessWidget {
+  const _ComposerTextInput({
+    required this.controller,
+    required this.focusNode,
+    required this.mobileLayout,
+    required this.uiMode,
+    required this.onSubmit,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool mobileLayout;
+  final TasteCodeUIMode uiMode;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final superpowerMode = uiMode == TasteCodeUIMode.superpower;
+    final pluginMcpMode = uiMode == TasteCodeUIMode.pluginMcp;
+    final featureManagerMode = uiMode == TasteCodeUIMode.featureManager;
+    final mcpConnectMode = uiMode == TasteCodeUIMode.mcpConnect;
+    final skillPrefixMode =
+        superpowerMode || pluginMcpMode || featureManagerMode || mcpConnectMode;
+    final skillPrefixColor = _workflowModeColor(uiMode);
+    final skillPrefixLabel = superpowerMode
+        ? 'superpower:'
+        : mcpConnectMode
+            ? 'mcp connect:'
+            : featureManagerMode
+                ? 'feature manager:'
+                : 'skill:';
+    final palette = context.tcPalette;
+    final plainTextColor =
+        palette.darkPanels ? palette.text : palette.neutralActive;
+    final inputStyle = DefaultTextStyle.of(context).style.copyWith(
+          color: plainTextColor,
+          fontSize: mobileLayout ? 15 : null,
+          fontWeight: tcAppFontWeight,
+        );
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter, meta: true): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.enter, control: true):
+            ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.enter, shift: true):
+            ActivateIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<Intent>(
+            onInvoke: (_) {
+              onSubmit();
+              return null;
+            },
+          ),
+        },
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (skillPrefixMode) ...[
+              Padding(
+                padding: EdgeInsets.only(top: mobileLayout ? 9 : 0),
+                child: Text(
+                  skillPrefixLabel,
+                  style: TextStyle(
+                    color: skillPrefixColor,
+                    fontSize: 12,
+                    fontWeight: tcAppStrongFontWeight,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: TextField(
+                controller: controller,
+                focusNode: focusNode,
+                minLines: mobileLayout ? 1 : 2,
+                maxLines: mobileLayout ? 5 : 8,
+                keyboardType: TextInputType.multiline,
+                textInputAction: mobileLayout
+                    ? TextInputAction.send
+                    : TextInputAction.newline,
+                style: inputStyle,
+                decoration: InputDecoration(
+                  hintText: superpowerMode
+                      ? 'Describe what Superpower should help with'
+                      : pluginMcpMode
+                          ? 'Describe the plugin or MCP integration'
+                          : featureManagerMode
+                              ? 'Describe the feature, acceptance criteria, or release scope'
+                              : mcpConnectMode
+                                  ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
+                                  : mobileLayout
+                                      ? 'Ask TasteCode'
+                                      : 'Ask for follow-up changes or drop files',
+                  hintStyle: TextStyle(
+                    color: palette.darkPanels
+                        ? palette.muted
+                        : palette.neutralTertiary,
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    vertical: mobileLayout ? 10 : 2,
+                  ),
+                ),
+                onSubmitted: (_) => onSubmit(),
+                onChanged: (value) {
+                  if (!mobileLayout || !value.endsWith('\n')) {
+                    return;
+                  }
+                  final next = value.replaceFirst(RegExp(r'\n+$'), '');
+                  controller.value = TextEditingValue(
+                    text: next,
+                    selection: TextSelection.collapsed(offset: next.length),
+                  );
+                  onSubmit();
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileQuickActionScroller extends StatelessWidget {
+  const _MobileQuickActionScroller({required this.onInsertQuickPrompt});
+
+  final ValueChanged<String> onInsertQuickPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    const actions = [
+      ('Plan', 'Make a short implementation plan for the current task.'),
+      ('Review', 'Review current changes and list risks before commit.'),
+      ('Test', 'Run the most relevant tests for the current change.'),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final action in actions) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: () => onInsertQuickPrompt(action.$2),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: _tcNeoKeyDecoration(
+                  shape: BoxShape.rectangle,
+                  radius: 999,
+                ),
+                child: Text(
+                  action.$1,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
+                    fontSize: 11,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileAttachSkillMenu extends StatelessWidget {
+  const _MobileAttachSkillMenu({
+    required this.busy,
+    required this.attachments,
+    required this.skills,
+    required this.activeSkills,
+    required this.loading,
+    required this.onPickAttachments,
+    required this.onOpenPlugins,
+    required this.onRefreshSkills,
+    required this.onAddSkill,
+  });
+
+  final bool busy;
+  final List<ChatAttachment> attachments;
+  final List<SkillCatalogEntry> skills;
+  final List<ActiveSkillRef> activeSkills;
+  final bool loading;
+  final VoidCallback onPickAttachments;
+  final VoidCallback onOpenPlugins;
+  final Future<void> Function() onRefreshSkills;
+  final ValueChanged<SkillCatalogEntry> onAddSkill;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final activeIds = activeSkills.map((skill) => skill.id).toSet();
+    final availableSkills = skills
+        .where((skill) =>
+            skill.id.trim().isNotEmpty && !activeIds.contains(skill.id))
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
+    final selectedColor = palette.text;
+    return PopupMenuButton<_SkillPickerAction>(
+      tooltip: busy
+          ? 'Attach files, plugins, or skills to the next queued message'
+          : 'Attach files, plugins, or skills',
+      color: context.tcPalette.surface,
+      onOpened: () {
+        if (!loading && skills.isEmpty) {
+          unawaited(onRefreshSkills());
+        }
+      },
+      onSelected: (action) {
+        switch (action.kind) {
+          case _SkillPickerActionKind.attachFile:
+            onPickAttachments();
+          case _SkillPickerActionKind.openMarketplace:
+            onOpenPlugins();
+          case _SkillPickerActionKind.refreshSkills:
+            unawaited(onRefreshSkills());
+          case _SkillPickerActionKind.addSkill:
+            final skill = action.skill;
+            if (skill != null) {
+              onAddSkill(skill);
+            }
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.attachFile(),
+          child: Row(
+            children: [
+              Icon(Icons.attach_file, color: context.tcPalette.text, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  busy
+                      ? 'Attach image or file to queued message'
+                      : 'Attach image or file',
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.openMarketplace(),
+          child: Row(
+            children: [
+              Icon(Icons.extension_outlined,
+                  color: context.tcPalette.text, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Browse plugins & skills',
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.refreshSkills(),
+          child: Row(
+            children: [
+              Icon(
+                loading ? Icons.sync : Icons.refresh,
+                color: context.tcPalette.muted,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                loading ? 'Loading skills…' : 'Refresh skill list',
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        if (availableSkills.isEmpty)
+          PopupMenuItem<_SkillPickerAction>(
+            enabled: false,
+            child: Text(
+              loading
+                  ? 'Loading available skills…'
+                  : activeSkills.isEmpty
+                      ? 'No skills found yet'
+                      : 'All loaded skills are already active',
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+            ),
+          )
+        else
+          for (final skill in availableSkills.take(12))
+            PopupMenuItem<_SkillPickerAction>(
+              value: _SkillPickerAction.addSkill(skill),
+              child: Row(
+                children: [
+                  Icon(Icons.school_outlined,
+                      color: context.tcPalette.text, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          skill.name.trim().isEmpty ? skill.slug : skill.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.tcPalette.text,
+                            fontSize: 13,
+                            fontWeight: tcAppFontWeight,
+                          ),
+                        ),
+                        Text(
+                          skill.sourceLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+      child: Container(
+        width: 38,
+        height: 38,
+        decoration: _tcNeoKeyDecoration(
+          selected: selected,
+          selectedColor: selectedColor,
+        ),
+        child: Icon(
+          activeSkills.isNotEmpty ? Icons.extension_outlined : Icons.add,
+          color: selected ? context.tcPalette.text : context.tcPalette.muted,
+          size: 20,
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileComposerIconButton extends StatelessWidget {
+  const _MobileComposerIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+    this.selected = false,
+    this.selectedColor = tcYellow,
+    this.selectedBackground = const Color(0x22f0d35a),
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool selected;
+  final Color selectedColor;
+  final Color selectedBackground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: _tcNeoKeyDecoration(
+            selected: selected,
+            selectedColor: selectedColor,
+          ),
+          child: Icon(
+            icon,
+            color: selected ? context.tcPalette.text : context.tcPalette.muted,
+            size: 20,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileComposerSendButton extends StatelessWidget {
+  const _MobileComposerSendButton({
+    required this.busy,
+    required this.onSubmit,
+  });
+
+  final bool busy;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: busy ? 'Queue message' : 'Send',
+      child: InkWell(
+        onTap: onSubmit,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: _tcNeoKeyDecoration(
+            selected: true,
+            selectedColor: context.tcPalette.text,
+          ),
+          child: Icon(
+            busy ? Icons.playlist_add : Icons.arrow_upward,
+            size: 21,
+            color: context.tcPalette.text,
+          ),
+        ),
+      ),
+    );
+  }
+}

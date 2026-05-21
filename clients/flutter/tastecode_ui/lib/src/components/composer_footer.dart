@@ -1,0 +1,312 @@
+part of '../tastecode_ui.dart';
+
+class _ComposerFooter extends StatelessWidget {
+  const _ComposerFooter({
+    required this.busy,
+    required this.attachments,
+    required this.permissionMode,
+    required this.uiMode,
+    required this.contextWindow,
+    required this.skills,
+    required this.activeSkills,
+    required this.skillsLoading,
+    required this.onPickAttachments,
+    required this.onPickVoiceAudio,
+    required this.onOpenPlugins,
+    required this.onRefreshSkills,
+    required this.onAddSkillToChat,
+    required this.voiceRecording,
+    required this.voiceTranscribing,
+    required this.onSelectPermissionMode,
+    required this.onSelectUIMode,
+    required this.onStopTurn,
+    required this.onSubmit,
+  });
+
+  final bool busy;
+  final List<ChatAttachment> attachments;
+  final String permissionMode;
+  final TasteCodeUIMode uiMode;
+  final RuntimeContext? contextWindow;
+  final List<SkillCatalogEntry> skills;
+  final List<ActiveSkillRef> activeSkills;
+  final bool skillsLoading;
+  final VoidCallback onPickAttachments;
+  final VoidCallback onPickVoiceAudio;
+  final VoidCallback onOpenPlugins;
+  final Future<void> Function() onRefreshSkills;
+  final ValueChanged<SkillCatalogEntry> onAddSkillToChat;
+  final bool voiceRecording;
+  final bool voiceTranscribing;
+  final ValueChanged<String> onSelectPermissionMode;
+  final ValueChanged<TasteCodeUIMode> onSelectUIMode;
+  final VoidCallback onStopTurn;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final leftGroup = _ComposerFooterGroup(
+      alignment: WrapAlignment.start,
+      children: [
+        _ComposerAttachSkillMenu(
+          busy: busy,
+          attachments: attachments,
+          skills: skills,
+          activeSkills: activeSkills,
+          loading: skillsLoading,
+          onPickAttachments: onPickAttachments,
+          onOpenPlugins: onOpenPlugins,
+          onRefreshSkills: onRefreshSkills,
+          onAddSkill: onAddSkillToChat,
+        ),
+        _voiceButton(context),
+        _WorkflowModeMenu(
+          value: uiMode,
+          onSelected: onSelectUIMode,
+        ),
+        _PermissionModeMenu(
+          value: permissionMode,
+          onSelected: onSelectPermissionMode,
+        ),
+      ],
+    );
+    final rightGroup = _ComposerFooterGroup(
+      alignment: WrapAlignment.end,
+      children: [
+        if (attachments.isNotEmpty) _attachmentCount(context),
+        if ((contextWindow?.max ?? 0) > 0)
+          _ComposerContextProgress(contextWindow: contextWindow),
+        if (busy) _stopButton(),
+        _sendButton(context),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 620) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(alignment: Alignment.centerLeft, child: leftGroup),
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerRight, child: rightGroup),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: leftGroup,
+              ),
+            ),
+            const SizedBox(width: 24),
+            Flexible(
+              fit: FlexFit.loose,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: rightGroup,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _voiceButton(BuildContext context) {
+    return Tooltip(
+      message: voiceTranscribing
+          ? 'Transcribing voice audio'
+          : voiceRecording
+              ? 'Stop recording and transcribe with MLX Whisper'
+              : 'Record voice input with the microphone',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: voiceTranscribing ? null : onPickVoiceAudio,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: voiceRecording || voiceTranscribing
+                ? context.tcPalette.selectedFill
+                : const Color(0x10ffffff),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: voiceRecording || voiceTranscribing
+                  ? context.tcPalette.selectedBorder
+                  : const Color(0x223b4352),
+            ),
+          ),
+          child: Icon(
+            voiceTranscribing
+                ? Icons.graphic_eq
+                : voiceRecording
+                    ? Icons.stop_circle_outlined
+                    : Icons.mic_none_outlined,
+            color: voiceRecording || voiceTranscribing
+                ? context.tcPalette.text
+                : context.tcPalette.muted,
+            size: 18,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _attachmentCount(BuildContext context) {
+    return Text(
+      '${attachments.length} files',
+      style: TextStyle(
+        color: context.tcPalette.neutralTertiary,
+        fontSize: 12,
+        fontWeight: tcAppFontWeight,
+      ),
+    );
+  }
+
+  Widget _stopButton() {
+    return Tooltip(
+      message: 'Stop current turn',
+      child: InkWell(
+        onTap: onStopTurn,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: const Color(0x22ff6b8a),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: const Color(0x66ff6b8a),
+            ),
+          ),
+          child: const Icon(
+            Icons.stop_rounded,
+            size: 18,
+            color: tcRed,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sendButton(BuildContext context) {
+    return Tooltip(
+      message: busy ? 'Queue message' : 'Send',
+      child: InkWell(
+        onTap: onSubmit,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: context.tcPalette.neutralActive,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            busy ? Icons.playlist_add : Icons.arrow_upward,
+            size: 18,
+            color: context.tcPalette.inverseText,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComposerMetaLine extends StatelessWidget {
+  const _ComposerMetaLine({
+    required this.session,
+    required this.gitStatus,
+    required this.providerChoices,
+    required this.modelChoices,
+    required this.providerLoading,
+    required this.modelLoading,
+    required this.providerError,
+    required this.modelError,
+    required this.showProviderAndModel,
+    required this.status,
+    required this.onSelectProvider,
+    required this.onSelectModel,
+    required this.onCheckoutBranch,
+  });
+
+  final RuntimeSession? session;
+  final RuntimeGitStatus? gitStatus;
+  final List<RuntimeProviderChoice> providerChoices;
+  final List<String> modelChoices;
+  final bool providerLoading;
+  final bool modelLoading;
+  final String providerError;
+  final String modelError;
+  final bool showProviderAndModel;
+  final String status;
+  final ValueChanged<RuntimeProviderChoice> onSelectProvider;
+  final ValueChanged<String> onSelectModel;
+  final ValueChanged<String> onCheckoutBranch;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 2),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _ComposerGitBranch(
+                status: gitStatus,
+                onSelected: onCheckoutBranch,
+              ),
+              if (showProviderAndModel) ...[
+                const SizedBox(width: 6),
+                _ComposerProviderMenu(
+                  session: session,
+                  choices: providerChoices,
+                  loading: providerLoading,
+                  error: providerError,
+                  fallback: status,
+                  onSelected: onSelectProvider,
+                ),
+                const SizedBox(width: 6),
+                _ComposerModelMenu(
+                  session: session,
+                  choices: providerChoices,
+                  modelChoices: modelChoices,
+                  loading: providerLoading || modelLoading,
+                  error: modelError,
+                  onSelected: onSelectModel,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComposerFooterGroup extends StatelessWidget {
+  const _ComposerFooterGroup({
+    required this.children,
+    required this.alignment,
+  });
+
+  final List<Widget> children;
+  final WrapAlignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      alignment: alignment,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 5,
+      children: children,
+    );
+  }
+}
