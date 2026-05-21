@@ -284,6 +284,17 @@ void main() {
     );
   });
 
+  test('provider settings keeps existing agentModelRouting persistence helpers',
+      () {
+    final source = io.File('lib/src/components/provider_settings_panel.dart')
+        .readAsStringSync();
+
+    expect(source, contains('_mergeAgentModelRouting'));
+    expect(source, contains("merged['enabled'] = true"));
+    expect(source, contains("merged['enabled'] = false"));
+    expect(source, contains('responsibilities[draft.role] = values'));
+  });
+
   test('superpower mode injects brainstorming only for armed first input', () {
     expect(
       superpowerModePromptForInput(
