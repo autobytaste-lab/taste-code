@@ -148,7 +148,7 @@ class _InlineArtifactFileLink extends StatelessWidget {
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
-    this.color = tcBlue,
+    this.color,
     this.fontSize = 12,
   });
 
@@ -157,7 +157,7 @@ class _InlineArtifactFileLink extends StatelessWidget {
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
-  final Color color;
+  final Color? color;
   final double fontSize;
 
   @override
@@ -178,11 +178,11 @@ class _InlineArtifactFileLink extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: color,
+            color: color ?? context.tcPalette.text,
             fontSize: fontSize,
             fontWeight: tcAppFontWeight,
             decoration: TextDecoration.underline,
-            decorationColor: color,
+            decorationColor: color ?? context.tcPalette.text,
           ),
         ),
       ),

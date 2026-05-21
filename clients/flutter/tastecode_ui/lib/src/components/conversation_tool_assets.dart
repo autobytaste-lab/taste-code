@@ -204,7 +204,8 @@ class _ToolImageAssetCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.image_outlined, size: 15, color: tcYellow),
+                Icon(Icons.image_outlined,
+                    size: 15, color: context.tcPalette.text),
                 const SizedBox(width: 6),
                 Expanded(
                   child: SelectableText(

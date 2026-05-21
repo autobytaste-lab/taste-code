@@ -37,15 +37,15 @@ class _TurnChangeSummaryButton extends StatelessWidget {
           height: 22,
           child: Center(
             child: controls.busy
-                ? const SizedBox(
+                ? SizedBox(
                     width: 10,
                     height: 10,
                     child: CircularProgressIndicator(
                       strokeWidth: 1.3,
-                      color: tcYellow,
+                      color: context.tcPalette.text,
                     ),
                   )
-                : Icon(controls.icon, size: 12, color: tcYellow),
+                : Icon(controls.icon, size: 12, color: context.tcPalette.text),
           ),
         ),
       ),
@@ -153,14 +153,14 @@ class _TurnSummaryVideoFileRow extends StatelessWidget {
               width: 28,
               height: 24,
               decoration: BoxDecoration(
-                color: tcBlue.withValues(alpha: 0.14),
+                color: context.tcPalette.selectedFill,
                 borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: tcBlue.withValues(alpha: 0.35)),
+                border: Border.all(color: context.tcPalette.selectedBorder),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.play_arrow_rounded,
                 size: 18,
-                color: tcBlue,
+                color: context.tcPalette.text,
               ),
             ),
             const SizedBox(width: 8),
