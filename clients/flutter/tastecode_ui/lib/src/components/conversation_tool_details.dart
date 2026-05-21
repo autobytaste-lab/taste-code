@@ -287,7 +287,8 @@ class _ToolCodeChangesPreview extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.difference_outlined, size: 14, color: tcYellow),
+              Icon(Icons.difference_outlined,
+                  size: 14, color: context.tcPalette.text),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

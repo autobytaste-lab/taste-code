@@ -67,9 +67,11 @@ class _AskPromptViewState extends State<_AskPromptView> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 6),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: Colors.transparent,
-          border: Border(left: BorderSide(color: tcBlue, width: 2)),
+          border: Border(
+              left: BorderSide(
+                  color: context.tcPalette.selectedBorder, width: 2)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -82,7 +84,7 @@ class _AskPromptViewState extends State<_AskPromptView> {
                       ? Icons.check_circle_outline
                       : Icons.help_outline_rounded,
                   size: 17,
-                  color: answered ? tcGreen : tcBlue,
+                  color: answered ? tcGreen : context.tcPalette.text,
                 ),
                 const SizedBox(width: 9),
                 Expanded(
@@ -431,7 +433,7 @@ class _AskOptionButton extends StatelessWidget {
                     color: selected
                         ? tcGreen
                         : highlighted
-                            ? tcBlue
+                            ? context.tcPalette.text
                             : tcMuted,
                     fontSize: 11,
                     fontWeight: tcAppStrongFontWeight,

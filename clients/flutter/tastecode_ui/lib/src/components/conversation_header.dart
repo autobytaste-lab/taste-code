@@ -71,7 +71,7 @@ class _Header extends StatelessWidget {
     final titleBarPillRadius = mobileLayout ? 14.0 : 12.0;
     final titleBarLabelSize = mobileLayout ? 12.0 : 11.0;
     final palette = context.tcPalette;
-    final accent = darkPanelsMode ? palette.yellow : palette.blue;
+    final accent = darkPanelsMode ? palette.yellow : palette.text;
     return DragToMoveArea(
       child: Container(
         height: mobileLayout ? 54 : 38,
@@ -282,9 +282,9 @@ class _SuperpowerGateBadge extends StatelessWidget {
           vertical: verticalPadding,
         ),
         decoration: BoxDecoration(
-          color: const Color(0x1ff0d35a),
+          color: context.tcPalette.selectedFill,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: const Color(0x55f0d35a)),
+          border: Border.all(color: context.tcPalette.selectedBorder),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -292,7 +292,7 @@ class _SuperpowerGateBadge extends StatelessWidget {
             Icon(
               status.blocked ? Icons.lock_outline : Icons.bolt_outlined,
               size: iconSize,
-              color: tcYellow,
+              color: context.tcPalette.text,
             ),
             SizedBox(width: mobile ? 6 : 5),
             Text(
@@ -300,7 +300,7 @@ class _SuperpowerGateBadge extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: tcYellow,
+                color: context.tcPalette.text,
                 fontSize: fontSize,
                 fontWeight: tcAppStrongFontWeight,
               ),
@@ -332,7 +332,7 @@ class _HeaderIconButton extends StatelessWidget {
     final iconSize = mobile ? 18.0 : 15.0;
     final radius = mobile ? 10.0 : 8.0;
     final palette = context.tcPalette;
-    final accent = palette.darkPanels ? palette.yellow : palette.blue;
+    final accent = palette.darkPanels ? palette.yellow : palette.text;
     return Tooltip(
       message: tooltip,
       child: Listener(
@@ -530,7 +530,7 @@ class _CommitMenuItem extends StatelessWidget {
       width: 270,
       child: Row(
         children: [
-          Icon(icon, size: 18, color: tcYellow),
+          Icon(icon, size: 18, color: context.tcPalette.text),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

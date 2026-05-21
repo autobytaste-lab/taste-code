@@ -446,7 +446,8 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
             child: Row(
               children: [
-                const Icon(Icons.image_outlined, size: 14, color: tcBlue),
+                Icon(Icons.image_outlined,
+                    size: 14, color: context.tcPalette.text),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -501,7 +502,7 @@ class _UserMessageFileAttachmentChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.attach_file, size: 14, color: tcYellow),
+            Icon(Icons.attach_file, size: 14, color: context.tcPalette.text),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
