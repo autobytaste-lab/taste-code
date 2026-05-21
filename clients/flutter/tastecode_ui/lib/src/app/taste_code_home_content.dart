@@ -170,9 +170,6 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                     final isLatestAssistant =
                         message.role == MessageRole.assistant &&
                             index == messages.length - 1;
-                    final stableRow = message.turnDone ||
-                        index < messages.length - 1 ||
-                        message.role == MessageRole.user;
                     final row = _ConversationEntrance(
                       key: ValueKey(
                         '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
