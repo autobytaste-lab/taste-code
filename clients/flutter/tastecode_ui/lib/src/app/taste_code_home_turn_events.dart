@@ -544,31 +544,6 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     chat.status = 'error';
   }
 
-  ChatPerformanceEventKind _chatPerformanceEventKindFor(String type) {
-    switch (type) {
-      case 'text':
-        return ChatPerformanceEventKind.text;
-      case 'reasoning':
-        return ChatPerformanceEventKind.reasoning;
-      case 'tool':
-        return ChatPerformanceEventKind.tool;
-      case 'ask':
-        return ChatPerformanceEventKind.ask;
-      case 'done':
-        return ChatPerformanceEventKind.done;
-      case 'error':
-        return ChatPerformanceEventKind.error;
-      case 'stopped':
-        return ChatPerformanceEventKind.stopped;
-      case 'compaction':
-        return ChatPerformanceEventKind.compaction;
-      case 'heartbeat':
-        return ChatPerformanceEventKind.heartbeat;
-      default:
-        return ChatPerformanceEventKind.other;
-    }
-  }
-
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
     if (_shouldBufferHydrationEvent(chat, event)) {
       _bufferHydrationEvent(chat, event);
@@ -593,7 +568,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     final decision = _chatPerformanceGovernor.evaluate(
       _chatPerformanceSnapshotFor(chat),
-      eventKind: _chatPerformanceEventKindFor(event.type),
+      eventKind: chatPerformanceEventKindForRuntimeType(event.type),
       chatActive: true,
       userNearBottom: _isScrollNearBottom(),
     );
