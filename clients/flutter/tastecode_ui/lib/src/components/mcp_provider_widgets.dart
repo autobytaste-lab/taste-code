@@ -220,7 +220,7 @@ class _McpProviderDetailHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0x33242424),
+        color: context.tcPalette.panelSoft,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -439,7 +439,11 @@ class _McpProviderDetailFields extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final row in rows)
-            _McpProviderField(label: row.key, value: row.value),
+            _McpProviderField(
+              label: row.key,
+              value: row.value,
+              copyable: row.key == 'Last error' || row.key == 'Last test',
+            ),
           _McpProviderApprovalControl(
             provider: provider,
             busy: busyId == 'mcp-provider-approval:${provider.id}',
@@ -952,7 +956,11 @@ class _McpProviderAuthPanel extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           for (final row in rows)
-            _McpProviderField(label: row.key, value: row.value),
+            _McpProviderField(
+              label: row.key,
+              value: row.value,
+              copyable: row.key == 'Last error' || row.key == 'Last test',
+            ),
           if (diagnostic?.hasNextAction ?? false)
             _McpProviderField(
               label: 'Next action',
@@ -1004,25 +1012,62 @@ class _McpProviderField extends StatelessWidget {
   const _McpProviderField({
     required this.label,
     required this.value,
+    this.copyable = false,
   });
 
   final String label;
   final String value;
+  final bool copyable;
 
   @override
   Widget build(BuildContext context) {
+    final fieldValue = value.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
+                ),
+              ),
+              if (copyable && fieldValue.isNotEmpty)
+                Tooltip(
+                  message: 'Copy ${label.toLowerCase()}',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () async {
+                      await Clipboard.setData(ClipboardData(text: fieldValue));
+                      if (context.mounted) {
+                        showTasteCodeToast(
+                          context,
+                          'Copied ${label.toLowerCase()} to clipboard',
+                        );
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      child: Icon(
+                        Icons.copy,
+                        color: context.tcPalette.muted,
+                        size: 13,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 2),
           Text(
-            value,
+            fieldValue,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: context.tcPalette.text, fontSize: 12),
@@ -1160,10 +1205,13 @@ class _McpProviderHeaderButton extends StatelessWidget {
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: onTap == null ? Colors.transparent : tcSoftGrey,
+            color:
+                onTap == null ? Colors.transparent : context.tcPalette.softGrey,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: onTap == null ? const Color(0xff303030) : tcLine,
+              color: onTap == null
+                  ? context.tcPalette.line.withValues(alpha: 0.55)
+                  : context.tcPalette.line,
             ),
           ),
           child: Row(
