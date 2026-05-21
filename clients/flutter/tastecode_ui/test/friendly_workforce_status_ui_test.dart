@@ -117,9 +117,22 @@ void main() {
     expect(find.text('Researcher'), findsOneWidget);
     expect(find.text('Waiting'), findsNWidgets(3));
     expect(find.text('View team details'), findsOneWidget);
-    expect(find.text('Team agents'), findsNothing);
+
+    await tester.tap(find.text('View team details'));
+    await tester.pump();
+
+    expect(find.text('Team details'), findsOneWidget);
+    expect(find.text('Builder · Working'), findsOneWidget);
+    expect(find.text('Editing the app UI'), findsOneWidget);
+    expect(find.text('Technical details'), findsNWidgets(4));
     expect(find.text('Feature Team'), findsNothing);
     expect(find.text('openai · gpt-test'), findsNothing);
+
+    await tester.tap(find.text('Technical details').first);
+    await tester.pump();
+
+    expect(find.textContaining('Feature Team'), findsOneWidget);
+    expect(find.textContaining('openai · gpt-test'), findsOneWidget);
   });
 
   testWidgets('completed workforce remains visible as compact receipt',
