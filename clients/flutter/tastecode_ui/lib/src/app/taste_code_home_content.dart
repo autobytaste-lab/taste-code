@@ -188,7 +188,9 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                                     turnChangeControlsForMessage(message),
                                 isLatestAssistant: isLatestAssistant,
                                 deferLatestAssistantRichContent:
-                                    deferLatestAssistantRichContent,
+                                    deferLatestAssistantRichContent &&
+                                        isLatestAssistant &&
+                                        !message.turnDone,
                                 suppressInlineWorkforce:
                                     showFixedMonitor && isLatestAssistant,
                               ),
