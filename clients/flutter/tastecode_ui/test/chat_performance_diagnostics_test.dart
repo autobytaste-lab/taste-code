@@ -103,6 +103,66 @@ void main() {
       expect(snapshot.toLogFields()['markdownBlockCountEstimate'], 3);
       expect(snapshot.toLogFields().toString(), isNot(contains('secret')));
     });
+
+    test('fromChat estimates visible messages and rich markdown pressure', () {
+      final chat = ChatConversation(id: 'chat-estimates', title: 'Private')
+        ..busy = true;
+      for (var i = 0; i < 36; i += 1) {
+        chat.messages.add(ChatMessage.user('prompt $i'));
+        final assistant = ChatMessage.assistant('''
+## Heading $i
+
+- item one
+- item two
+
+~~~dart
+void main() {}
+~~~
+''');
+        assistant.markTurnDone();
+        chat.messages.add(assistant);
+      }
+      final active = ChatMessage.assistant('''
+## Streaming
+
+- live item
+- another item
+
+| A | B |
+| - | - |
+| 1 | 2 |
+''', turnDone: false);
+      chat.messages.add(active);
+      chat.activeAssistant = active;
+
+      final snapshot = ChatPerformanceSnapshot.fromChat(
+        chat,
+        pendingStreamTextChars: 512,
+        hydratedConversationCount: 2,
+        cachedSummaryCount: 4,
+      );
+
+      expect(snapshot.messageCount, 73);
+      expect(snapshot.visibleMessageCountEstimate, 40);
+      expect(snapshot.markdownBlockCountEstimate, greaterThanOrEqualTo(37));
+      expect(snapshot.toLogFields().toString(), isNot(contains('Streaming')));
+      expect(snapshot.toLogFields().toString(), isNot(contains('item one')));
+    });
+
+    test('fromChat accepts explicit pressure estimates for widget callers', () {
+      final chat = ChatConversation(id: 'chat-explicit', title: 'Private');
+      chat.messages.add(ChatMessage.user('secret'));
+
+      final snapshot = ChatPerformanceSnapshot.fromChat(
+        chat,
+        visibleMessageCountEstimate: 12,
+        markdownBlockCountEstimate: 9,
+      );
+
+      expect(snapshot.visibleMessageCountEstimate, 12);
+      expect(snapshot.markdownBlockCountEstimate, 9);
+      expect(snapshot.toLogFields().toString(), isNot(contains('secret')));
+    });
   });
 
   group('ChatPerformancePolicy', () {

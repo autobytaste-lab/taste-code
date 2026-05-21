@@ -57,6 +57,13 @@ class ChatPerformanceSnapshot {
           break;
       }
     }
+    final estimatedVisibleMessages = visibleMessageCountEstimate > 0
+        ? visibleMessageCountEstimate
+        : _estimateVisibleMessagePressure(chat);
+    final estimatedMarkdownBlocks = markdownBlockCountEstimate > 0
+        ? markdownBlockCountEstimate
+        : _estimateMarkdownBlockPressure(chat);
+
     return ChatPerformanceSnapshot(
       activeChatId: chat.id,
       messageCount: chat.messages.length,
@@ -69,8 +76,8 @@ class ChatPerformanceSnapshot {
       pendingStreamTextChars: pendingStreamTextChars,
       hydratedConversationCount: hydratedConversationCount,
       cachedSummaryCount: cachedSummaryCount,
-      visibleMessageCountEstimate: visibleMessageCountEstimate,
-      markdownBlockCountEstimate: markdownBlockCountEstimate,
+      visibleMessageCountEstimate: estimatedVisibleMessages,
+      markdownBlockCountEstimate: estimatedMarkdownBlocks,
     );
   }
 
@@ -108,6 +115,66 @@ class ChatPerformanceSnapshot {
 
   @override
   String toString() => toLogFields().toString();
+}
+
+const int _chatPerformanceVisibleMessageEstimateLimit = 40;
+
+int _estimateVisibleMessagePressure(ChatConversation chat) {
+  if (chat.messages.isEmpty) {
+    return 0;
+  }
+  return chat.messages.length < _chatPerformanceVisibleMessageEstimateLimit
+      ? chat.messages.length
+      : _chatPerformanceVisibleMessageEstimateLimit;
+}
+
+int _estimateMarkdownBlockPressure(ChatConversation chat) {
+  var blocks = 0;
+  for (final message in chat.messages) {
+    if (message.role != MessageRole.assistant) {
+      continue;
+    }
+    blocks += _estimateMarkdownBlocksForText(message.text);
+    for (final element in message.displayElements) {
+      if (element.kind == ConversationElementKind.text ||
+          element.kind == ConversationElementKind.reasoning) {
+        blocks += _estimateMarkdownBlocksForText(element.text);
+      } else if (element.kind == ConversationElementKind.tool) {
+        blocks += 1;
+      }
+    }
+  }
+  return blocks;
+}
+
+int _estimateMarkdownBlocksForText(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return 0;
+  }
+  var blocks = 1;
+  final lines = trimmed.split('\n');
+  var inFence = false;
+  for (final rawLine in lines) {
+    final line = rawLine.trimLeft();
+    if (line.startsWith('```') || line.startsWith('~~~')) {
+      blocks += 1;
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      continue;
+    }
+    if (line.startsWith('#') ||
+        line.startsWith('- ') ||
+        line.startsWith('* ') ||
+        line.startsWith('>') ||
+        line.startsWith('|') ||
+        RegExp(r'^\d+[.)]\s').hasMatch(line)) {
+      blocks += 1;
+    }
+  }
+  return blocks;
 }
 
 enum ChatPerformancePressure {
