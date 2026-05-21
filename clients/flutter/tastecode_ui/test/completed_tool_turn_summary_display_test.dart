@@ -212,4 +212,36 @@ void main() {
     expect(find.textContaining('summarize the issue.'), findsOneWidget);
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
   });
+
+  testWidgets('running scoped tool turn finalizes to completed summary safely',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('Inspecting before tool.');
+    message.upsertTool(_tool(
+      id: 'tool-finalize',
+      running: true,
+      output: '',
+    ));
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.textContaining('Inspecting before tool.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+
+    message.upsertTool(_tool(
+      id: 'tool-finalize',
+      running: false,
+      output: 'RAW_TOOL_RESULT should stay hidden after finalize',
+    ));
+    message.appendText('Final answer after tool.');
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Final answer after tool.'), findsOneWidget);
+    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+        findsNothing);
+  });
 }
