@@ -101,9 +101,17 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       }
     }
     if (activeEntries.isNotEmpty) {
+      ChatPerformanceGovernorDecision? lastDecision;
       for (final entry in activeEntries) {
         _ensureAssistantForChat(entry.key).appendText(entry.value);
-        shouldScrollActive = true;
+        lastDecision = _chatPerformanceGovernor.evaluate(
+          _chatPerformanceSnapshotFor(entry.key),
+          eventKind: ChatPerformanceEventKind.text,
+          chatActive: true,
+          userNearBottom: _isScrollNearBottom(),
+        );
+        shouldScrollActive =
+            lastDecision.scrollAction != ChatPerformanceScrollAction.none;
       }
       if (activeEntries.isNotEmpty) {
         _chatPerformanceProbe.recordStreamTextFlush(
@@ -112,7 +120,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
           chatId: activeEntries.last.key.id,
         );
       }
-      _notifyActiveConversationChanged();
+      if (lastDecision?.notifyActiveConversation ?? true) {
+        _notifyActiveConversationChanged();
+      }
     }
     if (shouldScrollActive) {
       _scrollToBottomForStreamingOutput();
