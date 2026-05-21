@@ -60,133 +60,343 @@ class _WorkforceProgressBlock extends StatefulWidget {
 }
 
 class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
-  bool _expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    return _FriendlyWorkforceSummaryCard(workforce: widget.workforce);
+  }
+}
+
+class _FriendlyWorkforceSummaryCard extends StatelessWidget {
+  const _FriendlyWorkforceSummaryCard({required this.workforce});
+
+  final RuntimeWorkforce workforce;
 
   @override
   Widget build(BuildContext context) {
-    final agents = _workforceAgentLines(widget.workforce);
-    final counts = _WorkforceCounts.fromWorkforce(widget.workforce);
-    final runningAgents = agents
-        .where((agent) => isActiveWorkforceStatus(agent.agent.status))
-        .toList(growable: false);
-    final failed = counts.failed > 0;
-    final running =
-        runningAgents.isNotEmpty || widget.workforce.hasActiveAgents;
-    final titleColor = failed
+    final summary = _friendlyWorkforceSummary(workforce);
+    final active = summary.working > 0 || workforce.hasActiveAgents;
+    final accent = summary.hasAttention
         ? tcRed
-        : running
-            ? tcToolRunningText
-            : tcToolDoneText;
-    final statusColor = failed
-        ? tcRed
-        : running
-            ? tcToolRunningText
+        : active
+            ? tcBlue
             : tcGreen;
-    final headline = runningAgents.isNotEmpty
-        ? '${runningAgents.first.agent.displayName} running'
-        : failed
-            ? '${counts.failed} failed'
-            : '${counts.done}/${math.max(1, counts.total)} done';
-    final meta = _workforceProgressMeta(widget.workforce, agents, counts);
-    final hasDetails = agents.isNotEmpty || widget.workforce.teams.isNotEmpty;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: const BoxDecoration(color: Colors.transparent),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InkWell(
-            onTap: hasDetails
-                ? () {
-                    setState(() {
-                      _expanded = !_expanded;
-                    });
-                  }
-                : null,
-            borderRadius: BorderRadius.circular(6),
-            child: Row(
+    return Semantics(
+      container: true,
+      label: '${summary.headline}, ${summary.countText}',
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 6, bottom: 2),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: context.tcPalette.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: accent.withValues(alpha: 0.22)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.groups_2_outlined,
-                  size: 16,
-                  color: titleColor,
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.10),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.groups_2_outlined, size: 16, color: accent),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: running
-                      ? _RunningToolRevealText(
-                          headline,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: responsiveToolCallFontSize(context),
-                            fontWeight: tcAppFontWeight,
-                            letterSpacing: 0,
-                          ),
-                        )
-                      : Text(
-                          headline,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: titleColor,
-                            fontSize: responsiveToolCallFontSize(context),
-                            fontWeight: tcAppFontWeight,
-                          ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        summary.headline,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.text,
+                          fontSize: responsiveToolCallFontSize(context) + 1,
+                          fontWeight: FontWeight.w800,
                         ),
-                ),
-                if (meta.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      meta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.tcPalette.muted,
-                        fontSize: responsiveToolCallFontSize(context),
                       ),
-                    ),
+                      const SizedBox(height: 3),
+                      Text(
+                        summary.countText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: responsiveToolCallFontSize(context),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-                if (hasDetails) ...[
-                  const SizedBox(width: 4),
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
-                    size: 16,
-                    color: context.tcPalette.muted,
-                  ),
-                ],
-                const SizedBox(width: 8),
-                _ToolStatusIndicator(
-                  text: failed
-                      ? 'failed'
-                      : running
-                          ? 'running'
-                          : 'done',
-                  success: !failed && !running,
-                  color: statusColor,
                 ),
               ],
             ),
-          ),
-          if (_expanded) ...[
-            const SizedBox(height: 8),
-            for (final team in widget.workforce.teams)
-              _WorkforceTeamLine(team: team),
-            for (final agent in agents)
-              _WorkforceAgentLineView(
-                key: ValueKey(
-                    '${agent.teamName}:${agent.agent.agentId}:${agent.agent.conversation.length}'),
-                line: agent,
+            if (summary.agents.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final agent in summary.agents)
+                    _FriendlyAgentChip(agent: agent),
+                ],
               ),
+            ],
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _showFriendlyTeamDetailsDialog(
+                  context,
+                  workforce,
+                  summary,
+                ),
+                icon: const Icon(Icons.open_in_new, size: 15),
+                label: const Text('View team details'),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.tcPalette.muted,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FriendlyAgentChip extends StatelessWidget {
+  const _FriendlyAgentChip({required this.agent});
+
+  final _FriendlyWorkforceAgentDisplay agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _friendlyStatusColor(agent.status);
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.24)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (agent.status == _FriendlyAgentStatus.working)
+            const _WorkingPulse(size: 10, color: tcBlue)
+          else
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              agent.role,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.text,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            _friendlyStatusLabel(agent.status),
+            style: TextStyle(color: color, fontSize: 11),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+Color _friendlyStatusColor(_FriendlyAgentStatus status) {
+  switch (status) {
+    case _FriendlyAgentStatus.working:
+      return tcBlue;
+    case _FriendlyAgentStatus.waiting:
+      return tcYellow;
+    case _FriendlyAgentStatus.done:
+      return tcGreen;
+    case _FriendlyAgentStatus.needsHelp:
+      return tcRed;
+    case _FriendlyAgentStatus.unknown:
+      return tcMuted;
+  }
+}
+
+Future<void> _showFriendlyTeamDetailsDialog(
+  BuildContext context,
+  RuntimeWorkforce workforce,
+  _FriendlyWorkforceSummary summary,
+) {
+  final agents = summary.agents;
+  return showDialog<void>(
+    context: context,
+    builder: (context) {
+      final width = math.min(MediaQuery.of(context).size.width * 0.92, 760.0);
+      return Dialog(
+        backgroundColor: context.tcPalette.surface,
+        insetPadding: const EdgeInsets.all(18),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width, maxHeight: 620),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 10, 12),
+                child: Row(
+                  children: [
+                    Icon(Icons.groups_2_outlined,
+                        size: 18, color: context.tcPalette.text),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Team details',
+                        style: TextStyle(
+                          color: context.tcPalette.text,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: Icon(Icons.close,
+                          color: context.tcPalette.muted, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: context.tcPalette.line),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        summary.headline,
+                        style: TextStyle(
+                          color: context.tcPalette.text,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        summary.countText,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      for (final agent in agents) ...[
+                        _FriendlyTeamDetailRow(agent: agent),
+                        const SizedBox(height: 8),
+                      ],
+                      if (agents.isEmpty)
+                        Text(
+                          workforce.totalAgents > 0
+                              ? 'Agent status details are still loading.'
+                              : 'No agent details are available yet.',
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 12),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _FriendlyTeamDetailRow extends StatelessWidget {
+  const _FriendlyTeamDetailRow({required this.agent});
+
+  final _FriendlyWorkforceAgentDisplay agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _friendlyStatusColor(agent.status);
+    final activity = agent.issue.isNotEmpty ? agent.issue : agent.activity;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _showAgentActivityDialog(context, agent.line),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: 0.18)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${agent.role} · ${_friendlyStatusLabel(agent.status)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (activity.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        activity,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right,
+                  color: context.tcPalette.muted, size: 18),
+            ],
+          ),
+        ),
       ),
     );
   }
