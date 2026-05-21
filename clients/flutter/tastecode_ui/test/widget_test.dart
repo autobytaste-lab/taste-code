@@ -837,6 +837,49 @@ void main() {
     expect(find.textContaining('Settings JSON parse error'), findsOneWidget);
   });
 
+  testWidgets('Brain page opens from sidebar and shows Provider tab by default',
+      (tester) async {
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1'),
+    );
+
+    await tester.tap(find.text('Brain').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Brain'), findsWidgets);
+    expect(find.byKey(const ValueKey('brain-tab-provider')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('brain-tab-agent-brains')), findsOneWidget);
+    expect(find.text('API Key'), findsOneWidget);
+    expect(find.text('Model List'), findsOneWidget);
+  });
+
+  testWidgets('Brain page switches to Agent Brains tab', (tester) async {
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1'),
+    );
+
+    await tester.tap(find.text('Brain').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.byKey(const ValueKey('brain-tab-agent-brains')));
+    await pumpUiTick(tester);
+
+    expect(
+      find.text(
+        'Choose the default provider/model Brain for each team agent responsibility.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Add or fetch models in the Provider tab before assigning Agent Brains.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('provider manager opens the provider settings page',
       (tester) async {
     tester.view.physicalSize = const Size(1600, 2800);

@@ -892,6 +892,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       child: Row(
         children: [
           _BrainTabButton(
+            key: const ValueKey('brain-tab-provider'),
             label: 'Provider',
             selected: _selectedBrainTab == 'provider',
             onTap: () {
@@ -902,6 +903,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           ),
           const SizedBox(width: 8),
           _BrainTabButton(
+            key: const ValueKey('brain-tab-agent-brains'),
             label: 'Agent Brains',
             selected: _selectedBrainTab == 'agent_brains',
             onTap: () {
@@ -2029,6 +2031,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
 
 class _BrainTabButton extends StatelessWidget {
   const _BrainTabButton({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
