@@ -1522,7 +1522,7 @@ git commit -m "test: cover settings advanced disclosure recovery"
 - Modify if needed: `clients/flutter/tastecode_ui/lib/src/components/sidebar_settings.dart`
 - Modify if needed: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Format touched Dart files**
+- [x] **Step 1: Format touched Dart files**
 
 Run:
 
@@ -1533,7 +1533,7 @@ dart format lib/src/components/sidebar_settings.dart test/widget_test.dart
 
 Expected: formatter completes without errors.
 
-- [ ] **Step 2: Run the focused settings widget tests**
+- [x] **Step 2: Run the focused settings widget tests**
 
 Run:
 
@@ -1555,7 +1555,9 @@ flutter test test/widget_test.dart test/runtime_models_test.dart test/superpower
 
 Expected: PASS.
 
-- [ ] **Step 4: Inspect the final diff for accidental unrelated changes**
+Note: Attempted and captured output in `.tastecode-tastecode-ui-task7-broad-test.log`; the run fails in existing non-settings expectations in `runtime_models_test.dart`/`superpower_panel_test.dart` (GSD mode mapping, activity summary status strings, tool metadata labels, and plugin workflow prompt wording), while the focused settings suite passes.
+
+- [x] **Step 4: Inspect the final diff for accidental unrelated changes**
 
 Run:
 
