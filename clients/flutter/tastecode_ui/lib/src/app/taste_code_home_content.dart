@@ -64,12 +64,33 @@ class _TasteCodeNewChatLanding extends StatelessWidget {
   }
 }
 
+@visibleForTesting
+class ActiveTurnRevisionBuilder extends StatelessWidget {
+  const ActiveTurnRevisionBuilder({
+    super.key,
+    required this.revision,
+    required this.childBuilder,
+  });
+
+  final ValueListenable<int> revision;
+  final WidgetBuilder childBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: revision,
+      builder: (context, _, __) => childBuilder(context),
+    );
+  }
+}
+
 class _TasteCodeConversationSurface extends StatelessWidget {
   const _TasteCodeConversationSurface({
     required this.hydrationError,
     required this.hydrating,
     required this.messages,
     required this.revision,
+    required this.activeTurnRevision,
     this.activeWorkforce,
     this.activeWorkforceRunning = false,
     required this.scrollController,
@@ -88,6 +109,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final bool hydrating;
   final List<ChatMessage> messages;
   final ValueListenable<int> revision;
+  final ValueListenable<int> activeTurnRevision;
   final RuntimeWorkforce? activeWorkforce;
   final bool activeWorkforceRunning;
   final ScrollController scrollController;
@@ -197,8 +219,11 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                         ),
                       ),
                     );
-                    if (!stableRow) {
-                      return row;
+                    if (isLatestAssistant && !message.turnDone) {
+                      return ActiveTurnRevisionBuilder(
+                        revision: activeTurnRevision,
+                        childBuilder: (_) => row,
+                      );
                     }
                     return RepaintBoundary(child: row);
                   },

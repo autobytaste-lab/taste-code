@@ -456,6 +456,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       hydrating: _hydratingChatIds.contains(_activeChatId),
       messages: _messages,
       revision: _activeConversationRevision,
+      activeTurnRevision: _activeTurnRevision,
       activeWorkforce: activeWorkforce,
       activeWorkforceRunning:
           _activeChat.busy || (activeWorkforce?.hasActiveAgents ?? false),
