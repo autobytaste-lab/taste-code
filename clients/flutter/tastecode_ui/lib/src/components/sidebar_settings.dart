@@ -187,7 +187,8 @@ class _SettingsCategoryHero extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.tcPalette.elevatedPanel,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.tcPalette.line.withValues(alpha: 0.7)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.7)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -276,7 +277,8 @@ class _SettingsSummaryTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.tcPalette.subtleFill,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.tcPalette.line.withValues(alpha: 0.58)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.58)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -292,7 +294,8 @@ class _SettingsSummaryTile extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 10),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -335,7 +338,8 @@ class _SettingsControlCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.tcPalette.elevatedPanel,
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: context.tcPalette.line.withValues(alpha: 0.62)),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.62)),
       ),
       child: Row(
         children: [
@@ -356,7 +360,8 @@ class _SettingsControlCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
                 ),
               ],
             ),
@@ -874,7 +879,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return true;
   }
 
-  Future<void> _saveStructuredSettings() async {
+  Future<bool> _saveStructuredSettings() async {
     final laneCount = int.tryParse(_teamLaneCountController.text.trim());
     final timeout = int.tryParse(_teamTimeoutController.text.trim());
     final snapshot =
@@ -885,26 +890,26 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (laneCount == null || laneCount <= 0) {
       setState(
           () => _error = 'Team agent lane count must be a positive integer.');
-      return;
+      return false;
     }
     if (timeout == null || timeout <= 0) {
       setState(() => _error = 'Team agent timeout must be a positive integer.');
-      return;
+      return false;
     }
     if (snapshot == null || snapshot < 0) {
       setState(() => _error =
           'Monitor snapshot interval must be zero or a positive integer.');
-      return;
+      return false;
     }
     if (queue == null || queue < 0) {
       setState(() =>
           _error = 'Monitor queue size must be zero or a positive integer.');
-      return;
+      return false;
     }
     if (tailnetPort == null || tailnetPort <= 0 || tailnetPort > 65535) {
       setState(() =>
           _error = 'Tailscale listen port must be an integer from 1 to 65535.');
-      return;
+      return false;
     }
     final current =
         widget.settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
@@ -959,16 +964,44 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     try {
       await widget
           .onSaveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
-      if (mounted) {}
+      return true;
     } catch (error) {
       if (mounted) {
         setState(() => _error = error.toString());
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() => _saving = false);
       }
     }
+  }
+
+  Future<void> _saveInlineStructuredSetting(
+    VoidCallback apply, {
+    VoidCallback? revert,
+  }) async {
+    if (_saving || _structuredSettingsDisabled) {
+      return;
+    }
+    setState(() {
+      apply();
+      _inlineSaveState = _SettingsInlineSaveState.saving;
+      _inlineSaveLabel = 'Saving…';
+      _error = null;
+    });
+    final saved = await _saveStructuredSettings();
+    if (!mounted) return;
+    setState(() {
+      if (saved) {
+        _inlineSaveState = _SettingsInlineSaveState.saved;
+        _inlineSaveLabel = 'Saved';
+      } else {
+        revert?.call();
+        _inlineSaveState = _SettingsInlineSaveState.error;
+        _inlineSaveLabel = 'Save failed';
+      }
+    });
   }
 
   Future<void> _saveProviderSettings(
@@ -1609,6 +1642,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget _settingsSwitchRow({
+    Key? key,
     required String label,
     required String description,
     required bool value,
@@ -1641,6 +1675,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             ),
           ),
           Switch(
+            key: key,
             value: value,
             activeThumbColor: tcYellow,
             onChanged: onChanged,
@@ -1678,13 +1713,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           onChanged: null,
         ),
         _settingsSwitchRow(
+          key: const ValueKey('settings-inline-toggle-show-provider-model'),
           label: 'Provider controls',
           description: 'Show provider and model below chat.',
           value: _showProviderAndModel,
           onChanged: _saving
               ? null
               : (value) {
-                  setState(() => _showProviderAndModel = value);
+                  setState(() {
+                    _showProviderAndModel = value;
+                    _inlineSaveState = _SettingsInlineSaveState.saved;
+                    _inlineSaveLabel = 'Saved';
+                  });
                   widget.onShowProviderAndModelChanged(value);
                 },
         ),
@@ -2072,7 +2112,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       children: [
         _SettingsCategoryHero(
           category: _selectedCategory,
-          statusText: _selectedCategory == _SettingsCategory.advanced
+          statusText: _inlineSaveState != _SettingsInlineSaveState.idle
               ? _inlineSaveLabel
               : null,
           statusState: _inlineSaveState,

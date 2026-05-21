@@ -558,6 +558,36 @@ void main() {
     expect(find.text('Secrets'), findsOneWidget);
   });
 
+  testWidgets('settings safe toggles show inline save feedback',
+      (tester) async {
+    tester.view.physicalSize = const Size(1800, 2800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    );
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Settings').first);
+    await pumpUiTick(tester);
+    await tester.tap(find.byKey(const ValueKey('settings-nav-Notifications')));
+    await pumpUiTick(tester);
+
+    final providerToggle = find.byKey(
+      const ValueKey('settings-inline-toggle-show-provider-model'),
+    );
+    expect(providerToggle, findsOneWidget);
+    await tester.tap(providerToggle);
+    await pumpUiTick(tester);
+
+    expect(find.byKey(const ValueKey('settings-inline-save-indicator')),
+        findsOneWidget);
+    expect(find.textContaining('Saved'), findsWidgets);
+  });
+
   testWidgets('settings technical sections remain reachable through navigation',
       (tester) async {
     tester.view.physicalSize = const Size(2400, 2800);
