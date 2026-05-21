@@ -564,7 +564,7 @@ String _turnActivityStatusLabel(TurnActivityStatus status) {
     TurnActivityStatus.none => '',
     TurnActivityStatus.running => 'running',
     TurnActivityStatus.failed => 'failed',
-    TurnActivityStatus.success => '',
+    TurnActivityStatus.success => 'success',
   };
 }
 
@@ -1880,10 +1880,9 @@ String toolStatusMeta(RuntimeTool tool) {
       ? _terminalToolDisplayOutputMap(tool)
       : _decodeToolMap(tool.output);
   final status = _toolStatusLabel(tool, outputMap);
-  final displayStatus = status == 'success' ? '' : status;
   final duration = _toolDurationLabel(outputMap);
   return [
-    if (displayStatus.isNotEmpty) displayStatus,
+    if (status.isNotEmpty) status,
     if (duration.isNotEmpty) duration,
   ].join(' · ');
 }
