@@ -131,25 +131,14 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       child: ValueListenableBuilder<int>(
         valueListenable: revision,
         builder: (context, _, __) {
-          final monitor = activeWorkforce;
-          final showFixedMonitor = monitor != null &&
-              !monitor.isEmpty &&
-              (activeWorkforceRunning || monitor.hasActiveAgents);
           return Column(
             children: [
-              if (showFixedMonitor)
-                _WorkforceMonitorPanel(
-                  workforce: monitor,
-                  active: activeWorkforceRunning || monitor.hasActiveAgents,
-                  fixed: true,
-                  onStopTurn: onStopTurn,
-                ),
               Expanded(
                 child: ListView.builder(
                   controller: scrollController,
                   padding: EdgeInsets.fromLTRB(
                     isMobileLayout(context) ? 14 : 24,
-                    showFixedMonitor ? 6 : (isMobileLayout(context) ? 16 : 26),
+                    isMobileLayout(context) ? 16 : 26,
                     isMobileLayout(context) ? 14 : 24,
                     isMobileLayout(context) ? 12 : 18,
                   ),
@@ -201,8 +190,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                                     deferLatestAssistantRichContent &&
                                         isLatestAssistant &&
                                         !message.turnDone,
-                                suppressInlineWorkforce:
-                                    showFixedMonitor && isLatestAssistant,
+                                suppressInlineWorkforce: false,
                               ),
                             ],
                           ),
