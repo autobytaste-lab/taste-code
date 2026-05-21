@@ -174,7 +174,10 @@ void main() {
     await tester.pump();
 
     expect(find.text('Team is working'), findsOneWidget);
-    expect(find.text('3 agents · status details loading'), findsOneWidget);
+    expect(find.textContaining('3 agents'), findsOneWidget);
+    expect(find.textContaining('1 working'), findsOneWidget);
+    expect(find.textContaining('2 unknown'), findsOneWidget);
+    expect(find.textContaining('status details loading'), findsOneWidget);
     expect(find.text('Builder'), findsNothing);
     expect(find.text('Working'), findsNothing);
     expect(find.text('View team details'), findsOneWidget);
