@@ -54,3 +54,4 @@ go/.superpowers/
 !**/.env.example
 !.env.sample
 !**/.env.sample
+.worktrees
