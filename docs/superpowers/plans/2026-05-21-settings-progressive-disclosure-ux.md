@@ -404,7 +404,7 @@ git commit -m "feat: add settings disclosure UI helpers"
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/sidebar_settings.dart`
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
 
-- [ ] **Step 1: Update the settings-open test for the new shell**
+- [x] **Step 1: Update the settings-open test for the new shell**
 
 In `clients/flutter/tastecode_ui/test/widget_test.dart`, extend `testWidgets('settings opens as a right sidebar tab', ...)` after `expect(find.text('TasteCode settings'), findsOneWidget);` with:
 
@@ -415,7 +415,7 @@ expect(find.text('Save settings'), findsNothing);
 expect(find.byTooltip('Reload settings'), findsOneWidget);
 ```
 
-- [ ] **Step 2: Run the updated settings-open test and verify it fails**
+- [x] **Step 2: Run the updated settings-open test and verify it fails**
 
 Run:
 
@@ -426,7 +426,7 @@ flutter test test/widget_test.dart --plain-name "settings opens as a right sideb
 
 Expected: FAIL because the hero/summary keys are missing and the embedded compact save button still exists.
 
-- [ ] **Step 3: Add inline-save fields to `_SettingsDialogState`**
+- [x] **Step 3: Add inline-save fields to `_SettingsDialogState`**
 
 In `_SettingsDialogState`, after `String? _error;`, add:
 
@@ -435,7 +435,7 @@ In `_SettingsDialogState`, after `String? _error;`, add:
   String _inlineSaveLabel = 'Saved';
 ```
 
-- [ ] **Step 4: Replace the embedded header save button with inline status text**
+- [x] **Step 4: Replace the embedded header save button with inline status text**
 
 In the embedded header `Row` in `_SettingsDialogState.build`, remove this block:
 
@@ -449,7 +449,7 @@ In the embedded header `Row` in `_SettingsDialogState.build`, remove this block:
 
 Keep the reload mini button. Do not remove the non-embedded `AlertDialog` save button.
 
-- [ ] **Step 5: Add summary builders and use the hero in `_buildSelectedSettingsCategory`**
+- [x] **Step 5: Add summary builders and use the hero in `_buildSelectedSettingsCategory`**
 
 In `sidebar_settings.dart`, add this method before `_buildSelectedSettingsCategory()`:
 
@@ -584,7 +584,7 @@ with:
         const SizedBox(height: 12),
 ```
 
-- [ ] **Step 6: Run the settings-open test and verify it passes**
+- [x] **Step 6: Run the settings-open test and verify it passes**
 
 Run:
 
@@ -595,7 +595,7 @@ flutter test test/widget_test.dart --plain-name "settings opens as a right sideb
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit Task 2**
+- [x] **Step 7: Commit Task 2**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code

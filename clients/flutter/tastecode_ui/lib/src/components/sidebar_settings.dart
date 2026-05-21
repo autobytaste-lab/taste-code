@@ -641,6 +641,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   String? _tailnetError;
   String? _sessionPersistenceError;
   String? _error;
+  _SettingsInlineSaveState _inlineSaveState = _SettingsInlineSaveState.idle;
+  String _inlineSaveLabel = 'Saved';
 
   Map<String, dynamic> get _settingsForm =>
       _settingsForms.putIfAbsent(_settingsScope, () => <String, dynamic>{});
@@ -1010,13 +1012,23 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     setState(() {
       _saving = true;
       _error = null;
+      _inlineSaveState = _SettingsInlineSaveState.saving;
+      _inlineSaveLabel = 'Saving…';
     });
     try {
       await widget.onSaveRawSettings(_settingsScope, '$formatted\n');
+      if (mounted) {
+        setState(() {
+          _inlineSaveState = _SettingsInlineSaveState.saved;
+          _inlineSaveLabel = 'Saved';
+        });
+      }
       if (mounted && !widget.embedded) Navigator.of(context).pop();
     } catch (error) {
       setState(() {
         _error = error.toString();
+        _inlineSaveState = _SettingsInlineSaveState.error;
+        _inlineSaveLabel = 'Save failed';
       });
     } finally {
       if (mounted) {
@@ -1421,11 +1433,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     tooltip: 'Reload settings',
                     icon: Icons.refresh,
                     onPressed: _saving ? null : _reloadSettings,
-                  ),
-                  const SizedBox(width: 4),
-                  _SettingsCompactSaveButton(
-                    saving: _saving,
-                    onPressed: _saving ? null : _saveSettingsForm,
                   ),
                 ],
               ),
@@ -1908,6 +1915,129 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
+  Widget _buildCategorySummary(_SettingsCategory category) {
+    final settings = widget.settings;
+    final workspace = settings?.workspace.settings;
+    final tailnet = workspace?.tailscale;
+    final teamAgent = workspace?.teamAgent;
+    final monitor = workspace?.monitor;
+    final providers = workspace?.providers ?? const <String, dynamic>{};
+    final rawKeyCount = _settingsForm.length;
+    switch (category) {
+      case _SettingsCategory.profile:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.account_tree_outlined,
+            label: 'Scope',
+            value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.folder_outlined,
+            label: 'Path',
+            value: _settingsPath.trim().isEmpty ? 'Not set' : _settingsPath,
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.lock_outline,
+            label: 'Permission',
+            value: widget.permissionMode,
+          ),
+        ]);
+      case _SettingsCategory.notifications:
+        return const _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.notifications_none_outlined,
+            label: 'Updates',
+            value: 'On',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.mark_unread_chat_alt_outlined,
+            label: 'Chat badges',
+            value: 'On',
+          ),
+        ]);
+      case _SettingsCategory.security:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.verified_user_outlined,
+            label: 'Trust',
+            value: permissionModeLabel(widget.permissionMode),
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.vpn_lock_outlined,
+            label: 'Tailnet',
+            value: tailnet?.enabled == true ? 'Enabled' : 'Disabled',
+          ),
+        ]);
+      case _SettingsCategory.agents:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.groups_2_outlined,
+            label: 'Lanes',
+            value: '${teamAgent?.laneCount ?? 1}',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.cloud_outlined,
+            label: 'Privacy',
+            value: teamAgent?.privacy ?? 'allow_cloud',
+          ),
+        ]);
+      case _SettingsCategory.providers:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.hub_outlined,
+            label: 'Providers',
+            value: '${providers.length}',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.visibility_outlined,
+            label: 'Composer model',
+            value: _showProviderAndModel ? 'Shown' : 'Hidden',
+          ),
+        ]);
+      case _SettingsCategory.runtime:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.monitor_heart_outlined,
+            label: 'Monitor status',
+            value: monitor?.enabled == true ? 'Enabled' : 'Disabled',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.storage_outlined,
+            label: 'Persistence',
+            value: _sessionPersistenceStatus?.backend ?? 'Not loaded',
+          ),
+        ]);
+      case _SettingsCategory.remoteAccess:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.vpn_lock_outlined,
+            label: 'Tailscale',
+            value: tailnet?.enabled == true ? 'Enabled' : 'Disabled',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.dns_outlined,
+            label: 'Hostname',
+            value: (tailnet?.hostname.trim().isNotEmpty ?? false)
+                ? tailnet!.hostname
+                : 'Not set',
+          ),
+        ]);
+      case _SettingsCategory.advanced:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.data_object_outlined,
+            label: 'Top-level keys',
+            value: '$rawKeyCount',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.account_tree_outlined,
+            label: 'Editing scope',
+            value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+          ),
+        ]);
+    }
+  }
+
   Widget _buildSelectedSettingsCategory() {
     Widget body;
     switch (_selectedCategory) {
@@ -1940,7 +2070,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SettingsCategoryHeader(category: _selectedCategory),
+        _SettingsCategoryHero(
+          category: _selectedCategory,
+          statusText: _selectedCategory == _SettingsCategory.advanced
+              ? _inlineSaveLabel
+              : null,
+          statusState: _inlineSaveState,
+        ),
+        const SizedBox(height: 10),
+        _buildCategorySummary(_selectedCategory),
         const SizedBox(height: 12),
         if (parseError.isNotEmpty) ...[
           _SettingsInlineMessage(
