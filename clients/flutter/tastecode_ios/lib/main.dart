@@ -19,6 +19,10 @@ import 'package:xterm/xterm.dart';
 
 part 'src/components/conversation.dart';
 part 'src/components/sidebar.dart';
+part 'src/components/sidebar_settings.dart';
+part 'src/components/sidebar_projects.dart';
+part 'src/components/sidebar_plugins.dart';
+part 'src/components/sidebar_history.dart';
 part 'src/components/right_sidebar.dart';
 part 'src/components/review_panel.dart';
 part 'src/components/terminal_panel.dart';
