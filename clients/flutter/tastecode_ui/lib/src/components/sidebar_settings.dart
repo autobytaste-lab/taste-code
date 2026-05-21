@@ -20,19 +20,22 @@ class _SettingsFooter extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
           child: Row(
             children: [
-              const Icon(Icons.settings_outlined, size: 18, color: tcText),
+              Icon(Icons.settings_outlined,
+                  size: 18, color: context.tcPalette.text),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Settings',
-                  style: TextStyle(color: tcText, fontWeight: tcAppFontWeight),
+                  style: TextStyle(
+                      color: context.tcPalette.text,
+                      fontWeight: tcAppFontWeight),
                 ),
               ),
               Text(
                 settings == null
                     ? 'Load'
                     : permissionModeLabel(settings!.permissionMode),
-                style: const TextStyle(color: tcMuted, fontSize: 12),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
               ),
             ],
           ),
@@ -62,8 +65,8 @@ class _SettingsSection extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(
-                color: tcText,
+              style: TextStyle(
+                color: context.tcPalette.text,
                 fontSize: 13,
                 fontWeight: tcAppFontWeight,
               ),
@@ -75,7 +78,476 @@ class _SettingsSection extends StatelessWidget {
       );
 }
 
+class _SettingsCategoryButton extends StatelessWidget {
+  const _SettingsCategoryButton({
+    required this.category,
+    required this.selected,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final _SettingsCategory category;
+  final bool selected;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final background =
+        selected ? tcYellow.withValues(alpha: 0.14) : Colors.transparent;
+    final borderColor =
+        selected ? tcYellow.withValues(alpha: 0.45) : Colors.transparent;
+    final foreground =
+        selected ? context.tcPalette.text : context.tcPalette.muted;
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(11),
+      child: InkWell(
+        key: ValueKey('settings-nav-${category.label}'),
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 10 : 9,
+            vertical: compact ? 8 : 9,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+            children: [
+              Icon(category.icon, size: 16, color: foreground),
+              const SizedBox(width: 8),
+              Text(
+                category.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsCategoryHeader extends StatelessWidget {
+  const _SettingsCategoryHeader({required this.category});
+
+  final _SettingsCategory category;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          category.label,
+          style: TextStyle(
+            color: context.tcPalette.text,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          category.description,
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+        ),
+      ],
+    );
+  }
+}
+
+enum _SettingsInlineSaveState { idle, saving, saved, error }
+
+class _SettingsCategoryHero extends StatelessWidget {
+  const _SettingsCategoryHero({
+    required this.category,
+    this.statusText,
+    this.statusState = _SettingsInlineSaveState.idle,
+  });
+
+  final _SettingsCategory category;
+  final String? statusText;
+  final _SettingsInlineSaveState statusState;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: ValueKey('settings-hero-${category.label}'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: context.tcPalette.elevatedPanel,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.tcPalette.line.withValues(alpha: 0.7)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: context.tcPalette.softBlue,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(category.icon, color: context.tcPalette.blue, size: 18),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  category.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  category.description,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
+                    fontSize: 12,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if ((statusText ?? '').trim().isNotEmpty) ...[
+            const SizedBox(width: 8),
+            _SettingsInlineSaveIndicator(
+              state: statusState,
+              label: statusText!,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSummaryGrid extends StatelessWidget {
+  const _SettingsSummaryGrid({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      key: const ValueKey('settings-summary-grid'),
+      spacing: 8,
+      runSpacing: 8,
+      children: children,
+    );
+  }
+}
+
+class _SettingsSummaryTile extends StatelessWidget {
+  const _SettingsSummaryTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 128, maxWidth: 210),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: context.tcPalette.subtleFill,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: context.tcPalette.line.withValues(alpha: 0.58)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: context.tcPalette.blue),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsControlCard extends StatelessWidget {
+  const _SettingsControlCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: context.tcPalette.elevatedPanel,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: context.tcPalette.line.withValues(alpha: 0.62)),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: context.tcPalette.blue),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          trailing,
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsAdvancedDisclosure extends StatelessWidget {
+  const _SettingsAdvancedDisclosure({
+    required this.title,
+    required this.subtitle,
+    required this.children,
+    this.hasError = false,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<Widget> children;
+  final bool hasError;
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: Container(
+        key: ValueKey('settings-advanced-$title'),
+        decoration: BoxDecoration(
+          color: context.tcPalette.elevatedPanel,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: (hasError ? context.tcPalette.red : context.tcPalette.line)
+                .withValues(alpha: hasError ? 0.74 : 0.62),
+          ),
+        ),
+        child: ExpansionTile(
+          initiallyExpanded: false,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          iconColor: context.tcPalette.muted,
+          collapsedIconColor: context.tcPalette.muted,
+          leading: Icon(
+            hasError ? Icons.error_outline : Icons.tune_outlined,
+            color: hasError ? context.tcPalette.red : context.tcPalette.blue,
+            size: 18,
+          ),
+          title: Text(
+            title,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          subtitle: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
+          ),
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsInlineSaveIndicator extends StatelessWidget {
+  const _SettingsInlineSaveIndicator({
+    required this.state,
+    required this.label,
+  });
+
+  final _SettingsInlineSaveState state;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (state) {
+      _SettingsInlineSaveState.saving => context.tcPalette.blue,
+      _SettingsInlineSaveState.saved => context.tcPalette.green,
+      _SettingsInlineSaveState.error => context.tcPalette.red,
+      _SettingsInlineSaveState.idle => context.tcPalette.muted,
+    };
+    return Container(
+      key: const ValueKey('settings-inline-save-indicator'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (state == _SettingsInlineSaveState.saving) ...[
+            SizedBox(
+              width: 10,
+              height: 10,
+              child: CircularProgressIndicator(strokeWidth: 1.7, color: color),
+            ),
+            const SizedBox(width: 5),
+          ],
+          Text(label, style: TextStyle(color: color, fontSize: 10)),
+        ],
+      ),
+    );
+  }
+}
+
 enum _SettingsDialogSection { all, tailscale }
+
+enum _SettingsCategory {
+  profile,
+  notifications,
+  security,
+  agents,
+  providers,
+  runtime,
+  remoteAccess,
+  advanced,
+}
+
+extension _SettingsCategoryMetadata on _SettingsCategory {
+  String get label {
+    switch (this) {
+      case _SettingsCategory.profile:
+        return 'Profile';
+      case _SettingsCategory.notifications:
+        return 'Notifications';
+      case _SettingsCategory.security:
+        return 'Security';
+      case _SettingsCategory.agents:
+        return 'Agents';
+      case _SettingsCategory.providers:
+        return 'Providers';
+      case _SettingsCategory.runtime:
+        return 'Runtime';
+      case _SettingsCategory.remoteAccess:
+        return 'Remote Access';
+      case _SettingsCategory.advanced:
+        return 'Advanced';
+    }
+  }
+
+  String get description {
+    switch (this) {
+      case _SettingsCategory.profile:
+        return 'Workspace identity and scope.';
+      case _SettingsCategory.notifications:
+        return 'Small interface signals.';
+      case _SettingsCategory.security:
+        return 'Trust, privacy, and secrets.';
+      case _SettingsCategory.agents:
+        return 'Team agent defaults.';
+      case _SettingsCategory.providers:
+        return 'Model providers and keys.';
+      case _SettingsCategory.runtime:
+        return 'Monitor and sessions.';
+      case _SettingsCategory.remoteAccess:
+        return 'Tailnet access.';
+      case _SettingsCategory.advanced:
+        return 'Raw settings JSON.';
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case _SettingsCategory.profile:
+        return Icons.person_outline;
+      case _SettingsCategory.notifications:
+        return Icons.notifications_none_outlined;
+      case _SettingsCategory.security:
+        return Icons.verified_user_outlined;
+      case _SettingsCategory.agents:
+        return Icons.groups_2_outlined;
+      case _SettingsCategory.providers:
+        return Icons.hub_outlined;
+      case _SettingsCategory.runtime:
+        return Icons.monitor_heart_outlined;
+      case _SettingsCategory.remoteAccess:
+        return Icons.vpn_lock_outlined;
+      case _SettingsCategory.advanced:
+        return Icons.data_object_outlined;
+    }
+  }
+}
 
 class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({
@@ -142,9 +614,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   final _tailscaleAdminScopesController = TextEditingController();
   final Map<String, Map<String, dynamic>> _settingsForms = {};
   final Map<String, String> _settingsPaths = {};
+  _SettingsCategory _selectedCategory = _SettingsCategory.profile;
   String _settingsScope = _settingsScopeUser;
   bool _saving = false;
-  bool _structuredDirty = false;
   bool _teamIsolateWorkspace = true;
   String _teamPrivacy = 'allow_cloud';
   bool _monitorEnabled = false;
@@ -183,6 +655,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   void initState() {
     super.initState();
     _replaceSettingsForm(widget.settings);
+    if (widget.initialSection == _SettingsDialogSection.tailscale) {
+      _selectedCategory = _SettingsCategory.remoteAccess;
+    }
     if (widget.initialSection == _SettingsDialogSection.all) {
       unawaited(_refreshSessionPersistenceStatus());
     }
@@ -191,6 +666,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   void didUpdateWidget(covariant _SettingsDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings != widget.settings ||
+        oldWidget.permissionMode != widget.permissionMode) {
+      _replaceSettingsForm(widget.settings);
+    }
     if (oldWidget.showProviderAndModel != widget.showProviderAndModel) {
       _showProviderAndModel = widget.showProviderAndModel;
     }
@@ -286,7 +765,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     _tailscaleAdminOAuthClientIdController.text =
         tailscale.adminAPI.oauthClientID;
     _tailscaleAdminScopesController.text = tailscale.adminAPI.scopes.join(', ');
-    _structuredDirty = false;
   }
 
   void _disposeFieldControllers() {
@@ -479,9 +957,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     try {
       await widget
           .onSaveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
-      if (mounted) {
-        setState(() => _structuredDirty = false);
-      }
+      if (mounted) {}
     } catch (error) {
       if (mounted) {
         setState(() => _error = error.toString());
@@ -698,23 +1174,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
-  void _switchSettingsScope(String scope) {
-    final next = scope.trim();
-    if (next == _settingsScope || next.isEmpty) {
-      return;
-    }
-    final collected = _collectSettingsForm();
-    if (collected == null) {
-      return;
-    }
-    _settingsForms[_settingsScope] = collected;
-    _disposeFieldControllers();
-    setState(() {
-      _settingsScope = next;
-      _error = null;
-    });
-  }
-
   Future<void> _showAddObjectFieldDialog(List<Object> objectPath) async {
     final result = await _showSettingsValueDialog(title: 'Add setting');
     if (result == null || !mounted) return;
@@ -745,8 +1204,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       builder: (context) => StatefulBuilder(
         builder: (context, setLocalState) {
           return AlertDialog(
-            backgroundColor: tcSurface,
-            title: Text(title, style: const TextStyle(color: tcText)),
+            backgroundColor: context.tcPalette.surface,
+            title: Text(title, style: TextStyle(color: context.tcPalette.text)),
             content: SizedBox(
               width: 420,
               child: Column(
@@ -754,19 +1213,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 children: [
                   TextField(
                     controller: keyController,
-                    style: const TextStyle(color: tcText),
-                    decoration: const InputDecoration(
+                    style: TextStyle(color: context.tcPalette.text),
+                    decoration: InputDecoration(
                       labelText: 'Key',
-                      labelStyle: TextStyle(color: tcMuted),
+                      labelStyle: TextStyle(color: context.tcPalette.muted),
                     ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<_SettingsValueType>(
-                    dropdownColor: tcSurface,
+                    dropdownColor: context.tcPalette.surface,
                     initialValue: type,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Type',
-                      labelStyle: TextStyle(color: tcMuted),
+                      labelStyle: TextStyle(color: context.tcPalette.muted),
                     ),
                     items: const [
                       DropdownMenuItem(
@@ -801,8 +1260,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           boolValue = value;
                         });
                       },
-                      title: const Text('Enabled',
-                          style: TextStyle(color: tcText)),
+                      title: Text('Enabled',
+                          style: TextStyle(color: context.tcPalette.text)),
                     )
                   else if (type == _SettingsValueType.string ||
                       type == _SettingsValueType.number)
@@ -812,10 +1271,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           ? const TextInputType.numberWithOptions(
                               decimal: true, signed: false)
                           : TextInputType.text,
-                      style: const TextStyle(color: tcText),
-                      decoration: const InputDecoration(
+                      style: TextStyle(color: context.tcPalette.text),
+                      decoration: InputDecoration(
                         labelText: 'Value',
-                        labelStyle: TextStyle(color: tcMuted),
+                        labelStyle: TextStyle(color: context.tcPalette.muted),
                       ),
                     ),
                 ],
@@ -904,7 +1363,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Widget build(BuildContext context) {
     if (widget.embedded) {
       return Container(
-        color: tcSidebarBackground,
+        color: context.tcPalette.sidebarBackground,
         child: Column(
           children: [
             Padding(
@@ -938,8 +1397,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                               : 'TasteCode settings',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: tcText,
+                          style: TextStyle(
+                            color: context.tcPalette.text,
                             fontSize: 14,
                             fontWeight: tcAppFontWeight,
                           ),
@@ -952,7 +1411,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                               : 'Small, safe project preferences.',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: tcMuted, fontSize: 11),
+                          style: TextStyle(
+                              color: context.tcPalette.muted, fontSize: 11),
                         ),
                       ],
                     ),
@@ -970,7 +1430,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 ],
               ),
             ),
-            const Divider(height: 1, color: tcLine),
+            Divider(height: 1, color: context.tcPalette.line),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
@@ -982,8 +1442,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       );
     }
     return AlertDialog(
-      backgroundColor: tcSurface,
-      title: const Text('TasteCode settings', style: TextStyle(color: tcText)),
+      backgroundColor: context.tcPalette.surface,
+      title: Text('TasteCode settings',
+          style: TextStyle(color: context.tcPalette.text)),
       content: SizedBox(
         width: 760,
         height: 660,
@@ -1003,181 +1464,493 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
-  Widget _buildSettingsContent() {
-    if (widget.initialSection == _SettingsDialogSection.tailscale) {
-      return _buildTailscaleOnlySettingsContent();
+  Widget _buildSettingsWorkspace() {
+    final categories = _settingsCategoriesForCurrentDialog();
+    if (!categories.contains(_selectedCategory)) {
+      _selectedCategory = categories.first;
     }
-    final helperText = _settingsScope == _settingsScopeUser
-        ? 'Applies to all TasteCode workspaces on this device.'
-        : 'Applies only to this project and can override user settings.';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: tcSoftGrey.withValues(alpha: 0.35),
-            border: Border.all(color: tcLine.withValues(alpha: 0.55)),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 620;
+        final nav = _buildSettingsNavigation(categories, compact: compact);
+        final content = KeyedSubtree(
+          key: const ValueKey('settings-category-content'),
+          child: _buildSelectedSettingsCategory(),
+        );
+        if (compact) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _SettingsScopeChip(
-                  label: 'User',
-                  path: widget.settings?.userSettingsPath ?? '',
-                  selected: _settingsScope == _settingsScopeUser,
-                  onSelected: _saving
-                      ? null
-                      : () => _switchSettingsScope(_settingsScopeUser),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: _SettingsScopeChip(
-                  label: 'Project',
-                  path: widget.settings?.projectSettingsPath ??
-                      widget.settings?.settingsPath ??
-                      '',
-                  selected: _settingsScope == _settingsScopeProject,
-                  onSelected: _saving
-                      ? null
-                      : () => _switchSettingsScope(_settingsScopeProject),
-                ),
-              ),
+              nav,
+              const SizedBox(height: 12),
+              Expanded(child: content),
             ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(helperText, style: const TextStyle(color: tcMuted, fontSize: 12)),
-        if (_settingsPath.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          _SettingsPathHint(path: _settingsPath),
-        ],
-        const SizedBox(height: 8),
-        const Wrap(
-          spacing: 6,
-          runSpacing: 6,
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SettingsMetaPill(label: 'Team Agents'),
-            _SettingsMetaPill(label: 'LLM Providers'),
-            _SettingsMetaPill(label: 'Model Routing'),
-            _SettingsMetaPill(label: 'Monitor / Runtime'),
-            _SettingsMetaPill(label: 'Session Persistence'),
-            _SettingsMetaPill(label: 'Tailscale'),
-            _SettingsMetaPill(label: 'Advanced JSON'),
+            SizedBox(width: 178, child: nav),
+            const SizedBox(width: 14),
+            Expanded(child: content),
+          ],
+        );
+      },
+    );
+  }
+
+  List<_SettingsCategory> _settingsCategoriesForCurrentDialog() {
+    if (widget.initialSection == _SettingsDialogSection.tailscale) {
+      return const [_SettingsCategory.remoteAccess];
+    }
+    return const [
+      _SettingsCategory.profile,
+      _SettingsCategory.notifications,
+      _SettingsCategory.security,
+      _SettingsCategory.agents,
+      _SettingsCategory.providers,
+      _SettingsCategory.runtime,
+      _SettingsCategory.remoteAccess,
+      _SettingsCategory.advanced,
+    ];
+  }
+
+  Widget _buildSettingsNavigation(
+    List<_SettingsCategory> categories, {
+    required bool compact,
+  }) {
+    if (compact) {
+      return SingleChildScrollView(
+        key: const ValueKey('settings-category-nav'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final category in categories) ...[
+              _SettingsCategoryButton(
+                category: category,
+                selected: category == _selectedCategory,
+                compact: true,
+                onTap: () => setState(() => _selectedCategory = category),
+              ),
+              const SizedBox(width: 6),
+            ],
           ],
         ),
-        const SizedBox(height: 12),
-        Expanded(
-          child: Scrollbar(
-            controller: _settingsScrollController,
-            child: ListView(
-              controller: _settingsScrollController,
-              primary: false,
+      );
+    }
+    return Container(
+      key: const ValueKey('settings-category-nav'),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: context.tcPalette.softGrey.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tcLine.withValues(alpha: 0.55)),
+      ),
+      child: ListView(
+        primary: false,
+        children: [
+          for (final category in categories) ...[
+            _SettingsCategoryButton(
+              category: category,
+              selected: category == _selectedCategory,
+              compact: false,
+              onTap: () => setState(() => _selectedCategory = category),
+            ),
+            const SizedBox(height: 4),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _settingsDisplayRow(String label, String value, {IconData? icon}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xff181818),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xff2a2a2d)),
+      ),
+      child: Row(
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 16, color: context.tcPalette.muted),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.tcPalette.text, fontSize: 12),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              value.trim().isEmpty ? 'Not set' : value.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _settingsSwitchRow({
+    required String label,
+    required String description,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: const Color(0xff181818),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xff2a2a2d)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ..._buildStructuredSettingsSections(),
-                const SizedBox(height: 8),
-                const Text(
-                  'Advanced JSON',
-                  style: TextStyle(
-                    color: tcText,
-                    fontSize: 13,
-                    fontWeight: tcAppFontWeight,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                for (final entry in _settingsForm.entries)
-                  _buildSettingsValue(
-                    entry.key,
-                    entry.value,
-                    [entry.key],
-                    depth: 0,
-                    removable: false,
-                  ),
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _saving
-                        ? null
-                        : () => _showAddObjectFieldDialog(const []),
-                    icon: const Icon(Icons.add, size: 15),
-                    label: const Text('Add setting'),
-                    style: TextButton.styleFrom(foregroundColor: tcBlue),
-                  ),
-                ),
+                Text(label,
+                    style:
+                        TextStyle(color: context.tcPalette.text, fontSize: 12)),
+                const SizedBox(height: 2),
+                Text(description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: context.tcPalette.muted, fontSize: 11)),
               ],
             ),
           ),
-        ),
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          _SettingsInlineMessage(
-            icon: Icons.error_outline,
-            text: _error!,
-            color: tcRed,
-          ),
-        ] else ...[
-          const SizedBox(height: 8),
-          const _SettingsInlineMessage(
-            icon: Icons.info_outline,
-            text: 'Tip: keep only the preferences you need here.',
-            color: tcMuted,
+          Switch(
+            value: value,
+            activeThumbColor: tcYellow,
+            onChanged: onChanged,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildProfileSettings() {
+    final path = _settingsPath;
+    return ListView(
+      primary: false,
+      children: [
+        _settingsDisplayRow(
+          'Settings scope',
+          _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+          icon: Icons.account_tree_outlined,
+        ),
+        _settingsDisplayRow('Settings path', path, icon: Icons.folder_outlined),
+        _settingsDisplayRow('Permission', widget.permissionMode,
+            icon: Icons.lock_outline),
       ],
     );
   }
 
-  Widget _buildTailscaleOnlySettingsContent() {
-    final parseError = widget.settings?.parseError.trim() ?? '';
-    final structuredDisabled = parseError.isNotEmpty;
-    final tailscaleSecrets = (widget.settings?.workspace.secrets ??
-            const <String, SettingsSecretState>{})
-        .entries
+  Widget _buildNotificationSettings() {
+    return ListView(
+      primary: false,
+      children: [
+        _settingsSwitchRow(
+          label: 'Status updates',
+          description: 'Show compact runtime status.',
+          value: true,
+          onChanged: null,
+        ),
+        _settingsSwitchRow(
+          label: 'Provider controls',
+          description: 'Show provider and model below chat.',
+          value: _showProviderAndModel,
+          onChanged: _saving
+              ? null
+              : (value) {
+                  setState(() => _showProviderAndModel = value);
+                  widget.onShowProviderAndModelChanged(value);
+                },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSecuritySettings() {
+    final secretMap = widget.settings?.workspace.secrets ??
+        const <String, SettingsSecretState>{};
+    final configuredSecrets =
+        secretMap.values.where((secret) => secret.configured).length;
+    return ListView(
+      primary: false,
+      children: [
+        _settingsDisplayRow('Permission mode', widget.permissionMode,
+            icon: Icons.verified_user_outlined),
+        _settingsDisplayRow('Cloud use', _teamPrivacy,
+            icon: Icons.cloud_outlined),
+        _settingsDisplayRow('Secrets', '$configuredSecrets configured',
+            icon: Icons.key_outlined),
+      ],
+    );
+  }
+
+  bool get _structuredSettingsDisabled =>
+      (widget.settings?.parseError.trim() ?? '').isNotEmpty;
+
+  Widget _buildAgentsSettings() {
+    return ListView(
+      primary: false,
+      children: [
+        _settingsTextField('Lane count', _teamLaneCountController,
+            keyboardType: TextInputType.number),
+        _settingsSwitchRow(
+          label: 'Isolate workspace',
+          description: 'Give each lane its own workspace.',
+          value: _teamIsolateWorkspace,
+          onChanged: _saving || _structuredSettingsDisabled
+              ? null
+              : (value) => setState(() {
+                    _teamIsolateWorkspace = value;
+                  }),
+        ),
+        DropdownButtonFormField<String>(
+          dropdownColor: context.tcPalette.surface,
+          initialValue: _teamPrivacy,
+          decoration: InputDecoration(
+            labelText: 'Privacy',
+            labelStyle: TextStyle(color: context.tcPalette.muted),
+          ),
+          items: const [
+            DropdownMenuItem(value: 'local_only', child: Text('local_only')),
+            DropdownMenuItem(value: 'allow_cloud', child: Text('allow_cloud')),
+            DropdownMenuItem(
+                value: 'cloud_preferred', child: Text('cloud_preferred')),
+          ],
+          onChanged: _saving || _structuredSettingsDisabled
+              ? null
+              : (value) {
+                  if (value == null) return;
+                  setState(() {
+                    _teamPrivacy = value;
+                  });
+                },
+        ),
+        const SizedBox(height: 8),
+        _settingsTextField('Timeout seconds', _teamTimeoutController,
+            keyboardType: TextInputType.number),
+        _settingsTextField('Default provider', _teamProviderController),
+        _settingsTextField('Default model', _teamModelController),
+        _settingsTextField('Default base URL', _teamBaseUrlController),
+        _settingsTextField(
+            'Default responsibility', _teamResponsibilityController),
+        _settingsTextField('Default complexity', _teamComplexityController),
+        const SizedBox(height: 8),
+        _buildStructuredSaveButton(),
+      ],
+    );
+  }
+
+  Widget _buildProvidersSettings() {
+    final settings = widget.settings;
+    final secretMap =
+        settings?.workspace.secrets ?? const <String, SettingsSecretState>{};
+    return ListView(
+      primary: false,
+      children: [
+        KeyedSubtree(
+          key: const ValueKey('settings-providers-panel'),
+          child: _ProviderSettingsPanel(
+            settings: settings?.workspace.settings ??
+                WorkspaceSettingsBody.defaults(),
+            secrets: secretMap,
+            saving: _saving,
+            disabled: _structuredSettingsDisabled,
+            onSave: _saveProviderSettings,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRuntimeSettings() {
+    final secretMap = widget.settings?.workspace.secrets ??
+        const <String, SettingsSecretState>{};
+    final monitorSecrets = secretMap.entries
+        .where((entry) => entry.key.startsWith('monitor.'))
+        .toList();
+    return ListView(
+      primary: false,
+      children: [
+        _SettingsSection(
+          title: 'Monitor',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _settingsSwitchRow(
+                label: 'Enabled',
+                description: 'Send runtime snapshots.',
+                value: _monitorEnabled,
+                onChanged: _saving || _structuredSettingsDisabled
+                    ? null
+                    : (value) => setState(() {
+                          _monitorEnabled = value;
+                        }),
+              ),
+              _settingsTextField(
+                  'Coordinator URL', _monitorCoordinatorController),
+              _settingsTextField('Runtime ID', _monitorRuntimeIdController),
+              _settingsTextField('Runtime name', _monitorNameController),
+              _settingsTextField(
+                  'Snapshot interval ms', _monitorSnapshotIntervalController,
+                  keyboardType: TextInputType.number),
+              _settingsTextField('Queue size', _monitorQueueSizeController,
+                  keyboardType: TextInputType.number),
+              if (monitorSecrets.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                for (final entry in monitorSecrets) _settingsSecretRow(entry),
+              ],
+              const SizedBox(height: 8),
+              _buildStructuredSaveButton(),
+            ],
+          ),
+        ),
+        _buildSessionPersistenceSettingsSection(),
+      ],
+    );
+  }
+
+  Widget _buildRemoteAccessSettings() {
+    final secretMap = widget.settings?.workspace.secrets ??
+        const <String, SettingsSecretState>{};
+    final tailscaleSecrets = secretMap.entries
         .where((entry) => entry.key.startsWith('tailscale.'))
         .toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return ListView(
+      primary: false,
       children: [
+        _buildTailscaleOverviewCard(
+          structuredDisabled: _structuredSettingsDisabled,
+          secrets: tailscaleSecrets,
+        ),
+        const SizedBox(height: 10),
+        _buildTailnetStatusPanel(
+            structuredDisabled: _structuredSettingsDisabled),
+        const SizedBox(height: 12),
+        _buildTailnetInventoryPanel(
+            structuredDisabled: _structuredSettingsDisabled),
+        const SizedBox(height: 12),
+        _buildTailnetPolicyPanel(
+            structuredDisabled: _structuredSettingsDisabled),
+        const SizedBox(height: 12),
+        _buildTailscaleAdvancedSettingsSection(
+          secrets: tailscaleSecrets,
+          structuredDisabled: _structuredSettingsDisabled,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAdvancedSettings() {
+    return ListView(
+      primary: false,
+      children: [
+        Text(
+          'Advanced JSON',
+          style: TextStyle(
+            color: context.tcPalette.text,
+            fontSize: 13,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final entry in _settingsForm.entries)
+          _buildSettingsValue(
+            entry.key,
+            entry.value,
+            [entry.key],
+            depth: 0,
+            removable: false,
+          ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed:
+                _saving ? null : () => _showAddObjectFieldDialog(const []),
+            icon: const Icon(Icons.add, size: 15),
+            label: const Text('Add setting'),
+            style: TextButton.styleFrom(foregroundColor: tcBlue),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStructuredSaveButton() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FilledButton.icon(
+        onPressed: _saving || _structuredSettingsDisabled
+            ? null
+            : _saveStructuredSettings,
+        icon: const Icon(Icons.save_outlined, size: 16),
+        label: Text(_saving ? 'Saving…' : 'Save changes'),
+      ),
+    );
+  }
+
+  Widget _buildSelectedSettingsCategory() {
+    Widget body;
+    switch (_selectedCategory) {
+      case _SettingsCategory.profile:
+        body = _buildProfileSettings();
+        break;
+      case _SettingsCategory.notifications:
+        body = _buildNotificationSettings();
+        break;
+      case _SettingsCategory.security:
+        body = _buildSecuritySettings();
+        break;
+      case _SettingsCategory.agents:
+        body = _buildAgentsSettings();
+        break;
+      case _SettingsCategory.providers:
+        body = _buildProvidersSettings();
+        break;
+      case _SettingsCategory.runtime:
+        body = _buildRuntimeSettings();
+        break;
+      case _SettingsCategory.remoteAccess:
+        body = _buildRemoteAccessSettings();
+        break;
+      case _SettingsCategory.advanced:
+        body = _buildAdvancedSettings();
+        break;
+    }
+    final parseError = widget.settings?.parseError.trim() ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SettingsCategoryHeader(category: _selectedCategory),
+        const SizedBox(height: 12),
         if (parseError.isNotEmpty) ...[
           _SettingsInlineMessage(
             icon: Icons.error_outline,
             text: 'Settings JSON parse error: $parseError',
             color: tcRed,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
         ],
-        Expanded(
-          child: Scrollbar(
-            controller: _settingsScrollController,
-            child: ListView(
-              controller: _settingsScrollController,
-              primary: false,
-              children: [
-                _buildTailscaleOverviewCard(
-                  structuredDisabled: structuredDisabled,
-                  secrets: tailscaleSecrets,
-                ),
-                const SizedBox(height: 10),
-                _buildTailnetStatusPanel(
-                    structuredDisabled: structuredDisabled),
-                const SizedBox(height: 12),
-                _buildTailnetInventoryPanel(
-                    structuredDisabled: structuredDisabled),
-                const SizedBox(height: 12),
-                _buildTailnetPolicyPanel(
-                    structuredDisabled: structuredDisabled),
-                const SizedBox(height: 12),
-                _buildTailscaleAdvancedSettingsSection(
-                  secrets: tailscaleSecrets,
-                  structuredDisabled: structuredDisabled,
-                ),
-              ],
-            ),
-          ),
-        ),
+        Expanded(child: body),
         if (_error != null) ...[
           const SizedBox(height: 8),
           _SettingsInlineMessage(
@@ -1190,186 +1963,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
-  List<Widget> _buildStructuredSettingsSections() {
-    final settings = widget.settings;
-    final routing = settings?.workspace.settings.agentModelRouting ?? const {};
-    final routingEnabled = routing['enabled'] == true;
-    final parseError = settings?.parseError.trim() ?? '';
-    final structuredDisabled = parseError.isNotEmpty;
-    final secretMap =
-        settings?.workspace.secrets ?? const <String, SettingsSecretState>{};
-    final monitorSecrets = secretMap.entries
-        .where((entry) => entry.key.startsWith('monitor.'))
-        .toList();
-    final tailscaleSecrets = secretMap.entries
-        .where((entry) => entry.key.startsWith('tailscale.'))
-        .toList();
-    return [
-      if (parseError.isNotEmpty)
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: const Color(0x24ff4f61),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0x66ff4f61)),
-          ),
-          child: Text(
-            'Settings JSON parse error: $parseError',
-            style: const TextStyle(color: Color(0xffff8a95), fontSize: 12),
-          ),
-        ),
-      const Text(
-        'Changes apply after restarting the runtime/app.',
-        style: TextStyle(color: tcMuted, fontSize: 12),
-      ),
-      const SizedBox(height: 10),
-      _SettingsSection(
-        title: 'Team Agents',
-        child: Column(
-          children: [
-            _settingsTextField('Lane count', _teamLaneCountController,
-                keyboardType: TextInputType.number),
-            SwitchListTile(
-              title: const Text('Isolate workspace',
-                  style: TextStyle(color: tcText)),
-              value: _teamIsolateWorkspace,
-              activeThumbColor: tcYellow,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() {
-                        _teamIsolateWorkspace = value;
-                        _structuredDirty = true;
-                      }),
-            ),
-            DropdownButtonFormField<String>(
-              dropdownColor: tcSurface,
-              initialValue: _teamPrivacy,
-              decoration: const InputDecoration(
-                labelText: 'Privacy',
-                labelStyle: TextStyle(color: tcMuted),
-              ),
-              items: const [
-                DropdownMenuItem(
-                    value: 'local_only', child: Text('local_only')),
-                DropdownMenuItem(
-                    value: 'allow_cloud', child: Text('allow_cloud')),
-                DropdownMenuItem(
-                    value: 'cloud_preferred', child: Text('cloud_preferred')),
-              ],
-              onChanged: _saving
-                  ? null
-                  : (value) {
-                      if (value == null) return;
-                      setState(() {
-                        _teamPrivacy = value;
-                        _structuredDirty = true;
-                      });
-                    },
-            ),
-            const SizedBox(height: 8),
-            _settingsTextField('Timeout seconds', _teamTimeoutController,
-                keyboardType: TextInputType.number),
-            _settingsTextField('Default provider', _teamProviderController),
-            _settingsTextField('Default model', _teamModelController),
-            _settingsTextField('Default base URL', _teamBaseUrlController),
-            _settingsTextField(
-                'Default responsibility', _teamResponsibilityController),
-            _settingsTextField('Default complexity', _teamComplexityController),
-          ],
-        ),
-      ),
-      _SettingsSection(
-        title: 'LLM Providers',
-        child: _ProviderSettingsPanel(
-          settings:
-              settings?.workspace.settings ?? WorkspaceSettingsBody.defaults(),
-          secrets: secretMap,
-          saving: _saving,
-          disabled: structuredDisabled,
-          onSave: _saveProviderSettings,
-        ),
-      ),
-      _SettingsSection(
-        title: 'Model Routing',
-        child: Text(
-          'Agent model routing: ${routingEnabled ? 'enabled' : 'disabled'}\nAdvanced route editing remains available in Advanced JSON.',
-          style: const TextStyle(color: tcMuted, fontSize: 12),
-        ),
-      ),
-      _SettingsSection(
-        title: 'TasteCode UI',
-        child: SwitchListTile(
-          title: const Text('Show provider and model',
-              style: TextStyle(color: tcText)),
-          subtitle: const Text(
-            'Display the Provider and Model controls below the composer.',
-            style: TextStyle(color: tcMuted, fontSize: 12),
-          ),
-          value: _showProviderAndModel,
-          activeThumbColor: tcYellow,
-          onChanged: _saving || structuredDisabled
-              ? null
-              : (value) {
-                  setState(() {
-                    _showProviderAndModel = value;
-                  });
-                  widget.onShowProviderAndModelChanged(value);
-                },
-        ),
-      ),
-      _SettingsSection(
-        title: 'Monitor / Runtime',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SwitchListTile(
-              title: const Text('Enabled', style: TextStyle(color: tcText)),
-              value: _monitorEnabled,
-              activeThumbColor: tcYellow,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() {
-                        _monitorEnabled = value;
-                        _structuredDirty = true;
-                      }),
-            ),
-            _settingsTextField(
-                'Coordinator URL', _monitorCoordinatorController),
-            _settingsTextField('Runtime ID', _monitorRuntimeIdController),
-            _settingsTextField('Runtime name', _monitorNameController),
-            _settingsTextField(
-                'Snapshot interval ms', _monitorSnapshotIntervalController,
-                keyboardType: TextInputType.number),
-            _settingsTextField('Queue size', _monitorQueueSizeController,
-                keyboardType: TextInputType.number),
-            if (monitorSecrets.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              for (final entry in monitorSecrets) _settingsSecretRow(entry),
-            ],
-          ],
-        ),
-      ),
-      _buildSessionPersistenceSettingsSection(),
-      _buildTailscaleSettingsSection(
-        secrets: tailscaleSecrets,
-        structuredDisabled: structuredDisabled,
-      ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton.icon(
-          onPressed:
-              _saving || structuredDisabled ? null : _saveStructuredSettings,
-          icon: const Icon(Icons.save_outlined, size: 16),
-          label: Text(_saving
-              ? 'Saving…'
-              : _structuredDirty
-                  ? 'Save Runtime Settings'
-                  : 'Save Runtime Settings'),
-        ),
-      ),
-    ];
+  Widget _buildSettingsContent() {
+    return _buildSettingsWorkspace();
   }
 
   Widget _buildSessionPersistenceSettingsSection() {
@@ -1378,7 +1973,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final error = _sessionPersistenceError?.trim() ?? '';
     final last = _sessionPersistenceLastResult;
     return _SettingsSection(
-      title: 'Session Persistence',
+      title: 'Session persistence',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1393,8 +1988,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       : 'Backend: ${status.backend}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -1512,7 +2107,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: tcMuted, fontSize: 11),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
           ),
         ),
         Expanded(
@@ -1520,7 +2115,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             value,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: tcText, fontSize: 11, height: 1.25),
+            style: TextStyle(
+                color: context.tcPalette.text, fontSize: 11, height: 1.25),
           ),
         ),
       ],
@@ -1562,8 +2158,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       : 'Tailscale is off',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -1577,7 +2173,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             _tailscaleEnabled
                 ? 'Private runtime access uses the configured tailnet tags and requires an app restart after settings changes.'
                 : 'Enable Tailscale below when this workspace should be reachable from your private tailnet.',
-            style: const TextStyle(color: tcMuted, fontSize: 12, height: 1.25),
+            style: TextStyle(
+                color: context.tcPalette.muted, fontSize: 12, height: 1.25),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -1669,24 +2266,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           iconColor: tcMuted,
           collapsedIconColor: tcMuted,
-          title: const Text(
+          title: Text(
             'Configuration',
             style: TextStyle(
-              color: tcText,
+              color: context.tcPalette.text,
               fontSize: 13,
               fontWeight: tcAppFontWeight,
             ),
           ),
-          subtitle: const Text(
+          subtitle: Text(
             'Settings, admin API, and secret status',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: tcMuted, fontSize: 11),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
           ),
           children: [
-            const Text(
+            Text(
               'Changes apply after restarting the runtime/app. Secrets are shown only as configured/not configured.',
-              style: TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
             const SizedBox(height: 10),
             _buildTailscaleSettingsForm(
@@ -1709,20 +2306,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
-  Widget _buildTailscaleSettingsSection({
-    required List<MapEntry<String, SettingsSecretState>> secrets,
-    required bool structuredDisabled,
-  }) {
-    return _SettingsSection(
-      title: 'Tailscale Remote Access',
-      child: _buildTailscaleSettingsForm(
-        secrets: secrets,
-        includeRuntimePanels: true,
-        structuredDisabled: structuredDisabled,
-      ),
-    );
-  }
-
   Widget _buildTailscaleSettingsForm({
     required List<MapEntry<String, SettingsSecretState>> secrets,
     bool includeRuntimePanels = true,
@@ -1732,14 +2315,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SwitchListTile(
-          title: const Text('Enabled', style: TextStyle(color: tcText)),
+          title:
+              Text('Enabled', style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleEnabled,
           activeThumbColor: tcYellow,
           onChanged: _saving
               ? null
               : (value) => setState(() {
                     _tailscaleEnabled = value;
-                    _structuredDirty = true;
                   }),
         ),
         _settingsTextField('Hostname', _tailscaleHostnameController),
@@ -1750,60 +2333,59 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         _settingsTextField('Listen port', _tailscaleListenPortController,
             keyboardType: TextInputType.number),
         SwitchListTile(
-          title: const Text('Ephemeral node', style: TextStyle(color: tcText)),
+          title: Text('Ephemeral node',
+              style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleEphemeral,
           activeThumbColor: tcYellow,
           onChanged: _saving
               ? null
               : (value) => setState(() {
                     _tailscaleEphemeral = value;
-                    _structuredDirty = true;
                   }),
         ),
         SwitchListTile(
-          title:
-              const Text('Serve runtime API', style: TextStyle(color: tcText)),
+          title: Text('Serve runtime API',
+              style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleServeRuntimeAPI,
           activeThumbColor: tcYellow,
           onChanged: _saving
               ? null
               : (value) => setState(() {
                     _tailscaleServeRuntimeAPI = value;
-                    _structuredDirty = true;
                   }),
         ),
         SwitchListTile(
-          title: const Text('Serve monitor', style: TextStyle(color: tcText)),
+          title: Text('Serve monitor',
+              style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleServeMonitor,
           activeThumbColor: tcYellow,
           onChanged: _saving
               ? null
               : (value) => setState(() {
                     _tailscaleServeMonitor = value;
-                    _structuredDirty = true;
                   }),
         ),
         SwitchListTile(
-          title: const Text('Public Funnel', style: TextStyle(color: tcText)),
+          title: Text('Public Funnel',
+              style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleAllowFunnel,
           activeThumbColor: tcYellow,
           onChanged: _saving
               ? null
               : (value) => setState(() {
                     _tailscaleAllowFunnel = value;
-                    _structuredDirty = true;
                   }),
         ),
         const Divider(height: 20, color: tcLine),
         SwitchListTile(
-          title: const Text('Admin API', style: TextStyle(color: tcText)),
+          title: Text('Admin API',
+              style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleAdminEnabled,
           activeThumbColor: tcYellow,
           onChanged: _saving
               ? null
               : (value) => setState(() {
                     _tailscaleAdminEnabled = value;
-                    _structuredDirty = true;
                   }),
         ),
         _settingsTextField('Tailnet', _tailscaleAdminTailnetController),
@@ -1844,7 +2426,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           Expanded(
             child: Text(
               '${entry.key}: ${configured ? 'Configured' : 'Not configured'}${source.isEmpty ? '' : ' via $source'}',
-              style: const TextStyle(color: tcMuted, fontSize: 12),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
           ),
         ],
@@ -1863,11 +2445,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           children: [
             Icon(Icons.vpn_lock_outlined, color: color, size: 16),
             const SizedBox(width: 7),
-            const Expanded(
+            Expanded(
               child: Text(
                 'Remote Access',
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -1918,13 +2500,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       children: [
         Row(
           children: [
-            const Icon(Icons.devices_other_outlined, color: tcMuted, size: 16),
+            Icon(Icons.devices_other_outlined,
+                color: context.tcPalette.muted, size: 16),
             const SizedBox(width: 7),
-            const Expanded(
+            Expanded(
               child: Text(
                 'Devices and Users',
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -1941,19 +2524,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
         const SizedBox(height: 8),
         if (!_tailscaleAdminEnabled)
-          const Text(
+          Text(
             'Admin API: disabled',
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           )
         else if (_tailnetDevices.isEmpty && _tailnetUsers.isEmpty)
-          const Text(
+          Text(
             'No inventory loaded',
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           )
         else ...[
           if (_tailnetDevices.isNotEmpty) ...[
-            const Text('Devices',
-                style: TextStyle(color: tcMuted, fontSize: 11)),
+            Text('Devices',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final device in _tailnetDevices.take(5))
               _tailnetInfoRow(
@@ -1967,7 +2550,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ],
           if (_tailnetUsers.isNotEmpty) ...[
             const SizedBox(height: 8),
-            const Text('Users', style: TextStyle(color: tcMuted, fontSize: 11)),
+            Text('Users',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final user in _tailnetUsers.take(5))
               _tailnetInfoRow(
@@ -2021,11 +2605,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           children: [
             Icon(Icons.policy_outlined, color: iconColor, size: 16),
             const SizedBox(width: 7),
-            const Expanded(
+            Expanded(
               child: Text(
                 'Policy Preview',
                 style: TextStyle(
-                  color: tcText,
+                  color: context.tcPalette.text,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -2041,14 +2625,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
         const SizedBox(height: 8),
         if (!_tailscaleAdminEnabled)
-          const Text(
+          Text(
             'Admin API: disabled',
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           )
         else if (preview == null)
-          const Text(
+          Text(
             'No policy preview loaded',
-            style: TextStyle(color: tcMuted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           )
         else ...[
           _tailnetInfoRow('Policy ETag', preview.policyETag),
@@ -2075,8 +2659,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 valueColor: tcYellow),
           if (tagOwnershipChecks.isNotEmpty) ...[
             const SizedBox(height: 8),
-            const Text('Tag ownership',
-                style: TextStyle(color: tcMuted, fontSize: 11)),
+            Text('Tag ownership',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final check in tagOwnershipChecks.take(5))
               _tailnetInfoRow(
@@ -2090,8 +2674,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 valueColor: tcYellow),
           if (accessChecks.isNotEmpty) ...[
             const SizedBox(height: 8),
-            const Text('Access checks',
-                style: TextStyle(color: tcMuted, fontSize: 11)),
+            Text('Access checks',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final check in accessChecks.take(5))
               _tailnetInfoRow(
@@ -2102,8 +2686,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ],
           if (labelTagMappings.isNotEmpty) ...[
             const SizedBox(height: 8),
-            const Text('Label tag mapping',
-                style: TextStyle(color: tcMuted, fontSize: 11)),
+            Text('Label tag mapping',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final mapping in labelTagMappings.take(5))
               _tailnetInfoRow(
@@ -2114,8 +2698,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ],
           if (proposedPatch != null) ...[
             const SizedBox(height: 8),
-            const Text('Patch proposal',
-                style: TextStyle(color: tcMuted, fontSize: 11)),
+            Text('Patch proposal',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final update in proposedPatch.tagOwnerUpdates.take(4))
               _tailnetInfoRow(
@@ -2139,15 +2723,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               _SettingsInlineMessage(
                 icon: Icons.info_outline,
                 text: note,
-                color: tcMuted,
+                color: context.tcPalette.muted,
               ),
             if (proposedPatch.hujsonSnippet.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
               SelectableText(
                 proposedPatch.hujsonSnippet,
                 maxLines: 8,
-                style: const TextStyle(
-                  color: tcMuted,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
                   fontFamily: 'monospace',
                   fontSize: 11,
                   height: 1.25,
@@ -2157,8 +2741,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ],
           if (unexpectedDevices.isNotEmpty) ...[
             const SizedBox(height: 8),
-            const Text('Unexpected device tags',
-                style: TextStyle(color: tcMuted, fontSize: 11)),
+            Text('Unexpected device tags',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11)),
             const SizedBox(height: 5),
             for (final device in unexpectedDevices.take(5))
               _tailnetInfoRow(
@@ -2230,7 +2814,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: tcMuted, fontSize: 11),
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
             ),
           ),
           const SizedBox(width: 8),
@@ -2277,19 +2861,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
-        style: const TextStyle(color: tcText, fontSize: 13),
+        style: TextStyle(color: context.tcPalette.text, fontSize: 13),
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: const TextStyle(color: tcMuted),
+          labelStyle: TextStyle(color: context.tcPalette.muted),
           isDense: true,
-          enabledBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: tcLine),
+          enabledBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: context.tcPalette.line),
           ),
           focusedBorder: const OutlineInputBorder(
             borderSide: BorderSide(color: tcBlue),
           ),
         ),
-        onChanged: (_) => setState(() => _structuredDirty = true),
+        onChanged: (_) => setState(() {}),
       ),
     );
   }
@@ -2352,8 +2936,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               Expanded(
                 child: Text(
                   _settingsFieldTitle(label),
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -2364,18 +2948,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
-                  icon: const Icon(Icons.close, size: 15, color: tcMuted),
+                  icon: Icon(Icons.close,
+                      size: 15, color: context.tcPalette.muted),
                 ),
             ],
           ),
           children: [
             if (object.isEmpty)
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
-                  padding: EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: 8),
                   child: Text('No settings yet.',
-                      style: TextStyle(color: tcMuted, fontSize: 12)),
+                      style: TextStyle(
+                          color: context.tcPalette.muted, fontSize: 12)),
                 ),
               ),
             for (final entry in object.entries)
@@ -2412,7 +2998,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(
-        color: tcSoftGrey.withValues(alpha: depth == 0 ? 0.28 : 0.16),
+        color: context.tcPalette.softGrey
+            .withValues(alpha: depth == 0 ? 0.28 : 0.16),
         border: Border.all(color: tcLine.withValues(alpha: 0.42)),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -2424,8 +3011,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               Expanded(
                 child: Text(
                   _settingsFieldTitle(label),
-                  style: const TextStyle(
-                    color: tcText,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
                     fontSize: 13,
                     fontWeight: tcAppFontWeight,
                   ),
@@ -2436,14 +3023,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
-                  icon: const Icon(Icons.close, size: 15, color: tcMuted),
+                  icon: Icon(Icons.close,
+                      size: 15, color: context.tcPalette.muted),
                 ),
             ],
           ),
           if (list.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 6),
-              child: Text('No items.', style: TextStyle(color: tcMuted)),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text('No items.',
+                  style: TextStyle(color: context.tcPalette.muted)),
             ),
           for (var index = 0; index < list.length; index++)
             Padding(
@@ -2457,7 +3046,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       padding: const EdgeInsets.only(top: 12),
                       child: Text(
                         '${index + 1}',
-                        style: const TextStyle(color: tcMuted, fontSize: 11),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 11),
                       ),
                     ),
                   ),
@@ -2473,7 +3063,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   IconButton(
                     tooltip: 'Remove item',
                     onPressed: () => _removeValue([...path, index]),
-                    icon: const Icon(Icons.close, color: tcMuted, size: 15),
+                    icon: Icon(Icons.close,
+                        color: context.tcPalette.muted, size: 15),
                   ),
                 ],
               ),
@@ -2518,7 +3109,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: tcSoftGrey.withValues(alpha: 0.18),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.18),
         border: Border.all(color: tcLine.withValues(alpha: 0.38)),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -2528,13 +3119,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             flex: 2,
             child: Text(
               _settingsFieldTitle(label),
-              style: const TextStyle(color: tcText, fontSize: 13),
+              style: TextStyle(color: context.tcPalette.text, fontSize: 13),
             ),
           ),
           Expanded(
             flex: 3,
             child: DropdownButtonFormField<String>(
-              dropdownColor: tcSurface,
+              dropdownColor: context.tcPalette.surface,
               initialValue: permissionModeOptions.contains(normalized)
                   ? normalized
                   : tcPermissionModeDangerFullAccess,
@@ -2547,7 +3138,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   DropdownMenuItem(
                     value: option,
                     child: Text(permissionModeLabel(option),
-                        style: const TextStyle(color: tcText)),
+                        style: TextStyle(color: context.tcPalette.text)),
                   ),
               ],
               onChanged: (next) {
@@ -2562,7 +3153,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             IconButton(
               tooltip: 'Remove ${_settingsPathLabel(path)}',
               onPressed: () => _removeValue(path),
-              icon: const Icon(Icons.close, color: tcMuted, size: 15),
+              icon: Icon(Icons.close, color: context.tcPalette.muted, size: 15),
             ),
         ],
       ),
@@ -2578,7 +3169,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: tcSoftGrey.withValues(alpha: 0.18),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.18),
         border: Border.all(color: tcLine.withValues(alpha: 0.38)),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -2593,17 +3184,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         },
         title: Text(
           _settingsFieldTitle(label),
-          style: const TextStyle(color: tcText, fontSize: 13),
+          style: TextStyle(color: context.tcPalette.text, fontSize: 13),
         ),
         subtitle: Text(
           _settingsPathLabel(path),
-          style: const TextStyle(color: tcMuted, fontSize: 11),
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
         ),
         secondary: removable
             ? IconButton(
                 tooltip: 'Remove ${_settingsPathLabel(path)}',
                 onPressed: () => _removeValue(path),
-                icon: const Icon(Icons.close, color: tcMuted, size: 15),
+                icon:
+                    Icon(Icons.close, color: context.tcPalette.muted, size: 15),
               )
             : null,
       ),
@@ -2634,7 +3226,7 @@ class _SettingsFormTextField extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: tcSoftGrey.withValues(alpha: 0.18),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.18),
         border: Border.all(color: tcLine.withValues(alpha: 0.38)),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -2646,9 +3238,11 @@ class _SettingsFormTextField extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label,
-                    style: const TextStyle(color: tcText, fontSize: 13)),
+                    style:
+                        TextStyle(color: context.tcPalette.text, fontSize: 13)),
                 Text(meta,
-                    style: const TextStyle(color: tcMuted, fontSize: 10)),
+                    style: TextStyle(
+                        color: context.tcPalette.muted, fontSize: 10)),
               ],
             ),
           ),
@@ -2657,7 +3251,7 @@ class _SettingsFormTextField extends StatelessWidget {
             child: TextField(
               controller: controller,
               keyboardType: keyboardType,
-              style: const TextStyle(color: tcText, fontSize: 13),
+              style: TextStyle(color: context.tcPalette.text, fontSize: 13),
               decoration: const InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
@@ -2668,59 +3262,9 @@ class _SettingsFormTextField extends StatelessWidget {
             IconButton(
               tooltip: 'Remove setting',
               onPressed: onRemove,
-              icon: const Icon(Icons.close, color: tcMuted, size: 15),
+              icon: Icon(Icons.close, color: context.tcPalette.muted, size: 15),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _SettingsScopeChip extends StatelessWidget {
-  const _SettingsScopeChip({
-    required this.label,
-    required this.path,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final String label;
-  final String path;
-  final bool selected;
-  final VoidCallback? onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: path.trim().isEmpty ? label : path,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onSelected,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected
-                ? tcYellow.withValues(alpha: 0.14)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected
-                  ? tcYellow.withValues(alpha: 0.35)
-                  : Colors.transparent,
-            ),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: selected ? tcYellow : tcMuted,
-                fontSize: 12,
-                fontWeight: tcAppFontWeight,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -2777,37 +3321,6 @@ class _SettingsCompactSaveButton extends StatelessWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
         textStyle: const TextStyle(fontSize: 12, fontWeight: tcAppFontWeight),
-      ),
-    );
-  }
-}
-
-class _SettingsPathHint extends StatelessWidget {
-  const _SettingsPathHint({required this.path});
-
-  final String path;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: tcSurface.withValues(alpha: 0.55),
-        border: Border.all(color: tcLine.withValues(alpha: 0.35)),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.description_outlined, size: 14, color: tcMuted),
-          const SizedBox(width: 7),
-          Expanded(
-            child: SelectableText(
-              path,
-              maxLines: 1,
-              style: const TextStyle(color: tcMuted, fontSize: 11),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2873,13 +3386,13 @@ class _SettingsMetaPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: tcSurface.withValues(alpha: 0.7),
+        color: context.tcPalette.surface.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: tcLine.withValues(alpha: 0.35)),
       ),
       child: Text(
         label,
-        style: const TextStyle(color: tcMuted, fontSize: 10),
+        style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
       ),
     );
   }
