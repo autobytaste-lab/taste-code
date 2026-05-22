@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
@@ -26,6 +28,26 @@ ChatMessage _completedToolMessage({
   message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
   message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
   message.appendText(finalText);
+  message.markTurnDone();
+  return message;
+}
+
+ChatMessage _completedFileSummaryMessage() {
+  return ChatMessage.assistant('', turnDone: true)
+    ..turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+      ],
+    );
+}
+
+ChatMessage _completedExpandableToolMessage() {
+  final message = ChatMessage.assistant('', turnDone: false);
+  message.upsertTool(_tool(
+    id: 'tool-expandable',
+    running: false,
+    output: 'RAW_TOOL_RESULT can be viewed after expanding details',
+  ));
   message.markTurnDone();
   return message;
 }
@@ -94,6 +116,19 @@ void main() {
     );
   });
 
+  testWidgets(
+      'running assistant tool turn does not use completed summary reveal',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(_tool(running: true, output: ''));
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.byType(CompactSummaryBlurryReveal), findsNothing);
+  });
+
   testWidgets('assistant turn without tools keeps normal assistant text',
       (tester) async {
     final message = ChatMessage.assistant(
@@ -152,15 +187,54 @@ void main() {
     );
   });
 
+  testWidgets('expanding completed summary does not restart compact reveal',
+      (tester) async {
+    final message = _completedExpandableToolMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+    await tester.pump(compactSummaryRevealSettleDuration);
+
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
+  });
+
+  testWidgets(
+      'completed file-only turn summary starts blurred and settles sharp',
+      (tester) async {
+    final message = _completedFileSummaryMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsOneWidget);
+    expect(
+      tester.widget<ImageFiltered>(find.byType(ImageFiltered)).imageFilter,
+      isA<ui.ImageFilter>(),
+    );
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity,
+        lessThan(1));
+
+    await tester.pump(compactSummaryRevealSettleDuration);
+
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(find.textContaining('1 file changed'), findsOneWidget);
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
+  });
+
   testWidgets('completed file-only turn summary renders final change controls',
       (tester) async {
     var pressed = 0;
-    final message = ChatMessage.assistant('', turnDone: true)
-      ..turnSummary = const TurnToolSummary(
-        changedFiles: [
-          DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
-        ],
-      );
+    final message = _completedFileSummaryMessage();
 
     await tester.pumpWidget(ConversationMessageTestHarness(
       message: message,
