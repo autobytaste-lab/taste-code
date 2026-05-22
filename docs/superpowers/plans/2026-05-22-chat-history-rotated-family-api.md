@@ -646,3 +646,14 @@ After all tasks pass, manually verify the user scenario:
 4. Confirm `/api/chat-history?cwd=<workspace>` returns no `*.rot-*` duplicate rows.
 5. Confirm the sidebar keeps the running chat active and visible.
 6. Confirm only the archived chat disappears.
+
+---
+
+## Verification Results
+
+- `go test ./internal/webui -run 'TestChatHistoryAPI(GroupsRotatedSessionFamily|ToleratesCorruptRotatedBackup|ArchiveByRotatedIDHidesWholeFamily|ActiveRotatedFamilyAppearsOnce)' -count=1`: PASS
+- `go test ./internal/webui -run 'Test(ChatHistoryDTO|ChatHistorySummaries|ProjectChatHistory)' -count=1`: PASS
+- `go test ./internal/session/persist/jsonl -run TestRepositoryArchiveByRotatedIDArchivesWholeFamily -count=1`: PASS
+- `go test ./internal/session/persist/jsonl -count=1`: PASS
+- `go test ./internal/webui ./internal/session ./internal/session/persist/jsonl -count=1`: PASS
+- `flutter test test/runtime_models_test.dart --plain-name "project chat history"`: PASS

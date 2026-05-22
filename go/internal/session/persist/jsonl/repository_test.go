@@ -177,6 +177,41 @@ func TestRepositoryListAndLoadMergeRotatedFamily(t *testing.T) {
 	}
 }
 
+func TestRepositoryArchiveByRotatedIDArchivesWholeFamily(t *testing.T) {
+	ctx := context.Background()
+	workspace := t.TempDir()
+	repo := mustRepository(t, workspace)
+
+	sess := sessionpkg.New().WithWorkspaceRoot(workspace)
+	sess.SessionID = "jsonl-archive-rotated"
+	handle := repo.store.CreateHandle(sess.SessionID)
+	sess.Messages = []types.ConversationMessage{types.NewUserText("canonical message")}
+	saveSessionFixture(t, sess, handle.Path)
+
+	rotated := sessionpkg.New().WithWorkspaceRoot(workspace)
+	rotated.SessionID = sess.SessionID
+	rotated.Messages = []types.ConversationMessage{types.NewUserText("rotated message")}
+	rotatedPath := rotatedFixturePath(handle, 1778559248735)
+	saveSessionFixture(t, rotated, rotatedPath)
+
+	if err := repo.Archive(ctx, persist.SessionHandle{ID: sess.SessionID + ".rot-1778559248735", WorkspaceRoot: workspace}); err != nil {
+		t.Fatalf("Archive rotated ID: %v", err)
+	}
+	if _, err := os.Stat(handle.Path); !os.IsNotExist(err) {
+		t.Fatalf("canonical stat after archive = %v, want not exist", err)
+	}
+	if _, err := os.Stat(rotatedPath); !os.IsNotExist(err) {
+		t.Fatalf("rotated stat after archive = %v, want not exist", err)
+	}
+	summaries, err := repo.List(ctx, persist.ListSessionsQuery{WorkspaceRoot: workspace})
+	if err != nil {
+		t.Fatalf("List after archive: %v", err)
+	}
+	if len(summaries) != 0 {
+		t.Fatalf("summaries after archive = %#v, want empty", summaries)
+	}
+}
+
 // TestRepositoryForkArchiveDeleteAndPrune verifies the behavior covered by repository fork
 // archive delete and prune.
 func TestRepositoryForkArchiveDeleteAndPrune(t *testing.T) {
