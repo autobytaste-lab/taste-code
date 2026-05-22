@@ -927,7 +927,7 @@ git commit -m "feat(runtime): nudge final answers after useful tool rounds"
 - Modify: `go/internal/tastecodeapp/repl_command_registry.go`
 - Modify: `go/internal/tastecodeapp/repl_provider_switch.go`
 
-- [ ] **Step 1: Add failing compile check by changing `replRuntimeOptions` signature**
+- [x] **Step 1: Add failing compile check by changing `replRuntimeOptions` signature**
 
 Modify `replRuntimeOptions` in `go/internal/tastecodeapp/repl_runtime.go` to accept a new parameter after `parallelism`:
 
@@ -941,7 +941,7 @@ Add this option to the options list:
 runtimepkg.WithTurnEconomyConfig(turnEconomy),
 ```
 
-- [ ] **Step 2: Run compile test to find all call sites**
+- [x] **Step 2: Run compile test to find all call sites**
 
 Run:
 
@@ -951,7 +951,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/tastecodeapp -run 
 
 Expected: FAIL with compile errors at each old `replRuntimeOptions` call site.
 
-- [ ] **Step 3: Update all call sites**
+- [x] **Step 3: Update all call sites**
 
 At each `replRuntimeOptions(...)` call in these files, pass:
 
@@ -977,7 +977,7 @@ Use the local variable names in the file. The affected files are:
 - `go/internal/tastecodeapp/repl_command_registry.go`
 - `go/internal/tastecodeapp/repl_provider_switch.go`
 
-- [ ] **Step 4: Run compile test**
+- [x] **Step 4: Run compile test**
 
 Run:
 
@@ -987,7 +987,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/tastecodeapp -run 
 
 Expected: PASS compile.
 
-- [ ] **Step 5: Commit REPL wiring**
+- [x] **Step 5: Commit REPL wiring**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code

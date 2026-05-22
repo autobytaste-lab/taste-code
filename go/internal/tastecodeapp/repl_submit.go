@@ -59,7 +59,7 @@ func newReplSubmitHandler(options replSubmitOptions) func(context.Context, strin
 		}
 		if strings.HasPrefix(input, "/") {
 			emitEstimatedContextWindow(len(input))
-			if output, handled := handleReplSlashCommand(input, options.Store, options.Session, options.Handle, options.SessionRepository, options.SessionHandle, options.Runtime, client, options.CommandRegistry, *options.Mode, options.AllowedTools, options.ReasoningEffort, runtimeMaxIterations(&options.Config.FeatureConfig), runtimeAutoCompactionThreshold(&options.Config.FeatureConfig), runtimeParallelismConfig(&options.Config.FeatureConfig), options.ProcessMonitor, options.Monitor, options.AskHandler, options.PermissionPrompter, options.MCPManager, options.PluginTools, options.PluginToolProvider, options.HookConfigs, func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
+			if output, handled := handleReplSlashCommand(input, options.Store, options.Session, options.Handle, options.SessionRepository, options.SessionHandle, options.Runtime, client, options.CommandRegistry, *options.Mode, options.AllowedTools, options.ReasoningEffort, runtimeMaxIterations(&options.Config.FeatureConfig), runtimeAutoCompactionThreshold(&options.Config.FeatureConfig), runtimeParallelismConfig(&options.Config.FeatureConfig), options.Config.FeatureConfig.Performance.TurnEconomy, options.ProcessMonitor, options.Monitor, options.AskHandler, options.PermissionPrompter, options.MCPManager, options.PluginTools, options.PluginToolProvider, options.HookConfigs, func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
 				if options.RefreshTelemetry == nil {
 					return nil
 				}

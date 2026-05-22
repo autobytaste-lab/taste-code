@@ -60,6 +60,7 @@ func replRuntimeOptions(
 	maxIterations int,
 	autoCompactionThreshold uint32,
 	parallelism runtimepkg.ParallelismConfig,
+	turnEconomy config.TurnEconomyConfig,
 	askHandler runtimepkg.AskUserQuestionHandler,
 	permissionPrompter runtimepkg.PermissionPrompter,
 	mcpManager *mcppkg.McpServerManager,
@@ -77,6 +78,7 @@ func replRuntimeOptions(
 		runtimepkg.WithMaxIterations(maxIterations),
 		runtimepkg.WithAutoCompactionThreshold(autoCompactionThreshold),
 		runtimepkg.WithParallelismConfig(parallelism),
+		runtimepkg.WithTurnEconomyConfig(turnEconomy),
 		runtimepkg.WithWorkspacePromptContext(cwd),
 	}
 	if strings.TrimSpace(reasoningEffort) != "" {
