@@ -204,6 +204,60 @@ func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 	}
 }
 
+func TestRunTurnAppliesBalancedTurnEconomyNudgeAfterReadOnlyToolRound(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requests = append(requests, string(body))
+		w.Header().Set("Content-Type", "text/event-stream")
+		if len(requests) == 1 {
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"read_file","input":{"path":"example.txt"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`,
+				`{"type":"message_stop"}`,
+			)
+			return
+		}
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_2","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Final answer from evidence."}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "example.txt"), []byte("evidence"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(NewToolExecutor(tmp)),
+		WithTurnEconomyConfig(config.TurnEconomyConfig{Mode: "balanced"}),
+	)
+	summary, err := rt.RunTurn(context.Background(), "inspect example")
+	if err != nil {
+		t.Fatalf("RunTurn error: %v", err)
+	}
+	if summary.Iterations != 2 {
+		t.Fatalf("summary.Iterations = %d, want 2", summary.Iterations)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(requests))
+	}
+	if !strings.Contains(requests[0], "Gather evidence efficiently") {
+		t.Fatalf("first request missing initial turn economy guidance:\n%s", requests[0])
+	}
+	if !strings.Contains(requests[1], "synthesize the final answer now") {
+		t.Fatalf("second request missing final-answer nudge:\n%s", requests[1])
+	}
+}
+
 type recordingSessionRepository struct {
 	appended  []types.ConversationMessage
 	snapshots int

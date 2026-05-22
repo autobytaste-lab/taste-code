@@ -731,7 +731,7 @@ git commit -m "feat(runtime): wire turn economy policy option"
 - Modify: `go/internal/runtime/conversation.go`
 - Modify: `go/internal/runtime/conversation_test.go`
 
-- [ ] **Step 1: Add failing runtime request-count behavior test**
+- [x] **Step 1: Add failing runtime request-count behavior test**
 
 In `go/internal/runtime/conversation_test.go`, add a test near other `RunTurn` tests. Use an HTTP test server that records request bodies and returns an assistant tool call first, then final text after the nudge.
 
@@ -801,7 +801,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/runtime -run TestR
 
 Expected: FAIL because guidance/nudges are not used in `RunTurn`.
 
-- [ ] **Step 3: Create turn state at start of `RunTurn`**
+- [x] **Step 3: Create turn state at start of `RunTurn`**
 
 In `RunTurn`, after `var summary types.TurnSummary`, add:
 
@@ -816,7 +816,7 @@ Before the loop, initialize the first request prompt:
 runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, r.turnEconomyPolicy.InitialGuidance())
 ```
 
-- [ ] **Step 4: Count model requests**
+- [x] **Step 4: Count model requests**
 
 Immediately before calling `r.sendStreamMessage(...)`, add:
 
@@ -824,7 +824,7 @@ Immediately before calling `r.sendStreamMessage(...)`, add:
 turnEconomyState.RecordModelRequest()
 ```
 
-- [ ] **Step 5: Observe tool rounds after execution**
+- [x] **Step 5: Observe tool rounds after execution**
 
 After `toolResults, err := r.executeToolUses(...)` succeeds and before pushing tool results to the session, build observations:
 
@@ -847,7 +847,7 @@ turnEconomyState.RecordToolRound(observations)
 
 If the actual `types.ToolUse` field names differ, inspect `types` and use the existing name field used by `executeToolUses`.
 
-- [ ] **Step 6: Add final-answer nudge before next iteration**
+- [x] **Step 6: Add final-answer nudge before next iteration**
 
 After tool results are appended and `userInput = toolContext.String()` is set, add:
 
@@ -862,7 +862,7 @@ runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, r.turnEconom
 
 Do not set `forceRequiredToolChoice` for this nudge. The purpose is to encourage an answer, not require another tool.
 
-- [ ] **Step 7: Record terminal outcome and log diagnostics**
+- [x] **Step 7: Record terminal outcome and log diagnostics**
 
 Before every early return for send/build/tool errors in `RunTurn`, set:
 
@@ -899,7 +899,7 @@ r.logInfo("turn.economy",
 )
 ```
 
-- [ ] **Step 8: Run focused runtime test**
+- [x] **Step 8: Run focused runtime test**
 
 Run:
 
@@ -909,7 +909,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/runtime -run TestR
 
 Expected: PASS.
 
-- [ ] **Step 9: Commit runtime loop integration**
+- [x] **Step 9: Commit runtime loop integration**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
