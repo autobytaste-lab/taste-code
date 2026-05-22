@@ -1243,15 +1243,21 @@ func DefaultTailscaleConfig() TailscaleConfig {
 	}
 }
 
-// PerformanceConfig holds hardware-aware parallelism settings.
+// TurnEconomyConfig controls interactive chat model-turn reduction behavior.
+type TurnEconomyConfig struct {
+	Mode string `json:"mode,omitempty"`
+}
+
+// PerformanceConfig holds hardware-aware parallelism and runtime efficiency settings.
 type PerformanceConfig struct {
-	Auto                    *bool `json:"auto,omitempty"`
-	ToolReadParallelism     int   `json:"toolReadParallelism,omitempty"`
-	ToolWriteParallelism    int   `json:"toolWriteParallelism,omitempty"`
-	SearchParallelism       int   `json:"searchParallelism,omitempty"`
-	ExplorerParallelism     int   `json:"explorerParallelism,omitempty"`
-	AgentLaneParallelism    int   `json:"agentLaneParallelism,omitempty"`
-	MCPParallelismPerServer int   `json:"mcpParallelismPerServer,omitempty"`
+	Auto                    *bool             `json:"auto,omitempty"`
+	ToolReadParallelism     int               `json:"toolReadParallelism,omitempty"`
+	ToolWriteParallelism    int               `json:"toolWriteParallelism,omitempty"`
+	SearchParallelism       int               `json:"searchParallelism,omitempty"`
+	ExplorerParallelism     int               `json:"explorerParallelism,omitempty"`
+	AgentLaneParallelism    int               `json:"agentLaneParallelism,omitempty"`
+	MCPParallelismPerServer int               `json:"mcpParallelismPerServer,omitempty"`
+	TurnEconomy             TurnEconomyConfig `json:"turnEconomy,omitempty"`
 }
 
 // KnowledgeGraphEmbeddingConfig configures optional semantic embeddings for the local graph.
@@ -1816,6 +1822,13 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			}
 			if n, ok := perf["mcpParallelismPerServer"].(float64); ok {
 				cfg.MCPParallelismPerServer = int(n)
+			}
+			if turnEconomyRaw, ok := perf["turnEconomy"]; ok {
+				if turnEconomy, ok := turnEconomyRaw.(map[string]interface{}); ok {
+					if mode, ok := turnEconomy["mode"].(string); ok {
+						cfg.TurnEconomy.Mode = strings.TrimSpace(mode)
+					}
+				}
 			}
 			featureConfig.Performance = cfg
 		}

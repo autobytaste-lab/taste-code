@@ -858,7 +858,7 @@ func TestLoadFromDir(t *testing.T) {
 			},
 			"compaction": {"input_token_threshold": 100000},
 			"httpClient": {"timeoutMs": 45000},
-			"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12},
+			"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12, "turnEconomy": {"mode": "aggressive"}},
 			"knowledgeGraph": {
 				"enabled": true,
 				"autoUpdate": true,
@@ -908,6 +908,9 @@ func TestLoadFromDir(t *testing.T) {
 	}
 	if cfg.FeatureConfig.Performance.ToolReadParallelism != 4 || cfg.FeatureConfig.Performance.SearchParallelism != 12 {
 		t.Errorf("unexpected performance config: %+v", cfg.FeatureConfig.Performance)
+	}
+	if cfg.FeatureConfig.Performance.TurnEconomy.Mode != "aggressive" {
+		t.Errorf("expected performance.turnEconomy.mode aggressive, got %q", cfg.FeatureConfig.Performance.TurnEconomy.Mode)
 	}
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
