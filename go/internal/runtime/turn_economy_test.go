@@ -28,3 +28,59 @@ func TestTurnEconomyGuidanceByMode(t *testing.T) {
 		t.Fatalf("aggressive guidance missing final-answer pressure:\n%s", aggressive)
 	}
 }
+
+func TestClassifyTurnEconomyTool(t *testing.T) {
+	cases := map[string]TurnEconomyToolKind{
+		"read_file":                 TurnEconomyToolRead,
+		"grep_search":               TurnEconomyToolRead,
+		"glob_search":               TurnEconomyToolRead,
+		"knowledge_graph_search":    TurnEconomyToolRead,
+		"lsp":                       TurnEconomyToolRead,
+		"write_file":                TurnEconomyToolWrite,
+		"edit_file":                 TurnEconomyToolWrite,
+		"bash":                      TurnEconomyToolUnknown,
+		"web_fetch":                 TurnEconomyToolExternal,
+		"browser_navigate":          TurnEconomyToolExternal,
+		"mcp":                       TurnEconomyToolExternal,
+		"plugin_specific_tool_name": TurnEconomyToolUnknown,
+	}
+	for name, want := range cases {
+		if got := classifyTurnEconomyTool(name); got != want {
+			t.Fatalf("classifyTurnEconomyTool(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestTurnEconomyUsefulEvidenceAndNudgeDecision(t *testing.T) {
+	state := NewTurnEconomyTurnState()
+	state.RecordModelRequest()
+	state.RecordToolRound([]TurnEconomyToolObservation{
+		{ToolName: "read_file", Kind: TurnEconomyToolRead, Success: true, Empty: false},
+	})
+	if !state.UsefulEvidenceObserved {
+		t.Fatal("UsefulEvidenceObserved = false, want true")
+	}
+	policy := NewTurnEconomyPolicy(config.TurnEconomyConfig{Mode: "balanced"})
+	nudge := policy.FinalAnswerNudge(state)
+	if !strings.Contains(nudge, "synthesize the final answer") {
+		t.Fatalf("balanced nudge = %q, want final-answer synthesis", nudge)
+	}
+	if !state.FinalAnswerNudgeSent {
+		t.Fatal("FinalAnswerNudgeSent = false, want true after nudge")
+	}
+}
+
+func TestTurnEconomyDoesNotNudgeForUnknownOrEmptyResults(t *testing.T) {
+	for _, obs := range [][]TurnEconomyToolObservation{
+		{{ToolName: "unknown_tool", Kind: TurnEconomyToolUnknown, Success: true, Empty: false}},
+		{{ToolName: "read_file", Kind: TurnEconomyToolRead, Success: true, Empty: true}},
+		{{ToolName: "read_file", Kind: TurnEconomyToolRead, Success: false, Empty: false}},
+	} {
+		state := NewTurnEconomyTurnState()
+		state.RecordToolRound(obs)
+		policy := NewTurnEconomyPolicy(config.TurnEconomyConfig{Mode: "balanced"})
+		if got := policy.FinalAnswerNudge(state); got != "" {
+			t.Fatalf("FinalAnswerNudge(%+v) = %q, want empty", obs, got)
+		}
+	}
+}

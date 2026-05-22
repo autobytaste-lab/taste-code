@@ -381,7 +381,7 @@ git commit -m "feat(runtime): add turn economy policy guidance"
 - Modify: `go/internal/runtime/turn_economy.go`
 - Modify: `go/internal/runtime/turn_economy_test.go`
 
-- [ ] **Step 1: Add failing tests for classification and nudges**
+- [x] **Step 1: Add failing tests for classification and nudges**
 
 Append to `go/internal/runtime/turn_economy_test.go`:
 
@@ -453,7 +453,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/runtime -run 'Test
 
 Expected: FAIL because state/classification do not exist.
 
-- [ ] **Step 3: Implement classification and state**
+- [x] **Step 3: Implement classification and state**
 
 Append to `go/internal/runtime/turn_economy.go`:
 
@@ -579,7 +579,7 @@ func classifyTurnEconomyTool(toolName string) TurnEconomyToolKind {
 }
 ```
 
-- [ ] **Step 4: Implement final-answer nudge**
+- [x] **Step 4: Implement final-answer nudge**
 
 Append to `go/internal/runtime/turn_economy.go`:
 
@@ -604,7 +604,7 @@ func (p TurnEconomyPolicy) FinalAnswerNudge(state *TurnEconomyTurnState) string 
 }
 ```
 
-- [ ] **Step 5: Run runtime policy tests**
+- [x] **Step 5: Run runtime policy tests**
 
 Run:
 
@@ -614,7 +614,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/runtime -run 'Test
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit policy decisions**
+- [x] **Step 6: Commit policy decisions**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
