@@ -88,3 +88,15 @@ func toolText(t *testing.T, result *mcp.CallToolResult) string {
 	}
 	return text.Text
 }
+
+func TestGuideMentionsRenamedDirectTool(t *testing.T) {
+	root := t.TempDir()
+	writeOfficeSkill(t, root, "documents", "Documents", "Document body")
+	guide, err := NewStore(root).Guide()
+	if err != nil {
+		t.Fatalf("Guide returned error: %v", err)
+	}
+	if !strings.Contains(guide, "office_skill_tool") {
+		t.Fatalf("guide should mention office_skill_tool, got %q", guide)
+	}
+}
