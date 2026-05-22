@@ -204,6 +204,32 @@ func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 	}
 }
 
+func TestRunTurnTurnEconomyOffOmitsGuidance(t *testing.T) {
+	var request string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		request = string(body)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done."}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL), WithTurnEconomyConfig(config.TurnEconomyConfig{Mode: "off"}))
+	if _, err := rt.RunTurn(context.Background(), "hello"); err != nil {
+		t.Fatalf("RunTurn error: %v", err)
+	}
+	if strings.Contains(request, "Turn economy guidance") || strings.Contains(request, "Gather evidence efficiently") {
+		t.Fatalf("off mode request contains turn economy guidance:\n%s", request)
+	}
+}
+
 func TestRunTurnAppliesBalancedTurnEconomyNudgeAfterReadOnlyToolRound(t *testing.T) {
 	var requests []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -91,5 +92,19 @@ func TestWithTurnEconomyConfigSetsRuntimePolicy(t *testing.T) {
 	rt := New(sess, nil, WithTurnEconomyConfig(config.TurnEconomyConfig{Mode: "aggressive"}))
 	if rt.turnEconomyPolicy.Mode() != TurnEconomyAggressive {
 		t.Fatalf("runtime turn economy mode = %q, want aggressive", rt.turnEconomyPolicy.Mode())
+	}
+}
+
+func TestTurnEconomyDiagnosticsContainOnlyCounts(t *testing.T) {
+	state := NewTurnEconomyTurnState()
+	state.RecordModelRequest()
+	state.RecordToolRound([]TurnEconomyToolObservation{{ToolName: "read_file", Kind: TurnEconomyToolRead, Success: true, Empty: false}})
+	diag := state.Diagnostics(TurnEconomyBalanced)
+	formatted := fmt.Sprintf("%+v", diag)
+	if strings.Contains(formatted, "read_file") || strings.Contains(formatted, "evidence") || strings.Contains(formatted, "prompt") {
+		t.Fatalf("diagnostics leaked content or tool names: %s", formatted)
+	}
+	if diag.ModelRequests != 1 || diag.ToolCalls != 1 || diag.ReadToolCalls != 1 {
+		t.Fatalf("unexpected diagnostics counts: %+v", diag)
 	}
 }
