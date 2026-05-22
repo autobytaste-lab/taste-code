@@ -306,5 +306,12 @@ func respWithCallback(id int, ch chan Message) Message {
 
 // stdioCommandArgs implements the stdio command args operation.
 func stdioCommandArgs(args []string) []string {
-	return append([]string(nil), args...)
+	if len(args) == 0 {
+		return nil
+	}
+	out := make([]string, len(args))
+	for i, arg := range args {
+		out[i] = expandMcpEnvRefs(arg)
+	}
+	return out
 }

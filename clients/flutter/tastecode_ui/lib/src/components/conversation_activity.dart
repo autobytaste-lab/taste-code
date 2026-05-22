@@ -329,8 +329,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 : success
                     ? tcToolDoneText
                     : tcMuted;
-    final hasExpandedDetails = !neutralToolDisplay &&
-        widget.allowExpandedDetails &&
+    final hasExpandedDetails = widget.allowExpandedDetails &&
         (display.tools.isNotEmpty || display.changedFiles.isNotEmpty);
     final collapsedLabel = neutralToolDisplay
         ? _neutralTurnActivityLabel(display.collapsedLabel)

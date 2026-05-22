@@ -110,8 +110,6 @@ class _ReviewDiffView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        if (selectedArtifactPath.trim().isNotEmpty)
-          _SelectedArtifactNotice(path: selectedArtifactPath),
         for (final file in orderDiffSummariesBySelection(
           displayedFiles,
           selectedArtifactPath,
@@ -212,11 +210,8 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
             ),
           if (baselineLabel.isNotEmpty)
             _ReviewDiffBaselineNotice(message: baselineLabel),
-          if (selectedArtifactPath.trim().isNotEmpty)
-            _SelectedArtifactNotice(
-              path: selectedArtifactPath,
-              matched: selectedHasMatch,
-            ),
+          if (selectedArtifactPath.trim().isNotEmpty && !selectedHasMatch)
+            _SelectedArtifactNotice(path: selectedArtifactPath),
           if (widget.diff.truncated || widget.diff.error.trim().isNotEmpty)
             Container(
               margin: const EdgeInsets.only(bottom: 14),
@@ -365,13 +360,9 @@ class _ReviewDiffNotice extends StatelessWidget {
 }
 
 class _SelectedArtifactNotice extends StatelessWidget {
-  const _SelectedArtifactNotice({
-    required this.path,
-    this.matched = true,
-  });
+  const _SelectedArtifactNotice({required this.path});
 
   final String path;
-  final bool matched;
 
   @override
   Widget build(BuildContext context) {
@@ -387,19 +378,18 @@ class _SelectedArtifactNotice extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            matched ? Icons.visibility_outlined : Icons.info_outline,
+            Icons.info_outline,
             size: 15,
-            color: matched ? context.tcPalette.text : context.tcPalette.muted,
+            color: context.tcPalette.muted,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              matched ? 'Reviewing $path' : 'No diff found for $path',
+              'No diff found for $path',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color:
-                    matched ? context.tcPalette.text : context.tcPalette.muted,
+                color: context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -576,6 +566,7 @@ class _DiffCodeBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     final preferredWidth = _diffCodePreferredWidth(lines);
     final gutterWidth = _diffLineNumberGutterWidth(lines);
     return LayoutBuilder(
@@ -589,8 +580,11 @@ class _DiffCodeBlock extends StatelessWidget {
             decoration: BoxDecoration(
               color: transparentBackground
                   ? Colors.transparent
-                  : const Color(0xff141414),
+                  : _reviewDiffCodeBackground(palette),
               borderRadius: BorderRadius.circular(7),
+              border: transparentBackground
+                  ? null
+                  : Border.all(color: _reviewDiffCodeBorder(palette)),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(7),
@@ -632,6 +626,7 @@ class _DiffCodeLineView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     if (line.kind == ReviewDiffLineKind.collapsed) {
       return Container(
         margin: const EdgeInsets.symmetric(vertical: 6),
@@ -639,13 +634,13 @@ class _DiffCodeLineView extends StatelessWidget {
         decoration: BoxDecoration(
           color: transparentBackground
               ? Colors.transparent
-              : const Color(0xff1d2025),
+              : _reviewDiffCollapsedBackground(palette),
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(
           line.text,
           style: TextStyle(
-            color: context.tcPalette.muted,
+            color: palette.muted,
             fontSize: 12,
             fontWeight: tcAppFontWeight,
           ),
@@ -661,28 +656,30 @@ class _DiffCodeLineView extends StatelessWidget {
             ? line.oldNumber
             : line.newNumber ?? line.oldNumber;
     final foreground = added
-        ? const Color(0xff39e58b)
+        ? palette.green
         : removed
-            ? const Color(0xffff4f61)
-            : tcMuted;
+            ? palette.red
+            : palette.muted;
     final rowColor = transparentBackground
         ? Colors.transparent
         : added
-            ? const Color(0x3018a058)
+            ? palette.green.withValues(alpha: palette.darkPanels ? 0.18 : 0.11)
             : removed
-                ? const Color(0x30ef4444)
+                ? palette.red
+                    .withValues(alpha: palette.darkPanels ? 0.18 : 0.10)
                 : Colors.transparent;
     final gutterColor = transparentBackground
         ? Colors.transparent
         : added
-            ? const Color(0x3318a058)
+            ? palette.green.withValues(alpha: palette.darkPanels ? 0.20 : 0.14)
             : removed
-                ? const Color(0x33ef4444)
-                : const Color(0xff141414);
+                ? palette.red
+                    .withValues(alpha: palette.darkPanels ? 0.20 : 0.13)
+                : _reviewDiffCodeBackground(palette);
     final stripeColor = added
-        ? const Color(0xff35df8c)
+        ? palette.green
         : removed
-            ? const Color(0xffff4f61)
+            ? palette.red
             : Colors.transparent;
 
     return Container(
@@ -717,14 +714,14 @@ class _DiffCodeLineView extends StatelessWidget {
                 softWrap: false,
                 overflow: TextOverflow.visible,
                 text: TextSpan(
-                  style: const TextStyle(
-                    color: Color(0xfff2f4f8),
+                  style: TextStyle(
+                    color: _reviewDiffCodeText(palette),
                     fontFamily: 'Menlo',
                     fontSize: tcReviewDiffFontSize,
                     height: tcReviewDiffLineHeight,
                     fontWeight: tcAppFontWeight,
                   ),
-                  children: _diffCodeSpans(line.text),
+                  children: _diffCodeSpans(line.text, palette),
                 ),
               ),
             ),
@@ -1042,7 +1039,8 @@ double _diffLineNumberGutterWidth(List<ReviewDiffLine> lines) {
   return (20 + (digits * 7)).clamp(34.0, 58.0).toDouble();
 }
 
-List<TextSpan> _diffCodeSpans(String code) {
+List<TextSpan> _diffCodeSpans(String code, [TasteCodePalette? palette]) {
+  final effectivePalette = palette ?? tasteCodeDarkPanelsPalette;
   final text = code.isEmpty ? ' ' : code;
   final pattern = RegExp(
     r'''(`[^`]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|//.*|\b(?:package|import|func|type|struct|interface|return|if|else|for|range|switch|case|default|var|const|final|class|extends|required|async|await|try|catch|new|nil|null|true|false)\b|\b[A-Z][A-Za-z0-9_]*\??\b|\b\d+(?:\.\d+)?\b)''',
@@ -1056,7 +1054,7 @@ List<TextSpan> _diffCodeSpans(String code) {
     final token = match.group(0) ?? '';
     spans.add(TextSpan(
       text: token,
-      style: TextStyle(color: _diffCodeTokenColor(token)),
+      style: TextStyle(color: _diffCodeTokenColor(token, effectivePalette)),
     ));
     index = match.end;
   }
@@ -1066,20 +1064,40 @@ List<TextSpan> _diffCodeSpans(String code) {
   return spans;
 }
 
-Color _diffCodeTokenColor(String token) {
+Color _reviewDiffCodeBackground(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0xff141414) : const Color(0xfff8fafc);
+
+Color _reviewDiffCodeBorder(TasteCodePalette palette) =>
+    palette.darkPanels ? Colors.transparent : palette.line;
+
+Color _reviewDiffCollapsedBackground(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0xff1d2025) : const Color(0xffeef2f7);
+
+Color _reviewDiffCodeText(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0xfff2f4f8) : palette.text;
+
+Color _diffCodeTokenColor(String token, TasteCodePalette palette) {
   if (token.startsWith('"') || token.startsWith("'") || token.startsWith('`')) {
-    return const Color(0xff8ef28e);
+    return palette.darkPanels
+        ? const Color(0xff8ef28e)
+        : const Color(0xff047857);
   }
   if (token.startsWith('//')) {
-    return const Color(0xff7f8792);
+    return palette.darkPanels
+        ? const Color(0xff7f8792)
+        : const Color(0xff64748b);
   }
   if (RegExp(r'^\d').hasMatch(token)) {
-    return const Color(0xff4b5563);
+    return palette.darkPanels
+        ? const Color(0xff93c5fd)
+        : const Color(0xff1d4ed8);
   }
   if (RegExp(r'^[A-Z]').hasMatch(token)) {
-    return const Color(0xffb875ff);
+    return palette.darkPanels
+        ? const Color(0xffb875ff)
+        : const Color(0xff7c3aed);
   }
-  return const Color(0xffff7b7b);
+  return palette.darkPanels ? const Color(0xffff7b7b) : const Color(0xffb91c1c);
 }
 
 _DiffTotals _diffTotals(RuntimeDiff? diff) {

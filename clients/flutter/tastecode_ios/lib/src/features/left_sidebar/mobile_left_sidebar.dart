@@ -4,7 +4,7 @@ extension _TasteCodeIosMobileLeftSidebar on _TasteCodeIosHomeState {
   Future<void> _openMobileLeftSidebar() async {
     await showGeneralDialog<void>(
       context: context,
-      barrierColor: Colors.black54,
+      barrierColor: Colors.black45,
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       transitionDuration: const Duration(milliseconds: 220),
@@ -36,6 +36,9 @@ extension _TasteCodeIosMobileLeftSidebar on _TasteCodeIosHomeState {
               session: _session,
               refreshing: _refreshing,
               activeWorkspace: _activeWorkspace,
+              standaloneSelected: _standaloneChatActive,
+              standaloneHasMessages: _standaloneMessages.isNotEmpty,
+              activeWorkspacePath: _activeMobileChatWorkspacePath,
               workspaces: _workspaceEntries,
               messages: List.unmodifiable(_messages),
               historyByWorkspace: Map.unmodifiable(_chatHistoryByWorkspace),
@@ -51,6 +54,10 @@ extension _TasteCodeIosMobileLeftSidebar on _TasteCodeIosHomeState {
                 _startNewMobileChat();
                 closeSidebar();
               },
+              onSelectStandaloneChat: () {
+                _selectStandaloneMobileChat();
+                closeSidebar();
+              },
               onOpenPluginsManager: () {
                 openRightPanel(_IosMobileRightPanelMode.settings);
               },
@@ -64,6 +71,14 @@ extension _TasteCodeIosMobileLeftSidebar on _TasteCodeIosHomeState {
               onOpenHistory: (workspace, item) {
                 closeSidebar();
                 unawaited(_openMobileProjectHistory(workspace, item));
+              },
+              onArchiveHistory: (workspace, item) {
+                unawaited(() async {
+                  await _archiveMobileProjectHistory(workspace, item);
+                  if (mounted) {
+                    setPanelState(() {});
+                  }
+                }());
               },
               onOpenRuntime: () {
                 openRightPanel(_IosMobileRightPanelMode.runtime);
@@ -97,6 +112,9 @@ class _IosLeftSidebarSheet extends StatelessWidget {
     required this.session,
     required this.refreshing,
     required this.activeWorkspace,
+    required this.standaloneSelected,
+    required this.standaloneHasMessages,
+    required this.activeWorkspacePath,
     required this.workspaces,
     required this.messages,
     required this.historyByWorkspace,
@@ -105,10 +123,12 @@ class _IosLeftSidebarSheet extends StatelessWidget {
     required this.onClose,
     required this.onRefresh,
     required this.onNewChat,
+    required this.onSelectStandaloneChat,
     required this.onOpenPluginsManager,
     required this.onOpenProjectManager,
     required this.onSelectWorkspace,
     required this.onOpenHistory,
+    required this.onArchiveHistory,
     required this.onOpenRuntime,
   });
 
@@ -117,6 +137,9 @@ class _IosLeftSidebarSheet extends StatelessWidget {
   final RuntimeSession? session;
   final bool refreshing;
   final RuntimeWorkspaceEntry? activeWorkspace;
+  final bool standaloneSelected;
+  final bool standaloneHasMessages;
+  final String activeWorkspacePath;
   final List<RuntimeWorkspaceEntry> workspaces;
   final List<ChatMessage> messages;
   final Map<String, List<ProjectChatHistoryItem>> historyByWorkspace;
@@ -125,6 +148,7 @@ class _IosLeftSidebarSheet extends StatelessWidget {
   final VoidCallback onClose;
   final VoidCallback? onRefresh;
   final VoidCallback onNewChat;
+  final VoidCallback onSelectStandaloneChat;
   final VoidCallback onOpenPluginsManager;
   final VoidCallback onOpenProjectManager;
   final ValueChanged<RuntimeWorkspaceEntry> onSelectWorkspace;
@@ -132,6 +156,10 @@ class _IosLeftSidebarSheet extends StatelessWidget {
     RuntimeWorkspaceEntry workspace,
     ProjectChatHistoryItem item,
   ) onOpenHistory;
+  final void Function(
+    RuntimeWorkspaceEntry workspace,
+    ProjectChatHistoryItem item,
+  ) onArchiveHistory;
   final VoidCallback onOpenRuntime;
 
   @override
@@ -142,13 +170,16 @@ class _IosLeftSidebarSheet extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Material(
         color: Colors.transparent,
-        child: SafeArea(
-          right: false,
-          child: Container(
-            key: const ValueKey('ios-left-sidebar'),
-            width: drawerWidth,
-            height: double.infinity,
+        child: Container(
+          key: const ValueKey('ios-left-sidebar'),
+          width: drawerWidth,
+          height: double.infinity,
+          decoration: const BoxDecoration(
             color: _sidebarBackground,
+            border: Border(right: BorderSide(color: _line)),
+          ),
+          child: SafeArea(
+            right: false,
             child: Column(
               children: [
                 Padding(
@@ -195,23 +226,19 @@ class _IosLeftSidebarSheet extends StatelessWidget {
                           key: const ValueKey('ios-left-sidebar-new-chat'),
                           icon: Icons.edit_note_outlined,
                           title: 'New Chat',
-                          subtitle:
-                              activeWorkspace?.name ?? 'Fresh conversation',
+                          subtitle: standaloneSelected
+                              ? 'Standalone conversation'
+                              : activeWorkspace?.name ?? 'Project conversation',
                           onPressed: onNewChat,
                         ),
-                        _IosLeftSidebarAction(
-                          icon: Icons.extension_outlined,
-                          title: 'Plugins Manager',
-                          subtitle: 'Manage available tools',
-                          onPressed: onOpenPluginsManager,
+                        _IosStandaloneChatRow(
+                          selected: standaloneSelected,
+                          hasMessages: standaloneHasMessages,
+                          messageCount:
+                              standaloneSelected ? messages.length : 0,
+                          onTap: onSelectStandaloneChat,
                         ),
-                        _IosLeftSidebarAction(
-                          icon: Icons.folder_copy_outlined,
-                          title: 'Project Manager',
-                          subtitle: 'Switch desktop workspaces',
-                          onPressed: onOpenProjectManager,
-                        ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 18),
                         const _IosLeftSidebarSectionHeader(title: 'Projects'),
                         const SizedBox(height: 6),
                         if (workspaces.isEmpty)
@@ -225,10 +252,10 @@ class _IosLeftSidebarSheet extends StatelessWidget {
                           for (final workspace in workspaces) ...[
                             _IosProjectHistorySection(
                               workspace: workspace,
-                              selected: activeWorkspace != null &&
+                              selected: activeWorkspacePath.isNotEmpty &&
                                   sameWorkspacePath(
                                     workspace.path,
-                                    activeWorkspace!.path,
+                                    activeWorkspacePath,
                                   ),
                               messages: messages,
                               history: historyByWorkspace[
@@ -244,9 +271,24 @@ class _IosLeftSidebarSheet extends StatelessWidget {
                                   onSelectWorkspace(workspace),
                               onOpenHistory: (item) =>
                                   onOpenHistory(workspace, item),
+                              onArchiveHistory: (item) =>
+                                  onArchiveHistory(workspace, item),
                             ),
                             const SizedBox(height: 16),
                           ],
+                        const SizedBox(height: 8),
+                        _IosLeftSidebarAction(
+                          icon: Icons.extension_outlined,
+                          title: 'Plugins Manager',
+                          subtitle: 'Manage available tools',
+                          onPressed: onOpenPluginsManager,
+                        ),
+                        _IosLeftSidebarAction(
+                          icon: Icons.folder_copy_outlined,
+                          title: 'Project Manager',
+                          subtitle: 'Switch desktop workspaces',
+                          onPressed: onOpenProjectManager,
+                        ),
                       ],
                     ),
                   ),
@@ -453,6 +495,74 @@ class _IosLeftSidebarAction extends StatelessWidget {
   }
 }
 
+class _IosStandaloneChatRow extends StatelessWidget {
+  const _IosStandaloneChatRow({
+    required this.selected,
+    required this.hasMessages,
+    required this.messageCount,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final bool hasMessages;
+  final int messageCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = selected && messageCount > 0
+        ? '$messageCount messages'
+        : hasMessages
+            ? 'Saved standalone conversation'
+            : 'Chat without a project workspace';
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const ValueKey('ios-left-sidebar-standalone-chat'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Row(
+            children: [
+              Icon(
+                selected ? Icons.chat_rounded : Icons.chat_outlined,
+                color: selected ? _yellow : _muted,
+                size: _iosActionIconSize,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Standalone Chat',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected ? _yellow : _text,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _IosLeftSidebarSectionHeader extends StatelessWidget {
   const _IosLeftSidebarSectionHeader({required this.title});
 
@@ -482,6 +592,7 @@ class _IosProjectHistorySection extends StatelessWidget {
     required this.errorText,
     required this.onSelectWorkspace,
     required this.onOpenHistory,
+    required this.onArchiveHistory,
   });
 
   final RuntimeWorkspaceEntry workspace;
@@ -492,6 +603,7 @@ class _IosProjectHistorySection extends StatelessWidget {
   final String errorText;
   final VoidCallback onSelectWorkspace;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
+  final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -557,6 +669,9 @@ class _IosProjectHistorySection extends StatelessWidget {
                     ? '${item.turnCount} turns'
                     : item.preview,
                 active: item.active,
+                archiveTooltip:
+                    item.running ? 'Chat is running' : 'Archive chat',
+                onArchive: item.running ? null : () => onArchiveHistory(item),
                 onTap: () => onOpenHistory(item),
               ),
             ),
@@ -645,6 +760,8 @@ class _IosHistoryPreviewRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.active,
+    this.archiveTooltip,
+    this.onArchive,
     required this.onTap,
   });
 
@@ -652,6 +769,8 @@ class _IosHistoryPreviewRow extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool active;
+  final String? archiveTooltip;
+  final VoidCallback? onArchive;
   final VoidCallback onTap;
 
   @override
@@ -697,6 +816,17 @@ class _IosHistoryPreviewRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (archiveTooltip != null)
+                IconButton(
+                  tooltip: archiveTooltip,
+                  onPressed: onArchive,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.archive_outlined,
+                    color: onArchive == null ? const Color(0xff5e6470) : _muted,
+                    size: _iosSmallIconSize,
+                  ),
+                ),
             ],
           ),
         ),

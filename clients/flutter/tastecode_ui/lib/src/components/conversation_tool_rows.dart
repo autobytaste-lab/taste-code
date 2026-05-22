@@ -57,8 +57,8 @@ class _ToolRowState extends State<_ToolRow> {
                 ? tcToolRunningText
                 : tcToolDoneText;
     final success = toolLineSucceeded(tool);
-    final hasDetails = !neutralToolDisplay &&
-        (tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty);
+    final hasDetails =
+        tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
     return InkWell(
       onTap: !hasDetails
           ? null

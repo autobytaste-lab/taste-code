@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVER = ROOT / "tools" / "superpower_mcp_server.py"
+SERVER = ROOT / "bin" / "tastecode-superpower-skills-mcp"
 MANIFEST = ROOT / "plugin.json"
 
 
@@ -29,7 +28,7 @@ class SuperpowerMcpServerTest(unittest.TestCase):
     def test_lists_and_calls_every_manifest_smoke_tool(self) -> None:
         manifest = json.loads(MANIFEST.read_text())
         server_spec = manifest["mcpServers"]["superpower-skills-mcp"]
-        proc = subprocess.Popen([sys.executable, str(SERVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen([str(SERVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             init = mcp_request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
             self.assertEqual(init["result"]["serverInfo"]["name"], "superpower-skills-mcp")

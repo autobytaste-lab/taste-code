@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 
 TOOL = Path(__file__).with_name("espressif_docs.py")
-SERVER = Path(__file__).with_name("espressif_mcp_server.py")
 MANIFEST = TOOL.parents[1] / "plugin.json"
+GO_DIR = TOOL.parents[3]
 
 SAMPLE_CSV = """title,body,version,date,url
 ESP32-C3 Datasheet,This document provides the specifications of ESP32-C3 chip series.,v2.4,2026.05.08,https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf
@@ -37,16 +37,29 @@ def run_tool(payload: dict, env: dict | None = None) -> dict:
     return json.loads(proc.stdout)
 
 
+def build_go_server(output: Path) -> Path:
+    server = output / "tastecode-espressif-docs-mcp"
+    proc = subprocess.run(
+        ["go", "build", "-o", str(server), "./cmd/tastecode-espressif-docs-mcp"],
+        cwd=GO_DIR,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"go build failed: stdout={proc.stdout!r} stderr={proc.stderr!r}")
+    return server
+
+
 def mcp_request(proc: subprocess.Popen, request: dict) -> dict:
-    body = json.dumps(request, separators=(",", ":")).encode()
-    proc.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    proc.stdin.write((json.dumps(request, separators=(",", ":")) + "\n").encode())
     proc.stdin.flush()
-    header = proc.stdout.readline().decode()
-    if not header.startswith("Content-Length:"):
-        raise AssertionError(f"bad MCP header: {header!r}")
-    length = int(header.split(":", 1)[1].strip())
-    proc.stdout.readline()
-    return json.loads(proc.stdout.read(length).decode())
+    line = proc.stdout.readline().decode()
+    if not line:
+        stderr = proc.stderr.read().decode() if proc.stderr else ""
+        raise AssertionError(f"empty MCP response; stderr={stderr!r}")
+    return json.loads(line)
 
 
 class EspressifDocsToolTest(unittest.TestCase):
@@ -82,7 +95,8 @@ class EspressifDocsToolTest(unittest.TestCase):
             run_tool({"action": "synthesize", "workspace": str(workspace)})
             env = os.environ.copy()
             env["ESPRESSIF_DB_PATH"] = str(workspace / ".tastecode" / "espressif-documents.sqlite")
-            proc = subprocess.Popen([sys.executable, str(SERVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+            server = build_go_server(workspace)
+            proc = subprocess.Popen([str(server)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
             try:
                 init = mcp_request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
                 self.assertIn("serverInfo", init["result"])
@@ -108,6 +122,9 @@ class EspressifDocsManifestTest(unittest.TestCase):
             self.assertIn(action, actions)
         self.assertEqual(manifest["tools"][0]["requiredPermission"], "workspace-write")
         self.assertIn("espressif-docs-mcp", manifest["mcpServers"])
+        server = manifest["mcpServers"]["espressif-docs-mcp"]
+        self.assertEqual(server["command"], "./bin/tastecode-espressif-docs-mcp")
+        self.assertEqual(server["args"], [])
         self.assertEqual(manifest["ui"]["rightSidebarTabs"][0]["tool"], "espressif_docs")
 
 

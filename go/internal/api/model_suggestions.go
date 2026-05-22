@@ -103,31 +103,48 @@ func (c *Client) fetchProviderModels(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.providerModelsEndpoint(), nil)
+	endpoint := c.providerModelsEndpoint()
+	models, body, status, err := c.fetchProviderModelsFromEndpoint(ctx, endpoint)
+	if err == nil {
+		return models, nil
+	}
+	if shouldRetryProviderModelsWithClientVersion(status, body, endpoint) {
+		models, _, _, retryErr := c.fetchProviderModelsFromEndpoint(ctx, endpointWithClientVersion(endpoint))
+		if retryErr == nil {
+			return models, nil
+		}
+	}
+	return nil, err
+}
+
+// Client.fetchProviderModelsFromEndpoint implements the fetch provider models from endpoint
+// operation for the Client receiver.
+func (c *Client) fetchProviderModelsFromEndpoint(ctx context.Context, endpoint string) ([]string, []byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	c.applyProviderModelListHeaders(req)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	defer resp.Body.Close()
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if readErr != nil {
-		return nil, readErr
+		return nil, body, resp.StatusCode, readErr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		detail := strings.TrimSpace(string(body))
 		if detail != "" {
-			return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, detail)
+			return nil, body, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, detail)
 		}
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, body, resp.StatusCode, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	models := parseProviderModelIDs(body)
 	sort.Strings(models)
-	return models, nil
+	return models, body, resp.StatusCode, nil
 }
 
 // ProviderModels returns model IDs advertised by the active provider's models endpoint.
@@ -219,6 +236,38 @@ func vmlxModelsEndpoint(baseURL string) string {
 	}
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
+}
+
+// endpointWithClientVersion returns endpoint with a default client_version query parameter.
+func endpointWithClientVersion(endpoint string) string {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		separator := "?"
+		if strings.Contains(endpoint, "?") {
+			separator = "&"
+		}
+		return endpoint + separator + "client_version=" + url.QueryEscape(DefaultVMLXClientVersion)
+	}
+	query := parsed.Query()
+	if strings.TrimSpace(query.Get("client_version")) == "" {
+		query.Set("client_version", DefaultVMLXClientVersion)
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
+}
+
+// shouldRetryProviderModelsWithClientVersion detects vMLX-compatible model listing errors
+// emitted by providers that require the client_version query parameter even when configured
+// as a generic OpenAI-compatible endpoint.
+func shouldRetryProviderModelsWithClientVersion(status int, body []byte, endpoint string) bool {
+	if status < 400 || status >= 500 {
+		return false
+	}
+	if strings.TrimSpace(endpoint) == "" || strings.TrimSpace(endpointWithClientVersion(endpoint)) == strings.TrimSpace(endpoint) {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(string(body)))
+	return strings.Contains(lower, "client_version") && strings.Contains(lower, "missing")
 }
 
 // Client.applyProviderModelListHeaders implements the apply provider model list headers

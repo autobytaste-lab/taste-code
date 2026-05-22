@@ -139,7 +139,7 @@
   "mcpServers": {
     "superpower-skills-mcp": {
       "transport": "stdio",
-      "command": "./tools/superpower_mcp_server.py",
+      "command": "./bin/tastecode-superpower-skills-mcp",
       "args": [],
       "smokeTests": [
         {

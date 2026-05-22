@@ -276,13 +276,13 @@ def limit_value(data: dict[str, Any]) -> int:
 def mcp_config(data: dict[str, Any]) -> dict[str, Any]:
     root = workspace_root(data)
     db_path = resolve_path(data, "db_path", DEFAULT_DB)
-    server_script = root / "go/plugins/espressif/tools/espressif_mcp_server.py"
+    server_binary = root / "go/plugins/espressif/bin/tastecode-espressif-docs-mcp"
     return {
         "mcpServers": {
             SERVER_NAME: {
                 "type": "stdio",
-                "command": "python3",
-                "args": [str(server_script)],
+                "command": str(server_binary),
+                "args": [],
                 "env": {"ESPRESSIF_DB_PATH": str(db_path)},
             }
         }

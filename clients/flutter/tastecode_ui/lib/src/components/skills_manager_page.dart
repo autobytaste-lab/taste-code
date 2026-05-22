@@ -16,6 +16,9 @@ class SkillsManagerPage extends StatefulWidget {
     required this.onCopySkill,
     required this.onRunSkill,
     required this.onAddSkillToChat,
+    this.marketplaceMode = false,
+    this.compact = false,
+    this.marketplaceImporter,
   });
 
   final List<SkillCatalogEntry> skills;
@@ -31,6 +34,9 @@ class SkillsManagerPage extends StatefulWidget {
   final Future<void> Function(String id, String name) onCopySkill;
   final Future<void> Function(SkillCatalogEntry skill) onRunSkill;
   final Future<void> Function(SkillCatalogEntry skill) onAddSkillToChat;
+  final bool marketplaceMode;
+  final bool compact;
+  final Widget? marketplaceImporter;
 
   @override
   State<SkillsManagerPage> createState() => _SkillsManagerPageState();
@@ -41,6 +47,7 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
   final _markdownController = TextEditingController();
   String _query = '';
   String _loadedSkillId = '';
+  String _dismissedMarketplaceDetailId = '';
 
   @override
   void initState() {
@@ -53,6 +60,9 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedSkill?.id != widget.selectedSkill?.id ||
         oldWidget.selectedSkill?.markdown != widget.selectedSkill?.markdown) {
+      if (oldWidget.selectedSkill?.id != widget.selectedSkill?.id) {
+        _dismissedMarketplaceDetailId = '';
+      }
       _syncSelectedSkill(force: false);
     }
   }
@@ -94,6 +104,9 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.marketplaceMode) {
+      return _buildMarketplace();
+    }
     final selected = widget.selectedSkill;
     final selectedVisible = selected == null ||
         _query.trim().isEmpty ||
@@ -138,6 +151,191 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMarketplace() {
+    final selected = widget.selectedSkill;
+    final selectedVisible = selected == null ||
+        _query.trim().isEmpty ||
+        _filteredSkills.any((skill) => skill.id == selected.id);
+    if (selected != null &&
+        selectedVisible &&
+        _dismissedMarketplaceDetailId != selected.id) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _SkillBackButton(
+              onTap: () {
+                _markdownController.clear();
+                setState(() {
+                  _loadedSkillId = '';
+                  _dismissedMarketplaceDetailId = selected.id;
+                });
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+              height: widget.compact ? 620 : 560,
+              child: _buildSkillDetail(selected)),
+        ],
+      );
+    }
+
+    final filtered = _filteredSkills;
+    final projectCount = widget.skills.where((skill) => skill.editable).length;
+    final bundledCount = widget.skills.length - projectCount;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: Text(
+            'Add reusable instructions to TasteCode',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontSize: widget.compact ? 16 : 18,
+              fontWeight: tcAppFontWeight,
+              letterSpacing: 0,
+              height: 1.08,
+            ),
+          ),
+        ),
+        SizedBox(height: widget.compact ? 16 : 22),
+        _buildMarketplaceSearchAndStats(
+          projectCount: projectCount,
+          bundledCount: bundledCount,
+        ),
+        SizedBox(height: widget.compact ? 16 : 22),
+        _SkillHeroBanner(
+          skill: _heroSkill(filtered),
+          compact: widget.compact,
+          onCreate: widget.saving ? null : () => unawaited(_showCreateDialog()),
+        ),
+        if (widget.marketplaceImporter != null) ...[
+          SizedBox(height: widget.compact ? 18 : 24),
+          widget.marketplaceImporter!,
+        ],
+        SizedBox(height: widget.compact ? 18 : 24),
+        const _PluginSectionHeader(label: 'Featured skills'),
+        if (widget.error.trim().isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _PluginErrorBanner(message: widget.error),
+        ],
+        if (widget.loading && widget.skills.isEmpty) ...[
+          const SizedBox(height: 28),
+          const Center(
+            child: SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ] else if (filtered.isEmpty) ...[
+          const SizedBox(height: 22),
+          const _PluginEmptyState(label: 'No skills found.'),
+        ] else ...[
+          const SizedBox(height: 10),
+          _SkillFeaturedGrid(
+            skills: filtered,
+            compact: widget.compact,
+            saving: widget.saving,
+            onOpen: (skill) {
+              setState(() => _dismissedMarketplaceDetailId = '');
+              unawaited(widget.onSelectSkill(skill));
+            },
+            onRun: (skill) => unawaited(widget.onRunSkill(skill)),
+          ),
+        ],
+      ],
+    );
+  }
+
+  SkillCatalogEntry? _heroSkill(List<SkillCatalogEntry> visibleSkills) {
+    for (final skill in visibleSkills) {
+      if (skill.editable) {
+        return skill;
+      }
+    }
+    if (visibleSkills.isNotEmpty) {
+      return visibleSkills.first;
+    }
+    if (widget.skills.isNotEmpty) {
+      return widget.skills.first;
+    }
+    return null;
+  }
+
+  Widget _buildMarketplaceSearchAndStats({
+    required int projectCount,
+    required int bundledCount,
+  }) {
+    final searchField =
+        _buildSkillSearchField(fillColor: context.tcPalette.surface);
+    final stats = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _PluginFilterPill(label: '${widget.skills.length} skills'),
+        _PluginFilterPill(label: '$projectCount project'),
+        _PluginFilterPill(label: '$bundledCount bundled'),
+      ],
+    );
+    if (widget.compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          searchField,
+          const SizedBox(height: 10),
+          Align(alignment: Alignment.centerLeft, child: stats),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: searchField),
+        const SizedBox(width: 12),
+        stats,
+      ],
+    );
+  }
+
+  Widget _buildSkillSearchField({Color? fillColor}) {
+    return SizedBox(
+      height: 34,
+      child: TextField(
+        controller: _searchController,
+        onChanged: (value) => setState(() => _query = value),
+        style: TextStyle(color: context.tcPalette.text, fontSize: 13),
+        cursorColor: context.tcPalette.text,
+        decoration: InputDecoration(
+          hintText: 'Search skills',
+          hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
+          prefixIcon: const Icon(
+            Icons.search,
+            color: Color(0xff9a9a9a),
+            size: 17,
+          ),
+          filled: true,
+          fillColor: fillColor ?? context.tcPalette.surface,
+          contentPadding: const EdgeInsets.symmetric(vertical: 0),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: context.tcPalette.line),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: context.tcPalette.line),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: context.tcPalette.muted),
+          ),
         ),
       ),
     );
@@ -190,39 +388,7 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-          child: SizedBox(
-            height: 34,
-            child: TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _query = value),
-              style: TextStyle(color: context.tcPalette.text, fontSize: 13),
-              cursorColor: context.tcPalette.text,
-              decoration: InputDecoration(
-                hintText: 'Search skills',
-                hintStyle: const TextStyle(color: Color(0xff8f8f8f)),
-                prefixIcon: const Icon(
-                  Icons.search,
-                  color: Color(0xff9a9a9a),
-                  size: 17,
-                ),
-                filled: true,
-                fillColor: context.tcPalette.surface,
-                contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: context.tcPalette.line),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: context.tcPalette.line),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: context.tcPalette.muted),
-                ),
-              ),
-            ),
-          ),
+          child: _buildSkillSearchField(),
         ),
         if (filtered.isEmpty)
           const Expanded(child: _SkillEmptyListState())
@@ -351,6 +517,18 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
     );
   }
 
+  void _disposeDialogControllersAfterTransition(
+    List<TextEditingController> controllers,
+  ) {
+    unawaited(
+      Future<void>.delayed(kThemeAnimationDuration, () {
+        for (final controller in controllers) {
+          controller.dispose();
+        }
+      }),
+    );
+  }
+
   Future<void> _showCreateDialog() async {
     final nameController = TextEditingController();
     final markdownController = TextEditingController(
@@ -401,8 +579,10 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
         );
       },
     );
-    nameController.dispose();
-    markdownController.dispose();
+    _disposeDialogControllersAfterTransition([
+      nameController,
+      markdownController,
+    ]);
     if (result == null || result.name.trim().isEmpty) {
       return;
     }
@@ -439,7 +619,7 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
         );
       },
     );
-    controller.dispose();
+    _disposeDialogControllersAfterTransition([controller]);
     if (name == null || name.trim().isEmpty) {
       return;
     }
@@ -480,6 +660,377 @@ class _SkillsManagerPageState extends State<SkillsManagerPage> {
     if (confirmed == true) {
       await widget.onDeleteSkill(skill.id);
     }
+  }
+}
+
+class _SkillBackButton extends StatelessWidget {
+  const _SkillBackButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: SizedBox(
+          height: 30,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.arrow_back,
+                    color: context.tcPalette.muted, size: 15),
+                const SizedBox(width: 6),
+                Text(
+                  'Skills',
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
+                    fontSize: 12,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillHeroBanner extends StatelessWidget {
+  const _SkillHeroBanner({
+    required this.skill,
+    required this.compact,
+    required this.onCreate,
+  });
+
+  final SkillCatalogEntry? skill;
+  final bool compact;
+  final VoidCallback? onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final currentSkill = skill;
+    final name = currentSkill?.name.trim().isNotEmpty == true
+        ? currentSkill!.name.trim()
+        : 'Skills';
+    final action = currentSkill == null
+        ? 'teach TasteCode your workflow.'
+        : currentSkill.editable
+            ? 'is ready to edit and reuse.'
+            : 'can be copied into this project.';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: SizedBox(
+        height: compact ? 150 : 170,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const CustomPaint(painter: _PluginAbstractBannerPainter()),
+            Container(color: const Color(0x33101016)),
+            Align(
+              alignment: Alignment.center,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      constraints: const BoxConstraints(maxWidth: 540),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xee17171d),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0x555c5c68)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x66000000),
+                            blurRadius: 18,
+                            offset: Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _SkillLogoMark(size: 20, skill: currentSkill),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '$name ',
+                                    style: const TextStyle(
+                                      color: Color(0xffffa9a1),
+                                      fontWeight: tcAppStrongFontWeight,
+                                    ),
+                                  ),
+                                  TextSpan(text: action),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontSize: 13,
+                                height: 1.1,
+                                fontWeight: tcAppFontWeight,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    _SkillCreateButton(onTap: onCreate),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillCreateButton extends StatelessWidget {
+  const _SkillCreateButton({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xff15151a),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: const Color(0x665c5c68)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add, color: context.tcPalette.text, size: 16),
+              const SizedBox(width: 7),
+              Text(
+                'Create skill',
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillFeaturedGrid extends StatelessWidget {
+  const _SkillFeaturedGrid({
+    required this.skills,
+    required this.compact,
+    required this.saving,
+    required this.onOpen,
+    required this.onRun,
+  });
+
+  final List<SkillCatalogEntry> skills;
+  final bool compact;
+  final bool saving;
+  final ValueChanged<SkillCatalogEntry> onOpen;
+  final ValueChanged<SkillCatalogEntry> onRun;
+
+  @override
+  Widget build(BuildContext context) {
+    if (compact) {
+      return Column(
+        children: [
+          for (final skill in skills)
+            _SkillFeaturedRow(
+              skill: skill,
+              saving: saving,
+              onOpen: () => onOpen(skill),
+              onRun: () => onRun(skill),
+            ),
+        ],
+      );
+    }
+    final left = <SkillCatalogEntry>[];
+    final right = <SkillCatalogEntry>[];
+    for (var i = 0; i < skills.length; i += 1) {
+      (i.isEven ? left : right).add(skills[i]);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            children: [
+              for (final skill in left)
+                _SkillFeaturedRow(
+                  skill: skill,
+                  saving: saving,
+                  onOpen: () => onOpen(skill),
+                  onRun: () => onRun(skill),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 24),
+        Expanded(
+          child: Column(
+            children: [
+              for (final skill in right)
+                _SkillFeaturedRow(
+                  skill: skill,
+                  saving: saving,
+                  onOpen: () => onOpen(skill),
+                  onRun: () => onRun(skill),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SkillFeaturedRow extends StatelessWidget {
+  const _SkillFeaturedRow({
+    required this.skill,
+    required this.saving,
+    required this.onOpen,
+    required this.onRun,
+  });
+
+  final SkillCatalogEntry skill;
+  final bool saving;
+  final VoidCallback onOpen;
+  final VoidCallback onRun;
+
+  @override
+  Widget build(BuildContext context) {
+    final description = skill.description.trim();
+    final subtitle = description.isEmpty ? skill.sourceLabel : description;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onOpen,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            child: Row(
+              children: [
+                _SkillLogoMark(size: 38, skill: skill),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        skill.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.text,
+                          fontSize: 13,
+                          fontWeight: tcAppFontWeight,
+                          height: 1.1,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xffababab),
+                          fontSize: 12,
+                          fontWeight: tcAppFontWeight,
+                          height: 1.16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _SkillRunControl(
+                  editable: skill.editable,
+                  saving: saving,
+                  onTap: onRun,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SkillRunControl extends StatelessWidget {
+  const _SkillRunControl({
+    required this.editable,
+    required this.saving,
+    required this.onTap,
+  });
+
+  final bool editable;
+  final bool saving;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (saving) {
+      return const SizedBox(
+        width: 32,
+        height: 32,
+        child: Center(
+          child: SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    return Tooltip(
+      message: editable ? 'Run skill' : 'Run bundled skill',
+      child: InkResponse(
+        radius: 22,
+        onTap: onTap,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: const BoxDecoration(
+            color: Color(0xff242424),
+            shape: BoxShape.circle,
+          ),
+          child:
+              Icon(Icons.play_arrow, color: context.tcPalette.text, size: 20),
+        ),
+      ),
+    );
   }
 }
 

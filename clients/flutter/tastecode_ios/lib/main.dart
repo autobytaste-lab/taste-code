@@ -96,8 +96,14 @@ part 'src/legacy/desktop_shell.dart';
 
 const _defaultApiBaseUrl = String.fromEnvironment(
   'TASTECODE_API_BASE',
-  defaultValue: 'http://192.168.100.214:8765',
+  defaultValue: '',
 );
+const _runtimeUrlPlaceholder = 'https://your-runtime.example.com';
+
+String _initialPairingUrl(String value) {
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? _runtimeUrlPlaceholder : trimmed;
+}
 
 const _blue = Color(0xff7dd3fc);
 const _appBackground = Color(0xffffffff);

@@ -1347,7 +1347,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                 final compact = constraints.maxWidth < 760;
                 final horizontalPadding = compact ? 14.0 : 28.0;
                 if (_tab == _PluginMarketplaceTab.skills) {
-                  return Padding(
+                  return SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(
                       horizontalPadding,
                       compact ? 14 : 8,
@@ -1643,27 +1643,23 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   }
 
   Widget _buildSkillsContent({required bool compact}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildSkillMarketplaceImporter(compact: compact),
-        const SizedBox(height: 16),
-        SkillsManagerPage(
-          skills: List.unmodifiable(widget.skills),
-          selectedSkill: widget.selectedSkill,
-          loading: widget.skillsLoading,
-          saving: widget.skillsSaving,
-          error: widget.skillsError,
-          onRefresh: widget.onRefreshSkills,
-          onSelectSkill: widget.onSelectSkill,
-          onCreateSkill: widget.onCreateSkill,
-          onSaveSkill: widget.onSaveSkill,
-          onDeleteSkill: widget.onDeleteSkill,
-          onCopySkill: widget.onCopySkill,
-          onRunSkill: widget.onRunSkill,
-          onAddSkillToChat: widget.onAddSkillToChat,
-        ),
-      ],
+    return SkillsManagerPage(
+      skills: List.unmodifiable(widget.skills),
+      selectedSkill: widget.selectedSkill,
+      loading: widget.skillsLoading,
+      saving: widget.skillsSaving,
+      error: widget.skillsError,
+      marketplaceMode: true,
+      compact: compact,
+      marketplaceImporter: _buildSkillMarketplaceImporter(compact: compact),
+      onRefresh: widget.onRefreshSkills,
+      onSelectSkill: widget.onSelectSkill,
+      onCreateSkill: widget.onCreateSkill,
+      onSaveSkill: widget.onSaveSkill,
+      onDeleteSkill: widget.onDeleteSkill,
+      onCopySkill: widget.onCopySkill,
+      onRunSkill: widget.onRunSkill,
+      onAddSkillToChat: widget.onAddSkillToChat,
     );
   }
 
