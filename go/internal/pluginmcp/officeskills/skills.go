@@ -280,7 +280,7 @@ func (s Store) Guide() (string, error) {
 		"Skills are vendored into the TasteCode codebase and no external skill discovery is used at runtime.",
 		"The plugin declares an MCP stdio server so TasteCode can use Office skills through its MCP client.",
 		"",
-		"Use `office_skill` with actions: mcp_setup, mcp_config, list, search, load, run, status.",
+		"Use `office_skill_tool` with actions: mcp_setup, mcp_config, list, search, load, run, status.",
 		fmt.Sprintf("Discover live MCP tools with server `%s` and tool `__list_tools`.", ServerName),
 	}
 	if len(names) > 0 {
