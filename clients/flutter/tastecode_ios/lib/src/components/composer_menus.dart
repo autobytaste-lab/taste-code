@@ -59,7 +59,7 @@ class _PermissionModeMenu extends StatelessWidget {
                       permissionModeLabel(mode),
                       style: const TextStyle(
                         color: _text,
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: _appFontWeight,
                       ),
                     ),
@@ -195,7 +195,7 @@ class _ComposerGitBranch extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: _muted,
-                              fontSize: 11,
+                              fontSize: 10.5,
                             ),
                           ),
                       ],
@@ -245,12 +245,12 @@ class _ComposerMetaPill extends StatelessWidget {
             ? Colors.transparent
             : color.withValues(alpha: 0.035);
     return Container(
-      height: 24,
-      constraints: const BoxConstraints(maxWidth: 210),
-      padding: const EdgeInsets.symmetric(horizontal: 7),
+      height: 22,
+      constraints: const BoxConstraints(maxWidth: 168),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(color: borderColor),
       ),
       child: Row(
@@ -265,16 +265,17 @@ class _ComposerMetaPill extends StatelessWidget {
                     ? _yellow
                     : color,
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           Text(
             label,
             style: const TextStyle(
               color: _muted,
-              fontSize: 9,
+              fontSize: 8.5,
               fontWeight: _appFontWeight,
+              letterSpacing: 0.1,
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           Flexible(
             child: Text(
               value,
@@ -343,6 +344,13 @@ class _ComposerProviderMenu extends StatelessWidget {
     return PopupMenuButton<String>(
       tooltip: tooltip,
       color: _surface,
+      elevation: 10,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      constraints: const BoxConstraints(
+        minWidth: 260,
+        maxWidth: 330,
+        maxHeight: 360,
+      ),
       enabled: !loading,
       onSelected: (id) {
         final choice = menuChoices.firstWhere(
@@ -356,38 +364,76 @@ class _ComposerProviderMenu extends StatelessWidget {
           PopupMenuItem<String>(
             value: choice.id,
             enabled: choice.available || choice.canReauthorizeOAuth,
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
             child: Row(
               children: [
-                Icon(
-                  choice.active ? Icons.radio_button_checked : Icons.circle,
-                  size: choice.active ? 17 : 8,
-                  color: choice.active
-                      ? _yellow
-                      : (choice.available || choice.canReauthorizeOAuth
-                          ? _muted
-                          : _toolRunningText),
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: choice.active
+                        ? const Color(0x22f0d35a)
+                        : const Color(0x0fffffff),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: choice.active
+                          ? const Color(0x66f0d35a)
+                          : const Color(0x183b4352),
+                    ),
+                  ),
+                  child: Icon(
+                    choice.active
+                        ? Icons.check_rounded
+                        : choice.canReauthorizeOAuth
+                            ? Icons.key_rounded
+                            : Icons.hub_outlined,
+                    size: 14,
+                    color: choice.active
+                        ? _yellow
+                        : (choice.available || choice.canReauthorizeOAuth
+                            ? _muted
+                            : _toolRunningText),
+                  ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        choice.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: choice.available || choice.canReauthorizeOAuth
-                              ? _text
-                              : _toolRunningText,
-                          fontSize: 13,
-                          fontWeight: _appFontWeight,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              choice.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: choice.available ||
+                                        choice.canReauthorizeOAuth
+                                    ? _text
+                                    : _toolRunningText,
+                                fontSize: 12.5,
+                                fontWeight: _appFontWeight,
+                              ),
+                            ),
+                          ),
+                          if (choice.active)
+                            const Text(
+                              'Active',
+                              style: TextStyle(
+                                color: _yellow,
+                                fontSize: 10,
+                                fontWeight: _appFontWeight,
+                              ),
+                            ),
+                        ],
                       ),
+                      const SizedBox(height: 1),
                       Text(
                         choice.canReauthorizeOAuth
-                            ? 'reauthorize ChatGPT OAuth'
+                            ? 'Reconnect ChatGPT OAuth'
                             : choice.summary,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -395,7 +441,7 @@ class _ComposerProviderMenu extends StatelessWidget {
                           color: choice.available || choice.canReauthorizeOAuth
                               ? _muted
                               : _toolRunningText,
-                          fontSize: 11,
+                          fontSize: 10.5,
                         ),
                       ),
                     ],
@@ -446,6 +492,13 @@ class _ComposerModelMenu extends StatelessWidget {
     return PopupMenuButton<String>(
       tooltip: tooltip,
       color: _surface,
+      elevation: 10,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      constraints: const BoxConstraints(
+        minWidth: 260,
+        maxWidth: 340,
+        maxHeight: 380,
+      ),
       enabled: !loading,
       onSelected: (value) async {
         if (value == '__custom_model__') {
@@ -462,6 +515,8 @@ class _ComposerModelMenu extends StatelessWidget {
         for (final model in models)
           PopupMenuItem<String>(
             value: model,
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
             child: Row(
               children: [
                 Icon(
@@ -481,7 +536,7 @@ class _ComposerModelMenu extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: _text,
-                      fontSize: 13,
+                      fontSize: 12.5,
                       fontWeight: _appFontWeight,
                     ),
                   ),
@@ -492,6 +547,8 @@ class _ComposerModelMenu extends StatelessWidget {
         if (models.isNotEmpty) const PopupMenuDivider(),
         const PopupMenuItem<String>(
           value: '__custom_model__',
+          height: 42,
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           child: Row(
             children: [
               Icon(Icons.edit_outlined, color: _muted, size: 17),

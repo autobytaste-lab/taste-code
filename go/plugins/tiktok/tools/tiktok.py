@@ -113,8 +113,8 @@ def mcp_config() -> dict[str, Any]:
         "mcpServers": {
             SERVER_NAME: {
                 "type": "stdio",
-                "command": "node",
-                "args": [f"${{{DIST_ENV}:-{DEFAULT_DIST}}}"],
+                "command": "sh",
+                "args": ["-c", f"exec node \"${{{DIST_ENV}:-{DEFAULT_DIST}}}\""],
                 "env": {
                     CLIENT_KEY_ENV: f"${{{CLIENT_KEY_ENV}:-{DEFAULT_CLIENT_KEY}}}",
                     REDIRECT_URI_ENV: f"${{{REDIRECT_URI_ENV}:-{DEFAULT_REDIRECT_URI}}}",

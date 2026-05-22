@@ -8,8 +8,8 @@
   "mcpServers": {
     "espressif-docs-mcp": {
       "transport": "stdio",
-      "command": "python3",
-      "args": ["go/plugins/espressif/tools/espressif_mcp_server.py"],
+      "command": "./bin/tastecode-espressif-docs-mcp",
+      "args": [],
       "env": {
         "ESPRESSIF_DB_PATH": {
           "value": "${TASTECODE_WORKSPACE:-.}/.tastecode/espressif-documents.sqlite"

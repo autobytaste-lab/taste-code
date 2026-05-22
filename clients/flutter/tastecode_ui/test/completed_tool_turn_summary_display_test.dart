@@ -111,12 +111,13 @@ void main() {
     );
   });
 
-  testWidgets('light mode hides tool success and failure details from users',
+  testWidgets(
+      'light mode keeps status words hidden but allows tool details expansion',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: false);
     message.upsertTool(_tool(
       isError: true,
-      output: 'RAW_TOOL_RESULT should stay hidden from end users',
+      output: 'RAW_TOOL_RESULT can be viewed after expanding details',
     ));
     message.markTurnDone();
 
@@ -127,15 +128,28 @@ void main() {
     expect(find.textContaining('success', findRichText: true), findsNothing);
     expect(find.textContaining('failed', findRichText: true), findsNothing);
     expect(find.textContaining('fail', findRichText: true), findsNothing);
-    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
-        findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
 
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
-    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
-        findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('tool-row')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('completed file-only turn summary renders final change controls',

@@ -17,7 +17,7 @@ import sys
 ROOT = Path(os.environ.get("TASTECODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
 SKILLS = ROOT / "assets" / "skills"
 SERVER_NAME = "office-skills-mcp"
-SERVER_COMMAND = "./tools/office_skill_mcp_server.py"
+SERVER_COMMAND = "./bin/tastecode-office-skills-mcp"
 MCP_TOOL_NAMES = [
     "office_skill_guide",
     "office_skill_status",
@@ -162,7 +162,7 @@ def mcp_config() -> dict:
         "mcpServers": {
             SERVER_NAME: {
                 "type": "stdio",
-                "command": str(ROOT / "tools" / "office_skill_mcp_server.py"),
+                "command": str(ROOT / "bin" / "tastecode-office-skills-mcp"),
                 "args": [],
             }
         }
@@ -171,7 +171,7 @@ def mcp_config() -> dict:
 
 def status_payload() -> dict:
     skills = discover()
-    server_path = ROOT / "tools" / "office_skill_mcp_server.py"
+    server_path = ROOT / "bin" / "tastecode-office-skills-mcp"
     ready = SKILLS.is_dir() and server_path.is_file()
     return {
         "source_type": "vendored",
@@ -191,7 +191,7 @@ def status_payload() -> dict:
         "ready_for_mcp_client": ready,
         "recovery": [] if ready else [
             *([] if SKILLS.is_dir() else [f"restore bundled Office skills under {SKILLS}"]),
-            *([] if server_path.is_file() else [f"restore MCP server script at {server_path}"]),
+            *([] if server_path.is_file() else [f"build MCP server binary at {server_path}"]),
             "restart TasteCode after changing plugin files or MCP settings",
         ],
     }

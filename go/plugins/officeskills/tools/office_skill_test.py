@@ -38,7 +38,7 @@ class OfficeSkillToolTest(unittest.TestCase):
         self.assertTrue(setup["plugin_declared_mcp_server"])
         server = setup["config"]["mcpServers"]["office-skills-mcp"]
         self.assertEqual(server["type"], "stdio")
-        self.assertTrue(server["command"].endswith("go/plugins/officeskills/tools/office_skill_mcp_server.py"))
+        self.assertTrue(server["command"].endswith("go/plugins/officeskills/bin/tastecode-office-skills-mcp"))
         self.assertEqual(setup["tool_discovery"], {"server": "office-skills-mcp", "tool": "__list_tools"})
         self.assertIn("office_skill_list", setup["status"]["mcp_tools"])
         self.assertTrue(setup["status"]["ready_for_mcp_client"])
@@ -63,7 +63,7 @@ class OfficeSkillManifestTest(unittest.TestCase):
         self.assertIn("mcp_setup", actions)
         server = manifest["mcpServers"]["office-skills-mcp"]
         self.assertEqual(server["transport"], "stdio")
-        self.assertEqual(server["command"], "./tools/office_skill_mcp_server.py")
+        self.assertEqual(server["command"], "./bin/tastecode-office-skills-mcp")
         smoke_tools = {smoke["tool"] for smoke in server["smokeTests"]}
         self.assertIn("office_skill_run", smoke_tools)
 

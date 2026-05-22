@@ -661,7 +661,8 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 		return nil
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "GET", c.providerModelsEndpoint(), nil)
+	endpoint := c.providerModelsEndpoint()
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return err
 	}
@@ -691,6 +692,27 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 	}
 
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	if shouldRetryProviderModelsWithClientVersion(resp.StatusCode, bodyBytes, endpoint) {
+		retryReq, retryErr := http.NewRequestWithContext(ctx, "GET", endpointWithClientVersion(endpoint), nil)
+		if retryErr != nil {
+			return retryErr
+		}
+		c.applyProviderModelListHeaders(retryReq)
+		retryResp, retryErr := c.httpClient.Do(retryReq)
+		if retryErr != nil {
+			return retryErr
+		}
+		defer retryResp.Body.Close()
+		if retryResp.StatusCode >= 200 && retryResp.StatusCode < 300 {
+			return nil
+		}
+		retryBodyBytes, _ := io.ReadAll(io.LimitReader(retryResp.Body, 512))
+		retryBody := strings.TrimSpace(string(retryBodyBytes))
+		if retryBody != "" {
+			return fmt.Errorf("provider health check failed: HTTP %d: %s", retryResp.StatusCode, retryBody)
+		}
+		return fmt.Errorf("provider health check failed: HTTP %d", retryResp.StatusCode)
+	}
 	body := strings.TrimSpace(string(bodyBytes))
 	if body != "" {
 		return fmt.Errorf("provider health check failed: HTTP %d: %s", resp.StatusCode, body)

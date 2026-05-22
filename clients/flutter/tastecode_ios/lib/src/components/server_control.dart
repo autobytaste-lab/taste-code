@@ -498,14 +498,20 @@ class _RuntimeAuthPanel extends StatelessWidget {
             identity?.email ?? user?.primaryEmail ?? '',
             identity?.tailnetDevice ?? '',
           ].where((value) => value.trim().isNotEmpty).join(' · ')
-        : 'Use Tailscale SSO to access this runtime without pairing a device. Google, Apple, and GitHub are listed as planned providers.';
+        : 'Quickly sign in to this runtime. More identity providers are coming soon.';
+    final plannedProviders = providers
+        .where((provider) =>
+            provider.id != 'tailscale' &&
+            provider.id != 'dev' &&
+            !provider.enabled)
+        .toList(growable: false);
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: _softGrey,
-        borderRadius: BorderRadius.circular(12),
+        color: Color.alphaBlend(_blue.withValues(alpha: 0.025), _softGrey),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _line),
       ),
       child: Column(
@@ -514,34 +520,59 @@ class _RuntimeAuthPanel extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                signedIn
-                    ? Icons.verified_user_outlined
-                    : Icons.lock_outline_rounded,
-                color: signedIn ? _green : _yellow,
-                size: 20,
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: signedIn
+                      ? const Color(0x163ecf8e)
+                      : const Color(0x18f0d35a),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  signedIn
+                      ? Icons.verified_user_outlined
+                      : Icons.lock_outline_rounded,
+                  color: signedIn ? _green : _yellow,
+                  size: 17,
+                ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 9),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      loading
-                          ? 'Checking runtime access...'
-                          : signedIn
-                              ? displayName
-                              : 'Not signed in',
-                      style: const TextStyle(
-                        color: _text,
-                        fontSize: 13,
-                        fontWeight: _appStrongFontWeight,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            loading
+                                ? 'Checking access...'
+                                : signedIn
+                                    ? displayName
+                                    : 'Choose sign-in',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _text,
+                              fontSize: 13,
+                              fontWeight: _appStrongFontWeight,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _RuntimeAuthStatusChip(
+                          label: signedIn ? 'Connected' : 'Secure',
+                          color: signedIn ? _green : _yellow,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: const TextStyle(color: _muted, fontSize: 12),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _muted, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -555,42 +586,85 @@ class _RuntimeAuthPanel extends StatelessWidget {
               style: const TextStyle(color: _red, fontSize: 12),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 7,
+            runSpacing: 7,
             children: [
               if (!signedIn)
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
                   onPressed: tailscale?.enabled == true && !loading
                       ? onTailscaleLogin
                       : null,
-                  icon: const Icon(Icons.vpn_lock_outlined, size: 17),
-                  label: const Text('Sign in with Tailscale'),
+                  icon: const Icon(Icons.vpn_lock_outlined, size: 16),
+                  label: const Text('Tailscale'),
                 ),
               if (!signedIn && dev != null)
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                  ),
                   onPressed: dev.enabled && !loading ? onDevLogin : null,
-                  icon: const Icon(Icons.code, size: 17),
-                  label: const Text('Dev sign in'),
+                  icon: const Icon(Icons.code, size: 16),
+                  label: const Text('Dev'),
                 ),
               if (signedIn)
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                  ),
                   onPressed: loading ? null : onLogout,
-                  icon: const Icon(Icons.logout, size: 17),
+                  icon: const Icon(Icons.logout, size: 16),
                   label: const Text('Sign out'),
                 ),
-              for (final provider in providers)
-                if (provider.id != 'tailscale' &&
-                    provider.id != 'dev' &&
-                    !provider.enabled)
-                  Chip(
-                    label: Text('${provider.label} planned'),
-                    visualDensity: VisualDensity.compact,
-                  ),
+              if (plannedProviders.isNotEmpty)
+                _RuntimeAuthStatusChip(
+                  label: '${plannedProviders.length} planned',
+                  color: _muted,
+                ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _RuntimeAuthStatusChip extends StatelessWidget {
+  const _RuntimeAuthStatusChip({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: color,
+          fontSize: 10.5,
+          fontWeight: _appFontWeight,
+        ),
       ),
     );
   }

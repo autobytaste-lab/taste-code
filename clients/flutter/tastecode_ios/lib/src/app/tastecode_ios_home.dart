@@ -26,7 +26,8 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
   bool _registeringPush = false;
   String _status = 'Pair your Mac runtime';
   String _errorText = '';
-  final _pairUrlController = TextEditingController(text: _defaultApiBaseUrl);
+  final _pairUrlController =
+      TextEditingController(text: _initialPairingUrl(_defaultApiBaseUrl));
   final _pairCodeController = TextEditingController();
   final _composerController = TextEditingController();
   final _chatScrollController = ScrollController();
@@ -34,6 +35,11 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
   final _chatHistoryByWorkspace = <String, List<ProjectChatHistoryItem>>{};
   final _chatHistoryLoadingWorkspaces = <String>{};
   final _chatHistoryErrorByWorkspace = <String, String>{};
+  final _archivedChatHistoryIds = <String, Set<String>>{};
+  final _activeProjectHistoryChatIdByWorkspace = <String, String>{};
+  final _standaloneMessages = <ChatMessage>[];
+  final _projectMessagesByWorkspace = <String, List<ChatMessage>>{};
+  bool _standaloneChatActive = true;
   Timer? _runtimeReconnectTimer;
   Timer? _chatStreamFlushTimer;
   StringBuffer? _pendingAssistantText;
@@ -99,13 +105,46 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
     return entries.first;
   }
 
+  String get _activeMobileChatWorkspacePath {
+    if (_standaloneChatActive) {
+      return '';
+    }
+    return normalizeWorkspacePath(_activeWorkspace?.path ?? '');
+  }
+
+  void _saveActiveMobileMessages() {
+    if (_standaloneChatActive) {
+      _standaloneMessages
+        ..clear()
+        ..addAll(_messages);
+      return;
+    }
+    final path = normalizeWorkspacePath(_activeWorkspace?.path ?? '');
+    if (path.isEmpty) {
+      return;
+    }
+    _projectMessagesByWorkspace[path] = List<ChatMessage>.of(_messages);
+  }
+
+  void _restoreMobileMessages(Iterable<ChatMessage> messages) {
+    _messages
+      ..clear()
+      ..addAll(messages);
+  }
+
+  String _mobileNewChatSubtitle() {
+    if (_standaloneChatActive) {
+      return 'Standalone conversation';
+    }
+    return _activeWorkspace?.name ?? 'Project conversation';
+  }
+
   @override
   void initState() {
     super.initState();
     _api = widget.api;
     _paired = widget.initiallyPaired || widget.api.pairingToken.isNotEmpty;
-    _pairUrlController.text =
-        widget.api.baseUrl.isEmpty ? _defaultApiBaseUrl : widget.api.baseUrl;
+    _pairUrlController.text = _initialPairingUrl(widget.api.baseUrl);
     if (_paired) {
       _status = 'Checking runtime';
       unawaited(_refreshRuntime());
@@ -230,9 +269,9 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
   Future<void> _pairRuntime() async {
     final baseUrl = _pairUrlController.text.trim();
     final code = _extractPairingCode(_pairCodeController.text);
-    if (baseUrl.isEmpty || code.isEmpty) {
+    if (baseUrl.isEmpty || baseUrl == _runtimeUrlPlaceholder || code.isEmpty) {
       setState(() {
-        _errorText = 'Enter the runtime URL and pairing code.';
+        _errorText = 'Enter a valid runtime URL and pairing code.';
       });
       return;
     }
@@ -264,6 +303,11 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
         _pairUrlController.text = pairedUrl;
         _pairCodeController.clear();
         _activeWorkspacePathOverride = '';
+        _standaloneChatActive = true;
+        _standaloneMessages.clear();
+        _projectMessagesByWorkspace.clear();
+        _archivedChatHistoryIds.clear();
+        _activeProjectHistoryChatIdByWorkspace.clear();
         _status = 'Runtime paired';
         _messages.clear();
       });
@@ -299,13 +343,18 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
       _workspaces = null;
       _pushStatus = null;
       _messages.clear();
+      _standaloneMessages.clear();
+      _projectMessagesByWorkspace.clear();
+      _standaloneChatActive = true;
       _chatHistoryByWorkspace.clear();
       _chatHistoryLoadingWorkspaces.clear();
       _chatHistoryErrorByWorkspace.clear();
+      _archivedChatHistoryIds.clear();
+      _activeProjectHistoryChatIdByWorkspace.clear();
       _activeWorkspacePathOverride = '';
       _status = 'Pair your Mac runtime';
       _errorText = '';
-      _pairUrlController.text = _defaultApiBaseUrl;
+      _pairUrlController.text = _initialPairingUrl(_defaultApiBaseUrl);
       _runtimeReconnectTimer?.cancel();
       _runtimeReconnectTimer = null;
     });
@@ -378,6 +427,7 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
       });
       return;
     }
+    final workspaceRoot = _activeMobileChatWorkspacePath;
     _composerController.clear();
     final assistant = ChatMessage.assistant('', turnDone: false);
     setState(() {
@@ -387,12 +437,13 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
       _messages
         ..add(ChatMessage.user(input))
         ..add(assistant);
+      _saveActiveMobileMessages();
     });
     _scheduleChatScrollToBottom();
     try {
       await for (final event in _api.streamTurn(
         input,
-        workspaceRoot: _activeWorkspace?.path,
+        workspaceRoot: workspaceRoot.isEmpty ? null : workspaceRoot,
       )) {
         if (!mounted) {
           return;
@@ -519,9 +570,32 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
   void _startNewMobileChat() {
     setState(() {
       _messages.clear();
+      if (_standaloneChatActive) {
+        _standaloneMessages.clear();
+      } else {
+        final path = normalizeWorkspacePath(_activeWorkspace?.path ?? '');
+        if (path.isNotEmpty) {
+          _projectMessagesByWorkspace.remove(path);
+          _activeProjectHistoryChatIdByWorkspace.remove(path);
+        }
+      }
       _composerController.clear();
       _errorText = '';
-      _status = _paired ? 'Ready' : 'Pair your Mac runtime';
+      _status =
+          _paired ? 'New ${_mobileNewChatSubtitle()}' : 'Pair your Mac runtime';
+    });
+    _scheduleChatScrollToBottom();
+  }
+
+  void _selectStandaloneMobileChat() {
+    setState(() {
+      _saveActiveMobileMessages();
+      _standaloneChatActive = true;
+      _activeWorkspacePathOverride = '';
+      _restoreMobileMessages(_standaloneMessages);
+      _composerController.clear();
+      _errorText = '';
+      _status = 'Standalone chat';
     });
     _scheduleChatScrollToBottom();
   }
@@ -534,6 +608,41 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
     for (final workspace in workspaces) {
       unawaited(_loadMobileProjectHistory(workspace.path));
     }
+  }
+
+  Set<String> _archivedMobileChatHistoryIdsForWorkspace(String workspacePath) {
+    return _archivedChatHistoryIds[normalizeWorkspacePath(workspacePath)] ??
+        const <String>{};
+  }
+
+  void _markMobileChatHistoryArchived(
+    String workspacePath,
+    Iterable<String> ids,
+  ) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty) {
+      return;
+    }
+    final archived = _archivedChatHistoryIds.putIfAbsent(
+      workspace,
+      () => <String>{},
+    );
+    for (final id in ids) {
+      final trimmed = id.trim();
+      if (trimmed.isNotEmpty) {
+        archived.add(trimmed);
+      }
+    }
+  }
+
+  List<ProjectChatHistoryItem> _visibleMobileProjectHistory(
+    String workspacePath,
+    Iterable<ProjectChatHistoryItem> history,
+  ) {
+    return filterArchivedChatHistory(
+      history,
+      _archivedMobileChatHistoryIdsForWorkspace(workspacePath),
+    );
   }
 
   Future<void> _loadMobileProjectHistory(String workspacePath) async {
@@ -555,7 +664,8 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
         return;
       }
       setState(() {
-        _chatHistoryByWorkspace[path] = history;
+        _chatHistoryByWorkspace[path] =
+            _visibleMobileProjectHistory(path, history);
       });
     } catch (error) {
       if (!mounted) {
@@ -582,7 +692,10 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
       return;
     }
     setState(() {
+      _saveActiveMobileMessages();
+      _standaloneChatActive = false;
       _activeWorkspacePathOverride = path;
+      _activeProjectHistoryChatIdByWorkspace[path] = item.chatId.trim();
       _status = 'Loading chat history';
       _errorText = '';
     });
@@ -615,14 +728,113 @@ class _TasteCodeIosHomeState extends State<TasteCodeIosHome> {
     }
   }
 
+  Future<void> _archiveMobileProjectHistory(
+    RuntimeWorkspaceEntry workspace,
+    ProjectChatHistoryItem item,
+  ) async {
+    final path = normalizeWorkspacePath(workspace.path);
+    final chatId = item.chatId.trim();
+    if (path.isEmpty || chatId.isEmpty) {
+      return;
+    }
+    if (item.running) {
+      setState(() {
+        _status = 'Chat is running';
+      });
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Archive chat?', style: TextStyle(color: _text)),
+        content: Text(
+          'Hide "${item.title}" from this project chat history and keep it in archive storage.',
+          style: const TextStyle(color: _muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Archive'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    final archivedActiveChat = !_standaloneChatActive &&
+        sameWorkspacePath(_activeMobileChatWorkspacePath, path) &&
+        _activeProjectHistoryChatIdByWorkspace[path] == chatId;
+    setState(() {
+      _status = 'Archiving chat';
+      _errorText = '';
+    });
+    try {
+      await _api.archiveProjectChatHistory(chatId, cwd: path);
+      if (!mounted) {
+        return;
+      }
+      _finishMobileProjectHistoryArchive(
+        workspacePath: path,
+        chatId: chatId,
+        archivedActiveChat: archivedActiveChat,
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _status = 'Archive chat failed';
+        _errorText = _friendlyError(error);
+      });
+    }
+  }
+
+  void _finishMobileProjectHistoryArchive({
+    required String workspacePath,
+    required String chatId,
+    required bool archivedActiveChat,
+  }) {
+    final path = normalizeWorkspacePath(workspacePath);
+    final trimmedChatId = chatId.trim();
+    if (path.isEmpty || trimmedChatId.isEmpty) {
+      return;
+    }
+    setState(() {
+      _markMobileChatHistoryArchived(path, [trimmedChatId]);
+      final current = _chatHistoryByWorkspace[path] ?? const [];
+      _chatHistoryByWorkspace[path] =
+          current.where((item) => item.chatId.trim() != trimmedChatId).toList();
+      if (archivedActiveChat) {
+        _standaloneChatActive = false;
+        _activeWorkspacePathOverride = path;
+        _activeProjectHistoryChatIdByWorkspace.remove(path);
+        _projectMessagesByWorkspace.remove(path);
+        _messages.clear();
+        _composerController.clear();
+      }
+      _status = 'Chat archived';
+      _errorText = '';
+    });
+    _scheduleChatScrollToBottom();
+  }
+
   void _selectMobileWorkspace(RuntimeWorkspaceEntry workspace) {
     final path = normalizeWorkspacePath(workspace.path);
     if (path.isEmpty) {
       return;
     }
     setState(() {
+      _saveActiveMobileMessages();
+      _standaloneChatActive = false;
       _activeWorkspacePathOverride = path;
-      _messages.clear();
+      _restoreMobileMessages(_projectMessagesByWorkspace[path] ?? const []);
+      _activeProjectHistoryChatIdByWorkspace.remove(path);
       _composerController.clear();
       _errorText = '';
       _status =

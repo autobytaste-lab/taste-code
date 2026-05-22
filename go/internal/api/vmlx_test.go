@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -160,5 +161,88 @@ func TestCheckHealthForVMLXIncludesClientVersion(t *testing.T) {
 	}
 	if gotAuth != "" {
 		t.Fatalf("Authorization = %q, want no auth header", gotAuth)
+	}
+}
+
+// TestFetchProviderModelsRetriesWithClientVersionWhenRequired verifies that generic
+// OpenAI-compatible model listing recovers when a vMLX-compatible endpoint reports a missing
+// client_version query parameter.
+func TestFetchProviderModelsRetriesWithClientVersionWhenRequired(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("client_version") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"[{'type': 'missing', 'loc': ('query', 'client_version'), 'msg': 'Field required', 'input': None}]","type":"invalid_request_error"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"local"}]}`)
+	}))
+	defer server.Close()
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:    "openai-compatible",
+		BaseURL: server.URL + "/v1",
+	}, 0)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if len(models) != 1 || models[0] != "local" {
+		t.Fatalf("models = %#v", models)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %#v, want initial request and client_version retry", requests)
+	}
+	if requests[0] != "/v1/models" {
+		t.Fatalf("initial request = %q, want /v1/models", requests[0])
+	}
+	if !strings.Contains(requests[1], "/v1/models?") || !strings.Contains(requests[1], "client_version=") {
+		t.Fatalf("retry request = %q, want client_version query", requests[1])
+	}
+}
+
+// TestCheckHealthRetriesWithClientVersionWhenRequired verifies that provider connectivity checks
+// recover when the models endpoint requires client_version.
+func TestCheckHealthRetriesWithClientVersionWhenRequired(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("client_version") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"[{'type': 'missing', 'loc': ('query', 'client_version'), 'msg': 'Field required', 'input': None}]"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"local"}]}`)
+	}))
+	defer server.Close()
+
+	provider := config.ProviderOpenAI.String()
+	baseURL := server.URL + "/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatalf("CheckHealth error: %v", err)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %#v, want initial request and client_version retry", requests)
+	}
+	if requests[0] != "/v1/models" {
+		t.Fatalf("initial request = %q, want /v1/models", requests[0])
+	}
+	if !strings.Contains(requests[1], "client_version=") {
+		t.Fatalf("retry request = %q, want client_version query", requests[1])
 	}
 }

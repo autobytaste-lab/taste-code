@@ -407,23 +407,32 @@ func TestStdioSpawnsProcessAndRoundTrips(t *testing.T) {
 	}
 }
 
-// TestStdioCommandArgsDoesNotMutateConfiguredArgs verifies the behavior covered by stdio
-// command args does not mutate configured args.
-func TestStdioCommandArgsDoesNotMutateConfiguredArgs(t *testing.T) {
-	cases := [][]string{
-		{"run", "image", "stdio"},
-		{"server"},
-		nil,
+// TestStdioCommandArgsExpandsMCPEnvRefsWithoutMutatingConfiguredArgs verifies the behavior covered by stdio
+// command args expands mcp env refs without mutating configured args.
+func TestStdioCommandArgsExpandsMCPEnvRefsWithoutMutatingConfiguredArgs(t *testing.T) {
+	t.Setenv("TASTECODE_TEST_MCP_ARG", "expanded")
+	t.Setenv("TASTECODE_TEST_MCP_EMPTY_ARG", "")
+	cases := []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"run", "image", "stdio"}, want: []string{"run", "image", "stdio"}},
+		{args: []string{"${TASTECODE_TEST_MCP_ARG:-fallback}"}, want: []string{"expanded"}},
+		{args: []string{"${TASTECODE_TEST_MCP_MISSING_ARG:-$HOME/.tastecode/services/mcp-tiktok/dist/index.js}"}, want: []string{os.Getenv("HOME") + "/.tastecode/services/mcp-tiktok/dist/index.js"}},
+		{args: []string{"${TASTECODE_TEST_MCP_EMPTY_ARG:-fallback}"}, want: []string{"fallback"}},
+		{args: []string{"${TASTECODE_TEST_MCP_EMPTY_ARG-fallback}"}, want: []string{""}},
+		{args: []string{"server"}, want: []string{"server"}},
+		{args: nil, want: nil},
 	}
 
-	for _, args := range cases {
-		got := stdioCommandArgs(args)
-		if strings.Join(got, " ") != strings.Join(args, " ") {
-			t.Fatalf("stdio args should pass through unchanged, input %v got %v", args, got)
+	for _, tc := range cases {
+		got := stdioCommandArgs(tc.args)
+		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
+			t.Fatalf("stdio args should expand MCP env refs, input %v got %v want %v", tc.args, got, tc.want)
 		}
-		if len(args) > 0 && len(got) > 0 {
+		if len(tc.args) > 0 && len(got) > 0 {
 			got[0] = "mutated"
-			if args[0] == "mutated" {
+			if tc.args[0] == "mutated" {
 				t.Fatalf("stdioCommandArgs should return a defensive copy")
 			}
 		}

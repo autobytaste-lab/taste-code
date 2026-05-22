@@ -110,8 +110,6 @@ class _ReviewDiffView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        if (selectedArtifactPath.trim().isNotEmpty)
-          _SelectedArtifactNotice(path: selectedArtifactPath),
         for (final file in orderDiffSummariesBySelection(
           displayedFiles,
           selectedArtifactPath,
@@ -212,11 +210,8 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
             ),
           if (baselineLabel.isNotEmpty)
             _ReviewDiffBaselineNotice(message: baselineLabel),
-          if (selectedArtifactPath.trim().isNotEmpty)
-            _SelectedArtifactNotice(
-              path: selectedArtifactPath,
-              matched: selectedHasMatch,
-            ),
+          if (selectedArtifactPath.trim().isNotEmpty && !selectedHasMatch)
+            _SelectedArtifactNotice(path: selectedArtifactPath),
           if (widget.diff.truncated || widget.diff.error.trim().isNotEmpty)
             Container(
               margin: const EdgeInsets.only(bottom: 14),
@@ -365,13 +360,9 @@ class _ReviewDiffNotice extends StatelessWidget {
 }
 
 class _SelectedArtifactNotice extends StatelessWidget {
-  const _SelectedArtifactNotice({
-    required this.path,
-    this.matched = true,
-  });
+  const _SelectedArtifactNotice({required this.path});
 
   final String path;
-  final bool matched;
 
   @override
   Widget build(BuildContext context) {
@@ -386,19 +377,19 @@ class _SelectedArtifactNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            matched ? Icons.visibility_outlined : Icons.info_outline,
+          const Icon(
+            Icons.info_outline,
             size: 15,
-            color: matched ? _blue : _muted,
+            color: _muted,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              matched ? 'Reviewing $path' : 'No diff found for $path',
+              'No diff found for $path',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: matched ? _blue : _muted,
+                color: _muted,
                 fontSize: 12,
                 fontWeight: _appFontWeight,
               ),

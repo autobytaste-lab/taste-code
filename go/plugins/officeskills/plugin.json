@@ -102,7 +102,7 @@
   "mcpServers": {
     "office-skills-mcp": {
       "transport": "stdio",
-      "command": "./tools/office_skill_mcp_server.py",
+      "command": "./bin/tastecode-office-skills-mcp",
       "args": [],
       "smokeTests": [
         {

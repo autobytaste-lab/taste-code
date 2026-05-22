@@ -10,8 +10,8 @@
   "mcpServers": {
     "tiktok": {
       "transport": "stdio",
-      "command": "node",
-      "args": ["${TIKTOK_MCP_DIST:-$HOME/.tastecode/services/mcp-tiktok/dist/index.js}"],
+      "command": "sh",
+      "args": ["-c", "exec node \"${TIKTOK_MCP_DIST:-$HOME/.tastecode/services/mcp-tiktok/dist/index.js}\""],
       "env": {
         "TIKTOK_CLIENT_KEY": {
           "secret": false,

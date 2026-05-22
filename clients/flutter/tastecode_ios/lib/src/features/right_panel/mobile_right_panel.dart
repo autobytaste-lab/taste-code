@@ -6,28 +6,44 @@ extension _TasteCodeIosMobileRightPanel on _TasteCodeIosHomeState {
   Future<void> _openMobileRightPanel({_IosMobileRightPanelMode? mode}) async {
     final initialMode = mode ?? _mobileRightPanelMode;
     _setMobileRightPanelMode(initialMode);
-    var sheetMode = initialMode;
-    await showModalBottomSheet<void>(
+    var panelMode = initialMode;
+    await showGeneralDialog<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
+      barrierColor: Colors.black45,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogContext, _, __) {
         return StatefulBuilder(
-          builder: (context, setSheetState) {
+          builder: (context, setPanelState) {
             void selectMode(_IosMobileRightPanelMode nextMode) {
-              setSheetState(() {
-                sheetMode = nextMode;
+              setPanelState(() {
+                panelMode = nextMode;
               });
               _setMobileRightPanelMode(nextMode);
             }
 
             return _IosRightPanelSheet(
-              mode: sheetMode,
-              tabs: _mobileRightPanelTabs(sheetMode, selectMode),
-              child: _mobileRightPanelBody(sheetMode),
+              mode: panelMode,
+              tabs: _mobileRightPanelTabs(panelMode, selectMode),
+              onClose: () => Navigator.of(dialogContext).maybePop(),
+              child: _mobileRightPanelBody(panelMode),
             );
           },
+        );
+      },
+      transitionBuilder: (_, animation, __, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
         );
       },
     );
@@ -297,72 +313,77 @@ class _IosRightPanelSheet extends StatelessWidget {
   const _IosRightPanelSheet({
     required this.mode,
     required this.tabs,
+    required this.onClose,
     required this.child,
   });
 
   final _IosMobileRightPanelMode mode;
   final List<RightSidebarTabDescriptor<_IosMobileRightPanelMode>> tabs;
+  final VoidCallback onClose;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * 0.86;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final panelWidth = math.min(screenWidth * 0.92, 430.0);
     return Align(
-      alignment: Alignment.bottomCenter,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: height),
-        child: Container(
-          decoration: const BoxDecoration(
-            color: _sidebarBackground,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xff4a5161),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 12, 12),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Right panel',
-                        style: TextStyle(
-                          color: _text,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(
-                        Icons.close_rounded,
+      alignment: Alignment.centerRight,
+      child: Material(
+        color: Colors.transparent,
+        child: SafeArea(
+          left: false,
+          child: Container(
+            key: const ValueKey('ios-right-panel'),
+            width: panelWidth,
+            height: double.infinity,
+            decoration: const BoxDecoration(
+              color: _sidebarBackground,
+              border: Border(left: BorderSide(color: _line)),
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 8, 8),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.vertical_split_outlined,
                         color: _muted,
                         size: _iosActionIconSize,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Right panel',
+                          style: TextStyle(
+                            color: _text,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: onClose,
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: _muted,
+                          size: _iosActionIconSize,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              _IosRightPanelTabBar(tabs: tabs),
-              _IosRightPanelUseCase(tabs: tabs),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-                  child: child,
+                _IosRightPanelTabBar(tabs: tabs),
+                _IosRightPanelUseCase(tabs: tabs),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                    child: child,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -463,35 +484,36 @@ class _IosRightPanelTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        scrollDirection: Axis.horizontal,
-        itemCount: tabs.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final tab = tabs[index];
-          return ChoiceChip(
-            selected: tab.selected,
-            onSelected: (_) => tab.onTap?.call(),
-            showCheckmark: false,
-            avatar: Icon(
-              tab.icon,
-              size: _iosSmallIconSize,
-              color: tab.selected ? _yellow : _muted,
-            ),
-            label: Text(tab.label),
-            labelStyle: TextStyle(
-              color: tab.selected ? _yellow : _text,
-              fontWeight: FontWeight.w600,
-            ),
-            selectedColor: Colors.transparent,
-            backgroundColor: Colors.transparent,
-            side: BorderSide.none,
-            shape: const StadiumBorder(),
-          );
-        },
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final tab in tabs)
+              ChoiceChip(
+                selected: tab.selected,
+                onSelected: (_) => tab.onTap?.call(),
+                showCheckmark: false,
+                avatar: Icon(
+                  tab.icon,
+                  size: _iosSmallIconSize,
+                  color: tab.selected ? _yellow : _muted,
+                ),
+                label: Text(tab.label),
+                labelStyle: TextStyle(
+                  color: tab.selected ? _yellow : _text,
+                  fontWeight: FontWeight.w600,
+                ),
+                selectedColor: Colors.transparent,
+                backgroundColor: Colors.transparent,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -19,6 +19,13 @@ Future<void> pumpIosApp(
   await tester.pump(const Duration(milliseconds: 120));
 }
 
+void useTallIosTestSurface(WidgetTester tester) {
+  tester.view.physicalSize = const Size(900, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 void main() {
   test('superpower mode injects brainstorming only for armed first input', () {
     expect(
@@ -117,14 +124,31 @@ void main() {
   testWidgets('first run shows iPhone pairing flow', (tester) async {
     await pumpIosApp(
       tester,
-      api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1'),
+      api: TasteCodeApi(baseUrl: ''),
     );
 
     expect(find.text('TasteCode'), findsOneWidget);
     expect(find.text('Pair Mac Runtime'), findsOneWidget);
     expect(find.byKey(const ValueKey('ios-pair-url')), findsOneWidget);
     expect(find.byKey(const ValueKey('ios-pair-code')), findsOneWidget);
+    expect(find.text('https://your-runtime.example.com'), findsWidgets);
+    expect(find.text('http://192.168.100.214:8765'), findsNothing);
     expect(find.byType(NavigationBar), findsNothing);
+  });
+
+  testWidgets('pairing refuses placeholder runtime URL', (tester) async {
+    await pumpIosApp(
+      tester,
+      api: TasteCodeApi(baseUrl: ''),
+    );
+
+    await tester.enterText(
+        find.byKey(const ValueKey('ios-pair-code')), '123456');
+    await tester.tap(find.byKey(const ValueKey('ios-pair-button')));
+    await tester.pump();
+
+    expect(find.text('Enter a valid runtime URL and pairing code.'),
+        findsOneWidget);
   });
 
   testWidgets('paired app shows reference-style chat home', (tester) async {
@@ -143,7 +167,8 @@ void main() {
     expect(find.byKey(const ValueKey('ios-chat-composer')), findsOneWidget);
   });
 
-  testWidgets('right panel opens as mobile bottom sheet', (tester) async {
+  testWidgets('right panel opens as full-height mobile side panel',
+      (tester) async {
     await pumpIosApp(
       tester,
       api: _pairedApi(),
@@ -153,6 +178,7 @@ void main() {
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const ValueKey('ios-right-panel')), findsOneWidget);
     expect(find.text('Right panel'), findsOneWidget);
     expect(find.text('Approvals'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
@@ -197,8 +223,91 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Restore the iOS sidebar'), findsOneWidget);
+    expect(find.text('Restore the iOS sidebar'), findsWidgets);
     expect(find.text('Use simple Apple-style lists.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'mobile archive removes inactive project history without changing conversation',
+      (tester) async {
+    useTallIosTestSurface(tester);
+    final client = _IosRuntimeClient();
+    await pumpIosApp(
+      tester,
+      api: _pairedApiWithClient(client),
+      initiallyPaired: true,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Build iOS shell'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Restore the iOS sidebar'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Inactive research chat'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.archive_outlined).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive').last);
+    await tester.pumpAndSettle();
+
+    expect(client.archiveRequests, contains('chat-2'));
+    expect(find.text('Inactive research chat'), findsNothing);
+    expect(find.text('Restore the iOS sidebar'), findsWidgets);
+    expect(find.text('Use simple Apple-style lists.'), findsWidgets);
+  });
+
+  testWidgets(
+      'mobile archive active project history switches to blank project chat',
+      (tester) async {
+    useTallIosTestSurface(tester);
+    final client = _IosRuntimeClient();
+    await pumpIosApp(
+      tester,
+      api: _pairedApiWithClient(client),
+      initiallyPaired: true,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Build iOS shell'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Restore the iOS sidebar'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.archive_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive').last);
+    await tester.pumpAndSettle();
+
+    expect(client.archiveRequests, contains('chat-1'));
+    expect(find.text('Build iOS shell'), findsNothing);
+    expect(find.text('Restore the iOS sidebar'), findsNothing);
+    expect(find.text('Where should we start?'), findsOneWidget);
+  });
+
+  testWidgets('mobile archive running project history item is guarded',
+      (tester) async {
+    useTallIosTestSurface(tester);
+    final client = _IosRuntimeClient(chat2Running: true);
+    await pumpIosApp(
+      tester,
+      api: _pairedApiWithClient(client),
+      initiallyPaired: true,
+    );
+
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('ios-menu-button')));
+    await tester.pumpAndSettle();
+
+    final archiveButtons = find.byIcon(Icons.archive_outlined);
+    expect(archiveButtons, findsWidgets);
+    await tester.tap(archiveButtons.last, warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    expect(client.archiveRequests, isEmpty);
   });
 
   testWidgets('left sidebar new chat clears current conversation',
@@ -312,18 +421,35 @@ class _OfflineRuntimeClient extends http.BaseClient {
 }
 
 TasteCodeApi _pairedApi() {
+  final client = _IosRuntimeClient();
+  return _pairedApiWithClient(client);
+}
+
+TasteCodeApi _pairedApiWithClient(_IosRuntimeClient client) {
   return TasteCodeApi(
     baseUrl: 'http://runtime.test',
     pairingToken: 'paired-token',
-    client: _IosRuntimeClient(),
-    streamClientFactory: () => _IosRuntimeClient(),
+    client: client,
+    streamClientFactory: () => client,
   );
 }
 
 class _IosRuntimeClient extends http.BaseClient {
+  _IosRuntimeClient({this.chat2Running = false});
+
+  final bool chat2Running;
+  final archivedIds = <String>{};
+  final archiveRequests = <String>[];
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final path = request.url.path;
+    if (request.method == 'POST' && path.startsWith('/api/chat-history/')) {
+      final chatId = Uri.decodeComponent(path.split('/').last);
+      archiveRequests.add(chatId);
+      archivedIds.add(chatId);
+      return _jsonResponse({'archived': 1, 'removed': 1});
+    }
     if (path == '/api/session') {
       return _jsonResponse({
         'model': 'claude-sonnet',
@@ -357,22 +483,33 @@ class _IosRuntimeClient extends http.BaseClient {
       });
     }
     if (path == '/api/chat-history') {
-      return _jsonResponse({
-        'history': [
-          {
-            'chatId': 'chat-1',
-            'title': 'Build iOS shell',
-            'preview': 'Use simple Apple-style lists.',
-            'turnCount': 1,
-            'userCount': 1,
-            'assistantCount': 1,
-            'messageCount': 2,
-            'active': false,
-            'running': false,
-            'status': 'ready',
-          }
-        ],
-      });
+      final history = [
+        {
+          'chatId': 'chat-1',
+          'title': 'Build iOS shell',
+          'preview': 'Use simple Apple-style lists.',
+          'turnCount': 1,
+          'userCount': 1,
+          'assistantCount': 1,
+          'messageCount': 2,
+          'active': false,
+          'running': false,
+          'status': 'ready',
+        },
+        {
+          'chatId': 'chat-2',
+          'title': 'Inactive research chat',
+          'preview': 'Keep current chat visible.',
+          'turnCount': 1,
+          'userCount': 1,
+          'assistantCount': 1,
+          'messageCount': 2,
+          'active': false,
+          'running': chat2Running,
+          'status': chat2Running ? 'running' : 'ready',
+        },
+      ].where((item) => !archivedIds.contains(item['chatId'])).toList();
+      return _jsonResponse({'history': history});
     }
     if (path == '/api/chat-history/chat-1') {
       return _jsonResponse({
@@ -381,6 +518,16 @@ class _IosRuntimeClient extends http.BaseClient {
         'messages': [
           {'role': 'user', 'text': 'Restore the iOS sidebar'},
           {'role': 'assistant', 'text': 'Use simple Apple-style lists.'},
+        ],
+      });
+    }
+    if (path == '/api/chat-history/chat-2') {
+      return _jsonResponse({
+        'chatId': 'chat-2',
+        'title': 'Inactive research chat',
+        'messages': [
+          {'role': 'user', 'text': 'Current visible prompt'},
+          {'role': 'assistant', 'text': 'Current visible answer'},
         ],
       });
     }

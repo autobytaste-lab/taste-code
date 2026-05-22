@@ -152,6 +152,66 @@ void main() {
       expect(visible.map((item) => item.chatId), ['chat-456']);
     });
 
+    test('filterArchivedChatHistory hides archived saved history ids', () {
+      final visible = filterArchivedChatHistory(
+        [
+          historyItem('chat-a', title: 'Keep me'),
+          historyItem('chat-b', title: 'Archive me'),
+        ],
+        {'chat-b'},
+      );
+
+      expect(visible.map((item) => item.chatId), ['chat-a']);
+      expect(visible.map((item) => item.title), ['Keep me']);
+    });
+
+    test(
+        'mergeProjectChatHistory keeps archived ids hidden from local summaries',
+        () {
+      final merged = mergeProjectChatHistory(
+        local: [
+          historyItem('chat-a', title: 'Active local'),
+          historyItem('chat-b', title: 'Archived local'),
+        ],
+        saved: [
+          historyItem('chat-b', title: 'Archived saved'),
+          historyItem('chat-c', title: 'Saved visible'),
+        ],
+        archivedIds: {'chat-b'},
+      );
+
+      expect(merged.map((item) => item.chatId), ['chat-c', 'chat-a']);
+      expect(merged.map((item) => item.title), [
+        'Saved visible',
+        'Active local',
+      ]);
+    });
+
+    test('projectArchiveNextActiveChatId preserves inactive archive selection',
+        () {
+      expect(
+        projectArchiveNextActiveChatId(
+          archivedChatId: 'chat-b',
+          activeChatBeforeArchive: 'chat-a',
+          activeChatStillExists: true,
+        ),
+        'chat-a',
+      );
+    });
+
+    test(
+        'projectArchiveNextActiveChatId requests fresh chat for active archive',
+        () {
+      expect(
+        projectArchiveNextActiveChatId(
+          archivedChatId: 'chat-b',
+          activeChatBeforeArchive: 'chat-b',
+          activeChatStillExists: false,
+        ),
+        isNull,
+      );
+    });
+
     test('merged history still removes saved mirror of live local chat', () {
       final liveLocal = historyItem(
         'local-1',

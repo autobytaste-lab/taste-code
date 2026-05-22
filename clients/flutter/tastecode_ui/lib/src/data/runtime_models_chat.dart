@@ -432,6 +432,19 @@ bool _projectHistoryItemIsBetter(
   return candidate.preview.length > existing.preview.length;
 }
 
+String? projectArchiveNextActiveChatId({
+  required String archivedChatId,
+  required String activeChatBeforeArchive,
+  required bool activeChatStillExists,
+}) {
+  final archived = archivedChatId.trim();
+  final previous = activeChatBeforeArchive.trim();
+  if (archived.isEmpty || previous.isEmpty || archived == previous) {
+    return null;
+  }
+  return activeChatStillExists ? previous : null;
+}
+
 List<ProjectChatHistoryItem> mergeProjectChatHistory({
   required Iterable<ProjectChatHistoryItem> local,
   required Iterable<ProjectChatHistoryItem> saved,
