@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
 func TestNormalizeTurnEconomyModeDefaultsToBalanced(t *testing.T) {
@@ -82,5 +83,13 @@ func TestTurnEconomyDoesNotNudgeForUnknownOrEmptyResults(t *testing.T) {
 		if got := policy.FinalAnswerNudge(state); got != "" {
 			t.Fatalf("FinalAnswerNudge(%+v) = %q, want empty", obs, got)
 		}
+	}
+}
+
+func TestWithTurnEconomyConfigSetsRuntimePolicy(t *testing.T) {
+	sess := session.New()
+	rt := New(sess, nil, WithTurnEconomyConfig(config.TurnEconomyConfig{Mode: "aggressive"}))
+	if rt.turnEconomyPolicy.Mode() != TurnEconomyAggressive {
+		t.Fatalf("runtime turn economy mode = %q, want aggressive", rt.turnEconomyPolicy.Mode())
 	}
 }
