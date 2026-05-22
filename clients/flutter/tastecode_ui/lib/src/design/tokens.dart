@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
+const tcChatAccentBlue = Color(0xff10a7fb);
+const tcChatAccentBlueDark = Color(0xff0070b8);
 const tcBlue = Color(0xff7dd3fc);
 const tcAppBackground = Color(0xff080a0f);
 const tcSurface = Color(0xff090b10);

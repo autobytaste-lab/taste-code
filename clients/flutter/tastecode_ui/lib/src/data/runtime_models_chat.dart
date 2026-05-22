@@ -344,13 +344,36 @@ bool isTerminalConversationStatus(String status) {
   }
 }
 
+String canonicalProjectChatHistoryId(String chatId) {
+  var id = chatId.trim();
+  for (final extension in const ['.jsonl', '.json']) {
+    if (id.endsWith(extension)) {
+      id = id.substring(0, id.length - extension.length);
+      break;
+    }
+  }
+  final rotation = RegExp(r'\.rot-\d+$').firstMatch(id);
+  if (rotation != null) {
+    id = id.substring(0, rotation.start);
+  }
+  return id.trim();
+}
+
 List<ProjectChatHistoryItem> filterArchivedChatHistory(
   Iterable<ProjectChatHistoryItem> history,
   Set<String> archivedIds,
 ) {
+  final archivedLogicalIds = {
+    for (final id in archivedIds)
+      if (canonicalProjectChatHistoryId(id).isNotEmpty)
+        canonicalProjectChatHistoryId(id),
+  };
   return dedupeProjectChatHistory([
     for (final item in history)
-      if (!archivedIds.contains(item.chatId.trim())) item,
+      if (!archivedLogicalIds.contains(
+        canonicalProjectChatHistoryId(item.chatId),
+      ))
+        item,
   ]);
 }
 
@@ -361,7 +384,7 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
   final firstIndexById = <String, int>{};
   var index = 0;
   for (final item in history) {
-    final id = item.chatId.trim();
+    final id = canonicalProjectChatHistoryId(item.chatId);
     if (id.isEmpty) {
       index++;
       continue;

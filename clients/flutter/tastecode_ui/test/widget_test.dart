@@ -282,7 +282,7 @@ void main() {
     expect(
       source,
       contains(
-        'Choose the default provider/model Brain for each team agent responsibility.',
+        'Choose a simple fallback order for every kind of work.',
       ),
     );
     expect(source, isNot(contains("'Agent Roles'")));
@@ -889,13 +889,13 @@ void main() {
 
     expect(
       find.text(
-        'Choose the default provider/model Brain for each team agent responsibility.',
+        'Choose a simple fallback order for every kind of work.',
       ),
       findsOneWidget,
     );
     expect(
       find.text(
-        'Add or fetch models in the Provider tab before assigning Agent Brains.',
+        'Fetch or add models first, then come back to assign tiny brains.',
       ),
       findsOneWidget,
     );
@@ -921,7 +921,7 @@ void main() {
     expect(find.text('Search Providers...'), findsOneWidget);
     expect(find.text('API Key'), findsOneWidget);
     expect(find.text('Model List'), findsOneWidget);
-    expect(find.text('Save providers'), findsNothing);
+    expect(find.text('Save providers'), findsOneWidget);
     expect(find.text('Advanced JSON'), findsNothing);
     expect(
         find.byKey(const ValueKey('review-tab-close-Providers')), findsNothing);
@@ -950,7 +950,7 @@ void main() {
     await tester.tap(find.textContaining('claude-sonnet-4-20250514').last);
     await pumpUiTick(tester);
 
-    await tester.tap(find.text('Save providers'));
+    await tester.tap(find.text('Save providers').first);
     await pumpUiTick(tester);
 
     final body = client.lastSettingsPost;
@@ -1000,7 +1000,7 @@ void main() {
 
     expect(find.text('qwen2.5-coder-32b-instruct'), findsWidgets);
 
-    await tester.tap(find.text('Save providers'));
+    await tester.tap(find.text('Save providers').first);
     await pumpUiTick(tester);
 
     final body = client.lastSettingsPost;
@@ -1032,8 +1032,8 @@ void main() {
     expect(find.text('Agent Brains'), findsWidgets);
     expect(find.text('Implement'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
-    expect(find.text('Local · qwen3-coder'), findsOneWidget);
-    expect(find.text('Missing model: missing-model'), findsOneWidget);
+    expect(find.text('Local · qwen3-coder'), findsWidgets);
+    expect(find.text('Missing model: missing-model'), findsWidgets);
 
     final reviewPicker = find.byKey(const ValueKey('agent-role-add-review'));
     await tester.ensureVisible(reviewPicker.first);
@@ -1051,7 +1051,7 @@ void main() {
     await tester.tap(moveReviewUp.first);
     await pumpUiTick(tester);
 
-    await tester.tap(find.text('Save providers'));
+    await tester.tap(find.text('Save providers').first);
     await pumpUiTick(tester);
 
     final body = client.lastSettingsPost;
@@ -1065,6 +1065,56 @@ void main() {
       'custom-role': ['custom-model'],
       'implement': ['local-qwen3-coder'],
       'review': ['anthropic-claude-sonnet-4-20250514', 'missing-model'],
+    });
+  });
+
+  testWidgets(
+      'provider manager flags agent brain models with disabled providers',
+      (tester) async {
+    final client = _ProviderManagerSettingsClient(
+      anthropicProviderEnabled: false,
+      agentModelRouting: {
+        'enabled': true,
+        'defaultProfile': 'balanced',
+        'localFirst': true,
+        'responsibilities': {
+          'review': ['anthropic-claude-sonnet-4-20250514'],
+        },
+      },
+    );
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await tester.tap(find.text('Brain').first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Agent Brains').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Anthropic · claude-sonnet-4-20250514'), findsWidgets);
+    expect(find.text('provider off'), findsOneWidget);
+
+    final researchPicker =
+        find.byKey(const ValueKey('agent-role-add-research'));
+    await tester.ensureVisible(researchPicker.first);
+    await pumpUiTick(tester);
+    await tester.tap(researchPicker.first);
+    await pumpUiTick(tester);
+    await tester.tap(find.textContaining('gpt-4.1').last);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Save providers').first);
+    await pumpUiTick(tester);
+
+    final body = client.lastSettingsPost;
+    expect(body, isNotNull);
+    final settings = body!['settings'] as Map<String, dynamic>;
+    final routing = settings['agentModelRouting'] as Map<String, dynamic>;
+    expect(routing['responsibilities'], {
+      'research': ['openai-gpt-4-1'],
+      'review': ['anthropic-claude-sonnet-4-20250514'],
     });
   });
 
@@ -1107,7 +1157,7 @@ void main() {
     await tester.tap(removeReview.first);
     await pumpUiTick(tester);
 
-    await tester.tap(find.text('Save providers'));
+    await tester.tap(find.text('Save providers').first);
     await pumpUiTick(tester);
 
     final body = client.lastSettingsPost;
@@ -1150,7 +1200,7 @@ void main() {
     await tester.tap(find.text('Local · qwen3-coder').last);
     await pumpUiTick(tester);
 
-    await tester.tap(find.text('Save providers'));
+    await tester.tap(find.text('Save providers').first);
     await pumpUiTick(tester);
 
     final body = client.lastSettingsPost;
@@ -1987,7 +2037,7 @@ void main() {
     await pumpUiTick(tester);
 
     expect(find.textContaining('context compacted'), findsWidgets);
-    expect(find.textContaining('reason: emergency'), findsWidgets);
+    expect(find.textContaining('reason: emergency'), findsNothing);
     expect(find.textContaining('continuing'), findsWidgets);
     expect(
         find.textContaining('Final answer after continuation.'), findsWidgets);
@@ -2587,8 +2637,10 @@ class _ParseErrorSettingsClient extends _ChatHistoryClient {
 }
 
 class _ProviderManagerSettingsClient extends _ChatHistoryClient {
-  _ProviderManagerSettingsClient({Map<String, Object?>? agentModelRouting})
-      : agentModelRouting = agentModelRouting ??
+  _ProviderManagerSettingsClient({
+    Map<String, Object?>? agentModelRouting,
+    this.anthropicProviderEnabled = true,
+  }) : agentModelRouting = agentModelRouting ??
             {
               'enabled': false,
               'defaultProfile': 'balanced',
@@ -2601,6 +2653,7 @@ class _ProviderManagerSettingsClient extends _ChatHistoryClient {
             };
 
   final Map<String, Object?> agentModelRouting;
+  final bool anthropicProviderEnabled;
   Map<String, dynamic>? lastSettingsPost;
 
   @override
@@ -2645,7 +2698,7 @@ class _ProviderManagerSettingsClient extends _ChatHistoryClient {
           'anthropic': {
             'type': 'anthropic',
             'auth': 'api-key',
-            'enabled': true,
+            'enabled': anthropicProviderEnabled,
           },
           'openai': {
             'type': 'openai',

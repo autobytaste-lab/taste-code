@@ -17,6 +17,7 @@ func (s *Server) routes() http.Handler {
 	s.registerFileRoutes(mux)
 	s.registerSkillRoutes(mux)
 	s.registerPluginRoutes(mux)
+	s.registerServerManagerRoutes(mux)
 	s.registerMCPRoutes(mux)
 	s.registerChatHistoryRoutes(mux)
 	s.registerGitRoutes(mux)
@@ -112,6 +113,11 @@ func (s *Server) registerPluginRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/plugins", s.handlePlugins)
 	mux.HandleFunc("/api/plugins/mcp-guide", s.handlePluginMCPGuide)
 	mux.HandleFunc("/api/plugins/", s.handlePluginAction)
+}
+
+// Server.registerServerManagerRoutes implements server manager marketplace routes.
+func (s *Server) registerServerManagerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/server-manager/marketplaces", s.handleServerManagerMarketplaces)
 }
 
 // Server.registerMCPRoutes implements the register mcp routes operation for the Server receiver.

@@ -7,10 +7,12 @@ class ConversationMessageTestHarness extends StatelessWidget {
     super.key,
     required this.message,
     this.workspacePath = '',
+    this.turnChangeControls,
   });
 
   final ChatMessage message;
   final String workspacePath;
+  final TurnChangeSummaryControls? turnChangeControls;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +28,7 @@ class ConversationMessageTestHarness extends StatelessWidget {
           onShowArtifactInReview: (_) {},
           onOpenBrowserTarget: (_) {},
           onOpenArtifact: (_, __) async {},
+          turnChangeControls: turnChangeControls,
           isLatestAssistant: true,
         ),
       ),
@@ -183,16 +186,6 @@ class _MessageView extends StatelessWidget {
         ),
       );
     }
-    final fileOnlyActivity = !clearOldActivityForFinalOutput &&
-            shouldRenderStandaloneTurnSummary(
-                summary: turnSummary,
-                hasToolActivity: hasToolActivity,
-                toolLoopCount: toolLoopCount)
-        ? buildTurnActivitySummaryDisplay(
-            tools: const [],
-            summary: turnSummary,
-          )
-        : null;
     final visibleDisplayElements = clearOldActivityForFinalOutput
         ? completedFinalOutputElements
         : displayElements;
@@ -225,6 +218,26 @@ class _MessageView extends StatelessWidget {
                 !message.turnDone &&
                 deferLatestAssistantRichContent,
           );
+    final shouldShowFinalChangeSummary = !isUser &&
+        message.turnDone &&
+        (turnSummary?.hasChanges ?? false) &&
+        (clearOldActivityForFinalOutput || !hasToolActivity);
+    final finalChangeSummaryWidget = shouldShowFinalChangeSummary
+        ? _TurnActivitySummary(
+            display: buildTurnActivitySummaryDisplay(
+              tools: const <RuntimeTool>[],
+              summary: turnSummary,
+              workspacePath: workspacePath,
+            ),
+            turnChangeControls: turnChangeControls,
+            allowExpandedDetails: true,
+            workspacePath: workspacePath,
+            runtimeBaseUrl: runtimeBaseUrl,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+          )
+        : null;
     return _MessageTimestampOnHover(
       message: message,
       alignment: CrossAxisAlignment.start,
@@ -263,6 +276,10 @@ class _MessageView extends StatelessWidget {
                 const SizedBox(height: 12),
                 const _AssistantThinkingLine(),
               ],
+              if (finalChangeSummaryWidget != null) ...[
+                SizedBox(height: renderedElementWidgets.isNotEmpty ? 10 : 12),
+                finalChangeSummaryWidget,
+              ],
               if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 const _StreamingCursorLine(),
@@ -272,21 +289,6 @@ class _MessageView extends StatelessWidget {
                   !message.workforce!.isEmpty) ...[
                 const SizedBox(height: 12),
                 _WorkforceProgressBlock(workforce: message.workforce!),
-              ],
-              if (fileOnlyActivity != null && fileOnlyActivity.hasActivity) ...[
-                const SizedBox(height: 12),
-                _TurnActivitySummary(
-                  display: fileOnlyActivity,
-                  onStopRunningTool: onStopTurn,
-                  turnChangeControls: turnChangeControls,
-                  assistantText: message.text,
-                  assistantPreviewText: '',
-                  workspacePath: workspacePath,
-                  runtimeBaseUrl: runtimeBaseUrl,
-                  onShowArtifactInReview: onShowArtifactInReview,
-                  onOpenBrowserTarget: onOpenBrowserTarget,
-                  onOpenArtifact: onOpenArtifact,
-                ),
               ],
             ],
           ),

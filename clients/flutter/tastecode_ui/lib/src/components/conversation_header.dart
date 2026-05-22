@@ -5,7 +5,6 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.title,
     required this.projectName,
-    required this.diff,
     required this.status,
     required this.superpower,
     required this.serverOnline,
@@ -31,7 +30,6 @@ class _Header extends StatelessWidget {
 
   final String title;
   final String projectName;
-  final RuntimeDiff? diff;
   final String status;
   final RuntimeSuperpowerStatus? superpower;
   final bool serverOnline;
@@ -56,7 +54,6 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totals = _diffTotals(diff);
     final width = MediaQuery.sizeOf(context).width;
     final compact = mobileLayout || width < tcTabletBreakpoint;
     final narrow = mobileLayout || width < tcMobileBreakpoint;
@@ -230,8 +227,6 @@ class _Header extends StatelessWidget {
               ),
             ],
             if (!compact) ...[
-              const SizedBox(width: 8),
-              _DiffBadge(totals: totals),
               const SizedBox(width: 8),
               _HeaderIconButton(
                 tooltip: 'Toggle review panel',
@@ -571,42 +566,3 @@ class _CommitMenuItem extends StatelessWidget {
   }
 }
 
-class _DiffBadge extends StatelessWidget {
-  const _DiffBadge({required this.totals});
-
-  final _DiffTotals totals;
-
-  @override
-  Widget build(BuildContext context) {
-    final mobile = isMobileLayout(context);
-    final height = mobile ? 30.0 : 24.0;
-    final horizontalPadding = mobile ? 10.0 : 8.0;
-    final iconSize = mobile ? 16.0 : 13.0;
-    final palette = context.tcPalette;
-    return Container(
-      height: height,
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      decoration: BoxDecoration(
-        color: palette.softGrey,
-        borderRadius: BorderRadius.circular(mobile ? 10 : 8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '+${totals.added}',
-            style: const TextStyle(color: tcGreen, fontWeight: tcAppFontWeight),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            '-${totals.removed}',
-            style: const TextStyle(color: tcRed, fontWeight: tcAppFontWeight),
-          ),
-          SizedBox(width: mobile ? 7 : 5),
-          Icon(Icons.vertical_split_outlined,
-              size: iconSize, color: palette.muted),
-        ],
-      ),
-    );
-  }
-}

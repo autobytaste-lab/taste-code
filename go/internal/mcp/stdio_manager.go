@@ -463,6 +463,11 @@ func (sm *McpServerManager) DiscoverTools(ctx context.Context) ([]ManagedMcpTool
 	return allTools, nil
 }
 
+// DiscoverToolsForServer discovers tools from a single managed MCP server.
+func (sm *McpServerManager) DiscoverToolsForServer(ctx context.Context, serverName string) ([]ManagedMcpTool, error) {
+	return sm.discoverToolsForServer(ctx, serverName)
+}
+
 // DiscoverToolsBestEffort discovers tools from all servers, continuing on failure.
 func (sm *McpServerManager) DiscoverToolsBestEffort(ctx context.Context) *McpToolDiscoveryReport {
 	sm.mu.RLock()

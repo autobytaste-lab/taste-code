@@ -85,12 +85,15 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
       label: '${summary.headline}, ${summary.countText}',
       child: Container(
         width: double.infinity,
-        margin: const EdgeInsets.only(top: 6, bottom: 2),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(top: 4, bottom: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: context.tcPalette.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: accent.withValues(alpha: 0.22)),
+          color: context.tcPalette.surface.withValues(alpha: 0.64),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: context.tcPalette.line.withValues(alpha: 0.45),
+            width: 0.7,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,15 +102,15 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 28,
-                  height: 28,
+                  width: 22,
+                  height: 22,
                   decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.10),
+                    color: accent.withValues(alpha: 0.07),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(Icons.groups_2_outlined, size: 16, color: accent),
+                  child: Icon(Icons.groups_2_outlined, size: 13, color: accent),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -118,18 +121,18 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: context.tcPalette.text,
-                          fontSize: responsiveToolCallFontSize(context) + 1,
-                          fontWeight: FontWeight.w800,
+                          fontSize: responsiveToolCallFontSize(context),
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 1),
                       Text(
                         summary.countText,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: context.tcPalette.muted,
-                          fontSize: responsiveToolCallFontSize(context),
+                          fontSize: responsiveToolCallFontSize(context) - 1,
                         ),
                       ),
                     ],
@@ -138,17 +141,17 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
               ],
             ),
             if (summary.agents.isNotEmpty) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 7),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 5,
+                runSpacing: 5,
                 children: [
                   for (final agent in summary.agents)
                     _FriendlyAgentChip(agent: agent),
                 ],
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -157,12 +160,18 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                   workforce,
                   summary,
                 ),
-                icon: const Icon(Icons.open_in_new, size: 15),
+                icon: const Icon(Icons.open_in_new, size: 13),
                 label: const Text('View team details'),
                 style: TextButton.styleFrom(
                   foregroundColor: context.tcPalette.muted,
+                  textStyle: TextStyle(
+                    fontSize: responsiveToolCallFontSize(context) - 1,
+                    fontWeight: FontWeight.w600,
+                  ),
                   visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
                 ),
               ),
             ),
@@ -182,25 +191,28 @@ class _FriendlyAgentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _friendlyStatusColor(agent.status);
     return Container(
-      constraints: const BoxConstraints(maxWidth: 220),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      constraints: const BoxConstraints(maxWidth: 180),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: color.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.24)),
+        border: Border.all(
+          color: color.withValues(alpha: 0.14),
+          width: 0.6,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (agent.status == _FriendlyAgentStatus.working)
-            const _WorkingPulse(size: 10, color: tcBlue)
+            const _WorkingPulse(size: 7, color: tcBlue)
           else
             Container(
-              width: 8,
-              height: 8,
+              width: 6,
+              height: 6,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
-          const SizedBox(width: 7),
+          const SizedBox(width: 5),
           Flexible(
             child: Text(
               agent.role,
@@ -208,15 +220,15 @@ class _FriendlyAgentChip extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: context.tcPalette.text,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
           Text(
             _friendlyStatusLabel(agent.status),
-            style: TextStyle(color: color, fontSize: 11),
+            style: TextStyle(color: color, fontSize: 10),
           ),
         ],
       ),

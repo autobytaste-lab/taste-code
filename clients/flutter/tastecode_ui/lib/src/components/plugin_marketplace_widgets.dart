@@ -944,8 +944,12 @@ class _PluginTabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final foreground = selected
+        ? palette.rightPanelTabSelectedForeground
+        : palette.rightPanelTabForeground;
     return Material(
-      color: selected ? tcSoftGrey.withValues(alpha: 0.62) : Colors.transparent,
+      color: selected ? palette.rightPanelTabSelectedFill : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -958,7 +962,7 @@ class _PluginTabButton extends StatelessWidget {
               child: Text(
                 label,
                 style: TextStyle(
-                  color: selected ? tcText : const Color(0xff8f8f8f),
+                  color: foreground,
                   fontSize: 13,
                   fontWeight: tcAppFontWeight,
                 ),
@@ -986,32 +990,38 @@ class _PluginTopButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final enabled = onTap != null;
+    final foreground = enabled ? palette.text : palette.muted;
     final child = Container(
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: context.tcPalette.surface,
+        color: enabled ? palette.surface : palette.subtleFill,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.tcPalette.line),
+        border: Border.all(color: palette.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (busy) ...[
-            const SizedBox(
+            SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: palette.muted,
+              ),
             ),
             const SizedBox(width: 8),
           ] else if (icon != null) ...[
-            Icon(icon, size: 15, color: context.tcPalette.text),
+            Icon(icon, size: 15, color: foreground),
             const SizedBox(width: 6),
           ],
           Text(
             label,
             style: TextStyle(
-              color: context.tcPalette.text,
+              color: foreground,
               fontSize: 13,
               fontWeight: tcAppFontWeight,
             ),
@@ -1019,7 +1029,7 @@ class _PluginTopButton extends StatelessWidget {
         ],
       ),
     );
-    if (onTap == null) {
+    if (!enabled) {
       return child;
     }
     return Material(
