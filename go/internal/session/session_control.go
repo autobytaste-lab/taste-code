@@ -569,7 +569,7 @@ func (s *SessionStore) summaryForSessionFileFamily(family sessionFileFamily) (Ma
 // SessionStore.loadMergedSessionFamily implements the load merged session family operation for
 // the SessionStore receiver.
 func (s *SessionStore) loadMergedSessionFamily(family sessionFileFamily, canonicalPath string) (*Session, uint64, error) {
-	var merged *Session
+	loaded := make([]loadedSessionFileCandidate, 0, len(family.Files))
 	var modifiedMillis uint64
 	var firstErr error
 	for _, candidate := range family.Files {
@@ -590,6 +590,19 @@ func (s *SessionStore) loadMergedSessionFamily(family sessionFileFamily, canonic
 			}
 			continue
 		}
+		loaded = append(loaded, loadedSessionFileCandidate{candidate: candidate, session: sess})
+	}
+	if len(loaded) == 0 {
+		if firstErr == nil {
+			firstErr = fmt.Errorf("no readable session files for %s", family.ID)
+		}
+		return nil, modifiedMillis, firstErr
+	}
+	sortLoadedSessionFileCandidates(loaded)
+
+	var merged *Session
+	for _, item := range loaded {
+		sess := item.session
 		if merged == nil {
 			copy := *sess
 			copy.Messages = nil
@@ -601,15 +614,34 @@ func (s *SessionStore) loadMergedSessionFamily(family sessionFileFamily, canonic
 		merged.Messages = mergeConversationMessages(merged.Messages, sess.Messages)
 		merged.PromptHistory = mergePromptHistory(merged.PromptHistory, sess.PromptHistory)
 	}
-	if merged == nil {
-		if firstErr == nil {
-			firstErr = fmt.Errorf("no readable session files for %s", family.ID)
-		}
-		return nil, modifiedMillis, firstErr
-	}
 	merged.SessionID = family.ID
 	merged.WithWorkspaceRoot(s.workspaceRoot).WithPersistencePath(canonicalPath)
 	return merged, modifiedMillis, nil
+}
+
+type loadedSessionFileCandidate struct {
+	candidate sessionFileCandidate
+	session   *Session
+}
+
+func sortLoadedSessionFileCandidates(files []loadedSessionFileCandidate) {
+	for i := 1; i < len(files); i++ {
+		for j := i; j > 0 && loadedSessionFileCandidateLess(files[j], files[j-1]); j-- {
+			files[j-1], files[j] = files[j], files[j-1]
+		}
+	}
+}
+
+func loadedSessionFileCandidateLess(a, b loadedSessionFileCandidate) bool {
+	if a.session != nil && b.session != nil {
+		if a.session.UpdatedAtMS != b.session.UpdatedAtMS {
+			return a.session.UpdatedAtMS < b.session.UpdatedAtMS
+		}
+		if a.session.CreatedAtMS != b.session.CreatedAtMS {
+			return a.session.CreatedAtMS < b.session.CreatedAtMS
+		}
+	}
+	return sessionFileCandidateLessOrEqual(a.candidate, b.candidate) && !sessionFileCandidateLessOrEqual(b.candidate, a.candidate)
 }
 
 // workspaceFingerprint produces a stable 16-char hex digest using FNV-1a 64-bit.

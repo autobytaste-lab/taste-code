@@ -217,13 +217,15 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 	if err != nil {
 		return nil, err
 	}
+	activeSessionID := canonicalChatHistoryID(s.activeChatHistorySessionID(workspaceRoot))
 	summaries, err := repo.List(ctx, persist.ListSessionsQuery{
 		WorkspaceRoot:   workspaceRoot,
-		ActiveSessionID: s.activeChatHistorySessionID(workspaceRoot),
+		ActiveSessionID: activeSessionID,
 	})
 	if err != nil {
 		return nil, err
 	}
+	summaries = coalesceChatHistorySummaries(summaries, activeSessionID)
 	history := make([]chatHistoryDTO, 0, len(summaries))
 	for _, summary := range summaries {
 		if item, ok := s.cachedChatHistoryDTO(workspaceRoot, summary); ok {
@@ -231,7 +233,7 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 			continue
 		}
 		item, ok := chatHistoryDTOFromSummary(summary)
-		if !ok || strings.TrimSpace(item.Preview) == "" {
+		if !ok || strings.TrimSpace(item.Preview) == "" || summary.MessageCount > 0 {
 			loaded, loadErr := repo.Load(ctx, persist.SessionRef{ID: summary.ID})
 			if loadErr != nil {
 				if ok {
@@ -255,19 +257,94 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 	}
 	s.retainChatSummaryCache(workspaceRoot, summaries)
 	sort.SliceStable(history, func(i, j int) bool {
-		leftUpdated := history[i].updatedTime()
-		rightUpdated := history[j].updatedTime()
-		if !leftUpdated.Equal(rightUpdated) {
-			return leftUpdated.After(rightUpdated)
-		}
 		leftCreated := history[i].createdTime()
 		rightCreated := history[j].createdTime()
 		if !leftCreated.Equal(rightCreated) {
 			return leftCreated.After(rightCreated)
 		}
+		leftUpdated := history[i].updatedTime()
+		rightUpdated := history[j].updatedTime()
+		if !leftUpdated.Equal(rightUpdated) {
+			return leftUpdated.After(rightUpdated)
+		}
 		return history[i].ChatID > history[j].ChatID
 	})
 	return history, nil
+}
+
+// coalesceChatHistorySummaries enforces the /api/chat-history invariant that one logical
+// session family appears at most once, even if a repository returns canonical and rotated
+// summaries separately.
+func coalesceChatHistorySummaries(summaries []persist.SessionSummary, activeSessionID string) []persist.SessionSummary {
+	activeSessionID = canonicalChatHistoryID(activeSessionID)
+	byID := make(map[string]persist.SessionSummary, len(summaries))
+	for _, summary := range summaries {
+		logicalID := canonicalChatHistoryID(summary.ID)
+		if logicalID == "" {
+			continue
+		}
+		summary.ID = logicalID
+		summary.Active = summary.Active || (activeSessionID != "" && logicalID == activeSessionID)
+		if summary.Active {
+			summary.Status = "active"
+		}
+		existing, ok := byID[logicalID]
+		if !ok || chatHistorySummaryIsBetter(summary, existing) {
+			byID[logicalID] = summary
+		}
+	}
+	out := make([]persist.SessionSummary, 0, len(byID))
+	for _, summary := range byID {
+		out = append(out, summary)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return chatHistorySummarySortLess(out[i], out[j])
+	})
+	return out
+}
+
+func chatHistorySummaryIsBetter(candidate persist.SessionSummary, existing persist.SessionSummary) bool {
+	if candidate.Active != existing.Active {
+		return candidate.Active
+	}
+	candidateCanonical := summaryLooksCanonical(candidate)
+	existingCanonical := summaryLooksCanonical(existing)
+	if candidateCanonical != existingCanonical && (candidate.Active || existing.Active) {
+		return candidateCanonical
+	}
+	if candidate.ModifiedEpochMillis != existing.ModifiedEpochMillis {
+		return candidate.ModifiedEpochMillis > existing.ModifiedEpochMillis
+	}
+	if candidate.UpdatedAtMS != existing.UpdatedAtMS {
+		return candidate.UpdatedAtMS > existing.UpdatedAtMS
+	}
+	if candidate.MessageCount != existing.MessageCount {
+		return candidate.MessageCount > existing.MessageCount
+	}
+	if strings.TrimSpace(candidate.Preview) != "" && strings.TrimSpace(existing.Preview) == "" {
+		return true
+	}
+	if strings.TrimSpace(candidate.Title) != "" && strings.TrimSpace(existing.Title) == "" {
+		return true
+	}
+	return candidate.ID > existing.ID
+}
+
+func chatHistorySummarySortLess(left persist.SessionSummary, right persist.SessionSummary) bool {
+	if left.CreatedAtMS != right.CreatedAtMS {
+		return left.CreatedAtMS > right.CreatedAtMS
+	}
+	leftUpdated := firstNonZeroUint64(left.ModifiedEpochMillis, left.UpdatedAtMS)
+	rightUpdated := firstNonZeroUint64(right.ModifiedEpochMillis, right.UpdatedAtMS)
+	if leftUpdated != rightUpdated {
+		return leftUpdated > rightUpdated
+	}
+	return left.ID > right.ID
+}
+
+func summaryLooksCanonical(summary persist.SessionSummary) bool {
+	id := strings.TrimSpace(summary.ID)
+	return id != "" && id == canonicalChatHistoryID(id)
 }
 
 type chatSummaryCacheKey struct {

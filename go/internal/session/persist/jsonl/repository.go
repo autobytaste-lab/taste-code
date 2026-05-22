@@ -306,7 +306,13 @@ func (r *Repository) requireWorkspace(workspaceRoot string) error {
 
 // Repository.managedHandle implements the managed handle operation for the Repository receiver.
 func (r *Repository) managedHandle(handle persist.SessionHandle, fallbackID string) sessionpkg.SessionHandle {
-	id := strings.TrimSpace(handle.ID)
+	id := sessionIDFromPath(strings.TrimSpace(handle.ID))
+	if id == "" {
+		id = sessionIDFromPath(strings.TrimSpace(fallbackID))
+	}
+	if id == "" {
+		id = strings.TrimSpace(handle.ID)
+	}
 	if id == "" {
 		id = strings.TrimSpace(fallbackID)
 	}
@@ -356,7 +362,10 @@ func (r *Repository) sessionForAppend(ctx context.Context, handle persist.Sessio
 
 // Repository.familyPaths implements the family paths operation for the Repository receiver.
 func (r *Repository) familyPaths(handle persist.SessionHandle) ([]string, error) {
-	id := strings.TrimSpace(handle.ID)
+	id := sessionIDFromPath(strings.TrimSpace(handle.ID))
+	if id == "" {
+		id = strings.TrimSpace(handle.ID)
+	}
 	path := handlePath(handle)
 	if id == "" && path != "" {
 		id = sessionIDFromPath(path)
