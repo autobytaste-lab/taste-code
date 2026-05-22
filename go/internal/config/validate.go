@@ -267,6 +267,11 @@ var performanceFields = []fieldSpec{
 	{"explorerParallelism", FieldTypeNumber},
 	{"agentLaneParallelism", FieldTypeNumber},
 	{"mcpParallelismPerServer", FieldTypeNumber},
+	{"turnEconomy", FieldTypeObject},
+}
+
+var turnEconomyFields = []fieldSpec{
+	{"mode", FieldTypeString},
 }
 
 var webUIFields = []fieldSpec{
@@ -562,7 +567,11 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 		result.merge(validateObjectKeys(httpClientVal.AsObject(), httpClientFields, "httpClient", source, pathDisplay))
 	}
 	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
-		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
+		performanceObject := performanceVal.AsObject()
+		result.merge(validateObjectKeys(performanceObject, performanceFields, "performance", source, pathDisplay))
+		if turnEconomyVal, ok := performanceObject["turnEconomy"]; ok && turnEconomyVal.Type == JsonObject {
+			result.merge(validateObjectKeys(turnEconomyVal.AsObject(), turnEconomyFields, "performance.turnEconomy", source, pathDisplay))
+		}
 	}
 	if webUIVal, ok := object["webUI"]; ok && webUIVal.Type == JsonObject {
 		result.merge(validateObjectKeys(webUIVal.AsObject(), webUIFields, "webUI", source, pathDisplay))

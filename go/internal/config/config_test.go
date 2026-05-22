@@ -2216,6 +2216,30 @@ func TestLoadFromDirAppliesTailscaleEnvOverrides(t *testing.T) {
 	}
 }
 
+func TestValidateSettingsJSONAcceptsTurnEconomyMode(t *testing.T) {
+	result := ValidateSettingsJSON(`{
+		"performance": {
+			"turnEconomy": {"mode": "balanced"}
+		}
+	}`)
+	if len(result) != 0 {
+		t.Fatalf("ValidateSettingsJSON errors = %+v, want none", result)
+	}
+}
+
+func TestRuntimeConfigValidateRejectsInvalidTurnEconomyMode(t *testing.T) {
+	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{
+		Performance: PerformanceConfig{TurnEconomy: TurnEconomyConfig{Mode: "reckless"}},
+	}}
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want turn economy mode error")
+	}
+	if !strings.Contains(err.Error(), "performance.turnEconomy.mode") || !strings.Contains(err.Error(), "off, conservative, balanced, aggressive") {
+		t.Fatalf("Validate() error = %q, want turn economy mode detail", err.Error())
+	}
+}
+
 // TestValidateSettingsJSONSemanticErrors verifies the behavior covered by validate settings
 // json semantic errors.
 func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
