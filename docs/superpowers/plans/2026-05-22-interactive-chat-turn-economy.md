@@ -1003,7 +1003,7 @@ git commit -m "feat(app): pass turn economy config to chat runtime"
 - Modify: `go/internal/runtime/conversation_test.go`
 - Modify: `go/internal/runtime/turn_economy_test.go`
 
-- [ ] **Step 1: Add runtime test for `off` preserving prompts**
+- [x] **Step 1: Add runtime test for `off` preserving prompts**
 
 Add to `go/internal/runtime/conversation_test.go`:
 
@@ -1035,7 +1035,7 @@ func TestRunTurnTurnEconomyOffOmitsGuidance(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Add diagnostics privacy test**
+- [x] **Step 2: Add diagnostics privacy test**
 
 Add to `go/internal/runtime/turn_economy_test.go`:
 
@@ -1057,7 +1057,7 @@ func TestTurnEconomyDiagnosticsContainOnlyCounts(t *testing.T) {
 
 Add `fmt` to the test imports.
 
-- [ ] **Step 3: Run focused tests**
+- [x] **Step 3: Run focused tests**
 
 Run:
 
@@ -1067,7 +1067,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/runtime -run 'Test
 
 Expected: PASS.
 
-- [ ] **Step 4: Run full Go verification for touched packages**
+- [x] **Step 4: Run full Go verification for touched packages**
 
 Run:
 
@@ -1077,7 +1077,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/config ./internal/
 
 Expected: PASS.
 
-- [ ] **Step 5: Run formatting**
+- [x] **Step 5: Run formatting**
 
 Run:
 
@@ -1087,7 +1087,7 @@ cd /Users/dev/autobytaste/taste-code/go && gofmt -w internal/config/types.go int
 
 Expected: no output.
 
-- [ ] **Step 6: Re-run verification after formatting**
+- [x] **Step 6: Re-run verification after formatting**
 
 Run:
 
@@ -1097,7 +1097,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/config ./internal/
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit final tests and formatting**
+- [x] **Step 7: Commit final tests and formatting**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
