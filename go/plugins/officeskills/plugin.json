@@ -15,7 +15,7 @@
         "icon": "extension",
         "description": "Connect the bundled Office skills MCP server, then list, search, load, and run skills independently of Superpower.",
         "renderer": "workflowPanel",
-        "tool": "office_skill",
+        "tool": "office_skill_tool",
         "inputLabel": "Skill or search query",
         "inputHint": "Example: documents, spreadsheets, presentations, gmail, or docx",
         "defaultOpen": false,
@@ -52,8 +52,8 @@
   },
   "tools": [
     {
-      "name": "office_skill",
-      "description": "Prepare and inspect the plugin-owned Office Skills MCP server, with compatibility helpers for loading vendored Office skills directly.",
+      "name": "office_skill_tool",
+      "description": "Prepare and inspect the plugin-owned Office Skills MCP server, with helpers for loading vendored Office skills directly.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -95,7 +95,7 @@
           }
         }
       },
-      "command": "./tools/office_skill.py",
+      "command": "./bin/office-skill-tool",
       "requiredPermission": "read-only"
     }
   ],

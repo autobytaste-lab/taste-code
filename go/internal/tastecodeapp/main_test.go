@@ -868,6 +868,67 @@ func TestPluginManagerDiscoversProjectPluginFromNestedCWD(t *testing.T) {
 	}
 }
 
+func TestOfficeSkillsBundledPluginUsesGoDirectToolAndMCPServer(t *testing.T) {
+	root := filepath.Clean(filepath.Join("..", ".."))
+	pluginRoot := filepath.Join(root, "plugins", "officeskills")
+	manifestPath := filepath.Join(pluginRoot, "plugin.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read officeskills manifest: %v", err)
+	}
+	var manifest struct {
+		UI struct {
+			RightSidebarTabs []struct {
+				Tool string `json:"tool"`
+			} `json:"rightSidebarTabs"`
+		} `json:"ui"`
+		Tools []struct {
+			Name    string `json:"name"`
+			Command string `json:"command"`
+		} `json:"tools"`
+		MCPServers map[string]struct {
+			Transport  string `json:"transport"`
+			Command    string `json:"command"`
+			SmokeTests []struct {
+				Tool string `json:"tool"`
+			} `json:"smokeTests"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("decode officeskills manifest: %v", err)
+	}
+	if len(manifest.Tools) != 1 {
+		t.Fatalf("tools = %d, want 1", len(manifest.Tools))
+	}
+	if manifest.Tools[0].Name != "office_skill_tool" {
+		t.Fatalf("tool name = %q", manifest.Tools[0].Name)
+	}
+	if manifest.Tools[0].Command != "./bin/office-skill-tool" {
+		t.Fatalf("tool command = %q", manifest.Tools[0].Command)
+	}
+	if strings.Contains(manifest.Tools[0].Command, ".py") || strings.Contains(string(data), "./tools/office_skill.py") {
+		t.Fatalf("manifest still declares Python direct tool: %s", data)
+	}
+	if len(manifest.UI.RightSidebarTabs) == 0 || manifest.UI.RightSidebarTabs[0].Tool != "office_skill_tool" {
+		t.Fatalf("UI tool = %#v", manifest.UI.RightSidebarTabs)
+	}
+	server, ok := manifest.MCPServers["office-skills-mcp"]
+	if !ok {
+		t.Fatalf("missing office-skills-mcp declaration")
+	}
+	if server.Transport != "stdio" || server.Command != "./bin/tastecode-office-skills-mcp" {
+		t.Fatalf("server = %#v", server)
+	}
+	if len(server.SmokeTests) == 0 {
+		t.Fatalf("expected MCP smoke tests")
+	}
+	for _, smoke := range server.SmokeTests {
+		if !strings.HasPrefix(smoke.Tool, "office_skill_") || smoke.Tool == "office_skill_tool" {
+			t.Fatalf("smoke test should target MCP tool names, got %q", smoke.Tool)
+		}
+	}
+}
+
 // TestPluginManagerDiscoversGoSubdirPluginFromRepoRootCWD verifies the behavior covered by
 // plugin manager discovers go subdir plugin from repo root cwd.
 func TestPluginManagerDiscoversGoSubdirPluginFromRepoRootCWD(t *testing.T) {
