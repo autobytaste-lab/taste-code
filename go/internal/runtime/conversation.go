@@ -557,6 +557,9 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	r.mu.Unlock()
 
 	var summary types.TurnSummary
+	turnEconomyState := NewTurnEconomyTurnState()
+	baseRunSystemPrompt := runOpts.SystemPrompt
+	runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, r.turnEconomyPolicy.InitialGuidance())
 	attachCurrentAutoCompaction := func() {
 		r.mu.Lock()
 		preflight := cloneAutoCompactionEvent(r.preflightAutoCompaction)
@@ -598,6 +601,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	for r.currentIteration < r.maxIterations {
 		select {
 		case <-ctx.Done():
+			turnEconomyState.TerminalOutcome = "cancel"
 			return nil, ctx.Err()
 		default:
 		}
@@ -618,6 +622,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		streamCurrentPreflightAutoCompaction()
 
 		// Send message and stream response
+		turnEconomyState.RecordModelRequest()
 		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback, transientProviderMessages, forceRequiredToolChoice)
 		transientProviderMessages = nil
 		forceRequiredToolChoice = false
@@ -628,6 +633,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				"session_id", r.session.SessionID,
 				"iteration", r.currentIteration,
 			)
+			turnEconomyState.TerminalOutcome = "error"
 			attachCurrentAutoCompaction()
 			return &summary, fmt.Errorf("send stream message: %w", err)
 		}
@@ -641,6 +647,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				"session_id", r.session.SessionID,
 				"iteration", r.currentIteration,
 			)
+			turnEconomyState.TerminalOutcome = "error"
 			attachCurrentAutoCompaction()
 			return &summary, fmt.Errorf("build assistant message: %w", err)
 		}
@@ -683,6 +690,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 						"iteration", r.currentIteration,
 						"continuation_attempts", progressOnlyContinuations,
 					)
+					turnEconomyState.TerminalOutcome = "error"
 					attachCurrentAutoCompaction()
 					return &summary, err
 				}
@@ -704,9 +712,23 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		if err != nil {
 			errMsg := fmt.Sprintf("execute tools: %s", err)
 			r.recordTurnFailed("execute_tools", r.currentIteration, errMsg)
+			turnEconomyState.TerminalOutcome = "error"
 			attachCurrentAutoCompaction()
 			return &summary, err
 		}
+		observations := make([]TurnEconomyToolObservation, 0, len(pendingToolUses))
+		for i, toolUse := range pendingToolUses {
+			obs := TurnEconomyToolObservation{
+				ToolName: toolUse.ToolName,
+				Kind:     classifyTurnEconomyTool(toolUse.ToolName),
+				Success:  true,
+			}
+			if i < len(toolResults) {
+				obs.Empty = !toolResultHasOutput(toolResults[i])
+			}
+			observations = append(observations, obs)
+		}
+		turnEconomyState.RecordToolRound(observations)
 		for _, result := range toolResults {
 			sessionResult, compacted := compactToolResultMessageForContext(result)
 			if compacted {
@@ -716,6 +738,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				)
 			}
 			if err := r.pushSessionMessage(ctx, sessionResult); err != nil {
+				turnEconomyState.TerminalOutcome = "error"
 				attachCurrentAutoCompaction()
 				return &summary, fmt.Errorf("push tool result: %w", err)
 			}
@@ -729,6 +752,12 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			toolContext.WriteString("\n")
 		}
 		userInput = toolContext.String()
+		if nudge := r.turnEconomyPolicy.FinalAnswerNudge(turnEconomyState); nudge != "" {
+			transientProviderMessages = []types.ConversationMessage{types.NewUserText(nudge)}
+		} else {
+			transientProviderMessages = nil
+		}
+		runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, r.turnEconomyPolicy.InitialGuidance())
 	}
 
 	if len(pendingToolUses) > 0 || len(transientProviderMessages) > 0 {
@@ -740,6 +769,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			"pending_tool_uses", len(pendingToolUses),
 			"pending_progress_continuation", len(transientProviderMessages) > 0,
 		)
+		turnEconomyState.TerminalOutcome = "error"
 		attachCurrentAutoCompaction()
 		return &summary, err
 	}
@@ -788,6 +818,25 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), "")
 		}
 	}
+
+	if turnEconomyState.TerminalOutcome == "" {
+		turnEconomyState.TerminalOutcome = "answer"
+	}
+	diag := turnEconomyState.Diagnostics(r.turnEconomyPolicy.Mode())
+	r.logInfo("turn.economy",
+		"session_id", r.session.SessionID,
+		"mode", diag.Mode,
+		"model_requests", diag.ModelRequests,
+		"tool_rounds", diag.ToolRounds,
+		"tool_calls", diag.ToolCalls,
+		"read_tool_calls", diag.ReadToolCalls,
+		"write_tool_calls", diag.WriteToolCalls,
+		"external_tool_calls", diag.ExternalToolCalls,
+		"unknown_tool_calls", diag.UnknownToolCalls,
+		"useful_evidence", diag.UsefulEvidenceObserved,
+		"final_answer_nudge", diag.FinalAnswerNudgeSent,
+		"terminal_outcome", diag.TerminalOutcome,
+	)
 
 	// Record turn completed telemetry
 	if r.sessionTracer != nil {
@@ -2410,6 +2459,18 @@ func reconstructUsageTracker(sess *session.Session) *UsageTracker {
 		}
 	}
 	return tracker
+}
+
+func toolResultHasOutput(msg types.ConversationMessage) bool {
+	for _, block := range msg.Blocks {
+		if block.Type == "tool_result" && strings.TrimSpace(block.Output) != "" {
+			return true
+		}
+		if block.Type == "text" && strings.TrimSpace(block.Text) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func appendTurnEconomyPrompt(base, guidance string) string {
