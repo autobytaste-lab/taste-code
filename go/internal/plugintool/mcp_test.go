@@ -1,0 +1,30 @@
+package plugintool
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestMCPConfigPayloadUsesAbsoluteCommandPath(t *testing.T) {
+	root := t.TempDir()
+	payload := MCPConfigPayload(root, MCPServerSpec{Name: "office-skills-mcp", Command: "./bin/tastecode-office-skills-mcp", Tools: []string{"office_skill_list"}})
+	server := payload.MCPServers["office-skills-mcp"]
+	want := filepath.Join(root, "bin", "tastecode-office-skills-mcp")
+	if server.Type != "stdio" || server.Command != want || len(server.Args) != 0 {
+		t.Fatalf("server = %#v, want command %q", server, want)
+	}
+}
+
+func TestMCPSetupPayloadReportsBinaryReadiness(t *testing.T) {
+	root := t.TempDir()
+	payload := MCPSetupPayload(root, MCPServerSpec{Name: "office-skills-mcp", Command: "./bin/tastecode-office-skills-mcp", Tools: []string{"office_skill_list"}})
+	if payload.Server != "office-skills-mcp" || payload.Transport != "stdio" || !payload.PluginDeclaredMCPServer {
+		t.Fatalf("unexpected setup payload: %#v", payload)
+	}
+	if payload.Status["mcp_command_exists"] != false {
+		t.Fatalf("expected missing binary status, got %#v", payload.Status)
+	}
+	if payload.ToolDiscovery["tool"] != "__list_tools" {
+		t.Fatalf("unexpected discovery info: %#v", payload.ToolDiscovery)
+	}
+}
