@@ -1446,6 +1446,15 @@ func (c *RuntimeConfig) Validate() error {
 	if c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds <= 0 {
 		c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds = 60
 	}
+	mode := strings.ToLower(strings.TrimSpace(c.FeatureConfig.Performance.TurnEconomy.Mode))
+	if mode != "" {
+		switch mode {
+		case "off", "conservative", "balanced", "aggressive":
+			c.FeatureConfig.Performance.TurnEconomy.Mode = mode
+		default:
+			return fmt.Errorf("performance.turnEconomy.mode must be one of: off, conservative, balanced, aggressive")
+		}
+	}
 	for id, model := range c.FeatureConfig.Models {
 		field := "models." + strings.TrimSpace(id) + ".compactContextWindow"
 		if model.CompactContextWindow > 0 && model.ContextWindow > 0 && model.CompactContextWindow > model.ContextWindow {
