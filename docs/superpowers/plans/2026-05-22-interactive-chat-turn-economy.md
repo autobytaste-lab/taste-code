@@ -630,7 +630,7 @@ git commit -m "feat(runtime): classify turn economy tool rounds"
 - Modify: `go/internal/runtime/conversation.go`
 - Modify: `go/internal/runtime/turn_economy_test.go`
 
-- [ ] **Step 1: Write failing option test**
+- [x] **Step 1: Write failing option test**
 
 Append to `go/internal/runtime/turn_economy_test.go`:
 
@@ -660,7 +660,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/runtime -run TestW
 
 Expected: FAIL because `WithTurnEconomyConfig` and runtime field do not exist.
 
-- [ ] **Step 3: Add runtime field and option**
+- [x] **Step 3: Add runtime field and option**
 
 In `go/internal/runtime/conversation.go`, add a field to `ConversationRuntime`:
 
@@ -687,7 +687,7 @@ func WithTurnEconomyConfig(cfg config.TurnEconomyConfig) Option {
 }
 ```
 
-- [ ] **Step 4: Add helper to compose prompt guidance**
+- [x] **Step 4: Add helper to compose prompt guidance**
 
 In `go/internal/runtime/conversation.go`, add:
 
@@ -705,7 +705,7 @@ func appendTurnEconomyPrompt(base, guidance string) string {
 }
 ```
 
-- [ ] **Step 5: Run option test**
+- [x] **Step 5: Run option test**
 
 Run:
 
@@ -715,7 +715,7 @@ cd /Users/dev/autobytaste/taste-code/go && go test ./internal/runtime -run TestW
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit runtime option**
+- [x] **Step 6: Commit runtime option**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code

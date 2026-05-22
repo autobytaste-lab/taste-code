@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	promptpkg "github.com/autobytaste-lab/tastecode-go/internal/prompt"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -78,6 +79,7 @@ type ConversationRuntime struct {
 	toolDefinitionCache     []api.ToolDef
 	sessionRepo             persist.Repository
 	sessionHandle           persist.SessionHandle
+	turnEconomyPolicy       TurnEconomyPolicy
 }
 
 type ToolErrorDiagnostics interface {
@@ -156,6 +158,13 @@ func WithParallelismConfig(cfg ParallelismConfig) Option {
 	return func(r *ConversationRuntime) {
 		r.parallelism = normalizeParallelismConfig(cfg)
 		r.applyParallelismToToolExecutor()
+	}
+}
+
+// WithTurnEconomyConfig sets the interactive chat turn economy policy.
+func WithTurnEconomyConfig(cfg config.TurnEconomyConfig) Option {
+	return func(r *ConversationRuntime) {
+		r.turnEconomyPolicy = NewTurnEconomyPolicy(cfg)
 	}
 }
 
@@ -293,6 +302,7 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		usageTracker:            *usageTracker,
 		cumulativeUsage:         usageTracker.CumulativeUsage(),
 		logger:                  logger.Default(),
+		turnEconomyPolicy:       NewTurnEconomyPolicy(config.TurnEconomyConfig{}),
 	}
 
 	for _, opt := range opts {
@@ -2400,4 +2410,16 @@ func reconstructUsageTracker(sess *session.Session) *UsageTracker {
 		}
 	}
 	return tracker
+}
+
+func appendTurnEconomyPrompt(base, guidance string) string {
+	guidance = strings.TrimSpace(guidance)
+	if guidance == "" {
+		return base
+	}
+	base = strings.TrimSpace(base)
+	if base == "" {
+		return guidance
+	}
+	return base + "\n\n" + guidance
 }
