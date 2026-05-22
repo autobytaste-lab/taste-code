@@ -68,9 +68,9 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	}
 }
 
-// TestBubbleREPLRendersTurnSummaryAfterCompletedTurn verifies the completed-turn summary card is
-// actually inserted into the history view after assistant/tool output.
-func TestBubbleREPLRendersTurnSummaryAfterCompletedTurn(t *testing.T) {
+// TestBubbleREPLHidesArtifactTurnSummaryAfterCompletedTurn verifies final chat turns do not
+// append the extra file-artifact summary card after assistant/tool output.
+func TestBubbleREPLHidesArtifactTurnSummaryAfterCompletedTurn(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
@@ -84,13 +84,15 @@ func TestBubbleREPLRendersTurnSummaryAfterCompletedTurn(t *testing.T) {
 	model.turnSummaryIndex = 1
 
 	view := stripANSI(model.View())
-	for _, want := range []string{"I wrote the guide.", "Tools done", "Turn summary", "Tools", "write", "1 file", "guide.md", "Done"} {
+	for _, want := range []string{"I wrote the guide.", "Tools done", "write guide.md"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should contain %q:\n%s", want, view)
 		}
 	}
-	if strings.Index(view, "Tools done") > strings.Index(view, "Turn summary") {
-		t.Fatalf("turn summary should render after the final tool entry:\n%s", view)
+	for _, hidden := range []string{"Turn summary", "Changed   1 file", "╭─"} {
+		if strings.Contains(view, hidden) {
+			t.Fatalf("final turn should hide artifact summary %q:\n%s", hidden, view)
+		}
 	}
 }
 

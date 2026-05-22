@@ -1476,7 +1476,7 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
   final palette = context.tcPalette;
   final markdownTextColor = palette.conversationText;
   final codeTextColor =
-      palette.darkPanels ? const Color(0xfff7f2d4) : Colors.black;
+      palette.darkPanels ? const Color(0xfff7f2d4) : tcChatAccentBlueDark;
   final markdownBorderColor = palette.line;
   final body = baseStyle.copyWith(
     color: markdownTextColor,
@@ -1496,9 +1496,10 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     p: body,
     pPadding: const EdgeInsets.only(bottom: 7),
     a: body.copyWith(
-      color: palette.text,
+      color: palette.darkPanels ? palette.text : tcChatAccentBlueDark,
       decoration: TextDecoration.underline,
-      decorationColor: palette.muted,
+      decorationColor:
+          palette.darkPanels ? palette.muted : tcChatAccentBlueDark,
     ),
     em: body.copyWith(color: palette.muted, fontStyle: FontStyle.italic),
     strong:

@@ -105,7 +105,7 @@ class _ToolRowState extends State<_ToolRow> {
                                   widget.onShowArtifactInReview,
                               onOpenBrowserTarget: widget.onOpenBrowserTarget,
                               onOpenArtifact: widget.onOpenArtifact,
-                              color: titleColor,
+                              color: tcChatAccentBlue,
                               fontSize: responsiveToolCallFontSize(context),
                             )
                           : Text(

@@ -1590,44 +1590,13 @@ func (m bubbleREPLModel) historyLines() []string {
 	return lines
 }
 
-// bubbleREPLModel.turnSummaryAfterHistoryEntry renders the completed-turn summary after the
-// final history entry that belongs to the summarized turn.
+// bubbleREPLModel.turnSummaryAfterHistoryEntry renders optional completed-turn summary
+// content after the final history entry that belongs to the summarized turn.
 func (m bubbleREPLModel) turnSummaryAfterHistoryEntry(start, end int) string {
-	if m.busy || m.turnSummaryIndex < 0 || m.turnSummaryIndex >= len(m.history) {
-		return ""
-	}
-	turnEnd := m.turnEndIndex(m.turnSummaryIndex)
-	if turnEnd < start || turnEnd > end {
-		return ""
-	}
-	if m.history[m.turnSummaryIndex].Role != "assistant" || m.history[m.turnSummaryIndex].Streaming {
-		return ""
-	}
-	turnStart := m.turnStartIndex(m.turnSummaryIndex)
-	var blocks []ContentBlock
-	var changedFiles []string
-	toolBlockCount := 0
-	for i := turnStart; i <= turnEnd && i < len(m.history); i++ {
-		entry := m.history[i]
-		switch entry.Role {
-		case "assistant":
-			changedFiles = append(changedFiles, entry.ChangedFiles...)
-		case "tool":
-			if strings.TrimSpace(entry.ToolName) != "" {
-				blocks = append(blocks, ContentBlock{BlockType: "tool_use", Name: entry.ToolName, Input: entry.ToolInput})
-				toolBlockCount++
-			}
-			changedFiles = append(changedFiles, changedFilesFromToolEntry(entry)...)
-		}
-	}
-	changedFiles = append(changedFiles, m.history[m.turnSummaryIndex].ChangedFiles...)
-	if toolBlockCount == 0 || len(artifactDisplayFiles(changedFiles)) == 0 {
-		return ""
-	}
-	return RenderTurnSummary(&MessageTurnSummary{
-		AssistantMessages: []AssistantMessage{{Blocks: blocks}},
-		ChangedFiles:      changedFiles,
-	})
+	// File-artifact summary cards duplicate the final assistant/tool transcript and make the
+	// conversation's last turn noisy. Keep the final turn display focused on the assistant text,
+	// tool blocks, and explicit changed-file summaries attached to the assistant entry.
+	return ""
 }
 
 // bubbleREPLModel.turnStartIndex returns the first assistant/tool entry after the user prompt

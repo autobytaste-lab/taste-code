@@ -61,7 +61,7 @@ func (t *ManagerTester) Test(serverKey string) ConnectionResult {
 	if !ok {
 		return ConnectionResult{Status: StatusFailed, Message: "MCP server is not configured: " + serverKey}
 	}
-	tools, err := t.manager.DiscoverTools(ctx)
+	tools, err := t.manager.DiscoverToolsForServer(ctx, resolved)
 	if err != nil {
 		missing := missingEnvVarsFromError(err.Error())
 		if len(missing) > 0 {

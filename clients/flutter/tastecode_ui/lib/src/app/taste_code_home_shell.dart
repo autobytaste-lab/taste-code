@@ -6,7 +6,6 @@ class _TasteCodeHomeShellState {
     required this.scaffoldKey,
     required this.title,
     required this.projectName,
-    required this.diff,
     required this.status,
     required this.superpower,
     required this.serverOnline,
@@ -39,7 +38,6 @@ class _TasteCodeHomeShellState {
   final GlobalKey<ScaffoldState> scaffoldKey;
   final String title;
   final String projectName;
-  final RuntimeDiff? diff;
   final String status;
   final RuntimeSuperpowerStatus? superpower;
   final bool serverOnline;
@@ -164,7 +162,6 @@ class _TasteCodeHomeShell extends StatelessWidget {
             _Header(
               title: state.title,
               projectName: state.projectName,
-              diff: state.diff,
               status: state.status,
               superpower: state.superpower,
               serverOnline: state.serverOnline,

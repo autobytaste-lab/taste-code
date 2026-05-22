@@ -293,7 +293,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
                 ? 'Plugins'
                 : _activeChatTitle,
         projectName: _projectName,
-        diff: _diff,
         status: _status,
         superpower: _session?.superpower,
         serverOnline: _serverOnline,

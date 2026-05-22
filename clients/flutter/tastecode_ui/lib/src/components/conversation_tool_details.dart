@@ -254,6 +254,7 @@ class _CompactToolDetail extends StatelessWidget {
                 onOpenBrowserTarget: onOpenBrowserTarget,
                 onOpenArtifact: onOpenArtifact,
                 fontSize: responsiveToolCallFontSize(context),
+                color: tcChatAccentBlue,
               ),
             ),
         ],
@@ -362,8 +363,8 @@ class _ToolDiffFilePreview extends StatelessWidget {
                 file.path,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.tcPalette.text,
+                style: const TextStyle(
+                  color: tcChatAccentBlue,
                   fontSize: 12,
                   fontWeight: tcAppFontWeight,
                 ),

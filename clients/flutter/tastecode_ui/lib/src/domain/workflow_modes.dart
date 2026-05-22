@@ -129,7 +129,7 @@ TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
     case TasteCodeUIMode.gsd:
       return TasteCodeUIMode.superpower;
     case TasteCodeUIMode.superpower:
-      return TasteCodeUIMode.pluginMcp;
+      return TasteCodeUIMode.featureManager;
     case TasteCodeUIMode.featureManager:
       return TasteCodeUIMode.pluginMcp;
     case TasteCodeUIMode.pluginMcp:

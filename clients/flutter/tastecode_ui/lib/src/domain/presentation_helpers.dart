@@ -393,20 +393,6 @@ class TurnActivitySummaryDisplay {
   bool get hasActivity => toolCount > 0 || changedFileCount > 0;
 }
 
-bool shouldRenderStandaloneTurnSummary({
-  required TurnToolSummary? summary,
-  required bool hasToolActivity,
-  required int toolLoopCount,
-}) {
-  if (summary == null || !summary.hasChanges) {
-    return false;
-  }
-  if (!hasToolActivity) {
-    return true;
-  }
-  return toolLoopCount != 1;
-}
-
 List<ToolDisplayGroup> groupToolDisplayItems(List<RuntimeTool> tools) {
   final groups = <ToolDisplayGroup>[];
   var pending = <RuntimeTool>[];
@@ -464,8 +450,8 @@ TurnActivitySummaryDisplay buildTurnActivitySummaryDisplay({
           : buildTurnToolSummary(tools, workspacePath: workspacePath));
   final changedFiles =
       effectiveSummary?.changedFiles ?? const <DiffFileSummary>[];
-  final added = effectiveSummary?.added ?? 0;
-  final removed = effectiveSummary?.removed ?? 0;
+  final added = effectiveSummary?.totalAdded ?? 0;
+  final removed = effectiveSummary?.totalRemoved ?? 0;
   final status = _turnActivityStatus(tools);
   final collapsedLabel = _turnActivityCollapsedLabel(
     tools: toolDisplays,
@@ -545,8 +531,6 @@ String _turnActivityCollapsedLabel({
   }
   if (changedFileCount > 0) {
     parts.add(_countLabel(changedFileCount, 'file changed', 'files changed'));
-  }
-  if (added > 0 || removed > 0) {
     parts.add('+$added -$removed');
   }
   final statusLabel = _turnActivityStatusLabel(status);
@@ -3267,15 +3251,6 @@ String formatRuntimeCompactionNotice(
     return 'context compacted$tail';
   }
   return 'context compacted (${details.join('; ')})$tail';
-}
-
-String runtimeCompactionReasonLabel(String reason) {
-  return reason
-      .split(',')
-      .map((part) => part.trim())
-      .where((part) => part.isNotEmpty)
-      .map((part) => part.replaceAll(RegExp(r'[_-]+'), ' '))
-      .join(', ');
 }
 
 RuntimeContext? freshChatRuntimeContext(RuntimeSession? session) {

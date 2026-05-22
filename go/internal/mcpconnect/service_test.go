@@ -2,9 +2,13 @@ package mcpconnect
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 )
 
 // TestClassifyGitHubRepositoryURL verifies the behavior covered by classify git hub repository url.
@@ -213,6 +217,59 @@ func TestServerConfigFromEntryFallsBackToTransportSummary(t *testing.T) {
 	}
 	if cfg.Name != "remote-docs" || cfg.Transport != "streamable_http" || cfg.URL != "https://docs.example.test/mcp" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+}
+
+// TestManagerTesterTargetsRequestedServerOnly verifies MCP Connect does not fail the requested
+// provider because an unrelated configured MCP server is broken.
+func TestManagerTesterTargetsRequestedServerOnly(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode MCP request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      req.ID,
+				"result": map[string]any{
+					"protocolVersion": "2025-03-26",
+					"capabilities":    map[string]any{},
+					"serverInfo":      map[string]any{"name": "target", "version": "test"},
+				},
+			})
+		case "notifications/initialized":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{}})
+		case "tools/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      req.ID,
+				"result":  map[string]any{"tools": []map[string]any{{"name": "ok", "description": "works"}}},
+			})
+		case "resources/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"resources": []any{}}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{}})
+		}
+	}))
+	defer server.Close()
+
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{
+		{Name: "broken", Transport: "http", URL: "http://127.0.0.1:1/mcp"},
+		{Name: "target", Transport: "http", URL: server.URL},
+	}, 1000, 1000)
+
+	result := NewManagerTester(manager).Test("target")
+	if result.Status != StatusConnected {
+		t.Fatalf("Status = %q, message = %q", result.Status, result.Message)
+	}
+	if result.ToolCount != 1 {
+		t.Fatalf("ToolCount = %d", result.ToolCount)
 	}
 }
 

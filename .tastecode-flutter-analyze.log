@@ -1,8 +1,29 @@
 Analyzing tastecode_ui...                                       
 
-   info • The member 'state' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:74:26 • annotate_overrides
-   info • The member 'signIn' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:105:16 • annotate_overrides
-   info • The member 'retryExchange' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:110:16 • annotate_overrides
-   info • The member 'logout' overrides an inherited member but isn't annotated with '@override' • lib/src/auth/auth_controller.dart:112:16 • annotate_overrides
+warning • The declaration '_applyActiveAssistantTextToSummary' isn't referenced • lib/src/app/taste_code_home_turn_events.dart:134:8 • unused_element
+   info • Use 'const' for final variables initialized to a constant value • lib/src/components/composer_menus.dart:606:5 • prefer_const_declarations
+   info • Use 'const' for final variables initialized to a constant value • lib/src/components/composer_menus.dart:607:5 • prefer_const_declarations
+warning • The declaration '_hasLaterConversationText' isn't referenced • lib/src/components/conversation_markdown.dart:286:6 • unused_element
+warning • The declaration '_AssistantMarkdownBlockKind' isn't referenced • lib/src/components/conversation_markdown.dart:1786:6 • unused_element
+warning • The value of the field 'none' isn't used • lib/src/components/conversation_markdown.dart:1787:3 • unused_field
+warning • The value of the field 'paragraph' isn't used • lib/src/components/conversation_markdown.dart:1788:3 • unused_field
+warning • The value of the field 'list' isn't used • lib/src/components/conversation_markdown.dart:1789:3 • unused_field
+warning • The value of the field 'blockquote' isn't used • lib/src/components/conversation_markdown.dart:1790:3 • unused_field
+warning • The value of the field 'table' isn't used • lib/src/components/conversation_markdown.dart:1791:3 • unused_field
+warning • The value of the field 'fence' isn't used • lib/src/components/conversation_markdown.dart:1792:3 • unused_field
+warning • The declaration '_WorkforceTeamLine' isn't referenced • lib/src/components/conversation_workforce.dart:471:7 • unused_element
+warning • A value for optional parameter 'fixed' isn't ever given • lib/src/components/conversation_workforce.dart:545:10 • unused_element_parameter
+warning • A value for optional parameter 'key' isn't ever given • lib/src/components/conversation_workforce.dart:1169:40 • unused_element_parameter
+warning • The declaration '_workforceProgressMeta' isn't referenced • lib/src/components/conversation_workforce.dart:1854:8 • unused_element
+warning • The declaration '_McpProviderList' isn't referenced • lib/src/components/mcp_provider_widgets.dart:3:7 • unused_element
+warning • The declaration '_McpProviderReadinessBanner' isn't referenced • lib/src/components/mcp_provider_widgets.dart:792:7 • unused_element
+warning • The declaration '_McpProviderHeroBanner' isn't referenced • lib/src/components/plugin_marketplace_widgets.dart:1908:7 • unused_element
+warning • The declaration '_SettingsCategoryHeader' isn't referenced • lib/src/components/sidebar_settings.dart:141:7 • unused_element
+warning • The declaration '_settingsDisplayRow' isn't referenced • lib/src/components/sidebar_settings.dart:1713:10 • unused_element
+warning • The declaration '_settingsSwitchRow' isn't referenced • lib/src/components/sidebar_settings.dart:1751:10 • unused_element
+warning • The declaration '_SettingsCompactSaveButton' isn't referenced • lib/src/components/sidebar_settings.dart:3843:7 • unused_element
+warning • The declaration '_isAssistantContinuationText' isn't referenced • lib/src/data/runtime_models_chat.dart:610:6 • unused_element
+warning • The declaration '_latestTextElementBeforeTrailingActions' isn't referenced • lib/src/data/runtime_models_chat.dart:827:24 • unused_element
+warning • Unused import: 'package:flutter/material.dart' • test/friendly_workforce_status_ui_test.dart:1:8 • unused_import
 
-4 issues found. (ran in 2.8s)
+25 issues found. (ran in 3.4s)

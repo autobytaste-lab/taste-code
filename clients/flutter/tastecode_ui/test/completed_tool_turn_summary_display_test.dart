@@ -138,6 +138,69 @@ void main() {
         findsNothing);
   });
 
+  testWidgets('completed file-only turn summary renders final change controls',
+      (tester) async {
+    var pressed = 0;
+    final message = ChatMessage.assistant('', turnDone: true)
+      ..turnSummary = const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+        ],
+      );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      turnChangeControls: TurnChangeSummaryControls(
+        reverted: false,
+        busy: false,
+        error: '',
+        onPressed: () => pressed++,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('1 file changed'), findsOneWidget);
+    expect(find.textContaining('+12 -0'), findsOneWidget);
+    expect(find.byIcon(Icons.undo), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.undo));
+    expect(pressed, 1);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      turnChangeControls: TurnChangeSummaryControls(
+        reverted: true,
+        busy: false,
+        error: '',
+        onPressed: () => pressed++,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.redo), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.redo));
+    expect(pressed, 2);
+  });
+
+  testWidgets('completed file-only turn summary renders total line counts',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: true)
+      ..turnSummary = const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/one.dart', added: 3, removed: 2),
+          DiffFileSummary(path: 'lib/two.dart', added: 7, removed: 5),
+        ],
+      );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('2 files changed'), findsOneWidget);
+    expect(find.textContaining('+10 -7'), findsOneWidget);
+  });
+
   testWidgets('completed assistant tool turn without final text keeps summary',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: false);

@@ -111,6 +111,47 @@ void main() {
       ]);
     });
 
+    test('dedupe treats rotated session files as one logical chat', () {
+      final base = historyItem(
+        'chat-123',
+        preview: 'older base snapshot',
+        updatedAt: DateTime.utc(2026, 5, 10),
+      );
+      final rotated = historyItem(
+        'chat-123.rot-1',
+        preview: 'newer rotated snapshot',
+        updatedAt: DateTime.utc(2026, 5, 18),
+        userCount: 2,
+        assistantCount: 2,
+      );
+      final other = historyItem(
+        'chat-456',
+        updatedAt: DateTime.utc(2026, 5, 17),
+      );
+
+      expect(canonicalProjectChatHistoryId('chat-123.rot-1.jsonl'), 'chat-123');
+
+      final deduped = dedupeProjectChatHistory([base, rotated, other]);
+
+      expect(deduped.map((item) => item.chatId), [
+        'chat-123.rot-1',
+        'chat-456',
+      ]);
+      expect(deduped.first.preview, 'newer rotated snapshot');
+    });
+
+    test('archived logical id hides rotated session files', () {
+      final visible = filterArchivedChatHistory(
+        [
+          historyItem('chat-123.rot-2'),
+          historyItem('chat-456'),
+        ],
+        {'chat-123'},
+      );
+
+      expect(visible.map((item) => item.chatId), ['chat-456']);
+    });
+
     test('merged history still removes saved mirror of live local chat', () {
       final liveLocal = historyItem(
         'local-1',
@@ -7519,49 +7560,6 @@ diff --git a/README.md b/README.md
     expect(summary.totalRemoved, 2);
   });
 
-  test(
-      'shouldRenderStandaloneTurnSummary keeps multi-loop turn summaries visible',
-      () {
-    const summary = TurnToolSummary(
-      changedFiles: [
-        DiffFileSummary(path: 'lib/main.dart', added: 2, removed: 1),
-      ],
-    );
-
-    expect(
-      shouldRenderStandaloneTurnSummary(
-        summary: summary,
-        hasToolActivity: false,
-        toolLoopCount: 0,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldRenderStandaloneTurnSummary(
-        summary: summary,
-        hasToolActivity: true,
-        toolLoopCount: 1,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldRenderStandaloneTurnSummary(
-        summary: summary,
-        hasToolActivity: true,
-        toolLoopCount: 2,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldRenderStandaloneTurnSummary(
-        summary: null,
-        hasToolActivity: true,
-        toolLoopCount: 2,
-      ),
-      isFalse,
-    );
-  });
-
   test('RuntimeTool parses and merges image asset paths', () {
     final tool = RuntimeTool.fromJson({
       'id': 'shot-1',
@@ -7671,7 +7669,9 @@ diff --git a/README.md b/README.md
     expect(settings.restartRequired, isTrue);
   });
 
-  test('WorkspaceSettingsBody preserves ordered agent model routing responsibilities', () {
+  test(
+      'WorkspaceSettingsBody preserves ordered agent model routing responsibilities',
+      () {
     final body = WorkspaceSettingsBody.fromJson({
       'teamAgent': {},
       'monitor': {},
@@ -7743,7 +7743,9 @@ diff --git a/README.md b/README.md
         64000);
   });
 
-  test('WorkspaceSettingsPatch serializes agent routing fields without pruning unrelated keys', () {
+  test(
+      'WorkspaceSettingsPatch serializes agent routing fields without pruning unrelated keys',
+      () {
     final patch = WorkspaceSettingsPatch(
       settings: WorkspaceSettingsBody(
         teamAgent: TeamAgentSettings.defaults(),
