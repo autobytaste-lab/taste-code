@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "name": "invalid-missing-command",
+  "version": "1.0.0",
+  "description": "Invalid fixture with missing command.",
+  "tools": [
+    {
+      "name": "missing_command_tool",
+      "description": "Missing command.",
+      "command": "./bin/missing",
+      "requiredPermission": "read-only"
+    }
+  ]
+}

@@ -28,3 +28,51 @@ func TestPluginManifestParsesV2Compatibility(t *testing.T) {
 		t.Fatalf("expected minVersion to parse, got %q", manifest.TasteCode.MinVersion)
 	}
 }
+
+func TestValidateBundleAcceptsValidV2DirectTool(t *testing.T) {
+	result := ValidateBundle("testdata/plugins/valid-v2-direct-tool")
+	if result.HasErrors() {
+		t.Fatalf("expected no errors, got %#v", result.Diagnostics)
+	}
+	if result.Manifest.Name != "valid-v2-direct-tool" {
+		t.Fatalf("expected manifest to be populated, got %#v", result.Manifest)
+	}
+}
+
+func TestValidateBundleWarnsForLegacyV1Manifest(t *testing.T) {
+	result := ValidateBundle("testdata/plugins/legacy-v1-plugin")
+	if result.HasErrors() {
+		t.Fatalf("expected legacy v1 to load with warning, got %#v", result.Diagnostics)
+	}
+	if !result.HasWarningCode("manifest_legacy_v1") {
+		t.Fatalf("expected manifest_legacy_v1 warning, got %#v", result.Diagnostics)
+	}
+}
+
+func TestValidateBundleRejectsMissingCommand(t *testing.T) {
+	result := ValidateBundle("testdata/plugins/invalid-missing-command")
+	if !result.HasErrorCode("command_missing") {
+		t.Fatalf("expected command_missing error, got %#v", result.Diagnostics)
+	}
+}
+
+func TestValidateBundleRejectsPathEscape(t *testing.T) {
+	result := ValidateBundle("testdata/plugins/invalid-path-escape")
+	if !result.HasErrorCode("command_path_escape") {
+		t.Fatalf("expected command_path_escape error, got %#v", result.Diagnostics)
+	}
+}
+
+func TestValidateBundleRejectsSecretValues(t *testing.T) {
+	result := ValidateBundle("testdata/plugins/invalid-secret-value")
+	if !result.HasErrorCode("secret_value_forbidden") {
+		t.Fatalf("expected secret_value_forbidden error, got %#v", result.Diagnostics)
+	}
+}
+
+func TestValidateBundleRejectsUnknownUIToolReference(t *testing.T) {
+	result := ValidateBundle("testdata/plugins/invalid-ui-tool-reference")
+	if !result.HasErrorCode("ui_tool_unknown") {
+		t.Fatalf("expected ui_tool_unknown error, got %#v", result.Diagnostics)
+	}
+}

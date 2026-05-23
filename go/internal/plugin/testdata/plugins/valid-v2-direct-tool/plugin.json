@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 2,
+  "name": "valid-v2-direct-tool",
+  "displayName": "Valid V2 Direct Tool",
+  "version": "1.0.0",
+  "description": "Valid fixture plugin with a direct tool.",
+  "permissions": ["read"],
+  "defaultEnabled": false,
+  "tools": [
+    {
+      "name": "valid_fixture_tool",
+      "description": "Echo fixture input.",
+      "inputSchema": {"type":"object","additionalProperties":true},
+      "command": "./bin/demo-tool",
+      "requiredPermission": "read-only"
+    }
+  ],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "valid-fixture",
+        "title": "Valid Fixture",
+        "tool": "valid_fixture_tool"
+      }
+    ]
+  }
+}

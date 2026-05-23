@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "name": "invalid-path-escape",
+  "version": "1.0.0",
+  "description": "Invalid fixture with escaping command path.",
+  "tools": [
+    {
+      "name": "escape_tool",
+      "description": "Escapes bundle root.",
+      "command": "../outside-tool",
+      "requiredPermission": "read-only"
+    }
+  ]
+}
