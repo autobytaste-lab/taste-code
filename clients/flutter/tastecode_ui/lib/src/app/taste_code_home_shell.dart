@@ -216,7 +216,9 @@ class _HomeShellHeader extends StatelessWidget {
       rightPanelVisible: state.mobileLayout || state.rightPanelVisible,
       terminalVisible: !state.mobileLayout && state.terminalVisible,
       developerLogsVisible: state.developerLogsVisible,
-      titleBarInset: state.titleBarInset,
+      titleBarInset: state.mobileLayout || !state.leftSidebarVisible
+          ? state.titleBarInset
+          : 0.0,
       mobileLayout: state.mobileLayout,
       onToggleLeftSidebar: actions.onToggleLeftSidebar,
       onToggleReviewPanel: actions.onToggleReviewPanel,
@@ -271,7 +273,7 @@ class _DesktopSidebarHeader extends StatelessWidget {
             _HeaderBrandButton(
               controlHeight: 24,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              radius: 12,
+              radius: 6,
               fontSize: 11,
               background: palette.headerBrandBackground,
               onPressed: onRefreshWorkspace,
@@ -360,22 +362,15 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                     if (showLeft)
                       SizedBox(
                         width: sidebarWidth,
-                        child: ClipRRect(
-                          borderRadius: const BorderRadius.only(
-                            topRight: Radius.circular(12),
-                            bottomRight: Radius.circular(12),
-                          ),
-                          child: Column(
-                            children: [
-                              _DesktopSidebarHeader(
-                                onToggleLeftSidebar:
-                                    actions.onToggleLeftSidebar,
-                                onRefreshWorkspace: actions.onRefreshWorkspace,
-                                titleBarInset: state.titleBarInset,
-                              ),
-                              Expanded(child: projectSidebar),
-                            ],
-                          ),
+                        child: Column(
+                          children: [
+                            _DesktopSidebarHeader(
+                              onToggleLeftSidebar: actions.onToggleLeftSidebar,
+                              onRefreshWorkspace: actions.onRefreshWorkspace,
+                              titleBarInset: state.titleBarInset,
+                            ),
+                            Expanded(child: projectSidebar),
+                          ],
                         ),
                       ),
                     if (showLeft)
@@ -392,28 +387,35 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                       ),
                     if (!rightPanelExpanded)
                       Expanded(
-                        child: Column(
-                          children: [
-                            if (!state.mobileLayout)
-                              _HomeShellHeader(
-                                state: state,
-                                actions: actions,
-                              ),
-                            Expanded(child: mainSurface),
-                            if (!state.showNewChatLanding &&
-                                !state.showPluginsPage)
-                              composerBuilder(
-                                padding: state.mobileLayout
-                                    ? EdgeInsets.fromLTRB(
-                                        14,
-                                        8,
-                                        14,
-                                        contentBottomPadding + 10,
-                                      )
-                                    : const EdgeInsets.fromLTRB(28, 8, 28, 20),
-                                mobileLayout: state.mobileLayout,
-                              ),
-                          ],
+                        child: ClipRRect(
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(12),
+                            bottomLeft: Radius.circular(12),
+                          ),
+                          child: Column(
+                            children: [
+                              if (!state.mobileLayout)
+                                _HomeShellHeader(
+                                  state: state,
+                                  actions: actions,
+                                ),
+                              Expanded(child: mainSurface),
+                              if (!state.showNewChatLanding &&
+                                  !state.showPluginsPage)
+                                composerBuilder(
+                                  padding: state.mobileLayout
+                                      ? EdgeInsets.fromLTRB(
+                                          14,
+                                          8,
+                                          14,
+                                          contentBottomPadding + 10,
+                                        )
+                                      : const EdgeInsets.fromLTRB(
+                                          28, 8, 28, 20),
+                                  mobileLayout: state.mobileLayout,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     if (showRight && !rightPanelExpanded)

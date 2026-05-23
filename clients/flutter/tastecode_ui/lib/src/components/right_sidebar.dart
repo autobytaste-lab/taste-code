@@ -128,7 +128,6 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
     required this.tabs,
     required this.expanded,
     required this.onRestore,
-    required this.onRefresh,
     this.onToggleExpanded,
     this.onCollapse,
   });
@@ -136,7 +135,6 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
   final List<RightSidebarTabDescriptor<T>> tabs;
   final bool expanded;
   final ValueChanged<T> onRestore;
-  final Future<void> Function() onRefresh;
   final VoidCallback? onToggleExpanded;
   final VoidCallback? onCollapse;
 
@@ -171,11 +169,6 @@ class _RightSidebarTabStrip<T> extends StatelessWidget {
           _RightSidebarRestoreTabsButton<T>(
             tabs: tabs,
             onRestore: onRestore,
-          ),
-          _RightPanelIconButton(
-            tooltip: 'Refresh diff',
-            onPressed: onRefresh,
-            icon: Icons.refresh,
           ),
           if (onToggleExpanded != null)
             _RightPanelIconButton(

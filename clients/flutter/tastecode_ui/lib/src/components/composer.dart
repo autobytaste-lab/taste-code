@@ -275,7 +275,7 @@ class _Composer extends StatelessWidget {
               const SizedBox(height: 5),
               _ComposerMetaLine(
                 session: session,
-                gitStatus: null,
+                gitStatus: gitStatus,
                 providerChoices: providerChoices,
                 modelChoices: modelChoices,
                 providerLoading: providerLoading,

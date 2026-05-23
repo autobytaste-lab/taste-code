@@ -53,6 +53,80 @@ class _TurnChangeSummaryButton extends StatelessWidget {
   }
 }
 
+@visibleForTesting
+const compactSummaryRevealSettleDuration = Duration(milliseconds: 260);
+
+@visibleForTesting
+class CompactSummaryBlurryReveal extends StatefulWidget {
+  const CompactSummaryBlurryReveal({
+    super.key,
+    required this.child,
+    required this.revealKey,
+  });
+
+  final Widget child;
+  final Object revealKey;
+
+  @override
+  State<CompactSummaryBlurryReveal> createState() =>
+      _CompactSummaryBlurryRevealState();
+}
+
+class _CompactSummaryBlurryRevealState extends State<CompactSummaryBlurryReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: compactSummaryRevealSettleDuration,
+    )..forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant CompactSummaryBlurryReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.revealKey != oldWidget.revealKey) {
+      _controller
+        ..reset()
+        ..forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final value = Curves.easeOutCubic.transform(
+          _controller.value.clamp(0.0, 1.0),
+        );
+        final blur = (1 - value) * 2.2;
+        final opacity = ui.lerpDouble(0.62, 1, value) ?? 1;
+        final revealedChild = blur <= 0.01
+            ? child
+            : ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: child,
+              );
+        return Opacity(
+          opacity: opacity.clamp(0.0, 1.0),
+          child: revealedChild,
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
 class _TurnSummaryFileRow extends StatelessWidget {
   const _TurnSummaryFileRow({
     required this.file,
@@ -342,6 +416,72 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     );
     final assistantPreview = widget.assistantPreviewText.trim();
     final controls = widget.turnChangeControls;
+    final summaryRevealKey = Object.hash(
+      display.collapsedLabel,
+      display.status,
+      latestTool?.id,
+      display.changedFiles.length,
+    );
+    final summaryRow = Row(
+      key: const ValueKey('turn-activity-summary-row'),
+      children: [
+        if (hasExpandedDetails) ...[
+          Icon(
+            _expanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+            size: 12,
+            color: context.tcPalette.muted,
+          ),
+          const SizedBox(width: 4),
+        ],
+        Icon(
+          latestTool == null
+              ? Icons.difference_outlined
+              : toolIcon(latestTool.name, latestTool.input),
+          size: 12,
+          color: titleColor,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: toolLoopActive
+              ? _RunningToolRevealText(
+                  collapsedLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: responsiveToolCallFontSize(context),
+                    fontWeight: tcAppFontWeight,
+                    letterSpacing: 0,
+                  ),
+                )
+              : Text(
+                  collapsedLabel,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: titleColor,
+                    fontSize: responsiveToolCallFontSize(context),
+                    fontWeight: tcAppFontWeight,
+                    letterSpacing: 0,
+                  ),
+                ),
+        ),
+        if (running && widget.onStopRunningTool != null) ...[
+          const SizedBox(width: 6),
+          _ToolStopButton(onStop: widget.onStopRunningTool!),
+        ] else if (controls != null) ...[
+          const SizedBox(width: 6),
+          _TurnChangeSummaryButton(controls: controls),
+        ] else if (!running && latestTool == null) ...[
+          const SizedBox(width: 8),
+          Icon(
+            success ? Icons.check_rounded : Icons.circle,
+            size: success ? 11 : 5,
+            color: statusColor,
+          ),
+        ],
+      ],
+    );
     return InkWell(
       key: const ValueKey('turn-activity-summary'),
       onTap: !hasExpandedDetails
@@ -363,68 +503,13 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              key: const ValueKey('turn-activity-summary-row'),
-              children: [
-                if (hasExpandedDetails) ...[
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_down
-                        : Icons.keyboard_arrow_right,
-                    size: 12,
-                    color: context.tcPalette.muted,
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                Icon(
-                  latestTool == null
-                      ? Icons.difference_outlined
-                      : toolIcon(latestTool.name, latestTool.input),
-                  size: 12,
-                  color: titleColor,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: toolLoopActive
-                      ? _RunningToolRevealText(
-                          collapsedLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: responsiveToolCallFontSize(context),
-                            fontWeight: tcAppFontWeight,
-                            letterSpacing: 0,
-                          ),
-                        )
-                      : Text(
-                          collapsedLabel,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: titleColor,
-                            fontSize: responsiveToolCallFontSize(context),
-                            fontWeight: tcAppFontWeight,
-                            letterSpacing: 0,
-                          ),
-                        ),
-                ),
-                if (running && widget.onStopRunningTool != null) ...[
-                  const SizedBox(width: 6),
-                  _ToolStopButton(onStop: widget.onStopRunningTool!),
-                ] else if (controls != null) ...[
-                  const SizedBox(width: 6),
-                  _TurnChangeSummaryButton(controls: controls),
-                ] else if (!running && latestTool == null) ...[
-                  const SizedBox(width: 8),
-                  Icon(
-                    success ? Icons.check_rounded : Icons.circle,
-                    size: success ? 11 : 5,
-                    color: statusColor,
-                  ),
-                ],
-              ],
-            ),
+            if (toolLoopActive)
+              summaryRow
+            else
+              CompactSummaryBlurryReveal(
+                revealKey: summaryRevealKey,
+                child: summaryRow,
+              ),
             if ((controls?.error.trim().isNotEmpty ?? false)) ...[
               const SizedBox(height: 6),
               Text(

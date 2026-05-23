@@ -3163,6 +3163,7 @@ const _providerTypeOptions = [
   'codex',
   'xai',
   'dashscope',
+  'deepseek',
 ];
 
 const _providerAuthOptions = [
@@ -3297,6 +3298,22 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     configured: false,
     local: false,
     priority: 55,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'deepseek',
+    label: 'DeepSeek',
+    type: 'deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 50,
     secretConfigured: false,
     secretSource: '',
   ));
@@ -3528,6 +3545,8 @@ List<String> _defaultModelTemplates(String providerId) {
       return const ['grok-4', 'grok-code'];
     case 'dashscope':
       return const ['qwen-plus', 'qwen-coder-plus'];
+    case 'deepseek':
+      return const ['deepseek-chat', 'deepseek-reasoner'];
     default:
       return const ['model-name'];
   }
@@ -3545,6 +3564,8 @@ String _providerDisplayFamily(_ProviderDraft provider) {
       return 'Grok';
     case 'dashscope':
       return 'Qwen';
+    case 'deepseek':
+      return 'DeepSeek';
     case 'vmlx':
       return 'MLX';
     default:
@@ -3568,6 +3589,8 @@ Color _providerBrandColor(String providerId) {
       return const Color(0xff1f1f1f);
     case 'dashscope':
       return const Color(0xff5b6cff);
+    case 'deepseek':
+      return const Color(0xff2563eb);
     case 'codex':
       return const Color(0xff10a37f);
     default:
