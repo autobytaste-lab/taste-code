@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "name": "invalid-ui-tool-reference",
+  "version": "1.0.0",
+  "description": "Invalid fixture with unknown UI tool.",
+  "tools": [],
+  "ui": {
+    "rightSidebarTabs": [
+      {"id":"bad","title":"Bad","tool":"missing_tool"}
+    ]
+  }
+}

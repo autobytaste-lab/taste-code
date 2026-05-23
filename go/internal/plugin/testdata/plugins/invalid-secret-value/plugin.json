@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "name": "invalid-secret-value",
+  "version": "1.0.0",
+  "description": "Invalid fixture with secret value.",
+  "mcpServers": {
+    "demo": {
+      "transport": "stdio",
+      "command": "npx",
+      "env": {
+        "DEMO_TOKEN": {
+          "secret": true,
+          "required": true,
+          "scope": "user",
+          "value": "must-not-be-here"
+        }
+      },
+      "smokeTests": [{"name":"status","tool":"demo_status","expect":{"success":true}}]
+    }
+  }
+}
