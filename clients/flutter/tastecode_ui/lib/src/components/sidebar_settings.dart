@@ -1023,6 +1023,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
     Map<String, dynamic> agentModelRouting,
+    ActiveRuntimeSettings activeRuntime,
   ) async {
     final current =
         widget.settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
@@ -1030,6 +1031,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       teamAgent: current.teamAgent,
       monitor: current.monitor,
       tailscale: current.tailscale,
+      activeRuntime: activeRuntime,
       agentModelRouting: agentModelRouting,
       providers: providers,
       models: models,

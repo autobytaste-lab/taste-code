@@ -85,6 +85,10 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 	localConversationDisplay := firstNonEmptyString(localEndpoint.ConversationDisplay, "lmstudio")
 	vmlxConversationDisplay := firstNonEmptyString(vmlxEndpoint.ConversationDisplay, "lmstudio")
 	openAIConversationDisplay := firstNonEmptyString(openAIEndpoint.ConversationDisplay, "codex")
+	codexEnabled := providerChoiceEnabled(cfg, "codex")
+	localEnabled := providerChoiceEnabled(cfg, "local")
+	vmlxEnabled := providerChoiceEnabled(cfg, "vmlx")
+	openAIEnabled := providerChoiceEnabled(cfg, "openai")
 
 	choices := []commandspkg.ProviderChoice{
 		{
@@ -97,7 +101,8 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			OpenAIAPI:           codexOpenAIAPI,
 			Auth:                "oauth",
 			ConversationDisplay: codexConversationDisplay,
-			Available:           codexStatus.Valid,
+			Enabled:             codexEnabled,
+			Available:           codexEnabled && codexStatus.Valid,
 			Active:              activeID == "codex",
 			Detail:              codexDetail,
 		},
@@ -112,7 +117,8 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			Auth:                "none",
 			Local:               true,
 			ConversationDisplay: localConversationDisplay,
-			Available:           true,
+			Enabled:             localEnabled,
+			Available:           localEnabled,
 			Active:              activeID == "local",
 			Detail:              "OpenAI-compatible local endpoint",
 		},
@@ -127,7 +133,8 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			Auth:                "none",
 			Local:               true,
 			ConversationDisplay: vmlxConversationDisplay,
-			Available:           true,
+			Enabled:             vmlxEnabled,
+			Available:           vmlxEnabled,
 			Active:              activeID == "vmlx",
 			Detail:              "vMLX local OpenAI-compatible endpoint",
 		},
@@ -141,7 +148,8 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			OpenAIAPI:           openAIAPI,
 			Auth:                "api_key",
 			ConversationDisplay: openAIConversationDisplay,
-			Available:           openAIKeyReady,
+			Enabled:             openAIEnabled,
+			Available:           openAIEnabled && openAIKeyReady,
 			Active:              activeID == "openai",
 			Detail:              openAIDetail,
 		},
@@ -174,12 +182,31 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			Auth:                auth,
 			Local:               endpoint.Local,
 			ConversationDisplay: providerConversationDisplayForEndpoint(id, endpoint),
+			Enabled:             enabled,
 			Available:           enabled,
 			Active:              activeID == normalizeProviderChoiceID(id),
 			Detail:              "configured provider profile",
 		})
 	}
 	return choices
+}
+
+// providerChoiceEnabled reports whether the provider is enabled in config. Before a provider
+// registry exists, built-ins stay enabled for compatibility. Once Brain provider settings exist,
+// missing built-in entries are treated as disabled because the Brain page shows those templates as
+// disabled unless they are explicitly saved.
+func providerChoiceEnabled(cfg *config.RuntimeConfig, id string) bool {
+	if cfg == nil || len(cfg.FeatureConfig.Providers) == 0 {
+		return true
+	}
+	endpoint, ok := cfg.FeatureConfig.Providers[id]
+	if !ok {
+		return false
+	}
+	if endpoint.Enabled == nil {
+		return true
+	}
+	return *endpoint.Enabled
 }
 
 // providerConversationDisplayForEndpoint implements the provider conversation display for

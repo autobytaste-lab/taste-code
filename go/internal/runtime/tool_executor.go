@@ -586,10 +586,12 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 		return "", fmt.Errorf("grep_search requires a pattern")
 	}
 
+	policy := applySearchPolicyToGrepInput(t.baseDir, &grepInput)
 	output, err := t.fileOps.GrepSearch(&grepInput)
 	if err != nil {
 		return "", err
 	}
+	applySearchPolicyToGrepOutput(policy, output)
 	result, _ := toJSON(output)
 	return result, nil
 }

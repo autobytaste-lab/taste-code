@@ -21,6 +21,7 @@ import (
 	acpxpkg "github.com/autobytaste-lab/tastecode-go/internal/acpx"
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/cli"
+	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
@@ -36,6 +37,34 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
+
+func TestReplProviderChoicesDisableMissingBuiltinsWhenProviderRegistryExists(t *testing.T) {
+	cfg := &config.RuntimeConfig{}
+	cfg.FeatureConfig.Providers = map[string]config.ProviderEndpointConfig{
+		"deepseek": {
+			Type:      "deepseek",
+			BaseURL:   "https://api.deepseek.com/v1",
+			OpenAIAPI: "chat_completions",
+		},
+	}
+
+	choices := replProviderChoices(cfg, nil, "", "")
+	byID := map[string]commandspkg.ProviderChoice{}
+	for _, choice := range choices {
+		byID[choice.ID] = choice
+	}
+
+	for _, id := range []string{"local", "vmlx", "openai"} {
+		choice := byID[id]
+		if choice.Enabled || choice.Available {
+			t.Fatalf("%s should be disabled when absent from provider registry: %+v", id, choice)
+		}
+	}
+	deepseek := byID["deepseek"]
+	if !deepseek.Enabled || !deepseek.Available {
+		t.Fatalf("configured provider should remain enabled: %+v", deepseek)
+	}
+}
 
 // validLegacySessionJSONL returns a minimal legacy-format JSON session file
 // that LoadFromPath can parse (has "session_id", "version", "messages").

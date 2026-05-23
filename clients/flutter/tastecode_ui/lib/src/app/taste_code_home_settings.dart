@@ -231,9 +231,12 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       _setHomeState(() {
         _settings = settings;
         _session = _session?.copyWith(permissionMode: settings.permissionMode);
+        final warningText = settings.warnings.join('\n').toLowerCase();
         _status = settings.restartRequired
             ? 'runtime settings saved; restart required'
-            : 'runtime settings saved';
+            : warningText.contains('restart')
+                ? 'runtime settings saved; restart may be required'
+                : 'runtime settings saved';
       });
       unawaited(_loadProviders());
       unawaited(_loadWorkspacePanels());
@@ -254,6 +257,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
     Map<String, dynamic> agentModelRouting,
+    ActiveRuntimeSettings activeRuntime,
   ) async {
     final current =
         _settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
@@ -261,6 +265,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       teamAgent: current.teamAgent,
       monitor: current.monitor,
       tailscale: current.tailscale,
+      activeRuntime: activeRuntime,
       agentModelRouting: agentModelRouting,
       providers: providers,
       models: models,
@@ -271,6 +276,11 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     });
     try {
       await _saveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
+      await _loadProviders();
+      if (!mounted) {
+        return;
+      }
+      _syncReusableChatModelRouteWithProviderManager();
     } finally {
       if (mounted) {
         _setHomeState(() {
@@ -278,6 +288,18 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         });
       }
     }
+  }
+
+  void _syncReusableChatModelRouteWithProviderManager() {
+    final route = _currentGlobalModelRoute();
+    _setHomeState(() {
+      for (final chat in _chats) {
+        if (chat.isReusableEmptyChat) {
+          chat.modelRoute = route;
+        }
+      }
+      _status = 'provider settings saved';
+    });
   }
 
   String get _activePermissionMode {
@@ -361,6 +383,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         _modelLoading = false;
         _modelError = modelError;
       });
+      await _normalizeSelectedProviderAfterProviderLoad(providers);
     } catch (error) {
       if (!mounted) {
         return;
@@ -374,9 +397,50 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
+  Future<void> _normalizeSelectedProviderAfterProviderLoad(
+    List<RuntimeProviderChoice> providers,
+  ) async {
+    if (!mounted) {
+      return;
+    }
+    final preferred = preferredEnabledProviderChoice(
+      providers,
+      _session,
+      defaultProvider:
+          _settings?.workspace.settings.activeRuntime.defaultProvider ?? '',
+    );
+    if (preferred == null) {
+      if ((_session?.provider.trim().isEmpty ?? true) &&
+          (_session?.model.trim().isEmpty ?? true)) {
+        return;
+      }
+      _setHomeState(() {
+        final session = _session;
+        if (session != null) {
+          _session = session.copyWith(provider: '', model: '');
+        }
+        _status = 'No enabled LLM providers. Enable a provider in Settings.';
+      });
+      return;
+    }
+    if (sessionUsesProviderChoice(_session, preferred)) {
+      return;
+    }
+    if (!preferred.available) {
+      _setHomeState(() {
+        _status = preferred.detail.trim().isEmpty
+            ? '${preferred.label} unavailable'
+            : preferred.detail;
+      });
+      return;
+    }
+    await _switchProvider(preferred, refreshProviders: false);
+  }
+
   Future<void> _switchProvider(
     RuntimeProviderChoice choice, {
     String? model,
+    bool refreshProviders = true,
   }) async {
     if (!choice.available) {
       if (model == null && choice.canReauthorizeOAuth) {
@@ -424,7 +488,9 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         _modelLoading = false;
         _status = model == null ? 'provider switched' : 'model switched';
       });
-      unawaited(_loadProviders());
+      if (refreshProviders) {
+        unawaited(_loadProviders());
+      }
     } catch (error) {
       if (!mounted) {
         return;

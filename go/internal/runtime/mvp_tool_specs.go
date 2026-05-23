@@ -108,6 +108,7 @@ func mvpToolSpecs() []ToolSpec {
 					"path":        map[string]interface{}{"type": "string", "description": "Absolute directory or file path to search. Convert repo-relative paths to absolute paths before calling this tool."},
 					"glob":        map[string]interface{}{"type": "string"},
 					"output_mode": map[string]interface{}{"type": "string"},
+					"intent":      searchIntentSchema(),
 					"-B":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-A":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-C":          map[string]interface{}{"type": "integer", "minimum": 0},
@@ -134,6 +135,7 @@ func mvpToolSpecs() []ToolSpec {
 					"path":        map[string]interface{}{"type": "string", "description": "Absolute directory or file path to search. Convert repo-relative paths to absolute paths before calling this tool."},
 					"glob":        map[string]interface{}{"type": "string"},
 					"output_mode": map[string]interface{}{"type": "string"},
+					"intent":      searchIntentSchema(),
 					"-B":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-A":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-C":          map[string]interface{}{"type": "integer", "minimum": 0},
@@ -1484,6 +1486,22 @@ func mvpToolSpecs() []ToolSpec {
 		{Name: "browser_type", Description: "Type text into a non-password browser input selected by CSS selector.", RequiredPermission: PermissionDangerFull, InputSchema: map[string]interface{}{"type": "object", "required": []string{"selector", "text"}, "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "selector": map[string]interface{}{"type": "string"}, "text": map[string]interface{}{"type": "string"}, "clear": map[string]interface{}{"type": "boolean"}}, "additionalProperties": false}},
 		{Name: "browser_press", Description: "Send a keyboard key press to the active browser page.", RequiredPermission: PermissionDangerFull, InputSchema: map[string]interface{}{"type": "object", "required": []string{"key"}, "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}, "key": map[string]interface{}{"type": "string"}}, "additionalProperties": false}},
 		{Name: "browser_close", Description: "Close a browser automation session and remove its temporary profile.", RequiredPermission: PermissionWorkspaceWrite, InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{"session_id": map[string]interface{}{"type": "string"}}, "additionalProperties": false}},
+	}
+}
+
+func searchIntentSchema() map[string]interface{} {
+	return map[string]interface{}{
+		"type": "string",
+		"enum": []string{
+			string(SearchIntentCode),
+			string(SearchIntentDocs),
+			string(SearchIntentTests),
+			string(SearchIntentSessions),
+			string(SearchIntentLogs),
+			string(SearchIntentGenerated),
+			string(SearchIntentAll),
+		},
+		"description": "Search intent. Defaults to code, which excludes sessions, logs, generated files, build outputs, and dependency folders.",
 	}
 }
 

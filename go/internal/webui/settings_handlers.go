@@ -40,6 +40,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Settings != nil {
+			activeRuntimeUpdate := activeRuntimeSettingsPresent(req.Settings.ActiveRuntime)
 			view, err := config.SaveWorkspaceSettingsPatch(s.cfg.CWD, config.WorkspaceSettingsPatch{Settings: *req.Settings})
 			if err != nil {
 				if validation, ok := err.(*config.WorkspaceSettingsValidationError); ok {
@@ -48,6 +49,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				}
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
+			}
+			if activeRuntimeUpdate {
+				s.applyActiveRuntimeSettings(view)
 			}
 			writeJSON(w, http.StatusOK, s.settingsResponseFromWorkspaceView(view))
 			return
@@ -198,6 +202,7 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 		resp.Settings = view.Settings
 		resp.Secrets = view.Secrets
 		resp.RestartRequired = view.RestartRequired
+		resp.Warnings = append(resp.Warnings, view.Warnings...)
 		resp.SchemaVersion = view.SchemaVersion
 		resp.ParseError = view.ParseError
 	}
@@ -217,6 +222,61 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 		resp.UserRawJSON = config.RedactWorkspaceSettingsJSON(raw)
 	}
 	return resp
+}
+
+// activeRuntimeSettingsPresent reports whether a structured settings request is updating
+// top-level runtime provider defaults.
+func activeRuntimeSettingsPresent(active config.ActiveRuntimeSettingsView) bool {
+	return strings.TrimSpace(active.DefaultProvider) != "" ||
+		strings.TrimSpace(active.Model) != "" ||
+		strings.TrimSpace(active.BaseURL) != "" ||
+		strings.TrimSpace(active.OpenAIAPI) != "" ||
+		strings.TrimSpace(active.ConversationDisplay) != "" ||
+		strings.TrimSpace(active.APIKeyEnv) != "" ||
+		strings.TrimSpace(active.Auth) != "" ||
+		strings.TrimSpace(active.OAuthProvider) != "" ||
+		strings.TrimSpace(active.OAuthTokenEnv) != "" ||
+		strings.TrimSpace(active.OAuthTokenPath) != ""
+}
+
+// Server.applyActiveRuntimeSettings attempts to switch the current runtime after the settings
+// file has been persisted. Persistence remains authoritative if live apply fails.
+func (s *Server) applyActiveRuntimeSettings(view *config.WorkspaceSettingsView) {
+	if view == nil {
+		return
+	}
+	active := view.Settings.ActiveRuntime
+	if !activeRuntimeSettingsPresent(active) {
+		return
+	}
+	if s.cfg.SwitchProvider == nil {
+		appendWorkspaceSettingsWarning(view, "active runtime settings saved; restart required to apply them")
+		view.RestartRequired = true
+		return
+	}
+	result, err := s.cfg.SwitchProvider(ProviderSwitchRequest{
+		ID:      strings.TrimSpace(active.DefaultProvider),
+		Model:   strings.TrimSpace(active.Model),
+		BaseURL: strings.TrimSpace(active.BaseURL),
+	})
+	if err != nil {
+		appendWorkspaceSettingsWarning(view, fmt.Sprintf("active runtime settings saved; restart may be required: %v", err))
+		view.RestartRequired = true
+		return
+	}
+	s.applyProviderResult(result)
+	view.RestartRequired = false
+}
+
+// appendWorkspaceSettingsWarning records a warning on both the response and the active runtime
+// view so clients can surface it wherever they already read settings data.
+func appendWorkspaceSettingsWarning(view *config.WorkspaceSettingsView, warning string) {
+	warning = strings.TrimSpace(warning)
+	if warning == "" {
+		return
+	}
+	view.Warnings = append(view.Warnings, warning)
+	view.Settings.ActiveRuntime.Warnings = append(view.Settings.ActiveRuntime.Warnings, warning)
 }
 
 // Server.saveRawSettings implements the save raw settings operation for the Server receiver.

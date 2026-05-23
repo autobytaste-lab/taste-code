@@ -120,20 +120,24 @@ type GlobSearchOutput struct {
 
 // GrepSearchInput is the parameters accepted by the grep-style search tool.
 type GrepSearchInput struct {
-	Pattern         string  `json:"pattern"`
-	Path            *string `json:"path,omitempty"`
-	Glob            *string `json:"glob,omitempty"`
-	OutputMode      *string `json:"output_mode,omitempty"`
-	Before          *uint   `json:"-B,omitempty"`
-	After           *uint   `json:"-A,omitempty"`
-	ContextShort    *uint   `json:"-C,omitempty"`
-	Context         *uint   `json:"context,omitempty"`
-	LineNumbers     *bool   `json:"-n,omitempty"`
-	CaseInsensitive *bool   `json:"-i,omitempty"`
-	FileType        *string `json:"type,omitempty"`
-	HeadLimit       *uint   `json:"head_limit,omitempty"`
-	Offset          *uint   `json:"offset,omitempty"`
-	Multiline       *bool   `json:"multiline,omitempty"`
+	Pattern                   string   `json:"pattern"`
+	Path                      *string  `json:"path,omitempty"`
+	Glob                      *string  `json:"glob,omitempty"`
+	OutputMode                *string  `json:"output_mode,omitempty"`
+	Intent                    string   `json:"intent,omitempty"`
+	Before                    *uint    `json:"-B,omitempty"`
+	After                     *uint    `json:"-A,omitempty"`
+	ContextShort              *uint    `json:"-C,omitempty"`
+	Context                   *uint    `json:"context,omitempty"`
+	LineNumbers               *bool    `json:"-n,omitempty"`
+	CaseInsensitive           *bool    `json:"-i,omitempty"`
+	FileType                  *string  `json:"type,omitempty"`
+	HeadLimit                 *uint    `json:"head_limit,omitempty"`
+	Offset                    *uint    `json:"offset,omitempty"`
+	Multiline                 *bool    `json:"multiline,omitempty"`
+	ExcludeGlobs              []string `json:"-"`
+	IncludeGlobs              []string `json:"-"`
+	IncludeDefaultSkippedDirs bool     `json:"-"`
 }
 
 // GrepSearchOutput is the result payload returned by the grep-style search tool.
@@ -146,6 +150,7 @@ type GrepSearchOutput struct {
 	NumMatches    *uint    `json:"numMatches,omitempty"`
 	AppliedLimit  *uint    `json:"appliedLimit,omitempty"`
 	AppliedOffset *uint    `json:"appliedOffset,omitempty"`
+	Note          *string  `json:"note,omitempty"`
 }
 
 // ReadFile reads and returns the contents of a file with binary detection and size limits.
@@ -449,7 +454,7 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 
 	// Collect candidate files. Apply path-level filters during the walk so
 	// large workspaces avoid building and re-filtering a full file list.
-	filtered, err := f.collectSearchFiles(basePath, globFilter, fileType)
+	filtered, err := f.collectSearchFiles(basePath, globFilter, fileType, input.ExcludeGlobs, input.IncludeGlobs, input.IncludeDefaultSkippedDirs)
 	if err != nil {
 		return nil, fmt.Errorf("collect search files: %w", err)
 	}
@@ -696,7 +701,7 @@ func pathWithinBase(path, base string) bool {
 }
 
 // collectSearchFiles walks the base directory and returns all file paths.
-func (f *FileOps) collectSearchFiles(basePath string, globFilter glob.Glob, fileType *string) ([]string, error) {
+func (f *FileOps) collectSearchFiles(basePath string, globFilter glob.Glob, fileType *string, excludeGlobs []string, includeGlobs []string, includeDefaultSkippedDirs bool) ([]string, error) {
 	info, err := os.Stat(basePath)
 	if err != nil {
 		return nil, fmt.Errorf("stat search path: %w", err)
@@ -709,9 +714,21 @@ func (f *FileOps) collectSearchFiles(basePath string, globFilter glob.Glob, file
 				return nil // skip errors during walk
 			}
 			if info.IsDir() {
-				if path != basePath && shouldSkipSearchDir(info.Name()) {
+				if path != basePath && shouldAlwaysSkipSearchDir(info.Name()) {
 					return filepath.SkipDir
 				}
+				if path != basePath && !includeDefaultSkippedDirs && shouldSkipSearchDir(info.Name()) {
+					return filepath.SkipDir
+				}
+				if path != basePath && f.matchesSearchPolicyGlobs(basePath, path, excludeGlobs) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if f.matchesSearchPolicyGlobs(basePath, path, excludeGlobs) {
+				return nil
+			}
+			if len(includeGlobs) > 0 && !f.matchesSearchPolicyGlobs(basePath, path, includeGlobs) {
 				return nil
 			}
 			if f.matchesFilters(basePath, path, globFilter, fileType) {
@@ -722,6 +739,12 @@ func (f *FileOps) collectSearchFiles(basePath string, globFilter glob.Glob, file
 		return files, err
 	}
 
+	if f.matchesSearchPolicyGlobs(filepath.Dir(basePath), basePath, excludeGlobs) {
+		return nil, nil
+	}
+	if len(includeGlobs) > 0 && !f.matchesSearchPolicyGlobs(filepath.Dir(basePath), basePath, includeGlobs) {
+		return nil, nil
+	}
 	if !f.matchesFilters(filepath.Dir(basePath), basePath, globFilter, fileType) {
 		return nil, nil
 	}
@@ -752,14 +775,70 @@ func (f *FileOps) matchesFilters(basePath, path string, globFilter glob.Glob, fi
 	return true
 }
 
+func (f *FileOps) matchesSearchPolicyGlobs(basePath, path string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+	candidates := []string{
+		filepath.ToSlash(path),
+		filepath.ToSlash(filepath.Clean(path)),
+		filepath.ToSlash(filepath.Base(path)),
+	}
+	if rel, err := filepath.Rel(basePath, path); err == nil {
+		candidates = append(candidates, filepath.ToSlash(rel))
+	}
+	if rel, err := filepath.Rel(f.baseDir, path); err == nil {
+		candidates = append(candidates, filepath.ToSlash(rel))
+	}
+
+	for _, pattern := range patterns {
+		pattern = filepath.ToSlash(strings.TrimSpace(pattern))
+		if pattern == "" {
+			continue
+		}
+		for _, candidate := range candidates {
+			if matchesSearchPolicyPattern(pattern, candidate) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func matchesSearchPolicyPattern(pattern, candidate string) bool {
+	if matched, err := doublestar.PathMatch(pattern, candidate); err == nil && matched {
+		return true
+	}
+	if strings.HasPrefix(pattern, "**/") {
+		trimmed := strings.TrimPrefix(pattern, "**/")
+		if matched, err := doublestar.PathMatch(trimmed, candidate); err == nil && matched {
+			return true
+		}
+	}
+	if strings.HasSuffix(pattern, "/**") {
+		dirPattern := strings.TrimSuffix(pattern, "/**")
+		if matched, err := doublestar.PathMatch(dirPattern, candidate); err == nil && matched {
+			return true
+		}
+		if strings.HasPrefix(candidate, strings.TrimSuffix(dirPattern, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // shouldSkipSearchDir implements the should skip search dir operation.
 func shouldSkipSearchDir(name string) bool {
 	switch name {
-	case ".git", ".hg", ".svn", "node_modules", ".next", ".cache", "dist", "build", "target":
+	case ".hg", ".svn", "node_modules", ".next", ".cache", "dist", "build", "target":
 		return true
 	default:
 		return false
 	}
+}
+
+func shouldAlwaysSkipSearchDir(name string) bool {
+	return name == ".git"
 }
 
 type grepFileOptions struct {

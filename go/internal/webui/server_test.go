@@ -1305,8 +1305,8 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 		Provider: "local",
 		ProviderChoices: func() []ProviderChoice {
 			return []ProviderChoice{
-				{ID: "local", Label: "local", Provider: "openai-compatible", Model: "qwopus", Available: true, Active: active == "local"},
-				{ID: "codex", Label: "codex", Provider: "openai", Model: "gpt-5.5", Auth: "oauth", Available: true, Active: active == "codex"},
+				{ID: "local", Label: "local", Provider: "openai-compatible", Model: "qwopus", Enabled: true, Available: true, Active: active == "local"},
+				{ID: "codex", Label: "codex", Provider: "openai", Model: "gpt-5.5", Auth: "oauth", Enabled: true, Available: true, Active: active == "codex"},
 			}
 		},
 		SwitchProvider: func(req ProviderSwitchRequest) (ProviderSwitchResult, error) {
@@ -1388,6 +1388,35 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 		t.Fatalf("fetched models = %+v, want alpha,beta without error", fetched)
 	}
 
+	lmStudioServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/models" {
+			t.Fatalf("lmstudio model path = %q, want /api/v1/models", r.URL.Path)
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"data": []map[string]string{
+				{"id": "local-alpha"},
+			},
+		})
+	}))
+	defer lmStudioServer.Close()
+	lmStudioReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/providers/models",
+		strings.NewReader(`{"id":"local","type":"openai-compatible","baseUrl":`+strconv.Quote(lmStudioServer.URL)+`,"openAIAPI":"lmstudio","auth":"none"}`),
+	)
+	lmStudioRec := httptest.NewRecorder()
+	handler.ServeHTTP(lmStudioRec, lmStudioReq)
+	if lmStudioRec.Code != http.StatusOK {
+		t.Fatalf("lmstudio fetch status = %d, want 200: %s", lmStudioRec.Code, lmStudioRec.Body.String())
+	}
+	var lmStudioFetched providerModelsResponse
+	if err := json.NewDecoder(lmStudioRec.Body).Decode(&lmStudioFetched); err != nil {
+		t.Fatalf("decode lmstudio fetched models: %v", err)
+	}
+	if lmStudioFetched.Error != "" || strings.Join(lmStudioFetched.Models, ",") != "local-alpha" {
+		t.Fatalf("lmstudio fetched models = %+v, want local-alpha without error", lmStudioFetched)
+	}
+
 	postReq := httptest.NewRequest(http.MethodPost, "/api/providers/switch", strings.NewReader(`{"id":"codex"}`))
 	postRec := httptest.NewRecorder()
 	handler.ServeHTTP(postRec, postReq)
@@ -1411,6 +1440,58 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	}
 	if session.Provider != "codex" || session.Model != "gpt-5.5" || session.ContextMax != 256000 {
 		t.Fatalf("session not updated after provider switch: %+v", session)
+	}
+}
+
+// TestProvidersEndpointOverlaysWorkspaceProviderEnabledState verifies that the provider
+// switcher response follows the latest Brain provider settings.
+func TestProvidersEndpointOverlaysWorkspaceProviderEnabledState(t *testing.T) {
+	dir := t.TempDir()
+	settingsDir := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(`{
+		"providers": {
+			"local": {"type":"openai-compatible","enabled":false,"baseURL":"http://localhost:1234/v1"},
+			"deepseek": {"type":"deepseek","enabled":true,"baseURL":"https://api.deepseek.com/v1","auth":"api_key","openAIAPI":"chat_completions"}
+		}
+	}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    dir,
+		ProviderChoices: func() []ProviderChoice {
+			return []ProviderChoice{
+				{ID: "local", Label: "local", Provider: "openai-compatible", Model: "qwopus", Enabled: true, Available: true, Active: true},
+			}
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/providers", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body providersResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode providers: %v", err)
+	}
+	byID := map[string]ProviderChoice{}
+	for _, provider := range body.Providers {
+		byID[provider.ID] = provider
+	}
+	if byID["local"].Enabled || byID["local"].Available {
+		t.Fatalf("local provider should be disabled by workspace settings: %+v", byID["local"])
+	}
+	deepseek, ok := byID["deepseek"]
+	if !ok || !deepseek.Enabled || !deepseek.Available || deepseek.Type != "deepseek" {
+		t.Fatalf("deepseek provider should be added from workspace settings: %+v", deepseek)
+	}
+	if body.Active.ID != "deepseek" {
+		t.Fatalf("active provider should fall back to enabled provider, got %+v", body.Active)
 	}
 }
 
@@ -7189,6 +7270,98 @@ func TestSettingsEndpointStructuredSavePersistsAndRequiresRestart(t *testing.T) 
 	}
 	if !strings.Contains(string(data), `"custom": true`) || !strings.Contains(string(data), `"token": "secret"`) || !strings.Contains(string(data), `"laneCount": 4`) {
 		t.Fatalf("structured save did not preserve/merge settings: %s", data)
+	}
+}
+
+// TestSettingsEndpointActiveRuntimeSaveAppliesAfterPersist verifies the behavior covered by
+// settings endpoint active runtime save applies after persist.
+func TestSettingsEndpointActiveRuntimeSaveAppliesAfterPersist(t *testing.T) {
+	dir := t.TempDir()
+	settingsDir := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(`{"custom":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var switched ProviderSwitchRequest
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: filepath.Join(dir, ".tastecode"),
+		SwitchProvider: func(req ProviderSwitchRequest) (ProviderSwitchResult, error) {
+			switched = req
+			return ProviderSwitchResult{ID: req.ID, Provider: req.ID, Model: req.Model, BaseURL: req.BaseURL}, nil
+		},
+	})
+	payload := `{"settings":{"teamAgent":{"laneCount":3,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"activeRuntime":{"defaultProvider":"deepseek","model":"deepseek-chat"},"providers":{"deepseek":{"type":"deepseek","enabled":true,"baseURL":"https://api.deepseek.com/v1","auth":"api_key","openAIAPI":"chat_completions"}},"models":{"deepseek_chat":{"provider":"deepseek","model":"deepseek-chat","enabled":true}}}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if body.RestartRequired {
+		t.Fatalf("successful live apply should clear restartRequired: %+v", body)
+	}
+	if switched.ID != "deepseek" || switched.Model != "deepseek-chat" || switched.BaseURL != "https://api.deepseek.com/v1" {
+		t.Fatalf("switch not called with active runtime: %+v", switched)
+	}
+	data, err := os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"custom": true`) || !strings.Contains(string(data), `"defaultProvider": "deepseek"`) {
+		t.Fatalf("settings not persisted before apply: %s", data)
+	}
+}
+
+// TestSettingsEndpointActiveRuntimeLiveApplyFailureReturnsWarning verifies the behavior covered
+// by settings endpoint active runtime live apply failure returns warning.
+func TestSettingsEndpointActiveRuntimeLiveApplyFailureReturnsWarning(t *testing.T) {
+	dir := t.TempDir()
+	settingsDir := filepath.Join(dir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(`{"custom":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        dir,
+		ConfigHome: filepath.Join(dir, ".tastecode"),
+		SwitchProvider: func(req ProviderSwitchRequest) (ProviderSwitchResult, error) {
+			return ProviderSwitchResult{}, fmt.Errorf("provider unavailable")
+		},
+	})
+	payload := `{"settings":{"teamAgent":{"laneCount":3,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"activeRuntime":{"defaultProvider":"deepseek","model":"deepseek-chat"},"providers":{"deepseek":{"type":"deepseek","enabled":true,"baseURL":"https://api.deepseek.com/v1","auth":"api_key","openAIAPI":"chat_completions"}},"models":{"deepseek_chat":{"provider":"deepseek","model":"deepseek-chat","enabled":true}}}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if !body.RestartRequired {
+		t.Fatalf("live apply failure should require restart: %+v", body)
+	}
+	if !strings.Contains(strings.Join(body.Warnings, "\n"), "restart may be required") {
+		t.Fatalf("warnings should mention restart: %+v", body.Warnings)
+	}
+	data, err := os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"defaultProvider": "deepseek"`) || !strings.Contains(string(data), `"model": "deepseek-chat"`) {
+		t.Fatalf("settings should remain persisted after live apply failure: %s", data)
 	}
 }
 

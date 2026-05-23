@@ -193,6 +193,7 @@ func webProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialLo
 			Auth:                choice.Auth,
 			Local:               choice.Local,
 			ConversationDisplay: choice.ConversationDisplay,
+			Enabled:             choice.Enabled || choice.Available,
 			Available:           choice.Available,
 			Active:              choice.Active,
 			Detail:              choice.Detail,

@@ -18,6 +18,7 @@ class _ProviderManagerPage extends StatelessWidget {
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
     Map<String, dynamic> agentModelRouting,
+    ActiveRuntimeSettings activeRuntime,
   ) onSave;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)
       onFetchModels;
@@ -83,6 +84,7 @@ class _ProviderSettingsPanel extends StatefulWidget {
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
     Map<String, dynamic> agentModelRouting,
+    ActiveRuntimeSettings activeRuntime,
   ) onSave;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)?
       onFetchModels;
@@ -256,6 +258,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       setState(() {});
       return;
     }
+    final activeRuntime = widget.settings.activeRuntime;
     final providers = <String, dynamic>{};
     for (final provider in _providers) {
       if (!provider.shouldPersist) {
@@ -277,6 +280,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         existing: widget.settings.agentModelRouting,
         drafts: _roleDrafts,
       ),
+      activeRuntime,
     );
     if (!mounted) {
       return;
@@ -435,8 +439,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     return [
       provider.id,
       provider.type,
+      provider.openAIAPI,
       provider.auth,
       provider.apiKeyEnv,
+      provider.oauthProvider,
+      provider.oauthTokenEnv,
+      provider.oauthTokenPath,
       baseUrl,
     ].join('\u0000');
   }
@@ -478,8 +486,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         id: provider.id,
         type: provider.type,
         baseUrl: baseUrl,
+        openAIAPI: provider.openAIAPI,
         auth: provider.auth,
         apiKeyEnv: provider.apiKeyEnv,
+        oauthProvider: provider.oauthProvider,
+        oauthTokenEnv: provider.oauthTokenEnv,
+        oauthTokenPath: provider.oauthTokenPath,
         model: _firstModelForProvider(provider.id),
       ));
       if (!mounted) {
@@ -673,6 +685,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                         type == 'openai-compatible' ? 'lmstudio' : 'auto',
                     auth: auth,
                     apiKeyEnv: '',
+                    oauthProvider: '',
+                    oauthTokenEnv: '',
+                    oauthTokenPath: '',
                     enabled: true,
                     configured: true,
                     local: type == 'openai-compatible',
@@ -3043,6 +3058,9 @@ class _ProviderDraft {
     required this.conversationDisplay,
     required this.auth,
     required this.apiKeyEnv,
+    required this.oauthProvider,
+    required this.oauthTokenEnv,
+    required this.oauthTokenPath,
     required this.enabled,
     required this.configured,
     required this.local,
@@ -3059,6 +3077,9 @@ class _ProviderDraft {
   String conversationDisplay;
   String auth;
   String apiKeyEnv;
+  String oauthProvider;
+  String oauthTokenEnv;
+  String oauthTokenPath;
   bool enabled;
   bool configured;
   bool local;
@@ -3066,7 +3087,8 @@ class _ProviderDraft {
   bool secretConfigured;
   String secretSource;
 
-  bool get shouldPersist => configured || enabled;
+  bool get shouldPersist =>
+      configured || enabled || _defaultProviderTemplateIds.contains(id);
 
   Color get statusColor {
     if (!enabled) {
@@ -3101,6 +3123,15 @@ class _ProviderDraft {
     }
     if (apiKeyEnv.trim().isNotEmpty) {
       out['apiKeyEnv'] = apiKeyEnv.trim();
+    }
+    if (oauthProvider.trim().isNotEmpty) {
+      out['oauthProvider'] = oauthProvider.trim();
+    }
+    if (oauthTokenEnv.trim().isNotEmpty) {
+      out['oauthTokenEnv'] = oauthTokenEnv.trim();
+    }
+    if (oauthTokenPath.trim().isNotEmpty) {
+      out['oauthTokenPath'] = oauthTokenPath.trim();
     }
     if (local) {
       out['local'] = true;
@@ -3166,6 +3197,17 @@ const _providerTypeOptions = [
   'deepseek',
 ];
 
+const _defaultProviderTemplateIds = {
+  'anthropic',
+  'openai',
+  'codex',
+  'local',
+  'vmlx',
+  'xai',
+  'dashscope',
+  'deepseek',
+};
+
 const _providerAuthOptions = [
   'api_key',
   'none',
@@ -3198,6 +3240,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'ANTHROPIC_API_KEY',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: false,
@@ -3214,6 +3259,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'OPENAI_API_KEY',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: false,
@@ -3230,6 +3278,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'oauth',
     apiKeyEnv: '',
+    oauthProvider: 'codex',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: false,
@@ -3246,6 +3297,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'lmstudio',
     auth: 'none',
     apiKeyEnv: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: true,
@@ -3262,6 +3316,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'lmstudio',
     auth: 'none',
     apiKeyEnv: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: true,
@@ -3278,6 +3335,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'XAI_API_KEY',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: false,
@@ -3294,6 +3354,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'DASHSCOPE_API_KEY',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: false,
@@ -3310,6 +3373,9 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
     enabled: false,
     configured: false,
     local: false,
@@ -3354,6 +3420,18 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
       apiKeyEnv: _providerString(
         raw['apiKeyEnv'] ?? raw['api_key_env'],
         fallback: existing?.apiKeyEnv ?? '',
+      ),
+      oauthProvider: _providerString(
+        raw['oauthProvider'] ?? raw['oauth_provider'],
+        fallback: existing?.oauthProvider ?? '',
+      ),
+      oauthTokenEnv: _providerString(
+        raw['oauthTokenEnv'] ?? raw['oauth_token_env'],
+        fallback: existing?.oauthTokenEnv ?? '',
+      ),
+      oauthTokenPath: _providerString(
+        raw['oauthTokenPath'] ?? raw['oauth_token_path'],
+        fallback: existing?.oauthTokenPath ?? '',
       ),
       enabled:
           raw.containsKey('enabled') ? _providerBool(raw['enabled']) : true,

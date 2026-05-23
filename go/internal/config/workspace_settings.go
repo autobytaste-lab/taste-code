@@ -18,18 +18,34 @@ type WorkspaceSettingsView struct {
 	Secrets         map[string]SecretState `json:"secrets"`
 	RestartRequired bool                   `json:"restartRequired"`
 	SchemaVersion   int                    `json:"schemaVersion"`
+	Warnings        []string               `json:"warnings,omitempty"`
 	RawJSON         string                 `json:"rawJson,omitempty"`
 	ParseError      string                 `json:"parseError,omitempty"`
 }
 
 type WorkspaceSettingsBody struct {
-	TeamAgent         TeamAgentSettings     `json:"teamAgent"`
-	AgentModelRouting map[string]any        `json:"agentModelRouting"`
-	Monitor           MonitorSettingsView   `json:"monitor"`
-	Tailscale         TailscaleSettingsView `json:"tailscale"`
-	Providers         map[string]any        `json:"providers"`
-	Models            map[string]any        `json:"models"`
-	Performance       map[string]any        `json:"performance"`
+	TeamAgent         TeamAgentSettings         `json:"teamAgent"`
+	AgentModelRouting map[string]any            `json:"agentModelRouting"`
+	Monitor           MonitorSettingsView       `json:"monitor"`
+	Tailscale         TailscaleSettingsView     `json:"tailscale"`
+	ActiveRuntime     ActiveRuntimeSettingsView `json:"activeRuntime,omitempty"`
+	Providers         map[string]any            `json:"providers"`
+	Models            map[string]any            `json:"models"`
+	Performance       map[string]any            `json:"performance"`
+}
+
+type ActiveRuntimeSettingsView struct {
+	DefaultProvider     string   `json:"defaultProvider,omitempty"`
+	Model               string   `json:"model,omitempty"`
+	BaseURL             string   `json:"baseURL,omitempty"`
+	OpenAIAPI           string   `json:"openAIAPI,omitempty"`
+	ConversationDisplay string   `json:"conversationDisplay,omitempty"`
+	APIKeyEnv           string   `json:"apiKeyEnv,omitempty"`
+	Auth                string   `json:"auth,omitempty"`
+	OAuthProvider       string   `json:"oauthProvider,omitempty"`
+	OAuthTokenEnv       string   `json:"oauthTokenEnv,omitempty"`
+	OAuthTokenPath      string   `json:"oauthTokenPath,omitempty"`
+	Warnings            []string `json:"warnings,omitempty"`
 }
 
 type TeamAgentSettings struct {
@@ -142,6 +158,7 @@ func defaultWorkspaceSettingsView(workspace, settingsPath, raw string) *Workspac
 // workspaceSettingsViewFromDocument implements the workspace settings view from document operation.
 func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[string]any) *WorkspaceSettingsView {
 	view := defaultWorkspaceSettingsView(workspace, settingsPath, "")
+	view.Settings.ActiveRuntime = activeRuntimeSettingsFromDocument(doc)
 	if team, ok := doc["teamAgent"].(map[string]any); ok {
 		view.Settings.TeamAgent = parseTeamAgentSettings(team)
 	}
@@ -168,6 +185,43 @@ func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[s
 		view.Settings.Performance = cloneMap(perf)
 	}
 	return view
+}
+
+// activeRuntimeSettingsFromDocument extracts top-level runtime defaults for the structured
+// workspace settings view. It intentionally does not require a nested activeRuntime object.
+func activeRuntimeSettingsFromDocument(doc map[string]any) ActiveRuntimeSettingsView {
+	return ActiveRuntimeSettingsView{
+		DefaultProvider:     firstWorkspaceStringValue(doc, "defaultProvider"),
+		Model:               firstWorkspaceStringValue(doc, "model"),
+		BaseURL:             firstWorkspaceStringValue(doc, "baseURL", "baseUrl", "base_url"),
+		OpenAIAPI:           firstWorkspaceStringValue(doc, "openAIAPI", "openaiAPI", "openai_api", "api"),
+		ConversationDisplay: firstWorkspaceStringValue(doc, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"),
+		APIKeyEnv:           firstWorkspaceStringValue(doc, "apiKeyEnv", "api_key_env"),
+		Auth:                firstWorkspaceStringValue(doc, "auth", "authMode", "auth_mode"),
+		OAuthProvider:       firstWorkspaceStringValue(doc, "oauthProvider", "oauth_provider"),
+		OAuthTokenEnv:       firstWorkspaceStringValue(doc, "oauthTokenEnv", "oauth_token_env"),
+		OAuthTokenPath:      firstWorkspaceStringValue(doc, "oauthTokenPath", "oauth_token_path"),
+	}
+}
+
+// firstWorkspaceStringValue implements tolerant string lookup for workspace settings views.
+func firstWorkspaceStringValue(doc map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if s, ok := doc[key].(string); ok {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+// firstNonEmptyString returns the first non-empty trimmed string.
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 // parseTeamAgentSettings implements the parse team agent settings operation.
@@ -410,7 +464,8 @@ func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, err
 
 // SaveWorkspaceSettingsPatch persists data for workspace settings patch.
 func SaveWorkspaceSettingsPatch(workspace string, patch WorkspaceSettingsPatch) (*WorkspaceSettingsView, error) {
-	if _, err := ValidateWorkspaceSettingsPatch(patch); err != nil {
+	warnings, err := ValidateWorkspaceSettingsPatch(patch)
+	if err != nil {
 		return nil, err
 	}
 	settingsPath := filepath.Join(workspace, ".tastecode", "settings.json")
@@ -424,7 +479,16 @@ func SaveWorkspaceSettingsPatch(workspace string, patch WorkspaceSettingsPatch) 
 	} else if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("parse settings: %w", err)
 	}
-	mergeWorkspaceSettingsPatch(doc, patch)
+	effectiveProviders := effectiveSettingsSection(doc, "providers", patch.Settings.Providers)
+	effectiveModels := effectiveSettingsSection(doc, "models", patch.Settings.Models)
+	if activeRuntimePatchPresent(patch.Settings.ActiveRuntime) {
+		activeWarnings, validationErr := validateActiveRuntimeSettings(patch.Settings.ActiveRuntime, effectiveProviders, effectiveModels)
+		if validationErr != nil {
+			return nil, validationErr
+		}
+		warnings = append(warnings, activeWarnings...)
+	}
+	warnings = append(warnings, mergeWorkspaceSettingsPatch(doc, patch)...)
 	if err := writeJSONAtomic(settingsPath, doc); err != nil {
 		return nil, err
 	}
@@ -433,11 +497,14 @@ func SaveWorkspaceSettingsPatch(workspace string, patch WorkspaceSettingsPatch) 
 		return nil, err
 	}
 	view.RestartRequired = true
+	view.Warnings = append(view.Warnings, warnings...)
+	view.Settings.ActiveRuntime.Warnings = append(view.Settings.ActiveRuntime.Warnings, warnings...)
 	return view, nil
 }
 
 // mergeWorkspaceSettingsPatch implements the merge workspace settings patch operation.
-func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatch) {
+func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatch) []string {
+	var warnings []string
 	team := patch.Settings.TeamAgent
 	doc["teamAgent"] = map[string]any{
 		"laneCount":             team.LaneCount,
@@ -472,6 +539,10 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 	}
 	if len(patch.Settings.Performance) > 0 {
 		doc["performance"] = cloneMap(patch.Settings.Performance)
+	}
+	if activeRuntimePatchPresent(patch.Settings.ActiveRuntime) {
+		providers, _ := doc["providers"].(map[string]any)
+		warnings = append(warnings, mergeActiveRuntimeSettings(doc, patch.Settings.ActiveRuntime, providers)...)
 	}
 	monitor, _ := doc["monitor"].(map[string]any)
 	if monitor == nil {
@@ -518,6 +589,181 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 		tailscale["adminAPI"] = admin
 		doc["tailscale"] = tailscale
 	}
+	return warnings
+}
+
+// activeRuntimePatchPresent reports whether a structured patch is intentionally updating
+// top-level runtime defaults.
+func activeRuntimePatchPresent(active ActiveRuntimeSettingsView) bool {
+	return strings.TrimSpace(active.DefaultProvider) != "" ||
+		strings.TrimSpace(active.Model) != "" ||
+		strings.TrimSpace(active.BaseURL) != "" ||
+		strings.TrimSpace(active.OpenAIAPI) != "" ||
+		strings.TrimSpace(active.ConversationDisplay) != "" ||
+		strings.TrimSpace(active.APIKeyEnv) != "" ||
+		strings.TrimSpace(active.Auth) != "" ||
+		strings.TrimSpace(active.OAuthProvider) != "" ||
+		strings.TrimSpace(active.OAuthTokenEnv) != "" ||
+		strings.TrimSpace(active.OAuthTokenPath) != ""
+}
+
+// effectiveSettingsSection returns the settings section after applying a structured patch.
+func effectiveSettingsSection(doc map[string]any, key string, patch map[string]any) map[string]any {
+	out := map[string]any{}
+	if existing, ok := doc[key].(map[string]any); ok {
+		out = cloneMap(existing)
+	}
+	if len(patch) > 0 {
+		deepMerge(out, cloneMap(patch))
+	}
+	return out
+}
+
+// validateActiveRuntimeSettings validates the selected runtime provider/model against the
+// effective provider and model registries.
+func validateActiveRuntimeSettings(active ActiveRuntimeSettingsView, providers map[string]any, models map[string]any) ([]string, error) {
+	var fields []WorkspaceSettingsFieldError
+	var warnings []string
+	providerID := strings.TrimSpace(active.DefaultProvider)
+	model := strings.TrimSpace(active.Model)
+	if providerID == "" {
+		fields = append(fields, WorkspaceSettingsFieldError{Field: "activeRuntime.defaultProvider", Message: "active runtime provider is required"})
+	}
+	if model == "" {
+		fields = append(fields, WorkspaceSettingsFieldError{Field: "activeRuntime.model", Message: "active runtime model is required"})
+	}
+	rawProvider, providerOK := providers[providerID]
+	provider, _ := rawProvider.(map[string]any)
+	if providerID != "" && (!providerOK || provider == nil) {
+		fields = append(fields, WorkspaceSettingsFieldError{Field: "activeRuntime.defaultProvider", Message: "active runtime provider must exist in providers"})
+	}
+	if provider != nil {
+		if enabledRaw, hasEnabled := provider["enabled"]; hasEnabled && !workspaceBoolValue(enabledRaw) {
+			fields = append(fields, WorkspaceSettingsFieldError{Field: "activeRuntime.defaultProvider", Message: "active runtime provider must be enabled"})
+		}
+		providerType := workspaceProviderString(provider, "type")
+		baseURL := firstNonEmptyString(workspaceProviderString(provider, "baseURL", "baseUrl", "base_url"), active.BaseURL)
+		if providerRequiresBaseURL(providerType) && strings.TrimSpace(baseURL) == "" {
+			fields = append(fields, WorkspaceSettingsFieldError{Field: "activeRuntime.baseURL", Message: "active runtime provider requires a base URL"})
+		}
+		auth := firstNonEmptyString(workspaceProviderString(provider, "auth", "authMode", "auth_mode"), active.Auth)
+		if auth != "" && !validActiveRuntimeAuth(auth) {
+			fields = append(fields, WorkspaceSettingsFieldError{Field: "activeRuntime.auth", Message: "active runtime auth mode is invalid"})
+		}
+		openAIAPI := firstNonEmptyString(workspaceProviderString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), active.OpenAIAPI)
+		if openAIAPI != "" && !validActiveRuntimeOpenAIAPI(openAIAPI) {
+			fields = append(fields, WorkspaceSettingsFieldError{Field: "activeRuntime.openAIAPI", Message: "active runtime API mode is invalid"})
+		}
+	}
+	if providerID != "" && model != "" && !activeRuntimeModelKnown(providerID, model, models) {
+		warnings = append(warnings, "active runtime model is not in the known model registry")
+	}
+	if len(fields) > 0 {
+		return nil, &WorkspaceSettingsValidationError{Fields: fields}
+	}
+	return warnings, nil
+}
+
+// mergeActiveRuntimeSettings writes the API-only active runtime patch into top-level settings.
+func mergeActiveRuntimeSettings(doc map[string]any, active ActiveRuntimeSettingsView, providers map[string]any) []string {
+	providerID := strings.TrimSpace(active.DefaultProvider)
+	provider, _ := providers[providerID].(map[string]any)
+	doc["defaultProvider"] = providerID
+	doc["model"] = strings.TrimSpace(active.Model)
+	setOrDeleteRuntimeString(doc, "baseURL", firstNonEmptyString(workspaceProviderString(provider, "baseURL", "baseUrl", "base_url"), active.BaseURL))
+	setOrDeleteRuntimeString(doc, "openAIAPI", firstNonEmptyString(workspaceProviderString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), active.OpenAIAPI))
+	setOrDeleteRuntimeString(doc, "conversationDisplay", firstNonEmptyString(workspaceProviderString(provider, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"), active.ConversationDisplay))
+	setOrDeleteRuntimeString(doc, "apiKeyEnv", firstNonEmptyString(workspaceProviderString(provider, "apiKeyEnv", "api_key_env"), active.APIKeyEnv))
+	setOrDeleteRuntimeString(doc, "auth", firstNonEmptyString(workspaceProviderString(provider, "auth", "authMode", "auth_mode"), active.Auth))
+	setOrDeleteRuntimeString(doc, "oauthProvider", firstNonEmptyString(workspaceProviderString(provider, "oauthProvider", "oauth_provider"), active.OAuthProvider))
+	setOrDeleteRuntimeString(doc, "oauthTokenEnv", firstNonEmptyString(workspaceProviderString(provider, "oauthTokenEnv", "oauth_token_env"), active.OAuthTokenEnv))
+	setOrDeleteRuntimeString(doc, "oauthTokenPath", firstNonEmptyString(workspaceProviderString(provider, "oauthTokenPath", "oauth_token_path"), active.OAuthTokenPath))
+	delete(doc, "activeRuntime")
+	return nil
+}
+
+// setOrDeleteRuntimeString sets known top-level runtime string fields from active runtime state.
+func setOrDeleteRuntimeString(doc map[string]any, key string, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		delete(doc, key)
+		return
+	}
+	doc[key] = value
+}
+
+// workspaceProviderString returns the first string field from a provider registry entry.
+func workspaceProviderString(provider map[string]any, keys ...string) string {
+	if provider == nil {
+		return ""
+	}
+	for _, key := range keys {
+		if s, ok := provider[key].(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+// workspaceBoolValue parses bool-like values from decoded settings maps.
+func workspaceBoolValue(value any) bool {
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case string:
+		return strings.EqualFold(strings.TrimSpace(typed), "true")
+	default:
+		return false
+	}
+}
+
+// providerRequiresBaseURL reports provider types that do not have a safe built-in endpoint.
+func providerRequiresBaseURL(providerType string) bool {
+	switch strings.ToLower(strings.TrimSpace(providerType)) {
+	case "", "openai-compatible", "deepseek", "xai", "dashscope", "vmlx", "lmstudio", "local":
+		return true
+	case "openai", "anthropic", "codex":
+		return false
+	default:
+		return true
+	}
+}
+
+// validActiveRuntimeAuth reports whether a provider auth mode is recognized.
+func validActiveRuntimeAuth(auth string) bool {
+	switch strings.ToLower(strings.TrimSpace(auth)) {
+	case "", "api_key", "api-key", "api", "none", "oauth", "default":
+		return true
+	default:
+		return false
+	}
+}
+
+// validActiveRuntimeOpenAIAPI reports whether an OpenAI-compatible API mode is recognized.
+func validActiveRuntimeOpenAIAPI(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "responses", "chat_completions", "chat-completions", "lmstudio":
+		return true
+	default:
+		return false
+	}
+}
+
+// activeRuntimeModelKnown reports whether the selected model is represented by a model entry
+// scoped to the selected provider.
+func activeRuntimeModelKnown(providerID string, model string, models map[string]any) bool {
+	providerID = strings.TrimSpace(providerID)
+	model = strings.TrimSpace(model)
+	for _, raw := range models {
+		entry, _ := raw.(map[string]any)
+		if entry == nil {
+			continue
+		}
+		if workspaceProviderString(entry, "provider") == providerID && workspaceProviderString(entry, "model") == model {
+			return true
+		}
+	}
+	return false
 }
 
 // emptyOrURL implements the empty or url operation.
@@ -575,6 +821,10 @@ func isZeroTailscaleSettingsView(value TailscaleSettingsView) bool {
 // isSecretFieldName implements the is secret field name operation.
 func isSecretFieldName(key string) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(key, "_", ""))
+	switch normalized {
+	case "apikeyenv", "oauthtokenenv", "oauthtokenpath":
+		return false
+	}
 	return strings.Contains(normalized, "apikey") ||
 		strings.Contains(normalized, "token") ||
 		strings.Contains(normalized, "secret") ||

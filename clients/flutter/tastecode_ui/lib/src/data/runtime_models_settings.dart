@@ -42,16 +42,19 @@ class WorkspaceSettingsBody {
     required this.teamAgent,
     required this.monitor,
     TailscaleSettingsView? tailscale,
+    ActiveRuntimeSettings? activeRuntime,
     required this.agentModelRouting,
     required this.providers,
     required this.models,
     required this.performance,
-  }) : tailscale = tailscale ?? TailscaleSettingsView.defaults();
+  })  : tailscale = tailscale ?? TailscaleSettingsView.defaults(),
+        activeRuntime = activeRuntime ?? ActiveRuntimeSettings.defaults();
 
   factory WorkspaceSettingsBody.defaults() => WorkspaceSettingsBody(
         teamAgent: TeamAgentSettings.defaults(),
         monitor: MonitorSettingsView.defaults(),
         tailscale: TailscaleSettingsView.defaults(),
+        activeRuntime: ActiveRuntimeSettings.defaults(),
         agentModelRouting: const {'enabled': false},
         providers: const {},
         models: const {},
@@ -63,6 +66,8 @@ class WorkspaceSettingsBody {
       teamAgent: TeamAgentSettings.fromJson(_jsonMap(json['teamAgent'])),
       monitor: MonitorSettingsView.fromJson(_jsonMap(json['monitor'])),
       tailscale: TailscaleSettingsView.fromJson(_jsonMap(json['tailscale'])),
+      activeRuntime:
+          ActiveRuntimeSettings.fromJson(_jsonMap(json['activeRuntime'])),
       agentModelRouting:
           Map<String, dynamic>.from(_jsonMap(json['agentModelRouting'])),
       providers: Map<String, dynamic>.from(_jsonMap(json['providers'])),
@@ -74,6 +79,7 @@ class WorkspaceSettingsBody {
   final TeamAgentSettings teamAgent;
   final MonitorSettingsView monitor;
   final TailscaleSettingsView tailscale;
+  final ActiveRuntimeSettings activeRuntime;
   final Map<String, dynamic> agentModelRouting;
   final Map<String, dynamic> providers;
   final Map<String, dynamic> models;
@@ -83,10 +89,107 @@ class WorkspaceSettingsBody {
         'teamAgent': teamAgent.toJson(),
         'monitor': monitor.toJson(),
         'tailscale': tailscale.toJson(),
+        'activeRuntime': activeRuntime.toJson(),
         'agentModelRouting': agentModelRouting,
         'providers': providers,
         'models': models,
         'performance': performance,
+      };
+}
+
+class ActiveRuntimeSettings {
+  const ActiveRuntimeSettings({
+    this.defaultProvider = '',
+    this.model = '',
+    this.baseURL = '',
+    this.openAIAPI = '',
+    this.conversationDisplay = '',
+    this.apiKeyEnv = '',
+    this.auth = '',
+    this.oauthProvider = '',
+    this.oauthTokenEnv = '',
+    this.oauthTokenPath = '',
+    this.warnings = const [],
+  });
+
+  factory ActiveRuntimeSettings.defaults() => const ActiveRuntimeSettings();
+
+  factory ActiveRuntimeSettings.fromJson(Map<String, dynamic> json) {
+    return ActiveRuntimeSettings(
+      defaultProvider: _string(json['defaultProvider']),
+      model: _string(json['model']),
+      baseURL: _string(json['baseURL'] ?? json['baseUrl'] ?? json['base_url']),
+      openAIAPI: _string(
+        json['openAIAPI'] ?? json['openaiAPI'] ?? json['openai_api'],
+      ),
+      conversationDisplay: _string(
+        json['conversationDisplay'] ??
+            json['conversation_display'] ??
+            json['chatDisplay'] ??
+            json['chat_display'],
+      ),
+      apiKeyEnv: _string(json['apiKeyEnv'] ?? json['api_key_env']),
+      auth: _string(json['auth'] ?? json['authMode'] ?? json['auth_mode']),
+      oauthProvider: _string(json['oauthProvider'] ?? json['oauth_provider']),
+      oauthTokenEnv: _string(json['oauthTokenEnv'] ?? json['oauth_token_env']),
+      oauthTokenPath:
+          _string(json['oauthTokenPath'] ?? json['oauth_token_path']),
+      warnings: _stringList(json['warnings']),
+    );
+  }
+
+  final String defaultProvider;
+  final String model;
+  final String baseURL;
+  final String openAIAPI;
+  final String conversationDisplay;
+  final String apiKeyEnv;
+  final String auth;
+  final String oauthProvider;
+  final String oauthTokenEnv;
+  final String oauthTokenPath;
+  final List<String> warnings;
+
+  ActiveRuntimeSettings copyWith({
+    String? defaultProvider,
+    String? model,
+    String? baseURL,
+    String? openAIAPI,
+    String? conversationDisplay,
+    String? apiKeyEnv,
+    String? auth,
+    String? oauthProvider,
+    String? oauthTokenEnv,
+    String? oauthTokenPath,
+    List<String>? warnings,
+  }) {
+    return ActiveRuntimeSettings(
+      defaultProvider: defaultProvider ?? this.defaultProvider,
+      model: model ?? this.model,
+      baseURL: baseURL ?? this.baseURL,
+      openAIAPI: openAIAPI ?? this.openAIAPI,
+      conversationDisplay: conversationDisplay ?? this.conversationDisplay,
+      apiKeyEnv: apiKeyEnv ?? this.apiKeyEnv,
+      auth: auth ?? this.auth,
+      oauthProvider: oauthProvider ?? this.oauthProvider,
+      oauthTokenEnv: oauthTokenEnv ?? this.oauthTokenEnv,
+      oauthTokenPath: oauthTokenPath ?? this.oauthTokenPath,
+      warnings: warnings ?? this.warnings,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'defaultProvider': defaultProvider,
+        'model': model,
+        'baseURL': baseURL,
+        'openAIAPI': openAIAPI,
+        'conversationDisplay': conversationDisplay,
+        'apiKeyEnv': apiKeyEnv,
+        'auth': auth,
+        'oauthProvider': oauthProvider,
+        'oauthTokenEnv': oauthTokenEnv,
+        'oauthTokenPath': oauthTokenPath,
+        if (warnings.isNotEmpty) 'warnings': warnings,
       };
 }
 
@@ -500,6 +603,7 @@ class RuntimeSettings {
     this.projectRawJson = '',
     this.userSettingsPath = '',
     this.userRawJson = '',
+    this.warnings = const [],
   }) : workspace = workspace ?? WorkspaceSettingsEnvelope.defaults();
 
   factory RuntimeSettings.fromJson(Map<String, dynamic> json) {
@@ -522,6 +626,7 @@ class RuntimeSettings {
       workspace: WorkspaceSettingsEnvelope.fromJson(json),
       restartRequired: _bool(json['restartRequired']),
       parseError: _string(json['parseError']),
+      warnings: _stringList(json['warnings']),
     );
   }
 
@@ -535,6 +640,7 @@ class RuntimeSettings {
   final String projectRawJson;
   final String userSettingsPath;
   final String userRawJson;
+  final List<String> warnings;
 
   Map<String, dynamic> toJson() => {
         'permissionMode': normalizePermissionMode(permissionMode),

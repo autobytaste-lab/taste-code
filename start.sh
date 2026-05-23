@@ -24,6 +24,8 @@ TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-off}"
 SERVER_ARGS=()
 CLIENT_ARGS=()
 SERVER_PID=""
+SERVER_RUNTIME_PID=""
+CLEANUP_DONE=0
 
 usage() {
   cat >&2 <<'EOF'
@@ -150,14 +152,60 @@ fi
 API_BASE="${TASTECODE_API_BASE:-http://${API_HOST}:${PORT}}"
 
 cleanup() {
-  if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" >/dev/null 2>&1; then
+  if [[ "$CLEANUP_DONE" == "1" ]]; then
+    return 0
+  fi
+  CLEANUP_DONE=1
+  trap - EXIT HUP INT TERM
+
+  if [[ -z "$SERVER_RUNTIME_PID" ]]; then
+    SERVER_RUNTIME_PID="$(find_tastecode_web_pid || true)"
+  fi
+
+  if [[ -n "$SERVER_RUNTIME_PID" ]] && kill -0 "$SERVER_RUNTIME_PID" >/dev/null 2>&1; then
     echo
-    echo "Stopping TasteCode server..."
+    echo "Stopping TasteCode runtime..."
+    kill "$SERVER_RUNTIME_PID" >/dev/null 2>&1 || true
+    for _ in {1..50}; do
+      if ! kill -0 "$SERVER_RUNTIME_PID" >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.1
+    done
+    if kill -0 "$SERVER_RUNTIME_PID" >/dev/null 2>&1; then
+      kill -KILL "$SERVER_RUNTIME_PID" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" >/dev/null 2>&1; then
     kill "$SERVER_PID" >/dev/null 2>&1 || true
     wait "$SERVER_PID" >/dev/null 2>&1 || true
   fi
 }
-trap cleanup EXIT INT TERM
+
+handle_signal() {
+  cleanup
+  exit 130
+}
+
+trap cleanup EXIT
+trap handle_signal HUP INT TERM
+
+find_tastecode_web_pid() {
+  local pid
+  local command
+  while IFS= read -r pid; do
+    [[ -n "$pid" ]] || continue
+    command="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+    [[ "$command" == *"tastecode-web web"* ]] || continue
+    case "$command" in
+      *"--port $PORT"*|*"--port=$PORT"*)
+        printf '%s\n' "$pid"
+        return 0
+        ;;
+    esac
+  done < <(pgrep -f '[t]astecode-web web' 2>/dev/null || true)
+}
 
 wait_for_api() {
   local start
@@ -181,6 +229,7 @@ wait_for_api() {
 echo "Starting TasteCode server on ${HOST}:${PORT} ..."
 if curl -fsS --max-time 2 "${API_BASE}/api/session" >/dev/null 2>&1; then
   echo "TasteCode server already running at ${API_BASE}; reusing it."
+  SERVER_RUNTIME_PID="$(find_tastecode_web_pid || true)"
 else
   (
     cd "$ROOT_DIR"
@@ -189,6 +238,7 @@ else
   SERVER_PID="$!"
 
   wait_for_api
+  SERVER_RUNTIME_PID="$(find_tastecode_web_pid || true)"
 fi
 
 echo "Starting TasteCode ${CLIENT} client with API ${API_BASE} ..."

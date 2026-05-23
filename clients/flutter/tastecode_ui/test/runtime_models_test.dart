@@ -7,6 +7,92 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  group('workspace settings active runtime', () {
+    test('serializes provider model fetch endpoint options', () {
+      final request = RuntimeProviderModelFetchRequest(
+        id: 'codex',
+        type: 'openai',
+        baseUrl: 'https://chatgpt.com/backend-api/codex',
+        openAIAPI: 'responses',
+        auth: 'oauth',
+        apiKeyEnv: '',
+        oauthProvider: 'codex',
+        oauthTokenEnv: 'CODEX_OAUTH_TOKEN',
+        oauthTokenPath: '~/.codex/auth.json',
+        model: 'gpt-5.5',
+      );
+
+      expect(request.toJson(), {
+        'id': 'codex',
+        'type': 'openai',
+        'baseUrl': 'https://chatgpt.com/backend-api/codex',
+        'openAIAPI': 'responses',
+        'auth': 'oauth',
+        'apiKeyEnv': '',
+        'oauthProvider': 'codex',
+        'oauthTokenEnv': 'CODEX_OAUTH_TOKEN',
+        'oauthTokenPath': '~/.codex/auth.json',
+        'model': 'gpt-5.5',
+      });
+    });
+
+    test('parses active runtime defaults from settings response', () {
+      final settings = RuntimeSettings.fromJson({
+        'permissionMode': 'danger-full-access',
+        'warnings': ['restart may be required'],
+        'settings': {
+          'activeRuntime': {
+            'defaultProvider': 'deepseek',
+            'model': 'deepseek-chat',
+            'baseURL': 'https://api.deepseek.com/v1',
+            'openAIAPI': 'chat_completions',
+            'auth': 'api_key',
+            'warnings': ['manual model'],
+          },
+        },
+      });
+
+      final active = settings.workspace.settings.activeRuntime;
+      expect(active.defaultProvider, 'deepseek');
+      expect(active.model, 'deepseek-chat');
+      expect(active.baseURL, 'https://api.deepseek.com/v1');
+      expect(active.openAIAPI, 'chat_completions');
+      expect(active.auth, 'api_key');
+      expect(active.warnings, ['manual model']);
+      expect(settings.warnings, ['restart may be required']);
+    });
+
+    test('serializes active runtime defaults in workspace patch', () {
+      final patch = WorkspaceSettingsPatch(
+        settings: WorkspaceSettingsBody(
+          teamAgent: TeamAgentSettings.defaults(),
+          monitor: MonitorSettingsView.defaults(),
+          activeRuntime: const ActiveRuntimeSettings(
+            defaultProvider: 'deepseek',
+            model: 'deepseek-chat',
+            baseURL: 'https://api.deepseek.com/v1',
+            openAIAPI: 'chat_completions',
+            auth: 'api_key',
+          ),
+          agentModelRouting: const {'enabled': false},
+          providers: const {},
+          models: const {},
+          performance: const {},
+        ),
+      );
+
+      final json = patch.toJson();
+      final active = (json['settings'] as Map<String, dynamic>)['activeRuntime']
+          as Map<String, dynamic>;
+      expect(active['defaultProvider'], 'deepseek');
+      expect(active['model'], 'deepseek-chat');
+      expect(active['baseURL'], 'https://api.deepseek.com/v1');
+      expect(active['openAIAPI'], 'chat_completions');
+      expect(active['auth'], 'api_key');
+      expect(jsonEncode(json), contains('"activeRuntime"'));
+    });
+  });
+
   ProjectChatHistoryItem historyItem(
     String id, {
     String title = 'Chat history',
@@ -7364,6 +7450,7 @@ diff --git a/README.md b/README.md
       'openAIAPI': 'responses',
       'auth': 'oauth',
       'conversationDisplay': 'codex',
+      'enabled': true,
       'available': true,
       'active': true,
       'detail': 'OAuth ready',
@@ -7374,6 +7461,7 @@ diff --git a/README.md b/README.md
     expect(choice.type, 'codex');
     expect(choice.openAIAPI, 'responses');
     expect(choice.conversationDisplay, 'codex');
+    expect(choice.enabled, isTrue);
     expect(choice.available, isTrue);
     expect(choice.active, isTrue);
 
@@ -7422,6 +7510,32 @@ diff --git a/README.md b/README.md
     });
     expect(resolveConversationDisplayMode(local),
         ConversationDisplayMode.lmstudio);
+
+    final disabled = RuntimeProviderChoice.fromJson({
+      'id': 'disabled',
+      'label': 'Disabled',
+      'provider': 'openai',
+      'enabled': false,
+      'available': true,
+      'active': true,
+    });
+    final legacy = RuntimeProviderChoice.fromJson({
+      'id': 'legacy',
+      'label': 'Legacy',
+      'provider': 'openai',
+    });
+    expect(disabled.enabled, isFalse);
+    expect(legacy.enabled, isTrue);
+    expect(activeProviderChoice([disabled], session), isNull);
+    expect(enabledProviderChoices([disabled, legacy]), [legacy]);
+    expect(
+      preferredEnabledProviderChoice(
+        [disabled, legacy],
+        session,
+        defaultProvider: 'legacy',
+      )?.id,
+      'legacy',
+    );
   });
   test('RuntimeDiff parses branch baseline metadata and warning', () {
     final diff = RuntimeDiff.fromJson({

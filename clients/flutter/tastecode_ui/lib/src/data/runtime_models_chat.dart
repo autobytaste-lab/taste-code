@@ -1587,6 +1587,9 @@ RuntimeProviderChoice? activeProviderChoice(
   RuntimeSession? session,
 ) {
   for (final choice in choices) {
+    if (!choice.enabled) {
+      continue;
+    }
     if (choice.active) {
       return choice;
     }
@@ -1596,6 +1599,9 @@ RuntimeProviderChoice? activeProviderChoice(
     return null;
   }
   for (final choice in choices) {
+    if (!choice.enabled) {
+      continue;
+    }
     final keys = [
       choice.id,
       choice.label,
@@ -1606,6 +1612,69 @@ RuntimeProviderChoice? activeProviderChoice(
     }
   }
   return null;
+}
+
+List<RuntimeProviderChoice> enabledProviderChoices(
+  List<RuntimeProviderChoice> choices,
+) {
+  return choices
+      .where((choice) => choice.id.trim().isNotEmpty && choice.enabled)
+      .toList(growable: false);
+}
+
+RuntimeProviderChoice? preferredEnabledProviderChoice(
+  List<RuntimeProviderChoice> choices,
+  RuntimeSession? session, {
+  String defaultProvider = '',
+}) {
+  final enabled = enabledProviderChoices(choices);
+  if (enabled.isEmpty) {
+    return null;
+  }
+  final active = activeProviderChoice(enabled, session);
+  if (active != null) {
+    return active;
+  }
+  final fallbackKeys = [
+    defaultProvider,
+    session?.provider ?? '',
+  ]
+      .map((value) => value.trim().toLowerCase())
+      .where((value) => value.isNotEmpty);
+  for (final key in fallbackKeys) {
+    for (final choice in enabled) {
+      final keys = [
+        choice.id,
+        choice.label,
+        choice.provider,
+      ].map((value) => value.trim().toLowerCase());
+      if (keys.contains(key)) {
+        return choice;
+      }
+    }
+  }
+  for (final choice in enabled) {
+    if (choice.available) {
+      return choice;
+    }
+  }
+  return enabled.first;
+}
+
+bool sessionUsesProviderChoice(
+  RuntimeSession? session,
+  RuntimeProviderChoice choice,
+) {
+  final provider = session?.provider.trim().toLowerCase() ?? '';
+  if (provider.isEmpty) {
+    return false;
+  }
+  final keys = [
+    choice.id,
+    choice.label,
+    choice.provider,
+  ].map((value) => value.trim().toLowerCase());
+  return keys.contains(provider);
 }
 
 ConversationDisplayMode resolveConversationDisplayMode(
