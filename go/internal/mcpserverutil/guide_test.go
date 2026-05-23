@@ -1,4 +1,4 @@
-package pluginmcp
+package mcpserverutil
 
 import (
 	"encoding/json"

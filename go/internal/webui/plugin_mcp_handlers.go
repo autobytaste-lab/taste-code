@@ -19,8 +19,8 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
+	mcpserverutilpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpserverutil"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
-	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 )
 
 // Server.handlePlugins implements the handle plugins operation for the Server receiver.
@@ -627,7 +627,7 @@ func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 		return
 	}
-	candidate, err := pluginmcppkg.AnalyzeGuideSource(pluginmcppkg.GuideSourceInput{
+	candidate, err := mcpserverutilpkg.AnalyzeGuideSource(mcpserverutilpkg.GuideSourceInput{
 		Source:          req.Source,
 		ServerName:      req.ServerName,
 		RequiredSecrets: req.RequiredSecrets,
@@ -642,7 +642,7 @@ func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
 		manifest.Name = firstNonEmpty(req.BundleName, "user-mcp")
 	}
 	bundleDir := s.pluginMCPGuideBundleDir(manifest.Name)
-	result, err := pluginmcppkg.WriteGuideBundle(pluginmcppkg.GuideBundleSpec{
+	result, err := mcpserverutilpkg.WriteGuideBundle(mcpserverutilpkg.GuideBundleSpec{
 		BundleDir: bundleDir,
 		Manifest:  manifest,
 		Servers:   map[string]pluginpkg.PluginMcpServerSpec{candidate.ServerName: candidate.Server},
@@ -1252,13 +1252,13 @@ func (s *Server) applyPluginMCPSecretsToServerConfig(pluginID, serverName string
 func (s *Server) pluginMCPSecret(pluginID, serverName, key string) (string, bool) {
 	s.pluginMCPMu.RLock()
 	defer s.pluginMCPMu.RUnlock()
-	value, ok := s.pluginMCPSecrets[pluginmcppkg.MissingSecretStorageKey(pluginID, serverName, key)]
+	value, ok := s.pluginMCPSecrets[mcpserverutilpkg.MissingSecretStorageKey(pluginID, serverName, key)]
 	return value, ok
 }
 
 // Server.setPluginMCPSecret implements the set plugin mcp secret operation for the Server receiver.
 func (s *Server) setPluginMCPSecret(pluginID, serverName, key, value string) error {
-	storageKey := pluginmcppkg.MissingSecretStorageKey(pluginID, serverName, key)
+	storageKey := mcpserverutilpkg.MissingSecretStorageKey(pluginID, serverName, key)
 	s.pluginMCPMu.Lock()
 	defer s.pluginMCPMu.Unlock()
 	if s.pluginMCPSecrets == nil {
@@ -1269,7 +1269,7 @@ func (s *Server) setPluginMCPSecret(pluginID, serverName, key, value string) err
 		next[existingKey] = existingValue
 	}
 	next[storageKey] = value
-	if err := pluginmcppkg.WriteFileSecretStore(pluginMCPSecretStorePath(s.cfg.ConfigHome), next); err != nil {
+	if err := mcpserverutilpkg.WriteFileSecretStore(pluginMCPSecretStorePath(s.cfg.ConfigHome), next); err != nil {
 		return err
 	}
 	s.pluginMCPSecrets = next
@@ -1365,7 +1365,7 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 			AuthSource:      auth.Source,
 			Auth:            &auth,
 			AuthRequired:    pluginMCPServerAuthRequired(spec),
-			State:           string(pluginmcppkg.StateReady),
+			State:           string(mcpserverutilpkg.StateReady),
 			Phase:           "declared",
 			SmokeTests:      make([]pluginMCPSmokeDTO, 0, len(spec.SmokeTests)),
 			Toolsets:        pluginMCPToolsetsDTO(spec.Toolsets),
@@ -1393,11 +1393,11 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 			if len(cachedTools) == 0 {
 				addTool(name, smoke.Tool, smoke.Name)
 			}
-			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: string(pluginmcppkg.StateReady)})
+			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: string(mcpserverutilpkg.StateReady)})
 		}
 		missing := s.pluginMCPMissingSecrets(plugin.Metadata.ID, name, spec)
 		if len(missing) > 0 {
-			server.State = string(pluginmcppkg.StateBlockedMissingSecret)
+			server.State = string(mcpserverutilpkg.StateBlockedMissingSecret)
 			server.MissingSecrets = missing
 			summary.BlockedCount++
 		} else {
@@ -1545,7 +1545,7 @@ func (s *Server) pluginMCPMissingSecrets(pluginID, serverName string, spec plugi
 		if !secret.Secret {
 			return
 		}
-		storageKey := pluginmcppkg.MissingSecretStorageKey(pluginID, serverName, key)
+		storageKey := mcpserverutilpkg.MissingSecretStorageKey(pluginID, serverName, key)
 		s.pluginMCPMu.RLock()
 		_, ok := s.pluginMCPSecrets[storageKey]
 		s.pluginMCPMu.RUnlock()
@@ -1630,12 +1630,12 @@ func webUIConfigHome(configHome string) string {
 
 // pluginMCPSecretStorePath implements the plugin mcp secret store path operation.
 func pluginMCPSecretStorePath(configHome string) string {
-	return pluginmcppkg.SecretStorePath(webUIConfigHome(configHome))
+	return mcpserverutilpkg.SecretStorePath(webUIConfigHome(configHome))
 }
 
 // loadPluginMCPSecrets implements the load plugin mcp secrets operation.
 func loadPluginMCPSecrets(configHome string) map[string]string {
-	values, err := pluginmcppkg.LoadFileSecretStore(pluginMCPSecretStorePath(configHome))
+	values, err := mcpserverutilpkg.LoadFileSecretStore(pluginMCPSecretStorePath(configHome))
 	if err != nil || values == nil {
 		return map[string]string{}
 	}

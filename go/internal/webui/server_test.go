@@ -26,8 +26,8 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	mcpconnectpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
+	mcpserverutilpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpserverutil"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
-	pluginmcppkg "github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
@@ -3208,12 +3208,12 @@ func TestMCPProviderSecretActionStoresSecretAndRegistersRuntimeServer(t *testing
 	if len(body.Providers) != 1 || len(body.Providers[0].MissingSecrets) != 0 || body.Providers[0].Status == mcpproviderpkg.StatusBlockedMissingSecret {
 		t.Fatalf("expected unblocked provider after secret: %+v", body)
 	}
-	secretPath := pluginmcppkg.SecretStorePath(filepath.Join(dir, ".tastecode"))
-	stored, err := pluginmcppkg.LoadFileSecretStore(secretPath)
+	secretPath := mcpserverutilpkg.SecretStorePath(filepath.Join(dir, ".tastecode"))
+	stored, err := mcpserverutilpkg.LoadFileSecretStore(secretPath)
 	if err != nil {
 		t.Fatalf("load persisted secret store: %v", err)
 	}
-	storageKey := pluginmcppkg.MissingSecretStorageKey("mcp-demo@bundled", "github", "GITHUB_TOKEN")
+	storageKey := mcpserverutilpkg.MissingSecretStorageKey("mcp-demo@bundled", "github", "GITHUB_TOKEN")
 	if stored[storageKey] != secretValue {
 		t.Fatalf("persisted secret not found")
 	}
@@ -3697,7 +3697,7 @@ func TestPluginMcpGuideEndpointWritesExternalBundleAndEnablesIt(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
 		t.Fatalf("decode guide response: %v", err)
 	}
-	if response.PluginID != "user-mcp@external" || response.SourceKind != string(pluginmcppkg.GuideSourceInstallCommand) || response.ServerName != "github" {
+	if response.PluginID != "user-mcp@external" || response.SourceKind != string(mcpserverutilpkg.GuideSourceInstallCommand) || response.ServerName != "github" {
 		t.Fatalf("unexpected guide metadata: %+v", response)
 	}
 	manifestPath := filepath.Join(installRoot, "user-mcp", "plugin.json")
