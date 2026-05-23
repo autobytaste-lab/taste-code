@@ -228,6 +228,52 @@ class _HomeShellHeader extends StatelessWidget {
       onToggleDeveloperLogs: actions.onToggleDeveloperLogs,
       onTogglePaletteMode: actions.onTogglePaletteMode,
       onOpenServerControl: actions.onOpenServerControl,
+      showSidebarToggle: state.mobileLayout || !state.leftSidebarVisible,
+      showBrand: state.mobileLayout,
+    );
+  }
+}
+
+class _DesktopSidebarHeader extends StatelessWidget {
+  const _DesktopSidebarHeader({
+    required this.onToggleLeftSidebar,
+    required this.onRefreshWorkspace,
+  });
+
+  final VoidCallback onToggleLeftSidebar;
+  final Future<void> Function() onRefreshWorkspace;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return DragToMoveArea(
+      child: Container(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: palette.sidebarBackground,
+          border: Border(bottom: BorderSide(color: palette.line)),
+        ),
+        child: Row(
+          children: [
+            _HeaderIconButton(
+              tooltip: 'Toggle sidebar',
+              icon: Icons.view_sidebar,
+              selected: true,
+              onPressed: onToggleLeftSidebar,
+            ),
+            const SizedBox(width: 8),
+            _HeaderBrandButton(
+              controlHeight: 24,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              radius: 12,
+              fontSize: 11,
+              background: palette.headerBrandBackground,
+              onPressed: onRefreshWorkspace,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -309,7 +355,15 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                     if (showLeft)
                       SizedBox(
                         width: sidebarWidth,
-                        child: projectSidebar,
+                        child: Column(
+                          children: [
+                            _DesktopSidebarHeader(
+                              onToggleLeftSidebar: actions.onToggleLeftSidebar,
+                              onRefreshWorkspace: actions.onRefreshWorkspace,
+                            ),
+                            Expanded(child: projectSidebar),
+                          ],
+                        ),
                       ),
                     if (showLeft)
                       _SidebarResizeHandle(

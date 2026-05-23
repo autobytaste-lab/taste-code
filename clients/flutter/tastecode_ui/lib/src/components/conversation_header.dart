@@ -26,6 +26,8 @@ class _Header extends StatelessWidget {
     required this.onToggleDeveloperLogs,
     required this.onTogglePaletteMode,
     required this.onOpenServerControl,
+    this.showSidebarToggle = true,
+    this.showBrand = true,
   });
 
   final String title;
@@ -51,6 +53,8 @@ class _Header extends StatelessWidget {
   final VoidCallback onToggleDeveloperLogs;
   final VoidCallback onTogglePaletteMode;
   final VoidCallback onOpenServerControl;
+  final bool showSidebarToggle;
+  final bool showBrand;
 
   @override
   Widget build(BuildContext context) {
@@ -81,51 +85,37 @@ class _Header extends StatelessWidget {
         ),
         child: Row(
           children: [
-            _HeaderIconButton(
-              tooltip: mobileLayout ? 'Open projects' : 'Toggle sidebar',
-              icon: mobileLayout
-                  ? Icons.menu
-                  : (leftSidebarVisible
-                      ? Icons.view_sidebar
-                      : Icons.view_sidebar_outlined),
-              selected: !mobileLayout && leftSidebarVisible,
-              onPressed: onToggleLeftSidebar,
-            ),
-            if (!narrow) ...[
+            if (showSidebarToggle) ...[
+              _HeaderIconButton(
+                tooltip: mobileLayout ? 'Open projects' : 'Toggle sidebar',
+                icon: mobileLayout
+                    ? Icons.menu
+                    : (leftSidebarVisible
+                        ? Icons.view_sidebar
+                        : Icons.view_sidebar_outlined),
+                selected: !mobileLayout && leftSidebarVisible,
+                onPressed: onToggleLeftSidebar,
+              ),
               const SizedBox(width: 8),
+            ],
+            if (!narrow) ...[
               Icon(Icons.arrow_back,
                   size: titleBarIconSize, color: palette.muted),
               const SizedBox(width: 8),
               Icon(Icons.arrow_forward,
                   size: titleBarIconSize,
                   color: palette.muted.withValues(alpha: 0.72)),
-              const SizedBox(width: 12),
-              Container(
-                decoration: const BoxDecoration(),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(titleBarPillRadius),
-                  onTap: onRefreshWorkspace,
-                  child: Container(
-                    constraints:
-                        BoxConstraints(minHeight: titleBarControlHeight),
-                    padding: titleBarPillPadding,
-                    decoration: BoxDecoration(
-                      color: brandBackground,
-                      borderRadius: BorderRadius.circular(titleBarPillRadius),
-                    ),
-                    child: Text(
-                      'AutoByTaste',
-                      style: TextStyle(
-                        color: palette.darkPanels
-                            ? palette.appBackground
-                            : const Color(0xff171c28),
-                        fontWeight: tcAppFontWeight,
-                        fontSize: titleBarLabelSize,
-                      ),
-                    ),
-                  ),
+              if (showBrand) ...[
+                const SizedBox(width: 12),
+                _HeaderBrandButton(
+                  controlHeight: titleBarControlHeight,
+                  padding: titleBarPillPadding,
+                  radius: titleBarPillRadius,
+                  fontSize: titleBarLabelSize,
+                  background: brandBackground,
+                  onPressed: onRefreshWorkspace,
                 ),
-              ),
+              ],
               const SizedBox(width: 14),
             ] else
               const SizedBox(width: 10),
@@ -238,6 +228,51 @@ class _Header extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderBrandButton extends StatelessWidget {
+  const _HeaderBrandButton({
+    required this.controlHeight,
+    required this.padding,
+    required this.radius,
+    required this.fontSize,
+    required this.background,
+    required this.onPressed,
+  });
+
+  final double controlHeight;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final double fontSize;
+  final Color background;
+  final Future<void> Function() onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return InkWell(
+      borderRadius: BorderRadius.circular(radius),
+      onTap: onPressed,
+      child: Container(
+        constraints: BoxConstraints(minHeight: controlHeight),
+        padding: padding,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        child: Text(
+          'AutoByTaste',
+          style: TextStyle(
+            color: palette.darkPanels
+                ? palette.appBackground
+                : const Color(0xff171c28),
+            fontWeight: tcAppFontWeight,
+            fontSize: fontSize,
+          ),
         ),
       ),
     );
@@ -565,4 +600,3 @@ class _CommitMenuItem extends StatelessWidget {
     );
   }
 }
-
