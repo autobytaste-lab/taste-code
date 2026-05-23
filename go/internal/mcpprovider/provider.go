@@ -153,18 +153,6 @@ func Compile(input CompileInput) Response {
 	seenRuntime := map[string]struct{}{}
 	var providers []Provider
 	if input.PluginManager != nil {
-		for _, item := range input.PluginManager.List() {
-			registered, ok := item.(*pluginpkg.RegisteredPlugin)
-			if !ok {
-				continue
-			}
-			for _, provider := range pluginProviders(registered, input.RuntimeConfig.FeatureConfig.MCPProviders, input.MCPManager, snapshots, input.SecretPresent) {
-				providers = append(providers, provider)
-				if provider.RuntimeName != "" {
-					seenRuntime[provider.RuntimeName] = struct{}{}
-				}
-			}
-		}
 		for _, summary := range input.PluginManager.Summaries() {
 			if summary.MCPClient.ClientKind != "mcp-connect" {
 				continue
@@ -267,7 +255,7 @@ func pluginProviders(plugin *pluginpkg.RegisteredPlugin, providerConfig config.R
 func mcpConnectProvider(summary pluginpkg.PluginSummary, providerConfig config.RuntimeMCPProviderConfig, manager *mcppkg.McpServerManager, snapshots map[string]mcppkg.McpServerStatusSnapshot) Provider {
 	runtimeName := strings.TrimSpace(summary.MCPClient.ServerKey)
 	id := firstNonEmpty(summary.ID, summary.Metadata.ID)
-	active := providerConfig.StateFor(id, summary.Enabled)
+	active := providerConfig.StateFor(id, summary.MCPClient.Active)
 	tools := []Tool(nil)
 	prompts := []Prompt(nil)
 	resources := []Resource(nil)
@@ -287,9 +275,12 @@ func mcpConnectProvider(summary pluginpkg.PluginSummary, providerConfig config.R
 	}
 	return Provider{
 		ID:             id,
-		DisplayName:    firstNonEmpty(summary.Name, summary.Metadata.Name),
+		DisplayName:    firstNonEmpty(summary.MCPClient.PluginName, summary.Name, summary.Metadata.Name),
 		Description:    firstNonEmpty(summary.Description, summary.Metadata.Description),
 		Origin:         OriginMCPConnect,
+		PluginID:       summary.MCPClient.PluginID,
+		PluginName:     summary.MCPClient.PluginName,
+		DeclaredName:   summary.MCPClient.DeclaredName,
 		RuntimeName:    runtimeName,
 		UserVisible:    true,
 		SourceURL:      summary.MCPClient.SourceURL,

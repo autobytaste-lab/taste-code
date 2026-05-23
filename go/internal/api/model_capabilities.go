@@ -224,7 +224,7 @@ func inferChatCapabilities(caps *ModelCapabilities, lower string) {
 		if strings.Contains(lower, "vision") {
 			addCapabilities(caps, CapabilityVision)
 		}
-	case strings.HasPrefix(lower, "qwen"), strings.HasPrefix(lower, "qwq"), strings.HasPrefix(lower, "kimi"), strings.HasPrefix(lower, "qwopus"):
+	case strings.HasPrefix(lower, "qwen"), strings.HasPrefix(lower, "qwq"), strings.HasPrefix(lower, "kimi"), strings.HasPrefix(lower, "qwopus"), strings.HasPrefix(lower, "deepseek"):
 		addCapabilities(caps, CapabilityToolCall)
 	}
 }
@@ -341,7 +341,7 @@ func modelNameHasReasoningCapability(lower string) bool {
 		strings.HasPrefix(lower, "gpt-5") {
 		return true
 	}
-	if lower == "grok-3-mini" {
+	if lower == "grok-3-mini" || lower == "deepseek-reasoner" || lower == "deepseek-chat" {
 		return true
 	}
 	return strings.HasPrefix(lower, "qwen-qwq") ||

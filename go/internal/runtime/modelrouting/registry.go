@@ -222,7 +222,7 @@ func defaultScoresForModel(model string) (quality, speed, cost int) {
 		return 8, 6, 6
 	case strings.Contains(lower, "haiku"), strings.Contains(lower, "mini"):
 		return 6, 9, 3
-	case strings.Contains(lower, "qwopus"), strings.Contains(lower, "qwen"), strings.Contains(lower, "kimi"):
+	case strings.Contains(lower, "qwopus"), strings.Contains(lower, "qwen"), strings.Contains(lower, "kimi"), strings.Contains(lower, "deepseek"):
 		return 8, 6, 2
 	default:
 		return 6, 5, 5

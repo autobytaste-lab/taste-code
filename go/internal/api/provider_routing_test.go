@@ -15,6 +15,7 @@ func TestProviderKindString(t *testing.T) {
 		{ProviderAnthropic, "anthropic"},
 		{ProviderXAI, "xai"},
 		{ProviderOpenAI, "openai"},
+		{ProviderDeepSeek, "deepseek"},
 		{ProviderKind(99), "unknown"},
 	}
 
@@ -43,6 +44,7 @@ func TestResolveModelAliasRouting(t *testing.T) {
 		{"grok-3-mini", "grok-3-mini"},
 		{"grok-2", "grok-2"},
 		{"kimi", "kimi-k2.5"},
+		{"deepseek", "deepseek-chat"},
 		// No alias — returns trimmed input
 		{"claude-opus-4-6", "claude-opus-4-6"},
 		{"  gpt-4  ", "gpt-4"}, // trims whitespace
@@ -73,6 +75,8 @@ func TestMetadataForModel(t *testing.T) {
 		{"gpt model", "gpt-4-turbo", ProviderOpenAI},
 		{"qwen prefix", "qwen/qwq-32b", ProviderOpenAI},
 		{"kimi prefix", "kimi/k2.5", ProviderOpenAI},
+		{"deepseek v4 pro", "deepseek-chat", ProviderDeepSeek},
+		{"deepseek prefix", "deepseek/reasoner", ProviderDeepSeek},
 	}
 
 	for _, tt := range tests {
@@ -150,6 +154,12 @@ func TestDetectProviderKind(t *testing.T) {
 		}
 	})
 
+	t.Run("deepseek model defaults to deepseek", func(t *testing.T) {
+		if got := DetectProviderKind("deepseek-chat"); got != ProviderDeepSeek {
+			t.Errorf("expected ProviderDeepSeek, got %v", got)
+		}
+	})
+
 	t.Run("OPENAI_BASE_URL hints openai for unknown models", func(t *testing.T) {
 		os.Setenv("OPENAI_BASE_URL", "http://localhost:8080")
 		defer os.Unsetenv("OPENAI_BASE_URL")
@@ -205,6 +215,7 @@ func TestMaxTokensForModel(t *testing.T) {
 		{"claude-haiku-4-5-20251213", 64000},
 		{"grok-3", 64000},
 		{"qwopus3.6-27B-v1-preview", 16000},
+		{"deepseek-chat", 64000},
 		{"unknown-model", 64000}, // default
 	}
 

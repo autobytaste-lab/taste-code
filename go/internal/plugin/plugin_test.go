@@ -175,6 +175,50 @@ func TestValidatePluginMcpServersRejectsRequiredLiteralNonSecretsWithoutValue(t 
 	}
 }
 
+// TestPluginManagerMCPDescriptorImportsExposeDescriptors verifies descriptor export for MCP Connect.
+func TestPluginManagerMCPDescriptorImportsExposeDescriptors(t *testing.T) {
+	dir := t.TempDir()
+	pm := NewPluginManager()
+	if err := pm.Register(&RegisteredPlugin{
+		Metadata: PluginMetadata{ID: "demo@bundled", Name: "Demo", Root: dir, Source: "builtin://demo"},
+		Active:   false,
+		State:    PluginStateValidated,
+		McpServers: map[string]PluginMcpServerSpec{
+			"stdio": {
+				Transport:    "stdio",
+				Command:      "./bin/demo-mcp",
+				Args:         []string{"--stdio"},
+				StdioFraming: "line",
+				Env: map[string]PluginMcpSecretSpec{
+					"DEMO_TOKEN": {Required: true, Secret: true},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	imports := pm.MCPDescriptorImports()
+	if len(imports) != 1 {
+		t.Fatalf("len(imports) = %d", len(imports))
+	}
+	imp := imports[0]
+	if imp.PluginID != "demo@bundled" || imp.PluginName != "Demo" || imp.DeclaredName != "stdio" || imp.ModuleRoot != dir || imp.SourceURL != "builtin://demo" {
+		t.Fatalf("unexpected import metadata: %+v", imp)
+	}
+	if imp.Active {
+		t.Fatalf("inactive plugin should export inactive descriptor")
+	}
+	if imp.ServerConfig["command"] != "./bin/demo-mcp" {
+		t.Fatalf("descriptor command should not be resolved, got %#v", imp.ServerConfig["command"])
+	}
+	if imp.ServerConfig["stdio_framing"] != "line" {
+		t.Fatalf("descriptor stdio_framing = %#v, want line", imp.ServerConfig["stdio_framing"])
+	}
+	if imp.AuthStatus != "requires credentials: DEMO_TOKEN" {
+		t.Fatalf("AuthStatus = %q", imp.AuthStatus)
+	}
+}
+
 // TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths verifies the behavior
 // covered by plugin manager enabled mcp server configs resolve plugin relative paths.
 func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testing.T) {
@@ -199,8 +243,9 @@ func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testi
 		State:    PluginStateValidated,
 		McpServers: map[string]PluginMcpServerSpec{
 			"stdio": {
-				Transport: "stdio",
-				Command:   "./tools/server.sh",
+				Transport:    "stdio",
+				Command:      "./tools/server.sh",
+				StdioFraming: "line",
 			},
 			"remote": {
 				Transport:     "http",
@@ -221,6 +266,9 @@ func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testi
 	byName := map[string]string{}
 	for _, cfg := range configs {
 		byName[cfg.Name] = cfg.Command
+		if strings.Contains(cfg.Name, "stdio") && cfg.StdioFraming != "line" {
+			t.Fatalf("stdio framing = %q, want line", cfg.StdioFraming)
+		}
 		if strings.Contains(cfg.Name, "remote") {
 			wantHelperPrefix := helperScript
 			if !strings.HasPrefix(cfg.HeadersHelper, wantHelperPrefix) || !strings.HasSuffix(cfg.HeadersHelper, " --json") {
@@ -1339,45 +1387,119 @@ func TestPluginManagerSummariesIncludeMCPConnectClients(t *testing.T) {
 	}
 }
 
-// TestBundledTikTokPluginIsVisibleInSummaries verifies the behavior covered by bundled tik tok
-// plugin is visible in summaries.
-func TestBundledTikTokPluginIsVisibleInSummaries(t *testing.T) {
+// TestBundledTikTokMCPPluginDiscoveryImportAndRuntimeConfig verifies the behavior covered by
+// bundled tik tok MCP plugin discovery import and runtime config.
+func TestBundledTikTokMCPPluginDiscoveryImportAndRuntimeConfig(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
 	}
 	bundledRoot := filepath.Join(repoRoot, "plugins")
-	if _, err := os.Stat(filepath.Join(bundledRoot, "tiktok", "plugin.json")); err != nil {
-		t.Fatalf("expected bundled TikTok plugin fixture: %v", err)
+	pluginRoot := filepath.Join(bundledRoot, "tiktok-mcp")
+	if _, err := os.Stat(filepath.Join(pluginRoot, "plugin.json")); err != nil {
+		t.Fatalf("expected bundled TikTok MCP plugin fixture: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pluginRoot, "install.sh")); err != nil {
+		t.Fatalf("expected TikTok MCP install script: %v", err)
 	}
 
 	pm := NewPluginManagerWithConfig(&ManagerConfig{
 		BundledRoot:    bundledRoot,
-		EnabledPlugins: map[string]bool{},
+		EnabledPlugins: map[string]bool{"tiktok-mcp@bundled": true},
 	})
-	_, failures := pm.DiscoverConfigured()
+	plugins, failures := pm.DiscoverConfigured()
 	for _, failure := range failures {
-		if strings.Contains(failure.PluginRoot, string(filepath.Separator)+"tiktok") {
-			t.Fatalf("TikTok plugin failed to load: %v", failure.Err)
+		if strings.Contains(failure.PluginRoot, string(filepath.Separator)+"tiktok-mcp") {
+			t.Fatalf("TikTok MCP plugin failed to load: %v", failure.Err)
 		}
 	}
 
-	for _, summary := range pm.Summaries() {
-		if summary.ID == "tiktok@bundled" {
-			if summary.Name != "TikTok" {
-				t.Fatalf("TikTok summary name = %q, want TikTok", summary.Name)
-			}
-			if !summary.Enabled {
-				t.Fatalf("TikTok summary should be enabled by default")
-			}
-			if summary.ToolCount == 0 {
-				t.Fatalf("TikTok summary should expose at least one tool")
-			}
-			if len(summary.UI.RightSidebarTabs) == 0 {
-				t.Fatalf("TikTok summary should expose right sidebar tabs")
-			}
-			return
+	var tiktok *RegisteredPlugin
+	for _, plugin := range plugins {
+		if plugin.Metadata.ID == "tiktok-mcp@bundled" {
+			tiktok = plugin
+			break
 		}
 	}
-	t.Fatalf("TikTok plugin summary not found in %#v", pm.Summaries())
+	if tiktok == nil {
+		t.Fatalf("TikTok MCP plugin not discovered in %#v", plugins)
+	}
+	if tiktok.Metadata.Name != "TikTok MCP" || tiktok.Metadata.Root != pluginRoot || !tiktok.Active {
+		t.Fatalf("unexpected plugin metadata: %+v active=%v", tiktok.Metadata, tiktok.Active)
+	}
+	server, ok := tiktok.McpServers["tiktok"]
+	if !ok {
+		t.Fatalf("expected mcpServers.tiktok declaration: %#v", tiktok.McpServers)
+	}
+	if server.Transport != "stdio" || server.Command != "./bin/tiktok-mcp" || server.StdioFraming != "line" {
+		t.Fatalf("unexpected TikTok MCP server declaration: %+v", server)
+	}
+	if len(server.SmokeTests) != 1 || server.SmokeTests[0].Tool != "tiktok_token_status" {
+		t.Fatalf("unexpected TikTok MCP smoke tests: %+v", server.SmokeTests)
+	}
+
+	imports := pm.MCPDescriptorImports()
+	if len(imports) == 0 {
+		t.Fatal("expected MCP descriptor imports")
+	}
+	registry := mcpconnect.NewRegistry(filepath.Join(t.TempDir(), "clients.json"))
+	entries, err := mcpconnect.ImportPluginMCPServers(registry, pluginTestMCPImports(imports))
+	if err != nil {
+		t.Fatalf("ImportPluginMCPServers: %v", err)
+	}
+	var entry *mcpconnect.ClientEntry
+	for i := range entries {
+		if entries[i].ID == "tastecode-plugin-tiktok-mcp-tiktok" {
+			entry = &entries[i]
+			break
+		}
+	}
+	if entry == nil {
+		t.Fatalf("TikTok MCP Connect entry not found in %+v", entries)
+	}
+	if entry.PluginID != "tiktok-mcp@bundled" || entry.PluginName != "TikTok MCP" || entry.DeclaredName != "tiktok" {
+		t.Fatalf("unexpected MCP Connect plugin metadata: %+v", entry)
+	}
+	if entry.ServerConfig["command"] != "./bin/tiktok-mcp" || entry.AuthStatus != "requires credentials: TIKTOK_CLIENT_SECRET" || !entry.Active {
+		t.Fatalf("unexpected MCP Connect entry config: %+v", entry)
+	}
+	configs := mcpconnect.ActiveServerConfigs([]mcpconnect.ClientEntry{*entry})
+	if len(configs) != 1 {
+		t.Fatalf("len(active configs) = %d", len(configs))
+	}
+	expectedCommand := filepath.Join(pluginRoot, "bin", "tiktok-mcp")
+	if configs[0].Command != expectedCommand || configs[0].Transport != "stdio" {
+		t.Fatalf("runtime config = %+v, want command %q over stdio", configs[0], expectedCommand)
+	}
+
+	pm.SetMCPConnectRegistry(registry)
+	var sawPlugin, sawMCPClient bool
+	for _, summary := range pm.Summaries() {
+		if summary.ID == "tiktok-mcp@bundled" && summary.Name == "TikTok MCP" {
+			sawPlugin = true
+		}
+		if summary.ID == "tastecode-plugin-tiktok-mcp-tiktok" && summary.MCPClient.ClientKind == "mcp-connect" {
+			sawMCPClient = true
+		}
+	}
+	if !sawPlugin || !sawMCPClient {
+		t.Fatalf("summaries missing plugin=%v mcpClient=%v: %+v", sawPlugin, sawMCPClient, pm.Summaries())
+	}
+}
+
+func pluginTestMCPImports(imports []MCPDescriptorImport) []mcpconnect.PluginMCPImport {
+	converted := make([]mcpconnect.PluginMCPImport, 0, len(imports))
+	for _, in := range imports {
+		converted = append(converted, mcpconnect.PluginMCPImport{
+			PluginID:     in.PluginID,
+			PluginName:   in.PluginName,
+			DeclaredName: in.DeclaredName,
+			ModuleRoot:   in.ModuleRoot,
+			SourceURL:    in.SourceURL,
+			ServerConfig: in.ServerConfig,
+			AuthStatus:   in.AuthStatus,
+			Active:       in.Active,
+		})
+	}
+	return converted
 }

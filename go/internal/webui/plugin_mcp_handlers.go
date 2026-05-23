@@ -19,7 +19,6 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
-	mcpserverutilpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpserverutil"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 )
 
@@ -571,7 +570,7 @@ func (s *Server) handleMCPProviderSecretAction(w http.ResponseWriter, r *http.Re
 	}
 	if provider.Active {
 		updated, _ := s.findMCPProvider(id)
-		if err := s.applyMCPProviderRuntimeState(updated, true); err != nil {
+		if err := s.reapplyMCPProviderRuntimeState(updated, true); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
@@ -627,7 +626,7 @@ func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 		return
 	}
-	candidate, err := mcpserverutilpkg.AnalyzeGuideSource(mcpserverutilpkg.GuideSourceInput{
+	candidate, err := analyzePluginMCPGuideSource(pluginMCPGuideSourceInput{
 		Source:          req.Source,
 		ServerName:      req.ServerName,
 		RequiredSecrets: req.RequiredSecrets,
@@ -642,7 +641,7 @@ func (s *Server) handlePluginMCPGuide(w http.ResponseWriter, r *http.Request) {
 		manifest.Name = firstNonEmpty(req.BundleName, "user-mcp")
 	}
 	bundleDir := s.pluginMCPGuideBundleDir(manifest.Name)
-	result, err := mcpserverutilpkg.WriteGuideBundle(mcpserverutilpkg.GuideBundleSpec{
+	result, err := writePluginMCPGuideBundle(pluginMCPGuideBundleSpec{
 		BundleDir: bundleDir,
 		Manifest:  manifest,
 		Servers:   map[string]pluginpkg.PluginMcpServerSpec{candidate.ServerName: candidate.Server},
@@ -703,6 +702,18 @@ func (s *Server) handlePluginAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handlePluginMCPSecret(w, r, id, serverName)
+	case len(parts) == 5 && parts[1] == "mcp" && parts[3] == "tools":
+		serverName, err := urlPathUnescape(parts[2])
+		if err != nil || strings.TrimSpace(serverName) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "mcp server name is required"})
+			return
+		}
+		toolName, err := urlPathUnescape(parts[4])
+		if err != nil || strings.TrimSpace(toolName) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tool name is required"})
+			return
+		}
+		s.handlePluginMCPToolCall(w, r, id, serverName, toolName)
 	default:
 		http.NotFound(w, r)
 	}
@@ -727,6 +738,19 @@ func (s *Server) handlePluginEnabledAction(w http.ResponseWriter, r *http.Reques
 	s.cfg.PluginConfig.SetPluginState(id, req.Enabled)
 	s.setLivePluginState(id, req.Enabled)
 	s.applyBundledServicePluginState(r.Context(), id, req.Enabled)
+	if err := s.refreshPluginMCPConnectRegistry(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	for _, provider := range s.mcpProvidersResponse().Providers {
+		if provider.PluginID != id {
+			continue
+		}
+		if err := s.applyMCPProviderRuntimeState(provider, req.Enabled); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, s.pluginsResponse())
 }
 
@@ -795,7 +819,62 @@ func (s *Server) handlePluginMCPSecret(w http.ResponseWriter, r *http.Request, i
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	if provider, ok := s.findPluginMCPProvider(id, serverName); ok && provider.Active {
+		if err := s.reapplyMCPProviderRuntimeState(provider, true); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, s.pluginMCPStatusResponse(registered))
+}
+
+// Server.handlePluginMCPToolCall implements direct plugin MCP tool calls for setup flows.
+func (s *Server) handlePluginMCPToolCall(w http.ResponseWriter, r *http.Request, id string, serverName string, toolName string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if s.cfg.MCPManager == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "MCP manager is not configured"})
+		return
+	}
+	provider, ok := s.findPluginMCPProvider(id, serverName)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "plugin MCP provider not found"})
+		return
+	}
+	if !provider.Active {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "plugin MCP provider is disabled"})
+		return
+	}
+	if err := s.applyMCPProviderRuntimeState(provider, true); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	var req struct {
+		Arguments map[string]interface{} `json:"arguments"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	result, err := s.cfg.MCPManager.CallTool(ctx, provider.RuntimeName+"::"+strings.TrimSpace(toolName), req.Arguments)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"pluginId":  id,
+		"server":    serverName,
+		"runtime":   provider.RuntimeName,
+		"tool":      toolName,
+		"result":    result,
+		"providers": s.mcpProvidersResponse(),
+	})
 }
 
 // Server.handlePluginMCPOAuthBegin implements the handle plugin mcpo auth begin operation for
@@ -911,6 +990,32 @@ func (s *Server) handleMcpOAuthCallback(w http.ResponseWriter, r *http.Request) 
 	writeMcpOAuthCallbackHTML(w, http.StatusOK, "OAuth complete", "You can return to TasteCode. The MCP server will reconnect automatically.")
 }
 
+// Server.handleTikTokMCPOAuthCallback displays the authorization code/state for
+// the TikTok plugin-owned OAuth flow. The plugin handles code exchange through
+// tiktok_exchange_code after the user returns to the desktop setup dialog.
+func (s *Server) handleTikTokMCPOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	query := r.URL.Query()
+	if oauthError := strings.TrimSpace(query.Get("error")); oauthError != "" {
+		description := strings.TrimSpace(query.Get("error_description"))
+		if description == "" {
+			description = oauthError
+		}
+		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "TikTok login failed", description)
+		return
+	}
+	code := strings.TrimSpace(query.Get("code"))
+	state := strings.TrimSpace(query.Get("state"))
+	if code == "" || state == "" {
+		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "TikTok login failed", "The TikTok redirect did not include both code and state.")
+		return
+	}
+	writeMcpOAuthCallbackHTML(w, http.StatusOK, "TikTok login code received", "Return to TasteCode. Paste this browser URL into the TikTok login dialog.")
+}
+
 // Server.reconnectMcpServerAfterOAuth implements the reconnect mcp server after o auth
 // operation for the Server receiver.
 func (s *Server) reconnectMcpServerAfterOAuth(serverName string) {
@@ -1015,6 +1120,7 @@ func (s *Server) pluginsResponse() pluginsResponse {
 // Server.mcpProvidersResponse implements the mcp providers response operation for the Server receiver.
 func (s *Server) mcpProvidersResponse() mcpproviderpkg.Response {
 	manager, failures := s.pluginManager()
+	_ = s.refreshPluginMCPConnectRegistryForManager(manager)
 	return mcpproviderpkg.Compile(mcpproviderpkg.CompileInput{
 		PluginManager:  manager,
 		PluginFailures: failures,
@@ -1029,6 +1135,23 @@ func (s *Server) findMCPProvider(id string) (mcpproviderpkg.Provider, bool) {
 	response := s.mcpProvidersResponse()
 	for _, provider := range response.Providers {
 		if provider.ID == id || provider.RuntimeName == id {
+			return provider, true
+		}
+	}
+	return mcpproviderpkg.Provider{}, false
+}
+
+// Server.findPluginMCPProvider implements the find plugin mcp provider operation for the Server
+// receiver.
+func (s *Server) findPluginMCPProvider(pluginID, declaredName string) (mcpproviderpkg.Provider, bool) {
+	pluginID = strings.TrimSpace(pluginID)
+	declaredName = strings.TrimSpace(declaredName)
+	if pluginID == "" || declaredName == "" {
+		return mcpproviderpkg.Provider{}, false
+	}
+	response := s.mcpProvidersResponse()
+	for _, provider := range response.Providers {
+		if provider.PluginID == pluginID && provider.DeclaredName == declaredName {
 			return provider, true
 		}
 	}
@@ -1058,10 +1181,10 @@ func pluginMCPSecretKeyDeclared(spec pluginpkg.PluginMcpServerSpec, key string) 
 	if key == "" {
 		return false
 	}
-	if secret, ok := spec.Env[key]; ok && secret.Secret {
+	if _, ok := spec.Env[key]; ok {
 		return true
 	}
-	if secret, ok := spec.Headers[key]; ok && secret.Secret {
+	if _, ok := spec.Headers[key]; ok {
 		return true
 	}
 	return false
@@ -1085,6 +1208,21 @@ func (s *Server) applyMCPProviderRuntimeState(provider mcpproviderpkg.Provider, 
 	return err
 }
 
+// Server.reapplyMCPProviderRuntimeState restarts a managed provider before
+// enabling it so newly saved env/header values are reflected in stdio process
+// environments and remote client headers.
+func (s *Server) reapplyMCPProviderRuntimeState(provider mcpproviderpkg.Provider, enabled bool) error {
+	if enabled && s != nil && s.cfg.MCPManager != nil {
+		runtimeName := strings.TrimSpace(provider.RuntimeName)
+		if runtimeName != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			s.cfg.MCPManager.RemoveManagedServer(ctx, runtimeName)
+			cancel()
+		}
+	}
+	return s.applyMCPProviderRuntimeState(provider, enabled)
+}
+
 // Server.mcpServerConfigForProvider implements the mcp server config for provider operation
 // for the Server receiver.
 func (s *Server) mcpServerConfigForProvider(provider mcpproviderpkg.Provider) (mcppkg.ServerConfig, bool) {
@@ -1092,8 +1230,9 @@ func (s *Server) mcpServerConfigForProvider(provider mcpproviderpkg.Provider) (m
 	if runtimeName == "" {
 		return mcppkg.ServerConfig{}, false
 	}
-	if _, spec, ok := s.pluginBackedMCPProvider(provider); ok {
+	if registered, spec, ok := s.pluginBackedMCPProvider(provider); ok {
 		cfg := pluginpkg.MCPServerConfigFromPluginSpec(runtimeName, spec)
+		resolveWebUIPluginMCPServerConfig(&cfg, registered.Metadata.Root)
 		s.applyPluginMCPSecretsToServerConfig(provider.PluginID, provider.DeclaredName, spec, &cfg)
 		applyMCPProviderMetadataToServerConfig(&cfg, provider)
 		return cfg, true
@@ -1133,6 +1272,49 @@ func applyMCPProviderMetadataToServerConfig(cfg *mcppkg.ServerConfig, provider m
 	cfg.ProviderID = strings.TrimSpace(provider.ID)
 	cfg.DisplayName = strings.TrimSpace(provider.DisplayName)
 	cfg.ApprovalPolicy = config.NormalizeMCPProviderApprovalPolicy(provider.ApprovalPolicy)
+}
+
+func resolveWebUIPluginMCPServerConfig(cfg *mcppkg.ServerConfig, pluginRoot string) {
+	if cfg == nil || strings.TrimSpace(pluginRoot) == "" {
+		return
+	}
+	cfg.Command = resolveWebUIPluginPathEntry(pluginRoot, cfg.Command)
+	cfg.HeadersHelper = resolveWebUIPluginShellCommand(pluginRoot, cfg.HeadersHelper)
+}
+
+func resolveWebUIPluginPathEntry(pluginRoot, entry string) string {
+	entry = strings.TrimSpace(entry)
+	if entry == "" || filepath.IsAbs(entry) || (!strings.HasPrefix(entry, "./") && !strings.HasPrefix(entry, "../")) {
+		return entry
+	}
+	return filepath.Join(pluginRoot, entry)
+}
+
+func resolveWebUIPluginShellCommand(pluginRoot, command string) string {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return ""
+	}
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return command
+	}
+	resolved := resolveWebUIPluginPathEntry(pluginRoot, fields[0])
+	if resolved == fields[0] {
+		return command
+	}
+	fields[0] = shellQuoteWebUIPluginPath(resolved)
+	return strings.Join(fields, " ")
+}
+
+func shellQuoteWebUIPluginPath(value string) string {
+	if value == "" {
+		return "''"
+	}
+	if !strings.ContainsAny(value, " \t\n'\"\\$`!&|;()<>*?[]{}") {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 // Server.mcpConnectRegistryEntry implements the mcp connect registry entry operation for the
@@ -1224,10 +1406,7 @@ func (s *Server) applyPluginMCPSecretsToServerConfig(pluginID, serverName string
 	if cfg == nil {
 		return
 	}
-	for key, secret := range spec.Env {
-		if !secret.Secret {
-			continue
-		}
+	for key := range spec.Env {
 		if value, ok := s.pluginMCPSecret(pluginID, serverName, key); ok {
 			if cfg.Env == nil {
 				cfg.Env = map[string]string{}
@@ -1235,10 +1414,7 @@ func (s *Server) applyPluginMCPSecretsToServerConfig(pluginID, serverName string
 			cfg.Env[key] = value
 		}
 	}
-	for key, secret := range spec.Headers {
-		if !secret.Secret {
-			continue
-		}
+	for key := range spec.Headers {
 		if value, ok := s.pluginMCPSecret(pluginID, serverName, key); ok {
 			if cfg.Headers == nil {
 				cfg.Headers = map[string]string{}
@@ -1248,17 +1424,53 @@ func (s *Server) applyPluginMCPSecretsToServerConfig(pluginID, serverName string
 	}
 }
 
+// Server.refreshPluginMCPConnectRegistry implements the refresh plugin mcp connect registry
+// operation for the Server receiver.
+func (s *Server) refreshPluginMCPConnectRegistry() error {
+	manager, _ := s.pluginManager()
+	if manager == nil {
+		return nil
+	}
+	return s.refreshPluginMCPConnectRegistryForManager(manager)
+}
+
+func (s *Server) refreshPluginMCPConnectRegistryForManager(manager *pluginpkg.PluginManager) error {
+	if manager == nil {
+		return nil
+	}
+	registry := mcpconnect.NewRegistry(filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "mcp-connect-clients.json"))
+	pluginImports := manager.MCPDescriptorImports()
+	imports := make([]mcpconnect.PluginMCPImport, 0, len(pluginImports))
+	for _, in := range pluginImports {
+		imports = append(imports, mcpconnect.PluginMCPImport{
+			PluginID:     in.PluginID,
+			PluginName:   in.PluginName,
+			DeclaredName: in.DeclaredName,
+			ModuleRoot:   in.ModuleRoot,
+			SourceURL:    in.SourceURL,
+			ServerConfig: in.ServerConfig,
+			AuthStatus:   in.AuthStatus,
+			Active:       in.Active,
+		})
+	}
+	if _, err := mcpconnect.ImportPluginMCPServers(registry, imports); err != nil {
+		return err
+	}
+	manager.SetMCPConnectRegistry(registry)
+	return nil
+}
+
 // Server.pluginMCPSecret implements the plugin mcp secret operation for the Server receiver.
 func (s *Server) pluginMCPSecret(pluginID, serverName, key string) (string, bool) {
 	s.pluginMCPMu.RLock()
 	defer s.pluginMCPMu.RUnlock()
-	value, ok := s.pluginMCPSecrets[mcpserverutilpkg.MissingSecretStorageKey(pluginID, serverName, key)]
+	value, ok := s.pluginMCPSecrets[pluginMCPSecretStorageKey(pluginID, serverName, key)]
 	return value, ok
 }
 
 // Server.setPluginMCPSecret implements the set plugin mcp secret operation for the Server receiver.
 func (s *Server) setPluginMCPSecret(pluginID, serverName, key, value string) error {
-	storageKey := mcpserverutilpkg.MissingSecretStorageKey(pluginID, serverName, key)
+	storageKey := pluginMCPSecretStorageKey(pluginID, serverName, key)
 	s.pluginMCPMu.Lock()
 	defer s.pluginMCPMu.Unlock()
 	if s.pluginMCPSecrets == nil {
@@ -1269,7 +1481,7 @@ func (s *Server) setPluginMCPSecret(pluginID, serverName, key, value string) err
 		next[existingKey] = existingValue
 	}
 	next[storageKey] = value
-	if err := mcpserverutilpkg.WriteFileSecretStore(pluginMCPSecretStorePath(s.cfg.ConfigHome), next); err != nil {
+	if err := writePluginMCPFileSecretStore(pluginMCPSecretStorePath(s.cfg.ConfigHome), next); err != nil {
 		return err
 	}
 	s.pluginMCPSecrets = next
@@ -1365,7 +1577,7 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 			AuthSource:      auth.Source,
 			Auth:            &auth,
 			AuthRequired:    pluginMCPServerAuthRequired(spec),
-			State:           string(mcpserverutilpkg.StateReady),
+			State:           pluginMCPStateReady,
 			Phase:           "declared",
 			SmokeTests:      make([]pluginMCPSmokeDTO, 0, len(spec.SmokeTests)),
 			Toolsets:        pluginMCPToolsetsDTO(spec.Toolsets),
@@ -1393,11 +1605,11 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 			if len(cachedTools) == 0 {
 				addTool(name, smoke.Tool, smoke.Name)
 			}
-			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: string(mcpserverutilpkg.StateReady)})
+			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: pluginMCPStateReady})
 		}
 		missing := s.pluginMCPMissingSecrets(plugin.Metadata.ID, name, spec)
 		if len(missing) > 0 {
-			server.State = string(mcpserverutilpkg.StateBlockedMissingSecret)
+			server.State = pluginMCPStateBlockedMissingSecret
 			server.MissingSecrets = missing
 			summary.BlockedCount++
 		} else {
@@ -1545,7 +1757,7 @@ func (s *Server) pluginMCPMissingSecrets(pluginID, serverName string, spec plugi
 		if !secret.Secret {
 			return
 		}
-		storageKey := mcpserverutilpkg.MissingSecretStorageKey(pluginID, serverName, key)
+		storageKey := pluginMCPSecretStorageKey(pluginID, serverName, key)
 		s.pluginMCPMu.RLock()
 		_, ok := s.pluginMCPSecrets[storageKey]
 		s.pluginMCPMu.RUnlock()
@@ -1630,12 +1842,12 @@ func webUIConfigHome(configHome string) string {
 
 // pluginMCPSecretStorePath implements the plugin mcp secret store path operation.
 func pluginMCPSecretStorePath(configHome string) string {
-	return mcpserverutilpkg.SecretStorePath(webUIConfigHome(configHome))
+	return pluginMCPFileSecretStorePath(webUIConfigHome(configHome))
 }
 
 // loadPluginMCPSecrets implements the load plugin mcp secrets operation.
 func loadPluginMCPSecrets(configHome string) map[string]string {
-	values, err := mcpserverutilpkg.LoadFileSecretStore(pluginMCPSecretStorePath(configHome))
+	values, err := loadPluginMCPFileSecretStore(pluginMCPSecretStorePath(configHome))
 	if err != nil || values == nil {
 		return map[string]string{}
 	}

@@ -224,6 +224,7 @@ type PluginMcpServerSpec struct {
 	Transport       string                         `json:"transport,omitempty"`
 	Command         string                         `json:"command,omitempty"`
 	Args            []string                       `json:"args,omitempty"`
+	StdioFraming    string                         `json:"stdio_framing,omitempty"`
 	Env             map[string]PluginMcpSecretSpec `json:"env,omitempty"`
 	URL             string                         `json:"url,omitempty"`
 	Headers         map[string]PluginMcpSecretSpec `json:"headers,omitempty"`
@@ -382,6 +383,12 @@ func (p *RegisteredPlugin) markState(state PluginState, err string) {
 
 type PluginMCPClientSummary struct {
 	ClientKind              string `json:"clientKind,omitempty"`
+	Origin                  string `json:"origin,omitempty"`
+	PluginID                string `json:"pluginId,omitempty"`
+	PluginName              string `json:"pluginName,omitempty"`
+	DeclaredName            string `json:"declaredName,omitempty"`
+	ModuleRoot              string `json:"moduleRoot,omitempty"`
+	Active                  bool   `json:"active,omitempty"`
 	SourceURL               string `json:"sourceUrl,omitempty"`
 	Intent                  string `json:"intent,omitempty"`
 	ServerKey               string `json:"serverKey,omitempty"`

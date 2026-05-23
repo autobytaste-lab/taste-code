@@ -21,11 +21,13 @@ const (
 	DefaultXAIBaseURL       = "https://api.x.ai/v1"
 	DefaultOpenAIBaseURL    = "https://api.openai.com/v1"
 	DefaultDashScopeBaseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	DefaultDeepSeekBaseURL  = "https://api.deepseek.com"
 
 	// Provider-specific request body size limits in bytes.
 	XAIMaxRequestBodyBytes       = 52_428_800  // 50MB
 	OpenAIMaxRequestBodyBytes    = 104_857_600 // 100MB
 	DashScopeMaxRequestBodyBytes = 6_291_456   // 6MB (observed limit)
+	DeepSeekMaxRequestBodyBytes  = 104_857_600 // no smaller provider-specific limit documented
 
 	DefaultInitialBackoff = time.Second
 	DefaultMaxBackoff     = 128 * time.Second
@@ -77,7 +79,18 @@ func (c *OpenAiCompatConfig) dashscope() OpenAiCompatConfig {
 	}
 }
 
-// OpenAiCompatClient is an LLM client for OpenAI-compatible APIs (OpenAI, xAI, DashScope).
+// OpenAiCompatConfig.deepseek implements the deepseek operation for the OpenAiCompatConfig receiver.
+func (c *OpenAiCompatConfig) deepseek() OpenAiCompatConfig {
+	return OpenAiCompatConfig{
+		ProviderName:        "DeepSeek",
+		APIKeyEnv:           "DEEPSEEK_API_KEY",
+		BaseURLEnv:          "DEEPSEEK_BASE_URL",
+		DefaultBaseURL:      DefaultDeepSeekBaseURL,
+		MaxRequestBodyBytes: DeepSeekMaxRequestBodyBytes,
+	}
+}
+
+// OpenAiCompatClient is an LLM client for OpenAI-compatible APIs (OpenAI, xAI, DashScope, DeepSeek).
 type OpenAiCompatClient struct {
 	httpClient     *http.Client
 	apiKey         string

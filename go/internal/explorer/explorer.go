@@ -521,7 +521,7 @@ func (FeatureJob) Run(ctx context.Context, root string) (PartialSnapshot, error)
 		"tools":   {"internal/tools"},
 		"tui":     {"internal/tui"},
 		"mcp":     {"internal/mcp"},
-		"plugin":  {"internal/plugin", "internal/plugins"},
+		"plugin":  {"internal/plugin"},
 		"lsp":     {"internal/lsp"},
 		"session": {"internal/session"},
 	}

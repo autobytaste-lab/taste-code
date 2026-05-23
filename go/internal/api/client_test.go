@@ -82,6 +82,7 @@ func TestDefaultBaseURL(t *testing.T) {
 		{config.ProviderOpenAI, "https://api.openai.com/v1"},
 		{config.ProviderXAI, "https://api.x.ai/v1"},
 		{config.ProviderDashScope, "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+		{config.ProviderDeepSeek, "https://api.deepseek.com"},
 	}
 
 	for _, tt := range tests {
@@ -96,6 +97,35 @@ func TestDefaultBaseURL(t *testing.T) {
 	// Unknown provider falls back to Anthropic
 	if got := defaultBaseURL(config.Provider(99)); got != "https://api.anthropic.com" {
 		t.Errorf("defaultBaseURL(unknown) = %q, want https://api.anthropic.com", got)
+	}
+}
+
+func TestNewClientDeepSeekProvider(t *testing.T) {
+	t.Setenv("DEEPSEEK_BASE_URL", "")
+	provider := "deepseek"
+	model := "deepseek-chat"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderDeepSeek {
+		t.Fatalf("provider = %v, want %v", client.Provider(), config.ProviderDeepSeek)
+	}
+	if client.BaseURL() != "https://api.deepseek.com" {
+		t.Fatalf("baseURL = %q, want DeepSeek default", client.BaseURL())
+	}
+	if client.openAIAPI != "chat_completions" {
+		t.Fatalf("openAIAPI = %q, want chat_completions", client.openAIAPI)
+	}
+	if got := client.Capabilities().Provider; got != ProviderDeepSeek {
+		t.Fatalf("capabilities provider = %v, want %v", got, ProviderDeepSeek)
 	}
 }
 

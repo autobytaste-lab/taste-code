@@ -154,16 +154,19 @@ class _PluginGuideTextField extends StatelessWidget {
     required this.controller,
     required this.label,
     required this.hint,
+    this.obscureText = false,
   });
 
   final TextEditingController controller;
   final String label;
   final String hint;
+  final bool obscureText;
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      obscureText: obscureText,
       style: TextStyle(color: context.tcPalette.text, fontSize: 13),
       decoration: InputDecoration(
         labelText: label,
@@ -382,6 +385,289 @@ class _McpCustomRemoteDialog extends StatefulWidget {
 
   @override
   State<_McpCustomRemoteDialog> createState() => _McpCustomRemoteDialogState();
+}
+
+class _TikTokMcpSetupInput {
+  const _TikTokMcpSetupInput({
+    required this.clientKey,
+    required this.clientSecret,
+    required this.redirectUri,
+    required this.scopes,
+    required this.tokenDir,
+  });
+
+  final String clientKey;
+  final String clientSecret;
+  final String redirectUri;
+  final List<String> scopes;
+  final String tokenDir;
+}
+
+class _TikTokMcpSetupDialog extends StatefulWidget {
+  const _TikTokMcpSetupDialog({
+    required this.initialRedirectUri,
+  });
+
+  final String initialRedirectUri;
+
+  @override
+  State<_TikTokMcpSetupDialog> createState() => _TikTokMcpSetupDialogState();
+}
+
+class _TikTokMcpSetupDialogState extends State<_TikTokMcpSetupDialog> {
+  final _clientKeyController = TextEditingController();
+  final _clientSecretController = TextEditingController();
+  final _scopesController = TextEditingController(
+    text: 'user.info.basic,user.info.profile,user.info.stats,video.list',
+  );
+  late final TextEditingController _redirectUriController;
+  final _tokenDirController = TextEditingController();
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _redirectUriController = TextEditingController(
+      text: widget.initialRedirectUri,
+    );
+  }
+
+  @override
+  void dispose() {
+    _clientKeyController.dispose();
+    _clientSecretController.dispose();
+    _scopesController.dispose();
+    _redirectUriController.dispose();
+    _tokenDirController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final clientKey = _clientKeyController.text.trim();
+    final clientSecret = _clientSecretController.text.trim();
+    final redirectUri = _redirectUriController.text.trim();
+    final scopes = _parseTikTokScopes(_scopesController.text);
+    if (clientKey.isEmpty || clientSecret.isEmpty || redirectUri.isEmpty) {
+      setState(() {
+        _error = 'Client key, client secret, and redirect URI are required.';
+      });
+      return;
+    }
+    if (scopes.isEmpty) {
+      setState(() {
+        _error = 'At least one OAuth scope is required.';
+      });
+      return;
+    }
+    final parsedRedirect = Uri.tryParse(redirectUri);
+    if (parsedRedirect == null ||
+        !parsedRedirect.hasScheme ||
+        parsedRedirect.host.trim().isEmpty) {
+      setState(() {
+        _error = 'Redirect URI must be a complete http or https URL.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(
+      _TikTokMcpSetupInput(
+        clientKey: clientKey,
+        clientSecret: clientSecret,
+        redirectUri: redirectUri,
+        scopes: scopes,
+        tokenDir: _tokenDirController.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: context.tcPalette.surface,
+      title: Text(
+        'TikTok MCP setup',
+        style: TextStyle(color: context.tcPalette.text),
+      ),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _PluginGuideTextField(
+                controller: _clientKeyController,
+                label: 'TikTok client key',
+                hint: 'Client key from TikTok Developer app',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _clientSecretController,
+                label: 'TikTok client secret',
+                hint: 'Client secret',
+                obscureText: true,
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _redirectUriController,
+                label: 'Redirect URI',
+                hint: widget.initialRedirectUri,
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _scopesController,
+                label: 'OAuth scopes',
+                hint: 'user.info.basic',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _tokenDirController,
+                label: 'Token directory',
+                hint: 'Optional; defaults to ~/.config/mcp-tiktok',
+              ),
+              if (_error.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error,
+                  style: const TextStyle(color: tcRed, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Enable and login'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TikTokMcpCallbackInput {
+  const _TikTokMcpCallbackInput({
+    required this.code,
+    required this.state,
+  });
+
+  final String code;
+  final String state;
+}
+
+class _TikTokMcpCallbackDialog extends StatefulWidget {
+  const _TikTokMcpCallbackDialog({
+    required this.opened,
+    required this.authorizationUrl,
+    required this.state,
+  });
+
+  final bool opened;
+  final String authorizationUrl;
+  final String state;
+
+  @override
+  State<_TikTokMcpCallbackDialog> createState() =>
+      _TikTokMcpCallbackDialogState();
+}
+
+class _TikTokMcpCallbackDialogState extends State<_TikTokMcpCallbackDialog> {
+  final _callbackController = TextEditingController();
+  final _stateController = TextEditingController();
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _stateController.text = widget.state;
+  }
+
+  @override
+  void dispose() {
+    _callbackController.dispose();
+    _stateController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = _parseTikTokCallback(
+      _callbackController.text.trim(),
+      _stateController.text.trim(),
+    );
+    if (parsed == null) {
+      setState(() {
+        _error = 'Paste the redirect URL or authorization code from TikTok.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: context.tcPalette.surface,
+      title: Text(
+        'Finish TikTok login',
+        style: TextStyle(color: context.tcPalette.text),
+      ),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.authorizationUrl.trim().isNotEmpty) ...[
+                SelectableText(
+                  widget.authorizationUrl.trim(),
+                  maxLines: 4,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
+                    fontSize: 11,
+                    height: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              _PluginGuideTextField(
+                controller: _callbackController,
+                label: 'Redirect URL or code',
+                hint: 'https://.../callback?code=...&state=...',
+              ),
+              const SizedBox(height: 10),
+              _PluginGuideTextField(
+                controller: _stateController,
+                label: 'State',
+                hint: widget.state,
+              ),
+              if (_error.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error,
+                  style: const TextStyle(color: tcRed, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Complete login'),
+        ),
+      ],
+    );
+  }
 }
 
 class _McpCustomRemoteDialogState extends State<_McpCustomRemoteDialog> {
@@ -1556,6 +1842,89 @@ String _pluginMcpServerStateLabel(PluginMcpServerStatus server) {
     return 'Declared';
   }
   return state.replaceAll('_', ' ');
+}
+
+bool _isTikTokMcpPlugin(PluginSummaryItem plugin) {
+  final keys = {plugin.id, plugin.name}
+      .map((value) => value.trim().toLowerCase())
+      .where((value) => value.isNotEmpty)
+      .toSet();
+  return keys.contains('tiktok-mcp@bundled') ||
+      keys.contains('tiktok-mcp') ||
+      keys.contains('tiktok mcp');
+}
+
+String _defaultTikTokMcpRedirectUri(String runtimeBaseUrl) {
+  return 'http://127.0.0.1:8765/api/oauth/tiktok/callback';
+}
+
+List<String> _parseTikTokScopes(String value) {
+  final scopes = value
+      .split(RegExp(r'[\s,]+'))
+      .map((scope) => scope.trim())
+      .where((scope) => scope.isNotEmpty)
+      .toList();
+  final seen = <String>{};
+  return [
+    for (final scope in scopes)
+      if (seen.add(scope)) scope,
+  ];
+}
+
+PluginMcpServerStatus? _tiktokMcpServer(PluginSummaryItem plugin) {
+  for (final server in plugin.mcp.servers) {
+    final name = server.declaredName.trim().toLowerCase();
+    if (name == 'tiktok') {
+      return server;
+    }
+  }
+  return plugin.mcp.servers.isEmpty ? null : plugin.mcp.servers.first;
+}
+
+PluginSummaryItem? _pluginById(List<PluginSummaryItem> plugins, String id) {
+  for (final plugin in plugins) {
+    if (plugin.id == id) {
+      return plugin;
+    }
+  }
+  return null;
+}
+
+Map<String, dynamic> _mapValue(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return Map<String, dynamic>.from(value);
+  }
+  return const {};
+}
+
+String _tiktokMcpErrorMessage(Map<String, dynamic> payload, String fallback) {
+  final error = _mapValue(payload['error']);
+  final message = (error['message'] ?? '').toString().trim();
+  if (message.isNotEmpty) {
+    return message;
+  }
+  return fallback.trim().isEmpty ? 'TikTok MCP request failed.' : fallback;
+}
+
+_TikTokMcpCallbackInput? _parseTikTokCallback(String value, String state) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) {
+    return null;
+  }
+  var code = trimmed;
+  var parsedState = state.trim();
+  final uri = Uri.tryParse(trimmed);
+  if (uri != null && uri.queryParameters.isNotEmpty) {
+    code = uri.queryParameters['code']?.trim() ?? '';
+    parsedState = uri.queryParameters['state']?.trim() ?? parsedState;
+  }
+  if (code.isEmpty) {
+    return null;
+  }
+  return _TikTokMcpCallbackInput(code: code, state: parsedState);
 }
 
 class _PluginDetailMeta extends StatelessWidget {

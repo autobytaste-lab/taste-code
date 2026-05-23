@@ -26,7 +26,6 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	mcpconnectpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
-	mcpserverutilpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpserverutil"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -2175,7 +2174,7 @@ func TestMCPProvidersEndpointDoesNotBlockRequiredLiteralNonSecretEnv(t *testing.
 		t.Fatalf("providers len = %d: %+v", len(body.Providers), body)
 	}
 	provider := body.Providers[0]
-	if provider.ID != "tiktok@bundled:tiktok" || provider.Status == mcpproviderpkg.StatusBlockedMissingSecret {
+	if provider.ID != "tastecode-plugin-tiktok-tiktok" || provider.Status == mcpproviderpkg.StatusBlockedMissingSecret {
 		t.Fatalf("required literal non-secret env should not block provider: %+v", provider)
 	}
 	if len(provider.MissingSecrets) != 0 {
@@ -3208,12 +3207,12 @@ func TestMCPProviderSecretActionStoresSecretAndRegistersRuntimeServer(t *testing
 	if len(body.Providers) != 1 || len(body.Providers[0].MissingSecrets) != 0 || body.Providers[0].Status == mcpproviderpkg.StatusBlockedMissingSecret {
 		t.Fatalf("expected unblocked provider after secret: %+v", body)
 	}
-	secretPath := mcpserverutilpkg.SecretStorePath(filepath.Join(dir, ".tastecode"))
-	stored, err := mcpserverutilpkg.LoadFileSecretStore(secretPath)
+	secretPath := pluginMCPFileSecretStorePath(filepath.Join(dir, ".tastecode"))
+	stored, err := loadPluginMCPFileSecretStore(secretPath)
 	if err != nil {
 		t.Fatalf("load persisted secret store: %v", err)
 	}
-	storageKey := mcpserverutilpkg.MissingSecretStorageKey("mcp-demo@bundled", "github", "GITHUB_TOKEN")
+	storageKey := pluginMCPSecretStorageKey("mcp-demo@bundled", "github", "GITHUB_TOKEN")
 	if stored[storageKey] != secretValue {
 		t.Fatalf("persisted secret not found")
 	}
@@ -3697,7 +3696,7 @@ func TestPluginMcpGuideEndpointWritesExternalBundleAndEnablesIt(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
 		t.Fatalf("decode guide response: %v", err)
 	}
-	if response.PluginID != "user-mcp@external" || response.SourceKind != string(mcpserverutilpkg.GuideSourceInstallCommand) || response.ServerName != "github" {
+	if response.PluginID != "user-mcp@external" || response.SourceKind != pluginMCPGuideSourceInstallCommand || response.ServerName != "github" {
 		t.Fatalf("unexpected guide metadata: %+v", response)
 	}
 	manifestPath := filepath.Join(installRoot, "user-mcp", "plugin.json")

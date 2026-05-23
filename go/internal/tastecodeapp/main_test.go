@@ -24,6 +24,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -1838,6 +1839,23 @@ func TestMcpServerConfigsFromConfigSupportsManagedProxy(t *testing.T) {
 	}
 }
 
+func pluginMCPImportsFromDescriptorImports(imports []pluginpkg.MCPDescriptorImport) []mcpconnect.PluginMCPImport {
+	converted := make([]mcpconnect.PluginMCPImport, 0, len(imports))
+	for _, in := range imports {
+		converted = append(converted, mcpconnect.PluginMCPImport{
+			PluginID:     in.PluginID,
+			PluginName:   in.PluginName,
+			DeclaredName: in.DeclaredName,
+			ModuleRoot:   in.ModuleRoot,
+			SourceURL:    in.SourceURL,
+			ServerConfig: in.ServerConfig,
+			AuthStatus:   in.AuthStatus,
+			Active:       in.Active,
+		})
+	}
+	return converted
+}
+
 // TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers verifies the
 // behavior covered by mcp server configs from runtime config appends only enabled plugin mcp
 // servers.
@@ -1876,7 +1894,11 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	base := config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
 		"base": {Config: config.McpRemoteServerConfig{URL: "https://base.example.test/mcp"}},
 	}}
-	configs, unsupported := mcpServerConfigsFromRuntimeConfig(base, mgr, config.RuntimeMCPProviderConfig{})
+	entries, err := mcpconnect.ImportPluginMCPServers(mcpconnect.NewRegistry(filepath.Join(root, "clients.json")), pluginMCPImportsFromDescriptorImports(mgr.MCPDescriptorImports()))
+	if err != nil {
+		t.Fatalf("ImportPluginMCPServers: %v", err)
+	}
+	configs, unsupported := mcpServerConfigsFromRuntimeConfig(base, entries, config.RuntimeMCPProviderConfig{})
 	if len(unsupported) != 0 {
 		t.Fatalf("unsupported = %+v, want none", unsupported)
 	}
@@ -1890,7 +1912,7 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	if byName["base"].URL != "https://base.example.test/mcp" {
 		t.Fatalf("base MCP config missing or changed: %+v", byName)
 	}
-	pluginConfig, ok := byName["demo_external__remote"]
+	pluginConfig, ok := byName["tastecode-plugin-demo-external-remote"]
 	if !ok {
 		t.Fatalf("enabled plugin MCP config missing: %+v", byName)
 	}
@@ -1901,7 +1923,11 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	if _, err := mgr.Disable("demo"); err != nil {
 		t.Fatalf("disable plugin: %v", err)
 	}
-	configs, unsupported = mcpServerConfigsFromRuntimeConfig(base, mgr, config.RuntimeMCPProviderConfig{})
+	entries, err = mcpconnect.ImportPluginMCPServers(mcpconnect.NewRegistry(filepath.Join(root, "clients-disabled.json")), pluginMCPImportsFromDescriptorImports(mgr.MCPDescriptorImports()))
+	if err != nil {
+		t.Fatalf("ImportPluginMCPServers after disable: %v", err)
+	}
+	configs, unsupported = mcpServerConfigsFromRuntimeConfig(base, entries, config.RuntimeMCPProviderConfig{})
 	if len(unsupported) != 0 {
 		t.Fatalf("unsupported after disable = %+v, want none", unsupported)
 	}

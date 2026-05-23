@@ -9,7 +9,6 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
-	mcpserverutilpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpserverutil"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -564,12 +563,12 @@ type pluginMCPGuideRequest struct {
 }
 
 type pluginMCPGuideResponse struct {
-	PluginID     string                              `json:"pluginId"`
-	ManifestPath string                              `json:"manifestPath"`
-	SourceKind   string                              `json:"sourceKind"`
-	ServerName   string                              `json:"serverName"`
-	Setup        mcpserverutilpkg.GuideSetupMetadata `json:"setup,omitempty"`
-	Plugins      pluginsResponse                     `json:"plugins"`
+	PluginID     string                      `json:"pluginId"`
+	ManifestPath string                      `json:"manifestPath"`
+	SourceKind   string                      `json:"sourceKind"`
+	ServerName   string                      `json:"serverName"`
+	Setup        pluginMCPGuideSetupMetadata `json:"setup,omitempty"`
+	Plugins      pluginsResponse             `json:"plugins"`
 }
 
 type failureDTO struct {

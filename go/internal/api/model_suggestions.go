@@ -479,6 +479,8 @@ func (c *Client) providerDisplayName() string {
 		return "xAI"
 	case config.ProviderDashScope:
 		return "DashScope"
+	case config.ProviderDeepSeek:
+		return "DeepSeek"
 	default:
 		return c.provider.String()
 	}

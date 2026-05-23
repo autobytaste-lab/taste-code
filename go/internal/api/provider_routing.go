@@ -17,6 +17,7 @@ const (
 	ProviderAnthropic ProviderKind = iota
 	ProviderXAI
 	ProviderOpenAI
+	ProviderDeepSeek
 )
 
 // ProviderKind.String returns the string representation used for display and logging.
@@ -28,6 +29,8 @@ func (p ProviderKind) String() string {
 		return "xai"
 	case ProviderOpenAI:
 		return "openai"
+	case ProviderDeepSeek:
+		return "deepseek"
 	default:
 		return "unknown"
 	}
@@ -61,6 +64,7 @@ var modelAliasRegistry = map[string]struct {
 	"grok-3-mini": {"grok-3-mini", ProviderXAI},
 	"grok-2":      {"grok-2", ProviderXAI},
 	"kimi":        {"kimi-k2.5", ProviderOpenAI},
+	"deepseek":    {"deepseek-chat", ProviderDeepSeek},
 }
 
 // resolveModelAlias resolves a short model alias to its canonical name.
@@ -98,6 +102,16 @@ func MetadataForModel(model string) *ProviderMetadata {
 			AuthEnv:        "XAI_API_KEY",
 			BaseURLEnv:     "XAI_BASE_URL",
 			DefaultBaseURL: XAIDefaultBaseURL,
+		}
+	}
+
+	// DeepSeek models → DeepSeek OpenAI-compatible endpoint.
+	if strings.HasPrefix(canonical, "deepseek/") || strings.HasPrefix(canonical, "deepseek-") {
+		return &ProviderMetadata{
+			Provider:       ProviderDeepSeek,
+			AuthEnv:        "DEEPSEEK_API_KEY",
+			BaseURLEnv:     "DEEPSEEK_BASE_URL",
+			DefaultBaseURL: DeepSeekDefaultBaseURL,
 		}
 	}
 
@@ -165,6 +179,11 @@ func DetectProviderKind(model string) ProviderKind {
 		return ProviderXAI
 	}
 
+	// Then DeepSeek
+	if hasAPIKey("DEEPSEEK_API_KEY") {
+		return ProviderDeepSeek
+	}
+
 	// Last resort: OPENAI_BASE_URL without API key (local providers)
 	if os.Getenv("OPENAI_BASE_URL") != "" {
 		return ProviderOpenAI
@@ -216,6 +235,8 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 131072}
 	case "kimi-k2.5", "kimi-k1.5":
 		return &ModelTokenLimit{MaxOutputTokens: 16384, ContextWindowTokens: 256000}
+	case "deepseek-chat", "deepseek-reasoner":
+		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 128000}
 	case "qwopus3.6-27b-v1-preview":
 		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
 	case "google/gemma-4-31b":
@@ -249,7 +270,7 @@ func StripRoutingPrefix(model string) string {
 	if idx := strings.Index(model, "/"); idx >= 0 {
 		prefix := model[:idx]
 		switch prefix {
-		case "openai", "xai", "grok", "qwen", "kimi", "vmlx":
+		case "openai", "xai", "grok", "qwen", "kimi", "vmlx", "deepseek":
 			return model[idx+1:]
 		}
 	}
@@ -379,6 +400,11 @@ var foreignProviderEnvVars = []foreignProviderEnvVar{
 		providerLabel: "Alibaba DashScope",
 		fixHint:       "prefix your model name with `qwen/` or `qwen-` (e.g. `--model qwen-plus`) so prefix routing selects the DashScope backend",
 	},
+	{
+		envVar:        "DEEPSEEK_API_KEY",
+		providerLabel: "DeepSeek",
+		fixHint:       "use a DeepSeek model (e.g. `--model deepseek-chat` or `--model deepseek`) so prefix routing selects the DeepSeek OpenAI-compatible backend",
+	},
 }
 
 // envOrDotenvPresent checks whether an env var is set to a non-empty value
@@ -429,4 +455,5 @@ const (
 	XAIDefaultBaseURL       = "https://api.x.ai/v1"
 	OpenAIDefaultBaseURL    = "https://api.openai.com/v1"
 	DashScopeDefaultBaseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	DeepSeekDefaultBaseURL  = "https://api.deepseek.com"
 )

@@ -25,8 +25,37 @@ go run ./cmd/tastecode -- "summarize this repo"
 # Use a specific model
 go run ./cmd/tastecode --model claude-sonnet-4-20250514 -- "explain go/internal/runtime/conversation.go"
 
+# Use DeepSeek (OpenAI-compatible API)
+export DEEPSEEK_API_KEY=sk-...
+go run ./cmd/tastecode --provider deepseek --model deepseek-chat -- "summarize this repo"
+
 # Run tests
 go test ./...
+```
+
+## LLM Provider Configuration
+
+TasteCode supports Anthropic, OpenAI, xAI, Alibaba DashScope, DeepSeek, and custom OpenAI-compatible endpoints.
+
+DeepSeek uses the documented OpenAI-compatible API at `https://api.deepseek.com` with bearer-token authentication via `DEEPSEEK_API_KEY`. Supported documented model names include `deepseek-chat` and `deepseek-reasoner`.
+
+```sh
+export DEEPSEEK_API_KEY=sk-...
+# Optional override when using a proxy or compatible gateway:
+export DEEPSEEK_BASE_URL=https://api.deepseek.com
+
+go run ./cmd/tastecode --provider deepseek --model deepseek-chat -- "hello"
+# `deepseek` is also a model alias for `deepseek-chat`.
+go run ./cmd/tastecode --model deepseek -- "hello"
+```
+
+Equivalent settings JSON:
+
+```json
+{
+  "defaultProvider": "deepseek",
+  "model": "deepseek-chat"
+}
 ```
 
 ## Repository Layout
@@ -45,8 +74,7 @@ go/
 ├── internal/lsp/           Language Server Protocol client helpers
 ├── internal/mcp/           MCP clients, transports, lifecycle manager
 ├── internal/oauth/         OAuth state and token helpers
-├── internal/plugin/        Plugin manager and plugin descriptors
-├── internal/plugins/       Plugin-facing data model
+├── internal/plugin/        Plugin manager, plugin descriptors, and plugin-facing models
 ├── internal/policy/        Policy engine and recovery recipes
 ├── internal/prompt/        Prompt and tool definition helpers
 ├── internal/recovery/      Recovery recipe catalog
@@ -685,16 +713,16 @@ Important files:
 - `session_picker.go`
 - `pager.go`
 
-### `internal/plugin` and `internal/plugins`
+### Plugin system packages
 
-Plugin system packages.
+The plugin code is split by boundary, not by feature name:
 
-Responsibilities:
+- `internal/plugin` owns plugin manifests and lifecycle: it discovers `plugin.json`, validates descriptors, tracks enabled plugins, exposes manifest-declared direct tools, and fires lifecycle hooks.
+- `plugins/mcpservers` contains plugin-owned MCP server implementations such as Office Skills, Superpower, and Espressif docs.
+- `internal/webui` owns plugin MCP guide generation, secret storage, and status DTO helpers used by the web UI.
+- `internal/plugintool` owns the helper framework for direct plugin tool binaries: JSON stdin/stdout, action dispatch, plugin-root resolution, and error redaction.
 
-- Load plugin descriptors.
-- Manage plugin lifecycle.
-- Track enabled plugins.
-- Expose plugin metadata to runtime integration.
+This split keeps core plugin manifests/lifecycle in `internal/plugin`, while plugin-owned MCP server implementations live under `plugins/`; web UI-specific MCP helpers remain in `internal/webui`, and direct plugin tool runtime helpers remain in `internal/plugintool`.
 
 ## Independent Plugin Bundles
 
@@ -715,7 +743,8 @@ Important files:
 
 - `internal/plugin/manager.go`
 - `internal/plugin/plugin.go`
-- `internal/plugins/plugin.go`
+- `internal/webui/plugin_mcp_util.go`
+- `internal/plugintool/runner.go`
 
 Bundled project plugins live under `plugins/`. TasteCode discovers the nearest
 ancestor `plugins/` directory from the current working directory, so running from
