@@ -57,6 +57,19 @@ func (r ValidationResult) HasWarningCode(code string) bool {
 	return false
 }
 
+func (r ValidationResult) Error() error {
+	if !r.HasErrors() {
+		return nil
+	}
+	var parts []string
+	for _, diagnostic := range r.Diagnostics {
+		if diagnostic.Severity == DiagnosticError {
+			parts = append(parts, fmt.Sprintf("%s: %s", diagnostic.Code, diagnostic.Message))
+		}
+	}
+	return fmt.Errorf("plugin bundle validation failed for %s: %s", r.BundleRoot, strings.Join(parts, "; "))
+}
+
 func ValidateBundle(dir string) ValidationResult {
 	root, err := filepath.Abs(strings.TrimSpace(dir))
 	if err != nil {
@@ -167,7 +180,7 @@ func validateToolDeclarations(result *ValidationResult, root string, tools []Plu
 		if name != "" {
 			seen[name] = struct{}{}
 		}
-		if err := validateCommandPath(root, tool.Command, false); err != nil {
+		if err := validateCommandPath(root, tool.Command, true); err != nil {
 			result.add(DiagnosticError, diagnosticCodeForCommandError(err), err.Error(), tool.Command)
 		}
 		if tool.RequiredPermission != "" {
