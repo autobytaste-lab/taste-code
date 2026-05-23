@@ -120,6 +120,12 @@ func Main(args []string) {
 			os.Exit(1)
 		}
 
+	case *cli.PluginCommand:
+		if err := runPluginCommand(a); err != nil {
+			fmt.Fprintf(os.Stderr, "plugin error: %v\n", err)
+			os.Exit(1)
+		}
+
 	case *cli.ChatAction:
 		runChat()
 
