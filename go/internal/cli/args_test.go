@@ -3020,3 +3020,41 @@ func TestParseMonitorCommandRejectsMissingToken(t *testing.T) {
 		t.Fatalf("err = %v, want token required", err)
 	}
 }
+
+func TestParseArgsPluginValidate(t *testing.T) {
+	action, err := ParseArgs([]string{"plugin", "validate", "./dist/demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginAction, ok := action.(*PluginCommand)
+	if !ok {
+		t.Fatalf("expected *PluginCommand, got %T", action)
+	}
+	if pluginAction.Command != "validate" || len(pluginAction.Args) != 1 || pluginAction.Args[0] != "./dist/demo" {
+		t.Fatalf("unexpected plugin action: %#v", pluginAction)
+	}
+}
+
+func TestParseArgsPluginJSONList(t *testing.T) {
+	action, err := ParseArgs([]string{"--output-format", "json", "plugin", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginAction, ok := action.(*PluginCommand)
+	if !ok {
+		t.Fatalf("expected *PluginCommand, got %T", action)
+	}
+	if pluginAction.OutputFormat != OutputJSON {
+		t.Fatalf("expected JSON output, got %v", pluginAction.OutputFormat)
+	}
+	if pluginAction.Command != "list" {
+		t.Fatalf("expected list command, got %q", pluginAction.Command)
+	}
+}
+
+func TestParseArgsPluginRequiresCommand(t *testing.T) {
+	_, err := ParseArgs([]string{"plugin"})
+	if err == nil || !strings.Contains(err.Error(), "plugin command is required") {
+		t.Fatalf("expected helpful plugin command error, got %v", err)
+	}
+}
