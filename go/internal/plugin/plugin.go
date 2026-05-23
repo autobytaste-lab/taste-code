@@ -175,17 +175,19 @@ type PluginRightSidebarActionSpec struct {
 
 // PluginManifest is the plugin.json file format.
 type PluginManifest struct {
-	Name           string                         `json:"name"`
-	DisplayName    string                         `json:"displayName,omitempty"`
-	Version        string                         `json:"version"`
-	Description    string                         `json:"description"`
-	Permissions    []string                       `json:"permissions"`
-	DefaultEnabled bool                           `json:"defaultEnabled"`
-	Hooks          PluginHooks                    `json:"hooks"`
-	Lifecycle      PluginLifecycle                `json:"lifecycle"`
-	Tools          []PluginToolManifest           `json:"tools"`
-	UI             PluginUIManifest               `json:"ui"`
-	McpServers     map[string]PluginMcpServerSpec `json:"mcpServers,omitempty"`
+	ManifestVersion int                            `json:"manifestVersion,omitempty"`
+	Name            string                         `json:"name"`
+	DisplayName     string                         `json:"displayName,omitempty"`
+	Version         string                         `json:"version"`
+	Description     string                         `json:"description"`
+	TasteCode       TasteCodeCompatibility         `json:"tastecode,omitempty"`
+	Permissions     []string                       `json:"permissions"`
+	DefaultEnabled  bool                           `json:"defaultEnabled"`
+	Hooks           PluginHooks                    `json:"hooks"`
+	Lifecycle       PluginLifecycle                `json:"lifecycle"`
+	Tools           []PluginToolManifest           `json:"tools"`
+	UI              PluginUIManifest               `json:"ui"`
+	McpServers      map[string]PluginMcpServerSpec `json:"mcpServers,omitempty"`
 }
 
 type PluginMcpSecretSpec struct {
