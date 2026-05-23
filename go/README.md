@@ -696,6 +696,21 @@ Responsibilities:
 - Track enabled plugins.
 - Expose plugin metadata to runtime integration.
 
+## Independent Plugin Bundles
+
+TasteCode plugins are local directory bundles consumed through `plugin.json` plus executable artifacts. Plugin implementation code is not imported into the TasteCode Go runtime. A plugin team can build a bundle in a separate repository and use TasteCode to validate and install it:
+
+```sh
+tastecode plugin validate ./dist/my-plugin
+tastecode plugin install ./dist/my-plugin
+tastecode plugin list
+tastecode plugin enable my-plugin@external
+tastecode plugin disable my-plugin@external
+tastecode plugin uninstall my-plugin@external
+```
+
+A v2 manifest declares `manifestVersion: 2`, package identity, compatibility metadata, direct tools, MCP servers, and host-rendered UI metadata. Manifests without `manifestVersion` are treated as v1 for compatibility. Basic validation and install are static and do not execute plugin code; plugin direct tools and stdio MCP servers run later as child processes when enabled and invoked.
+
 Important files:
 
 - `internal/plugin/manager.go`

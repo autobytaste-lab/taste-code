@@ -910,6 +910,41 @@ func readPluginManifest(dir string) (PluginManifest, error) {
 	return result.Manifest, nil
 }
 
+// readPluginManifestForKind reads and validates a plugin manifest for discovery.
+// External plugins use the strict bundle contract. Bundled plugins are loaded
+// from the source tree during development, where generated command binaries may
+// not exist yet; those missing-command diagnostics are non-fatal for discovery
+// so built-in plugin metadata remains visible while local installs stay strict.
+func readPluginManifestForKind(dir string, kind PluginKind) (PluginManifest, error) {
+	result := ValidateBundle(dir)
+	if kind == Bundled {
+		filtered := result.Diagnostics[:0]
+		for _, diagnostic := range result.Diagnostics {
+			if diagnostic.Severity == DiagnosticError && bundledDiscoveryAllowsDiagnostic(diagnostic.Code) {
+				diagnostic.Severity = DiagnosticWarning
+			}
+			filtered = append(filtered, diagnostic)
+		}
+		result.Diagnostics = filtered
+	}
+	if err := result.Error(); err != nil {
+		return PluginManifest{}, err
+	}
+	return result.Manifest, nil
+}
+
+// bundledDiscoveryAllowsDiagnostic returns true for diagnostics that should not
+// hide first-party source-tree plugin metadata in development. Local external
+// installs still use readPluginManifest and fail on these same diagnostics.
+func bundledDiscoveryAllowsDiagnostic(code string) bool {
+	switch code {
+	case "command_missing", "ui_tool_unknown", "manifest_name_invalid":
+		return true
+	default:
+		return false
+	}
+}
+
 // validatePluginManifest implements the validate plugin manifest operation.
 func validatePluginManifest(root string, manifest PluginManifest) error {
 	seenPermissions := make(map[string]struct{}, len(manifest.Permissions))
@@ -1245,7 +1280,7 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 			Err:        fmt.Errorf("plugin manifest not found"),
 		}
 	}
-	manifest, err := readPluginManifest(dir)
+	manifest, err := readPluginManifestForKind(dir, kind)
 	if err != nil {
 		return nil, &PluginLoadFailure{
 			PluginRoot: dir,
