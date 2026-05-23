@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/autobytaste-lab/tastecode-go/internal/pluginmcp/officeskills"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpservers/officeskills"
 	"github.com/autobytaste-lab/tastecode-go/internal/plugintool"
 )
 

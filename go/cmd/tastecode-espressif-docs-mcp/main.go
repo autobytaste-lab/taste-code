@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/autobytaste-lab/tastecode-go/internal/pluginmcp/espressif"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpservers/espressif"
 	"github.com/mark3labs/mcp-go/server"
 )
 

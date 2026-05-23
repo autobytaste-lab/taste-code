@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/autobytaste-lab/tastecode-go/internal/pluginmcp"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpserverutil"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -56,13 +56,13 @@ func searchHandler(store Store) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		query, err := req.RequireString("query")
 		if err != nil {
-			return pluginmcp.ToolErrorResult(err)
+			return mcpserverutil.ToolErrorResult(err)
 		}
 		results, err := store.Search(query, int(req.GetFloat("limit", 10)))
 		if err != nil {
-			return pluginmcp.ToolErrorResult(err)
+			return mcpserverutil.ToolErrorResult(err)
 		}
-		return pluginmcp.JSONTextResult(map[string]any{"ok": true, "query": query, "db_path": store.DBPath, "results": results})
+		return mcpserverutil.JSONTextResult(map[string]any{"ok": true, "query": query, "db_path": store.DBPath, "results": results})
 	}
 }
 
@@ -70,9 +70,9 @@ func getHandler(store Store) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		doc, err := store.Get(int64(req.GetFloat("id", 0)))
 		if err != nil {
-			return pluginmcp.ToolErrorResult(err)
+			return mcpserverutil.ToolErrorResult(err)
 		}
-		return pluginmcp.JSONTextResult(map[string]any{"ok": true, "db_path": store.DBPath, "document": doc})
+		return mcpserverutil.JSONTextResult(map[string]any{"ok": true, "db_path": store.DBPath, "document": doc})
 	}
 }
 
@@ -80,15 +80,15 @@ func statsHandler(store Store) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		stats, err := store.Stats()
 		if err != nil {
-			return pluginmcp.ToolErrorResult(err)
+			return mcpserverutil.ToolErrorResult(err)
 		}
-		return pluginmcp.JSONTextResult(map[string]any{"ok": true, "stats": stats})
+		return mcpserverutil.JSONTextResult(map[string]any{"ok": true, "stats": stats})
 	}
 }
 
 func statusHandler(store Store) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return pluginmcp.JSONTextResult(map[string]any{"ok": true, "status": store.Status()})
+		return mcpserverutil.JSONTextResult(map[string]any{"ok": true, "status": store.Status()})
 	}
 }
 
@@ -105,6 +105,6 @@ func statsResourceHandler(store Store) server.ResourceHandlerFunc {
 		if err != nil {
 			return nil, err
 		}
-		return []mcp.ResourceContents{mcp.TextResourceContents{URI: StatsResource, MIMEType: "application/json", Text: pluginmcp.RedactSecrets(string(body))}}, nil
+		return []mcp.ResourceContents{mcp.TextResourceContents{URI: StatsResource, MIMEType: "application/json", Text: mcpserverutil.RedactSecrets(string(body))}}, nil
 	}
 }
