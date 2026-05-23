@@ -238,10 +238,12 @@ class _DesktopSidebarHeader extends StatelessWidget {
   const _DesktopSidebarHeader({
     required this.onToggleLeftSidebar,
     required this.onRefreshWorkspace,
+    required this.titleBarInset,
   });
 
   final VoidCallback onToggleLeftSidebar;
   final Future<void> Function() onRefreshWorkspace;
+  final double titleBarInset;
 
   @override
   Widget build(BuildContext context) {
@@ -249,7 +251,10 @@ class _DesktopSidebarHeader extends StatelessWidget {
     return DragToMoveArea(
       child: Container(
         height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: EdgeInsets.only(
+          left: math.max(10, titleBarInset + 10),
+          right: 10,
+        ),
         decoration: BoxDecoration(
           color: palette.sidebarBackground,
           border: Border(bottom: BorderSide(color: palette.line)),
@@ -355,14 +360,22 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                     if (showLeft)
                       SizedBox(
                         width: sidebarWidth,
-                        child: Column(
-                          children: [
-                            _DesktopSidebarHeader(
-                              onToggleLeftSidebar: actions.onToggleLeftSidebar,
-                              onRefreshWorkspace: actions.onRefreshWorkspace,
-                            ),
-                            Expanded(child: projectSidebar),
-                          ],
+                        child: ClipRRect(
+                          borderRadius: const BorderRadius.only(
+                            topRight: Radius.circular(12),
+                            bottomRight: Radius.circular(12),
+                          ),
+                          child: Column(
+                            children: [
+                              _DesktopSidebarHeader(
+                                onToggleLeftSidebar:
+                                    actions.onToggleLeftSidebar,
+                                onRefreshWorkspace: actions.onRefreshWorkspace,
+                                titleBarInset: state.titleBarInset,
+                              ),
+                              Expanded(child: projectSidebar),
+                            ],
+                          ),
                         ),
                       ),
                     if (showLeft)
