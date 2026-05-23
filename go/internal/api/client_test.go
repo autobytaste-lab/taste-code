@@ -2820,3 +2820,161 @@ func TestClientEstimateTokensIncludesToolResultOutput(t *testing.T) {
 		t.Fatalf("EstimateTokens for tool output = %d, want to include tool_result output", got)
 	}
 }
+
+// TestFetchProviderModelsForDeepSeekEndpointUsesConfiguredAPIKey verifies explicit DeepSeek
+// model listing preserves endpoint API key settings instead of sending an unauthenticated
+// request that providers reject as HTTP 401.
+func TestFetchProviderModelsForDeepSeekEndpointUsesConfiguredAPIKey(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	var gotPath string
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		if gotAuth != "Bearer sk-deepseek-test" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Authentication Fails"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"}]}`)
+	}))
+	defer server.Close()
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:    "deepkseek",
+		BaseURL: server.URL,
+		APIKey:  "sk-deepseek-test",
+	}, 0)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if gotPath != "/models" {
+		t.Fatalf("models path = %q, want /models", gotPath)
+	}
+	if gotAuth != "Bearer sk-deepseek-test" {
+		t.Fatalf("Authorization = %q, want configured DeepSeek bearer token", gotAuth)
+	}
+	if len(models) != 2 || models[0] != "deepseek-chat" || models[1] != "deepseek-reasoner" {
+		t.Fatalf("models = %#v", models)
+	}
+}
+
+// TestFetchProviderModelsForDeepSeekEndpointUsesAPIKeyEnv verifies explicit DeepSeek model
+// listing falls back to the provider default DEEPSEEK_API_KEY env when no endpoint key is set.
+func TestFetchProviderModelsForDeepSeekEndpointUsesAPIKeyEnv(t *testing.T) {
+	t.Setenv("DEEPSEEK_API_KEY", "sk-deepseek-env")
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"deepseek-chat"}]}`)
+	}))
+	defer server.Close()
+
+	_, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:    "deepseek",
+		BaseURL: server.URL,
+	}, 0)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if gotAuth != "Bearer sk-deepseek-env" {
+		t.Fatalf("Authorization = %q, want DEEPSEEK_API_KEY bearer token", gotAuth)
+	}
+}
+
+func TestClientDeepSeekProviderUsesDedicatedChatCompletionsClient(t *testing.T) {
+	var path string
+	var body map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		defer r.Body.Close()
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+
+	provider := "deepseek"
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			APIKey:          "secret",
+			BaseURL:         &server.URL,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{types.NewUserText("hi")}, SendOptions{MaxTokens: 10})
+	if err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	events := collectAssistantEventsForTest(eventsCh)
+	if path != "/chat/completions" {
+		t.Fatalf("path = %q, want /chat/completions", path)
+	}
+	if body["model"] != DefaultDeepSeekModel {
+		t.Fatalf("model = %v, want %q", body["model"], DefaultDeepSeekModel)
+	}
+	thinking := body["thinking"].(map[string]interface{})
+	if thinking["type"] != "enabled" {
+		t.Fatalf("thinking = %#v", thinking)
+	}
+	if textFromAssistantEvents(events) != "done" {
+		t.Fatalf("events = %#v", events)
+	}
+	foundReasoning := false
+	for _, event := range events {
+		if event.Type == types.EventReasoningDelta && event.TextDelta == "think" {
+			foundReasoning = true
+		}
+	}
+	if !foundReasoning {
+		t.Fatalf("reasoning event missing: %#v", events)
+	}
+}
+
+func TestDeepSeekDefaultModelWhenProviderSelected(t *testing.T) {
+	provider := "deepseek"
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			APIKey:          "secret",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if client.Model() != DefaultDeepSeekModel {
+		t.Fatalf("model = %q, want %q", client.Model(), DefaultDeepSeekModel)
+	}
+}
+
+func TestDeepSeekBaseURLFromEnv(t *testing.T) {
+	provider := "deepseek"
+	t.Setenv("DEEPSEEK_BASE_URL", "https://deepseek.example.test")
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			APIKey:          "secret",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if client.BaseURL() != "https://deepseek.example.test" {
+		t.Fatalf("base URL = %q", client.BaseURL())
+	}
+}

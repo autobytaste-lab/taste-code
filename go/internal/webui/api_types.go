@@ -148,6 +148,7 @@ type settingsResponse struct {
 	Settings            config.WorkspaceSettingsBody     `json:"settings"`
 	Secrets             map[string]config.SecretState    `json:"secrets"`
 	RestartRequired     bool                             `json:"restartRequired"`
+	Warnings            []string                         `json:"warnings,omitempty"`
 	SchemaVersion       int                              `json:"schemaVersion"`
 	ParseError          string                           `json:"parseError,omitempty"`
 }
@@ -209,6 +210,7 @@ type ProviderChoice struct {
 	Auth                string `json:"auth,omitempty"`
 	Local               bool   `json:"local,omitempty"`
 	ConversationDisplay string `json:"conversationDisplay,omitempty"`
+	Enabled             bool   `json:"enabled"`
 	Available           bool   `json:"available"`
 	Active              bool   `json:"active"`
 	Detail              string `json:"detail,omitempty"`

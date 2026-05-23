@@ -161,14 +161,8 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 		return nil, fmt.Errorf("provider base URL is required")
 	}
 	provider, _ := providerFromEndpointType(endpoint.Type)
-	authSettings := clientAuthSettings{
-		openAIAPI:      strings.TrimSpace(endpoint.OpenAIAPI),
-		apiKeyEnv:      strings.TrimSpace(endpoint.APIKeyEnv),
-		authMode:       strings.TrimSpace(endpoint.Auth),
-		oauthProvider:  strings.TrimSpace(endpoint.OAuthProvider),
-		oauthTokenEnv:  strings.TrimSpace(endpoint.OAuthTokenEnv),
-		oauthTokenPath: strings.TrimSpace(endpoint.OAuthTokenPath),
-	}
+	authSettings := clientAuthSettings{}
+	authSettings.mergeProvider(endpoint)
 	authSettings.inferOAuthFromAlias(endpoint.Type)
 	authSettings.inferLMStudioFromAlias(endpoint.Type)
 	authSettings.inferVMLXFromAlias(endpoint.Type)
@@ -181,6 +175,7 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 		provider:       provider,
 		baseURL:        baseURL,
 		openAIAPI:      resolveOpenAIAPI(provider, baseURL, authSettings),
+		apiKey:         authSettings.apiKey,
 		apiKeyEnv:      authSettings.apiKeyEnv,
 		authMode:       authSettings.authMode,
 		oauthProvider:  authSettings.oauthProvider,

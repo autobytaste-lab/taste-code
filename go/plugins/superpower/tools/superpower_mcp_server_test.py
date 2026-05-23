@@ -28,6 +28,7 @@ class SuperpowerMcpServerTest(unittest.TestCase):
     def test_lists_and_calls_every_manifest_smoke_tool(self) -> None:
         manifest = json.loads(MANIFEST.read_text())
         server_spec = manifest["mcpServers"]["superpower-skills-mcp"]
+        self.assertEqual(server_spec["stdio_framing"], "content-length")
         proc = subprocess.Popen([str(SERVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             init = mcp_request(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})

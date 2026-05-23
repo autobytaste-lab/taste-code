@@ -92,6 +92,27 @@ class SuperpowerPluginManifestTest(unittest.TestCase):
         self.assertIn("guide", actions)
         self.assertIn("status", actions)
 
+    def test_manifest_declares_tiktok_style_plugin_owned_mcp_contract(self) -> None:
+        manifest = json.loads(TOOL.parents[1].joinpath("plugin.json").read_text())
+        self.assertEqual(manifest["manifestVersion"], 2)
+        self.assertEqual(manifest["name"], "superpower")
+        self.assertEqual(manifest["displayName"], "Superpower")
+        self.assertIn("execute", manifest["permissions"])
+
+        server = manifest["mcpServers"]["superpower-skills-mcp"]
+        self.assertEqual(server["transport"], "stdio")
+        self.assertEqual(server["command"], "./bin/tastecode-superpower-skills-mcp")
+        self.assertEqual(server["args"], [])
+        self.assertEqual(server["stdio_framing"], "content-length")
+        self.assertGreaterEqual(len(server["smokeTests"]), 1)
+
+        self.assertEqual(server["defaultToolsets"], ["skills", "workflow", "plugin-mcp-builder"])
+        toolsets = {toolset["name"]: toolset for toolset in server["toolsets"]}
+        self.assertEqual(set(toolsets), {"skills", "workflow", "plugin-mcp-builder"})
+        for toolset in toolsets.values():
+            self.assertTrue(toolset["default"])
+            self.assertTrue(toolset["description"])
+
     def test_manifest_exposes_plugin_mcp_builder_actions_and_inputs(self) -> None:
         manifest = json.loads(TOOL.parents[1].joinpath("plugin.json").read_text())
         schema = manifest["tools"][0]["inputSchema"]

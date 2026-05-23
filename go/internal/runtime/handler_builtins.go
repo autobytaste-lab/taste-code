@@ -281,10 +281,12 @@ func handleGrepSearchBuiltin(input string) (string, error) {
 	}
 	cwd, _ := os.Getwd()
 	ops := tools.NewFileOps(cwd)
+	policy := applySearchPolicyToGrepInput(cwd, &grepInput)
 	out, err := ops.GrepSearch(&grepInput)
 	if err != nil {
 		return "", err
 	}
+	applySearchPolicyToGrepOutput(policy, out)
 	result, _ := toJSON(out)
 	return result, nil
 }

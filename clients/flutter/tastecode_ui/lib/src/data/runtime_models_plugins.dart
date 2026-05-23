@@ -12,6 +12,7 @@ class RuntimeProviderChoice {
     required this.auth,
     required this.local,
     required this.conversationDisplay,
+    required this.enabled,
     required this.available,
     required this.active,
     required this.detail,
@@ -31,6 +32,7 @@ class RuntimeProviderChoice {
       conversationDisplay: _string(
         json['conversationDisplay'] ?? json['conversation_display'],
       ),
+      enabled: json.containsKey('enabled') ? _bool(json['enabled']) : true,
       available:
           json.containsKey('available') ? _bool(json['available']) : true,
       active: _bool(json['active']),
@@ -48,6 +50,7 @@ class RuntimeProviderChoice {
   final String auth;
   final bool local;
   final String conversationDisplay;
+  final bool enabled;
   final bool available;
   final bool active;
   final String detail;
@@ -64,7 +67,7 @@ class RuntimeProviderChoice {
   }
 
   bool get canReauthorizeOAuth {
-    if (available || auth.trim().toLowerCase() != 'oauth') {
+    if (!enabled || available || auth.trim().toLowerCase() != 'oauth') {
       return false;
     }
     final keys = [id, label, provider]
@@ -88,6 +91,7 @@ class RuntimeProviderChoice {
       auth: auth,
       local: local,
       conversationDisplay: conversationDisplay,
+      enabled: enabled,
       available: available,
       active: active ?? this.active,
       detail: detail,
@@ -161,24 +165,39 @@ class RuntimeProviderModelFetchRequest {
     required this.id,
     required this.type,
     required this.baseUrl,
+    this.openAIAPI = '',
     required this.auth,
     required this.apiKeyEnv,
+    this.oauthProvider = '',
+    this.oauthTokenEnv = '',
+    this.oauthTokenPath = '',
     required this.model,
   });
 
   final String id;
   final String type;
   final String baseUrl;
+  final String openAIAPI;
   final String auth;
   final String apiKeyEnv;
+  final String oauthProvider;
+  final String oauthTokenEnv;
+  final String oauthTokenPath;
   final String model;
 
   Map<String, dynamic> toJson() => {
         'id': id.trim(),
         'type': type.trim(),
         'baseUrl': baseUrl.trim(),
+        if (openAIAPI.trim().isNotEmpty) 'openAIAPI': openAIAPI.trim(),
         'auth': auth.trim(),
         'apiKeyEnv': apiKeyEnv.trim(),
+        if (oauthProvider.trim().isNotEmpty)
+          'oauthProvider': oauthProvider.trim(),
+        if (oauthTokenEnv.trim().isNotEmpty)
+          'oauthTokenEnv': oauthTokenEnv.trim(),
+        if (oauthTokenPath.trim().isNotEmpty)
+          'oauthTokenPath': oauthTokenPath.trim(),
         if (model.trim().isNotEmpty) 'model': model.trim(),
       };
 }

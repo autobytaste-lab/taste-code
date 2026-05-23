@@ -439,6 +439,12 @@ func (s *Server) providersResponse() providersResponse {
 	if s.cfg.ProviderChoices != nil {
 		choices = s.cfg.ProviderChoices()
 	}
+	for i := range choices {
+		if choices[i].Available {
+			choices[i].Enabled = true
+		}
+	}
+	choices = s.providerChoicesWithWorkspaceSettings(choices)
 	active := s.currentProviderResult(choices)
 	if len(choices) == 0 && (active.Model != "" || active.Provider != "") {
 		choices = append(choices, ProviderChoice{
@@ -452,6 +458,7 @@ func (s *Server) providersResponse() providersResponse {
 			Auth:                active.Auth,
 			Local:               active.Local,
 			ConversationDisplay: active.ConversationDisplay,
+			Enabled:             true,
 			Available:           true,
 			Active:              true,
 		})
@@ -462,6 +469,110 @@ func (s *Server) providersResponse() providersResponse {
 	}
 }
 
+// providerChoicesWithWorkspaceSettings overlays the latest Brain provider registry state onto
+// the runtime provider list. This keeps the composer switcher in sync after a settings save,
+// even when the runtime's provider-choice callback still holds an older config snapshot.
+func (s *Server) providerChoicesWithWorkspaceSettings(choices []ProviderChoice) []ProviderChoice {
+	view, err := config.LoadWorkspaceSettingsView(s.cfg.CWD)
+	if err != nil || view == nil || len(view.Settings.Providers) == 0 {
+		return choices
+	}
+	providers := view.Settings.Providers
+	out := make([]ProviderChoice, 0, max(len(choices), len(providers)))
+	seen := make(map[string]bool, len(choices)+len(providers))
+	for _, choice := range choices {
+		id := strings.TrimSpace(choice.ID)
+		if raw, ok := providers[id]; ok {
+			if updated, ok := providerChoiceFromWorkspaceSettings(id, raw, choice); ok {
+				choice = updated
+			}
+		}
+		out = append(out, choice)
+		if id != "" {
+			seen[strings.ToLower(id)] = true
+		}
+	}
+	ids := make([]string, 0, len(providers))
+	for id := range providers {
+		trimmed := strings.TrimSpace(id)
+		if trimmed == "" || seen[strings.ToLower(trimmed)] {
+			continue
+		}
+		ids = append(ids, trimmed)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if choice, ok := providerChoiceFromWorkspaceSettings(id, providers[id], ProviderChoice{}); ok {
+			out = append(out, choice)
+		}
+	}
+	return out
+}
+
+func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice) (ProviderChoice, bool) {
+	provider, ok := raw.(map[string]any)
+	if !ok {
+		if legacy, legacyOK := raw.(map[string]interface{}); legacyOK {
+			provider = map[string]any(legacy)
+			ok = true
+		}
+	}
+	if !ok {
+		return base, false
+	}
+	enabled := true
+	if rawEnabled, ok := provider["enabled"]; ok {
+		enabled = providerSettingsBool(rawEnabled)
+	}
+	choice := base
+	choice.ID = firstNonEmpty(choice.ID, id)
+	choice.Label = firstNonEmpty(choice.Label, id)
+	choice.Type = firstNonEmpty(providerSettingsString(provider, "type"), choice.Type)
+	choice.Provider = firstNonEmpty(choice.Provider, choice.Type, "provider")
+	choice.Model = firstNonEmpty(choice.Model, "configured")
+	choice.BaseURL = firstNonEmpty(providerSettingsString(provider, "baseURL", "baseUrl", "base_url"), choice.BaseURL)
+	choice.OpenAIAPI = firstNonEmpty(providerSettingsString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), choice.OpenAIAPI)
+	choice.Auth = firstNonEmpty(providerSettingsString(provider, "auth", "authMode", "auth_mode"), choice.Auth)
+	choice.ConversationDisplay = firstNonEmpty(providerSettingsString(provider, "conversationDisplay", "conversation_display"), choice.ConversationDisplay)
+	choice.Local = choice.Local || providerSettingsBool(provider["local"])
+	choice.Enabled = enabled
+	choice.Available = enabled && (choice.Available || base.ID == "")
+	if !enabled {
+		choice.Available = false
+		choice.Detail = "disabled in Brain provider settings"
+	} else if strings.TrimSpace(choice.Detail) == "" {
+		choice.Detail = "configured provider profile"
+	}
+	return choice, true
+}
+
+func providerSettingsString(values map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := values[key].(string); ok {
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
+func providerSettingsBool(value any) bool {
+	switch v := value.(type) {
+	case bool:
+		return v
+	case string:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "1", "true", "yes", "on", "enabled":
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
 // Server.currentProviderResult implements the current provider result operation for the Server
 // receiver.
 func (s *Server) currentProviderResult(choices []ProviderChoice) ProviderSwitchResult {
@@ -469,21 +580,26 @@ func (s *Server) currentProviderResult(choices []ProviderChoice) ProviderSwitchR
 	model := strings.TrimSpace(s.cfg.Model)
 	id := provider
 	for _, choice := range choices {
-		if choice.Active {
-			id = firstNonEmpty(choice.ID, id)
-			provider = firstNonEmpty(choice.Provider, provider)
-			model = firstNonEmpty(choice.Model, model)
-			return ProviderSwitchResult{
-				ID:                  id,
-				Label:               firstNonEmpty(choice.Label, id),
-				Provider:            provider,
-				Model:               model,
-				BaseURL:             choice.BaseURL,
-				OpenAIAPI:           choice.OpenAIAPI,
-				Auth:                choice.Auth,
-				Local:               choice.Local,
-				ConversationDisplay: choice.ConversationDisplay,
+		if choice.Active && choice.Enabled {
+			return providerSwitchResultFromChoice(choice, id, provider, model)
+		}
+	}
+	if provider != "" {
+		for _, choice := range choices {
+			if !choice.Enabled {
+				continue
 			}
+			normalizedProvider := strings.ToLower(provider)
+			if strings.ToLower(strings.TrimSpace(choice.ID)) == normalizedProvider ||
+				strings.ToLower(strings.TrimSpace(choice.Label)) == normalizedProvider ||
+				strings.ToLower(strings.TrimSpace(choice.Provider)) == normalizedProvider {
+				return providerSwitchResultFromChoice(choice, id, provider, model)
+			}
+		}
+	}
+	for _, choice := range choices {
+		if choice.Enabled && choice.Available {
+			return providerSwitchResultFromChoice(choice, id, provider, model)
 		}
 	}
 	return ProviderSwitchResult{
@@ -491,6 +607,23 @@ func (s *Server) currentProviderResult(choices []ProviderChoice) ProviderSwitchR
 		Label:    provider,
 		Provider: provider,
 		Model:    model,
+	}
+}
+
+func providerSwitchResultFromChoice(choice ProviderChoice, fallbackID, fallbackProvider, fallbackModel string) ProviderSwitchResult {
+	id := firstNonEmpty(choice.ID, fallbackID)
+	provider := firstNonEmpty(choice.Provider, fallbackProvider)
+	model := firstNonEmpty(choice.Model, fallbackModel)
+	return ProviderSwitchResult{
+		ID:                  id,
+		Label:               firstNonEmpty(choice.Label, id),
+		Provider:            provider,
+		Model:               model,
+		BaseURL:             choice.BaseURL,
+		OpenAIAPI:           choice.OpenAIAPI,
+		Auth:                choice.Auth,
+		Local:               choice.Local,
+		ConversationDisplay: choice.ConversationDisplay,
 	}
 }
 

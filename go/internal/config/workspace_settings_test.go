@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -197,6 +198,214 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	admin := tailscale["adminAPI"].(map[string]any)
 	if admin["apiKey"] != "keep-api-key" || admin["oauthClientID"] != "oauth-client" {
 		t.Fatalf("tailscale admin secret/client not preserved correctly: %+v", admin)
+	}
+}
+
+// TestLoadWorkspaceSettingsViewIncludesActiveRuntimeDefaults verifies the behavior covered by
+// load workspace settings view includes active runtime defaults.
+func TestLoadWorkspaceSettingsViewIncludesActiveRuntimeDefaults(t *testing.T) {
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{
+  "defaultProvider": "deepseek",
+  "model": "deepseek-chat",
+  "baseURL": "https://api.deepseek.com/v1",
+  "auth": "api_key",
+  "openAIAPI": "chat_completions",
+  "providers": {"deepseek":{"type":"deepseek","enabled":true,"baseURL":"https://api.deepseek.com/v1","auth":"api_key","openAIAPI":"chat_completions"}}
+}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(raw), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := LoadWorkspaceSettingsView(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := view.Settings.ActiveRuntime
+	if active.DefaultProvider != "deepseek" || active.Model != "deepseek-chat" {
+		t.Fatalf("active runtime not parsed: %+v", active)
+	}
+	if active.BaseURL != "https://api.deepseek.com/v1" || active.Auth != "api_key" || active.OpenAIAPI != "chat_completions" {
+		t.Fatalf("active runtime metadata not parsed: %+v", active)
+	}
+}
+
+// TestSaveWorkspaceSettingsPatchActiveRuntimePersistsTopLevelFields verifies the behavior
+// covered by save workspace settings patch active runtime persists top-level fields.
+func TestSaveWorkspaceSettingsPatchActiveRuntimePersistsTopLevelFields(t *testing.T) {
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "custom": true,
+  "defaultProvider": "openai",
+  "model": "gpt-5",
+  "providers": {"openai":{"type":"openai","enabled":true}},
+  "models": {"openai_gpt5":{"provider":"openai","model":"gpt-5","enabled":true}}
+}`
+	settingsPath := filepath.Join(settingsDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	view, err := SaveWorkspaceSettingsPatch(workspace, WorkspaceSettingsPatch{
+		Settings: WorkspaceSettingsBody{
+			TeamAgent: DefaultTeamAgentSettings(),
+			Monitor:   MonitorSettingsView{Labels: map[string]string{}},
+			ActiveRuntime: ActiveRuntimeSettingsView{
+				DefaultProvider: "deepseek",
+				Model:           "deepseek-chat",
+			},
+			Providers: map[string]any{
+				"deepseek": map[string]any{
+					"type":      "deepseek",
+					"enabled":   true,
+					"baseURL":   "https://api.deepseek.com/v1",
+					"auth":      "api_key",
+					"openAIAPI": "chat_completions",
+					"apiKeyEnv": "DEEPSEEK_API_KEY",
+				},
+			},
+			Models: map[string]any{
+				"deepseek_chat": map[string]any{"provider": "deepseek", "model": "deepseek-chat", "enabled": true},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveWorkspaceSettingsPatch: %v", err)
+	}
+	if !view.RestartRequired {
+		t.Fatalf("save should require restart before web live apply")
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatalf("saved settings should be JSON: %v\n%s", err, data)
+	}
+	if saved["custom"] != true {
+		t.Fatalf("custom key not preserved: %+v", saved)
+	}
+	for key, want := range map[string]string{
+		"defaultProvider": "deepseek",
+		"model":           "deepseek-chat",
+		"baseURL":         "https://api.deepseek.com/v1",
+		"auth":            "api_key",
+		"openAIAPI":       "chat_completions",
+		"apiKeyEnv":       "DEEPSEEK_API_KEY",
+	} {
+		if got, _ := saved[key].(string); got != want {
+			t.Fatalf("%s = %q, want %q in %s", key, got, want, data)
+		}
+	}
+	if _, ok := saved["brain"]; ok {
+		t.Fatalf("save must not write top-level brain object: %s", data)
+	}
+	if _, ok := saved["activeRuntime"]; ok {
+		t.Fatalf("save must not write top-level activeRuntime object: %s", data)
+	}
+	providers := saved["providers"].(map[string]any)
+	if _, ok := providers["deepseek"]; !ok {
+		t.Fatalf("provider registry not preserved: %+v", providers)
+	}
+}
+
+// TestSaveWorkspaceSettingsPatchActiveRuntimeValidation verifies the behavior covered by save
+// workspace settings patch active runtime validation.
+func TestSaveWorkspaceSettingsPatchActiveRuntimeValidation(t *testing.T) {
+	tests := []struct {
+		name        string
+		active      ActiveRuntimeSettingsView
+		providers   map[string]any
+		models      map[string]any
+		wantField   string
+		wantWarning string
+	}{
+		{
+			name:      "empty provider",
+			active:    ActiveRuntimeSettingsView{Model: "deepseek-chat"},
+			providers: map[string]any{"deepseek": map[string]any{"type": "deepseek", "enabled": true, "baseURL": "https://api.deepseek.com/v1"}},
+			wantField: "activeRuntime.defaultProvider",
+		},
+		{
+			name:      "missing provider",
+			active:    ActiveRuntimeSettingsView{DefaultProvider: "missing", Model: "deepseek-chat"},
+			providers: map[string]any{"deepseek": map[string]any{"type": "deepseek", "enabled": true, "baseURL": "https://api.deepseek.com/v1"}},
+			wantField: "activeRuntime.defaultProvider",
+		},
+		{
+			name:      "disabled provider",
+			active:    ActiveRuntimeSettingsView{DefaultProvider: "deepseek", Model: "deepseek-chat"},
+			providers: map[string]any{"deepseek": map[string]any{"type": "deepseek", "enabled": false, "baseURL": "https://api.deepseek.com/v1"}},
+			wantField: "activeRuntime.defaultProvider",
+		},
+		{
+			name:      "empty model",
+			active:    ActiveRuntimeSettingsView{DefaultProvider: "deepseek"},
+			providers: map[string]any{"deepseek": map[string]any{"type": "deepseek", "enabled": true, "baseURL": "https://api.deepseek.com/v1"}},
+			wantField: "activeRuntime.model",
+		},
+		{
+			name:      "missing base url",
+			active:    ActiveRuntimeSettingsView{DefaultProvider: "deepseek", Model: "deepseek-chat"},
+			providers: map[string]any{"deepseek": map[string]any{"type": "deepseek", "enabled": true}},
+			wantField: "activeRuntime.baseURL",
+		},
+		{
+			name:        "manual model warning",
+			active:      ActiveRuntimeSettingsView{DefaultProvider: "deepseek", Model: "deepseek-reasoner"},
+			providers:   map[string]any{"deepseek": map[string]any{"type": "deepseek", "enabled": true, "baseURL": "https://api.deepseek.com/v1"}},
+			models:      map[string]any{"deepseek_chat": map[string]any{"provider": "deepseek", "model": "deepseek-chat", "enabled": true}},
+			wantWarning: "known model registry",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workspace := t.TempDir()
+			settingsDir := filepath.Join(workspace, ".tastecode")
+			if err := os.MkdirAll(settingsDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			view, err := SaveWorkspaceSettingsPatch(workspace, WorkspaceSettingsPatch{
+				Settings: WorkspaceSettingsBody{
+					TeamAgent:     DefaultTeamAgentSettings(),
+					Monitor:       MonitorSettingsView{Labels: map[string]string{}},
+					ActiveRuntime: tt.active,
+					Providers:     tt.providers,
+					Models:        tt.models,
+				},
+			})
+			if tt.wantField != "" {
+				if err == nil {
+					t.Fatalf("SaveWorkspaceSettingsPatch should fail")
+				}
+				validation, ok := err.(*WorkspaceSettingsValidationError)
+				if !ok {
+					t.Fatalf("error = %#v, want WorkspaceSettingsValidationError", err)
+				}
+				for _, field := range validation.Fields {
+					if field.Field == tt.wantField {
+						return
+					}
+				}
+				t.Fatalf("missing field %q in %+v", tt.wantField, validation.Fields)
+			}
+			if err != nil {
+				t.Fatalf("SaveWorkspaceSettingsPatch: %v", err)
+			}
+			if tt.wantWarning != "" && !strings.Contains(strings.Join(view.Warnings, "\n"), tt.wantWarning) {
+				t.Fatalf("warnings = %+v, want %q", view.Warnings, tt.wantWarning)
+			}
+		})
 	}
 }
 

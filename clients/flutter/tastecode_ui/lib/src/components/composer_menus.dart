@@ -677,12 +677,15 @@ class _ComposerProviderMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = composerProviderLabel(session, fallback);
-    final menuChoices = choices
-        .where((choice) => choice.id.trim().isNotEmpty)
-        .toList(growable: false);
+    final menuChoices = enabledProviderChoices(choices);
+    final activeChoice = activeProviderChoice(menuChoices, session);
+    final label = menuChoices.isEmpty
+        ? 'No enabled LLM providers'
+        : composerProviderLabel(session, activeChoice?.displayName ?? fallback);
     final tooltip = error.trim().isEmpty
-        ? 'Switch LLM provider'
+        ? (menuChoices.isEmpty
+            ? 'No enabled LLM providers. Enable a provider in Settings.'
+            : 'Switch LLM provider')
         : 'Provider list failed: $error';
     final child = _ComposerMetaPill(
       label: 'Provider',

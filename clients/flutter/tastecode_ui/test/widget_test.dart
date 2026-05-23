@@ -274,6 +274,17 @@ void main() {
     expect(source, contains('class _BrainTabButton'));
   });
 
+  test('brain provider tab omits active runtime brain config', () {
+    final providerSource =
+        io.File('lib/src/components/provider_settings_panel.dart')
+            .readAsStringSync();
+
+    expect(providerSource, isNot(contains('Active Runtime Brain')));
+    expect(providerSource, isNot(contains('_buildActiveRuntimeBrainSection')));
+    expect(providerSource, contains("'Providers'"));
+    expect(providerSource, contains("'Agent Brains'"));
+  });
+
   test('provider settings source reframes Agent Roles as Agent Brains', () {
     final source = io.File('lib/src/components/provider_settings_panel.dart')
         .readAsStringSync();
@@ -2195,6 +2206,65 @@ void main() {
     expect(find.textContaining(finalAnswer), findsWidgets);
   });
 
+  testWidgets('composer provider menu hides disabled providers and falls back',
+      (tester) async {
+    final client = _ComposerProviderStateClient(providers: [
+      {
+        'id': 'disabled',
+        'label': 'Disabled',
+        'provider': 'disabled',
+        'model': 'disabled-model',
+        'enabled': false,
+        'available': false,
+        'active': true,
+      },
+      {
+        'id': 'local',
+        'label': 'Local',
+        'provider': 'local',
+        'model': 'local-model',
+        'enabled': true,
+        'available': true,
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+    await pumpUiTick(tester);
+
+    expect(client.switchRequests, contains('local'));
+    await tester.tap(find.byTooltip('Switch LLM provider').first);
+    await pumpUiTick(tester);
+
+    expect(find.text('Disabled'), findsNothing);
+    expect(find.text('Local'), findsWidgets);
+  });
+
+  testWidgets('composer provider menu shows all-disabled empty state',
+      (tester) async {
+    final client = _ComposerProviderStateClient(providers: [
+      {
+        'id': 'disabled',
+        'label': 'Disabled',
+        'provider': 'disabled',
+        'model': 'disabled-model',
+        'enabled': false,
+        'available': false,
+        'active': true,
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+    await pumpUiTick(tester);
+
+    expect(client.switchRequests, isEmpty);
+    expect(find.text('No enabled LLM providers'), findsOneWidget);
+    expect(find.byTooltip('Switch LLM provider'), findsNothing);
+  });
+
   testWidgets('server control exposes public tunnel terminal handoff',
       (tester) async {
     await tester.pumpWidget(
@@ -2605,6 +2675,52 @@ class _LocalStreamingTurnClient extends _StreamingTurnClient {
         return _jsonResponse({
           'models': ['local-model'],
         });
+    }
+    return super.send(request);
+  }
+}
+
+class _ComposerProviderStateClient extends _ChatHistoryClient {
+  _ComposerProviderStateClient({required this.providers});
+
+  final List<Map<String, Object?>> providers;
+  final switchRequests = <String>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    switch (request.url.path) {
+      case '/api/session':
+        return _jsonResponse({
+          'model': 'disabled-model',
+          'provider': 'disabled',
+          'sessionId': 'session-provider-state',
+          'autosavePath': '',
+          'permissionMode': 'workspace-write',
+          'cwd': '/repo',
+          'providerHealth': 'ok',
+          'providerError': '',
+          'contextUsed': 1200,
+          'contextMax': 200000,
+        });
+      case '/api/providers':
+        return _jsonResponse({'providers': providers});
+      case '/api/providers/models':
+        return _jsonResponse({
+          'models': ['local-model']
+        });
+      case '/api/providers/switch':
+        if (request is http.Request) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final id = (body['id'] as String? ?? '').trim();
+          switchRequests.add(id);
+          return _jsonResponse({
+            'id': id,
+            'provider': id,
+            'model': id == 'local' ? 'local-model' : 'disabled-model',
+            'contextMax': 200000,
+          });
+        }
+        return _jsonResponse({'error': 'bad request'}, statusCode: 400);
     }
     return super.send(request);
   }

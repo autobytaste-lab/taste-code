@@ -1,5 +1,7 @@
 {
+  "manifestVersion": 2,
   "name": "superpower",
+  "displayName": "Superpower",
   "version": "5.1.0",
   "description": "Superpowers software-development skills from obra/superpowers: brainstorming, planning, TDD, debugging, review, worktrees, and delivery workflows.",
   "homepage": "https://github.com/obra/superpowers",
@@ -8,7 +10,8 @@
   "defaultEnabled": true,
   "permissions": [
     "read",
-    "write"
+    "write",
+    "execute"
   ],
   "ui": {
     "rightSidebarTabs": [
@@ -141,6 +144,7 @@
       "transport": "stdio",
       "command": "./bin/tastecode-superpower-skills-mcp",
       "args": [],
+      "stdio_framing": "content-length",
       "smokeTests": [
         {
           "name": "guide",
@@ -227,6 +231,28 @@
             "success": true,
             "nonEmpty": true
           }
+        }
+      ],
+      "defaultToolsets": [
+        "skills",
+        "workflow",
+        "plugin-mcp-builder"
+      ],
+      "toolsets": [
+        {
+          "name": "skills",
+          "description": "List, search, load, and run bundled Superpowers skills.",
+          "default": true
+        },
+        {
+          "name": "workflow",
+          "description": "Guided Superpower workflows including bootstrap and Transformer mode.",
+          "default": true
+        },
+        {
+          "name": "plugin-mcp-builder",
+          "description": "Analyze repositories, generate Plugin MCP bundles, run acceptance, and inspect builder status.",
+          "default": true
         }
       ]
     }

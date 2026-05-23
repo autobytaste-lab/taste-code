@@ -72,6 +72,7 @@ type ProviderChoice struct {
 	Auth                string
 	Local               bool
 	ConversationDisplay string
+	Enabled             bool
 	Available           bool
 	Active              bool
 	Detail              string
@@ -1819,8 +1820,11 @@ func renderProviderChoices(ctx *CommandContext) string {
 		if choice.Active {
 			marker = "*"
 		}
+		enabled := choice.Enabled || choice.Available
 		status := "available"
-		if !choice.Available {
+		if !enabled {
+			status = "disabled"
+		} else if !choice.Available {
 			status = "unavailable"
 		}
 		label := firstNonEmpty(choice.Label, choice.ID)

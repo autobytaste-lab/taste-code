@@ -54,6 +54,9 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 	preferVMLX := shouldPreferVMLXAPI(cfg, namedProvider)
 
 	model := "claude-sonnet-4-20250514" // default
+	if provider == config.ProviderDeepSeek {
+		model = DefaultDeepSeekModel
+	}
 	if preferVMLX {
 		model = DefaultVMLXModel
 	}
@@ -277,7 +280,7 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 		return config.ProviderXAI, true
 	case "dashscope":
 		return config.ProviderDashScope, true
-	case "deepseek", "deep-seek", "deep_seek":
+	case "deepseek", "deep-seek", "deep_seek", "deepkseek", "deepk-seek", "deepk_seek":
 		return config.ProviderDeepSeek, true
 	default:
 		return config.ProviderOpenAI, false
@@ -742,6 +745,35 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			model = opts.Model
 		}
 
+		if c.provider == config.ProviderDeepSeek {
+			deepSeekOpts := opts
+			if deepSeekOpts.Model == "" {
+				deepSeekOpts.Model = model
+			}
+			preflightReq := &MessageRequest{
+				Model:                  model,
+				MaxTokens:              uint32(effectiveMaxTokens(opts.MaxTokens)),
+				Messages:               messagesToInputMessages(messages),
+				EffectiveContextWindow: opts.EffectiveContextWindow,
+			}
+			if opts.SystemPrompt != "" {
+				preflightReq.System = &opts.SystemPrompt
+			}
+			if err := PreflightMessageRequest(preflightReq); err != nil {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("preflight check failed: %v", err)}
+				return
+			}
+			ch, err := c.deepSeekClient().StreamMessage(messages, deepSeekOpts)
+			if err != nil {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
+				return
+			}
+			for event := range ch {
+				events <- event
+			}
+			return
+		}
+
 		reqBody, err := c.buildRequest(messages, opts)
 		if err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("build request: %v", err)}
@@ -871,6 +903,18 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 	if opts.Model != "" {
 		model = opts.Model
 	}
+	if c.provider == config.ProviderDeepSeek {
+		deepSeekOpts := opts
+		if deepSeekOpts.Model == "" {
+			deepSeekOpts.Model = model
+		}
+		events, err := c.deepSeekClient().SendMessage(messages, deepSeekOpts)
+		if err != nil {
+			return "", err
+		}
+		return textFromAssistantTextEvents(events), nil
+	}
+
 	reqBody, err := c.buildRequestWithStream(messages, opts, false)
 	if err != nil {
 		return "", fmt.Errorf("build request: %w", err)
@@ -950,6 +994,12 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 		}
 		return textFromAssistantEvents(events), nil
 	}
+}
+
+func (c *Client) deepSeekClient() *DeepSeekClient {
+	client := NewDeepSeekClient(c.providerBearerToken()).WithBaseURL(c.baseURL)
+	client.WithHTTPClient(c.httpClient)
+	return client
 }
 
 // isSSEPayload implements the is sse payload operation.
@@ -1255,9 +1305,13 @@ func openAIResponsesPayloadFromBody(body []byte) (map[string]interface{}, error)
 
 // textFromAssistantEvents implements the text from assistant events operation.
 func textFromAssistantEvents(events []types.AssistantEvent) string {
+	return textFromAssistantTextEvents(events)
+}
+
+func textFromAssistantTextEvents(events []types.AssistantEvent) string {
 	var out strings.Builder
 	for _, event := range events {
-		if event.TextDelta != "" {
+		if event.Type == types.EventTextDelta && event.TextDelta != "" {
 			out.WriteString(event.TextDelta)
 		}
 	}
@@ -3056,10 +3110,12 @@ type SendOptions struct {
 	Tools                  []ToolDef
 	ToolChoice             *ToolChoice
 	Temperature            *float64
+	TopP                   *float64
 	ReasoningEffort        string
 	MaxTokens              int
 	EffectiveContextWindow uint32
 	StopSequences          []string
+	ResponseFormat         string
 }
 
 // normalizeReasoningEffort implements the normalize reasoning effort operation.
