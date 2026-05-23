@@ -92,6 +92,16 @@ type Skills struct {
 // Skills.isCliAction implements the is cli action operation for the Skills receiver.
 func (*Skills) isCliAction() {}
 
+// PluginCommand manages local plugin bundles.
+type PluginCommand struct {
+	Command      string
+	Args         []string
+	OutputFormat OutputFormat
+}
+
+// PluginCommand.isCliAction implements the is cli action operation for the PluginCommand receiver.
+func (*PluginCommand) isCliAction() {}
+
 // Auth handles provider authentication commands.
 type Auth struct {
 	Args         string
@@ -566,9 +576,12 @@ func ParseArgs(args []string) (CliAction, error) {
 	if len(rest) == 2 && isHelpFlag(rest[1]) {
 		topic := rest[0]
 		switch topic {
-		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "monitor", "web", "gateway", "desktop":
+		case "status", "sandbox", "doctor", "acp", "acpx", "mcp", "agents", "skills", "plugin", "plugins", "monitor", "web", "gateway", "desktop":
 			if topic == "gateway" || topic == "desktop" {
 				topic = "web"
+			}
+			if topic == "plugins" {
+				topic = "plugin"
 			}
 			return &HelpTopic{Topic: topic}, nil
 		}
@@ -618,6 +631,15 @@ func ParseArgs(args []string) (CliAction, error) {
 			}, nil
 		}
 		return &Skills{Args: args, OutputFormat: outputFormat}, nil
+
+	case "plugin", "plugins":
+		if len(rest) < 2 {
+			return nil, fmt.Errorf("plugin command is required: list, validate, install, enable, disable, or uninstall")
+		}
+		if rest[1] == "--help" || rest[1] == "help" {
+			return &HelpTopic{Topic: "plugin"}, nil
+		}
+		return &PluginCommand{Command: rest[1], Args: append([]string(nil), rest[2:]...), OutputFormat: outputFormat}, nil
 
 	case "auth":
 		return &Auth{Args: joinOptionalArgs(rest[1:]), OutputFormat: outputFormat}, nil
@@ -703,7 +725,7 @@ func ParseArgs(args []string) (CliAction, error) {
 
 func isLocalHelpSubcommand(arg string) bool {
 	switch arg {
-	case "prompt", "version", "state", "init", "export", "session", "sessions", "commit", "pr", "issue", "agents", "skills", "auth", "acpx", "monitor", "web", "gateway", "desktop":
+	case "prompt", "version", "state", "init", "export", "session", "sessions", "commit", "pr", "issue", "agents", "skills", "plugin", "plugins", "auth", "acpx", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
 		return false
@@ -713,7 +735,7 @@ func isLocalHelpSubcommand(arg string) bool {
 // isSubcommand implements the is subcommand operation.
 func isSubcommand(arg string) bool {
 	switch arg {
-	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills",
+	case "dump-manifests", "bootstrap-plan", "agents", "mcp", "skills", "plugin", "plugins",
 		"auth", "doctor", "system-prompt", "acp", "acpx", "init", "export", "session", "sessions", "prompt", "chat", "monitor", "web", "gateway", "desktop":
 		return true
 	default:
