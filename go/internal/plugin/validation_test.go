@@ -2,6 +2,9 @@ package plugin
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -74,5 +77,32 @@ func TestValidateBundleRejectsUnknownUIToolReference(t *testing.T) {
 	result := ValidateBundle("testdata/plugins/invalid-ui-tool-reference")
 	if !result.HasErrorCode("ui_tool_unknown") {
 		t.Fatalf("expected ui_tool_unknown error, got %#v", result.Diagnostics)
+	}
+}
+
+func TestPluginManagerInstallFromPathRejectsInvalidBundle(t *testing.T) {
+	installRoot := filepath.Join(t.TempDir(), "installed")
+	pm := NewPluginManagerWithConfig(&ManagerConfig{InstallRoot: installRoot})
+	_, err := pm.InstallFromPath("testdata/plugins/invalid-missing-command")
+	if err == nil {
+		t.Fatal("expected invalid bundle install to fail")
+	}
+	if !strings.Contains(err.Error(), "command_missing") {
+		t.Fatalf("expected validation code in error, got %v", err)
+	}
+}
+
+func TestPluginManagerInstallFromPathAcceptsValidV2Bundle(t *testing.T) {
+	installRoot := filepath.Join(t.TempDir(), "installed")
+	pm := NewPluginManagerWithConfig(&ManagerConfig{InstallRoot: installRoot})
+	installed, err := pm.InstallFromPath("testdata/plugins/valid-v2-direct-tool")
+	if err != nil {
+		t.Fatalf("expected valid install: %v", err)
+	}
+	if installed.Metadata.ID != "valid-v2-direct-tool@external" {
+		t.Fatalf("unexpected plugin id %q", installed.Metadata.ID)
+	}
+	if _, err := os.Stat(filepath.Join(installRoot, "valid-v2-direct-tool", "plugin.json")); err != nil {
+		t.Fatalf("expected copied plugin.json: %v", err)
 	}
 }

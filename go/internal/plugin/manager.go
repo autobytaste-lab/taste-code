@@ -903,22 +903,11 @@ func resolveEntry(root, entry string) string {
 
 // readPluginManifest implements the read plugin manifest operation.
 func readPluginManifest(dir string) (PluginManifest, error) {
-	manifestPath := findManifestPath(dir)
-	if manifestPath == "" {
-		return PluginManifest{}, fmt.Errorf("plugin manifest not found in %s", dir)
-	}
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
+	result := ValidateBundle(dir)
+	if err := result.Error(); err != nil {
 		return PluginManifest{}, err
 	}
-	var manifest PluginManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return PluginManifest{}, fmt.Errorf("invalid JSON: %w", err)
-	}
-	if err := validatePluginManifest(dir, manifest); err != nil {
-		return PluginManifest{}, err
-	}
-	return manifest, nil
+	return result.Manifest, nil
 }
 
 // validatePluginManifest implements the validate plugin manifest operation.
