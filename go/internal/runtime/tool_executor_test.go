@@ -979,6 +979,59 @@ func TestToolExecutorMcpApprovalPolicyAlwaysSkipsPrompt(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpToolCallDoesNotDiscoverUnrelatedServers verifies specific tool calls do
+// not refresh every configured MCP server before dispatching to the requested server.
+func TestToolExecutorMcpToolCallDoesNotDiscoverUnrelatedServers(t *testing.T) {
+	docs, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer docs.Close()
+	unrelatedCalls := 0
+	unrelated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mcppkg.JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode unrelated MCP request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		if req.Method == "initialize" || req.Method == "tools/list" {
+			unrelatedCalls++
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(mcppkg.JsonRpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
+				"tools":           []map[string]interface{}{},
+			},
+		}); err != nil {
+			t.Fatalf("encode unrelated MCP response: %v", err)
+		}
+	}))
+	defer unrelated.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{
+		{Name: "docs", Transport: "http", URL: docs.URL},
+		{Name: "slow-unrelated", Transport: "http", URL: unrelated.URL},
+	}, 1000, 1000)
+	exec := NewToolExecutorWithMCP(t.TempDir(), manager)
+
+	out, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+	if err != nil {
+		t.Fatalf("mcp call failed: %v", err)
+	}
+	if !strings.Contains(out, "echo:hi") {
+		t.Fatalf("unexpected mcp output: %s", out)
+	}
+	if *callCount != 1 {
+		t.Fatalf("tools/call count = %d, want 1", *callCount)
+	}
+	if unrelatedCalls != 0 {
+		t.Fatalf("specific MCP call discovered unrelated server %d times", unrelatedCalls)
+	}
+}
+
 // TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt verifies the behavior covered by tool
 // executor mcp approval policy once requires prompt.
 func TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt(t *testing.T) {

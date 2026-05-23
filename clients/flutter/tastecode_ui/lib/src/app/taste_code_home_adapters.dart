@@ -69,9 +69,23 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       skillsLoading: _skillsLoading,
       skillsSaving: _skillsSaving,
       skillsError: _skillsError,
+      runtimeBaseUrl: _api.baseUrl,
       onRefresh: _loadPlugins,
       onSetEnabled: _setPluginEnabled,
       onCreateMcpGuide: _createPluginMcpGuide,
+      onSetPluginMcpValue: _api.setPluginMcpSecret,
+      onCallPluginMcpTool: ({
+        required pluginId,
+        required serverName,
+        required toolName,
+        arguments,
+      }) =>
+          _api.callPluginMcpTool(
+        pluginId: pluginId,
+        serverName: serverName,
+        toolName: toolName,
+        arguments: arguments ?? const {},
+      ),
       onBeginMcpOAuth: _api.beginPluginMcpOAuth,
       onFetchMcpProviders: _loadMcpProviders,
       onFetchMcpDoctor: _api.fetchMcpDoctor,

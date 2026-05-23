@@ -25,6 +25,7 @@ func TestOpenAiCompatConfig(t *testing.T) {
 		{"xai", cfg.xai(), "xAI"},
 		{"openai", cfg.openai(), "OpenAI"},
 		{"dashscope", cfg.dashscope(), "DashScope"},
+		{"deepseek", cfg.deepseek(), "DeepSeek"},
 	}
 
 	for _, tt := range tests {
@@ -61,6 +62,20 @@ func TestOpenAiCompatConfig(t *testing.T) {
 	}
 	if dashscope.MaxRequestBodyBytes != DashScopeMaxRequestBodyBytes {
 		t.Errorf("expected %d, got %d", DashScopeMaxRequestBodyBytes, dashscope.MaxRequestBodyBytes)
+	}
+
+	deepseek := cfg.deepseek()
+	if deepseek.DefaultBaseURL != DefaultDeepSeekBaseURL {
+		t.Errorf("expected %s, got %s", DefaultDeepSeekBaseURL, deepseek.DefaultBaseURL)
+	}
+	if deepseek.APIKeyEnv != "DEEPSEEK_API_KEY" {
+		t.Errorf("expected DEEPSEEK_API_KEY, got %s", deepseek.APIKeyEnv)
+	}
+	if deepseek.BaseURLEnv != "DEEPSEEK_BASE_URL" {
+		t.Errorf("expected DEEPSEEK_BASE_URL, got %s", deepseek.BaseURLEnv)
+	}
+	if deepseek.MaxRequestBodyBytes != DeepSeekMaxRequestBodyBytes {
+		t.Errorf("expected %d, got %d", DeepSeekMaxRequestBodyBytes, deepseek.MaxRequestBodyBytes)
 	}
 }
 

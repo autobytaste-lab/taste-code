@@ -59,6 +59,8 @@ func (c *Client) providerAPIKey() string {
 		envName = "XAI_API_KEY"
 	case config.ProviderDashScope:
 		envName = "DASHSCOPE_API_KEY"
+	case config.ProviderDeepSeek:
+		envName = "DEEPSEEK_API_KEY"
 	default:
 		return ""
 	}

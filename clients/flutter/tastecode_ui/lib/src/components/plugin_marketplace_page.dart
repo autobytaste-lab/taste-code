@@ -25,9 +25,12 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.skillsLoading,
     required this.skillsSaving,
     required this.skillsError,
+    required this.runtimeBaseUrl,
     required this.onRefresh,
     required this.onSetEnabled,
     required this.onCreateMcpGuide,
+    required this.onSetPluginMcpValue,
+    required this.onCallPluginMcpTool,
     required this.onBeginMcpOAuth,
     required this.onFetchMcpProviders,
     required this.onFetchMcpDoctor,
@@ -61,11 +64,24 @@ class _PluginMarketplacePage extends StatefulWidget {
   final bool skillsLoading;
   final bool skillsSaving;
   final String skillsError;
+  final String runtimeBaseUrl;
   final Future<List<PluginSummaryItem>> Function() onRefresh;
   final Future<List<PluginSummaryItem>> Function(String id, bool enabled)
       onSetEnabled;
   final Future<PluginMcpGuideResult> Function(PluginMcpGuideRequest request)
       onCreateMcpGuide;
+  final Future<PluginMcpStatus> Function({
+    required String pluginId,
+    required String serverName,
+    required String key,
+    required String value,
+  }) onSetPluginMcpValue;
+  final Future<PluginMcpToolCallResponse> Function({
+    required String pluginId,
+    required String serverName,
+    required String toolName,
+    Map<String, Object?>? arguments,
+  }) onCallPluginMcpTool;
   final Future<PluginMcpOAuthBeginResult> Function({
     required String pluginId,
     required String serverName,
@@ -672,6 +688,10 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     if (_busyId != null) {
       return;
     }
+    if (!plugin.enabled && _isTikTokMcpPlugin(plugin)) {
+      await _enableTikTokMcp(plugin);
+      return;
+    }
     setState(() {
       _busyId = plugin.id;
       _error = null;
@@ -699,6 +719,191 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         });
       }
     }
+  }
+
+  Future<void> _enableTikTokMcp(PluginSummaryItem plugin) async {
+    final server = _tiktokMcpServer(plugin);
+    if (server == null) {
+      await _toggleGenericPlugin(plugin);
+      return;
+    }
+    final setup = await showDialog<_TikTokMcpSetupInput>(
+      context: context,
+      builder: (context) => _TikTokMcpSetupDialog(
+        initialRedirectUri: _defaultTikTokMcpRedirectUri(widget.runtimeBaseUrl),
+      ),
+    );
+    if (setup == null || !mounted || _busyId != null) {
+      return;
+    }
+    setState(() {
+      _busyId = plugin.id;
+      _error = null;
+    });
+    try {
+      await widget.onSetPluginMcpValue(
+        pluginId: plugin.id,
+        serverName: server.declaredName,
+        key: 'TIKTOK_CLIENT_KEY',
+        value: setup.clientKey,
+      );
+      await widget.onSetPluginMcpValue(
+        pluginId: plugin.id,
+        serverName: server.declaredName,
+        key: 'TIKTOK_CLIENT_SECRET',
+        value: setup.clientSecret,
+      );
+      await widget.onSetPluginMcpValue(
+        pluginId: plugin.id,
+        serverName: server.declaredName,
+        key: 'TIKTOK_REDIRECT_URI',
+        value: setup.redirectUri,
+      );
+      if (setup.tokenDir.trim().isNotEmpty) {
+        await widget.onSetPluginMcpValue(
+          pluginId: plugin.id,
+          serverName: server.declaredName,
+          key: 'TIKTOK_TOKEN_DIR',
+          value: setup.tokenDir.trim(),
+        );
+      }
+      final plugins = await widget.onSetEnabled(plugin.id, true);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _plugins = plugins;
+        _clearMissingSelectedPlugin();
+      });
+      final enabledPlugin = _pluginById(plugins, plugin.id) ?? plugin;
+      final enabledServer = _tiktokMcpServer(enabledPlugin) ?? server;
+      final authenticated = await _tiktokMcpAuthenticated(
+        pluginId: plugin.id,
+        serverName: enabledServer.declaredName,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (authenticated) {
+        showTasteCodeToast(context, 'TikTok MCP enabled');
+      } else {
+        await _beginTikTokMcpLogin(enabledPlugin, enabledServer, setup.scopes);
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.toString());
+    } finally {
+      if (mounted) {
+        setState(() => _busyId = null);
+      }
+    }
+  }
+
+  Future<void> _toggleGenericPlugin(PluginSummaryItem plugin) async {
+    setState(() {
+      _busyId = plugin.id;
+      _error = null;
+    });
+    try {
+      final plugins = await widget.onSetEnabled(plugin.id, !plugin.enabled);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _plugins = plugins;
+        _clearMissingSelectedPlugin();
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyId = null;
+        });
+      }
+    }
+  }
+
+  Future<bool> _tiktokMcpAuthenticated({
+    required String pluginId,
+    required String serverName,
+  }) async {
+    final status = await widget.onCallPluginMcpTool(
+      pluginId: pluginId,
+      serverName: serverName,
+      toolName: 'tiktok_token_status',
+    );
+    final payload = status.result.jsonText;
+    final data = _mapValue(payload['data']);
+    return data['authenticated'] == true;
+  }
+
+  Future<void> _beginTikTokMcpLogin(
+    PluginSummaryItem plugin,
+    PluginMcpServerStatus server,
+    List<String> scopes,
+  ) async {
+    final init = await widget.onCallPluginMcpTool(
+      pluginId: plugin.id,
+      serverName: server.declaredName,
+      toolName: 'tiktok_oauth_init',
+      arguments: {
+        'scopes': scopes.isEmpty ? const ['user.info.basic'] : scopes,
+      },
+    );
+    final payload = init.result.jsonText;
+    if (payload['success'] != true) {
+      throw StateError(_tiktokMcpErrorMessage(payload, init.result.text));
+    }
+    final data = _mapValue(payload['data']);
+    final authorizationUrl = (data['authorization_url'] ?? '').toString();
+    final state = (data['state'] ?? '').toString();
+    final opened = await _openExternalOAuthUrl(authorizationUrl);
+    if (!mounted) {
+      return;
+    }
+    final callback = await showDialog<_TikTokMcpCallbackInput>(
+      context: context,
+      builder: (context) => _TikTokMcpCallbackDialog(
+        opened: opened,
+        authorizationUrl: authorizationUrl,
+        state: state,
+      ),
+    );
+    if (callback == null || !mounted) {
+      return;
+    }
+    final exchange = await widget.onCallPluginMcpTool(
+      pluginId: plugin.id,
+      serverName: server.declaredName,
+      toolName: 'tiktok_exchange_code',
+      arguments: {
+        'code': callback.code,
+        'state': callback.state.trim().isEmpty ? state : callback.state,
+      },
+    );
+    final exchangePayload = exchange.result.jsonText;
+    if (exchangePayload['success'] != true) {
+      throw StateError(
+        _tiktokMcpErrorMessage(exchangePayload, exchange.result.text),
+      );
+    }
+    final plugins = await widget.onRefresh();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _plugins = plugins;
+      _clearMissingSelectedPlugin();
+    });
+    showTasteCodeToast(context, 'TikTok login complete');
   }
 
   Future<void> _toggleMcpProvider(McpProviderItem provider) async {

@@ -1521,7 +1521,6 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 	if err := t.authorizeMcpToolCall(params.Server, params.Tool, input); err != nil {
 		return "", err
 	}
-	_ = t.mcpManager.DiscoverToolsBestEffort(ctx)
 	result, err := t.mcpManager.CallTool(ctx, qualifyMcpToolName(params.Server, params.Tool), params.Arguments)
 	if err != nil {
 		return "", err

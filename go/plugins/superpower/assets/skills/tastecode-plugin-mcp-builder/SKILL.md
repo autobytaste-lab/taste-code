@@ -20,7 +20,7 @@ This skill is advisory. It does not add runtime gates by itself. It tells the ag
 Inspect the current code before deciding architecture:
 
 - Plugin manifests and drivers: `go/plugins/*/plugin.json`, `go/plugins/*/tools/*`.
-- Plugin loader/runtime: `go/internal/plugin`, `go/internal/plugins`, `go/internal/runtime/plugin_tools.go`, `go/internal/webui/server.go`.
+- Plugin loader/runtime: `go/internal/plugin`, `go/internal/runtime/plugin_tools.go`, `go/internal/webui/server.go`.
 - MCP config/runtime: `go/internal/config/types.go`, `go/internal/mcp`, `go/internal/runtime/mcp_tool_bridge.go`, `go/internal/runtime/tool_executor.go`.
 - Slash command routing: `go/internal/commands/slash_commands.go`, `go/cmd/tastecode/main.go`.
 - Flutter API models and UI: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, `clients/flutter/tastecode_ui/lib/main.dart`, `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`, `clients/flutter/tastecode_ui/lib/src/components/sidebar.dart`.

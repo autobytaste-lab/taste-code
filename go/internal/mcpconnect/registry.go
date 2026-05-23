@@ -12,21 +12,33 @@ import (
 	"time"
 )
 
+type ClientEntryOrigin string
+
+const (
+	OriginTasteCodeMCPModule ClientEntryOrigin = "tastecode_mcp_module"
+)
+
 type ClientEntry struct {
-	ID                      string         `json:"id"`
-	DisplayName             string         `json:"displayName"`
-	SourceURL               string         `json:"sourceUrl"`
-	Intent                  ProposalIntent `json:"intent"`
-	ServerKey               string         `json:"serverKey"`
-	TransportSummary        string         `json:"transportSummary"`
-	ServerConfig            map[string]any `json:"serverConfig,omitempty"`
-	AuthStatus              string         `json:"authStatus"`
-	Status                  ClientStatus   `json:"status"`
-	LastError               string         `json:"lastError,omitempty"`
-	LastTestResult          string         `json:"lastTestResult,omitempty"`
-	LastTestTimestamp       string         `json:"lastTestTimestamp,omitempty"`
-	DiscoveredToolCount     int            `json:"discoveredToolCount"`
-	DiscoveredResourceCount int            `json:"discoveredResourceCount"`
+	ID                      string            `json:"id"`
+	DisplayName             string            `json:"displayName"`
+	SourceURL               string            `json:"sourceUrl"`
+	Intent                  ProposalIntent    `json:"intent"`
+	ServerKey               string            `json:"serverKey"`
+	TransportSummary        string            `json:"transportSummary"`
+	ServerConfig            map[string]any    `json:"serverConfig,omitempty"`
+	AuthStatus              string            `json:"authStatus"`
+	Status                  ClientStatus      `json:"status"`
+	LastError               string            `json:"lastError,omitempty"`
+	LastTestResult          string            `json:"lastTestResult,omitempty"`
+	LastTestTimestamp       string            `json:"lastTestTimestamp,omitempty"`
+	DiscoveredToolCount     int               `json:"discoveredToolCount"`
+	DiscoveredResourceCount int               `json:"discoveredResourceCount"`
+	Origin                  ClientEntryOrigin `json:"origin,omitempty"`
+	PluginID                string            `json:"pluginId,omitempty"`
+	PluginName              string            `json:"pluginName,omitempty"`
+	DeclaredName            string            `json:"declaredName,omitempty"`
+	ModuleRoot              string            `json:"moduleRoot,omitempty"`
+	Active                  bool              `json:"active,omitempty"`
 }
 
 type Registry struct {

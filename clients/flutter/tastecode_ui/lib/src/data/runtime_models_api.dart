@@ -971,6 +971,27 @@ class TasteCodeApi {
     return PluginMcpStatus.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<PluginMcpToolCallResponse> callPluginMcpTool({
+    required String pluginId,
+    required String serverName,
+    required String toolName,
+    Map<String, Object?> arguments = const {},
+  }) async {
+    final response = await _client.post(
+      _uri(
+        '/api/plugins/${Uri.encodeComponent(pluginId)}/mcp/${Uri.encodeComponent(serverName)}/tools/${Uri.encodeComponent(toolName)}',
+      ),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'arguments': arguments}),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return PluginMcpToolCallResponse.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
   Future<PluginMcpStatus> retryPluginMcp(String pluginId) async {
     final response = await _client.post(
       _uri('/api/plugins/${Uri.encodeComponent(pluginId)}/mcp/retry'),

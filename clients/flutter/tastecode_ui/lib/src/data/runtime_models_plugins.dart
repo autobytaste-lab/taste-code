@@ -2928,6 +2928,89 @@ class PluginMcpOAuthBeginResult {
   final Map<String, dynamic> auth;
 }
 
+class PluginMcpToolCallResponse {
+  PluginMcpToolCallResponse({
+    required this.pluginId,
+    required this.serverName,
+    required this.runtimeName,
+    required this.toolName,
+    required this.result,
+    required this.providers,
+  });
+
+  factory PluginMcpToolCallResponse.fromJson(Map<String, dynamic> json) =>
+      PluginMcpToolCallResponse(
+        pluginId: _string(json['pluginId']),
+        serverName: _string(json['server']),
+        runtimeName: _string(json['runtime']),
+        toolName: _string(json['tool']),
+        result: PluginMcpToolCallResult.fromJson(_jsonMap(json['result'])),
+        providers: McpProvidersResponse.fromJson(_jsonMap(json['providers'])),
+      );
+
+  final String pluginId;
+  final String serverName;
+  final String runtimeName;
+  final String toolName;
+  final PluginMcpToolCallResult result;
+  final McpProvidersResponse providers;
+}
+
+class PluginMcpToolCallResult {
+  PluginMcpToolCallResult({
+    required this.content,
+    required this.isError,
+  });
+
+  factory PluginMcpToolCallResult.fromJson(Map<String, dynamic> json) =>
+      PluginMcpToolCallResult(
+        content: _list(json['content'])
+            .map((item) => PluginMcpToolCallContent.fromJson(_jsonMap(item)))
+            .toList(),
+        isError: _bool(json['isError']),
+      );
+
+  final List<PluginMcpToolCallContent> content;
+  final bool isError;
+
+  String get text {
+    for (final item in content) {
+      if (item.text.trim().isNotEmpty) {
+        return item.text.trim();
+      }
+    }
+    return '';
+  }
+
+  Map<String, dynamic> get jsonText {
+    final raw = text;
+    if (raw.isEmpty) {
+      return const {};
+    }
+    try {
+      return _jsonMap(jsonDecode(raw));
+    } catch (_) {
+      return const {};
+    }
+  }
+}
+
+class PluginMcpToolCallContent {
+  PluginMcpToolCallContent({
+    required this.type,
+    required this.text,
+  });
+
+  factory PluginMcpToolCallContent.fromJson(Map<String, dynamic> json) =>
+      PluginMcpToolCallContent(
+        type: _string(json['type']),
+        text: _string(json['text']),
+      );
+
+  final String type;
+  final String text;
+}
+
 class PluginMcpMissingSecret {
   PluginMcpMissingSecret({
     required this.key,

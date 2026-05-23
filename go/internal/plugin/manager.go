@@ -261,6 +261,12 @@ func (pm *PluginManager) Summaries() []PluginSummary {
 					ToolCount:   entry.DiscoveredToolCount,
 					MCPClient: PluginMCPClientSummary{
 						ClientKind:              "mcp-connect",
+						Origin:                  string(entry.Origin),
+						PluginID:                entry.PluginID,
+						PluginName:              entry.PluginName,
+						DeclaredName:            entry.DeclaredName,
+						ModuleRoot:              entry.ModuleRoot,
+						Active:                  entry.Active,
 						SourceURL:               entry.SourceURL,
 						Intent:                  string(entry.Intent),
 						ServerKey:               entry.ServerKey,
@@ -293,9 +299,66 @@ func (pm *PluginManager) EnabledTools() []*PluginTool {
 	return tools
 }
 
+type MCPDescriptorImport struct {
+	PluginID     string
+	PluginName   string
+	DeclaredName string
+	ModuleRoot   string
+	SourceURL    string
+	ServerConfig map[string]any
+	AuthStatus   string
+	Active       bool
+}
+
+// MCPDescriptorImports returns plugin.json MCP server descriptors for MCP Connect import.
+// It preserves descriptor commands exactly as declared and includes inactive plugins so MCP
+// Connect can own activation state and UI projection.
+func (pm *PluginManager) MCPDescriptorImports() []MCPDescriptorImport {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	var pluginIDs []string
+	byID := map[string]*RegisteredPlugin{}
+	for _, p := range pm.plugins {
+		rp, ok := p.(*RegisteredPlugin)
+		if !ok || len(rp.McpServers) == 0 {
+			continue
+		}
+		pluginIDs = append(pluginIDs, rp.Metadata.ID)
+		byID[rp.Metadata.ID] = rp
+	}
+	sort.Strings(pluginIDs)
+
+	var imports []MCPDescriptorImport
+	for _, pluginID := range pluginIDs {
+		rp := byID[pluginID]
+		names := make([]string, 0, len(rp.McpServers))
+		for name := range rp.McpServers {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			cfg := MCPServerConfigFromPluginSpec(PluginMcpRuntimeServerName(rp.Metadata.ID, name), rp.McpServers[name])
+			imports = append(imports, MCPDescriptorImport{
+				PluginID:     rp.Metadata.ID,
+				PluginName:   rp.Metadata.Name,
+				DeclaredName: name,
+				ModuleRoot:   rp.Metadata.Root,
+				SourceURL:    rp.Metadata.Source,
+				ServerConfig: mcpServerConfigMap(cfg),
+				AuthStatus:   pluginMCPAuthStatus(rp.McpServers[name]),
+				Active:       rp.Runnable(),
+			})
+		}
+	}
+	return imports
+}
+
 // EnabledMCPServerConfigs returns model-facing MCP server declarations from
 // enabled registered plugins only. Disabled plugins remain visible in UI
 // summaries, but their MCP servers must not be started or exposed to the model.
+// Deprecated: plugin MCP activation is moving to internal/mcpconnect; use
+// MCPDescriptorImports plus mcpconnect runtime config generation instead.
 func (pm *PluginManager) EnabledMCPServerConfigs() []mcp.ServerConfig {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
@@ -352,12 +415,77 @@ func MCPServerConfigFromPluginSpec(name string, spec PluginMcpServerSpec) mcp.Se
 		Command:       strings.TrimSpace(spec.Command),
 		Args:          append([]string(nil), spec.Args...),
 		Env:           mcpStringValuesFromSecretSpecs(spec.Env),
-		StdioFraming:  "",
+		StdioFraming:  strings.TrimSpace(spec.StdioFraming),
 		URL:           strings.TrimSpace(spec.URL),
 		Headers:       mcpStringValuesFromSecretSpecs(spec.Headers),
 		HeadersHelper: strings.TrimSpace(spec.HeadersHelper),
 		OAuth:         spec.OAuth,
 	}
+}
+
+func mcpServerConfigMap(cfg mcp.ServerConfig) map[string]any {
+	out := map[string]any{}
+	if strings.TrimSpace(cfg.Transport) != "" {
+		out["type"] = strings.TrimSpace(cfg.Transport)
+	}
+	if strings.TrimSpace(cfg.Command) != "" {
+		out["command"] = strings.TrimSpace(cfg.Command)
+	}
+	if len(cfg.Args) > 0 {
+		out["args"] = append([]string(nil), cfg.Args...)
+	}
+	if len(cfg.Env) > 0 {
+		out["env"] = copyStringMap(cfg.Env)
+	}
+	if strings.TrimSpace(cfg.StdioFraming) != "" {
+		out["stdio_framing"] = strings.TrimSpace(cfg.StdioFraming)
+	}
+	if strings.TrimSpace(cfg.URL) != "" {
+		out["url"] = strings.TrimSpace(cfg.URL)
+	}
+	if len(cfg.Headers) > 0 {
+		out["headers"] = copyStringMap(cfg.Headers)
+	}
+	if strings.TrimSpace(cfg.HeadersHelper) != "" {
+		out["headersHelper"] = strings.TrimSpace(cfg.HeadersHelper)
+	}
+	if cfg.OAuth != nil {
+		out["oauth"] = cfg.OAuth
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func copyStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
+}
+
+func pluginMCPAuthStatus(spec PluginMcpServerSpec) string {
+	var required []string
+	for key, env := range spec.Env {
+		if env.Required && env.Secret {
+			required = append(required, key)
+		}
+	}
+	for key, header := range spec.Headers {
+		if header.Required && header.Secret {
+			required = append(required, key)
+		}
+	}
+	sort.Strings(required)
+	if len(required) == 0 {
+		return "no credentials required"
+	}
+	return "requires credentials: " + strings.Join(required, ", ")
 }
 
 // resolvePluginRelativeMCPServerConfig implements the resolve plugin relative mcp server

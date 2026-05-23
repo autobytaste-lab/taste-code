@@ -171,6 +171,7 @@ const (
 	ProviderOpenAI
 	ProviderXAI
 	ProviderDashScope
+	ProviderDeepSeek
 )
 
 // Provider.String returns the string representation used for display and logging.
@@ -184,6 +185,8 @@ func (p Provider) String() string {
 		return "xai"
 	case ProviderDashScope:
 		return "dashscope"
+	case ProviderDeepSeek:
+		return "deepseek"
 	default:
 		return "unknown"
 	}
@@ -200,6 +203,8 @@ func ParseProvider(s string) (Provider, error) {
 		return ProviderXAI, nil
 	case "dashscope":
 		return ProviderDashScope, nil
+	case "deepseek", "deep-seek", "deep_seek":
+		return ProviderDeepSeek, nil
 	default:
 		return 0, fmt.Errorf("unknown provider: %s", s)
 	}
@@ -216,6 +221,8 @@ func ProviderBaseURLEnv(provider Provider) string {
 		return "XAI_BASE_URL"
 	case ProviderDashScope:
 		return "DASHSCOPE_BASE_URL"
+	case ProviderDeepSeek:
+		return "DEEPSEEK_BASE_URL"
 	default:
 		return ""
 	}

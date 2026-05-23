@@ -286,6 +286,34 @@ type replRuntimeIntegrations struct {
 	HookConfigs        []runtimepkg.HookConfig
 }
 
+func importPluginMCPDescriptors(registry *mcpconnect.Registry, manager *pluginpkg.PluginManager, monitor *logger.Logger, sess *session.Session) []mcpconnect.ClientEntry {
+	if registry == nil || manager == nil {
+		return nil
+	}
+	pluginImports := manager.MCPDescriptorImports()
+	imports := make([]mcpconnect.PluginMCPImport, 0, len(pluginImports))
+	for _, in := range pluginImports {
+		imports = append(imports, mcpconnect.PluginMCPImport{
+			PluginID:     in.PluginID,
+			PluginName:   in.PluginName,
+			DeclaredName: in.DeclaredName,
+			ModuleRoot:   in.ModuleRoot,
+			SourceURL:    in.SourceURL,
+			ServerConfig: in.ServerConfig,
+			AuthStatus:   in.AuthStatus,
+			Active:       in.Active,
+		})
+	}
+	entries, err := mcpconnect.ImportPluginMCPServers(registry, imports)
+	if err != nil {
+		if monitor != nil && sess != nil {
+			monitor.Error("mcpconnect.plugin_import_failed", err, "session_id", sess.SessionID)
+		}
+		return nil
+	}
+	return entries
+}
+
 // startReplRuntimeIntegrations implements the start repl runtime integrations operation.
 func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor *logger.Logger, sess *session.Session) (replRuntimeIntegrations, func()) {
 	var integrations replRuntimeIntegrations
@@ -298,7 +326,8 @@ func startReplRuntimeIntegrations(cwd string, cfg *config.RuntimeConfig, monitor
 		pluginManager.SetMCPConnectRegistry(mcpConnectRegistry)
 	}
 	integrations.PluginManager = pluginManager
-	mcpConfigs, unsupportedMCP := mcpServerConfigsFromRuntimeConfig(cfg.FeatureConfig.Mcp, pluginManager, cfg.FeatureConfig.MCPProviders)
+	mcpConnectEntries := importPluginMCPDescriptors(mcpConnectRegistry, pluginManager, monitor, sess)
+	mcpConfigs, unsupportedMCP := mcpServerConfigsFromRuntimeConfig(cfg.FeatureConfig.Mcp, mcpConnectEntries, cfg.FeatureConfig.MCPProviders)
 	integrations.MCPManager = mcpServerManagerFromConfigs(mcpConfigs, unsupportedMCP, configHome)
 	if integrations.MCPManager != nil {
 		cleanups = append(cleanups, func() {

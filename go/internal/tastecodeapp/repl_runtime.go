@@ -13,6 +13,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
@@ -130,16 +131,14 @@ func mcpServerManagerFromConfigs(configs []mcppkg.ServerConfig, unsupported []mc
 }
 
 // mcpServerConfigsFromRuntimeConfig implements the mcp server configs from runtime config operation.
-func mcpServerConfigsFromRuntimeConfig(collection config.McpConfigCollection, manager *pluginpkg.PluginManager, providerConfig config.RuntimeMCPProviderConfig) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
+func mcpServerConfigsFromRuntimeConfig(collection config.McpConfigCollection, mcpConnectEntries []mcpconnect.ClientEntry, providerConfig config.RuntimeMCPProviderConfig) ([]mcppkg.ServerConfig, []mcppkg.UnsupportedMcpServer) {
 	configs, unsupported := mcpServerConfigsAndUnsupportedFromConfig(collection)
 	applyMCPProviderConfigToServerConfigs(configs, providerConfig)
-	if manager != nil {
-		pluginConfigs := manager.EnabledMCPServerConfigs()
-		for i := range pluginConfigs {
-			pluginConfigs[i].ApprovalPolicy = providerConfig.ApprovalPolicyFor(pluginConfigs[i].ProviderID)
-		}
-		configs = append(configs, pluginConfigs...)
+	pluginConfigs := mcpconnect.ActiveServerConfigs(mcpConnectEntries)
+	for i := range pluginConfigs {
+		pluginConfigs[i].ApprovalPolicy = providerConfig.ApprovalPolicyFor(pluginConfigs[i].ProviderID)
 	}
+	configs = append(configs, pluginConfigs...)
 	return configs, unsupported
 }
 

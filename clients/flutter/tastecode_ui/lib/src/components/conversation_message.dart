@@ -189,6 +189,13 @@ class _MessageView extends StatelessWidget {
     final visibleDisplayElements = clearOldActivityForFinalOutput
         ? completedFinalOutputElements
         : displayElements;
+    final shouldShowFinalChangeSummary = !isUser &&
+        message.turnDone &&
+        (turnSummary?.hasChanges ?? false) &&
+        (clearOldActivityForFinalOutput || !hasToolActivity);
+    final suppressedFinalSummaryArtifactPathKeys = shouldShowFinalChangeSummary
+        ? _turnSummaryArtifactPathKeys(turnSummary, workspacePath)
+        : const <String>{};
     final renderedElementWidgets = visibleDisplayElements.isEmpty
         ? <Widget>[]
         : _buildConversationElementWidgets(
@@ -217,11 +224,8 @@ class _MessageView extends StatelessWidget {
             deferRichContent: isLatestAssistant &&
                 !message.turnDone &&
                 deferLatestAssistantRichContent,
+            suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
-    final shouldShowFinalChangeSummary = !isUser &&
-        message.turnDone &&
-        (turnSummary?.hasChanges ?? false) &&
-        (clearOldActivityForFinalOutput || !hasToolActivity);
     final finalChangeSummaryWidget = shouldShowFinalChangeSummary
         ? _TurnActivitySummary(
             display: buildTurnActivitySummaryDisplay(
@@ -317,6 +321,21 @@ List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
           element.kind == ConversationElementKind.text &&
           element.text.trim().isNotEmpty)
       .toList(growable: false);
+}
+
+Set<String> _turnSummaryArtifactPathKeys(
+  TurnToolSummary? summary,
+  String workspacePath,
+) {
+  final files = summary?.changedFiles ?? const <DiffFileSummary>[];
+  if (files.isEmpty) {
+    return const <String>{};
+  }
+  return files
+      .map((file) => ArtifactFileLink.fromPath(file.path, workspacePath))
+      .map((link) => normalizeArtifactComparePath(link.reviewPath))
+      .where((path) => path.isNotEmpty)
+      .toSet();
 }
 
 class _MessageTimestampOnHover extends StatefulWidget {

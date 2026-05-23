@@ -333,6 +333,8 @@ func providerTypeToConfigProvider(value string) (config.Provider, string, bool) 
 		return config.ProviderXAI, "xai", true
 	case "dashscope":
 		return config.ProviderDashScope, "dashscope", true
+	case "deepseek", "deep-seek":
+		return config.ProviderDeepSeek, "deepseek", true
 	default:
 		return config.ProviderOpenAI, normalized, false
 	}

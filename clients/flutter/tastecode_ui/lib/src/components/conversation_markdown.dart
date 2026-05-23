@@ -25,6 +25,7 @@ List<Widget> _buildConversationElementWidgets(
   bool showAssistantTextInTurnSummary = false,
   bool allowExpandedToolDetails = true,
   bool deferRichContent = false,
+  Set<String> suppressedArtifactPathKeys = const <String>{},
 }) {
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
@@ -119,6 +120,7 @@ List<Widget> _buildConversationElementWidgets(
         onOpenArtifact: onOpenArtifact,
         deferRichContent: deferRichContent,
         showIncompleteStreamingText: coalesceLiveAssistantText,
+        suppressedArtifactPathKeys: suppressedArtifactPathKeys,
       ),
       'text',
     );
@@ -418,6 +420,7 @@ class _AssistantTextBlock extends StatelessWidget {
     required this.onOpenArtifact,
     this.deferRichContent = false,
     this.showIncompleteStreamingText = false,
+    this.suppressedArtifactPathKeys = const <String>{},
   });
 
   final String text;
@@ -431,6 +434,7 @@ class _AssistantTextBlock extends StatelessWidget {
       onOpenArtifact;
   final bool deferRichContent;
   final bool showIncompleteStreamingText;
+  final Set<String> suppressedArtifactPathKeys;
 
   static const _baseStyle = TextStyle(
     fontWeight: tcConversationFontWeight,
@@ -458,9 +462,15 @@ class _AssistantTextBlock extends StatelessWidget {
       }
       return const SizedBox.shrink();
     }
-    final artifactLinks = selectable
+    final extractedArtifactLinks = selectable
         ? extractArtifactFileLinks(renderText, workspacePath)
         : const <ArtifactFileLink>[];
+    final artifactLinks = suppressedArtifactPathKeys.isEmpty
+        ? extractedArtifactLinks
+        : extractedArtifactLinks
+            .where((link) => !_artifactLinkMatchesSuppressedSummaryPath(
+                link, suppressedArtifactPathKeys))
+            .toList(growable: false);
     final markdownArtifactLinks = artifactLinks
         .where((link) => isMarkdownArtifactPath(link.reviewPath))
         .toList(growable: false);
@@ -536,6 +546,16 @@ class _AssistantTextBlock extends StatelessWidget {
   }
 }
 
+bool _artifactLinkMatchesSuppressedSummaryPath(
+  ArtifactFileLink link,
+  Set<String> suppressedPathKeys,
+) {
+  final reviewPath = normalizeArtifactComparePath(link.reviewPath);
+  return suppressedPathKeys.contains(reviewPath) ||
+      suppressedPathKeys
+          .any((path) => artifactPathMatchesDiff(reviewPath, path));
+}
+
 @visibleForTesting
 class AssistantStreamingTextTestHarness extends StatelessWidget {
   const AssistantStreamingTextTestHarness({
@@ -581,6 +601,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
     this.deferRichContent = false,
     this.workspacePath = '',
     this.onOpenBrowserTarget,
+    this.suppressedArtifactPathKeys = const <String>{},
   });
 
   final List<ConversationElement> elements;
@@ -596,6 +617,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
   final bool deferRichContent;
   final String workspacePath;
   final ValueChanged<String>? onOpenBrowserTarget;
+  final Set<String> suppressedArtifactPathKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -625,6 +647,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
               showAssistantTextInTurnSummary: showAssistantTextInTurnSummary,
               allowExpandedToolDetails: allowExpandedToolDetails,
               deferRichContent: deferRichContent,
+              suppressedArtifactPathKeys: suppressedArtifactPathKeys,
             ),
           ),
         ),
