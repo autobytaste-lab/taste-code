@@ -157,36 +157,28 @@ class _TasteCodeHomeShell extends StatelessWidget {
       endDrawer: state.mobileLayout ? mobileReviewDrawer : null,
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: [
-            _Header(
-              title: state.title,
-              projectName: state.projectName,
-              status: state.status,
-              superpower: state.superpower,
-              serverOnline: state.serverOnline,
-              serverStatusDetail: state.serverStatusDetail,
-              darkPanelsMode: state.darkPanelsMode,
-              leftSidebarVisible:
-                  state.mobileLayout || state.leftSidebarVisible,
-              rightPanelVisible: state.mobileLayout || state.rightPanelVisible,
-              terminalVisible: !state.mobileLayout && state.terminalVisible,
-              developerLogsVisible: state.developerLogsVisible,
-              titleBarInset: state.titleBarInset,
-              mobileLayout: state.mobileLayout,
-              onToggleLeftSidebar: actions.onToggleLeftSidebar,
-              onToggleReviewPanel: actions.onToggleReviewPanel,
-              onNewChat: actions.onNewChat,
-              onRefreshWorkspace: actions.onRefreshWorkspace,
-              onPrepareCommit: actions.onPrepareCommit,
-              onRunGitAction: actions.onRunGitAction,
-              onToggleTerminal: actions.onToggleTerminal,
-              onToggleDeveloperLogs: actions.onToggleDeveloperLogs,
-              onTogglePaletteMode: actions.onTogglePaletteMode,
-              onOpenServerControl: actions.onOpenServerControl,
-            ),
-            Expanded(
-              child: LayoutBuilder(
+        child: state.mobileLayout
+            ? Column(
+                children: [
+                  _HomeShellHeader(state: state, actions: actions),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return _TasteCodeWorkspaceShell(
+                          state: state,
+                          actions: actions,
+                          constraints: constraints,
+                          projectSidebar: projectSidebarBuilder(context),
+                          reviewPanel: reviewPanelBuilder(context),
+                          mainSurface: mainSurface,
+                          composerBuilder: composerBuilder,
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              )
+            : LayoutBuilder(
                 builder: (context, constraints) {
                   return _TasteCodeWorkspaceShell(
                     state: state,
@@ -199,10 +191,43 @@ class _TasteCodeHomeShell extends StatelessWidget {
                   );
                 },
               ),
-            ),
-          ],
-        ),
       ),
+    );
+  }
+}
+
+class _HomeShellHeader extends StatelessWidget {
+  const _HomeShellHeader({required this.state, required this.actions});
+
+  final _TasteCodeHomeShellState state;
+  final _TasteCodeHomeShellActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Header(
+      title: state.title,
+      projectName: state.projectName,
+      status: state.status,
+      superpower: state.superpower,
+      serverOnline: state.serverOnline,
+      serverStatusDetail: state.serverStatusDetail,
+      darkPanelsMode: state.darkPanelsMode,
+      leftSidebarVisible: state.mobileLayout || state.leftSidebarVisible,
+      rightPanelVisible: state.mobileLayout || state.rightPanelVisible,
+      terminalVisible: !state.mobileLayout && state.terminalVisible,
+      developerLogsVisible: state.developerLogsVisible,
+      titleBarInset: state.titleBarInset,
+      mobileLayout: state.mobileLayout,
+      onToggleLeftSidebar: actions.onToggleLeftSidebar,
+      onToggleReviewPanel: actions.onToggleReviewPanel,
+      onNewChat: actions.onNewChat,
+      onRefreshWorkspace: actions.onRefreshWorkspace,
+      onPrepareCommit: actions.onPrepareCommit,
+      onRunGitAction: actions.onRunGitAction,
+      onToggleTerminal: actions.onToggleTerminal,
+      onToggleDeveloperLogs: actions.onToggleDeveloperLogs,
+      onTogglePaletteMode: actions.onTogglePaletteMode,
+      onOpenServerControl: actions.onOpenServerControl,
     );
   }
 }
@@ -302,6 +327,11 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                       Expanded(
                         child: Column(
                           children: [
+                            if (!state.mobileLayout)
+                              _HomeShellHeader(
+                                state: state,
+                                actions: actions,
+                              ),
                             Expanded(child: mainSurface),
                             if (!state.showNewChatLanding &&
                                 !state.showPluginsPage)
