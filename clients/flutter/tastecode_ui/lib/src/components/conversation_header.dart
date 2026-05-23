@@ -63,11 +63,10 @@ class _Header extends StatelessWidget {
     final narrow = mobileLayout || width < tcMobileBreakpoint;
     final horizontalPadding = mobileLayout ? 10.0 : 10.0;
     final titleBarControlHeight = mobileLayout ? 30.0 : 24.0;
-    final titleBarIconSize = mobileLayout ? 18.0 : 15.0;
     final titleBarPillPadding = mobileLayout
         ? const EdgeInsets.symmetric(horizontal: 13, vertical: 6)
         : const EdgeInsets.symmetric(horizontal: 10, vertical: 4);
-    final titleBarPillRadius = mobileLayout ? 14.0 : 12.0;
+    final titleBarPillRadius = 6.0;
     final titleBarLabelSize = mobileLayout ? 12.0 : 11.0;
     final palette = context.tcPalette;
     final accent = darkPanelsMode ? palette.yellow : palette.text;
@@ -99,14 +98,7 @@ class _Header extends StatelessWidget {
               const SizedBox(width: 8),
             ],
             if (!narrow) ...[
-              Icon(Icons.arrow_back,
-                  size: titleBarIconSize, color: palette.muted),
-              const SizedBox(width: 8),
-              Icon(Icons.arrow_forward,
-                  size: titleBarIconSize,
-                  color: palette.muted.withValues(alpha: 0.72)),
               if (showBrand) ...[
-                const SizedBox(width: 12),
                 _HeaderBrandButton(
                   controlHeight: titleBarControlHeight,
                   padding: titleBarPillPadding,
@@ -115,8 +107,8 @@ class _Header extends StatelessWidget {
                   background: brandBackground,
                   onPressed: onRefreshWorkspace,
                 ),
+                const SizedBox(width: 14),
               ],
-              const SizedBox(width: 14),
             ] else
               const SizedBox(width: 10),
             Expanded(

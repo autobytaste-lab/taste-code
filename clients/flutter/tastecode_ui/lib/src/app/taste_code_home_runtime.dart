@@ -348,10 +348,12 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   void _applyPluginSummaries(List<PluginSummaryItem> plugins) {
-    _plugins = plugins;
+    _plugins = plugins
+        .where((plugin) => !plugin.isMcpConnectGeneratedClient)
+        .toList(growable: false);
     final validKeys = <String>{};
     final defaultOpenKeys = <String>{};
-    for (final plugin in plugins) {
+    for (final plugin in _plugins) {
       if (!plugin.enabled) {
         continue;
       }

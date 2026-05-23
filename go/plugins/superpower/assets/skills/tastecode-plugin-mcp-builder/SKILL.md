@@ -200,6 +200,108 @@ Example stdio server:
 
 When adding default MCP presets, update config defaults, docs, doctor/status behavior if applicable, and focused tests. MCP behavior must remain mockable; do not require live credentials in unit tests.
 
+### Bundled Plugin-Owned Go MCP Server Pattern
+
+Use the `go/plugins/tiktok-mcp` implementation as the reference shape when TasteCode should ship and own a local MCP server binary instead of wrapping an external `npx`, Docker, or remote HTTP provider. This is appropriate when the integration needs a curated, versioned tool surface, local token storage, OAuth helpers, mockable API clients, or Go tests in the TasteCode repo.
+
+Required repository shape:
+
+```text
+go/plugins/<name>-mcp/
+  plugin.json          # manifestVersion 2, plugin-owned mcpServers declaration
+  main.go              # creates runtime from env and serves stdio MCP
+  server.go            # registers MCP tools/toolsets and handlers
+  config.go            # reads env, defaults, URLs, timeouts, token dir
+  client.go            # external API client; injectable HTTP client for tests
+  token_store.go       # local credential/token persistence with safe permissions
+  response.go          # structured ok/error MCP response helpers
+  server_test.go       # mock server/client tests; no live credentials
+  README.md            # build, env, optional live verification
+  bin/<name>-mcp       # built binary when bundling a runnable local server
+```
+
+The manifest should declare MCP servers directly, not a plugin tool that pretends to be the MCP surface. A TikTok-style manifest uses:
+
+- `manifestVersion: 2` and a stable plugin name such as `tiktok-mcp`;
+- `defaultEnabled: false` for credentialed/social posting providers unless product requirements explicitly say otherwise;
+- `permissions` that match the real behavior, commonly `read`, `write`, and `execute` for a local stdio binary that can post or mutate remote state;
+- `mcpServers.<serverName>` with `transport`/`type: stdio`, relative `command: ./bin/<name>-mcp`, `args: []`, and explicit `stdio_framing` when known;
+- env descriptors with `required`, `secret`, optional `scope`, safe non-secret defaults, and human prompts; secret values must be references or user-scoped fields, never literal tokens;
+- `smokeTests` that call a safe status/introspection tool such as token status;
+- `defaultToolsets` and `toolsets` that group tools by capability, for example `oauth`, `login`, `display`, `posting`, and `research`.
+
+Minimal manifest pattern:
+
+```json
+{
+  "manifestVersion": 2,
+  "name": "example-mcp",
+  "displayName": "Example MCP",
+  "version": "0.1.0",
+  "description": "Plugin-owned Go stdio MCP server for Example workflows.",
+  "permissions": ["read", "write", "execute"],
+  "defaultEnabled": false,
+  "mcpServers": {
+    "example": {
+      "transport": "stdio",
+      "command": "./bin/example-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "env": {
+        "EXAMPLE_CLIENT_ID": {
+          "secret": false,
+          "required": true,
+          "value": "${EXAMPLE_CLIENT_ID}",
+          "prompt": "Example developer client ID."
+        },
+        "EXAMPLE_CLIENT_SECRET": {
+          "secret": true,
+          "required": true,
+          "scope": "user",
+          "prompt": "Example developer client secret."
+        }
+      },
+      "smokeTests": [
+        {
+          "name": "token-status",
+          "tool": "example_token_status",
+          "input": {},
+          "expect": {"success": true, "nonEmpty": true}
+        }
+      ],
+      "defaultToolsets": ["oauth", "read"],
+      "toolsets": [
+        {"name": "oauth", "description": "OAuth setup and token status.", "default": true},
+        {"name": "read", "description": "Read-only Example API tools.", "default": true}
+      ]
+    }
+  }
+}
+```
+
+Go server implementation requirements:
+
+- Use `github.com/mark3labs/mcp-go` for local Go MCP servers unless there is a stronger existing repo pattern.
+- `main.go` should only construct runtime from environment and call `mcpserver.ServeStdio(runtime.NewServer())`; print config/start errors to stderr and exit non-zero.
+- `NewRuntimeFromEnv(version)` should parse configuration, create an `http.Client` with a real timeout, and inject it into API clients so tests can use `httptest.Server`.
+- `NewServer()` should register every tool explicitly with descriptions, required fields, enum constraints, min/max constraints, and handler functions.
+- Keep OAuth/token flows safe: generate state/PKCE, persist verifier/token files outside the repo by default, use owner-only permissions, and return token status metadata rather than token values.
+- Return structured results for both success and error paths. Errors should include stable codes such as `MISSING_CLIENT_KEY`, `INVALID_ARGUMENT`, or upstream API codes, without raw secrets.
+- Split tool families into registration methods (`registerOAuthTools`, `registerReadTools`, etc.) so the manifest toolsets and source organization match.
+- Preserve compatibility fields only when needed, and document ignored compatibility fields in descriptions.
+
+Build and runtime acceptance for this pattern:
+
+- Build from the Go module with `cd go && go build -o plugins/<name>-mcp/bin/<name>-mcp ./plugins/<name>-mcp`.
+- Run unit tests for the plugin package with mocked HTTP and temporary token directories; default tests must not require live credentials or network.
+- Verify the manifest loads and the relative MCP command resolves from the plugin root.
+- Raw protocol smoke test the built binary with `initialize`, `notifications/initialized`, and `tools/list` using the configured stdio framing.
+- Through TasteCode, verify `/api/plugins` shows the bundled plugin, enabled state, MCP server summary, env requirements, smoke tests, and any failure text.
+- Use `mcp` discovery with `server=<serverName>` and `tool=__list_tools` before calling live tools.
+- Optional live checks must be gated by env credentials and must never run in default CI/unit tests.
+
+Do not add a right-panel tab solely to expose the MCP tools. Add plugin UI only when there is a real TasteCode setup/status workflow beyond normal MCP discovery. If UI is added, it should report credential/setup state and instruct MCP tool discovery; live external operations should remain MCP calls.
+
 ### MCP Debugging Lessons To Preserve
 
 Remember fixes that required live debugging and encode them into the integration contract so the same mistakes do not recur:

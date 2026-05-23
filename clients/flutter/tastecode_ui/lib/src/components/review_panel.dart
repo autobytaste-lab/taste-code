@@ -438,7 +438,6 @@ class _ReviewPanel extends StatelessWidget {
                       tabs: rightSidebarTabs,
                       expanded: rightPanelExpanded && rightPanelExpandable,
                       onRestore: onRestoreMode,
-                      onRefresh: onRefresh,
                       onToggleExpanded: rightPanelExpandable
                           ? onToggleRightPanelExpanded
                           : null,
@@ -481,6 +480,11 @@ class _ReviewPanel extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
+                          _RightPanelIconButton(
+                            tooltip: 'Refresh diff',
+                            onPressed: onRefresh,
+                            icon: Icons.refresh,
+                          ),
                           Text(
                             '+${headerTotals.added}',
                             style: const TextStyle(

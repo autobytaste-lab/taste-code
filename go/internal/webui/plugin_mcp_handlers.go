@@ -1063,6 +1063,9 @@ func (s *Server) pluginsResponse() pluginsResponse {
 	manager, failures := s.pluginManager()
 	items := make([]pluginDTO, 0)
 	for _, summary := range manager.Summaries() {
+		if summary.MCPClient.ClientKind == "mcp-connect" {
+			continue
+		}
 		dto := pluginDTO{
 			ID:          summary.ID,
 			Name:        summary.Name,

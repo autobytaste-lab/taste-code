@@ -32,12 +32,6 @@ class _ReviewDiffView extends StatelessWidget {
                   style:
                       TextStyle(color: context.tcPalette.muted, height: 1.35),
                 ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: onRefresh,
-                  icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('Refresh diff'),
-                ),
               ],
             ),
           ),
@@ -108,7 +102,7 @@ class _ReviewDiffView extends StatelessWidget {
             ),
           ];
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
       children: [
         for (final file in orderDiffSummariesBySelection(
           displayedFiles,
@@ -175,7 +169,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
     final baselineLabel = _reviewDiffBaselineLabel(widget.diff);
     if (files.isEmpty && fallbackFiles.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
+        padding: const EdgeInsets.fromLTRB(0, 14, 0, 24),
         children: [
           if (baselineWarning.isNotEmpty)
             _ReviewDiffNotice(
@@ -200,7 +194,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
       child: ListView(
         controller: _scrollController,
         primary: false,
-        padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
+        padding: const EdgeInsets.fromLTRB(0, 14, 0, 24),
         children: [
           if (baselineWarning.isNotEmpty)
             _ReviewDiffNotice(
