@@ -2671,8 +2671,17 @@ String _searchToolOutputPreview(Map<String, dynamic> parsed) {
   final matches =
       _int(parsed['numMatches'], fallback: _int(parsed['num_matches']));
   final files = _int(parsed['numFiles'], fallback: _int(parsed['num_files']));
-  if (matches > 0 || files > 0) {
-    return '$matches matches in $files files';
+  final lines = _int(parsed['numLines'], fallback: _int(parsed['num_lines']));
+  if (matches > 0) {
+    return '${_countLabel(matches, 'match', 'matches')} in '
+        '${_countLabel(files, 'file', 'files')}';
+  }
+  if (files > 0 && lines > 0) {
+    return '${_countLabel(lines, 'line', 'lines')} in '
+        '${_countLabel(files, 'file', 'files')}';
+  }
+  if (files > 0) {
+    return '${_countLabel(files, 'file', 'files')} with matches';
   }
   final count = _int(parsed['count'], fallback: _int(parsed['total']));
   if (count > 0) {
@@ -3277,8 +3286,22 @@ String formatContextTokens(int tokens) {
 }
 
 String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
+  if (!message.turnDone) {
+    final activity = message.activity.trim();
+    if (activity.isNotEmpty) {
+      return '${sentenceCase(activity)} for ${formatTurnDuration(message.elapsed(now))}';
+    }
+  }
   final prefix = message.turnDone ? 'Worked' : 'Working';
   return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
+}
+
+String sentenceCase(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  return trimmed[0].toUpperCase() + trimmed.substring(1);
 }
 
 String finishReasonDisplayText(String reason) {

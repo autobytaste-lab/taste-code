@@ -926,6 +926,9 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 	if event.Reasoning != "" {
 		events = append(events, streamEvent{Type: "reasoning", Reasoning: event.Reasoning})
 	}
+	if strings.TrimSpace(event.Status) != "" {
+		events = append(events, streamEvent{Type: "status", Status: strings.TrimSpace(event.Status)})
+	}
 	if event.FinishReason != "" {
 		events = append(events, streamEvent{Type: "finish", FinishReason: event.FinishReason})
 	}

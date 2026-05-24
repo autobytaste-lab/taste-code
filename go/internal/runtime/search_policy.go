@@ -34,6 +34,10 @@ func BuildSearchPolicy(workspaceRoot, requestedPath, pattern, intent string) Sea
 }
 
 func BuildSearchPolicyForInput(workspaceRoot, requestedPath, pattern, globPattern, typeFilter, intent string) SearchPolicy {
+	return BuildSearchPolicyForInputWithOutputMode(workspaceRoot, requestedPath, pattern, globPattern, typeFilter, intent, "")
+}
+
+func BuildSearchPolicyForInputWithOutputMode(workspaceRoot, requestedPath, pattern, globPattern, typeFilter, intent, outputMode string) SearchPolicy {
 	normalized := normalizeSearchIntent(intent)
 	policy := SearchPolicy{Intent: normalized}
 
@@ -77,7 +81,7 @@ func BuildSearchPolicyForInput(workspaceRoot, requestedPath, pattern, globPatter
 		policy.Warning = "Search narrowed with intent=code. Excluded sessions, logs, generated files, build outputs, and dependencies. Use intent=sessions, intent=generated, intent=logs, or intent=all to include those paths."
 	}
 
-	if normalized != SearchIntentAll && isBroadSearch(pattern, requestedPath, workspaceRoot, globPattern, typeFilter) {
+	if normalized != SearchIntentAll && strings.TrimSpace(outputMode) != "implementation" && isBroadSearch(pattern, requestedPath, workspaceRoot, globPattern, typeFilter) {
 		policy.FileListFirst = true
 		if policy.Warning != "" {
 			policy.Warning += "\n"
@@ -203,7 +207,11 @@ func applySearchPolicyToGrepInput(workspaceRoot string, grepInput *tools.GrepSea
 	if grepInput.FileType != nil {
 		typeFilter = *grepInput.FileType
 	}
-	policy := BuildSearchPolicyForInput(workspaceRoot, requestedPath, grepInput.Pattern, globPattern, typeFilter, grepInput.Intent)
+	outputMode := ""
+	if grepInput.OutputMode != nil {
+		outputMode = *grepInput.OutputMode
+	}
+	policy := BuildSearchPolicyForInputWithOutputMode(workspaceRoot, requestedPath, grepInput.Pattern, globPattern, typeFilter, grepInput.Intent, outputMode)
 	grepInput.Intent = string(policy.Intent)
 	grepInput.ExcludeGlobs = appendUniqueSearchPolicyStrings(grepInput.ExcludeGlobs, policy.ExcludeGlobs...)
 	grepInput.IncludeGlobs = appendUniqueSearchPolicyStrings(grepInput.IncludeGlobs, policy.IncludeGlobs...)
@@ -219,7 +227,16 @@ func applySearchPolicyToGrepOutput(policy SearchPolicy, output *tools.GrepSearch
 	if output == nil {
 		return
 	}
-	note := strings.TrimSpace(policy.Warning)
+	note := ""
+	if output.Note != nil {
+		note = strings.TrimSpace(*output.Note)
+	}
+	if warning := strings.TrimSpace(policy.Warning); warning != "" {
+		if note != "" {
+			note += "\n"
+		}
+		note += warning
+	}
 	if policy.Intent == SearchIntentCode && len(output.Filenames) > 0 {
 		noisy := 0
 		for _, filename := range output.Filenames {

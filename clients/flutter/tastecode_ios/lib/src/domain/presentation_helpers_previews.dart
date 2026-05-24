@@ -256,8 +256,17 @@ String _searchToolOutputPreview(Map<String, dynamic> parsed) {
   final matches =
       _int(parsed['numMatches'], fallback: _int(parsed['num_matches']));
   final files = _int(parsed['numFiles'], fallback: _int(parsed['num_files']));
-  if (matches > 0 || files > 0) {
-    return '$matches matches in $files files';
+  final lines = _int(parsed['numLines'], fallback: _int(parsed['num_lines']));
+  if (matches > 0) {
+    return '${_countLabel(matches, 'match', 'matches')} in '
+        '${_countLabel(files, 'file', 'files')}';
+  }
+  if (files > 0 && lines > 0) {
+    return '${_countLabel(lines, 'line', 'lines')} in '
+        '${_countLabel(files, 'file', 'files')}';
+  }
+  if (files > 0) {
+    return '${_countLabel(files, 'file', 'files')} with matches';
   }
   final count = _int(parsed['count'], fallback: _int(parsed['total']));
   if (count > 0) {

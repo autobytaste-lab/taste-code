@@ -389,6 +389,13 @@ func toolCountLabel(count int) string {
 	return fmt.Sprintf("%d tools", count)
 }
 
+func countLabel(count int, singular string, plural string) string {
+	if count == 1 {
+		return "1 " + singular
+	}
+	return fmt.Sprintf("%d %s", count, plural)
+}
+
 // groupToolEntries implements the group tool entries operation.
 func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
 	groups := make([]toolEntryGroup, 0, len(entries))
@@ -1705,8 +1712,15 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 	case "grep_search", "grep":
 		matches := intField(parsed, "numMatches", "num_matches")
 		files := intField(parsed, "numFiles", "num_files")
-		if matches > 0 || files > 0 {
-			return []string{fmt.Sprintf("%d matches in %d files", matches, files)}
+		lines := intField(parsed, "numLines", "num_lines")
+		if matches > 0 {
+			return []string{fmt.Sprintf("%s in %s", countLabel(matches, "match", "matches"), countLabel(files, "file", "files"))}
+		}
+		if files > 0 && lines > 0 {
+			return []string{fmt.Sprintf("%s in %s", countLabel(lines, "line", "lines"), countLabel(files, "file", "files"))}
+		}
+		if files > 0 {
+			return []string{fmt.Sprintf("%s with matches", countLabel(files, "file", "files"))}
 		}
 	}
 

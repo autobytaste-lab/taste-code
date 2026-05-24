@@ -816,6 +816,7 @@ type streamEvent struct {
 	Type         string                             `json:"type"`
 	Text         string                             `json:"text,omitempty"`
 	Reasoning    string                             `json:"reasoning,omitempty"`
+	Status       string                             `json:"status,omitempty"`
 	FinishReason string                             `json:"finishReason,omitempty"`
 	Tool         *toolDTO                           `json:"tool,omitempty"`
 	Ask          *askDTO                            `json:"ask,omitempty"`

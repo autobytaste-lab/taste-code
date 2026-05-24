@@ -37,6 +37,7 @@ class RuntimeEvent {
   String get type => _string(data['type']);
   String get text => _string(data['text']);
   String get reasoning => _string(data['reasoning'] ?? data['text']);
+  String get status => _string(data['status']);
   String get error => _string(data['error']);
   String get finishReason => _string(
         data['finishReason'] ??

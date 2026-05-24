@@ -2233,6 +2233,24 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	}
 }
 
+func TestExpandedToolDisplayLinesSummarizesSearchFilesWithoutZeroMatches(t *testing.T) {
+	lines := toolOutputDisplayLines(bubbleEntry{
+		ToolName: "grep_search",
+		Content:  `{"mode":"files_with_matches","numMatches":0,"numFiles":2}`,
+	}, true, 0)
+	if got := strings.Join(lines, "\n"); got != "2 files with matches" {
+		t.Fatalf("search summary = %q; want files-with-matches summary", got)
+	}
+
+	lines = toolOutputDisplayLines(bubbleEntry{
+		ToolName: "grep_search",
+		Content:  `{"mode":"content","numFiles":1,"numLines":3}`,
+	}, true, 0)
+	if got := strings.Join(lines, "\n"); got != "3 lines in 1 file" {
+		t.Fatalf("content search summary = %q; want line summary", got)
+	}
+}
+
 // TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow verifies the behavior covered by
 // bubble repl collapsed tool loop renders single aggregate row.
 func TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow(t *testing.T) {

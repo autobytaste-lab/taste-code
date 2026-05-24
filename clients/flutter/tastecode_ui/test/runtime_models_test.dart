@@ -145,7 +145,7 @@ void main() {
       expect(summary.updatedAt, latest);
     });
 
-    test('history sorting prefers latest activity over creation time', () {
+    test('history sorting keeps newest-created chats first', () {
       final olderCreatedNewerActivity = historyItem(
         'older-created-newer-activity',
         createdAt: DateTime.utc(2026, 5, 1),
@@ -162,7 +162,36 @@ void main() {
         olderCreatedNewerActivity,
       ]);
 
-      expect(sorted.first.chatId, 'older-created-newer-activity');
+      expect(sorted.map((item) => item.chatId), [
+        'newer-created-older-activity',
+        'older-created-newer-activity',
+      ]);
+    });
+
+    test(
+        'merged history does not promote selected chat by active or updated time',
+        () {
+      final newerSaved = historyItem(
+        'newer-saved',
+        createdAt: DateTime.utc(2026, 5, 17),
+        updatedAt: DateTime.utc(2026, 5, 17),
+      );
+      final selectedOlderChat = historyItem(
+        'selected-older-chat',
+        active: true,
+        createdAt: DateTime.utc(2026, 5, 1),
+        updatedAt: DateTime.utc(2026, 5, 20),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [selectedOlderChat],
+        saved: [newerSaved],
+      );
+
+      expect(merged.map((item) => item.chatId), [
+        'newer-saved',
+        'selected-older-chat',
+      ]);
     });
 
     test('history sorting keeps running chats anchored while they update', () {
@@ -304,6 +333,7 @@ void main() {
         title: 'Build the release',
         active: true,
         running: true,
+        createdAt: DateTime.utc(2026, 5, 12),
         updatedAt: DateTime.utc(2026, 5, 10),
         userCount: 1,
         assistantCount: 0,
@@ -311,12 +341,14 @@ void main() {
       final persistedMirror = historyItem(
         'server-1',
         title: 'Build the release',
+        createdAt: DateTime.utc(2026, 5, 12),
         updatedAt: DateTime.utc(2026, 5, 18),
         userCount: 1,
         assistantCount: 1,
       );
       final newestSaved = historyItem(
         'newest-saved',
+        createdAt: DateTime.utc(2026, 5, 13),
         updatedAt: DateTime.utc(2026, 5, 19),
       );
 
@@ -1287,8 +1319,7 @@ Selected browser element context:
     expect(merged[1].title, 'newer duplicate');
   });
 
-  test('project chat history sorts latest activity before created datetime',
-      () {
+  test('project chat history sorts newest-created before latest activity', () {
     final olderCreatedRecentlyUpdated = historyItem(
       'chat-recent-activity',
       title: 'recent activity',
@@ -1319,7 +1350,7 @@ Selected browser element context:
 
     expect(
       merged.map((item) => item.chatId),
-      ['chat-recent-activity', 'chat-newer-created', 'chat-middle-created'],
+      ['chat-newer-created', 'chat-middle-created', 'chat-recent-activity'],
     );
   });
 
@@ -6732,6 +6763,29 @@ diff --git a/README.md b/README.md
 
     expect(showToolRawDetailActions(searchTool), isFalse);
     expect(showToolRawDetailActions(readTool), isTrue);
+  });
+
+  test('search preview does not report zero matches when files were returned',
+      () {
+    final filesOnly = RuntimeTool(
+      id: 'grep-1',
+      name: 'grep_search',
+      input: '{"pattern":"TurnActivitySummary"}',
+      output: '{"mode":"files_with_matches","numMatches":0,"numFiles":3}',
+      isError: false,
+      running: false,
+    );
+    final content = RuntimeTool(
+      id: 'grep-2',
+      name: 'grep_search',
+      input: '{"pattern":"TurnActivitySummary","output_mode":"content"}',
+      output: '{"mode":"content","numFiles":1,"numLines":4}',
+      isError: false,
+      running: false,
+    );
+
+    expect(toolOutputPreview(filesOnly), '3 files with matches');
+    expect(toolOutputPreview(content), '4 lines in 1 file');
   });
 
   test('buildTurnActivitySummaryDisplay uses latest tool as loop label', () {

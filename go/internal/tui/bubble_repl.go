@@ -46,6 +46,7 @@ type BubbleREPLConfig struct {
 type BubbleREPLStreamEvent struct {
 	Text          string
 	Reasoning     string
+	Status        string
 	FinishReason  string
 	Tool          *BubbleREPLToolBlock
 	Ask           *BubbleREPLAskPrompt

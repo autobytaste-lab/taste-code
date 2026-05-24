@@ -98,7 +98,7 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "grep_search",
-			Description:        "Search file contents with a regex pattern. If path is provided, it should be an absolute directory or file path under the workspace/git root.",
+			Description:        "Search file contents with a regex pattern. If path is provided, it should be an absolute directory or file path under the workspace/git root. Use output_mode=implementation with symbol when the user asks for a function, class, method, or implementation body.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
@@ -107,8 +107,9 @@ func mvpToolSpecs() []ToolSpec {
 					"pattern":     map[string]interface{}{"type": "string"},
 					"path":        map[string]interface{}{"type": "string", "description": "Absolute directory or file path to search. Convert repo-relative paths to absolute paths before calling this tool."},
 					"glob":        map[string]interface{}{"type": "string"},
-					"output_mode": map[string]interface{}{"type": "string"},
+					"output_mode": map[string]interface{}{"type": "string", "enum": []string{"files_with_matches", "content", "count", "implementation"}, "description": "Use implementation to return an enclosing implementation body for likely definition matches."},
 					"intent":      searchIntentSchema(),
+					"symbol":      map[string]interface{}{"type": "string", "description": "Optional exact symbol name used with output_mode=implementation to prioritize definitions over call sites."},
 					"-B":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-A":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-C":          map[string]interface{}{"type": "integer", "minimum": 0},
@@ -125,7 +126,7 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "rg",
-			Description:        "Search file contents with ripgrep-style regex semantics using the workspace-bounded built-in search. Alias-friendly alternative to grep_search; if path is provided, it should be an absolute directory or file path under the workspace/git root.",
+			Description:        "Search file contents with ripgrep-style regex semantics using the workspace-bounded built-in search. Alias-friendly alternative to grep_search; if path is provided, it should be an absolute directory or file path under the workspace/git root. Use output_mode=implementation with symbol when the user asks for a function, class, method, or implementation body.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
@@ -134,8 +135,9 @@ func mvpToolSpecs() []ToolSpec {
 					"pattern":     map[string]interface{}{"type": "string"},
 					"path":        map[string]interface{}{"type": "string", "description": "Absolute directory or file path to search. Convert repo-relative paths to absolute paths before calling this tool."},
 					"glob":        map[string]interface{}{"type": "string"},
-					"output_mode": map[string]interface{}{"type": "string"},
+					"output_mode": map[string]interface{}{"type": "string", "enum": []string{"files_with_matches", "content", "count", "implementation"}, "description": "Use implementation to return an enclosing implementation body for likely definition matches."},
 					"intent":      searchIntentSchema(),
+					"symbol":      map[string]interface{}{"type": "string", "description": "Optional exact symbol name used with output_mode=implementation to prioritize definitions over call sites."},
 					"-B":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-A":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-C":          map[string]interface{}{"type": "integer", "minimum": 0},
