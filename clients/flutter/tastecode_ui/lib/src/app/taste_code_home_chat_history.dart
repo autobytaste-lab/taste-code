@@ -132,54 +132,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     return chat;
   }
 
-  void _activateLatestProjectChatFromHistory(
-    String workspacePath,
-    List<ProjectChatHistoryItem> history,
-  ) {
-    final workspace = normalizeWorkspacePath(workspacePath);
-    if (workspace.isEmpty || history.isEmpty) {
-      return;
-    }
-    if (!sameWorkspacePath(workspace, _workspacePath)) {
-      return;
-    }
-    final current = _chatByIdAnyScope(_activeChatId);
-    if (current == null ||
-        !current.isReusableEmptyChat ||
-        !sameWorkspacePath(current.workspacePath, workspace)) {
-      return;
-    }
-    final candidates = history
-        .where((item) => item.chatId.trim().isNotEmpty)
-        .toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    if (candidates.isEmpty) {
-      return;
-    }
-    final latest = candidates.first;
-    final cached = _cachedHistoryChat(latest.chatId);
-    if (cached != null) {
-      _setHomeState(() {
-        _pluginsPageVisible = false;
-        _providerManagerPageVisible = false;
-        final existingIndex =
-            _chats.indexWhere((chat) => chat.id == latest.chatId);
-        if (existingIndex >= 0) {
-          _chats[existingIndex] = cached;
-        } else {
-          _chats.add(cached);
-        }
-        _activeChatId = latest.chatId;
-        _conversationStore.activateHydrated(cached);
-        _workspaceTodos = const [];
-        _chatHydrationErrors.remove(latest.chatId);
-      });
-      unawaited(_refreshTodos());
-      return;
-    }
-    unawaited(_hydrateProjectChat(latest, showLoading: false));
-  }
-
   void _openProjectHistory(ProjectChatHistoryItem item) {
     final chatId = item.chatId.trim();
     if (chatId.isNotEmpty) {

@@ -56,10 +56,6 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
         _diff = diff;
         _gitStatus = gitStatus;
       });
-      _activateLatestProjectChatFromHistory(
-        workspacePath,
-        chatHistory,
-      );
     } catch (error) {
       if (!mounted) {
         return;
@@ -115,7 +111,8 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     if (workspace.isEmpty) {
       return;
     }
-    _chatHistoryByWorkspace[workspace] = history;
+    _chatHistoryByWorkspace[workspace] =
+        sortProjectChatHistoryByCreatedDesc(dedupeProjectChatHistory(history));
     _chatHistoryLoadingWorkspaces.remove(workspace);
   }
 

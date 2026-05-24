@@ -2,6 +2,7 @@ part of '../tastecode_ui.dart';
 
 class _StandaloneChatRow extends StatelessWidget {
   const _StandaloneChatRow({
+    super.key,
     required this.item,
     required this.onTap,
   });
@@ -282,6 +283,9 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                 else ...[
                   for (final item in visibleHistory)
                     _ProjectHistoryRow(
+                      key: ValueKey(
+                        'project-history-${canonicalProjectChatHistoryId(item.chatId)}',
+                      ),
                       item: item,
                       onTap: widget.onOpenHistory,
                       onArchive: widget.onArchiveHistory,
@@ -327,6 +331,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
 
 class _ProjectHistoryRow extends StatefulWidget {
   const _ProjectHistoryRow({
+    super.key,
     required this.item,
     required this.onTap,
     required this.onArchive,

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -414,6 +415,44 @@ class ProjectChatHistoryItem {
 	}
 	if strings.Contains(*out.Content, "Widget renderOne") || strings.Contains(*out.Content, "Widget renderTwo") {
 		t.Fatalf("implementation output included related methods before exact class declaration:\n%s", *out.Content)
+	}
+}
+
+func TestGrepSearchImplementationModeDefaultsToFullResult(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	var content strings.Builder
+	content.WriteString("package main\n\n")
+	for i := 0; i < 260; i++ {
+		fmt.Fprintf(&content, "func target%03d() string {\n", i)
+		fmt.Fprintf(&content, "\treturn \"target-%03d\"\n", i)
+		content.WriteString("}\n\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "target",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.go"),
+		OutputMode: ptrString("implementation"),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if out.AppliedLimit != nil {
+		t.Fatalf("applied limit = %v, want nil for default implementation mode", out.AppliedLimit)
+	}
+	if out.NumLines == nil || *out.NumLines <= 250 {
+		t.Fatalf("num lines = %v, want full result above default 250-line cap", out.NumLines)
+	}
+	if !strings.Contains(*out.Content, "func target259() string") {
+		t.Fatalf("full implementation output omitted final function")
 	}
 }
 
