@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const providerResponseHeaderTimeout = 10 * time.Minute
+const providerResponseHeaderTimeout = 15 * time.Minute
 
 // ProxyConfig holds proxy-related environment variable settings.
 type ProxyConfig struct {

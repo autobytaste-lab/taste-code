@@ -354,6 +354,17 @@ func toolInputContextBudgetTokens(toolName string) int {
 }
 
 func compactToolInputForProviderContext(toolName, input string, maxTokens int) (string, bool) {
+	return compactToolInput(toolName, input, maxTokens, "_compacted_for_provider_context", "provider context", "Historical tool input was compacted after execution to reduce repeated provider context. The local transcript keeps the executed turn, and the paired tool result contains the outcome.")
+}
+
+func compactToolInputForSessionHistory(toolName, input string, maxTokens int) (string, bool) {
+	return compactToolInput(toolName, input, maxTokens, "_compacted_for_session_history", "session history", "Historical tool input was compacted after execution to reduce persisted session size. The live turn executed with the full original input.")
+}
+
+func compactToolInput(toolName, input string, maxTokens int, markerKey string, markerLabel string, noteText string) (string, bool) {
+	if toolInputAlreadyCompacted(input) {
+		return input, false
+	}
 	if maxTokens <= 0 {
 		maxTokens = defaultToolInputContextBudgetTokens
 	}
@@ -364,17 +375,17 @@ func compactToolInputForProviderContext(toolName, input string, maxTokens int) (
 
 	var decoded interface{}
 	if err := json.Unmarshal([]byte(input), &decoded); err == nil {
-		compacted := compactToolInputJSONValue(toolName, decoded, maxChars)
+		compacted := compactToolInputJSONValue(toolName, decoded, maxChars, markerKey, markerLabel)
 		if data, err := json.Marshal(compacted); err == nil && len(data) < len(input) {
 			return string(data), true
 		}
 	}
 
 	note := map[string]interface{}{
-		"_compacted_for_provider_context": true,
-		"tool":                            strings.TrimSpace(toolName),
-		"original_chars":                  utf8.RuneCountInString(input),
-		"note":                            "Historical tool input was compacted after execution to reduce repeated provider context. The local transcript keeps the executed turn, and the paired tool result contains the outcome.",
+		markerKey:        true,
+		"tool":           strings.TrimSpace(toolName),
+		"original_chars": utf8.RuneCountInString(input),
+		"note":           noteText,
 	}
 	data, err := json.Marshal(note)
 	if err != nil {
@@ -383,34 +394,40 @@ func compactToolInputForProviderContext(toolName, input string, maxTokens int) (
 	return string(data), true
 }
 
-func compactToolInputJSONValue(toolName string, value interface{}, maxChars int) interface{} {
+func toolInputAlreadyCompacted(input string) bool {
+	return strings.Contains(input, "_compacted_for_provider_context") ||
+		strings.Contains(input, "_compacted_for_session_history") ||
+		strings.Contains(input, "tool input compacted for ")
+}
+
+func compactToolInputJSONValue(toolName string, value interface{}, maxChars int, markerKey string, markerLabel string) interface{} {
 	switch v := value.(type) {
 	case map[string]interface{}:
 		result := make(map[string]interface{}, len(v)+3)
 		for key, item := range v {
 			switch typed := item.(type) {
 			case string:
-				result[key] = compactToolInputJSONString(toolName, key, typed, maxChars)
+				result[key] = compactToolInputJSONString(toolName, key, typed, maxChars, markerLabel)
 			default:
-				result[key] = compactToolInputJSONValue(toolName, typed, maxChars)
+				result[key] = compactToolInputJSONValue(toolName, typed, maxChars, markerKey, markerLabel)
 			}
 		}
-		result["_compacted_for_provider_context"] = true
+		result[markerKey] = true
 		return result
 	case []interface{}:
 		result := make([]interface{}, len(v))
 		for i, item := range v {
-			result[i] = compactToolInputJSONValue(toolName, item, maxChars)
+			result[i] = compactToolInputJSONValue(toolName, item, maxChars, markerKey, markerLabel)
 		}
 		return result
 	case string:
-		return compactToolInputJSONString(toolName, "", v, maxChars)
+		return compactToolInputJSONString(toolName, "", v, maxChars, markerLabel)
 	default:
 		return value
 	}
 }
 
-func compactToolInputJSONString(toolName, key, value string, maxChars int) string {
+func compactToolInputJSONString(toolName, key, value string, maxChars int, markerLabel string) string {
 	if value == "" {
 		return value
 	}
@@ -439,7 +456,7 @@ func compactToolInputJSONString(toolName, key, value string, maxChars int) strin
 		return value
 	}
 	head, tail := splitHeadTailByRunes(value, originalChars, headChars, tailChars)
-	return fmt.Sprintf("[tool input compacted for provider context: original %d chars]\n--- preserved head ---\n%s\n\n--- omitted middle input ---\n\n--- preserved tail ---\n%s", originalChars, head, tail)
+	return fmt.Sprintf("[tool input compacted for %s: original %d chars]\n--- preserved head ---\n%s\n\n--- omitted middle input ---\n\n--- preserved tail ---\n%s", markerLabel, originalChars, head, tail)
 }
 
 // compactTextBlockForProviderContext implements the compact text block for provider context operation.

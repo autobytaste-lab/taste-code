@@ -249,8 +249,8 @@ func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
 	if !ok {
 		t.Fatalf("transport = %T, want *http.Transport", client.Transport)
 	}
-	if transport.ResponseHeaderTimeout != 10*time.Minute {
-		t.Fatalf("streaming client response-header timeout = %v, want 10m", transport.ResponseHeaderTimeout)
+	if transport.ResponseHeaderTimeout != 15*time.Minute {
+		t.Fatalf("streaming client response-header timeout = %v, want 15m", transport.ResponseHeaderTimeout)
 	}
 }
 

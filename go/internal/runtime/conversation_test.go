@@ -423,8 +423,9 @@ func TestRunTurnTurnEconomyOffDoesNotInjectNudgeAfterToolRound(t *testing.T) {
 }
 
 type recordingSessionRepository struct {
-	appended  []types.ConversationMessage
-	snapshots int
+	appended         []types.ConversationMessage
+	snapshots        int
+	snapshotMessages [][]types.ConversationMessage
 }
 
 // recordingSessionRepository.Create creates create for the recordingSessionRepository receiver.
@@ -444,8 +445,9 @@ func (r *recordingSessionRepository) List(context.Context, persist.ListSessionsQ
 
 // recordingSessionRepository.SaveSnapshot persists data for snapshot for the
 // recordingSessionRepository receiver.
-func (r *recordingSessionRepository) SaveSnapshot(context.Context, persist.SessionHandle, *session.Session) error {
+func (r *recordingSessionRepository) SaveSnapshot(_ context.Context, _ persist.SessionHandle, sess *session.Session) error {
 	r.snapshots++
+	r.snapshotMessages = append(r.snapshotMessages, cloneTestMessages(sess.Messages))
 	return nil
 }
 
@@ -482,6 +484,20 @@ func (r *recordingSessionRepository) Delete(context.Context, persist.SessionHand
 // recordingSessionRepository receiver.
 func (r *recordingSessionRepository) Prune(context.Context, persist.PruneSessionsQuery) error {
 	return nil
+}
+
+func cloneTestMessages(messages []types.ConversationMessage) []types.ConversationMessage {
+	if len(messages) == 0 {
+		return nil
+	}
+	cloned := make([]types.ConversationMessage, len(messages))
+	for i, msg := range messages {
+		cloned[i] = msg
+		if len(msg.Blocks) > 0 {
+			cloned[i].Blocks = append([]types.ContentBlock(nil), msg.Blocks...)
+		}
+	}
+	return cloned
 }
 
 // TestRunTurnPreservesFirstTextDelta verifies the behavior covered by run turn preserves first
@@ -658,6 +674,76 @@ func TestRunTurnPersistsMessagesThroughRepository(t *testing.T) {
 	}
 	if repo.snapshots != 1 {
 		t.Fatalf("repository snapshots = %d, want 1", repo.snapshots)
+	}
+}
+
+func TestRunTurnBackfillsCompactedSessionHistoryBeforeProviderRequest(t *testing.T) {
+	largeInput := strings.Repeat("input-head-", 4000) + "OLD_INPUT_MIDDLE_SENTINEL" + strings.Repeat("input-tail-", 4000)
+	largeOutput := strings.Repeat("output-head-", 6000) + "OLD_OUTPUT_MIDDLE_SENTINEL" + strings.Repeat("output-tail-", 6000)
+	toolInput := fmt.Sprintf(`{"path":"old-large.txt","content":%q}`, largeInput)
+	var firstRequestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read request body: %v", err)
+		}
+		firstRequestBody = string(data)
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"new answer"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New().WithWorkspaceRoot(t.TempDir())
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("old request"),
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_old", "write_file", toolInput)}),
+		types.NewToolResult("toolu_old", "write_file", largeOutput, false),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("old answer")}),
+	}
+	repo := &recordingSessionRepository{}
+	rt := New(sess, newConversationTestClient(t, server.URL), WithSessionRepository(repo, persist.SessionHandle{
+		ID:            sess.SessionID,
+		WorkspaceRoot: sess.WorkspaceRoot(),
+		Backend:       persist.BackendJSONL,
+		URI:           filepath.Join(sess.WorkspaceRoot(), sess.SessionID+".jsonl"),
+	}))
+
+	if _, err := rt.RunTurn(context.Background(), "new request"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if repo.snapshots != 2 {
+		t.Fatalf("repository snapshots = %d, want backfill + final snapshots", repo.snapshots)
+	}
+	if len(repo.snapshotMessages) == 0 || len(repo.snapshotMessages[0]) < 3 {
+		t.Fatalf("missing backfill snapshot messages: %#v", repo.snapshotMessages)
+	}
+	backfilledInput := repo.snapshotMessages[0][1].ToolUses()[0].ToolInput
+	if !strings.Contains(backfilledInput, "_compacted_for_session_history") || strings.Contains(backfilledInput, "OLD_INPUT_MIDDLE_SENTINEL") {
+		t.Fatalf("backfilled tool input was not compacted correctly: %s", backfilledInput[:min(len(backfilledInput), 500)])
+	}
+	backfilledOutput := repo.snapshotMessages[0][2].ToolResults()[0].Output
+	if !strings.Contains(backfilledOutput, "[tool output compacted for provider context]") || strings.Contains(backfilledOutput, "OLD_OUTPUT_MIDDLE_SENTINEL") {
+		t.Fatalf("backfilled tool output was not compacted correctly: %s", backfilledOutput[:min(len(backfilledOutput), 500)])
+	}
+	if strings.Contains(firstRequestBody, "OLD_INPUT_MIDDLE_SENTINEL") || strings.Contains(firstRequestBody, "OLD_OUTPUT_MIDDLE_SENTINEL") {
+		t.Fatalf("provider request replayed oversized historical middle content:\n%s", firstRequestBody)
+	}
+}
+
+func TestCompactPersistedSessionHistoryMessagesIsIdempotent(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_old", "write_file", `{"_compacted_for_session_history":true,"content":"[tool input compacted for session history: original 9000 chars]"}`)}),
+		types.NewToolResult("toolu_old", "write_file", "[tool output compacted for provider context]\nalready compact\n[compact tool output end]\n", false),
+	}
+	projected, changed := compactPersistedSessionHistoryMessages(messages)
+	if changed {
+		t.Fatal("compactPersistedSessionHistoryMessages changed already-compacted messages")
+	}
+	if &projected[0] != &messages[0] {
+		t.Fatal("compactPersistedSessionHistoryMessages should return the original slice when unchanged")
 	}
 }
 
@@ -1625,6 +1711,75 @@ func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
 	}
 }
 
+func TestRunTurnCompactsPersistedAssistantToolInputAfterExecution(t *testing.T) {
+	largeContent := strings.Repeat("head-", 5000) + "MIDDLE_SENTINEL_SHOULD_WRITE" + strings.Repeat("tail-", 5000)
+	toolInput := fmt.Sprintf(`{"path":"large.txt","content":%q}`, largeContent)
+	var requests atomic.Int32
+	var secondRequestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				fmt.Sprintf(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_write","name":"write_file","input":%s}}`, toolInput),
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read second request body: %v", err)
+			}
+			secondRequestBody = string(data)
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":7,"output_tokens":0}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	baseDir := t.TempDir()
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(NewToolExecutor(baseDir)),
+		WithAllowedTools([]string{"write_file"}),
+		WithMaxIterations(3),
+	)
+	summary, err := rt.RunTurn(context.Background(), "write a big file")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	written, err := os.ReadFile(filepath.Join(baseDir, "large.txt"))
+	if err != nil {
+		t.Fatalf("read written file: %v", err)
+	}
+	if string(written) != largeContent {
+		t.Fatal("write_file should execute with the full original content")
+	}
+	summaryInput := summary.AssistantMessages[0].ToolUses()[0].ToolInput
+	if !strings.Contains(summaryInput, "MIDDLE_SENTINEL_SHOULD_WRITE") || strings.Contains(summaryInput, "_compacted_for_session_history") {
+		t.Fatal("turn summary should keep the full assistant tool input")
+	}
+	if len(sess.Messages) < 2 {
+		t.Fatalf("session messages = %d, want assistant message persisted", len(sess.Messages))
+	}
+	persistedInput := sess.Messages[1].ToolUses()[0].ToolInput
+	if !strings.Contains(persistedInput, "_compacted_for_session_history") || !strings.Contains(persistedInput, "tool input compacted for session history") {
+		t.Fatalf("persisted tool input missing session compaction marker: %s", persistedInput[:min(len(persistedInput), 500)])
+	}
+	if strings.Contains(persistedInput, "MIDDLE_SENTINEL_SHOULD_WRITE") {
+		t.Fatal("persisted tool input should omit the middle of oversized content")
+	}
+	if len(persistedInput) >= len(toolInput) {
+		t.Fatalf("persisted tool input length = %d, want less than %d", len(persistedInput), len(toolInput))
+	}
+	if strings.Contains(secondRequestBody, "MIDDLE_SENTINEL_SHOULD_WRITE") {
+		t.Fatal("second provider request should not replay the middle of oversized write_file input")
+	}
+}
+
 // TestRunTurnTodoWritePersistsInputFromContentBlockStart verifies the behavior covered by run
 // turn todo write persists input from content block start.
 func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
@@ -1825,6 +1980,34 @@ func TestProviderContextEstimatedTokensForInputProjectsPendingInput(t *testing.T
 	}
 	if sess.MessageCount() != before {
 		t.Fatalf("preview estimate mutated session messages: got %d want %d", sess.MessageCount(), before)
+	}
+}
+
+func TestTokenAttributionForMessagesBreaksDownRolesBlocksAndTools(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText(strings.Repeat("u", 80)),
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_1", "write_file", `{"content":"`+strings.Repeat("x", 400)+`"}`)}),
+		types.NewToolResult("toolu_1", "write_file", strings.Repeat("result", 200), false),
+	}
+	attribution := tokenAttributionForMessages(messages, providerContextTestEstimate(messages))
+
+	if attribution.TotalTokens <= 0 {
+		t.Fatalf("TotalTokens = %d, want > 0", attribution.TotalTokens)
+	}
+	if attribution.ByRole[string(types.MessageRoleUser)] <= 0 || attribution.ByRole[string(types.MessageRoleAssistant)] <= 0 || attribution.ByRole[string(types.MessageRoleTool)] <= 0 {
+		t.Fatalf("missing role attribution: %#v", attribution.ByRole)
+	}
+	if attribution.ByBlockType["text"] <= 0 || attribution.ByBlockType["tool_use"] <= 0 || attribution.ByBlockType["tool_result"] <= 0 {
+		t.Fatalf("missing block attribution: %#v", attribution.ByBlockType)
+	}
+	if attribution.ToolUseTokensByTool["write_file"] <= 0 || attribution.ToolResultTokensByTool["write_file"] <= 0 {
+		t.Fatalf("missing tool attribution: uses=%#v results=%#v", attribution.ToolUseTokensByTool, attribution.ToolResultTokensByTool)
+	}
+	if len(attribution.TopBlocks) == 0 || len(attribution.TopBlocks) > maxTokenAttributionTopBlocks {
+		t.Fatalf("top blocks length = %d", len(attribution.TopBlocks))
+	}
+	if attribution.TopBlocks[0].Tokens < attribution.TopBlocks[len(attribution.TopBlocks)-1].Tokens {
+		t.Fatalf("top blocks are not sorted descending: %#v", attribution.TopBlocks)
 	}
 }
 
@@ -3082,6 +3265,73 @@ func TestSendStreamMessageUsesProjectedSummaryTailPayload(t *testing.T) {
 	}
 	if strings.Contains(wireText, veryOldBody) {
 		t.Fatalf("provider payload included old transcript verbatim")
+	}
+}
+
+func TestSendStreamMessageRecordsProviderContextTokenAttribution(t *testing.T) {
+	largeOutput := strings.Repeat("ATTR-HEAD", 8000) + "ATTRIBUTION_CONTENT_SENTINEL" + strings.Repeat("ATTR-TAIL", 8000)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	_ = sess.PushUserText("inspect large output")
+	_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_attr", "grep_search", `{"pattern":"ATTR"}`)}))
+	_ = sess.PushMessage(types.NewToolResult("toolu_attr", "grep_search", largeOutput, false))
+	sink := NewMemoryTelemetrySink()
+	rt := New(sess, newConversationTestClientWithCompactWindow(t, server.URL, 8_000),
+		WithSessionTracer(NewSessionTracer(sess.SessionID, sink)),
+	)
+	rt.maxTokens = 256
+
+	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, nil)
+	if err != nil {
+		t.Fatalf("sendStreamMessage: %v", err)
+	}
+	for range events {
+	}
+
+	record := findTraceFeatureAction(sink.Events(), "turn_loop", "provider_context_attribution")
+	if record == nil {
+		t.Fatal("missing provider_context_attribution trace")
+	}
+	if got := record.Attributes["context_compacted"]; got != true {
+		t.Fatalf("context_compacted = %v, want true", got)
+	}
+	rawTokens, ok := record.Attributes["raw_total_tokens"].(int)
+	if !ok || rawTokens <= 0 {
+		t.Fatalf("raw_total_tokens = %#v, want positive int", record.Attributes["raw_total_tokens"])
+	}
+	projectedTokens, ok := record.Attributes["projected_total_tokens"].(int)
+	if !ok || projectedTokens <= 0 || projectedTokens >= rawTokens {
+		t.Fatalf("projected_total_tokens = %#v, raw_total_tokens = %d", record.Attributes["projected_total_tokens"], rawTokens)
+	}
+	projected, ok := record.Attributes["projected"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("projected attribution = %#v, want map", record.Attributes["projected"])
+	}
+	byBlock, ok := projected["tokens_by_block_type"].(map[string]int)
+	if !ok || byBlock["tool_result"] <= 0 {
+		t.Fatalf("projected tokens_by_block_type = %#v", projected["tokens_by_block_type"])
+	}
+	byTool, ok := projected["tool_result_tokens_by_tool"].(map[string]int)
+	if !ok || byTool["grep_search"] <= 0 {
+		t.Fatalf("projected tool_result_tokens_by_tool = %#v", projected["tool_result_tokens_by_tool"])
+	}
+	topBlocks, ok := projected["top_blocks"].([]map[string]interface{})
+	if !ok || len(topBlocks) == 0 || len(topBlocks) > maxTokenAttributionTopBlocks {
+		t.Fatalf("projected top_blocks = %#v", projected["top_blocks"])
+	}
+	if strings.Contains(fmt.Sprint(record.Attributes), "ATTRIBUTION_CONTENT_SENTINEL") {
+		t.Fatal("token attribution trace must not include raw message content")
+	}
+	if got := record.Attributes["projected_request_total_estimated_tokens"]; got == nil {
+		t.Fatal("missing projected request total including system prompt and tool schemas")
 	}
 }
 

@@ -238,7 +238,7 @@ func TestBuildHTTPClientTransportSettings(t *testing.T) {
 	if transport.IdleConnTimeout != 90*time.Second {
 		t.Errorf("expected IdleConnTimeout 90s, got %v", transport.IdleConnTimeout)
 	}
-	if transport.ResponseHeaderTimeout != 10*time.Minute {
-		t.Errorf("expected ResponseHeaderTimeout 10m, got %v", transport.ResponseHeaderTimeout)
+	if transport.ResponseHeaderTimeout != 15*time.Minute {
+		t.Errorf("expected ResponseHeaderTimeout 15m, got %v", transport.ResponseHeaderTimeout)
 	}
 }

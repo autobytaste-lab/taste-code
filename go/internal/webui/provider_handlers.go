@@ -351,6 +351,28 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 	req.OAuthTokenEnv = strings.TrimSpace(req.OAuthTokenEnv)
 	req.OAuthTokenPath = strings.TrimSpace(req.OAuthTokenPath)
 	req.Model = strings.TrimSpace(req.Model)
+	if isCodexProviderModelRequest(req) {
+		if req.Type == "" {
+			req.Type = "codex"
+		}
+		if req.BaseURL == "" {
+			req.BaseURL = apipkg.CodexBackendBaseURL()
+		}
+		if req.Auth == "" {
+			req.Auth = "oauth"
+		}
+		if req.OAuthProvider == "" {
+			req.OAuthProvider = "codex"
+		}
+		status := apipkg.CodexOAuthStatus(req.OAuthTokenPath)
+		if !status.Valid {
+			writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: fmt.Sprintf("Codex OAuth is not ready; run `tastecode auth login --token-path %s`", apipkg.CodexOAuthDefaultTokenPath())})
+			return
+		}
+		if req.OAuthTokenPath == "" {
+			req.OAuthTokenPath = status.Path
+		}
+	}
 	if req.BaseURL == "" {
 		writeJSON(w, http.StatusBadRequest, providerModelsResponse{Models: []string{}, Error: "provider baseUrl is required"})
 		return
@@ -522,6 +544,22 @@ func settingsString(values map[string]interface{}, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func isCodexProviderModelRequest(req providerModelsRequest) bool {
+	values := []string{
+		req.ID,
+		req.Type,
+		req.Auth,
+		req.OAuthProvider,
+	}
+	for _, value := range values {
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "codex", "chatgpt", "openai-codex", "openai_codex":
+			return true
+		}
+	}
+	return false
 }
 
 func shouldResolveProviderModelAPIKey(endpoint config.ProviderEndpointConfig) bool {

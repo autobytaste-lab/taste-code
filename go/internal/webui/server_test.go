@@ -7730,3 +7730,48 @@ func TestProviderModelProfileRejectsCompactWindowAboveContextWindow(t *testing.T
 		t.Fatalf("error should mention compactContextWindow: %s", rec.Body.String())
 	}
 }
+
+func TestProviderModelsCodexRequestWithoutBaseURLReturnsOAuthGuidance(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: t.TempDir()})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/providers/models", strings.NewReader(`{"id":"codex"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body providerModelsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(body.Models) != 0 {
+		t.Fatalf("models = %#v, want none", body.Models)
+	}
+	if !strings.Contains(body.Error, "Codex OAuth is not ready") {
+		t.Fatalf("error = %q, want Codex OAuth guidance", body.Error)
+	}
+	if strings.Contains(body.Error, "baseUrl") {
+		t.Fatalf("error = %q, should not require baseUrl for Codex", body.Error)
+	}
+}
+
+func TestIsCodexProviderModelRequestAliases(t *testing.T) {
+	cases := []providerModelsRequest{
+		{ID: "codex"},
+		{ID: "chatgpt"},
+		{ID: "openai-codex"},
+		{ID: "openai_codex"},
+		{Type: "codex"},
+		{Auth: "codex"},
+		{OAuthProvider: "codex"},
+	}
+	for _, tc := range cases {
+		if !isCodexProviderModelRequest(tc) {
+			t.Fatalf("isCodexProviderModelRequest(%+v) = false, want true", tc)
+		}
+	}
+	if isCodexProviderModelRequest(providerModelsRequest{ID: "local", Type: "openai-compatible"}) {
+		t.Fatal("local openai-compatible request detected as Codex")
+	}
+}

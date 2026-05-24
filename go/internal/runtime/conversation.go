@@ -511,7 +511,12 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	if lastMsg := r.session.LastMessage(); lastMsg != nil {
 		lastRoleBeforeRepair = lastMsg.Role
 	}
-	r.repairSessionMessagesForProviderReplay()
+	sessionHistoryBackfilled := r.repairSessionMessagesForProviderReplay()
+	if sessionHistoryBackfilled {
+		if err := r.saveSessionSnapshot(ctx); err != nil {
+			return nil, err
+		}
+	}
 
 	// Record turn started telemetry
 	if r.sessionTracer != nil {
@@ -793,18 +798,20 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			assistantMsg.Role = types.MessageRoleAssistant
 			pendingToolUses = collectToolUses(assistantMsg)
 			summary.AssistantMessages = append(summary.AssistantMessages, assistantMsg)
+			sessionAssistantMsg, sessionToolInputsCompacted := compactAssistantToolUseInputsForSession(assistantMsg)
 			r.recordTurnLoopTrace("assistant_message_built", map[string]interface{}{
-				"iteration":                 r.currentIteration,
-				"block_count":               len(assistantMsg.Blocks),
-				"text_chars":                len(assistantMsg.TextContent()),
-				"text_preview":              traceTextPreview(assistantMsg.TextContent(), 240),
-				"pending_tool_uses":         len(pendingToolUses),
-				"pending_tool_names":        assistantEventToolNames(pendingToolUses),
-				"message_count_before_push": r.session.MessageCount(),
+				"iteration":                     r.currentIteration,
+				"block_count":                   len(assistantMsg.Blocks),
+				"text_chars":                    len(assistantMsg.TextContent()),
+				"text_preview":                  traceTextPreview(assistantMsg.TextContent(), 240),
+				"pending_tool_uses":             len(pendingToolUses),
+				"pending_tool_names":            assistantEventToolNames(pendingToolUses),
+				"session_tool_inputs_compacted": sessionToolInputsCompacted,
+				"message_count_before_push":     r.session.MessageCount(),
 			})
 
 			// Push assistant message to session after each iteration (Rust does this)
-			if err := r.pushSessionMessage(ctx, assistantMsg); err != nil {
+			if err := r.pushSessionMessage(ctx, sessionAssistantMsg); err != nil {
 				attachCurrentAutoCompaction()
 				return &summary, fmt.Errorf("push assistant message: %w", err)
 			}
@@ -970,35 +977,8 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	autoCompaction := mergeAutoCompactionEvents(preflightAutoCompaction, postTurnAutoCompaction)
 	summary.AutoCompaction = autoCompaction
 
-	// Save session after turn completion.
-	if r.sessionRepo != nil {
-		handle := r.repositorySessionHandle()
-		saveURI := handle.URI
-		if saveURI == "" {
-			saveURI = r.session.PersistencePath()
-		}
-		start := time.Now()
-		if err := r.sessionRepo.SaveSnapshot(ctx, handle, r.session); err != nil {
-			if r.sessionTracer != nil {
-				r.sessionTracer.RecordSessionSave(saveURI, durationSinceMillis(start), err.Error())
-			}
-			return &summary, fmt.Errorf("save session: %w", err)
-		}
-		if r.sessionTracer != nil {
-			r.sessionTracer.RecordSessionSave(saveURI, durationSinceMillis(start), "")
-		}
-	} else if r.session.PersistencePath() != "" {
-		path := r.session.PersistencePath()
-		start := time.Now()
-		if err := r.session.SaveToPath(path); err != nil {
-			if r.sessionTracer != nil {
-				r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), err.Error())
-			}
-			return &summary, fmt.Errorf("save session: %w", err)
-		}
-		if r.sessionTracer != nil {
-			r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), "")
-		}
+	if err := r.saveSessionSnapshot(ctx); err != nil {
+		return &summary, err
 	}
 
 	if turnEconomyState.TerminalOutcome == "" {
@@ -1043,15 +1023,16 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 // ConversationRuntime.repairSessionMessagesForProviderReplay implements the repair session
 // messages for provider replay operation for the ConversationRuntime receiver.
-func (r *ConversationRuntime) repairSessionMessagesForProviderReplay() {
+func (r *ConversationRuntime) repairSessionMessagesForProviderReplay() bool {
 	if r == nil || r.session == nil || len(r.session.Messages) == 0 {
-		return
+		return false
 	}
 	beforeMessages := len(r.session.Messages)
 	beforeBlocks := countMessageBlocks(r.session.Messages)
 	repaired := session.RepairMalformedMessages(r.session.Messages)
 	afterMessages := len(repaired)
 	afterBlocks := countMessageBlocks(repaired)
+	repairedChanged := beforeMessages != afterMessages || beforeBlocks != afterBlocks
 	if beforeMessages != afterMessages || beforeBlocks != afterBlocks {
 		r.logInfo("turn.repaired_provider_replay_messages",
 			"session_id", r.session.SessionID,
@@ -1061,7 +1042,84 @@ func (r *ConversationRuntime) repairSessionMessagesForProviderReplay() {
 			"after_blocks", afterBlocks,
 		)
 	}
-	r.session.Messages = repaired
+	backfilled, backfillChanged := compactPersistedSessionHistoryMessages(repaired)
+	if backfillChanged {
+		r.logInfo("turn.backfilled_session_history_compaction",
+			"session_id", r.session.SessionID,
+			"message_count", len(backfilled),
+		)
+	}
+	r.session.Messages = backfilled
+	return repairedChanged || backfillChanged
+}
+
+func (r *ConversationRuntime) saveSessionSnapshot(ctx context.Context) error {
+	if r == nil || r.session == nil {
+		return fmt.Errorf("session is nil")
+	}
+	if r.sessionRepo != nil {
+		handle := r.repositorySessionHandle()
+		saveURI := handle.URI
+		if saveURI == "" {
+			saveURI = r.session.PersistencePath()
+		}
+		start := time.Now()
+		if err := r.sessionRepo.SaveSnapshot(ctx, handle, r.session); err != nil {
+			if r.sessionTracer != nil {
+				r.sessionTracer.RecordSessionSave(saveURI, durationSinceMillis(start), err.Error())
+			}
+			return fmt.Errorf("save session: %w", err)
+		}
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordSessionSave(saveURI, durationSinceMillis(start), "")
+		}
+		return nil
+	}
+	if r.session.PersistencePath() == "" {
+		return nil
+	}
+	path := r.session.PersistencePath()
+	start := time.Now()
+	if err := r.session.SaveToPath(path); err != nil {
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), err.Error())
+		}
+		return fmt.Errorf("save session: %w", err)
+	}
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordSessionSave(path, durationSinceMillis(start), "")
+	}
+	return nil
+}
+
+func compactPersistedSessionHistoryMessages(messages []types.ConversationMessage) ([]types.ConversationMessage, bool) {
+	if len(messages) == 0 {
+		return messages, false
+	}
+	var compacted []types.ConversationMessage
+	changed := false
+	for i, msg := range messages {
+		next := msg
+		var ok bool
+		switch msg.Role {
+		case types.MessageRoleAssistant:
+			next, ok = compactAssistantToolUseInputsForSession(msg)
+		case types.MessageRoleTool:
+			next, ok = compactToolResultMessageForContext(msg)
+		}
+		if !ok {
+			continue
+		}
+		if compacted == nil {
+			compacted = append([]types.ConversationMessage(nil), messages...)
+		}
+		compacted[i] = next
+		changed = true
+	}
+	if !changed {
+		return messages, false
+	}
+	return compacted, true
 }
 
 // countMessageBlocks implements the count message blocks operation.
@@ -1111,20 +1169,37 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		}
 	}
 	messages, contextCompacted := projectMessagesForProviderContext(providerMessages, providerBudget, r.apiClient.EstimateTokens)
+	rawTokens := r.apiClient.EstimateTokens(providerMessages)
+	projectedTokens := r.apiClient.EstimateTokens(messages)
+	systemPromptTokens := estimateCharsAsTokens(len(opts.SystemPrompt))
+	toolSchemaTokens := estimateToolSchemaTokens(tools)
+	r.recordTurnLoopTrace("provider_context_attribution", map[string]interface{}{
+		"iteration":                                r.currentIteration,
+		"context_compacted":                        contextCompacted,
+		"provider_budget":                          providerBudget,
+		"raw_total_tokens":                         rawTokens,
+		"projected_total_tokens":                   projectedTokens,
+		"saved_tokens":                             max(0, rawTokens-projectedTokens),
+		"system_prompt_tokens":                     systemPromptTokens,
+		"tool_schema_tokens":                       toolSchemaTokens,
+		"tool_count":                               len(tools),
+		"raw_request_total_estimated_tokens":       rawTokens + systemPromptTokens + toolSchemaTokens,
+		"projected_request_total_estimated_tokens": projectedTokens + systemPromptTokens + toolSchemaTokens,
+		"raw":       tokenAttributionForMessages(providerMessages, rawTokens).traceAttrs(),
+		"projected": tokenAttributionForMessages(messages, projectedTokens).traceAttrs(),
+	})
 	if contextCompacted {
-		originalTokens := r.apiClient.EstimateTokens(r.session.Messages)
-		projectedTokens := r.apiClient.EstimateTokens(messages)
 		r.logInfo("turn.provider_context_compacted",
 			"session_id", r.session.SessionID,
 			"original_message_count", len(r.session.Messages),
 			"projected_message_count", len(messages),
-			"original_tokens", originalTokens,
+			"original_tokens", rawTokens,
 			"projected_tokens", projectedTokens,
-			"saved_tokens", max(0, originalTokens-projectedTokens),
+			"saved_tokens", max(0, rawTokens-projectedTokens),
 			"provider_budget", providerBudget,
 		)
 		if r.sessionTracer != nil {
-			r.sessionTracer.RecordProviderContextProjection(originalTokens, projectedTokens, len(r.session.Messages), len(messages))
+			r.sessionTracer.RecordProviderContextProjection(rawTokens, projectedTokens, len(providerMessages), len(messages))
 		}
 	}
 
@@ -1527,6 +1602,33 @@ func collectToolUses(msg types.ConversationMessage) []types.AssistantEvent {
 		}
 	}
 	return toolUses
+}
+
+func compactAssistantToolUseInputsForSession(msg types.ConversationMessage) (types.ConversationMessage, bool) {
+	if msg.Role != types.MessageRoleAssistant || len(msg.Blocks) == 0 {
+		return msg, false
+	}
+	var compactedBlocks []types.ContentBlock
+	for i := range msg.Blocks {
+		block := msg.Blocks[i]
+		if block.Type != "tool_use" || block.ToolInput == "" {
+			continue
+		}
+		input, ok := compactToolInputForSessionHistory(block.ToolName, block.ToolInput, toolInputContextBudgetTokens(block.ToolName))
+		if !ok {
+			continue
+		}
+		if compactedBlocks == nil {
+			compactedBlocks = append([]types.ContentBlock(nil), msg.Blocks...)
+		}
+		compactedBlocks[i].ToolInput = input
+	}
+	if compactedBlocks == nil {
+		return msg, false
+	}
+	compacted := msg
+	compacted.Blocks = compactedBlocks
+	return compacted, true
 }
 
 // ConversationRuntime.shouldAutoContinueProgressOnlyAssistant implements the should auto
