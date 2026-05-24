@@ -86,6 +86,73 @@ func TestSearchPolicyDoesNotForceImplementationModeToFileList(t *testing.T) {
 	}
 }
 
+func TestPromptSearchDefaultsInferImplementationModeFromActionPrompt(t *testing.T) {
+	for _, prompt := range []string{
+		"start build",
+		"let do it",
+		"let's do it",
+		"let fix it",
+		"go ahead and patch it",
+	} {
+		input := tools.GrepSearchInput{Pattern: "targetWorker"}
+		applyPromptSearchDefaults(prompt, &input)
+		if input.OutputMode == nil || *input.OutputMode != "implementation" {
+			t.Fatalf("prompt %q output mode = %v, want implementation", prompt, input.OutputMode)
+		}
+		if input.Symbol == nil || *input.Symbol != "targetWorker" {
+			t.Fatalf("prompt %q symbol = %v, want targetWorker", prompt, input.Symbol)
+		}
+	}
+}
+
+func TestPromptSearchDefaultsKeepNonActionSearchInFileMode(t *testing.T) {
+	input := tools.GrepSearchInput{Pattern: "targetWorker"}
+	applyPromptSearchDefaults("where is targetWorker mentioned?", &input)
+	if input.OutputMode != nil {
+		t.Fatalf("output mode = %v, want nil for non-action prompt", input.OutputMode)
+	}
+	if input.Symbol != nil {
+		t.Fatalf("symbol = %v, want nil for non-action prompt", input.Symbol)
+	}
+}
+
+func TestGrepSearchUsesLatestActionPromptForImplementationMode(t *testing.T) {
+	baseDir := t.TempDir()
+	source := filepath.Join(baseDir, "worker.go")
+	if err := os.WriteFile(source, []byte(`package main
+
+func callTargetWorker() {
+	targetWorker()
+}
+
+func targetWorker() string {
+	value := "implementation body"
+	return value
+}
+`), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+
+	exec := NewToolExecutor(baseDir)
+	raw, err := exec.Execute(contextWithSearchPrompt(context.Background(), "let's do it"), "rg", `{"pattern":"targetWorker","glob":"**/*.go"}`)
+	if err != nil {
+		t.Fatalf("rg failed: %v; output=%s", err, raw)
+	}
+	var out GrepSearchOutput
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatalf("unmarshal rg output: %v; output=%s", err, raw)
+	}
+	if out.Mode == nil || *out.Mode != "implementation" {
+		t.Fatalf("mode = %v, want implementation", out.Mode)
+	}
+	if out.Content == nil || !strings.Contains(*out.Content, "func targetWorker() string") || !strings.Contains(*out.Content, "implementation body") {
+		t.Fatalf("implementation content missing target body: %#v", out)
+	}
+	if strings.Contains(*out.Content, "func callTargetWorker()") {
+		t.Fatalf("implementation content included call site:\n%s", *out.Content)
+	}
+}
+
 func TestSearchPolicyDoesNotNarrowExplicitSubdirectorySearch(t *testing.T) {
 	baseDir := t.TempDir()
 	policy := BuildSearchPolicy(baseDir, filepath.Join(baseDir, "go/internal/runtime"), "handleGrepSearch", "")

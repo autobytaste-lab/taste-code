@@ -378,10 +378,23 @@ func runtimeMaxTokensForClient(apiClient *api.Client) int {
 // RunOption holds options for a single run turn.
 type RunOption func(*RunConfig)
 
+// ProviderNoContentRecoveryRequest describes a provider stream that stayed open
+// without producing assistant-visible content.
+type ProviderNoContentRecoveryRequest struct {
+	Timeout time.Duration
+	Attempt int
+	Err     error
+}
+
+// ProviderNoContentRecoveryHandler lets interactive callers decide whether a
+// stalled provider stream should keep waiting after the no-content timeout.
+type ProviderNoContentRecoveryHandler func(context.Context, ProviderNoContentRecoveryRequest) (bool, error)
+
 // RunConfig holds the configuration for a single run turn.
 type RunConfig struct {
-	SystemPrompt   string
-	StreamCallback func(types.AssistantEvent)
+	SystemPrompt                     string
+	StreamCallback                   func(types.AssistantEvent)
+	ProviderNoContentRecoveryHandler ProviderNoContentRecoveryHandler
 }
 
 // applyRunOptions implements the apply run options operation.
@@ -401,6 +414,12 @@ func WithSystemPrompt(prompt string) RunOption {
 // WithStreamCallback observes assistant stream events as they arrive.
 func WithStreamCallback(callback func(types.AssistantEvent)) RunOption {
 	return func(c *RunConfig) { c.StreamCallback = callback }
+}
+
+// WithProviderNoContentRecoveryHandler lets a caller prompt the user before
+// ending a turn whose provider stream produced no assistant content.
+func WithProviderNoContentRecoveryHandler(handler ProviderNoContentRecoveryHandler) RunOption {
+	return func(c *RunConfig) { c.ProviderNoContentRecoveryHandler = handler }
 }
 
 // RunTurn executes a single conversation turn: sends user input to the LLM,
@@ -626,7 +645,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 		// Send message and stream response
 		turnEconomyState.RecordModelRequest()
-		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback, transientProviderMessages, forceRequiredToolChoice)
+		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback, transientProviderMessages, forceRequiredToolChoice, runOpts.ProviderNoContentRecoveryHandler)
 		transientProviderMessages = nil
 		forceRequiredToolChoice = false
 		if err != nil {
@@ -899,7 +918,7 @@ func countMessageBlocks(messages []types.ConversationMessage) int {
 // sendStreamMessage sends a message to the LLM and streams back events.
 // It uses session.Messages directly — no need to duplicate user input
 // because the user message is already pushed to the session in RunTurn.
-func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string, streamCallback func(types.AssistantEvent), transientMessages []types.ConversationMessage, forceRequiredToolChoice bool) (<-chan types.AssistantEvent, error) {
+func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPrompt string, streamCallback func(types.AssistantEvent), transientMessages []types.ConversationMessage, forceRequiredToolChoice bool, noContentRecovery ProviderNoContentRecoveryHandler) (<-chan types.AssistantEvent, error) {
 	sessionMessages := r.session.Messages
 	providerMessages := sessionMessages
 	if len(transientMessages) > 0 {
@@ -945,7 +964,7 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 
 	var lastErr error
 	delayNextRetry := false // tracks whether to skip delay on next retry
-	for attempt := 0; attempt <= r.emptyStreamRetries; attempt++ {
+	for attempt := 0; ; attempt++ {
 		if attempt > 0 && delayNextRetry {
 			select {
 			case <-ctx.Done():
@@ -978,6 +997,9 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			if r.sessionTracer != nil {
 				r.sessionTracer.RecordHTTPRequestFailedWithDuration(attemptNumber, "POST", "/provider/messages", err.Error(), attempt < r.emptyStreamRetries, r.providerRequestTelemetryAttrs(), durationSinceMillis(requestStart))
 			}
+			if attempt >= r.emptyStreamRetries {
+				return nil, lastErr
+			}
 			continue
 		}
 		if r.sessionTracer != nil {
@@ -1004,6 +1026,23 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 				stopProviderNoContentTimer(noContentTimer)
 				return nil, ctx.Err()
 			case <-noContentDeadline:
+				lastErr = fmt.Errorf("provider stream produced no assistant content within %s (attempt %d)", noContentTimeout, attempt+1)
+				if noContentRecovery != nil {
+					shouldContinue, promptErr := noContentRecovery(ctx, ProviderNoContentRecoveryRequest{
+						Timeout: noContentTimeout,
+						Attempt: attempt + 1,
+						Err:     lastErr,
+					})
+					if promptErr != nil {
+						cancelAttempt()
+						stopProviderNoContentTimer(noContentTimer)
+						return nil, promptErr
+					}
+					if shouldContinue {
+						resetProviderNoContentTimer(noContentTimer, noContentTimeout)
+						continue
+					}
+				}
 				cancelAttempt()
 				streamTimedOut = true
 				streamClosed = true
@@ -1048,17 +1087,17 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		cancelAttempt()
 
 		if streamTimedOut {
-			lastErr = fmt.Errorf("provider stream produced no assistant content within %s (attempt %d)", noContentTimeout, attempt+1)
 			return nil, lastErr
 		} else {
 			lastErr = fmt.Errorf("empty stream response (attempt %d)", attempt+1)
 		}
+		if attempt >= r.emptyStreamRetries {
+			return nil, lastErr
+		}
 		// Use delay only when we have no evidence the server completed
 		// processing (sawProcessingComplete means retry immediately).
-		delayNextRetry = !sawProcessingComplete
+		delayNextRetry = sawProcessingComplete
 	}
-
-	return nil, lastErr
 }
 
 // ConversationRuntime.providerRequestTelemetryAttrs implements the provider request telemetry
@@ -1367,7 +1406,11 @@ func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName stri
 		}
 	}
 	started := time.Now()
-	output, err := r.toolExecutor.Execute(ctx, toolName, input)
+	execCtx := ctx
+	if isSearchExecutorTool(toolName) {
+		execCtx = contextWithSearchPrompt(ctx, r.latestUserPromptText())
+	}
+	output, err := r.toolExecutor.Execute(execCtx, toolName, input)
 	if r.sessionTracer != nil && isMCPExecutorTool(toolName) {
 		serverName, method, mcpTool := mcpTelemetryFields(toolName, input)
 		errMsg := ""
@@ -1377,6 +1420,33 @@ func (r *ConversationRuntime) executeToolCall(ctx context.Context, toolName stri
 		r.sessionTracer.RecordMCPRequest(toolName, serverName, method, mcpTool, time.Since(started).Milliseconds(), errMsg)
 	}
 	return output, toolExecutionMetadata{PluginTool: false}, err
+}
+
+func (r *ConversationRuntime) latestUserPromptText() string {
+	if r == nil || r.session == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.session.Messages) - 1; i >= 0; i-- {
+		msg := r.session.Messages[i]
+		if msg.Role != types.MessageRoleUser {
+			continue
+		}
+		if text := strings.TrimSpace(msg.TextContent()); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+func isSearchExecutorTool(toolName string) bool {
+	switch canonicalExecutorToolName(toolName) {
+	case "grep_search", "rg":
+		return true
+	default:
+		return false
+	}
 }
 
 // isMCPExecutorTool implements the is mcp executor tool operation.

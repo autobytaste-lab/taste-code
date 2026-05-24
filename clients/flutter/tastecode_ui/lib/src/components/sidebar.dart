@@ -191,6 +191,9 @@ class _ProjectSidebar extends StatelessWidget {
                   const SizedBox(height: 6),
                   for (final item in filteredStandaloneChats)
                     _StandaloneChatRow(
+                      key: ValueKey(
+                        'standalone-history-${canonicalProjectChatHistoryId(item.chatId)}',
+                      ),
                       item: item,
                       onTap: onOpenStandaloneChat,
                     ),

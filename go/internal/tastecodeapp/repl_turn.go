@@ -2,6 +2,7 @@ package tastecodeapp
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -215,8 +216,30 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 		uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens()),
 		uint32FromNonNegativeInt(estimateTextTokens(len(input))),
 	), true)
+	promptProviderNoContentRecovery := func(ctx context.Context, req runtimepkg.ProviderNoContentRecoveryRequest) (bool, error) {
+		reply := make(chan string, 1)
+		emit(tui.BubbleREPLStreamEvent{Status: "provider stream stalled"})
+		emit(tui.BubbleREPLStreamEvent{Ask: &tui.BubbleREPLAskPrompt{
+			Question: "The provider stream has not produced assistant content for " + req.Timeout.String() + " on attempt " + strconv.Itoa(req.Attempt) + ". Keep waiting or stop this conversation?",
+			Options:  []string{"Keep waiting", "Stop conversation"},
+			Reply:    reply,
+		}})
+		var answer string
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case answer = <-reply:
+		}
+		resolved := strings.ToLower(strings.TrimSpace(resolveAskUserQuestionAnswer(answer, []string{"Keep waiting", "Stop conversation"})))
+		return strings.HasPrefix(resolved, "continue") ||
+			strings.HasPrefix(resolved, "keep") ||
+			strings.HasPrefix(resolved, "retry") ||
+			resolved == "yes" ||
+			resolved == "y", nil
+	}
 	summary, err := turnRT.RunTurn(ctx, input,
 		runtimepkg.WithSystemPrompt(sysPrompt),
+		runtimepkg.WithProviderNoContentRecoveryHandler(promptProviderNoContentRecovery),
 		runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
 			now := time.Now()
 			if event.Type == types.EventMessageStart {

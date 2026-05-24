@@ -2675,7 +2675,7 @@ func TestSendStreamMessageUsesProjectedSummaryTailPayload(t *testing.T) {
 	rt := New(sess, newConversationTestClientWithCompactWindow(t, server.URL, 8_000))
 	rt.maxTokens = 256
 
-	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false)
+	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, nil)
 	if err != nil {
 		t.Fatalf("sendStreamMessage: %v", err)
 	}
@@ -2745,7 +2745,7 @@ func TestSendStreamMessageTimesOutWhenProjectedProviderStreamStalls(t *testing.T
 	rt.providerNoContentTimeout = 10 * time.Millisecond
 
 	start := time.Now()
-	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false)
+	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, nil)
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("stalled provider stream took %s, want bounded timeout", elapsed)
 	}
@@ -2769,6 +2769,62 @@ func TestSendStreamMessageTimesOutWhenProjectedProviderStreamStalls(t *testing.T
 	messages := body["messages"].([]interface{})
 	if len(messages) >= len(sess.Messages) {
 		t.Fatalf("provider messages = %d, want projected transcript shorter than %d", len(messages), len(sess.Messages))
+	}
+}
+
+func TestSendStreamMessageProviderNoContentRecoveryContinuesSameAttempt(t *testing.T) {
+	var requests atomic.Int32
+	keepWaiting := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-keepWaiting
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"continued"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	_ = sess.PushUserText("retry stalled stream")
+	rt := New(sess, newConversationTestClient(t, server.URL))
+	rt.emptyStreamRetries = 0
+	rt.providerNoContentTimeout = 10 * time.Millisecond
+
+	var recoveryAttempts []int
+	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, func(ctx context.Context, req ProviderNoContentRecoveryRequest) (bool, error) {
+		recoveryAttempts = append(recoveryAttempts, req.Attempt)
+		select {
+		case keepWaiting <- struct{}{}:
+		default:
+		}
+		return true, nil
+	})
+	if err != nil {
+		t.Fatalf("sendStreamMessage error = %v", err)
+	}
+	var text strings.Builder
+	for event := range events {
+		if event.IsText() {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got := text.String(); got != "continued" {
+		t.Fatalf("stream text = %q, want continued", got)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("provider request count = %d, want 1", got)
+	}
+	if len(recoveryAttempts) != 1 || recoveryAttempts[0] != 1 {
+		t.Fatalf("recovery attempts = %#v, want [1]", recoveryAttempts)
 	}
 }
 

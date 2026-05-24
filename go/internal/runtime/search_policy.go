@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
@@ -221,6 +222,55 @@ func applySearchPolicyToGrepInput(workspaceRoot string, grepInput *tools.GrepSea
 		grepInput.OutputMode = &mode
 	}
 	return policy
+}
+
+func applyPromptSearchDefaults(prompt string, grepInput *tools.GrepSearchInput) {
+	if grepInput == nil || !searchPromptImpliesImplementation(prompt) {
+		return
+	}
+	if grepInput.OutputMode == nil || strings.TrimSpace(*grepInput.OutputMode) == "" {
+		mode := "implementation"
+		grepInput.OutputMode = &mode
+	}
+	if grepInput.Symbol == nil {
+		if symbol := simpleSearchPatternSymbol(grepInput.Pattern); symbol != "" {
+			grepInput.Symbol = &symbol
+		}
+	}
+}
+
+func searchPromptImpliesImplementation(prompt string) bool {
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if lower == "" {
+		return false
+	}
+	if contextContainsAny(lower, "don't do it", "dont do it", "do not do it", "don't fix", "do not fix", "don't build", "do not build") {
+		return false
+	}
+	signal := BuildContextTaskSignal(prompt)
+	if signal.TaskKind == ContextTaskImplement {
+		return true
+	}
+	if signal.TaskKind == ContextTaskDebug && contextContainsAny(lower, "fix", "repair", "patch", "resolve", "make the test pass") {
+		return true
+	}
+	return contextContainsAny(lower,
+		"start build", "start building", "start implementation", "start implementing", "start coding", "start fixing",
+		"let's do it", "lets do it", "let do it", "let's fix it", "lets fix it", "let fix it",
+		"do it", "fix it", "build it", "ship it", "make the change", "apply the change", "patch it", "code it",
+		"go ahead", "proceed", "continue implementation", "continue building", "continue fixing",
+	)
+}
+
+func simpleSearchPatternSymbol(pattern string) string {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" || len(pattern) > 120 {
+		return ""
+	}
+	if regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(pattern) {
+		return pattern
+	}
+	return ""
 }
 
 func applySearchPolicyToGrepOutput(policy SearchPolicy, output *tools.GrepSearchOutput) {

@@ -523,6 +523,9 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 
 	// Apply limit and offset
 	headLimit := uint(250)
+	if isImplementation {
+		headLimit = 0
+	}
 	if input.HeadLimit != nil && *input.HeadLimit > 0 {
 		headLimit = *input.HeadLimit
 	}

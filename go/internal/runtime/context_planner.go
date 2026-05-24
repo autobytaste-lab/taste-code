@@ -944,7 +944,8 @@ func inferContextTaskKind(lower string) ContextTaskKind {
 		return ContextTaskResearch
 	case contextContainsAny(lower, "summary", "summarize", "handoff", "compact", "document"):
 		return ContextTaskSummary
-	case contextContainsAny(lower, "implement", "build", "fix", "add", "update", "edit", "create", "refactor"):
+	case contextContainsAny(lower, "implement", "build", "fix", "add", "update", "edit", "create", "refactor",
+		"let's do it", "lets do it", "let do it", "go ahead", "proceed", "ship it", "make the change", "apply the change", "patch it", "code it", "start coding", "start implementation"):
 		return ContextTaskImplement
 	default:
 		return ContextTaskGeneral

@@ -49,6 +49,23 @@ type toolExecutor struct {
 	browserManager       *browsertools.Manager
 }
 
+type searchPromptContextKey struct{}
+
+func contextWithSearchPrompt(ctx context.Context, prompt string) context.Context {
+	if strings.TrimSpace(prompt) == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, searchPromptContextKey{}, prompt)
+}
+
+func searchPromptFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	prompt, _ := ctx.Value(searchPromptContextKey{}).(string)
+	return prompt
+}
+
 // NewToolExecutor creates a new tool executor with the given base directory.
 func NewToolExecutor(baseDir string) ToolExecutor {
 	return &toolExecutor{
@@ -585,6 +602,7 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 	if strings.TrimSpace(grepInput.Pattern) == "" {
 		return "", fmt.Errorf("grep_search requires a pattern")
 	}
+	applyPromptSearchDefaults(searchPromptFromContext(ctx), &grepInput)
 
 	policy := applySearchPolicyToGrepInput(t.baseDir, &grepInput)
 	output, err := t.fileOps.GrepSearch(&grepInput)

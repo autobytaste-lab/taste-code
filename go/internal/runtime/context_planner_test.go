@@ -56,6 +56,15 @@ func TestForecastContextBudgetReservesMoreForDebugThanSummary(t *testing.T) {
 	}
 }
 
+func TestBuildContextTaskSignalClassifiesActionShortcutsAsImplement(t *testing.T) {
+	for _, prompt := range []string{"let do it", "let's do it", "go ahead", "apply the change"} {
+		signal := BuildContextTaskSignal(prompt)
+		if signal.TaskKind != ContextTaskImplement {
+			t.Fatalf("prompt %q TaskKind = %q, want %q", prompt, signal.TaskKind, ContextTaskImplement)
+		}
+	}
+}
+
 // TestDecideProactiveCompactionTriggersReserveBeforeThreshold verifies the behavior covered by
 // decide proactive compaction triggers reserve before threshold.
 func TestDecideProactiveCompactionTriggersReserveBeforeThreshold(t *testing.T) {
