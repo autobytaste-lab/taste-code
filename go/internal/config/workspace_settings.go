@@ -430,8 +430,8 @@ func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, err
 			fields = append(fields, WorkspaceSettingsFieldError{Field: "monitor.labels." + k, Message: "label keys and values must be non-empty and reasonably short"})
 		}
 	}
-	if containsSecretWrite(patch.Settings.Providers) || containsSecretWrite(patch.Settings.AgentModelRouting) || containsSecretWrite(patch.Settings.Models) {
-		fields = append(fields, WorkspaceSettingsFieldError{Field: "settings", Message: "structured settings cannot write api keys, tokens, or secrets"})
+	if containsDisallowedStructuredSecretWrite(patch.Settings.Providers, "providers") || containsDisallowedStructuredSecretWrite(patch.Settings.AgentModelRouting, "agentModelRouting") || containsDisallowedStructuredSecretWrite(patch.Settings.Models, "models") {
+		fields = append(fields, WorkspaceSettingsFieldError{Field: "settings", Message: "structured settings cannot write tokens or secrets outside provider API keys"})
 	}
 	tailscale := patch.Settings.Tailscale
 	if !isZeroTailscaleSettingsView(tailscale) {
@@ -774,6 +774,45 @@ func emptyOrURL(value string) bool {
 	}
 	u, err := url.Parse(trimmed)
 	return err == nil && u.Scheme != "" && u.Host != ""
+}
+
+// containsDisallowedStructuredSecretWrite reports whether a structured settings patch writes a
+// secret outside the provider API key field intentionally supported by the provider settings UI.
+func containsDisallowedStructuredSecretWrite(value any, path string) bool {
+	switch typed := value.(type) {
+	case map[string]any:
+		for k, v := range typed {
+			childPath := k
+			if path != "" {
+				childPath = path + "." + k
+			}
+			if isSecretFieldName(k) {
+				if structuredProviderAPIKeyPath(childPath) {
+					continue
+				}
+				if s, ok := v.(string); !ok || strings.TrimSpace(s) != "" {
+					return true
+				}
+			}
+			if containsDisallowedStructuredSecretWrite(v, childPath) {
+				return true
+			}
+		}
+	case []any:
+		for i, item := range typed {
+			childPath := fmt.Sprintf("%s.%d", path, i)
+			if containsDisallowedStructuredSecretWrite(item, childPath) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// structuredProviderAPIKeyPath reports whether a field path is providers.<id>.apiKey.
+func structuredProviderAPIKeyPath(path string) bool {
+	parts := strings.Split(path, ".")
+	return len(parts) == 3 && parts[0] == "providers" && parts[2] == "apiKey"
 }
 
 // containsSecretWrite implements the contains secret write operation.

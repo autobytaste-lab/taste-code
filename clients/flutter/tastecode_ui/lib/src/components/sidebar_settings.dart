@@ -569,6 +569,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onValidateRawSettings,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
+    required this.onFetchProviderModelsForConfig,
     required this.onShowProviderAndModelChanged,
     this.embedded = false,
     this.initialSection = _SettingsDialogSection.all,
@@ -589,6 +590,8 @@ class _SettingsDialog extends StatefulWidget {
       onValidateRawSettings;
   final Future<void> Function(String, String) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
+  final Future<List<String>> Function(RuntimeProviderModelFetchRequest)
+      onFetchProviderModelsForConfig;
   final ValueChanged<bool> onShowProviderAndModelChanged;
   final bool embedded;
   final _SettingsDialogSection initialSection;
@@ -2056,6 +2059,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 saving: _saving,
                 disabled: _structuredSettingsDisabled,
                 onSave: _saveProviderSettings,
+                onFetchModels: widget.onFetchProviderModelsForConfig,
               ),
             ),
           ],

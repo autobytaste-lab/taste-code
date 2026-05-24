@@ -453,17 +453,11 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                     letterSpacing: 0,
                   ),
                 )
-              : Text(
-                  collapsedLabel,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: titleColor,
-                    fontSize: responsiveToolCallFontSize(context),
-                    fontWeight: tcAppFontWeight,
-                    letterSpacing: 0,
-                  ),
+              : _TurnActivityCollapsedLabelText(
+                  label: collapsedLabel,
+                  added: display.added,
+                  removed: display.removed,
+                  color: titleColor,
                 ),
         ),
         if (running && widget.onStopRunningTool != null) ...[
@@ -608,6 +602,64 @@ String _neutralTurnActivityLabel(String label) {
         normalized != 'error';
   }).toList();
   return parts.isEmpty ? label : parts.join(' · ');
+}
+
+class _TurnActivityCollapsedLabelText extends StatelessWidget {
+  const _TurnActivityCollapsedLabelText({
+    required this.label,
+    required this.added,
+    required this.removed,
+    required this.color,
+  });
+
+  final String label;
+  final int added;
+  final int removed;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final baseStyle = TextStyle(
+      color: color,
+      fontSize: responsiveToolCallFontSize(context),
+      fontWeight: tcAppFontWeight,
+      letterSpacing: 0,
+    );
+    final totals = '+$added -$removed';
+    final totalsStart = label.indexOf(totals);
+    if (totalsStart < 0) {
+      return Text(
+        label,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+    final beforeTotals = label.substring(0, totalsStart);
+    final afterTotals = label.substring(totalsStart + totals.length);
+    return Text.rich(
+      TextSpan(
+        style: baseStyle,
+        children: [
+          if (beforeTotals.isNotEmpty) TextSpan(text: beforeTotals),
+          TextSpan(
+            text: '+$added',
+            style: const TextStyle(color: tcGreen),
+          ),
+          const TextSpan(text: ' '),
+          TextSpan(
+            text: '-$removed',
+            style: const TextStyle(color: tcRed),
+          ),
+          if (afterTotals.isNotEmpty) TextSpan(text: afterTotals),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
 }
 
 class _SummaryPill extends StatelessWidget {

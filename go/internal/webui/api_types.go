@@ -207,6 +207,7 @@ type ProviderChoice struct {
 	Model               string `json:"model,omitempty"`
 	BaseURL             string `json:"baseUrl,omitempty"`
 	OpenAIAPI           string `json:"openAIAPI,omitempty"`
+	APIKeyEnv           string `json:"apiKeyEnv,omitempty"`
 	Auth                string `json:"auth,omitempty"`
 	Local               bool   `json:"local,omitempty"`
 	ConversationDisplay string `json:"conversationDisplay,omitempty"`
@@ -263,6 +264,7 @@ type providerModelsRequest struct {
 	BaseURL        string `json:"baseUrl,omitempty"`
 	Auth           string `json:"auth,omitempty"`
 	APIKeyEnv      string `json:"apiKeyEnv,omitempty"`
+	APIKey         string `json:"apiKey,omitempty"`
 	OpenAIAPI      string `json:"openAIAPI,omitempty"`
 	OAuthProvider  string `json:"oauthProvider,omitempty"`
 	OAuthTokenEnv  string `json:"oauthTokenEnv,omitempty"`

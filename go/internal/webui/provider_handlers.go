@@ -345,6 +345,7 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 	req.BaseURL = strings.TrimSpace(req.BaseURL)
 	req.Auth = strings.TrimSpace(req.Auth)
 	req.APIKeyEnv = strings.TrimSpace(req.APIKeyEnv)
+	req.APIKey = strings.TrimSpace(req.APIKey)
 	req.OpenAIAPI = strings.TrimSpace(req.OpenAIAPI)
 	req.OAuthProvider = strings.TrimSpace(req.OAuthProvider)
 	req.OAuthTokenEnv = strings.TrimSpace(req.OAuthTokenEnv)
@@ -362,6 +363,7 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		BaseURL:        req.BaseURL,
 		Auth:           req.Auth,
 		APIKeyEnv:      req.APIKeyEnv,
+		APIKey:         req.APIKey,
 		OpenAIAPI:      req.OpenAIAPI,
 		OAuthProvider:  req.OAuthProvider,
 		OAuthTokenEnv:  req.OAuthTokenEnv,
@@ -532,6 +534,7 @@ func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice
 	choice.Model = firstNonEmpty(choice.Model, "configured")
 	choice.BaseURL = firstNonEmpty(providerSettingsString(provider, "baseURL", "baseUrl", "base_url"), choice.BaseURL)
 	choice.OpenAIAPI = firstNonEmpty(providerSettingsString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), choice.OpenAIAPI)
+	choice.APIKeyEnv = firstNonEmpty(providerSettingsString(provider, "apiKeyEnv", "api_key_env"), choice.APIKeyEnv)
 	choice.Auth = firstNonEmpty(providerSettingsString(provider, "auth", "authMode", "auth_mode"), choice.Auth)
 	choice.ConversationDisplay = firstNonEmpty(providerSettingsString(provider, "conversationDisplay", "conversation_display"), choice.ConversationDisplay)
 	choice.Local = choice.Local || providerSettingsBool(provider["local"])

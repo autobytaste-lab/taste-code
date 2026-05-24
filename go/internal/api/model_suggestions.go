@@ -271,10 +271,10 @@ func (c *Client) applyProviderModelListHeaders(req *http.Request) {
 	switch c.provider {
 	case config.ProviderAnthropic:
 		req.Header.Set("anthropic-version", "2023-06-01")
-		if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
+		if apiKey := c.providerAPIKey(); apiKey != "" {
+			req.Header.Set("x-api-key", apiKey)
+		} else if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
 			auth.ApplyHeaders(req)
-		} else if c.apiKey != "" {
-			req.Header.Set("x-api-key", c.apiKey)
 		}
 	default:
 		if bearer := c.providerBearerToken(); bearer != "" {
