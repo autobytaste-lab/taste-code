@@ -46,6 +46,7 @@ class _Composer extends StatelessWidget {
     required this.session,
     required this.gitStatus,
     required this.permissionMode,
+    required this.turnEconomyMode,
     required this.contextWindow,
     required this.status,
     required this.providerChoices,
@@ -80,6 +81,7 @@ class _Composer extends StatelessWidget {
     this.onRemoveActiveSkill,
     required this.onDropActiveChanged,
     required this.onSelectPermissionMode,
+    required this.onSelectTurnEconomyMode,
     required this.onSelectProvider,
     required this.onSelectModel,
     required this.onCheckoutBranch,
@@ -93,6 +95,7 @@ class _Composer extends StatelessWidget {
   final RuntimeSession? session;
   final RuntimeGitStatus? gitStatus;
   final String permissionMode;
+  final String turnEconomyMode;
   final RuntimeContext? contextWindow;
   final String status;
   final List<RuntimeProviderChoice> providerChoices;
@@ -127,6 +130,7 @@ class _Composer extends StatelessWidget {
   final ValueChanged<ActiveSkillRef>? onRemoveActiveSkill;
   final ValueChanged<bool> onDropActiveChanged;
   final ValueChanged<String> onSelectPermissionMode;
+  final ValueChanged<String> onSelectTurnEconomyMode;
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
   final ValueChanged<String> onSelectModel;
   final ValueChanged<String> onCheckoutBranch;
@@ -249,6 +253,7 @@ class _Composer extends StatelessWidget {
                             busy: busy,
                             attachments: attachments,
                             permissionMode: permissionMode,
+                            turnEconomyMode: turnEconomyMode,
                             uiMode: uiMode,
                             contextWindow: contextWindow,
                             skills: skills,
@@ -262,6 +267,7 @@ class _Composer extends StatelessWidget {
                             voiceRecording: voiceRecording,
                             voiceTranscribing: voiceTranscribing,
                             onSelectPermissionMode: onSelectPermissionMode,
+                            onSelectTurnEconomyMode: onSelectTurnEconomyMode,
                             onSelectUIMode: onSelectUIMode,
                             onStopTurn: onStopTurn,
                             onSubmit: onSubmit,
@@ -508,6 +514,12 @@ class _Composer extends StatelessWidget {
                           _PermissionModeMenu(
                             value: permissionMode,
                             onSelected: onSelectPermissionMode,
+                            compact: true,
+                          ),
+                          const SizedBox(width: 8),
+                          _TurnEconomyModeMenu(
+                            value: turnEconomyMode,
+                            onSelected: onSelectTurnEconomyMode,
                             compact: true,
                           ),
                         ],

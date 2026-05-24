@@ -162,19 +162,21 @@ func canonicalChatHistoryID(chatID string) string {
 			break
 		}
 	}
-	const marker = ".rot-"
-	idx := strings.LastIndex(id, marker)
-	if idx > 0 && idx+len(marker) < len(id) {
-		suffix := id[idx+len(marker):]
-		allDigits := true
-		for _, r := range suffix {
-			if r < '0' || r > '9' {
-				allDigits = false
+	for _, marker := range []string{".rot-", ".r"} {
+		idx := strings.LastIndex(id, marker)
+		if idx > 0 && idx+len(marker) < len(id) {
+			suffix := id[idx+len(marker):]
+			allDigits := true
+			for _, r := range suffix {
+				if r < '0' || r > '9' {
+					allDigits = false
+					break
+				}
+			}
+			if allDigits {
+				id = id[:idx]
 				break
 			}
-		}
-		if allDigits {
-			id = id[:idx]
 		}
 	}
 	return strings.TrimSpace(id)

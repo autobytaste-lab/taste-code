@@ -26,8 +26,8 @@ func TestTurnEconomyGuidanceByMode(t *testing.T) {
 		}
 	}
 	aggressive := NewTurnEconomyPolicy(config.TurnEconomyConfig{Mode: "aggressive"}).InitialGuidance()
-	if !strings.Contains(aggressive, "strongly prefer a final answer") {
-		t.Fatalf("aggressive guidance missing final-answer pressure:\n%s", aggressive)
+	if !strings.Contains(aggressive, "next concrete implementation action or a final answer") {
+		t.Fatalf("aggressive guidance missing task-aware action pressure:\n%s", aggressive)
 	}
 }
 
@@ -69,6 +69,26 @@ func TestTurnEconomyUsefulEvidenceAndNudgeDecision(t *testing.T) {
 	}
 	if !state.FinalAnswerNudgeSent {
 		t.Fatal("FinalAnswerNudgeSent = false, want true after nudge")
+	}
+}
+
+func TestTurnEconomyNudgeContinuesImplementationPrompt(t *testing.T) {
+	state := NewTurnEconomyTurnState()
+	state.RecordToolRound([]TurnEconomyToolObservation{
+		{ToolName: "read_file", Kind: TurnEconomyToolRead, Success: true, Empty: false},
+	})
+	policy := NewTurnEconomyPolicy(config.TurnEconomyConfig{Mode: "balanced"})
+	nudge := policy.FinalAnswerNudgeForPrompt(state, "let fix it in tastecode")
+	for _, want := range []string{"code work", "make the next appropriate code or tool change now", "Only provide the final answer after the requested work is complete"} {
+		if !strings.Contains(nudge, want) {
+			t.Fatalf("implementation nudge missing %q:\n%s", want, nudge)
+		}
+	}
+	if strings.Contains(nudge, "synthesize the final answer now") {
+		t.Fatalf("implementation nudge should not ask for final synthesis:\n%s", nudge)
+	}
+	if !state.FinalAnswerNudgeSent {
+		t.Fatal("FinalAnswerNudgeSent = false, want true after implementation nudge")
 	}
 }
 

@@ -258,6 +258,7 @@ func (b *SystemPromptBuilder) Build() []string {
 	}
 	sections = append(sections, getSystemSection())
 	sections = append(sections, getDoingTasksSection())
+	sections = append(sections, getSearchPolicySection())
 	sections = append(sections, getActionsSection())
 	sections = append(sections, SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
 	sections = append(sections, b.environmentSection())
@@ -491,6 +492,19 @@ func getDoingTasksSection() string {
 	})
 
 	lines := append([]string{"# Doing tasks"}, items...)
+	return strings.Join(lines, "\n")
+}
+
+func getSearchPolicySection() string {
+	items := prependBullets([]string{
+		"Choose grep_search/rg output_mode from the task, not by habit: files_with_matches for locating candidate files, content for inspecting nearby matching lines, and implementation for implementation bodies or definition-focused work.",
+		"When the user asks to start building, start implementing, fix it, let do it, go ahead, continue, patch, or otherwise perform code work, prefer output_mode=implementation with symbol when searching for code that will be changed.",
+		"Use intent=code by default. Switch intent only when the user or evidence indicates a different target: docs, tests, sessions, logs, generated, or all.",
+		"Keep broad searches broad only while mapping candidates. Once relevant files or symbols are known, narrow by absolute path, glob, type, symbol, or explicit intent.",
+		"Only set head_limit when you intentionally want a bounded preview; implementation mode can return full bodies without the default preview cap.",
+	})
+
+	lines := append([]string{"# Search policy"}, items...)
 	return strings.Join(lines, "\n")
 }
 

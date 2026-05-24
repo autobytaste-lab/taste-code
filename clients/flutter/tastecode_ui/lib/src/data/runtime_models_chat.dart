@@ -352,9 +352,12 @@ String canonicalProjectChatHistoryId(String chatId) {
       break;
     }
   }
-  final rotation = RegExp(r'\.rot-\d+$').firstMatch(id);
-  if (rotation != null) {
-    id = id.substring(0, rotation.start);
+  for (final pattern in const [r'\.rot-\d+$', r'\.r\d+$']) {
+    final rotation = RegExp(pattern).firstMatch(id);
+    if (rotation != null) {
+      id = id.substring(0, rotation.start);
+      break;
+    }
   }
   return id.trim();
 }
@@ -1270,12 +1273,14 @@ class QueuedChatInput {
     required this.input,
     required this.displayText,
     required this.attachments,
+    this.turnEconomyMode = tcTurnEconomyModeBalanced,
   });
 
   final int id;
   final String input;
   final String displayText;
   final List<ChatAttachment> attachments;
+  final String turnEconomyMode;
 
   String get preview {
     if (displayText.trim().isNotEmpty) {

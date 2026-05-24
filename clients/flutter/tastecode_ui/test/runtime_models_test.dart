@@ -4894,6 +4894,7 @@ Selected browser element context:
           'run tests',
           chatId: 'chat-a',
           workspaceRoot: '/repo',
+          turnEconomyMode: tcTurnEconomyModeAggressive,
         )
         .toList();
 
@@ -4901,6 +4902,7 @@ Selected browser element context:
     expect(client.requestBody['input'], 'run tests');
     expect(client.requestBody['chatId'], 'chat-a');
     expect(client.requestBody['workspaceRoot'], '/repo');
+    expect(client.requestBody['turnEconomyMode'], 'aggressive');
     expect(client.requestBody['dangerouslyDisableSandbox'], isTrue);
     expect(client.requestBody.containsKey('resume'), isFalse);
     expect(client.requestBody.containsKey('afterSeq'), isFalse);

@@ -5,6 +5,7 @@ class _ComposerFooter extends StatelessWidget {
     required this.busy,
     required this.attachments,
     required this.permissionMode,
+    required this.turnEconomyMode,
     required this.uiMode,
     required this.contextWindow,
     required this.skills,
@@ -18,6 +19,7 @@ class _ComposerFooter extends StatelessWidget {
     required this.voiceRecording,
     required this.voiceTranscribing,
     required this.onSelectPermissionMode,
+    required this.onSelectTurnEconomyMode,
     required this.onSelectUIMode,
     required this.onStopTurn,
     required this.onSubmit,
@@ -26,6 +28,7 @@ class _ComposerFooter extends StatelessWidget {
   final bool busy;
   final List<ChatAttachment> attachments;
   final String permissionMode;
+  final String turnEconomyMode;
   final TasteCodeUIMode uiMode;
   final RuntimeContext? contextWindow;
   final List<SkillCatalogEntry> skills;
@@ -39,6 +42,7 @@ class _ComposerFooter extends StatelessWidget {
   final bool voiceRecording;
   final bool voiceTranscribing;
   final ValueChanged<String> onSelectPermissionMode;
+  final ValueChanged<String> onSelectTurnEconomyMode;
   final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
@@ -67,6 +71,10 @@ class _ComposerFooter extends StatelessWidget {
         _PermissionModeMenu(
           value: permissionMode,
           onSelected: onSelectPermissionMode,
+        ),
+        _TurnEconomyModeMenu(
+          value: turnEconomyMode,
+          onSelected: onSelectTurnEconomyMode,
         ),
       ],
     );

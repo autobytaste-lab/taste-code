@@ -13,6 +13,9 @@ func appendHostEnvironmentContext(systemPrompt string) string {
 	if !strings.Contains(systemPrompt, "## Assistant Visibility") {
 		sections = append(sections, assistantVisibilityPromptSection())
 	}
+	if !strings.Contains(systemPrompt, "# Search policy") {
+		sections = append(sections, getSearchPolicySection())
+	}
 	if !strings.Contains(systemPrompt, "## Host Environment") {
 		sections = append(sections, hostEnvironmentPromptSection())
 	}

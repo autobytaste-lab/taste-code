@@ -464,6 +464,107 @@ class _PermissionModeMenu extends StatelessWidget {
   }
 }
 
+class _TurnEconomyModeMenu extends StatelessWidget {
+  const _TurnEconomyModeMenu({
+    required this.value,
+    required this.onSelected,
+    this.compact = false,
+  });
+
+  final String value;
+  final ValueChanged<String> onSelected;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final normalized = normalizeTurnEconomyMode(value);
+    final color = turnEconomyModeColor(normalized);
+    final controlColor =
+        context.tcPalette.darkPanels ? color : context.tcPalette.text;
+    return PopupMenuButton<String>(
+      tooltip: 'Turn economy mode',
+      color: context.tcPalette.surface,
+      onSelected: onSelected,
+      itemBuilder: (context) => turnEconomyModeOptions.map((mode) {
+        final selected = normalized == mode;
+        final optionColor = turnEconomyModeColor(mode);
+        return PopupMenuItem<String>(
+          value: mode,
+          child: Row(
+            children: [
+              Icon(turnEconomyModeIcon(mode), color: optionColor, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      turnEconomyModeLabel(mode),
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 13,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                    Text(
+                      turnEconomyModeDescription(mode),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected) Icon(Icons.check, color: optionColor, size: 16),
+            ],
+          ),
+        );
+      }).toList(),
+      child: compact
+          ? Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: context.tcPalette.darkPanels
+                    ? Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface)
+                    : Colors.transparent,
+                shape: BoxShape.circle,
+                border: Border.all(color: context.tcPalette.line),
+              ),
+              child: Icon(
+                turnEconomyModeIcon(normalized),
+                color: controlColor,
+                size: 14,
+              ),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  turnEconomyModeIcon(normalized),
+                  color: controlColor,
+                  size: 14,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  turnEconomyModeShortLabel(normalized),
+                  style: TextStyle(
+                    color: controlColor,
+                    fontWeight: tcAppFontWeight,
+                    fontSize: 11,
+                  ),
+                ),
+                Icon(Icons.expand_more, color: controlColor, size: 13),
+              ],
+            ),
+    );
+  }
+}
+
 class _ComposerGitBranch extends StatelessWidget {
   const _ComposerGitBranch({
     required this.status,

@@ -10,6 +10,24 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+func TestCanonicalChatHistoryIDStripsRotatedSuffixes(t *testing.T) {
+	cases := map[string]string{
+		"chat-a.jsonl":                   "chat-a",
+		"chat-a.json":                    "chat-a",
+		"chat-a.rot-1778559248735.jsonl": "chat-a",
+		"chat-a.rot-1778559248735":       "chat-a",
+		"chat-a.r0001.jsonl":             "chat-a",
+		"chat-a.r0001":                   "chat-a",
+		"chat-a.r12.jsonl":               "chat-a",
+		" chat-a.r12.jsonl ":             "chat-a",
+	}
+	for input, want := range cases {
+		if got := canonicalChatHistoryID(input); got != want {
+			t.Fatalf("canonicalChatHistoryID(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 // TestChatHistoryDTOFromSessionUsesLatestUserMessagePreview verifies the behavior covered by
 // chat history dto from session uses latest user message preview.
 func TestChatHistoryDTOFromSessionUsesLatestUserMessagePreview(t *testing.T) {
