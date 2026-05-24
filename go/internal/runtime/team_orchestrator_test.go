@@ -223,6 +223,54 @@ func TestTeamOrchestrateRetriesExistingTeam(t *testing.T) {
 	}
 }
 
+// TestTeamOrchestrateRetriesStaleActiveOrchestration verifies a persisted active
+// orchestration record without a live orchestrator does not block explicit retry.
+func TestTeamOrchestrateRetriesStaleActiveOrchestration(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-a", "completed", nil)
+	team := defaultTeamRegistry.Create("retry stale active coordination", []string{"task-a"}, []string{"agent-a"})
+	defaultTeamRegistry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationMerging
+		orchestration.CurrentActivity = "stale merge from previous process"
+		orchestration.WorkspaceDir = "/tmp/stale-workspace"
+	})
+
+	started := make(chan teamOrchestratorOptions, 1)
+	restore := InstallTeamOrchestratorForTest(func(_ context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
+		started <- opts
+		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+			orchestration.Status = TeamOrchestrationCompleted
+			orchestration.CurrentActivity = "coordination complete"
+			orchestration.ResultSummary = "retried stale active orchestration"
+		})
+	})
+	defer restore()
+
+	raw, err := handleTeamOrchestrateBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_orchestrate failed: %v", err)
+	}
+	var snapshot teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
+		t.Fatalf("team_orchestrate output should decode: %v; output=%s", err, raw)
+	}
+	if snapshot.Orchestration == nil {
+		t.Fatalf("team_orchestrate should return orchestration snapshot, got nil output=%s", raw)
+	}
+	if snapshot.Orchestration.CurrentActivity == "stale merge from previous process" {
+		t.Fatalf("team_orchestrate should restart stale active orchestration, output=%s", raw)
+	}
+	select {
+	case opts := <-started:
+		if opts.WorkspaceDir != "/tmp/stale-workspace" || !opts.Enabled {
+			t.Fatalf("orchestrator opts = %+v", opts)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for stale active retry orchestrator")
+	}
+}
+
 // TestTeamOrchestratorSpawnsBackupAgentForFailedLane verifies the behavior covered by team
 // orchestrator spawns backup agent for failed lane.
 func TestTeamOrchestratorSpawnsBackupAgentForFailedLane(t *testing.T) {

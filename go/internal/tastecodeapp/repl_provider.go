@@ -25,7 +25,7 @@ func replTUIProviderInfo(cfg *config.RuntimeConfig, client *api.Client) *tui.Bub
 	return &tui.BubbleREPLProviderInfo{
 		Model:      client.Model(),
 		Provider:   provider,
-		ContextMax: contextWindowMaxForModel(client.Model()),
+		ContextMax: contextWindowMaxForClient(client),
 	}
 }
 

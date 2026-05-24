@@ -27,6 +27,17 @@ const MaxReadSize = 10 * 1024 * 1024
 // Maximum file size that can be written (10 MB).
 const MaxWriteSize = 10 * 1024 * 1024
 
+const (
+	defaultReadFileSoftLineLimit              = 400
+	defaultReadFileSoftCharLimit              = 64 * 1024
+	defaultBroadImplementationSearchHeadLimit = 120
+	defaultSearchToolResultBudgetTokens       = 6_000
+	defaultSearchToolResultBudgetChars        = defaultSearchToolResultBudgetTokens * 4
+	defaultSearchFilenameBudgetChars          = 4_000
+	defaultSearchContentBudgetChars           = defaultSearchToolResultBudgetChars
+	defaultPatchToolResultLineLimit           = 240
+)
+
 // FileOps handles file read, write, edit, glob, and grep operations.
 type FileOps struct {
 	baseDir           string // workspace root for safety
@@ -79,6 +90,7 @@ type TextFilePayload struct {
 type ReadFileOutput struct {
 	Type string          `json:"type"`
 	File TextFilePayload `json:"file"`
+	Note *string         `json:"note,omitempty"`
 }
 
 // StructuredPatchHunk is a structured patch hunk emitted by write and edit operations.
@@ -94,19 +106,22 @@ type StructuredPatchHunk struct {
 type WriteFileOutput struct {
 	Type            string                `json:"type"`
 	FilePath        string                `json:"filePath"`
-	Content         string                `json:"content"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
-	OriginalFile    *string               `json:"originalFile,omitempty"`
+	ContentBytes    int                   `json:"contentBytes"`
+	OriginalBytes   *int                  `json:"originalBytes,omitempty"`
+	PatchTruncated  bool                  `json:"patchTruncated,omitempty"`
+	PatchLines      int                   `json:"patchLines,omitempty"`
 	GitDiff         interface{}           `json:"gitDiff,omitempty"`
 }
 
 // EditFileOutput is the output envelope for targeted string-replacement edits.
 type EditFileOutput struct {
 	FilePath        string                `json:"filePath"`
-	OldString       string                `json:"oldString"`
-	NewString       string                `json:"newString"`
-	OriginalFile    string                `json:"originalFile"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
+	OriginalBytes   int                   `json:"originalBytes"`
+	UpdatedBytes    int                   `json:"updatedBytes"`
+	PatchTruncated  bool                  `json:"patchTruncated,omitempty"`
+	PatchLines      int                   `json:"patchLines,omitempty"`
 	UserModified    bool                  `json:"userModified"`
 	ReplaceAll      bool                  `json:"replaceAll"`
 	GitDiff         interface{}           `json:"gitDiff,omitempty"`
@@ -200,6 +215,7 @@ func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutpu
 		}
 	}
 
+	explicitRange := offset != nil || limit != nil
 	endIndex := len(lines)
 	if limit != nil {
 		if *limit <= 0 {
@@ -213,6 +229,14 @@ func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutpu
 	}
 	if endIndex < startIndex {
 		endIndex = startIndex
+	}
+	var note *string
+	if !explicitRange {
+		if len(lines)-startIndex > defaultReadFileSoftLineLimit {
+			endIndex = startIndex + defaultReadFileSoftLineLimit
+			note = ptrString(fmt.Sprintf("Large file read was limited to the first %d lines to keep tool output bounded. Re-run read_file with offset and limit to inspect a specific range. Total lines: %d.", defaultReadFileSoftLineLimit, len(lines)))
+		}
+		endIndex, note = limitReadRangeByChars(lines, startIndex, endIndex, len(lines), note)
 	}
 
 	var selected string
@@ -229,7 +253,38 @@ func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutpu
 			StartLine:  startIndex + 1, // 1-indexed
 			TotalLines: len(lines),
 		},
+		Note: note,
 	}, nil
+}
+
+func limitReadRangeByChars(lines []string, startIndex int, endIndex int, totalLines int, existingNote *string) (int, *string) {
+	if startIndex >= endIndex {
+		return endIndex, existingNote
+	}
+	chars := 0
+	limitedEnd := startIndex
+	for i := startIndex; i < endIndex; i++ {
+		next := len(lines[i])
+		if i > startIndex {
+			next++ // newline separator
+		}
+		if limitedEnd > startIndex && chars+next > defaultReadFileSoftCharLimit {
+			break
+		}
+		chars += next
+		limitedEnd = i + 1
+		if chars >= defaultReadFileSoftCharLimit {
+			break
+		}
+	}
+	if limitedEnd == endIndex {
+		return endIndex, existingNote
+	}
+	note := fmt.Sprintf("Large file read was limited to about %d characters to keep tool output bounded. Re-run read_file with offset and limit to inspect a specific range. Returned lines %d-%d of %d.", defaultReadFileSoftCharLimit, startIndex+1, limitedEnd, totalLines)
+	if existingNote != nil && strings.TrimSpace(*existingNote) != "" {
+		note = strings.TrimSpace(*existingNote) + "\n" + note
+	}
+	return limitedEnd, ptrString(note)
 }
 
 // WriteFile writes content to a file with size limits and returns patch metadata.
@@ -264,13 +319,21 @@ func (f *FileOps) WriteFile(path string, content string) (*WriteFileOutput, erro
 
 	isCreate := originalFile == nil
 	patch := makePatch(originalFile, content)
+	patch, patchTruncated, patchLines := compactStructuredPatchForToolResult(patch, defaultPatchToolResultLineLimit)
+	var originalBytes *int
+	if originalFile != nil {
+		n := len(*originalFile)
+		originalBytes = &n
+	}
 
 	return &WriteFileOutput{
 		Type:            map[bool]string{true: "create", false: "update"}[isCreate],
 		FilePath:        absPath,
-		Content:         content,
 		StructuredPatch: patch,
-		OriginalFile:    originalFile,
+		ContentBytes:    len(content),
+		OriginalBytes:   originalBytes,
+		PatchTruncated:  patchTruncated,
+		PatchLines:      patchLines,
 	}, nil
 }
 
@@ -303,19 +366,66 @@ func (f *FileOps) EditFile(path string, oldStr string, newStr string, replaceAll
 	}
 
 	patch := makePatch(&content, newContent)
+	patch, patchTruncated, patchLines := compactStructuredPatchForToolResult(patch, defaultPatchToolResultLineLimit)
 	if err := os.WriteFile(absPath, []byte(newContent), 0o644); err != nil {
 		return nil, fmt.Errorf("write edited file: %w", err)
 	}
 
 	return &EditFileOutput{
 		FilePath:        absPath,
-		OldString:       oldStr,
-		NewString:       newStr,
-		OriginalFile:    content,
 		StructuredPatch: patch,
+		OriginalBytes:   len(content),
+		UpdatedBytes:    len(newContent),
+		PatchTruncated:  patchTruncated,
+		PatchLines:      patchLines,
 		UserModified:    false,
 		ReplaceAll:      replaceAll,
 	}, nil
+}
+
+func compactStructuredPatchForToolResult(patch []StructuredPatchHunk, maxLines int) ([]StructuredPatchHunk, bool, int) {
+	if maxLines <= 0 || len(patch) == 0 {
+		return patch, false, 0
+	}
+	totalLines := 0
+	for _, hunk := range patch {
+		totalLines += len(hunk.Lines)
+	}
+	if totalLines <= maxLines {
+		return patch, false, totalLines
+	}
+
+	perHunk := maxLines / len(patch)
+	if perHunk < 20 {
+		perHunk = 20
+	}
+	compacted := make([]StructuredPatchHunk, 0, len(patch))
+	for _, hunk := range patch {
+		if len(hunk.Lines) <= perHunk {
+			compacted = append(compacted, hunk)
+			continue
+		}
+		head := (perHunk * 2) / 3
+		tail := perHunk - head
+		if head < 1 {
+			head = 1
+		}
+		if tail < 1 {
+			tail = 1
+		}
+		omitted := len(hunk.Lines) - head - tail
+		if omitted < 1 {
+			compacted = append(compacted, hunk)
+			continue
+		}
+		next := hunk
+		next.Lines = make([]string, 0, head+tail+1)
+		next.Lines = append(next.Lines, hunk.Lines[:head]...)
+		next.Lines = append(next.Lines, fmt.Sprintf(" ...[%d patch lines omitted from tool result]... ", omitted))
+		next.Lines = append(next.Lines, hunk.Lines[len(hunk.Lines)-tail:]...)
+		compacted = append(compacted, next)
+	}
+	return compacted, true, totalLines
 }
 
 // GlobFiles returns a list of paths matching the given glob pattern with brace expansion.
@@ -523,8 +633,13 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 
 	// Apply limit and offset
 	headLimit := uint(250)
+	broadImplementationLimit := false
 	if isImplementation {
 		headLimit = 0
+		if input.HeadLimit == nil && isBroadImplementationSearch(input, basePath, f.baseDir) {
+			headLimit = defaultBroadImplementationSearchHeadLimit
+			broadImplementationLimit = true
+		}
 	}
 	if input.HeadLimit != nil && *input.HeadLimit > 0 {
 		headLimit = *input.HeadLimit
@@ -535,9 +650,13 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 	}
 
 	filenames, appliedLimit, appliedOffset := applyLimit(filenames, headLimit, offsetVal)
+	filenames, filenamesCharLimited := limitSearchStringsByCharBudget(filenames, defaultSearchFilenameBudgetChars, "[filenames truncated to stay under search tool budget]")
 	var noMatchNote *string
 	if len(results) == 0 {
 		noMatchNote = ptrString("No matches found. Try a broader pattern, a different path or glob, or a different search intent.")
+	}
+	if filenamesCharLimited {
+		noMatchNote = appendSearchNote(noMatchNote, "Search filenames were truncated to keep the tool result under the 6000-token budget. Rerun with a narrower path, glob, type, symbol, offset, or head_limit to inspect more matches.")
 	}
 
 	// Handle content-like modes separately (applies limit to rendered lines too).
@@ -555,8 +674,15 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 			note = ptrString("No implementation block was detected. Returned matching content lines instead.")
 		}
 		contentLines, climit, coffset := applyLimit(renderedLines, headLimit, offsetVal)
-		if climit != nil && note == nil {
+		if climit != nil && broadImplementationLimit && note == nil {
+			note = ptrString("Broad implementation search was limited by the default head_limit to keep tool output bounded. Rerun with a narrower path, glob, symbol, or explicit head_limit to inspect more implementation bodies.")
+		} else if climit != nil && note == nil {
 			note = ptrString("Implementation output was truncated by head_limit. Increase head_limit or narrow symbol/path/glob to see omitted class or function body lines.")
+		}
+		var contentCharLimited bool
+		contentLines, contentCharLimited = limitSearchStringsByCharBudget(contentLines, defaultSearchContentBudgetChars, "[content truncated to stay under search tool budget]")
+		if contentCharLimited {
+			note = appendSearchNote(note, "Search content was truncated to keep the tool result under the 6000-token budget. Rerun with a narrower path, glob, symbol, context, offset, or head_limit to inspect more matches.")
 		}
 
 		return &GrepSearchOutput{
@@ -578,6 +704,12 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 			allContentLines = append(allContentLines, r.contentLines...)
 		}
 		contentLines, climit, coffset := applyLimit(allContentLines, headLimit, offsetVal)
+		var contentCharLimited bool
+		contentLines, contentCharLimited = limitSearchStringsByCharBudget(contentLines, defaultSearchContentBudgetChars, "[content truncated to stay under search tool budget]")
+		note := noMatchNote
+		if contentCharLimited {
+			note = appendSearchNote(note, "Search content was truncated to keep the tool result under the 6000-token budget. Rerun with a narrower path, glob, context, offset, or head_limit to inspect more matches.")
+		}
 
 		return &GrepSearchOutput{
 			Mode:          &outputMode,
@@ -587,7 +719,7 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 			Content:       ptrString(strings.Join(contentLines, "\n")),
 			AppliedLimit:  climit,
 			AppliedOffset: coffset,
-			Note:          noMatchNote,
+			Note:          note,
 		}, nil
 	}
 
@@ -602,6 +734,38 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 		AppliedOffset: appliedOffset,
 		Note:          noMatchNote,
 	}, nil
+}
+
+func isBroadImplementationSearch(input *GrepSearchInput, basePath string, workspaceRoot string) bool {
+	if input == nil {
+		return false
+	}
+	if input.Symbol != nil && strings.TrimSpace(*input.Symbol) != "" {
+		return false
+	}
+	if input.Glob != nil && strings.TrimSpace(*input.Glob) != "" {
+		return false
+	}
+	if input.FileType != nil && strings.TrimSpace(*input.FileType) != "" {
+		return false
+	}
+	if input.Path == nil || strings.TrimSpace(*input.Path) == "" {
+		return true
+	}
+	root := cleanSearchPath(workspaceRoot)
+	path := cleanSearchPath(basePath)
+	return root != "" && path != "" && root == path
+}
+
+func cleanSearchPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return filepath.Clean(path)
 }
 
 // isBinaryFile checks whether a file appears to contain binary content by examining
@@ -1435,6 +1599,58 @@ func applyLimit(items []string, limit uint, offset uint) ([]string, *uint, *uint
 	return items, appliedLimit, appliedOffset
 }
 
+func limitSearchStringsByCharBudget(items []string, maxChars int, marker string) ([]string, bool) {
+	if len(items) == 0 || maxChars <= 0 {
+		return items, false
+	}
+	var limited []string
+	used := 0
+	for _, item := range items {
+		separatorChars := 0
+		if len(limited) > 0 {
+			separatorChars = 1
+		}
+		itemChars := len([]rune(item))
+		if used+separatorChars+itemChars <= maxChars {
+			limited = append(limited, item)
+			used += separatorChars + itemChars
+			continue
+		}
+
+		remaining := maxChars - used - separatorChars
+		if remaining > 0 {
+			limited = append(limited, truncateSearchStringWithMarker(item, remaining, marker))
+		} else if len(limited) == 0 {
+			limited = append(limited, truncateSearchStringWithMarker(marker, maxChars, ""))
+		}
+		return limited, true
+	}
+	return items, false
+}
+
+func truncateSearchStringWithMarker(value string, maxChars int, marker string) string {
+	if maxChars <= 0 {
+		return ""
+	}
+	valueRunes := []rune(value)
+	marker = strings.TrimSpace(marker)
+	if marker == "" {
+		if len(valueRunes) <= maxChars {
+			return value
+		}
+		return string(valueRunes[:maxChars])
+	}
+	markerRunes := []rune(" " + marker)
+	if len(markerRunes) >= maxChars {
+		return string(markerRunes[:maxChars])
+	}
+	keep := maxChars - len(markerRunes)
+	if keep > len(valueRunes) {
+		keep = len(valueRunes)
+	}
+	return string(valueRunes[:keep]) + string(markerRunes)
+}
+
 // makePatch computes a unified diff between original and updated content.
 func makePatch(original *string, updated string) []StructuredPatchHunk {
 	var origContent string
@@ -1714,6 +1930,17 @@ func firstStringPtr(values ...*string) *string {
 		}
 	}
 	return nil
+}
+
+func appendSearchNote(existing *string, addition string) *string {
+	addition = strings.TrimSpace(addition)
+	if addition == "" {
+		return existing
+	}
+	if existing == nil || strings.TrimSpace(*existing) == "" {
+		return ptrString(addition)
+	}
+	return ptrString(strings.TrimSpace(*existing) + "\n" + addition)
 }
 
 // minInt implements the min int operation.

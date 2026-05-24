@@ -53,7 +53,7 @@ func newRootCommandRegistry(options rootCommandRegistryOptions) *commandspkg.Com
 		Version:             "0.1.2",
 		ModelName:           options.currentClient().Model(),
 		ProviderName:        firstNonEmptyString(providerLabelFromFeature(options.Config.FeatureConfig), options.currentClient().Provider().String()),
-		ContextWindowTokens: contextWindowMaxForModel(options.currentClient().Model()),
+		ContextWindowTokens: contextWindowMaxForClient(options.currentClient()),
 		ActiveSession: func() *session.Session {
 			return options.currentSession()
 		},

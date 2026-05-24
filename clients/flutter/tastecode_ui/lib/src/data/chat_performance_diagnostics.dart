@@ -336,6 +336,7 @@ ChatPerformanceEventKind chatPerformanceEventKindForRuntimeType(String type) {
     case 'heartbeat':
     case 'token_speed':
     case 'tokenSpeed':
+    case 'context':
       return ChatPerformanceEventKind.heartbeat;
     default:
       return ChatPerformanceEventKind.other;

@@ -163,6 +163,12 @@ func TestTeamGetKeepsStatusRunningWhileOrchestrationActive(t *testing.T) {
 		orchestration.Status = TeamOrchestrationMerging
 		orchestration.CurrentActivity = "merging managed worktrees"
 	})
+	_, cancel := context.WithCancel(context.Background())
+	seq := registerTeamOrchestratorCancel(team.TeamID, cancel)
+	defer func() {
+		cancel()
+		unregisterTeamOrchestratorCancel(team.TeamID, seq)
+	}()
 
 	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
 	if err != nil {
@@ -177,6 +183,39 @@ func TestTeamGetKeepsStatusRunningWhileOrchestrationActive(t *testing.T) {
 	}
 	if got.Orchestration == nil || got.Orchestration.Status != TeamOrchestrationMerging.String() {
 		t.Fatalf("team_get should expose orchestration snapshot: %+v output=%s", got.Orchestration, raw)
+	}
+}
+
+// TestTeamGetDoesNotKeepStatusRunningForStaleActiveOrchestration verifies terminal agent
+// lanes are not displayed as running forever when a persisted active orchestration record is
+// stale because no orchestrator is registered in this process.
+func TestTeamGetDoesNotKeepStatusRunningForStaleActiveOrchestration(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-a", "completed", nil)
+	team := defaultTeamRegistry.Create("stale coordination", []string{"task-a"}, []string{"agent-a"})
+	defaultTeamRegistry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationMerging
+		orchestration.CurrentActivity = "stale merge from previous process"
+	})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != TeamCompleted.String() {
+		t.Fatalf("team_get status = %q, want completed when active orchestration is stale and agents are terminal; output=%s", got.Status, raw)
+	}
+	if got.Orchestration == nil || got.Orchestration.Status != TeamOrchestrationMerging.String() {
+		t.Fatalf("team_get should preserve stale orchestration details for diagnosis: %+v output=%s", got.Orchestration, raw)
+	}
+	updated, ok := defaultTeamRegistry.Get(team.TeamID)
+	if !ok || updated.Status != TeamCompleted {
+		t.Fatalf("registry status should update to completed despite stale orchestration, got ok=%v team=%+v", ok, updated)
 	}
 }
 

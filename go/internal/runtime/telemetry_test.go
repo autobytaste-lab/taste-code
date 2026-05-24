@@ -130,6 +130,42 @@ func TestSessionTracerRecordsToolDuration(t *testing.T) {
 	}
 }
 
+// TestSessionTracerRecordsToolResultContext verifies per-tool output context sizing telemetry.
+func TestSessionTracerRecordsToolResultContext(t *testing.T) {
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer("session-1", sink)
+
+	tracer.RecordToolResultContext(4, "read_file", strings.Repeat("x", 4000), strings.Repeat("x", 1000), true)
+
+	events := sink.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	record := events[0].SessionTraceRecord
+	if record == nil || record.Name != "tool_result_context" {
+		t.Fatalf("trace record = %#v, want tool_result_context", record)
+	}
+	if got := record.Attributes["tool_name"]; got != "read_file" {
+		t.Fatalf("tool_name = %v, want read_file", got)
+	}
+	if got := record.Attributes["raw_output_tokens"]; got == nil || got == 0 {
+		t.Fatalf("raw_output_tokens = %v, want nonzero", got)
+	}
+	if got := record.Attributes["provider_output_tokens"]; got == nil || got == 0 {
+		t.Fatalf("provider_output_tokens = %v, want nonzero", got)
+	}
+	if got := record.Attributes["saved_output_tokens"]; got == nil || got == 0 {
+		t.Fatalf("saved_output_tokens = %v, want nonzero", got)
+	}
+	if got := record.Attributes["compacted"]; got != true {
+		t.Fatalf("compacted = %v, want true", got)
+	}
+	ratio, ok := record.Attributes["compaction_ratio"].(float64)
+	if !ok || ratio <= 0 || ratio >= 1 {
+		t.Fatalf("compaction_ratio = %v, want between 0 and 1", record.Attributes["compaction_ratio"])
+	}
+}
+
 // TestSessionTracerRecordsMCPRequestDuration verifies the behavior covered by session tracer
 // records mcp request duration.
 func TestSessionTracerRecordsMCPRequestDuration(t *testing.T) {

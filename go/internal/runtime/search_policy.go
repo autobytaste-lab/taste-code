@@ -26,9 +26,12 @@ type SearchPolicy struct {
 	IncludeGlobs              []string
 	PreferredRoots            []string
 	FileListFirst             bool
+	DefaultHeadLimit          *uint
 	IncludeDefaultSkippedDirs bool
 	Warning                   string
 }
+
+const broadImplementationSearchHeadLimit uint = 120
 
 func BuildSearchPolicy(workspaceRoot, requestedPath, pattern, intent string) SearchPolicy {
 	return BuildSearchPolicyForInput(workspaceRoot, requestedPath, pattern, "", "", intent)
@@ -82,12 +85,21 @@ func BuildSearchPolicyForInputWithOutputMode(workspaceRoot, requestedPath, patte
 		policy.Warning = "Search narrowed with intent=code. Excluded sessions, logs, generated files, build outputs, and dependencies. Use intent=sessions, intent=generated, intent=logs, or intent=all to include those paths."
 	}
 
-	if normalized != SearchIntentAll && strings.TrimSpace(outputMode) != "implementation" && isBroadSearch(pattern, requestedPath, workspaceRoot, globPattern, typeFilter) {
-		policy.FileListFirst = true
-		if policy.Warning != "" {
-			policy.Warning += "\n"
+	if normalized != SearchIntentAll && isBroadSearch(pattern, requestedPath, workspaceRoot, globPattern, typeFilter) {
+		if strings.TrimSpace(outputMode) == "implementation" {
+			limit := broadImplementationSearchHeadLimit
+			policy.DefaultHeadLimit = &limit
+			if policy.Warning != "" {
+				policy.Warning += "\n"
+			}
+			policy.Warning += "Broad workspace-root implementation search detected. Applied a default head_limit to avoid overflowing the context window. Rerun with a narrower path/glob/symbol or an explicit head_limit if more output is needed."
+		} else {
+			policy.FileListFirst = true
+			if policy.Warning != "" {
+				policy.Warning += "\n"
+			}
+			policy.Warning += "Broad workspace-root search detected. Showing file list first to avoid huge noisy output. Rerun with a narrower path, glob, type, or intent=all if line matches are needed."
 		}
-		policy.Warning += "Broad workspace-root search detected. Showing file list first to avoid huge noisy output. Rerun with a narrower path, glob, type, or intent=all if line matches are needed."
 	}
 
 	return policy
@@ -220,6 +232,10 @@ func applySearchPolicyToGrepInput(workspaceRoot string, grepInput *tools.GrepSea
 	if policy.FileListFirst {
 		mode := "files_with_matches"
 		grepInput.OutputMode = &mode
+	}
+	if policy.DefaultHeadLimit != nil && grepInput.HeadLimit == nil {
+		limit := *policy.DefaultHeadLimit
+		grepInput.HeadLimit = &limit
 	}
 	return policy
 }

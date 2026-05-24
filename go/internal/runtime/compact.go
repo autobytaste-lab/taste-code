@@ -15,6 +15,8 @@ const (
 	compactContinuationPreamble    = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
 	compactRecentMessagesNote      = "Recent messages are preserved verbatim."
 	compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
+	maxCompactSummaryHighlights    = 8
+	maxCompactSummaryTimeline      = 6
 )
 
 // CompactionConfig controls when and how a session is compacted.
@@ -477,13 +479,13 @@ func summarizeMessages(messages []types.ConversationMessage) string {
 // mergeCompactSummaries implements the merge compact summaries operation.
 func mergeCompactSummaries(existingSummary string, newSummary string) string {
 	if existingSummary == "" {
-		return newSummary
+		return boundedCompactSummary(newSummary)
 	}
 
-	previousHighlights := extractSummaryHighlights(existingSummary)
+	previousHighlights := limitSummaryHighlights(extractSummaryHighlights(existingSummary), maxCompactSummaryHighlights)
 	newFormatted := FormatCompactSummary(newSummary)
-	newHighlights := extractSummaryHighlights(newFormatted)
-	newTimeline := extractSummaryTimeline(newFormatted)
+	newHighlights := limitSummaryHighlights(extractSummaryHighlights(newFormatted), maxCompactSummaryHighlights)
+	newTimeline := limitSummaryHighlights(extractSummaryTimeline(newFormatted), maxCompactSummaryTimeline)
 
 	lines := []string{"<summary>", "Conversation summary:"}
 	if len(previousHighlights) > 0 {
@@ -505,7 +507,17 @@ func mergeCompactSummaries(existingSummary string, newSummary string) string {
 		}
 	}
 	lines = append(lines, "</summary>")
-	return strings.Join(lines, "\n")
+	return boundedCompactSummary(strings.Join(lines, "\n"))
+}
+
+func boundedCompactSummary(summary string) string {
+	formatted := strings.TrimSpace(FormatCompactSummary(summary))
+	formatted = strings.TrimPrefix(formatted, "Summary:\n")
+	formatted = strings.TrimSpace(formatted)
+	if formatted == "" {
+		return "<summary>No context to summarize.</summary>"
+	}
+	return "<summary>\n" + strings.TrimSpace(CompressSummaryText(formatted)) + "\n</summary>"
 }
 
 // firstTextBlock implements the first text block operation.
@@ -649,7 +661,7 @@ func extractSummaryHighlights(summary string) []string {
 	ingTimeline := false
 	for _, line := range strings.Split(formatted, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || trimmed == "Summary:" || trimmed == "Conversation summary:" {
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
 			continue
 		}
 		if trimmed == "- Key timeline:" {
@@ -684,6 +696,42 @@ func extractSummaryTimeline(summary string) []string {
 		timeline = append(timeline, trimmed)
 	}
 	return timeline
+}
+
+func isSummaryScaffoldLine(line string) bool {
+	switch line {
+	case "<summary>", "</summary>", "Summary:", "Conversation summary:", "- Previously compacted context:", "- Newly compacted context:":
+		return true
+	default:
+		return false
+	}
+}
+
+func limitSummaryHighlights(lines []string, limit int) []string {
+	if limit <= 0 || len(lines) == 0 {
+		return nil
+	}
+	result := make([]string, 0, minInt(len(lines), limit+1))
+	seen := make(map[string]struct{})
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, trimmed)
+		if len(result) >= limit {
+			break
+		}
+	}
+	if remaining := len(lines) - len(result); remaining > 0 && len(result) < limit+1 {
+		result = append(result, fmt.Sprintf("- … %d additional summary line(s) omitted.", remaining))
+	}
+	return result
 }
 
 // truncateSummary implements the truncate summary operation.

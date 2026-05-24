@@ -76,6 +76,32 @@ func (t *SessionTracer) RecordToolFinishedWithDuration(iteration int, toolName s
 	t.recordToolFinished(iteration, toolName, isError, durationMs, "", "", "", "")
 }
 
+// RecordToolResultContext records how much of a tool result is kept in the provider-facing
+// transcript after local/session compaction.
+func (t *SessionTracer) RecordToolResultContext(iteration int, toolName string, rawOutput string, providerOutput string, compacted bool) {
+	if t.sink == nil {
+		return
+	}
+	rawTokens := estimateRuntimeSerializedTokens(rawOutput)
+	providerTokens := estimateRuntimeSerializedTokens(providerOutput)
+	rawBytes := len(rawOutput)
+	providerBytes := len(providerOutput)
+	attrs := map[string]interface{}{
+		"iteration":              iteration,
+		"tool_name":              toolName,
+		"raw_output_bytes":       rawBytes,
+		"provider_output_bytes":  providerBytes,
+		"raw_output_tokens":      rawTokens,
+		"provider_output_tokens": providerTokens,
+		"saved_output_tokens":    max(0, rawTokens-providerTokens),
+		"compacted":              compacted,
+	}
+	if rawTokens > 0 {
+		attrs["compaction_ratio"] = float64(providerTokens) / float64(rawTokens)
+	}
+	t.record("tool_result_context", attrs)
+}
+
 // RecordToolFailedWithDetails records a failed tool execution with local-only
 // diagnostic detail. Raw input and output are useful for monitor debugging and
 // are redacted by the monitor coordinator before storage.

@@ -57,6 +57,9 @@ func TestChatHistoryAPIGroupsNumberedRotatedSessionFamily(t *testing.T) {
 	if item.ChatID != logicalID {
 		t.Fatalf("chatId = %q, want canonical %q", item.ChatID, logicalID)
 	}
+	if item.SessionGroupID != logicalID {
+		t.Fatalf("sessionGroupId = %q, want canonical %q", item.SessionGroupID, logicalID)
+	}
 	if item.Preview != "numbered rotated latest prompt" {
 		t.Fatalf("preview = %q, want latest numbered rotated prompt", item.Preview)
 	}
@@ -106,6 +109,9 @@ func TestChatHistoryAPIGroupsRotatedSessionFamily(t *testing.T) {
 	item := findHistoryItem(t, body.History, logicalID)
 	if item.ChatID != logicalID {
 		t.Fatalf("chatId = %q, want canonical %q", item.ChatID, logicalID)
+	}
+	if item.SessionGroupID != logicalID {
+		t.Fatalf("sessionGroupId = %q, want canonical %q", item.SessionGroupID, logicalID)
 	}
 	if item.MessageCount != 4 || item.UserCount != 2 || item.AssistantCount != 2 {
 		t.Fatalf("counts = messages:%d users:%d assistants:%d, want 4/2/2", item.MessageCount, item.UserCount, item.AssistantCount)

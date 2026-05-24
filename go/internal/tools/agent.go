@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -196,8 +197,29 @@ func CancelAgents(agentIDs []string) int {
 }
 
 const (
-	defaultAgentModel = "gpt-5.5"
+	defaultAgentModel      = "gpt-5.5"
+	agentRunTimeoutEnvVar  = "TASTECODE_AGENT_RUN_TIMEOUT_SECONDS"
+	defaultAgentRunTimeout = 30 * time.Minute
 )
+
+// agentRunTimeout returns the maximum wall-clock duration for a background
+// sub-agent lane. It prevents provider streams or tool loops from leaving team
+// agents permanently in running state. Set TASTECODE_AGENT_RUN_TIMEOUT_SECONDS=0
+// to disable the guard for local debugging.
+func agentRunTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv(agentRunTimeoutEnvVar))
+	if raw == "" {
+		return defaultAgentRunTimeout
+	}
+	seconds, err := strconv.Atoi(raw)
+	if err != nil || seconds < 0 {
+		return defaultAgentRunTimeout
+	}
+	if seconds == 0 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
+}
 
 var reNonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 
@@ -531,7 +553,7 @@ func ClassifyLaneBlockerForRuntime(errMsg string) LaneEventBlocker {
 	if strings.Contains(lower, "permission") || strings.Contains(lower, "access denied") {
 		return LaneEventBlocker{Class: "permission", Message: errMsg}
 	}
-	if strings.Contains(lower, "timeout") {
+	if strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded") {
 		return LaneEventBlocker{Class: "timeout", Message: errMsg}
 	}
 	if strings.Contains(lower, "network") || strings.Contains(lower, "connection") {
@@ -911,7 +933,14 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	s.agents[agentID] = &output
 	s.mu.Unlock()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	baseCtx := context.Background()
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if timeout := agentRunTimeout(); timeout > 0 {
+		ctx, cancel = context.WithTimeout(baseCtx, timeout)
+	} else {
+		ctx, cancel = context.WithCancel(baseCtx)
+	}
 	job := AgentJob{
 		Manifest:     output,
 		Context:      ctx,
@@ -938,6 +967,9 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 			"system_prompt_count": len(job.SystemPrompt),
 		})
 		result := runAgentJob(s, &job)
+		if result == nil && job.Context != nil && job.Context.Err() != nil {
+			result = job.Context.Err()
+		}
 		if result != nil {
 			errMsg := fmt.Sprintf("sub-agent failed: %v", result)
 			agentLaneLog(&job.Manifest, "agent runner failed", "error", errMsg)

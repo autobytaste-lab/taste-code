@@ -84,6 +84,13 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 	result, err = s.cfg.Submit(turnCtx, req.Input, emit)
 	turnSummary := finishTurnGitSnapshot(r.Context(), turnGit)
 	if err != nil {
+		logger.Default().Error("webui.turn_failed", err,
+			"cwd", workspaceRoot,
+			"duration_ms", time.Since(start).Milliseconds(),
+			"context_cause", turnContextCause(turnCtx),
+			"result_output_chars", len(result.Output),
+			"result_tool_count", len(result.Tools),
+		)
 		stopHeartbeat()
 		writer.Flush()
 		if summary := s.drainUIErrorSummary(); summary != nil {
@@ -97,6 +104,14 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	logger.Default().Info("webui.turn_completed",
+		"cwd", workspaceRoot,
+		"duration_ms", time.Since(start).Milliseconds(),
+		"result_output_chars", len(result.Output),
+		"result_output_preview", turnLogTextPreview(result.Output, 240),
+		"result_tool_count", len(result.Tools),
+		"empty_output_after_tools", strings.TrimSpace(result.Output) == "" && len(result.Tools) > 0,
+	)
 	stopHeartbeat()
 	writer.Flush()
 	if summary := s.drainUIErrorSummary(); summary != nil {
@@ -212,6 +227,8 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc
 			"cwd", workspaceRoot,
 			"duration_ms", time.Since(start).Milliseconds(),
 			"context_cause", turnContextCause(turnCtx),
+			"result_output_chars", len(result.Output),
+			"result_tool_count", len(result.Tools),
 		)
 		stopHeartbeat()
 		if summary := s.drainUIErrorSummary(); summary != nil {
@@ -230,6 +247,10 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc
 		"turn_id", turnID,
 		"cwd", workspaceRoot,
 		"duration_ms", time.Since(start).Milliseconds(),
+		"result_output_chars", len(result.Output),
+		"result_output_preview", turnLogTextPreview(result.Output, 240),
+		"result_tool_count", len(result.Tools),
+		"empty_output_after_tools", strings.TrimSpace(result.Output) == "" && len(result.Tools) > 0,
 	)
 	stopHeartbeat()
 	if summary := s.drainUIErrorSummary(); summary != nil {
@@ -1023,4 +1044,16 @@ func (s *Server) registerAsk(reply chan<- string) string {
 	id := fmt.Sprintf("ask-%d", s.nextAskID)
 	s.asks[id] = pendingAsk{Reply: reply}
 	return id
+}
+
+func turnLogTextPreview(text string, maxRunes int) string {
+	trimmed := strings.TrimSpace(strings.Join(strings.Fields(text), " "))
+	if trimmed == "" || maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(trimmed)
+	if len(runes) <= maxRunes {
+		return trimmed
+	}
+	return string(runes[:maxRunes]) + "..."
 }

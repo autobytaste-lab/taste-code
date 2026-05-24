@@ -1082,6 +1082,7 @@ String normalizeTurnEconomyMode(String value) {
     case tcTurnEconomyModeAggressive:
       return tcTurnEconomyModeAggressive;
     case '':
+      return tcTurnEconomyModeOff;
     case tcTurnEconomyModeBalanced:
       return tcTurnEconomyModeBalanced;
     default:

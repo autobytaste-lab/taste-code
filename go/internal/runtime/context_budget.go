@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -9,13 +10,16 @@ import (
 )
 
 const (
-	defaultToolResultContextBudgetTokens = 8_000
-	searchToolResultContextBudgetTokens  = 6_000
-	fileToolResultContextBudgetTokens    = 12_000
-	defaultTextContextBudgetTokens       = 16_000
-	defaultProviderContextTailMessages   = 8
-	minToolResultHeadChars               = 2_000
-	minToolResultTailChars               = 1_000
+	defaultToolResultContextBudgetTokens  = 8_000
+	searchToolResultContextBudgetTokens   = 6_000
+	fileToolResultContextBudgetTokens     = 12_000
+	writeToolInputContextBudgetTokens     = 1_000
+	defaultToolInputContextBudgetTokens   = 2_000
+	defaultTextContextBudgetTokens        = 16_000
+	defaultProviderContextTailMessages    = 8
+	minToolResultHeadChars                = 2_000
+	minToolResultTailChars                = 1_000
+	maxAdaptiveToolResultCompactionPasses = 5
 )
 
 // projectMessagesForProviderContext implements the project messages for provider context operation.
@@ -23,6 +27,15 @@ func projectMessagesForProviderContext(messages []types.ConversationMessage, max
 	projected, changed := messagesForProviderContext(messages)
 	if len(projected) == 0 || maxTokens <= 0 || estimate == nil || estimate(projected) <= maxTokens {
 		return projected, changed
+	}
+
+	adaptive, adaptiveChanged := adaptivelyCompactToolResultsForProviderContext(projected, maxTokens, estimate)
+	if adaptiveChanged {
+		projected = adaptive
+		changed = true
+		if estimate(projected) <= maxTokens {
+			return projected, changed
+		}
 	}
 
 	reduced, reducedChanged := reduceProviderContextToSummaryTail(projected, maxTokens, estimate)
@@ -63,6 +76,82 @@ func toolResultContextBudgetTokens(toolName string) int {
 	default:
 		return defaultToolResultContextBudgetTokens
 	}
+}
+
+// adaptivelyCompactToolResultsForProviderContext shrinks bulky recent tool
+// outputs beyond their normal fixed caps when the active provider budget is
+// still over limit. This keeps tool evidence elastic instead of letting one
+// read/search result consume the whole request.
+func adaptivelyCompactToolResultsForProviderContext(messages []types.ConversationMessage, maxTokens int, estimate func([]types.ConversationMessage) int) ([]types.ConversationMessage, bool) {
+	if len(messages) == 0 || maxTokens <= 0 || estimate == nil || estimate(messages) <= maxTokens {
+		return messages, false
+	}
+	projected := messages
+	changed := false
+	for pass := 0; pass < maxAdaptiveToolResultCompactionPasses && estimate(projected) > maxTokens; pass++ {
+		next, passChanged := compactProviderToolResultsToAdaptivePass(projected, pass)
+		if !passChanged {
+			continue
+		}
+		projected = next
+		changed = true
+	}
+	return projected, changed
+}
+
+func compactProviderToolResultsToAdaptivePass(messages []types.ConversationMessage, pass int) ([]types.ConversationMessage, bool) {
+	var projected []types.ConversationMessage
+	changed := false
+	for i, msg := range messages {
+		var compactedBlocks []types.ContentBlock
+		for j := range msg.Blocks {
+			block := msg.Blocks[j]
+			if block.Type != "tool_result" || block.Output == "" {
+				continue
+			}
+			budget := adaptiveToolResultContextBudgetTokens(block.ToolName, pass)
+			output, ok := compactToolOutput(block.ToolName, block.Output, budget)
+			if !ok {
+				continue
+			}
+			if projected == nil {
+				projected = append([]types.ConversationMessage(nil), messages...)
+			}
+			if compactedBlocks == nil {
+				compactedBlocks = append([]types.ContentBlock(nil), msg.Blocks...)
+			}
+			compactedBlocks[j].Output = output
+			changed = true
+		}
+		if compactedBlocks != nil {
+			compacted := msg
+			compacted.Blocks = compactedBlocks
+			projected[i] = compacted
+		}
+	}
+	if !changed {
+		return messages, false
+	}
+	return projected, true
+}
+
+func adaptiveToolResultContextBudgetTokens(toolName string, pass int) int {
+	if pass < 0 {
+		pass = 0
+	}
+	var tiers []int
+	switch canonicalExecutorToolName(toolName) {
+	case "read_file":
+		tiers = []int{6_000, 3_000, 1_500, 800, 400}
+	case "grep_search", "rg", "glob_search", "web_search", "tool_search", "codebase_explore", "knowledge_graph_search", "knowledge_graph_semantic_search", "knowledge_graph_multi_search", "lsp":
+		tiers = []int{3_000, 1_500, 800, 400, 250}
+	default:
+		tiers = []int{4_000, 2_000, 1_000, 500, 250}
+	}
+	if pass >= len(tiers) {
+		return tiers[len(tiers)-1]
+	}
+	return tiers[pass]
 }
 
 // compactToolOutput implements the compact tool output operation.
@@ -223,6 +312,17 @@ func compactMessageForProviderContext(msg types.ConversationMessage) (types.Conv
 				}
 				compactedBlocks[i].Output = output
 			}
+		case "tool_use":
+			if block.ToolInput == "" {
+				continue
+			}
+			input, ok := compactToolInputForProviderContext(block.ToolName, block.ToolInput, toolInputContextBudgetTokens(block.ToolName))
+			if ok {
+				if compactedBlocks == nil {
+					compactedBlocks = append([]types.ContentBlock(nil), msg.Blocks...)
+				}
+				compactedBlocks[i].ToolInput = input
+			}
 		case "text":
 			if block.Text == "" {
 				continue
@@ -242,6 +342,104 @@ func compactMessageForProviderContext(msg types.ConversationMessage) (types.Conv
 	compacted := msg
 	compacted.Blocks = compactedBlocks
 	return compacted, true
+}
+
+func toolInputContextBudgetTokens(toolName string) int {
+	switch canonicalExecutorToolName(toolName) {
+	case "write_file", "edit_file", "bash", "powershell":
+		return writeToolInputContextBudgetTokens
+	default:
+		return defaultToolInputContextBudgetTokens
+	}
+}
+
+func compactToolInputForProviderContext(toolName, input string, maxTokens int) (string, bool) {
+	if maxTokens <= 0 {
+		maxTokens = defaultToolInputContextBudgetTokens
+	}
+	maxChars := maxTokens * 4
+	if utf8.RuneCountInString(input) <= maxChars {
+		return input, false
+	}
+
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(input), &decoded); err == nil {
+		compacted := compactToolInputJSONValue(toolName, decoded, maxChars)
+		if data, err := json.Marshal(compacted); err == nil && len(data) < len(input) {
+			return string(data), true
+		}
+	}
+
+	note := map[string]interface{}{
+		"_compacted_for_provider_context": true,
+		"tool":                            strings.TrimSpace(toolName),
+		"original_chars":                  utf8.RuneCountInString(input),
+		"note":                            "Historical tool input was compacted after execution to reduce repeated provider context. The local transcript keeps the executed turn, and the paired tool result contains the outcome.",
+	}
+	data, err := json.Marshal(note)
+	if err != nil {
+		return input, false
+	}
+	return string(data), true
+}
+
+func compactToolInputJSONValue(toolName string, value interface{}, maxChars int) interface{} {
+	switch v := value.(type) {
+	case map[string]interface{}:
+		result := make(map[string]interface{}, len(v)+3)
+		for key, item := range v {
+			switch typed := item.(type) {
+			case string:
+				result[key] = compactToolInputJSONString(toolName, key, typed, maxChars)
+			default:
+				result[key] = compactToolInputJSONValue(toolName, typed, maxChars)
+			}
+		}
+		result["_compacted_for_provider_context"] = true
+		return result
+	case []interface{}:
+		result := make([]interface{}, len(v))
+		for i, item := range v {
+			result[i] = compactToolInputJSONValue(toolName, item, maxChars)
+		}
+		return result
+	case string:
+		return compactToolInputJSONString(toolName, "", v, maxChars)
+	default:
+		return value
+	}
+}
+
+func compactToolInputJSONString(toolName, key, value string, maxChars int) string {
+	if value == "" {
+		return value
+	}
+	key = strings.ToLower(strings.TrimSpace(key))
+	shouldCompact := false
+	switch key {
+	case "content", "old_string", "new_string", "oldstring", "newstring", "command", "stdin":
+		shouldCompact = true
+	default:
+		switch canonicalExecutorToolName(toolName) {
+		case "write_file", "edit_file", "bash", "powershell":
+			shouldCompact = utf8.RuneCountInString(value) > maxChars/2
+		}
+	}
+	if !shouldCompact || utf8.RuneCountInString(value) <= maxChars/2 {
+		return value
+	}
+	limit := maxChars / 2
+	if limit < minToolResultHeadChars+minToolResultTailChars {
+		limit = minToolResultHeadChars + minToolResultTailChars
+	}
+	originalChars := utf8.RuneCountInString(value)
+	headChars := (limit * 2) / 3
+	tailChars := limit - headChars
+	if headChars+tailChars >= originalChars {
+		return value
+	}
+	head, tail := splitHeadTailByRunes(value, originalChars, headChars, tailChars)
+	return fmt.Sprintf("[tool input compacted for provider context: original %d chars]\n--- preserved head ---\n%s\n\n--- omitted middle input ---\n\n--- preserved tail ---\n%s", originalChars, head, tail)
 }
 
 // compactTextBlockForProviderContext implements the compact text block for provider context operation.

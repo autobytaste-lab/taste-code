@@ -3922,7 +3922,7 @@ func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 		t.Fatalf("history len = %d, want 1: %+v", len(body.History), body)
 	}
 	item := body.History[0]
-	if item.ChatID != "chat" || item.Title != "Build a project dashboard" || item.Preview != "Add a review panel" || item.TurnCount != 2 || item.UserCount != 2 || item.AssistantCount != 1 || item.MessageCount != 3 || !item.Active {
+	if item.ChatID != "chat" || item.SessionGroupID != "chat" || item.Title != "Build a project dashboard" || item.Preview != "Add a review panel" || item.TurnCount != 2 || item.UserCount != 2 || item.AssistantCount != 1 || item.MessageCount != 3 || !item.Active {
 		t.Fatalf("unexpected chat history item: %+v", item)
 	}
 	if strings.Contains(rec.Body.String(), "session-secret") || strings.Contains(rec.Body.String(), "chat.jsonl") {
@@ -4001,7 +4001,7 @@ func TestChatHistoryDTOFromSummaryUsesPersistedProjection(t *testing.T) {
 	if !ok {
 		t.Fatal("summary projection was not usable")
 	}
-	if dto.ChatID != "session-1778593658340-1" || dto.Title != "Build a useful chat title" || dto.Preview != "Latest user follow-up prompt" {
+	if dto.ChatID != "session-1778593658340-1" || dto.SessionGroupID != "session-1778593658340-1" || dto.Title != "Build a useful chat title" || dto.Preview != "Latest user follow-up prompt" {
 		t.Fatalf("dto = %+v", dto)
 	}
 	if !dto.Active || !dto.Running || dto.Status != "active" || dto.MessageCount != 8 || dto.UserCount != 4 || dto.AssistantCount != 4 {
@@ -4801,6 +4801,9 @@ func TestChatHistoryItemEndpointLoadsMergedRotatedFamily(t *testing.T) {
 	}
 	if body.ChatID != "chat-rotated" {
 		t.Fatalf("chat id = %q, want logical family id", body.ChatID)
+	}
+	if body.SessionGroupID != "chat-rotated" {
+		t.Fatalf("session group id = %q, want logical family id", body.SessionGroupID)
 	}
 	got := make([]string, 0, len(body.Messages))
 	for _, message := range body.Messages {

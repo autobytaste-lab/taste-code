@@ -67,7 +67,7 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 		lastContextWindowEmit = now
 		emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{
 			Used: used,
-			Max:  contextWindowMaxForModel(model),
+			Max:  contextWindowMaxForRuntime(turnRT, model),
 		}})
 	}
 	nonNegativeDuration := func(d time.Duration) time.Duration {

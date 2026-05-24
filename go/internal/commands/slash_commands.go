@@ -204,6 +204,14 @@ func (r *CommandRegistry) SetModelProvider(model string, provider string) {
 	r.ctx.ProviderName = strings.TrimSpace(provider)
 }
 
+// SetContextWindowTokens updates the provider-facing context window exposed to slash commands.
+func (r *CommandRegistry) SetContextWindowTokens(tokens uint32) {
+	if r == nil || r.ctx == nil {
+		return
+	}
+	r.ctx.ContextWindowTokens = tokens
+}
+
 // Register adds a command to the registry.
 func (r *CommandRegistry) Register(cmd *SlashCommand) {
 	r.commands[strings.ToLower(cmd.Name)] = cmd
@@ -5675,7 +5683,7 @@ func (r *CommandRegistry) handleContext(args string, ctx *CommandContext) (strin
 	}
 	used := 0
 	if rt := activeRuntime(ctx); rt != nil {
-		used = rt.EstimatedTokens()
+		used = rt.ProviderContextEstimatedTokens()
 	}
 	limit := ctx.ContextWindowTokens
 	percent := uint32(0)

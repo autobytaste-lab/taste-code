@@ -862,3 +862,62 @@ func TestRunAgentJob_PanicRecovery(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 }
+
+// TestAgentRunTimeoutFailsManifest verifies a hung sub-agent runner is canceled and
+// persisted as failed instead of staying in running forever.
+func TestAgentRunTimeoutFailsManifest(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv(agentRunTimeoutEnvVar, "1")
+
+	started := make(chan struct{})
+	restore := InstallAgentJobRunner(func(_ *AgentStore, job *AgentJob) error {
+		close(started)
+		<-job.Context.Done()
+		return job.Context.Err()
+	})
+	defer restore()
+
+	store := NewAgentStore(tmpDir)
+	out, err := store.ExecuteAgent(AgentInput{
+		Description: "hang test",
+		Prompt:      "wait until timeout",
+	})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+	<-started
+
+	deadline := time.Now().Add(3 * time.Second)
+	var manifest *AgentOutput
+	for time.Now().Before(deadline) {
+		manifest, err = LoadAgentManifestFile(out.ManifestFile)
+		if err != nil {
+			t.Fatalf("load manifest: %v", err)
+		}
+		if manifest.Status == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if manifest == nil || manifest.Status != "failed" {
+		t.Fatalf("agent should fail after timeout, got %+v", manifest)
+	}
+	if manifest.Error == nil || !strings.Contains(*manifest.Error, "context deadline exceeded") {
+		t.Fatalf("manifest error should explain timeout, got %+v", manifest.Error)
+	}
+	if manifest.CompletedAt == nil || *manifest.CompletedAt == "" {
+		t.Fatalf("failed manifest should include completedAt")
+	}
+	if manifest.CurrentBlocker == nil || manifest.CurrentBlocker.Class != "timeout" {
+		t.Fatalf("timeout should be classified, got %+v", manifest.CurrentBlocker)
+	}
+}
+
+// TestAgentRunTimeoutCanBeDisabled verifies the environment override used by tests
+// and local debugging can opt out of the wall-clock guard.
+func TestAgentRunTimeoutCanBeDisabled(t *testing.T) {
+	t.Setenv(agentRunTimeoutEnvVar, "0")
+	if got := agentRunTimeout(); got != 0 {
+		t.Fatalf("agentRunTimeout with disabled env = %s, want 0", got)
+	}
+}

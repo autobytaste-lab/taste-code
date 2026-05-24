@@ -1634,6 +1634,65 @@ func TestContextWindowMaxForUnknownModelDefaultsTo256K(t *testing.T) {
 	}
 }
 
+// TestContextWindowMaxForClientUsesConfiguredEffectiveWindow verifies configured model profile
+// windows drive live context UI instead of the static model fallback.
+func TestContextWindowMaxForClientUsesConfiguredEffectiveWindow(t *testing.T) {
+	model := "custom-openai-model"
+	provider := config.ProviderOpenAI.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:         model,
+					Provider:      provider,
+					ContextWindow: 550_000,
+				},
+			},
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if got := contextWindowMaxForClient(client); got != 550_000 {
+		t.Fatalf("contextWindowMaxForClient = %d, want configured 550000", got)
+	}
+}
+
+// TestContextWindowMaxForClientUsesCompactWindow verifies compactContextWindow remains the
+// provider-facing max when configured.
+func TestContextWindowMaxForClientUsesCompactWindow(t *testing.T) {
+	model := "custom-openai-model"
+	provider := config.ProviderOpenAI.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					Provider:             provider,
+					ContextWindow:        550_000,
+					CompactContextWindow: 128_000,
+				},
+			},
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if got := contextWindowMaxForClient(client); got != 128_000 {
+		t.Fatalf("contextWindowMaxForClient = %d, want compact 128000", got)
+	}
+}
+
 // TestMcpServerConfigsFromConfigIncludesDefaultMCPServers verifies the behavior covered by mcp
 // server configs from config includes default mcp servers.
 func TestMcpServerConfigsFromConfigIncludesDefaultMCPServers(t *testing.T) {

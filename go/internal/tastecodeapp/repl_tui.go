@@ -132,7 +132,7 @@ func tuiContextWindow(rt *runtimepkg.ConversationRuntime, model string) tui.Bubb
 	}
 	return tui.BubbleREPLContextWindow{
 		Used: uint32FromNonNegativeInt(rt.ProviderContextEstimatedTokens()),
-		Max:  contextWindowMaxForModel(model),
+		Max:  contextWindowMaxForRuntime(rt, model),
 	}
 }
 
@@ -158,6 +158,29 @@ func contextWindowMaxForModel(model string) uint32 {
 		return limit.ContextWindowTokens
 	}
 	return defaultUnknownModelContextWindowTokens
+}
+
+// contextWindowMaxForClient returns the actual configured provider-facing
+// context window when a model profile overrides the static model default.
+func contextWindowMaxForClient(client *api.Client) uint32 {
+	if client == nil {
+		return defaultUnknownModelContextWindowTokens
+	}
+	if effective := client.EffectiveContextWindow(); effective > 0 {
+		return effective
+	}
+	return contextWindowMaxForModel(client.Model())
+}
+
+// contextWindowMaxForRuntime returns the actual provider-facing window for a
+// live runtime, falling back to the model registry default.
+func contextWindowMaxForRuntime(rt *runtimepkg.ConversationRuntime, model string) uint32 {
+	if rt != nil {
+		if effective := rt.EffectiveContextWindow(); effective > 0 {
+			return effective
+		}
+	}
+	return contextWindowMaxForModel(model)
 }
 
 const defaultUnknownModelContextWindowTokens uint32 = 256_000

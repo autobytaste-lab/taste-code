@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
@@ -53,6 +54,61 @@ func TestCommandRegistryStatusUsesActiveSession(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("status output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// TestCommandRegistryContextUsesProviderProjectedTokens verifies /context reports the
+// provider-facing projected estimate, not the full stored transcript.
+func TestCommandRegistryContextUsesProviderProjectedTokens(t *testing.T) {
+	model := "custom-openai-model"
+	provider := config.ProviderOpenAI.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					Provider:             provider,
+					ContextWindow:        20_000,
+					CompactContextWindow: 10_000,
+				},
+			},
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("inspect the diff"),
+		types.NewToolResult("toolu_big", "bash", strings.Repeat("diff line\n", 20_000), false),
+	}
+	rt := runtime.New(sess, client)
+	full := rt.EstimatedTokens()
+	projected := rt.ProviderContextEstimatedTokens()
+	if projected >= full {
+		t.Fatalf("projected tokens = %d, want below full %d", projected, full)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{
+		Config:              &cfg.FeatureConfig,
+		ContextWindowTokens: client.EffectiveContextWindow(),
+		ActiveRuntime: func() *runtime.ConversationRuntime {
+			return rt
+		},
+	})
+	out, err := reg.Execute("/context")
+	if err != nil {
+		t.Fatalf("execute /context: %v", err)
+	}
+	if !strings.Contains(out, fmt.Sprintf("Used: %d / 10000", projected)) {
+		t.Fatalf("/context output should use projected tokens %d:\n%s", projected, out)
+	}
+	if strings.Contains(out, fmt.Sprintf("Used: %d /", full)) {
+		t.Fatalf("/context output leaked full transcript estimate %d:\n%s", full, out)
 	}
 }
 

@@ -84,6 +84,30 @@ func TestSearchPolicyDoesNotForceImplementationModeToFileList(t *testing.T) {
 	if input.OutputMode == nil || *input.OutputMode != "implementation" {
 		t.Fatalf("output mode = %v, want implementation", input.OutputMode)
 	}
+	if policy.DefaultHeadLimit == nil || *policy.DefaultHeadLimit != broadImplementationSearchHeadLimit {
+		t.Fatalf("DefaultHeadLimit = %v, want %d", policy.DefaultHeadLimit, broadImplementationSearchHeadLimit)
+	}
+	if input.HeadLimit == nil || *input.HeadLimit != broadImplementationSearchHeadLimit {
+		t.Fatalf("head_limit = %v, want %d", input.HeadLimit, broadImplementationSearchHeadLimit)
+	}
+}
+
+func TestSearchPolicyPreservesExplicitImplementationHeadLimit(t *testing.T) {
+	baseDir := t.TempDir()
+	explicitLimit := uint(7)
+	input := tools.GrepSearchInput{
+		Pattern:    "search",
+		Path:       stringPtr(baseDir),
+		OutputMode: stringPtr("implementation"),
+		HeadLimit:  &explicitLimit,
+	}
+	policy := applySearchPolicyToGrepInput(baseDir, &input)
+	if policy.FileListFirst {
+		t.Fatalf("FileListFirst = true, want false for explicit implementation mode")
+	}
+	if input.HeadLimit == nil || *input.HeadLimit != explicitLimit {
+		t.Fatalf("head_limit = %v, want explicit %d", input.HeadLimit, explicitLimit)
+	}
 }
 
 func TestPromptSearchDefaultsInferImplementationModeFromActionPrompt(t *testing.T) {

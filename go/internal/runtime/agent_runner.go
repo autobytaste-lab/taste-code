@@ -157,10 +157,10 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 			"session_path", sessionPath,
 			"live_conversation_path", liveConversationPath,
 		)
-		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{{
-			Role: "user",
-			Text: compactAgentConversationText(job.Prompt),
-		}})
+		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
+			{Role: "user", Text: compactAgentConversationText(job.Prompt)},
+			{Role: "assistant", Text: "Starting runtime agent…"},
+		})
 	} else {
 		logger.Default().Debug("runtime agent progress tracking limited",
 			"agent_id", job.Manifest.AgentID,
@@ -198,6 +198,9 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		assistantText := streamed.String()
 		if strings.TrimSpace(assistantText) == "" {
 			assistantText = job.Result
+		}
+		if strings.TrimSpace(assistantText) == "" {
+			assistantText = agentActivityPreviewText(job.Manifest.CurrentActivity)
 		}
 		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
 			{Role: "user", Text: compactAgentConversationText(job.Prompt)},
@@ -238,13 +241,16 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 
 	result := strings.TrimSpace(streamed.String())
 	if result == "" {
+		result = strings.TrimSpace(agentTurnSummaryAssistantText(summary))
+	}
+	if result == "" {
 		result = strings.TrimSpace(turnSummaryText(summary))
 	}
 	if result == "" {
 		result = "Agent completed without text output."
 	}
 	job.Result = result
-	writeLivePreview(true)
+	writeAgentFinalConversationPreview(liveConversationPath, job, agentSession, result)
 	updateAgentCurrentActivity(&job.Manifest, "writing result")
 	logger.Default().Debug("runtime agent turn completed",
 		"agent_id", job.Manifest.AgentID,
@@ -263,6 +269,65 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	}
 	logger.Default().Debug("runtime agent wrote result", "agent_id", job.Manifest.AgentID, "output_file", job.Manifest.OutputFile, "result_chars", len(result))
 	return nil
+}
+
+// agentActivityPreviewText turns runtime progress/activity into a visible
+// assistant placeholder so team-agent conversation panes do not look stuck on
+// only the delegated user prompt while the provider is still thinking or waiting.
+func agentActivityPreviewText(activity string) string {
+	activity = strings.TrimSpace(activity)
+	if activity == "" {
+		return "Starting runtime agent…"
+	}
+	return "Agent is " + activity + "…"
+}
+
+// writeAgentFinalConversationPreview persists the final subagent assistant response for
+// team status snapshots. Some providers can complete a turn with assistant text present
+// in the persisted session/turn summary while emitting no text deltas to the stream;
+// relying only on streamed text leaves team subagent details with no assistant message.
+func writeAgentFinalConversationPreview(path string, job *tools.AgentJob, agentSession *session.Session, result string) {
+	path = strings.TrimSpace(path)
+	if path == "" || job == nil {
+		return
+	}
+	lines := make([]teamAgentConversationLine, 0, 2)
+	if prompt := strings.TrimSpace(job.Prompt); prompt != "" {
+		lines = append(lines, teamAgentConversationLine{Role: "user", Text: compactAgentConversationText(prompt)})
+	}
+	assistantText := strings.TrimSpace(result)
+	if agentSession != nil {
+		for i := len(agentSession.Messages) - 1; i >= 0; i-- {
+			msg := agentSession.Messages[i]
+			if msg.Role != types.MessageRoleAssistant {
+				continue
+			}
+			if text := strings.TrimSpace(msg.TextContent()); text != "" {
+				assistantText = text
+				break
+			}
+		}
+	}
+	if assistantText != "" {
+		lines = append(lines, teamAgentConversationLine{Role: "assistant", Text: compactAgentConversationText(assistantText)})
+	}
+	writeAgentLiveConversationPreview(path, lines)
+}
+
+// agentTurnSummaryAssistantText returns the latest assistant text captured in a turn
+// summary. It is intentionally separate from turnSummaryText, which may render a
+// broader operational summary; subagent result/conversation should prefer the model's
+// actual assistant response when streaming deltas were unavailable.
+func agentTurnSummaryAssistantText(summary *types.TurnSummary) string {
+	if summary == nil {
+		return ""
+	}
+	for i := len(summary.AssistantMessages) - 1; i >= 0; i-- {
+		if text := strings.TrimSpace(summary.AssistantMessages[i].TextContent()); text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 // writeAgentLiveConversationPreview implements the write agent live conversation preview operation.

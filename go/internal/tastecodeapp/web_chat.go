@@ -711,7 +711,7 @@ func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot
 		Version:             "0.1.2",
 		ModelName:           client.Model(),
 		ProviderName:        firstNonEmptyString(providerLabelFromFeature(m.Config.FeatureConfig), client.Provider().String()),
-		ContextWindowTokens: contextWindowMaxForModel(client.Model()),
+		ContextWindowTokens: contextWindowMaxForClient(client),
 		ActiveSession: func() *session.Session {
 			return state.session
 		},

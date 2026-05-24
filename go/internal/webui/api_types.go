@@ -627,6 +627,7 @@ type chatHistoryMutationResponse struct {
 
 type chatHistoryDTO struct {
 	ChatID         string         `json:"chatId,omitempty"`
+	SessionGroupID string         `json:"sessionGroupId,omitempty"`
 	Title          string         `json:"title"`
 	Preview        string         `json:"preview,omitempty"`
 	CreatedAt      string         `json:"createdAt,omitempty"`
@@ -643,6 +644,7 @@ type chatHistoryDTO struct {
 
 type chatConversationResponse struct {
 	ChatID           string           `json:"chatId"`
+	SessionGroupID   string           `json:"sessionGroupId,omitempty"`
 	Title            string           `json:"title"`
 	Messages         []chatMessageDTO `json:"messages"`
 	ModelRoute       ChatModelRoute   `json:"modelRoute,omitempty"`

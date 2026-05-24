@@ -226,6 +226,34 @@ void main() {
       ]);
     });
 
+    test('dedupe treats explicit sessionGroupId as one logical chat', () {
+      final base = historyItem(
+        'chat-base',
+        title: 'Base row',
+        updatedAt: DateTime.utc(2026, 5, 10),
+      );
+      final rotated = ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-rotated',
+        'sessionGroupId': 'chat-base',
+        'title': 'Rotated row',
+        'preview': 'latest grouped prompt',
+        'turnCount': 2,
+        'userCount': 2,
+        'assistantCount': 1,
+        'messageCount': 3,
+        'status': 'ready',
+        'updated': '2026-05-18T00:00:00Z',
+        'createdAt': '2026-05-10T00:00:00Z',
+      });
+
+      expect(rotated.sessionGroupId, 'chat-base');
+
+      final deduped = dedupeProjectChatHistory([base, rotated]);
+
+      expect(deduped.map((item) => item.chatId), ['chat-base']);
+      expect(deduped.single.preview, 'latest grouped prompt');
+    });
+
     test('dedupe treats rotated session files as one logical chat', () {
       final base = historyItem(
         'chat-123',
@@ -5004,6 +5032,18 @@ Selected browser element context:
     expect(client.requestBody['dangerouslyDisableSandbox'], isTrue);
     expect(client.requestBody.containsKey('resume'), isFalse);
     expect(client.requestBody.containsKey('afterSeq'), isFalse);
+  });
+
+  test('streamTurn defaults turn economy mode to off', () async {
+    final client = _CaptureTurnStreamClient();
+    final api = TasteCodeApi(
+      baseUrl: 'http://127.0.0.1:1',
+      streamClientFactory: () => client,
+    );
+
+    await api.streamTurn('hello').toList();
+
+    expect(client.requestBody['turnEconomyMode'], tcTurnEconomyModeOff);
   });
 
   test('streamTurn can resume a live chat stream after the last sequence',

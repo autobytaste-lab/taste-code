@@ -75,7 +75,7 @@ func (w *streamWriter) Flush() {
 // streamEventFlushesImmediately implements the stream event flushes immediately operation.
 func streamEventFlushesImmediately(event streamEvent) bool {
 	switch event.Type {
-	case "text", "thinking", "reasoning":
+	case "text", "thinking", "reasoning", "context", "token_speed":
 		return false
 	default:
 		return true

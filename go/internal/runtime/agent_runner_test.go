@@ -14,7 +14,9 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 // installStubAgentRunner implements the install stub agent runner operation.
@@ -110,6 +112,48 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	}
 	if manifest.CurrentActivity != "writing result" && manifest.CurrentActivity != "completed" {
 		t.Fatalf("agent manifest should expose live activity, got %q", manifest.CurrentActivity)
+	}
+}
+
+// TestWriteAgentFinalConversationPreviewUsesPersistedAssistantText verifies final team-agent
+// snapshots include the assistant response even when no streaming text was captured.
+func TestWriteAgentFinalConversationPreviewUsesPersistedAssistantText(t *testing.T) {
+	tmp := t.TempDir()
+	manifestFile := filepath.Join(tmp, "agents", "agent-summary.json")
+	path := filepath.Join(tmp, "agents", "agent-summary.conversation.json")
+	job := &tools.AgentJob{
+		Manifest: tools.AgentOutput{AgentID: "agent-summary", ManifestFile: manifestFile},
+		Prompt:   "inspect the bug",
+	}
+	agentSession := session.New()
+	agentSession.Messages = append(agentSession.Messages,
+		types.NewUserText("inspect the bug"),
+		types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "The subagent found and fixed the missing response."}}),
+	)
+
+	writeAgentFinalConversationPreview(path, job, agentSession, "fallback result should not hide assistant text")
+
+	lines := loadAgentLiveConversationPreview(&job.Manifest)
+	if len(lines) != 2 {
+		t.Fatalf("conversation lines = %+v, want user and assistant", lines)
+	}
+	if lines[0].Role != "user" || !strings.Contains(lines[0].Text, "inspect the bug") {
+		t.Fatalf("unexpected user line: %+v", lines[0])
+	}
+	if lines[1].Role != "assistant" || !strings.Contains(lines[1].Text, "found and fixed") {
+		t.Fatalf("final preview should expose assistant response, got %+v", lines[1])
+	}
+}
+
+// TestAgentTurnSummaryAssistantTextPrefersLatestAssistant verifies non-streaming summaries can
+// still provide the model's final assistant response to team-agent result snapshots.
+func TestAgentTurnSummaryAssistantTextPrefersLatestAssistant(t *testing.T) {
+	summary := &types.TurnSummary{AssistantMessages: []types.ConversationMessage{
+		types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "first draft"}}),
+		types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "final answer"}}),
+	}}
+	if got := agentTurnSummaryAssistantText(summary); got != "final answer" {
+		t.Fatalf("assistant summary text = %q, want final answer", got)
 	}
 }
 
@@ -559,5 +603,39 @@ func TestRuntimeBackedAgentRunnerUsesDefaultUnlimitedIterations(t *testing.T) {
 	}
 	if strings.Contains(source, "WithMaxIterations(") {
 		t.Fatalf("runtime-backed subagents should inherit ConversationRuntime's default unlimited iteration budget; found explicit override in agent_runner.go")
+	}
+}
+
+// TestAgentActivityPreviewTextProvidesAssistantPlaceholder verifies the live
+// conversation can show assistant progress before provider text arrives.
+func TestAgentActivityPreviewTextProvidesAssistantPlaceholder(t *testing.T) {
+	if got := agentActivityPreviewText(""); got != "Starting runtime agent…" {
+		t.Fatalf("empty activity preview = %q", got)
+	}
+	if got := agentActivityPreviewText("requesting model"); got != "Agent is requesting model…" {
+		t.Fatalf("activity preview = %q", got)
+	}
+}
+
+// TestWriteAgentLiveConversationPreviewKeepsPlaceholder verifies the placeholder
+// assistant line is persisted instead of dropping the preview back to user-only.
+func TestWriteAgentLiveConversationPreviewKeepsPlaceholder(t *testing.T) {
+	tmp := t.TempDir()
+	manifestFile := filepath.Join(tmp, "agents", "agent-placeholder.json")
+	path := filepath.Join(tmp, "agents", "agent-placeholder.conversation.json")
+	job := &tools.AgentJob{
+		Manifest: tools.AgentOutput{AgentID: "agent-placeholder", ManifestFile: manifestFile},
+		Prompt:   "do work",
+	}
+	writeAgentLiveConversationPreview(path, []teamAgentConversationLine{
+		{Role: "user", Text: compactAgentConversationText(job.Prompt)},
+		{Role: "assistant", Text: agentActivityPreviewText("starting runtime")},
+	})
+	lines := loadAgentLiveConversationPreview(&job.Manifest)
+	if len(lines) != 2 {
+		t.Fatalf("conversation lines = %+v, want user and assistant placeholder", lines)
+	}
+	if lines[1].Role != "assistant" || !strings.Contains(lines[1].Text, "starting runtime") {
+		t.Fatalf("assistant placeholder missing, got %+v", lines[1])
 	}
 }

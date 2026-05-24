@@ -110,7 +110,7 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 	}
 	var summary *persist.SessionSummary
 	for i := range sessions {
-		if sessions[i].ID == logicalID {
+		if canonicalChatHistoryID(sessions[i].ID) == logicalID {
 			summary = &sessions[i]
 			break
 		}
@@ -133,11 +133,12 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 		title = "Chat history"
 	}
 	return chatConversationResponse{
-		ChatID:        summary.ID,
-		Title:         title,
-		Messages:      chatMessagesFromSession(loaded.Session),
-		ModelRoute:    chatModelRouteFromSession(loaded.Session),
-		LoadedThrough: loadedThrough,
+		ChatID:         canonicalChatHistoryID(summary.ID),
+		SessionGroupID: canonicalChatHistoryID(summary.ID),
+		Title:          title,
+		Messages:       chatMessagesFromSession(loaded.Session),
+		ModelRoute:     chatModelRouteFromSession(loaded.Session),
+		LoadedThrough:  loadedThrough,
 	}, true, nil
 }
 
@@ -523,7 +524,8 @@ func chatHistoryDTOFromSummary(summary persist.SessionSummary) (chatHistoryDTO, 
 		status = "saved"
 	}
 	return chatHistoryDTO{
-		ChatID:         summary.ID,
+		ChatID:         canonicalChatHistoryID(summary.ID),
+		SessionGroupID: canonicalChatHistoryID(summary.ID),
 		Title:          title,
 		Preview:        preview,
 		CreatedAt:      createdAt,
@@ -639,7 +641,8 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 		status = "saved"
 	}
 	return chatHistoryDTO{
-		ChatID:         summary.ID,
+		ChatID:         canonicalChatHistoryID(summary.ID),
+		SessionGroupID: canonicalChatHistoryID(summary.ID),
 		Title:          title,
 		Preview:        preview,
 		CreatedAt:      createdAt,
@@ -691,7 +694,7 @@ func (s *Server) resolveChatHistoryHandle(ctx context.Context, chatID string, wo
 		return persist.SessionHandle{}, false, err
 	}
 	for _, summary := range summaries {
-		if summary.ID == logicalID {
+		if canonicalChatHistoryID(summary.ID) == logicalID {
 			loaded, err := repo.Load(ctx, persist.SessionRef{ID: summary.ID})
 			if err != nil {
 				return persist.SessionHandle{}, false, err

@@ -100,7 +100,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   String _selectedMarkdownArtifactPath = '';
   String _selectedBrowserTabId = '';
   String _selectedPluginTabId = '';
-  String _turnEconomyMode = tcTurnEconomyModeBalanced;
+  String _turnEconomyMode = tcTurnEconomyModeOff;
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;

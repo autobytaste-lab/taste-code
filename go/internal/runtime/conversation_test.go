@@ -908,6 +908,29 @@ func TestRunTurnAdvertisesAllowedToolsOnly(t *testing.T) {
 	}
 }
 
+func TestRuntimeDefaultToolDefinitionsUseCompactCoreSet(t *testing.T) {
+	rt := New(session.New(), newConversationTestClient(t, "http://127.0.0.1"))
+	tools, err := rt.apiToolDefinitionsForSend()
+	if err != nil {
+		t.Fatalf("apiToolDefinitionsForSend: %v", err)
+	}
+	names := make(map[string]bool, len(tools))
+	for _, tool := range tools {
+		names[tool.Name] = true
+	}
+	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "grep_search", "rg", "tool_search", "codebase_explore"} {
+		if !names[expected] {
+			t.Fatalf("default tool set missing %q; names=%v", expected, names)
+		}
+	}
+	if names["video"] || names["voice"] || names["team_create"] || names["browser_start"] {
+		t.Fatalf("default tool set should omit bulky specialized tools; names=%v", names)
+	}
+	if len(tools) >= len(mvpToolSpecs()) {
+		t.Fatalf("default tool set size = %d, want smaller than all built-ins %d", len(tools), len(mvpToolSpecs()))
+	}
+}
+
 // TestRunTurnFiltersHostIncompatibleTools verifies the behavior covered by run turn filters
 // host incompatible tools.
 func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
@@ -1542,10 +1565,13 @@ func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
 	defer server.Close()
 
 	sess := session.New()
+	sink := NewMemoryTelemetrySink()
+	tracer := NewSessionTracer(sess.SessionID, sink)
 	rt := New(sess, newConversationTestClient(t, server.URL),
 		WithToolExecutor(fakeToolExecutor{output: largeOutput}),
 		WithAllowedTools([]string{"read_file"}),
 		WithMaxIterations(3),
+		WithSessionTracer(tracer),
 	)
 	var streamedToolOutput string
 	summary, err := rt.RunTurn(context.Background(), "read big file", WithStreamCallback(func(event types.AssistantEvent) {
@@ -1570,6 +1596,32 @@ func TestRunTurnCompactsLargeToolResultBeforeNextProviderRequest(t *testing.T) {
 	}
 	if strings.Contains(sess.Messages[2].ToolResults()[0].Output, "MIDDLE_SENTINEL_SHOULD_NOT_REPEAT") {
 		t.Fatal("persisted session should store compacted provider-facing tool output")
+	}
+	record := findSessionTraceRecord(sink.Events(), "tool_result_context")
+	if record == nil {
+		t.Fatal("missing tool_result_context trace")
+	}
+	if got := record.Attributes["tool_name"]; got != "read_file" {
+		t.Fatalf("tool_result_context tool_name = %v, want read_file", got)
+	}
+	if got := record.Attributes["compacted"]; got != true {
+		t.Fatalf("tool_result_context compacted = %v, want true", got)
+	}
+	if got := record.Attributes["saved_output_tokens"]; got == nil || got == 0 {
+		t.Fatalf("tool_result_context saved_output_tokens = %v, want nonzero", got)
+	}
+	roundRecord := findTraceFeatureAction(sink.Events(), "turn_loop", "tool_results_appended")
+	if roundRecord == nil {
+		t.Fatal("missing tool_results_appended trace")
+	}
+	if got := roundRecord.Attributes["tool_context_pressure_tool"]; got != "read_file" {
+		t.Fatalf("tool_context_pressure_tool = %v, want read_file", got)
+	}
+	if got := roundRecord.Attributes["tool_context_compacted_results"]; got != 1 {
+		t.Fatalf("tool_context_compacted_results = %v, want 1", got)
+	}
+	if got := roundRecord.Attributes["tool_context_saved_output_tokens"]; got == nil || got == 0 {
+		t.Fatalf("tool_context_saved_output_tokens = %v, want nonzero", got)
 	}
 }
 
@@ -2739,8 +2791,10 @@ func TestExecuteToolUsesStreamsParallelResultsAsTheyComplete(t *testing.T) {
 func TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages(t *testing.T) {
 	longToolOutput := strings.Repeat("tool-line\n", defaultToolResultContextBudgetTokens*5)
 	longUserText := "USER-HEAD\n" + strings.Repeat("user-middle\n", defaultTextContextBudgetTokens*5) + "\nUSER-TAIL"
+	longToolInput := `{"path":"/tmp/large.txt","old_string":"` + strings.Repeat("OLD", writeToolInputContextBudgetTokens*3) + `","new_string":"` + strings.Repeat("NEW", writeToolInputContextBudgetTokens*3) + `"}`
 	messages := []types.ConversationMessage{
 		types.NewUserText(longUserText),
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_1", "edit_file", longToolInput)}),
 		types.NewToolResult("toolu_1", "grep_search", longToolOutput, false),
 	}
 
@@ -2754,20 +2808,29 @@ func TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages(t *tes
 	if got := messages[0].Blocks[0].Text; got != longUserText {
 		t.Fatal("original user text was mutated")
 	}
-	if got := messages[1].Blocks[0].Output; got != longToolOutput {
+	if got := messages[1].Blocks[0].ToolInput; got != longToolInput {
+		t.Fatal("original tool input was mutated")
+	}
+	if got := messages[2].Blocks[0].Output; got != longToolOutput {
 		t.Fatal("original tool output was mutated")
 	}
 	if got := projected[0].Blocks[0].Text; !strings.Contains(got, "[message text compacted for provider context]") || !strings.Contains(got, "USER-HEAD") || !strings.Contains(got, "USER-TAIL") {
 		t.Fatalf("projected user text missing compaction markers/head/tail: %q", got[:min(len(got), 500)])
 	}
-	if got := projected[1].Blocks[0].Output; !strings.Contains(got, "[tool output compacted for provider context]") || !strings.Contains(got, "grep_search") {
+	if got := projected[1].Blocks[0].ToolInput; !strings.Contains(got, "_compacted_for_provider_context") || !strings.Contains(got, "tool input compacted for provider context") {
+		t.Fatalf("projected tool input missing compaction marker: %q", got[:min(len(got), 500)])
+	}
+	if got := projected[2].Blocks[0].Output; !strings.Contains(got, "[tool output compacted for provider context]") || !strings.Contains(got, "grep_search") {
 		t.Fatalf("projected tool output missing compaction marker/tool: %q", got[:min(len(got), 500)])
 	}
 	if len(projected[0].Blocks[0].Text) >= len(longUserText) {
 		t.Fatalf("projected user text length = %d, want less than %d", len(projected[0].Blocks[0].Text), len(longUserText))
 	}
-	if len(projected[1].Blocks[0].Output) >= len(longToolOutput) {
-		t.Fatalf("projected tool output length = %d, want less than %d", len(projected[1].Blocks[0].Output), len(longToolOutput))
+	if len(projected[1].Blocks[0].ToolInput) >= len(longToolInput) {
+		t.Fatalf("projected tool input length = %d, want less than %d", len(projected[1].Blocks[0].ToolInput), len(longToolInput))
+	}
+	if len(projected[2].Blocks[0].Output) >= len(longToolOutput) {
+		t.Fatalf("projected tool output length = %d, want less than %d", len(projected[2].Blocks[0].Output), len(longToolOutput))
 	}
 }
 
@@ -2784,6 +2847,62 @@ func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T)
 	}
 	if len(projected) != len(messages) || projected[0].TextContent() != "small request" || projected[1].TextContent() != "small answer" {
 		t.Fatalf("unexpected projected messages: %#v", projected)
+	}
+}
+
+// TestProjectMessagesForProviderContextAdaptivelyCompactsRecentReadFile verifies recent
+// read_file output can shrink below the normal fixed file budget when the provider window is
+// small and there is no older history to summarize away.
+func TestProjectMessagesForProviderContextAdaptivelyCompactsRecentReadFile(t *testing.T) {
+	largeOutput := "READ-HEAD\n" + strings.Repeat("read-middle\n", fileToolResultContextBudgetTokens*4) + "\nREAD-TAIL"
+	messages := []types.ConversationMessage{
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_read", "read_file", `{"path":"large.txt"}`)}),
+		types.NewToolResult("toolu_read", "read_file", largeOutput, false),
+	}
+	estimate := providerContextTestEstimate
+
+	projected, changed := projectMessagesForProviderContext(messages, 1500, estimate)
+	if !changed {
+		t.Fatal("projectMessagesForProviderContext changed = false, want adaptive compaction")
+	}
+	if got := estimate(projected); got > 1500 {
+		t.Fatalf("projected estimate = %d, want <= 1500", got)
+	}
+	if got := messages[1].ToolResults()[0].Output; got != largeOutput {
+		t.Fatal("original read_file tool result was mutated")
+	}
+	output := projected[1].ToolResults()[0].Output
+	if !strings.Contains(output, "[tool output compacted for provider context]") || !strings.Contains(output, "read_file") {
+		t.Fatalf("projected read_file output missing compaction marker/tool: %q", output[:min(len(output), 500)])
+	}
+	if len(output) >= fileToolResultContextBudgetTokens*4 {
+		t.Fatalf("projected read_file output length = %d, want below fixed file budget chars", len(output))
+	}
+}
+
+// TestProjectMessagesForProviderContextAdaptivelyCompactsRecentSearchResult verifies search
+// tool output can shrink below the normal fixed search budget before the next provider call.
+func TestProjectMessagesForProviderContextAdaptivelyCompactsRecentSearchResult(t *testing.T) {
+	largeOutput := "SEARCH-HEAD\n" + strings.Repeat("match line with context\n", searchToolResultContextBudgetTokens*4) + "\nSEARCH-TAIL"
+	messages := []types.ConversationMessage{
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_search", "grep_search", `{"pattern":"foo","output_mode":"implementation"}`)}),
+		types.NewToolResult("toolu_search", "grep_search", largeOutput, false),
+	}
+	estimate := providerContextTestEstimate
+
+	projected, changed := projectMessagesForProviderContext(messages, 1200, estimate)
+	if !changed {
+		t.Fatal("projectMessagesForProviderContext changed = false, want adaptive compaction")
+	}
+	if got := estimate(projected); got > 1200 {
+		t.Fatalf("projected estimate = %d, want <= 1200", got)
+	}
+	output := projected[1].ToolResults()[0].Output
+	if !strings.Contains(output, "[tool output compacted for provider context]") || !strings.Contains(output, "grep_search") {
+		t.Fatalf("projected search output missing compaction marker/tool: %q", output[:min(len(output), 500)])
+	}
+	if len(output) >= searchToolResultContextBudgetTokens*4 {
+		t.Fatalf("projected search output length = %d, want below fixed search budget chars", len(output))
 	}
 }
 
@@ -2875,6 +2994,18 @@ func TestProjectMessagesForProviderContextKeepsRecentToolPairTogether(t *testing
 			t.Fatalf("projected message %d starts with orphan tool result: %#v", i, msg)
 		}
 	}
+}
+
+func providerContextTestEstimate(messages []types.ConversationMessage) int {
+	total := 0
+	for _, msg := range messages {
+		total += len(msg.TextContent()) / 4
+		for _, block := range msg.Blocks {
+			total += len(block.Output) / 4
+			total += len(block.ToolInput) / 4
+		}
+	}
+	return total
 }
 
 // TestSendStreamMessageUsesProjectedSummaryTailPayload verifies the behavior covered by send
@@ -3111,6 +3242,16 @@ func TestSendStreamMessageRecordsProviderContextCanceledTrace(t *testing.T) {
 
 func traceHasFeatureAction(events []TelemetryEvent, namespace string, action string) bool {
 	return findTraceFeatureAction(events, namespace, action) != nil
+}
+
+func findSessionTraceRecord(events []TelemetryEvent, name string) *SessionTraceRecord {
+	for _, event := range events {
+		record := event.SessionTraceRecord
+		if record != nil && record.Name == name {
+			return record
+		}
+	}
+	return nil
 }
 
 func findTraceFeatureAction(events []TelemetryEvent, namespace string, action string) *SessionTraceRecord {

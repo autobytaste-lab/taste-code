@@ -1188,6 +1188,7 @@ class ConversationStore {
 class ProjectChatHistoryItem {
   ProjectChatHistoryItem({
     required String chatId,
+    String? sessionGroupId,
     required this.title,
     required this.preview,
     required this.turnCount,
@@ -1201,15 +1202,28 @@ class ProjectChatHistoryItem {
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : chatId = canonicalChatHistoryId(chatId),
+        sessionGroupId = canonicalChatHistoryId(
+          sessionGroupId?.trim().isNotEmpty == true ? sessionGroupId! : chatId,
+        ),
         createdAt = createdAt ?? updatedAt ?? DateTime.now(),
         updatedAt = updatedAt ?? createdAt ?? DateTime.now();
 
   factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
     final chatId = canonicalChatHistoryId(_string(json['chatId']));
+    final sessionGroupId = canonicalChatHistoryId(
+      _string(
+        json['sessionGroupId'] ??
+            json['session_group_id'] ??
+            json['groupId'] ??
+            json['group_id'],
+        fallback: chatId,
+      ),
+    );
     final rawTitle = _string(json['title']);
     final preview = _string(json['preview']);
     return ProjectChatHistoryItem(
       chatId: chatId,
+      sessionGroupId: sessionGroupId,
       title: chatHistoryDisplayTitle(
         _isIdentifierHistoryTitle(rawTitle, chatId) ? '' : rawTitle,
         fallback: preview,
@@ -1244,6 +1258,7 @@ class ProjectChatHistoryItem {
     final rawTitle = chat.resolvedTitle;
     return ProjectChatHistoryItem(
       chatId: canonicalChatHistoryId(chat.id),
+      sessionGroupId: canonicalChatHistoryId(chat.id),
       title: chatHistoryDisplayTitle(
         _isIdentifierHistoryTitle(rawTitle, chat.id) ? '' : rawTitle,
         fallback: chat.preview,
@@ -1267,6 +1282,7 @@ class ProjectChatHistoryItem {
         summary.title.trim().isEmpty ? 'Chat history' : summary.title;
     return ProjectChatHistoryItem(
       chatId: canonicalChatHistoryId(summary.chatId),
+      sessionGroupId: canonicalChatHistoryId(summary.chatId),
       title: chatHistoryDisplayTitle(
         _isIdentifierHistoryTitle(rawTitle, summary.chatId) ? '' : rawTitle,
         fallback: summary.preview,
@@ -1286,6 +1302,7 @@ class ProjectChatHistoryItem {
   }
 
   final String chatId;
+  final String sessionGroupId;
   final String title;
   final String preview;
   final int turnCount;
@@ -1306,6 +1323,7 @@ class ProjectChatHistoryItem {
 
   ProjectChatHistoryItem copyWith({
     String? chatId,
+    String? sessionGroupId,
     String? title,
     String? preview,
     int? turnCount,
@@ -1321,6 +1339,7 @@ class ProjectChatHistoryItem {
   }) {
     return ProjectChatHistoryItem(
       chatId: chatId ?? this.chatId,
+      sessionGroupId: sessionGroupId ?? this.sessionGroupId,
       title: title ?? this.title,
       preview: preview ?? this.preview,
       turnCount: turnCount ?? this.turnCount,
@@ -1352,16 +1371,29 @@ class ChatHistoryMutationResult {
 class ProjectChatConversation {
   ProjectChatConversation({
     required String chatId,
+    String? sessionGroupId,
     required this.title,
     required this.messages,
     this.activeSkills = const [],
     this.modelRoute = ChatModelRoute.empty,
     this.loadedThrough = '',
     this.loadedThroughSeq = 0,
-  }) : chatId = canonicalChatHistoryId(chatId);
+  })  : chatId = canonicalChatHistoryId(chatId),
+        sessionGroupId = canonicalChatHistoryId(
+          sessionGroupId?.trim().isNotEmpty == true ? sessionGroupId! : chatId,
+        );
 
   factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
     final chatId = canonicalChatHistoryId(_string(json['chatId']));
+    final sessionGroupId = canonicalChatHistoryId(
+      _string(
+        json['sessionGroupId'] ??
+            json['session_group_id'] ??
+            json['groupId'] ??
+            json['group_id'],
+        fallback: chatId,
+      ),
+    );
     final messages = _list(json['messages'])
         .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
         .where((message) => message.text.trim().isNotEmpty)
@@ -1377,6 +1409,7 @@ class ProjectChatConversation {
         .text;
     return ProjectChatConversation(
       chatId: chatId,
+      sessionGroupId: sessionGroupId,
       title: chatHistoryDisplayTitle(
         _isIdentifierHistoryTitle(rawTitle, chatId) ? '' : rawTitle,
         fallback: fallbackTitle,
@@ -1394,6 +1427,7 @@ class ProjectChatConversation {
   }
 
   final String chatId;
+  final String sessionGroupId;
   final String title;
   final List<ProjectChatMessage> messages;
   final List<ActiveSkillRef> activeSkills;

@@ -379,7 +379,11 @@ List<ProjectChatHistoryItem> filterArchivedChatHistory(
   return dedupeProjectChatHistory([
     for (final item in history)
       if (!archivedLogicalIds.contains(
-        canonicalChatHistoryId(item.chatId),
+        canonicalProjectChatHistoryId(
+          item.sessionGroupId.trim().isNotEmpty
+              ? item.sessionGroupId
+              : item.chatId,
+        ),
       ))
         item,
   ]);
@@ -392,7 +396,9 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
   final firstIndexById = <String, int>{};
   var index = 0;
   for (final item in history) {
-    final id = canonicalChatHistoryId(item.chatId);
+    final id = canonicalProjectChatHistoryId(
+      item.sessionGroupId.trim().isNotEmpty ? item.sessionGroupId : item.chatId,
+    );
     if (id.isEmpty) {
       index++;
       continue;
@@ -1247,7 +1253,7 @@ class QueuedChatInput {
     required this.input,
     required this.displayText,
     required this.attachments,
-    this.turnEconomyMode = tcTurnEconomyModeBalanced,
+    this.turnEconomyMode = tcTurnEconomyModeOff,
   });
 
   final int id;

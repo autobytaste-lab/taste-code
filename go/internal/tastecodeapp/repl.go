@@ -365,6 +365,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						return webui.ProviderSwitchResult{}, err
 					}
 					commandRegistry.SetModelProvider(client.Model(), firstNonEmptyString(providerLabelFromFeature(cfg.FeatureConfig), client.Provider().String()))
+					commandRegistry.SetContextWindowTokens(contextWindowMaxForClient(client))
 					return webui.ProviderSwitchResult{
 						ID:                  result.ID,
 						Label:               result.Label,
@@ -377,7 +378,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 						Local:               result.Local,
 						ConversationDisplay: result.ConversationDisplay,
 						SettingsPath:        result.SettingsPath,
-						ContextMax:          contextWindowMaxForModel(result.Model),
+						ContextMax:          contextWindowMaxForClient(client),
 					}, nil
 				},
 				SetPermissionMode: func(next config.PermissionMode) error {

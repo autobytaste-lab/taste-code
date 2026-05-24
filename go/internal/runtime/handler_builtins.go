@@ -1896,7 +1896,7 @@ func handleTeamOrchestrateBuiltin(input string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("team not found: %s", params.TeamID)
 	}
-	if team.Orchestration != nil && team.Orchestration.Status.IsActive() {
+	if team.Orchestration != nil && team.Orchestration.Status.IsActive() && activeTeamOrchestratorRegistered(team.TeamID) {
 		return toJSON(buildTeamStatusSnapshot(team))
 	}
 	workspaceDir := strings.TrimSpace(params.WorkspaceDir)

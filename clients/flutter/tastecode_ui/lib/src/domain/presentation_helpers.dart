@@ -3231,15 +3231,33 @@ bool runtimeContextDisplayChanged(
   RuntimeContext previous,
   RuntimeContext next,
 ) {
-  if (previous.used != next.used ||
-      previous.max != next.max ||
-      previous.overLimit != next.overLimit) {
+  if (previous.max != next.max || previous.overLimit != next.overLimit) {
     return true;
   }
   if (next.overLimit) {
     return false;
   }
-  return previous.rawUsed != next.rawUsed;
+  if (next.max > 0) {
+    return _contextProgressBucket(previous.used, previous.max) !=
+        _contextProgressBucket(next.used, next.max);
+  }
+
+  // Unknown-window providers only show the used token count. Keep updates coarse
+  // so high-frequency context events cannot rebuild the whole chat on every
+  // small accounting change.
+  return (previous.rawUsed - next.rawUsed).abs() >= 1024;
+}
+
+int _contextProgressBucket(int used, int max) {
+  if (max <= 0) {
+    return 0;
+  }
+  final clampedUsed = displayContextUsed(used: used, max: max);
+  final percentage = ((clampedUsed * 100) ~/ max).clamp(0, 100);
+  // Coarse buckets for large windows to avoid excessive rebuilds.
+  // At 256k, 5% buckets give ~20 bands; at 128k+ use 2%, below that use 1%.
+  final bucketSize = max >= 256000 ? 5 : (max >= 128000 ? 2 : 1);
+  return percentage - (percentage % bucketSize);
 }
 
 String formatRuntimeContextOverLimitNotice(RuntimeContext context) {

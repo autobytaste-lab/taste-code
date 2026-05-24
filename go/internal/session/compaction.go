@@ -12,6 +12,11 @@ import (
 const compactContinuationPreamble = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
 const compactRecentMessagesNote = "Recent messages are preserved verbatim."
 const compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
+const maxCompactSummaryChars = 1200
+const maxCompactSummaryLines = 24
+const maxCompactSummaryLineChars = 160
+const maxCompactSummaryHighlights = 8
+const maxCompactSummaryTimeline = 6
 
 // CompactionConfig controls automatic session compaction behavior.
 // Matches Rust's CompactionConfig: preserve_recent_messages + max_estimated_tokens.
@@ -611,13 +616,13 @@ func getCompactContinuationMessage(summary string, suppressFollowUpQuestions boo
 // Matches Rust: extracts highlights from previous + new, preserves timeline from new.
 func mergeCompactSummaries(existingSummary, newSummary string) string {
 	if existingSummary == "" {
-		return newSummary
+		return boundedCompactSummary(newSummary)
 	}
 
-	previousHighlights := extractSummaryHighlights(existingSummary)
+	previousHighlights := limitSummaryHighlights(extractSummaryHighlights(existingSummary), maxCompactSummaryHighlights)
 	newFormatted := formatCompactSummary(newSummary)
-	newHighlights := extractSummaryHighlights(newFormatted)
-	newTimeline := extractSummaryTimeline(newFormatted)
+	newHighlights := limitSummaryHighlights(extractSummaryHighlights(newFormatted), maxCompactSummaryHighlights)
+	newTimeline := limitSummaryHighlights(extractSummaryTimeline(newFormatted), maxCompactSummaryTimeline)
 
 	var lines []string
 	lines = append(lines, "<summary>")
@@ -645,7 +650,17 @@ func mergeCompactSummaries(existingSummary, newSummary string) string {
 	}
 
 	lines = append(lines, "</summary>")
-	return strings.Join(lines, "\n")
+	return boundedCompactSummary(strings.Join(lines, "\n"))
+}
+
+func boundedCompactSummary(summary string) string {
+	formatted := strings.TrimSpace(formatCompactSummary(summary))
+	formatted = strings.TrimPrefix(formatted, "Summary:\n")
+	formatted = strings.TrimSpace(formatted)
+	if formatted == "" {
+		return "<summary>No context to summarize.</summary>"
+	}
+	return "<summary>\n" + compressCompactSummaryText(formatted) + "\n</summary>"
 }
 
 // extractExistingCompactedSummary extracts the summary from an existing compacted session.
@@ -872,8 +887,8 @@ func extractSummaryHighlights(summary string) []string {
 	inTimeline := false
 
 	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
-		trimmed := strings.TrimRight(line, " \t")
-		if trimmed == "" || trimmed == "Summary:" || trimmed == "Conversation summary:" {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
 			continue
 		}
 		if trimmed == "- Key timeline:" {
@@ -910,6 +925,86 @@ func extractSummaryTimeline(summary string) []string {
 	}
 
 	return lines
+}
+
+func isSummaryScaffoldLine(line string) bool {
+	switch line {
+	case "<summary>", "</summary>", "Summary:", "Conversation summary:", "- Previously compacted context:", "- Newly compacted context:":
+		return true
+	default:
+		return false
+	}
+}
+
+func limitSummaryHighlights(lines []string, limit int) []string {
+	if limit <= 0 || len(lines) == 0 {
+		return nil
+	}
+	capacity := len(lines)
+	if capacity > limit+1 {
+		capacity = limit + 1
+	}
+	result := make([]string, 0, capacity)
+	seen := make(map[string]struct{})
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, trimmed)
+		if len(result) >= limit {
+			break
+		}
+	}
+	if remaining := len(lines) - len(result); remaining > 0 && len(result) < limit+1 {
+		result = append(result, fmt.Sprintf("- … %d additional summary line(s) omitted.", remaining))
+	}
+	return result
+}
+
+func compressCompactSummaryText(summary string) string {
+	seen := make(map[string]struct{})
+	lines := make([]string, 0, maxCompactSummaryLines)
+	for _, raw := range strings.Split(summary, "\n") {
+		line := strings.Join(strings.Fields(raw), " ")
+		if line == "" {
+			continue
+		}
+		line = truncateRunes(line, maxCompactSummaryLineChars)
+		key := strings.ToLower(line)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		candidate := append(append([]string(nil), lines...), line)
+		if len(candidate) > maxCompactSummaryLines || len([]rune(strings.Join(candidate, "\n"))) > maxCompactSummaryChars {
+			break
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return truncateRunes(summary, maxCompactSummaryChars)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func truncateRunes(text string, maxChars int) string {
+	if maxChars <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= maxChars {
+		return text
+	}
+	if maxChars == 1 {
+		return "…"
+	}
+	return string(runes[:maxChars-1]) + "…"
 }
 
 // Utility functions.

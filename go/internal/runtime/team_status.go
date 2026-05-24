@@ -210,7 +210,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 	}
 
 	orchestration := buildTeamOrchestrationSnapshot(team.Orchestration)
-	status := aggregateTeamStatusWithOrchestration(team.Status, summary, team.Orchestration)
+	status := aggregateTeamStatusWithOrchestration(team.TeamID, team.Status, summary, team.Orchestration)
 	logger.Default().Debug("team_status snapshot built",
 		"team_id", team.TeamID,
 		"stored_status", team.Status.String(),
@@ -493,12 +493,15 @@ func aggregateTeamStatus(current TeamStatus, summary teamStatusSummary) TeamStat
 
 // aggregateTeamStatusWithOrchestration implements the aggregate team status with orchestration
 // operation.
-func aggregateTeamStatusWithOrchestration(current TeamStatus, summary teamStatusSummary, orchestration *TeamOrchestration) TeamStatus {
+func aggregateTeamStatusWithOrchestration(teamID string, current TeamStatus, summary teamStatusSummary, orchestration *TeamOrchestration) TeamStatus {
 	status := aggregateTeamStatus(current, summary)
 	if orchestration == nil {
 		return status
 	}
 	if orchestration.Status.IsActive() {
+		if (status == TeamCompleted || status == TeamFailed) && !activeTeamOrchestratorRegistered(teamID) {
+			return status
+		}
 		return TeamRunning
 	}
 	if orchestration.Status == TeamOrchestrationFailed {
@@ -511,6 +514,21 @@ func aggregateTeamStatusWithOrchestration(current TeamStatus, summary teamStatus
 		return TeamCompleted
 	}
 	return status
+}
+
+// activeTeamOrchestratorRegistered reports whether this process still has a live
+// orchestrator cancel hook for the team. Persisted teams can contain stale active
+// orchestration statuses after a process restart or orchestrator crash; those stale
+// records must not keep terminal agent lanes displayed as running forever.
+func activeTeamOrchestratorRegistered(teamID string) bool {
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return false
+	}
+	teamOrchestratorCancelMu.Lock()
+	defer teamOrchestratorCancelMu.Unlock()
+	entry, ok := teamOrchestratorCancels[teamID]
+	return ok && entry.cancel != nil
 }
 
 // normalizeTeamAgentStatus implements the normalize team agent status operation.
