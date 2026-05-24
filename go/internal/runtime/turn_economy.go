@@ -184,7 +184,7 @@ func (p TurnEconomyPolicy) FinalAnswerNudge(state *TurnEconomyTurnState) string 
 }
 
 func (p TurnEconomyPolicy) FinalAnswerNudgeForPrompt(state *TurnEconomyTurnState, prompt string) string {
-	if state == nil || state.FinalAnswerNudgeSent || !state.UsefulEvidenceObserved {
+	if !p.Enabled() || state == nil || state.FinalAnswerNudgeSent || !state.UsefulEvidenceObserved {
 		return ""
 	}
 	if turnEconomyPromptNeedsImplementation(prompt) {
@@ -193,8 +193,6 @@ func (p TurnEconomyPolicy) FinalAnswerNudgeForPrompt(state *TurnEconomyTurnState
 	}
 	var nudge string
 	switch p.mode {
-	case TurnEconomyOff:
-		return ""
 	case TurnEconomyConservative:
 		nudge = "Turn economy: If the evidence is sufficient, synthesize the final answer now. If a specific fact is missing, ask one focused follow-up instead of broad exploration."
 	case TurnEconomyAggressive:

@@ -294,13 +294,20 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
   void _syncReusableChatModelRouteWithProviderManager() {
     final route = _currentGlobalModelRoute();
     _setHomeState(() {
-      for (final chat in _chats) {
-        if (chat.isReusableEmptyChat) {
-          chat.modelRoute = route;
-        }
-      }
+      _syncChatModelRoutesForCurrentProvider(route, includeOpenChats: true);
       _status = 'provider settings saved';
     });
+  }
+
+  void _syncChatModelRoutesForCurrentProvider(
+    ChatModelRoute route, {
+    required bool includeOpenChats,
+  }) {
+    for (final chat in _chats) {
+      if (chat.isReusableEmptyChat || (includeOpenChats && !chat.busy)) {
+        chat.modelRoute = route;
+      }
+    }
   }
 
   String get _activePermissionMode {
@@ -471,7 +478,16 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         baseUrl: choice.baseUrl,
         openAIAPI: choice.openAIAPI,
         auth: choice.auth,
-        apiKeyEnv: choice.apiKeyEnv,
+        apiKeyEnv: firstNonEmpty([
+          choice.apiKeyEnv,
+          defaultProviderApiKeyEnv(
+            id: choice.id,
+            label: choice.label,
+            type: choice.type,
+            provider: choice.provider,
+            baseUrl: choice.baseUrl,
+          ),
+        ]),
         model: choice.model,
       ),
     );
@@ -531,6 +547,10 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         _providerChoices = markActiveProviderChoice(
           _providerChoices,
           provider.id.isEmpty ? choice.id : provider.id,
+        );
+        _syncChatModelRoutesForCurrentProvider(
+          _currentGlobalModelRoute(),
+          includeOpenChats: true,
         );
         _modelChoices = models;
         _providerLoading = false;

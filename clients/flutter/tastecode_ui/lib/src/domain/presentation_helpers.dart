@@ -3227,6 +3227,21 @@ String formatContextUsage({
   return '${formatContextTokens(clamped)}$suffix';
 }
 
+bool runtimeContextDisplayChanged(
+  RuntimeContext previous,
+  RuntimeContext next,
+) {
+  if (previous.used != next.used ||
+      previous.max != next.max ||
+      previous.overLimit != next.overLimit) {
+    return true;
+  }
+  if (next.overLimit) {
+    return false;
+  }
+  return previous.rawUsed != next.rawUsed;
+}
+
 String formatRuntimeContextOverLimitNotice(RuntimeContext context) {
   if (!context.overLimit || context.max <= 0) {
     return '';

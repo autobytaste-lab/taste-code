@@ -428,7 +428,9 @@ class ChatPerformanceGovernor {
     final notifySummaries = !chatActive ||
         terminal ||
         eventKind == ChatPerformanceEventKind.ask ||
-        (progress && !highPressureProgress);
+        (progress &&
+            eventKind != ChatPerformanceEventKind.text &&
+            !highPressureProgress);
     final delay = terminal
         ? Duration.zero
         : _boundedDelay(policyDecision.streamFlushDelay);
@@ -484,11 +486,11 @@ class ChatPerformanceGovernor {
     switch (eventKind) {
       case ChatPerformanceEventKind.tool:
       case ChatPerformanceEventKind.reasoning:
+      case ChatPerformanceEventKind.text:
       case ChatPerformanceEventKind.compaction:
       case ChatPerformanceEventKind.heartbeat:
       case ChatPerformanceEventKind.other:
         return true;
-      case ChatPerformanceEventKind.text:
       case ChatPerformanceEventKind.ask:
       case ChatPerformanceEventKind.done:
       case ChatPerformanceEventKind.error:
@@ -501,11 +503,11 @@ class ChatPerformanceGovernor {
     switch (eventKind) {
       case ChatPerformanceEventKind.tool:
       case ChatPerformanceEventKind.reasoning:
+      case ChatPerformanceEventKind.text:
       case ChatPerformanceEventKind.compaction:
       case ChatPerformanceEventKind.heartbeat:
       case ChatPerformanceEventKind.other:
         return true;
-      case ChatPerformanceEventKind.text:
       case ChatPerformanceEventKind.ask:
       case ChatPerformanceEventKind.done:
       case ChatPerformanceEventKind.error:

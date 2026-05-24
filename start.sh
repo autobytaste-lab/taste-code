@@ -2,14 +2,16 @@
 set -euo pipefail
 
 # Start the TasteCode runtime server and Flutter client together.
+# Optionally start Grafana + Prometheus for runtime monitoring.
 #
 # Usage:
-#   ./start.sh [--host HOST] [--port PORT] [--client macos|web] [--tunnel|--no-tunnel] [--] [extra client args]
+#   ./start.sh [--host HOST] [--port PORT] [--client macos|web] [--tunnel|--no-tunnel] [--grafana|--no-grafana] [--] [extra client args]
 #
 # Examples:
 #   ./start.sh
 #   ./start.sh --port 9876
 #   ./start.sh --client web
+#   ./start.sh --grafana
 #   ./start.sh -- --debug
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,6 +23,12 @@ HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 PORT="${TASTECODE_WEB_PORT:-8765}"
 CLIENT="${TASTECODE_START_CLIENT:-macos}"
 TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-off}"
+GRAFANA_MODE="${TASTECODE_GRAFANA_MODE:-auto}"
+COMPOSE_FILE="$ROOT_DIR/deploy/monitor/prometheus.compose.yml"
+GRAFANA_HOST="${TASTECODE_GRAFANA_HOST:-127.0.0.1}"
+GRAFANA_PORT="${TASTECODE_GRAFANA_PORT:-3000}"
+PROMETHEUS_HOST="${TASTECODE_PROMETHEUS_HOST:-127.0.0.1}"
+PROMETHEUS_PORT="${TASTECODE_PROMETHEUS_PORT:-9090}"
 SERVER_ARGS=()
 CLIENT_ARGS=()
 SERVER_PID=""
@@ -40,12 +48,19 @@ Options:
   --client web         Start Flutter web client instead.
   --tunnel             Enable server.sh Cloudflare tunnel mode.
   --no-tunnel          Disable server.sh tunnel mode. Default.
+  --grafana            Start Grafana + Prometheus via Docker Compose.
+  --no-grafana         Skip Grafana + Prometheus.
   -h, --help           Show this help.
 
 Environment:
-  TASTECODE_WEB_HOST       Default host override.
-  TASTECODE_WEB_PORT       Default port override.
-  TASTECODE_START_CLIENT   macos or web.
+  TASTECODE_WEB_HOST         Default host override.
+  TASTECODE_WEB_PORT         Default port override.
+  TASTECODE_START_CLIENT     macos or web.
+  TASTECODE_GRAFANA_MODE     auto, on, or off for Grafana/Prometheus.
+  TASTECODE_GRAFANA_HOST     Grafana bind host. Default: 127.0.0.1
+  TASTECODE_GRAFANA_PORT     Grafana bind port. Default: 3000
+  TASTECODE_PROMETHEUS_HOST  Prometheus bind host. Default: 127.0.0.1
+  TASTECODE_PROMETHEUS_PORT  Prometheus bind port. Default: 9090
 
 Any arguments after -- are forwarded to the selected client script.
 EOF
@@ -86,6 +101,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-tunnel|--local-only)
       TUNNEL_MODE="off"
+      shift
+      ;;
+    --grafana)
+      GRAFANA_MODE="on"
+      shift
+      ;;
+    --no-grafana)
+      GRAFANA_MODE="off"
       shift
       ;;
     --help|-h)
@@ -225,6 +248,108 @@ wait_for_api() {
     sleep 1
   done
 }
+
+port_open() {
+  local host="$1"
+  local port="$2"
+  python3 - "$host" "$port" <<'PY'
+import socket
+import sys
+
+host = sys.argv[1]
+port = int(sys.argv[2])
+sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
+sock.settimeout(0.35)
+try:
+    sock.connect((host, port))
+except OSError:
+    sys.exit(1)
+finally:
+    sock.close()
+PY
+}
+
+wait_for_grafana() {
+  local timeout_seconds="${1:-90}"
+  local deadline=$((SECONDS + timeout_seconds))
+
+  while (( SECONDS < deadline )); do
+    if port_open "$GRAFANA_HOST" "$GRAFANA_PORT"; then
+      echo "Grafana is listening on $GRAFANA_HOST:$GRAFANA_PORT"
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo "start.sh: Grafana did not become ready on $GRAFANA_HOST:$GRAFANA_PORT within ${timeout_seconds}s" >&2
+  return 1
+}
+
+start_grafana() {
+  grafana_mode_normalized="$(printf '%s' "$GRAFANA_MODE" | tr '[:upper:]' '[:lower:]')"
+  case "$grafana_mode_normalized" in
+    off|0|false|no|disabled)
+      return 0
+      ;;
+    on|1|true|yes|enabled)
+      GRAFANA_MODE="on"
+      ;;
+    auto|"")
+      GRAFANA_MODE="auto"
+      ;;
+    *)
+      echo "start.sh: invalid TASTECODE_GRAFANA_MODE '$GRAFANA_MODE' (expected auto, on, or off)" >&2
+      exit 1
+      ;;
+  esac
+
+  if ! command -v docker >/dev/null 2>&1; then
+    if [[ "$GRAFANA_MODE" == "on" ]]; then
+      echo "start.sh: docker is required for --grafana but is not available." >&2
+      exit 1
+    fi
+    echo "start.sh: docker not found; skipping Grafana + Prometheus."
+    return 0
+  fi
+
+  if ! docker compose version >/dev/null 2>&1; then
+    if [[ "$GRAFANA_MODE" == "on" ]]; then
+      echo "start.sh: docker compose is required for --grafana but is not available." >&2
+      exit 1
+    fi
+    echo "start.sh: docker compose not available; skipping Grafana + Prometheus."
+    return 0
+  fi
+
+  if [[ ! -f "$COMPOSE_FILE" ]]; then
+    if [[ "$GRAFANA_MODE" == "on" ]]; then
+      echo "start.sh: compose file not found: $COMPOSE_FILE" >&2
+      exit 1
+    fi
+    echo "start.sh: compose file $COMPOSE_FILE not found; skipping Grafana + Prometheus."
+    return 0
+  fi
+
+  if port_open "$GRAFANA_HOST" "$GRAFANA_PORT"; then
+    echo "Grafana already running at http://${GRAFANA_HOST}:${GRAFANA_PORT}"
+    return 0
+  fi
+
+  echo "Starting Grafana + Prometheus via Docker Compose..."
+  if ! docker compose -f "$COMPOSE_FILE" up -d; then
+    echo "start.sh: Docker Compose failed to start Grafana/Prometheus." >&2
+    if [[ "$GRAFANA_MODE" == "on" ]]; then
+      exit 1
+    fi
+    echo "start.sh: continuing without Grafana + Prometheus."
+    return 0
+  fi
+
+  wait_for_grafana || true
+}
+
+echo "Starting Grafana + Prometheus for monitoring..."
+start_grafana
 
 echo "Starting TasteCode server on ${HOST}:${PORT} ..."
 if curl -fsS --max-time 2 "${API_BASE}/api/session" >/dev/null 2>&1; then

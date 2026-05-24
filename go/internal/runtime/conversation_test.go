@@ -22,6 +22,31 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+func TestBuildAssistantMessagePersistsReasoningBlock(t *testing.T) {
+	events := make(chan types.AssistantEvent, 5)
+	events <- types.NewMessageStartEvent()
+	events <- types.NewReasoningDeltaEvent("think ")
+	events <- types.NewReasoningDeltaEvent("carefully")
+	events <- types.NewTextDeltaEvent("final")
+	events <- types.NewMessageStopEvent()
+	close(events)
+
+	runtime := &ConversationRuntime{}
+	message, _, _, err := runtime.buildAssistantMessage(events, nil)
+	if err != nil {
+		t.Fatalf("build assistant message: %v", err)
+	}
+	if len(message.Blocks) != 2 {
+		t.Fatalf("blocks = %#v, want reasoning and text", message.Blocks)
+	}
+	if message.Blocks[0].Type != "reasoning" || message.Blocks[0].Text != "think carefully" {
+		t.Fatalf("reasoning block = %#v", message.Blocks[0])
+	}
+	if message.Blocks[1].Type != "text" || message.Blocks[1].Text != "final" {
+		t.Fatalf("text block = %#v", message.Blocks[1])
+	}
+}
+
 // newConversationTestClient implements the new conversation test client operation.
 func newConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
@@ -331,6 +356,69 @@ func TestRunTurnUsesImplementationNudgeForCodeActionPrompt(t *testing.T) {
 	}
 	if strings.Contains(requests[1], "synthesize the final answer now") {
 		t.Fatalf("implementation prompt received final-answer synthesis nudge:\n%s", requests[1])
+	}
+}
+
+func TestRunTurnTurnEconomyOffDoesNotInjectNudgeAfterToolRound(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requests = append(requests, string(body))
+		w.Header().Set("Content-Type", "text/event-stream")
+		if len(requests) == 1 {
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"read_file","input":{"path":"example.txt"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`,
+				`{"type":"message_stop"}`,
+			)
+			return
+		}
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_2","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done."}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "example.txt"), []byte("evidence"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sink := NewMemoryTelemetrySink()
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(NewToolExecutor(tmp)),
+		WithSessionTracer(NewSessionTracer(sess.SessionID, sink)),
+		WithTurnEconomyConfig(config.TurnEconomyConfig{Mode: "off"}),
+	)
+	if _, err := rt.RunTurn(context.Background(), "let fix it in tastecode"); err != nil {
+		t.Fatalf("RunTurn error: %v", err)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(requests))
+	}
+	for i, request := range requests {
+		if strings.Contains(request, "Turn economy") ||
+			strings.Contains(request, "make the next appropriate code or tool change now") ||
+			strings.Contains(request, "synthesize the final answer now") {
+			t.Fatalf("request %d contains turn economy guidance in off mode:\n%s", i+1, request)
+		}
+	}
+	record := findTraceFeatureAction(sink.Events(), "turn_economy", "mode_selected")
+	if record == nil {
+		t.Fatal("missing turn_economy mode_selected trace")
+	}
+	if got := record.Attributes["mode"]; got != "off" {
+		t.Fatalf("turn economy mode trace = %#v, want off", got)
+	}
+	if got := record.Attributes["enabled"]; got != false {
+		t.Fatalf("turn economy enabled trace = %#v, want false", got)
 	}
 }
 
@@ -1660,6 +1748,34 @@ func TestProviderContextEstimatedTokensUsesProviderProjection(t *testing.T) {
 	}
 }
 
+// TestProviderContextEstimatedTokensForInputProjectsPendingInput verifies pending composer
+// input is estimated after provider-context projection, not added raw on top of an already
+// projected transcript.
+func TestProviderContextEstimatedTokensForInputProjectsPendingInput(t *testing.T) {
+	sess := session.New()
+	body := strings.Repeat("provider preview context pressure ", 3000)
+	for i := 0; i < 12; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old request %d %s", i, body))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{
+			types.NewTextBlock(fmt.Sprintf("old answer %d %s", i, body)),
+		}))
+	}
+	before := sess.MessageCount()
+	rt := New(
+		sess,
+		newConversationTestClientWithCompactWindow(t, "http://127.0.0.1", 64_000),
+	)
+
+	got := rt.ProviderContextEstimatedTokensForInput("latest composer request")
+	threshold := rt.providerWindowCompactionThreshold()
+	if got > threshold {
+		t.Fatalf("preview provider estimate = %d, want <= provider threshold %d", got, threshold)
+	}
+	if sess.MessageCount() != before {
+		t.Fatalf("preview estimate mutated session messages: got %d want %d", sess.MessageCount(), before)
+	}
+}
+
 // TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther verifies the behavior
 // covered by run turn continues after relevance compacted context cannot shrink further.
 func TestRunTurnContinuesAfterRelevanceCompactedContextCannotShrinkFurther(t *testing.T) {
@@ -1935,6 +2051,75 @@ func TestConversationRuntimeMaxTokensUnknownModelUsesProviderFallback(t *testing
 	rt := New(session.New(), client)
 	if rt.maxTokens != int(api.MaxTokensForModel(model)) {
 		t.Fatalf("maxTokens = %d, want provider fallback %d", rt.maxTokens, api.MaxTokensForModel(model))
+	}
+}
+
+func TestConversationRuntimeMaxTokensClampedToCompactContextWindow(t *testing.T) {
+	model := "claude-sonnet-4-20250514"
+	provider := config.ProviderAnthropic.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					Provider:             provider,
+					ContextWindow:        200_000,
+					CompactContextWindow: 64_000,
+				},
+			},
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	rt := New(session.New(), client)
+	if rt.maxTokens != 28_800 {
+		t.Fatalf("maxTokens = %d, want compact-window-safe 28800", rt.maxTokens)
+	}
+	threshold := rt.providerWindowCompactionThreshold()
+	if threshold <= 0 {
+		t.Fatalf("providerWindowCompactionThreshold = %d, want positive", threshold)
+	}
+	if total := threshold + rt.maxTokens; total >= int(client.EffectiveContextWindow()) {
+		t.Fatalf("threshold + maxTokens = %d, want below effective context window %d", total, client.EffectiveContextWindow())
+	}
+}
+
+func TestClampMaxOutputTokensForSmallContextWindow(t *testing.T) {
+	if got := clampMaxOutputTokensForContextWindow(64_000, 8_192); got != 2_096 {
+		t.Fatalf("clamped small-window maxTokens = %d, want 2096", got)
+	}
+	if got := clampMaxOutputTokensForContextWindow(16_000, 256_000); got != 16_000 {
+		t.Fatalf("large-window maxTokens = %d, want unchanged 16000", got)
+	}
+}
+
+func TestProviderRequestOverheadTokensCountsSystemAndTools(t *testing.T) {
+	description := strings.Repeat("tool schema overhead ", 200)
+	overhead := providerRequestOverheadTokens(api.SendOptions{
+		SystemPrompt: strings.Repeat("system overhead ", 200),
+		Tools: []api.ToolDef{{
+			Name:        "large_tool",
+			Description: &description,
+			InputSchema: json.RawMessage(
+				`{"type":"object","properties":{"path":{"type":"string"}}}`,
+			),
+		}},
+		ToolChoice:      &api.ToolChoice{Type: "auto"},
+		ReasoningEffort: "medium",
+	})
+	if overhead <= 0 {
+		t.Fatalf("provider request overhead = %d, want positive", overhead)
+	}
+	if providerRequestOverheadTokens(api.SendOptions{}) != 0 {
+		t.Fatal("empty send options should have no overhead")
 	}
 }
 
@@ -2824,6 +3009,121 @@ func TestSendStreamMessageTimesOutWhenProjectedProviderStreamStalls(t *testing.T
 	if len(messages) >= len(sess.Messages) {
 		t.Fatalf("provider messages = %d, want projected transcript shorter than %d", len(messages), len(sess.Messages))
 	}
+}
+
+func TestProviderNoContentTimeoutDefaultsToWaitForOpenedStream(t *testing.T) {
+	t.Setenv(providerNoContentTimeoutEnvVar, "")
+
+	if got := providerNoContentTimeoutFromEnv(); got != 0 {
+		t.Fatalf("providerNoContentTimeoutFromEnv default = %s, want disabled", got)
+	}
+}
+
+func TestProviderNoContentTimeoutFromEnvOptIn(t *testing.T) {
+	t.Setenv(providerNoContentTimeoutEnvVar, "7")
+
+	if got := providerNoContentTimeoutFromEnv(); got != 7*time.Second {
+		t.Fatalf("providerNoContentTimeoutFromEnv = %s, want 7s", got)
+	}
+}
+
+func TestSendStreamMessageRecordsProviderNoContentTimeoutTrace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	_ = sess.PushUserText("wait for a silent provider")
+	sink := NewMemoryTelemetrySink()
+	rt := New(sess, newConversationTestClient(t, server.URL), WithSessionTracer(NewSessionTracer(sess.SessionID, sink)))
+	rt.emptyStreamRetries = 0
+	rt.providerNoContentTimeout = 10 * time.Millisecond
+
+	_, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, nil)
+	if err == nil {
+		t.Fatal("sendStreamMessage error = nil, want no-content timeout")
+	}
+
+	if !traceHasFeatureAction(sink.Events(), "provider_stream", "opened") {
+		t.Fatal("missing provider_stream opened trace")
+	}
+	if !traceHasFeatureAction(sink.Events(), "provider_stream", "no_content_timeout") {
+		t.Fatal("missing provider_stream no_content_timeout trace")
+	}
+	if !traceHasFeatureAction(sink.Events(), "provider_stream", "no_content_stop") {
+		t.Fatal("missing provider_stream no_content_stop trace")
+	}
+}
+
+func TestSendStreamMessageRecordsProviderContextCanceledTrace(t *testing.T) {
+	requestSeen := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		close(requestSeen)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	_ = sess.PushUserText("wait then cancel")
+	sink := NewMemoryTelemetrySink()
+	rt := New(sess, newConversationTestClient(t, server.URL), WithSessionTracer(NewSessionTracer(sess.SessionID, sink)))
+	rt.emptyStreamRetries = 0
+	rt.providerNoContentTimeout = time.Minute
+
+	ctx, cancel := context.WithCancelCause(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := rt.sendStreamMessage(ctx, "", nil, nil, false, nil)
+		errCh <- err
+	}()
+	select {
+	case <-requestSeen:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for provider request")
+	}
+	cancel(fmt.Errorf("test cancel source"))
+	select {
+	case err := <-errCh:
+		if err != context.Canceled {
+			t.Fatalf("sendStreamMessage error = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for sendStreamMessage to return")
+	}
+
+	record := findTraceFeatureAction(sink.Events(), "provider_stream", "context_canceled")
+	if record == nil {
+		t.Fatal("missing provider_stream context_canceled trace")
+	}
+	if got := record.Attributes["cause"]; got != "test cancel source" {
+		t.Fatalf("cancel cause = %#v, want test cancel source", got)
+	}
+}
+
+func traceHasFeatureAction(events []TelemetryEvent, namespace string, action string) bool {
+	return findTraceFeatureAction(events, namespace, action) != nil
+}
+
+func findTraceFeatureAction(events []TelemetryEvent, namespace string, action string) *SessionTraceRecord {
+	for _, event := range events {
+		record := event.SessionTraceRecord
+		if record == nil || record.Name != "feature_event" {
+			continue
+		}
+		if record.Attributes["namespace"] == namespace && record.Attributes["action"] == action {
+			return record
+		}
+	}
+	return nil
 }
 
 func TestSendStreamMessageProviderNoContentRecoveryContinuesSameAttempt(t *testing.T) {

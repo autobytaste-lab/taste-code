@@ -89,12 +89,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   ChatConversation? _chatById(String id) {
-    final target = id.trim();
+    final target = canonicalChatHistoryId(id);
     if (target.isEmpty) {
       return null;
     }
     for (final chat in _chats) {
-      if (chat.id == target && _chatBelongsToActiveWorkspace(chat)) {
+      if (canonicalChatHistoryId(chat.id) == target &&
+          _chatBelongsToActiveWorkspace(chat)) {
         return chat;
       }
     }
@@ -102,12 +103,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   ChatConversation? _chatByIdAnyScope(String id) {
-    final target = id.trim();
+    final target = canonicalChatHistoryId(id);
     if (target.isEmpty) {
       return null;
     }
     for (final chat in _chats) {
-      if (chat.id == target) {
+      if (canonicalChatHistoryId(chat.id) == target) {
         return chat;
       }
     }
@@ -115,7 +116,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   ChatConversation? _cachedHistoryChat(String chatId) {
-    final id = chatId.trim();
+    final id = canonicalChatHistoryId(chatId);
     if (id.isEmpty) {
       return null;
     }
@@ -133,14 +134,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   void _openProjectHistory(ProjectChatHistoryItem item) {
-    final chatId = item.chatId.trim();
+    final chatId = canonicalChatHistoryId(item.chatId);
     if (chatId.isNotEmpty) {
       final cached = _cachedHistoryChat(chatId);
       if (cached != null) {
         _setHomeState(() {
           _pluginsPageVisible = false;
           _providerManagerPageVisible = false;
-          final existingIndex = _chats.indexWhere((chat) => chat.id == chatId);
+          final existingIndex = _chats.indexWhere(
+            (chat) => canonicalChatHistoryId(chat.id) == chatId,
+          );
           if (existingIndex >= 0) {
             _chats[existingIndex] = cached;
           } else {
@@ -166,13 +169,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   void _openStandaloneChat(ProjectChatHistoryItem item) {
-    final chatId = item.chatId.trim();
+    final chatId = canonicalChatHistoryId(item.chatId);
     if (chatId.isEmpty) {
       return;
     }
     ChatConversation? chat;
     for (final candidate in _chats) {
-      if (candidate.id == chatId &&
+      if (canonicalChatHistoryId(candidate.id) == chatId &&
           normalizeWorkspacePath(candidate.workspacePath).isEmpty) {
         chat = candidate;
         break;
@@ -191,8 +194,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
-      final existingIndex =
-          _chats.indexWhere((candidate) => candidate.id == chatId);
+      final existingIndex = _chats.indexWhere(
+        (candidate) => canonicalChatHistoryId(candidate.id) == chatId,
+      );
       if (existingIndex >= 0) {
         _chats[existingIndex] = selectedChat;
       } else {
@@ -208,7 +212,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   ChatConversation _ensureHistoryPlaceholder(ProjectChatHistoryItem item) {
-    final chatId = item.chatId.trim();
+    final chatId = canonicalChatHistoryId(item.chatId);
     final existing = _chatById(chatId);
     if (existing != null) {
       return existing;
@@ -243,7 +247,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     ProjectChatHistoryItem item, {
     bool showLoading = true,
   }) async {
-    final chatId = item.chatId.trim();
+    final chatId = canonicalChatHistoryId(item.chatId);
     if (chatId.isEmpty || _hydratingChatIds.contains(chatId)) {
       return;
     }
@@ -286,8 +290,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         duration: DateTime.now().difference(hydrationStartedAt),
       );
       _setHomeState(() {
-        final wasActive = _activeChatId == chatId;
-        final existingIndex = _chats.indexWhere((chat) => chat.id == chatId);
+        final wasActive = canonicalChatHistoryId(_activeChatId) == chatId;
+        final existingIndex = _chats.indexWhere(
+          (chat) => canonicalChatHistoryId(chat.id) == chatId,
+        );
         if (existingIndex >= 0) {
           _chats[existingIndex] = detail.chat;
         } else {
@@ -307,7 +313,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         detail.chat,
         loadedThroughSeq: detail.hydratedThroughSeq,
       );
-      if (_activeChatId == chatId) {
+      if (canonicalChatHistoryId(_activeChatId) == chatId) {
         unawaited(_refreshTodos());
         _scrollToBottom();
         _focusNode.requestFocus();
@@ -317,7 +323,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        final wasActive = _activeChatId == chatId;
+        final wasActive = canonicalChatHistoryId(_activeChatId) == chatId;
         _hydratingChatIds.remove(chatId);
         _chatHydrationErrors[chatId] = error.toString();
         final failed = _chatById(chatId);
@@ -349,7 +355,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   Future<void> _archiveProjectChatHistory(ProjectChatHistoryItem item) async {
-    final chatId = item.chatId.trim();
+    final chatId = canonicalChatHistoryId(item.chatId);
     if (chatId.isEmpty) {
       return;
     }
@@ -562,10 +568,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   int _removeLocalChatHistoryById(String chatId) {
+    final target = canonicalChatHistoryId(chatId);
     var removed = 0;
     final removedChats = <ChatConversation>[];
     _chats.removeWhere((chat) {
-      if (chat.id != chatId ||
+      if (canonicalChatHistoryId(chat.id) != target ||
           !_chatBelongsToActiveWorkspace(chat) ||
           chat.hasLiveWork) {
         return false;
@@ -611,9 +618,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       () => <String>{},
     );
     for (final id in ids) {
-      final trimmed = id.trim();
-      if (trimmed.isNotEmpty) {
-        archived.add(trimmed);
+      final canonical = canonicalChatHistoryId(id);
+      if (canonical.isNotEmpty) {
+        archived.add(canonical);
       }
     }
   }
@@ -697,7 +704,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         continue;
       }
       final item = ProjectChatHistoryItem.fromSummary(summary);
-      byId[item.chatId] = item;
+      byId[canonicalChatHistoryId(item.chatId)] = item;
     }
     for (final chat in _chats) {
       if (normalizeWorkspacePath(chat.workspacePath).isNotEmpty) {
@@ -708,7 +715,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           chat,
           active: _chatIsActive(chat),
         );
-        byId[item.chatId] = item;
+        byId[canonicalChatHistoryId(item.chatId)] = item;
       }
     }
     return sortProjectChatHistoryByCreatedDesc(byId.values);

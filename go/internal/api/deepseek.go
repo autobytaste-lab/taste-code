@@ -99,6 +99,29 @@ func (c *DeepSeekClient) WithRetryPolicy(maxRetries uint32, initialBackoff, maxB
 
 func (c *DeepSeekClient) BaseURL() string { return c.baseURL }
 
+func translateDeepSeekMessage(msg *types.ConversationMessage, model string) []map[string]interface{} {
+	translated := translateMessage(msg, model)
+	if msg == nil || msg.Role != types.MessageRoleAssistant || len(translated) == 0 {
+		return translated
+	}
+	var reasoning strings.Builder
+	for _, block := range msg.Blocks {
+		if block.Type == "reasoning" && block.Text != "" {
+			reasoning.WriteString(block.Text)
+		}
+	}
+	if reasoning.Len() == 0 {
+		return translated
+	}
+	for _, wire := range translated {
+		if wire["role"] == "assistant" {
+			wire["reasoning_content"] = reasoning.String()
+			break
+		}
+	}
+	return translated
+}
+
 func (c *DeepSeekClient) buildChatCompletionRequest(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
 	model := strings.TrimSpace(opts.Model)
 	if model == "" {
@@ -110,7 +133,7 @@ func (c *DeepSeekClient) buildChatCompletionRequest(messages []types.Conversatio
 		msgArray = append(msgArray, map[string]interface{}{"role": "system", "content": opts.SystemPrompt})
 	}
 	for _, msg := range messages {
-		msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
+		msgArray = append(msgArray, translateDeepSeekMessage(&msg, wireModel)...)
 	}
 	msgArray = sanitizeToolMessagePairing(msgArray)
 	if len(msgArray) == 0 {

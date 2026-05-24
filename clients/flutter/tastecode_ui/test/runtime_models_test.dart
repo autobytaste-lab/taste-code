@@ -244,12 +244,12 @@ void main() {
         updatedAt: DateTime.utc(2026, 5, 17),
       );
 
-      expect(canonicalProjectChatHistoryId('chat-123.rot-1.jsonl'), 'chat-123');
+      expect(canonicalChatHistoryId('chat-123.rot-1.jsonl'), 'chat-123');
 
       final deduped = dedupeProjectChatHistory([base, rotated, other]);
 
       expect(deduped.map((item) => item.chatId), [
-        'chat-123.rot-1',
+        'chat-123',
         'chat-456',
       ]);
       expect(deduped.first.preview, 'newer rotated snapshot');
@@ -265,6 +265,85 @@ void main() {
       );
 
       expect(visible.map((item) => item.chatId), ['chat-456']);
+    });
+
+    test('canonicalChatHistoryId strips terminal rotation suffixes', () {
+      final cases = <String, String>{
+        'chat-a.jsonl': 'chat-a',
+        'chat-a.json': 'chat-a',
+        'chat-a.rot-1778559248735.jsonl': 'chat-a',
+        'chat-a.rot-1778559248735': 'chat-a',
+        'chat-a.r0001.jsonl': 'chat-a',
+        'chat-a.r0001': 'chat-a',
+        'chat-a.r12.jsonl': 'chat-a',
+        ' chat-a.r12.jsonl ': 'chat-a',
+        'chat.r0001.notes.jsonl': 'chat.r0001.notes',
+        'chat.rot-1778559248735.notes.jsonl': 'chat.rot-1778559248735.notes',
+        'chat-a.rnotdigits.jsonl': 'chat-a.rnotdigits',
+        'chat-a.rot-notdigits.jsonl': 'chat-a.rot-notdigits',
+      };
+      for (final entry in cases.entries) {
+        expect(canonicalChatHistoryId(entry.key), entry.value,
+            reason: entry.key);
+      }
+    });
+
+    test('mergeProjectChatHistory dedupes rotated ids by canonical id', () {
+      final merged = mergeProjectChatHistory(
+        local: const [],
+        saved: [
+          historyItem(
+            'chat-a',
+            title: 'Base',
+            updatedAt: DateTime.fromMillisecondsSinceEpoch(1000),
+          ),
+          historyItem(
+            'chat-a.r0001',
+            title: 'Rotated one',
+            updatedAt: DateTime.fromMillisecondsSinceEpoch(2000),
+          ),
+          historyItem(
+            'chat-a.rot-1778559248735',
+            title: 'Rotated old',
+            updatedAt: DateTime.fromMillisecondsSinceEpoch(1500),
+          ),
+        ],
+      );
+      expect(merged.map((item) => item.chatId), ['chat-a']);
+      expect(merged.single.title, 'Rotated one');
+    });
+
+    test('filterArchivedChatHistory matches rotated ids by canonical id', () {
+      final visible = filterArchivedChatHistory(
+        [
+          historyItem('chat-a.r0001', title: 'Rotated'),
+          historyItem('chat-b', title: 'Other'),
+        ],
+        {'chat-a'},
+      );
+      expect(visible.map((item) => item.chatId), ['chat-b']);
+    });
+
+    test('projectArchiveNextActiveChatId compares canonical rotated ids', () {
+      final next = projectArchiveNextActiveChatId(
+        archivedChatId: 'chat-a.r0001',
+        activeChatBeforeArchive: 'chat-a',
+        activeChatStillExists: false,
+      );
+      expect(next, isNull);
+    });
+
+    test('ConversationStore detail lookup works with canonical rotated id', () {
+      final store = ConversationStore();
+      final chat = ChatConversation(
+        id: 'chat-a',
+        title: 'Canonical chat',
+        workspacePath: '/tmp/project',
+      )..messages.add(ChatMessage.user('hello'));
+      final detail = ConversationDetail(chat: chat, hydratedThroughSeq: 0);
+      store.cacheHydratedDetail(detail);
+      expect(store.detailFor('chat-a.r0001')?.chat.id, 'chat-a');
+      expect(store.summaryFor('chat-a.r0001')?.chatId, 'chat-a');
     });
 
     test('filterArchivedChatHistory hides archived saved history ids', () {
@@ -3249,6 +3328,8 @@ Selected browser element context:
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'Superpower');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.featureManager),
+        'Feature Manager');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.pluginMcp), 'Plugin MCP');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.design), 'Design');
     expect(
@@ -3265,6 +3346,10 @@ Selected browser element context:
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.superpower),
+      TasteCodeUIMode.featureManager,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.featureManager),
       TasteCodeUIMode.pluginMcp,
     );
     expect(
@@ -3742,6 +3827,19 @@ Selected browser element context:
     expect(cappedContext.used, 256000);
     expect(cappedContext.rawUsed, 300000);
     expect(cappedContext.overLimit, isTrue);
+    expect(
+      runtimeContextDisplayChanged(context, cappedContext),
+      isFalse,
+    );
+
+    final lowerContext = RuntimeContext.fromJson({
+      'used': 128000,
+      'max': 256000,
+    });
+    expect(
+      runtimeContextDisplayChanged(lowerContext, context),
+      isTrue,
+    );
   });
 
   test('runtime context over-limit notice is chat-ready', () {
@@ -7553,6 +7651,29 @@ diff --git a/README.md b/README.md
     });
     expect(expiredCodex.canReauthorizeOAuth, isTrue);
 
+    final deepSeek = RuntimeProviderChoice.fromJson({
+      'id': 'deepseek',
+      'label': 'DeepSeek',
+      'type': 'deepseek',
+      'provider': 'deepseek',
+      'baseUrl': 'https://api.deepseek.com/v1',
+      'auth': 'api_key',
+      'available': true,
+    });
+    expect(deepSeek.apiKeyEnv, 'DEEPSEEK_API_KEY');
+    expect(
+      RuntimeProviderModelFetchRequest(
+        id: deepSeek.id,
+        type: deepSeek.type,
+        baseUrl: deepSeek.baseUrl,
+        openAIAPI: deepSeek.openAIAPI,
+        auth: deepSeek.auth,
+        apiKeyEnv: deepSeek.apiKeyEnv,
+        model: deepSeek.model,
+      ).toJson()['apiKeyEnv'],
+      'DEEPSEEK_API_KEY',
+    );
+
     final local = RuntimeProviderChoice.fromJson({
       'id': 'local',
       'label': 'Local',
@@ -7566,6 +7687,12 @@ diff --git a/README.md b/README.md
     });
     expect(resolveConversationDisplayMode(local),
         ConversationDisplayMode.lmstudio);
+    final localRoute = chatModelRouteForProviderSelection(
+      session: session,
+      choice: local.copyWith(active: true),
+    );
+    expect(localRoute.providerId, 'local');
+    expect(localRoute.baseUrl, 'http://localhost:1234/v1');
 
     final disabled = RuntimeProviderChoice.fromJson({
       'id': 'disabled',

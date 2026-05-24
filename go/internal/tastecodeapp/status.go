@@ -14,9 +14,9 @@ import (
 // printVersion implements the print version operation.
 func printVersion(format cli.OutputFormat) {
 	if format == cli.OutputJSON {
-		fmt.Printf(`{"kind":"version","message":"tastecode-go 0.1.0","version":"0.1.0"}` + "\n")
+		fmt.Printf(`{"kind":"version","message":"tastecode-go 0.1.2","version":"0.1.2"}` + "\n")
 	} else {
-		fmt.Println("tastecode-go 0.1.0")
+		fmt.Println("tastecode-go 0.1.2")
 	}
 }
 

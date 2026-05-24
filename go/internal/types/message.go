@@ -39,8 +39,8 @@ func (r MessageRole) MarshalJSON() ([]byte, error) {
 
 // ContentBlock represents structured message content stored inside a Session.
 type ContentBlock struct {
-	Type string `json:"type"` // "text", "tool_use", "tool_result", "image", "file"
-	// Text block fields
+	Type string `json:"type"` // "text", "reasoning", "tool_use", "tool_result", "image", "file"
+	// Text/reasoning block fields
 	Text string `json:"text,omitempty"`
 	// Attachment block fields
 	Path      string `json:"path,omitempty"`
@@ -66,6 +66,11 @@ type ContentBlock struct {
 // NewTextBlock creates a new text content block.
 func NewTextBlock(text string) ContentBlock {
 	return ContentBlock{Type: "text", Text: text}
+}
+
+// NewReasoningBlock creates a provider reasoning/thinking content block.
+func NewReasoningBlock(text string) ContentBlock {
+	return ContentBlock{Type: "reasoning", Text: text}
 }
 
 // NewImageBlock creates a new image attachment block.

@@ -50,7 +50,7 @@ func newRootCommandRegistry(options rootCommandRegistryOptions) *commandspkg.Com
 		PermissionMode:      runtimePermissionMode(options.currentMode()),
 		Config:              &options.Config.FeatureConfig,
 		CWD:                 options.CWD,
-		Version:             "0.1.0",
+		Version:             "0.1.2",
 		ModelName:           options.currentClient().Model(),
 		ProviderName:        firstNonEmptyString(providerLabelFromFeature(options.Config.FeatureConfig), options.currentClient().Provider().String()),
 		ContextWindowTokens: contextWindowMaxForModel(options.currentClient().Model()),

@@ -69,6 +69,7 @@ type ProviderChoice struct {
 	Model               string
 	BaseURL             string
 	OpenAIAPI           string
+	APIKeyEnv           string
 	Auth                string
 	Local               bool
 	ConversationDisplay string

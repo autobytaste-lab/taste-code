@@ -8,6 +8,7 @@ const tcAppBackground = Color(0xff080a0f);
 const tcSurface = Color(0xff090b10);
 const tcConversationBackground = Color(0xff000000);
 const tcSidebarBackground = Color(0xff05070b);
+const tcUserPromptBackground = Color(0xff1e2533);
 const tcLine = Color(0xff3b4352);
 const tcText = Color(0xfff2f4f8);
 const tcConversationText = Color(0xffd6dce7);
@@ -28,6 +29,7 @@ const tcLightAppBackground = Color(0xffffffff);
 const tcLightSurface = Color(0xfaffffff);
 const tcLightConversationBackground = Color(0xffffffff);
 const tcLightSidebarBackground = Color(0xffeef1f4);
+const tcLightUserPromptBackground = Color(0xffeef1f4);
 const tcLightLine = Color(0xffd4d9df);
 const tcLightText = Color(0xff111111);
 const tcLightConversationText = Color(0xff111111);
@@ -48,6 +50,7 @@ class TasteCodePalette {
     required this.surface,
     required this.conversationBackground,
     required this.sidebarBackground,
+    required this.userPromptBackground,
     required this.line,
     required this.text,
     required this.conversationText,
@@ -69,6 +72,7 @@ class TasteCodePalette {
   final Color surface;
   final Color conversationBackground;
   final Color sidebarBackground;
+  final Color userPromptBackground;
   final Color line;
   final Color text;
   final Color conversationText;
@@ -93,6 +97,7 @@ const tasteCodeLightPalette = TasteCodePalette(
   surface: tcLightSurface,
   conversationBackground: tcLightConversationBackground,
   sidebarBackground: tcLightSidebarBackground,
+  userPromptBackground: tcLightUserPromptBackground,
   line: tcLightLine,
   text: tcLightText,
   conversationText: tcLightConversationText,
@@ -115,6 +120,7 @@ const tasteCodeDarkPanelsPalette = TasteCodePalette(
   surface: Color(0xff090b10),
   conversationBackground: Color(0xff000000),
   sidebarBackground: Color(0xff05070b),
+  userPromptBackground: tcUserPromptBackground,
   line: Color(0xff3b4352),
   text: Color(0xfff2f4f8),
   conversationText: Color(0xffd6dce7),

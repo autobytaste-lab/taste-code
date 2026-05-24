@@ -708,7 +708,7 @@ func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot
 		PermissionMode:      runtimePermissionMode(m.currentMode()),
 		Config:              &m.Config.FeatureConfig,
 		CWD:                 workspaceRoot,
-		Version:             "0.1.0",
+		Version:             "0.1.2",
 		ModelName:           client.Model(),
 		ProviderName:        firstNonEmptyString(providerLabelFromFeature(m.Config.FeatureConfig), client.Provider().String()),
 		ContextWindowTokens: contextWindowMaxForModel(client.Model()),

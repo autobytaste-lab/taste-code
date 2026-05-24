@@ -369,6 +369,20 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		OAuthTokenEnv:  req.OAuthTokenEnv,
 		OAuthTokenPath: req.OAuthTokenPath,
 	}
+	if shouldResolveProviderModelAPIKey(endpoint) && strings.TrimSpace(endpoint.APIKey) == "" {
+		apiKeyEnv := firstNonEmpty(
+			endpoint.APIKeyEnv,
+			defaultProviderModelAPIKeyEnv(endpoint),
+		)
+		apiKey, err := s.providerModelAPIKey(req.ID, endpoint, apiKeyEnv)
+		if err != nil {
+			writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
+			return
+		}
+		if apiKey != "" {
+			endpoint.APIKey = apiKey
+		}
+	}
 	timeoutMS := s.cfg.RuntimeConfig.FeatureConfig.HTTPClient.TimeoutMS
 	if timeoutMS <= 0 {
 		timeoutMS = 8000
@@ -383,6 +397,157 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
+}
+
+func (s *Server) providerModelAPIKey(providerID string, endpoint config.ProviderEndpointConfig, apiKeyEnv string) (string, error) {
+	if key := providerModelAPIKeyFromUserSettings(providerID, endpoint, s.cfg.ConfigHome); key != "" {
+		return key, nil
+	}
+	if key := providerModelAPIKeyFromRuntimeConfig(providerID, endpoint, s.cfg.RuntimeConfig); key != "" {
+		return key, nil
+	}
+	if apiKeyEnv != "" {
+		if value := strings.TrimSpace(os.Getenv(apiKeyEnv)); value != "" {
+			return value, nil
+		}
+		if defaultProviderModelAPIKeyEnv(endpoint) != "" {
+			return "", fmt.Errorf("DeepSeek API key is not configured; save providers.deepseek.apiKey in %s", filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "settings.json"))
+		}
+	}
+	return "", nil
+}
+
+func providerModelAPIKeyFromRuntimeConfig(providerID string, endpoint config.ProviderEndpointConfig, cfg config.RuntimeConfig) string {
+	for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
+		if provider, ok := cfg.FeatureConfig.Providers[id]; ok {
+			if key := strings.TrimSpace(provider.APIKey); key != "" {
+				return key
+			}
+		}
+	}
+	if cfg.FeatureConfig.DefaultProvider != nil {
+		defaultProvider := strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
+		for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
+			if strings.EqualFold(defaultProvider, id) {
+				return strings.TrimSpace(cfg.FeatureConfig.APIKey)
+			}
+		}
+	}
+	return ""
+}
+
+func providerModelAPIKeyFromUserSettings(providerID string, endpoint config.ProviderEndpointConfig, configHome string) string {
+	settings := readProviderModelUserSettings(configHome)
+	if len(settings) == 0 {
+		return ""
+	}
+	providers, _ := settings["providers"].(map[string]interface{})
+	for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
+		if provider, ok := providers[id].(map[string]interface{}); ok {
+			if key := settingsString(provider, "apiKey", "api_key"); key != "" {
+				return key
+			}
+		}
+	}
+	if providers != nil {
+		for _, raw := range providers {
+			provider, _ := raw.(map[string]interface{})
+			if provider == nil || !providerSettingsMatchesEndpoint(provider, endpoint) {
+				continue
+			}
+			if key := settingsString(provider, "apiKey", "api_key"); key != "" {
+				return key
+			}
+		}
+	}
+	defaultProvider := settingsString(settings, "defaultProvider")
+	for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
+		if strings.EqualFold(defaultProvider, id) {
+			return settingsString(settings, "apiKey", "api_key")
+		}
+	}
+	return ""
+}
+
+func readProviderModelUserSettings(configHome string) map[string]interface{} {
+	settingsPath := filepath.Join(webUIConfigHome(configHome), "settings.json")
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return nil
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return nil
+	}
+	return settings
+}
+
+func providerModelSettingsCandidateIDs(providerID string, endpoint config.ProviderEndpointConfig) []string {
+	values := []string{
+		providerID,
+		endpoint.Type,
+	}
+	if defaultProviderModelAPIKeyEnv(endpoint) == "DEEPSEEK_API_KEY" {
+		values = append(values, "deepseek")
+	}
+	out := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		trimmed := strings.ToLower(strings.TrimSpace(value))
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+func providerSettingsMatchesEndpoint(provider map[string]interface{}, endpoint config.ProviderEndpointConfig) bool {
+	providerType := strings.ToLower(settingsString(provider, "type"))
+	if providerType != "" && strings.EqualFold(providerType, endpoint.Type) {
+		return true
+	}
+	baseURL := strings.TrimRight(settingsString(provider, "baseURL", "baseUrl", "base_url"), "/")
+	endpointBaseURL := strings.TrimRight(strings.TrimSpace(endpoint.BaseURL), "/")
+	return baseURL != "" && endpointBaseURL != "" && strings.EqualFold(baseURL, endpointBaseURL)
+}
+
+func settingsString(values map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := values[key].(string); ok {
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
+func shouldResolveProviderModelAPIKey(endpoint config.ProviderEndpointConfig) bool {
+	switch strings.ToLower(strings.TrimSpace(endpoint.Auth)) {
+	case "none", "disabled", "off", "oauth", "chatgpt", "codex":
+		return false
+	default:
+		return true
+	}
+}
+
+func defaultProviderModelAPIKeyEnv(endpoint config.ProviderEndpointConfig) string {
+	values := []string{
+		endpoint.Type,
+		endpoint.BaseURL,
+	}
+	for _, value := range values {
+		lower := strings.ToLower(strings.TrimSpace(value))
+		if lower == "deepseek" ||
+			lower == "deep-seek" ||
+			lower == "deep_seek" ||
+			strings.Contains(lower, "api.deepseek.com") {
+			return "DEEPSEEK_API_KEY"
+		}
+	}
+	return ""
 }
 
 // Server.handleProviderSwitch implements the handle provider switch operation for the Server receiver.

@@ -47,10 +47,10 @@ void main() {
       }
     });
 
-    test('high-pressure active progress uses active turn update scope', () {
+    test('high-pressure active text uses active turn update scope', () {
       const governor = ChatPerformanceGovernor();
       const snapshot = ChatPerformanceSnapshot(
-        activeChatId: 'chat-active-progress',
+        activeChatId: 'chat-active-text',
         messageCount: 41,
         userMessageCount: 21,
         assistantMessageCount: 20,
@@ -67,7 +67,7 @@ void main() {
 
       final decision = governor.evaluate(
         snapshot,
-        eventKind: ChatPerformanceEventKind.tool,
+        eventKind: ChatPerformanceEventKind.text,
         chatActive: true,
         userNearBottom: true,
       );

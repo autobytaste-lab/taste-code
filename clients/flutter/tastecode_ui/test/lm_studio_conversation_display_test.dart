@@ -102,6 +102,22 @@ void main() {
         find.textContaining('The duplicate display is fixed.'), findsNothing);
   });
 
+  testWidgets('assistant conversation message renders DeepSeek reasoning',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      'The final answer is ready.',
+      conversationDisplayMode: ConversationDisplayMode.codex,
+      reasoningText: 'I compare the available options before answering.',
+    );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+
+    expect(
+        find.textContaining(
+            'I compare the available options before answering.'),
+        findsOneWidget);
+    expect(find.textContaining('The final answer is ready.'), findsOneWidget);
+  });
   testWidgets('LM Studio latest turn summary shows assistant preview',
       (tester) async {
     const planningText = 'I will inspect the workspace first.';

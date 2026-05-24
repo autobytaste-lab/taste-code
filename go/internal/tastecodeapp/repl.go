@@ -157,7 +157,17 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		InitialLocalBaseURL: initialLocalBaseURL,
 		InitialLocalModel:   initialLocalModel,
 	})
-	switchProvider := providerSwitcher.Switch
+	var chatManager *webChatManager
+	switchProvider := func(req commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error) {
+		result, err := providerSwitcher.Switch(req)
+		if err != nil {
+			return commandspkg.ProviderSwitchResult{}, err
+		}
+		if chatManager != nil {
+			chatManager.RefreshProviderForChats(result)
+		}
+		return result, nil
+	}
 
 	commandRegistry := newRootCommandRegistry(rootCommandRegistryOptions{
 		CWD:                cwd,
@@ -243,7 +253,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		RunAssistantTurn: runAssistantTurn,
 	})
 
-	webChatManager := newWebChatManager(webChatManagerOptions{
+	chatManager = newWebChatManager(webChatManagerOptions{
 		BaseCWD:                    cwd,
 		RootStore:                  store,
 		RootSessionID:              func() string { return sess.SessionID },
@@ -270,8 +280,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		AssistantTurnOptions:       assistantTurnOptions,
 		SupportsInteractivePrompts: supportsInteractivePrompts,
 	})
-	defer webChatManager.Close()
-	submitChat := webChatManager.Submit
+	defer chatManager.Close()
+	submitChat := chatManager.Submit
 
 	if webMode || interactiveTerminal {
 		providerHealth, providerHealthErr := checkProviderHealth(context.Background(), client)
@@ -313,7 +323,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				UIConfig:          uiConfig,
 				RuntimeConfig:     cfg,
 				SessionResolver:   sessionResolver,
-				WebChatManager:    webChatManager,
+				WebChatManager:    chatManager,
 				RuntimeStore:      webRuntimeStore,
 				MCPManager:        mcpManager,
 				PluginManager:     pluginManager,
@@ -377,7 +387,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 					if rt != nil {
 						rt.SetPermissionPolicy(replPermissionPolicy(mode, allowedTools, pluginTools))
 					}
-					webChatManager.RefreshPermissionPolicy()
+					chatManager.RefreshPermissionPolicy()
 					commandRegistry.SetPermissionMode(runtimePermissionMode(mode))
 					return nil
 				},

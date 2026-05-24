@@ -344,23 +344,29 @@ bool isTerminalConversationStatus(String status) {
   }
 }
 
-String canonicalProjectChatHistoryId(String chatId) {
-  var id = chatId.trim();
+String canonicalChatHistoryId(String value) {
+  var id = value.trim();
   for (final extension in const ['.jsonl', '.json']) {
     if (id.endsWith(extension)) {
       id = id.substring(0, id.length - extension.length);
       break;
     }
   }
-  for (final pattern in const [r'\.rot-\d+$', r'\.r\d+$']) {
-    final rotation = RegExp(pattern).firstMatch(id);
-    if (rotation != null) {
-      id = id.substring(0, rotation.start);
-      break;
+  for (final marker in const ['.rot-', '.r']) {
+    final index = id.lastIndexOf(marker);
+    if (index > 0 && index + marker.length < id.length) {
+      final suffix = id.substring(index + marker.length);
+      if (RegExp(r'^\d+$').hasMatch(suffix)) {
+        id = id.substring(0, index);
+        break;
+      }
     }
   }
   return id.trim();
 }
+
+String canonicalProjectChatHistoryId(String chatId) =>
+    canonicalChatHistoryId(chatId);
 
 List<ProjectChatHistoryItem> filterArchivedChatHistory(
   Iterable<ProjectChatHistoryItem> history,
@@ -368,13 +374,12 @@ List<ProjectChatHistoryItem> filterArchivedChatHistory(
 ) {
   final archivedLogicalIds = {
     for (final id in archivedIds)
-      if (canonicalProjectChatHistoryId(id).isNotEmpty)
-        canonicalProjectChatHistoryId(id),
+      if (canonicalChatHistoryId(id).isNotEmpty) canonicalChatHistoryId(id),
   };
   return dedupeProjectChatHistory([
     for (final item in history)
       if (!archivedLogicalIds.contains(
-        canonicalProjectChatHistoryId(item.chatId),
+        canonicalChatHistoryId(item.chatId),
       ))
         item,
   ]);
@@ -387,15 +392,16 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
   final firstIndexById = <String, int>{};
   var index = 0;
   for (final item in history) {
-    final id = canonicalProjectChatHistoryId(item.chatId);
+    final id = canonicalChatHistoryId(item.chatId);
     if (id.isEmpty) {
       index++;
       continue;
     }
+    final normalized = item.copyWith(chatId: id);
     final existing = byId[id];
     firstIndexById.putIfAbsent(id, () => index);
-    if (existing == null || _projectHistoryItemIsBetter(item, existing)) {
-      byId[id] = item;
+    if (existing == null || _projectHistoryItemIsBetter(normalized, existing)) {
+      byId[id] = normalized;
     }
     index++;
   }
@@ -440,8 +446,8 @@ String? projectArchiveNextActiveChatId({
   required String activeChatBeforeArchive,
   required bool activeChatStillExists,
 }) {
-  final archived = archivedChatId.trim();
-  final previous = activeChatBeforeArchive.trim();
+  final archived = canonicalChatHistoryId(archivedChatId);
+  final previous = canonicalChatHistoryId(activeChatBeforeArchive);
   if (archived.isEmpty || previous.isEmpty || archived == previous) {
     return null;
   }
@@ -630,22 +636,6 @@ class ConversationElement {
     _textBuffer.write(value);
     _textCache = null;
   }
-}
-
-bool _isAssistantContinuationText(String value) {
-  if (value.isEmpty) {
-    return false;
-  }
-  final trimmed = value.trimLeft();
-  if (trimmed.isEmpty) {
-    return true;
-  }
-  final firstRune = trimmed.runes.first;
-  final first = String.fromCharCode(firstRune);
-  final upper = first.toUpperCase();
-  final lower = first.toLowerCase();
-  final isCasedLetter = upper != lower;
-  return !isCasedLetter || first != upper;
 }
 
 class ChatMessage {
@@ -858,22 +848,6 @@ class ChatMessage {
     }
     elements.add(ConversationElement.text(value));
     _markRenderDirty();
-  }
-
-  ConversationElement? _latestTextElementBeforeTrailingActions() {
-    for (var index = elements.length - 1; index >= 0; index -= 1) {
-      final element = elements[index];
-      switch (element.kind) {
-        case ConversationElementKind.tool:
-        case ConversationElementKind.ask:
-          continue;
-        case ConversationElementKind.text:
-          return element;
-        case ConversationElementKind.reasoning:
-          return null;
-      }
-    }
-    return null;
   }
 
   void appendReasoning(String value) {
@@ -1582,6 +1556,49 @@ String composerProviderLabel(RuntimeSession? session, String fallback) {
 
 String composerModelLabel(RuntimeSession? session) {
   return firstNonEmpty([session?.model ?? '', 'model']);
+}
+
+ChatModelRoute chatModelRouteForProviderSelection({
+  required RuntimeSession? session,
+  required RuntimeProviderChoice? choice,
+}) {
+  return ChatModelRoute(
+    providerId: firstNonEmpty([
+      choice?.id ?? '',
+      session?.provider ?? '',
+      choice?.provider ?? '',
+    ]),
+    providerLabel: choice?.displayName ?? '',
+    model: firstNonEmpty([
+      session?.model ?? '',
+      choice?.model ?? '',
+    ]),
+    baseUrl: choice?.baseUrl ?? '',
+  );
+}
+
+String defaultProviderApiKeyEnv({
+  required String id,
+  required String label,
+  required String type,
+  required String provider,
+  required String baseUrl,
+}) {
+  final values = [
+    id,
+    label,
+    type,
+    provider,
+  ].map((value) => value.trim().toLowerCase()).toSet();
+  final host = Uri.tryParse(baseUrl.trim())?.host.trim().toLowerCase() ?? '';
+  if (values.any((value) =>
+          value == 'deepseek' ||
+          value == 'deep-seek' ||
+          value == 'deep_seek') ||
+      host == 'api.deepseek.com') {
+    return 'DEEPSEEK_API_KEY';
+  }
+  return '';
 }
 
 RuntimeProviderChoice? activeProviderChoice(

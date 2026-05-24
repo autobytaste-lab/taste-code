@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -1417,6 +1418,45 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 		t.Fatalf("lmstudio fetched models = %+v, want local-alpha without error", lmStudioFetched)
 	}
 
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"providers":{"deepseek":{"type":"deepseek","apiKey":"sk-user-settings-deepseek","baseURL":"https://api.deepseek.com/v1"}}}`
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatal(err)
+	}
+	deepSeekServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-user-settings-deepseek" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Authentication Fails"}}`)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"data": []map[string]string{{"id": "deepseek-chat"}},
+		})
+	}))
+	defer deepSeekServer.Close()
+	deepSeekHandler := NewHandler(Config{Submit: noopSubmit, ConfigHome: configHome})
+	deepSeekReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/providers/models",
+		strings.NewReader(`{"id":"deepseek","type":"deepseek","baseUrl":`+strconv.Quote(deepSeekServer.URL)+`,"auth":"api_key","apiKeyEnv":"DEEPSEEK_API_KEY"}`),
+	)
+	deepSeekRec := httptest.NewRecorder()
+	deepSeekHandler.ServeHTTP(deepSeekRec, deepSeekReq)
+	if deepSeekRec.Code != http.StatusOK {
+		t.Fatalf("deepseek fetch status = %d, want 200: %s", deepSeekRec.Code, deepSeekRec.Body.String())
+	}
+	var deepSeekFetched providerModelsResponse
+	if err := json.NewDecoder(deepSeekRec.Body).Decode(&deepSeekFetched); err != nil {
+		t.Fatalf("decode deepseek fetched models: %v", err)
+	}
+	if deepSeekFetched.Error != "" || strings.Join(deepSeekFetched.Models, ",") != "deepseek-chat" {
+		t.Fatalf("deepseek fetched models = %+v, want deepseek-chat without error", deepSeekFetched)
+	}
+
 	postReq := httptest.NewRequest(http.MethodPost, "/api/providers/switch", strings.NewReader(`{"id":"codex"}`))
 	postRec := httptest.NewRecorder()
 	handler.ServeHTTP(postRec, postReq)
@@ -1492,6 +1532,35 @@ func TestProvidersEndpointOverlaysWorkspaceProviderEnabledState(t *testing.T) {
 	}
 	if body.Active.ID != "deepseek" {
 		t.Fatalf("active provider should fall back to enabled provider, got %+v", body.Active)
+	}
+}
+
+func TestSettingsEndpointMovesProviderAPIKeysToUserSettings(t *testing.T) {
+	workspace := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, ConfigHome: configHome})
+
+	payload := `{"settings":{"teamAgent":{"laneCount":3,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"providers":{"deepseek":{"type":"deepseek","enabled":true,"baseURL":"https://api.deepseek.com/v1","apiKey":"sk-deepseek-user-settings","auth":"api_key"}},"models":{},"agentModelRouting":{"enabled":false}}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("settings status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	projectData, err := os.ReadFile(filepath.Join(workspace, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(projectData), "sk-deepseek-user-settings") || strings.Contains(string(projectData), `"apiKey"`) {
+		t.Fatalf("project settings should not contain provider api key: %s", projectData)
+	}
+	userData, err := os.ReadFile(filepath.Join(configHome, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(userData), `"apiKey": "sk-deepseek-user-settings"`) {
+		t.Fatalf("user settings should contain provider api key: %s", userData)
 	}
 }
 
@@ -6492,10 +6561,12 @@ func TestTurnEndpointStreamsSuperpowerStateChanged(t *testing.T) {
 func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
 	entered := make(chan struct{})
 	cancelled := make(chan error, 1)
+	cancelCause := make(chan error, 1)
 	handler := NewHandler(Config{
 		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			close(entered)
 			<-ctx.Done()
+			cancelCause <- context.Cause(ctx)
 			cancelled <- ctx.Err()
 			return tui.BubbleREPLSubmitResult{}, ctx.Err()
 		},
@@ -6534,6 +6605,14 @@ func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for turn cancellation")
+	}
+	select {
+	case cause := <-cancelCause:
+		if !errors.Is(cause, errTurnStoppedByUser) {
+			t.Fatalf("cancel cause = %v, want %v", cause, errTurnStoppedByUser)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for cancel cause")
 	}
 }
 

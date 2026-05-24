@@ -20,15 +20,29 @@ class RuntimeProviderChoice {
   });
 
   factory RuntimeProviderChoice.fromJson(Map<String, dynamic> json) {
+    final id = _string(json['id']);
+    final label = _string(json['label']);
+    final type = _string(json['type']);
+    final provider = _string(json['provider']);
+    final baseUrl = _string(json['baseUrl']);
     return RuntimeProviderChoice(
-      id: _string(json['id']),
-      label: _string(json['label']),
-      type: _string(json['type']),
-      provider: _string(json['provider']),
+      id: id,
+      label: label,
+      type: type,
+      provider: provider,
       model: _string(json['model']),
-      baseUrl: _string(json['baseUrl']),
+      baseUrl: baseUrl,
       openAIAPI: _string(json['openAIAPI'] ?? json['openaiAPI']),
-      apiKeyEnv: _string(json['apiKeyEnv'] ?? json['api_key_env']),
+      apiKeyEnv: firstNonEmpty([
+        _string(json['apiKeyEnv'] ?? json['api_key_env']),
+        defaultProviderApiKeyEnv(
+          id: id,
+          label: label,
+          type: type,
+          provider: provider,
+          baseUrl: baseUrl,
+        ),
+      ]),
       auth: _string(json['auth']),
       local: _bool(json['local']),
       conversationDisplay: _string(
@@ -700,7 +714,7 @@ class RuntimeSession {
 
 class ConversationSummary {
   ConversationSummary({
-    required this.chatId,
+    required String chatId,
     required this.title,
     this.workspacePath = '',
     this.preview = '',
@@ -717,7 +731,8 @@ class ConversationSummary {
     this.hydrated = false,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : createdAt = createdAt ?? updatedAt ?? DateTime.now(),
+  })  : chatId = canonicalChatHistoryId(chatId),
+        createdAt = createdAt ?? updatedAt ?? DateTime.now(),
         updatedAt = updatedAt ?? DateTime.now();
 
   factory ConversationSummary.fromChat(
@@ -757,7 +772,7 @@ class ConversationSummary {
       }
     }
     return ConversationSummary(
-      chatId: chat.id,
+      chatId: canonicalChatHistoryId(chat.id),
       title: title,
       workspacePath: chat.workspacePath,
       preview: preview,
@@ -797,6 +812,7 @@ class ConversationSummary {
   final DateTime updatedAt;
 
   ConversationSummary copyWith({
+    String? chatId,
     String? title,
     String? workspacePath,
     String? preview,
@@ -815,7 +831,7 @@ class ConversationSummary {
     DateTime? updatedAt,
   }) {
     return ConversationSummary(
-      chatId: chatId,
+      chatId: chatId ?? this.chatId,
       title: title ?? this.title,
       workspacePath: workspacePath ?? this.workspacePath,
       preview: preview ?? this.preview,
@@ -944,44 +960,52 @@ class ConversationStore {
 
   Set<String> get protectedDetailIds => Set.unmodifiable(_protectedDetailIds);
 
-  ConversationDetail? detailFor(String chatId) => _details[chatId];
+  ConversationDetail? detailFor(String chatId) =>
+      _details[canonicalChatHistoryId(chatId)];
 
-  ConversationSummary? summaryFor(String chatId) => summaries[chatId];
+  ConversationSummary? summaryFor(String chatId) =>
+      summaries[canonicalChatHistoryId(chatId)];
 
   void upsertSummary(ConversationSummary summary) {
-    summaries[summary.chatId] = summary;
+    final canonical = canonicalChatHistoryId(summary.chatId);
+    if (canonical.isEmpty) {
+      return;
+    }
+    summaries[canonical] = summary.copyWith(chatId: canonical);
   }
 
   void activateHydrated(ChatConversation chat) {
-    activeChatId = chat.id;
-    _details[chat.id] = ConversationDetail(chat: chat);
-    final previousUpdatedAt = summaries[chat.id]?.updatedAt;
-    summaries[chat.id] = ConversationSummary.fromChat(chat, active: true)
-        .copyWith(hydrated: true, updatedAt: previousUpdatedAt);
+    final chatId = canonicalChatHistoryId(chat.id);
+    activeChatId = chatId;
+    _details[chatId] = ConversationDetail(chat: chat);
+    final previousUpdatedAt = summaries[chatId]?.updatedAt;
+    summaries[chatId] = ConversationSummary.fromChat(chat, active: true)
+        .copyWith(chatId: chatId, hydrated: true, updatedAt: previousUpdatedAt);
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
 
   void hydrate(ConversationDetail detail) {
-    activeChatId = detail.chat.id;
-    _details[detail.chat.id] = detail.markAccessed();
-    final previousUpdatedAt = summaries[detail.chat.id]?.updatedAt;
-    summaries[detail.chat.id] = ConversationSummary.fromChat(
+    final chatId = canonicalChatHistoryId(detail.chat.id);
+    activeChatId = chatId;
+    _details[chatId] = detail.markAccessed();
+    final previousUpdatedAt = summaries[chatId]?.updatedAt;
+    summaries[chatId] = ConversationSummary.fromChat(
       detail.chat,
       active: true,
-    ).copyWith(hydrated: true, updatedAt: previousUpdatedAt);
+    ).copyWith(chatId: chatId, hydrated: true, updatedAt: previousUpdatedAt);
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
 
   void cacheHydratedDetail(ConversationDetail detail) {
-    final chatId = detail.chat.id;
+    final chatId = canonicalChatHistoryId(detail.chat.id);
     _details[chatId] = detail.markAccessed();
     final previousUpdatedAt = summaries[chatId]?.updatedAt;
     summaries[chatId] = ConversationSummary.fromChat(
       detail.chat,
-      active: chatId == activeChatId,
-    ).copyWith(hydrated: true, updatedAt: previousUpdatedAt);
+      active: chatId == canonicalChatHistoryId(activeChatId),
+    ).copyWith(chatId: chatId, hydrated: true, updatedAt: previousUpdatedAt);
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
@@ -995,14 +1019,14 @@ class ConversationStore {
     if (!highPressure) {
       return;
     }
-    this.activeChatId = activeChatId;
+    this.activeChatId = canonicalChatHistoryId(activeChatId);
     _compactInactiveDetailsIfNeeded();
   }
 
   void setProtectedDetails(Set<String> chatIds) {
     _protectedDetailIds
       ..clear()
-      ..addAll(chatIds.map((chatId) => chatId.trim()).where(
+      ..addAll(chatIds.map(canonicalChatHistoryId).where(
             (chatId) => chatId.isNotEmpty,
           ));
   }
@@ -1016,14 +1040,16 @@ class ConversationStore {
     bool? active,
     bool? hydrated,
   }) {
-    final current = summaries[chatId] ??
-        ConversationSummary(chatId: chatId, title: 'Chat history');
-    summaries[chatId] = current.applyBackgroundText(text).copyWith(
+    final canonical = canonicalChatHistoryId(chatId);
+    final current = summaries[canonical] ??
+        ConversationSummary(chatId: canonical, title: 'Chat history');
+    summaries[canonical] = current.applyBackgroundText(text).copyWith(
+          chatId: canonical,
           running: running ?? true,
           waiting: waiting ?? current.waiting,
           status: status ?? current.status,
-          active: active ?? chatId == activeChatId,
-          hydrated: hydrated ?? _details.containsKey(chatId),
+          active: active ?? canonical == canonicalChatHistoryId(activeChatId),
+          hydrated: hydrated ?? _details.containsKey(canonical),
         );
   }
 
@@ -1039,23 +1065,26 @@ class ConversationStore {
   }
 
   void compact(String chatId) {
-    if (chatId == activeChatId || _isProtectedDetail(chatId)) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical == canonicalChatHistoryId(activeChatId) ||
+        _isProtectedDetail(canonical)) {
       return;
     }
-    final removed = _details.remove(chatId) != null;
+    final removed = _details.remove(canonical) != null;
     if (removed) {
       _detailEvictionCount += 1;
     }
-    final summary = summaries[chatId];
+    final summary = summaries[canonical];
     if (summary != null) {
-      summaries[chatId] = summary.copyWith(hydrated: false, active: false);
+      summaries[canonical] = summary.copyWith(hydrated: false, active: false);
     }
   }
 
   void remove(String chatId) {
-    _details.remove(chatId);
-    summaries.remove(chatId);
-    if (activeChatId == chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    _details.remove(canonical);
+    summaries.remove(canonical);
+    if (canonicalChatHistoryId(activeChatId) == canonical) {
       activeChatId = '';
     }
   }
@@ -1071,8 +1100,9 @@ class ConversationStore {
   }
 
   void _markInactiveSummaries() {
+    final active = canonicalChatHistoryId(activeChatId);
     for (final entry in summaries.entries.toList()) {
-      if (entry.key != activeChatId && entry.value.active) {
+      if (entry.key != active && entry.value.active) {
         summaries[entry.key] = entry.value.copyWith(active: false);
       }
     }
@@ -1081,7 +1111,8 @@ class ConversationStore {
   void _compactInactiveDetailsIfNeeded() {
     final evictableInactive = _details.values
         .where((detail) =>
-            detail.chat.id != activeChatId &&
+            canonicalChatHistoryId(detail.chat.id) !=
+                canonicalChatHistoryId(activeChatId) &&
             !_isProtectedDetail(detail.chat.id))
         .toList()
       ..sort((a, b) => _compareEvictionPriority(a, b));
@@ -1095,12 +1126,13 @@ class ConversationStore {
   }
 
   bool _isProtectedDetail(String chatId) {
-    if (_protectedDetailIds.contains(chatId)) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (_protectedDetailIds.contains(canonical)) {
       return true;
     }
-    final detail = _details[chatId];
+    final detail = _details[canonical];
     final chat = detail?.chat;
-    final summary = summaries[chatId];
+    final summary = summaries[canonical];
     if (chat != null) {
       if (chat.busy || chat.queuedInputs.isNotEmpty) {
         return true;
@@ -1155,7 +1187,7 @@ class ConversationStore {
 
 class ProjectChatHistoryItem {
   ProjectChatHistoryItem({
-    required this.chatId,
+    required String chatId,
     required this.title,
     required this.preview,
     required this.turnCount,
@@ -1168,11 +1200,12 @@ class ProjectChatHistoryItem {
     this.modelRoute = ChatModelRoute.empty,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : createdAt = createdAt ?? updatedAt ?? DateTime.now(),
+  })  : chatId = canonicalChatHistoryId(chatId),
+        createdAt = createdAt ?? updatedAt ?? DateTime.now(),
         updatedAt = updatedAt ?? createdAt ?? DateTime.now();
 
   factory ProjectChatHistoryItem.fromJson(Map<String, dynamic> json) {
-    final chatId = _string(json['chatId']);
+    final chatId = canonicalChatHistoryId(_string(json['chatId']));
     final rawTitle = _string(json['title']);
     final preview = _string(json['preview']);
     return ProjectChatHistoryItem(
@@ -1210,7 +1243,7 @@ class ProjectChatHistoryItem {
   }) {
     final rawTitle = chat.resolvedTitle;
     return ProjectChatHistoryItem(
-      chatId: chat.id,
+      chatId: canonicalChatHistoryId(chat.id),
       title: chatHistoryDisplayTitle(
         _isIdentifierHistoryTitle(rawTitle, chat.id) ? '' : rawTitle,
         fallback: chat.preview,
@@ -1233,7 +1266,7 @@ class ProjectChatHistoryItem {
     final rawTitle =
         summary.title.trim().isEmpty ? 'Chat history' : summary.title;
     return ProjectChatHistoryItem(
-      chatId: summary.chatId,
+      chatId: canonicalChatHistoryId(summary.chatId),
       title: chatHistoryDisplayTitle(
         _isIdentifierHistoryTitle(rawTitle, summary.chatId) ? '' : rawTitle,
         fallback: summary.preview,
@@ -1270,6 +1303,38 @@ class ProjectChatHistoryItem {
     final summary = title.trim().isNotEmpty ? title.trim() : preview.trim();
     return summary.isEmpty ? 'Chat history' : summary;
   }
+
+  ProjectChatHistoryItem copyWith({
+    String? chatId,
+    String? title,
+    String? preview,
+    int? turnCount,
+    int? userCount,
+    int? assistantCount,
+    int? messageCount,
+    bool? active,
+    bool? running,
+    String? status,
+    ChatModelRoute? modelRoute,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return ProjectChatHistoryItem(
+      chatId: chatId ?? this.chatId,
+      title: title ?? this.title,
+      preview: preview ?? this.preview,
+      turnCount: turnCount ?? this.turnCount,
+      userCount: userCount ?? this.userCount,
+      assistantCount: assistantCount ?? this.assistantCount,
+      messageCount: messageCount ?? this.messageCount,
+      active: active ?? this.active,
+      running: running ?? this.running,
+      status: status ?? this.status,
+      modelRoute: modelRoute ?? this.modelRoute,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
 }
 
 class ChatHistoryMutationResult {
@@ -1286,17 +1351,17 @@ class ChatHistoryMutationResult {
 
 class ProjectChatConversation {
   ProjectChatConversation({
-    required this.chatId,
+    required String chatId,
     required this.title,
     required this.messages,
     this.activeSkills = const [],
     this.modelRoute = ChatModelRoute.empty,
     this.loadedThrough = '',
     this.loadedThroughSeq = 0,
-  });
+  }) : chatId = canonicalChatHistoryId(chatId);
 
   factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
-    final chatId = _string(json['chatId']);
+    final chatId = canonicalChatHistoryId(_string(json['chatId']));
     final messages = _list(json['messages'])
         .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
         .where((message) => message.text.trim().isNotEmpty)

@@ -492,7 +492,16 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         baseUrl: baseUrl,
         openAIAPI: provider.openAIAPI,
         auth: _selectedAuth.trim(),
-        apiKeyEnv: _apiKeyEnvController.text.trim(),
+        apiKeyEnv: firstNonEmpty([
+          _apiKeyEnvController.text.trim(),
+          defaultProviderApiKeyEnv(
+            id: provider.id,
+            label: provider.label,
+            type: _selectedType.trim(),
+            provider: provider.type,
+            baseUrl: baseUrl,
+          ),
+        ]),
         apiKey: _apiKeyController.text.trim(),
         oauthProvider: provider.oauthProvider,
         oauthTokenEnv: provider.oauthTokenEnv,
