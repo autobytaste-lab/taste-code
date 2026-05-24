@@ -1004,13 +1004,29 @@ func TestRuntimeDefaultToolDefinitionsUseCompactCoreSet(t *testing.T) {
 	for _, tool := range tools {
 		names[tool.Name] = true
 	}
-	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "grep_search", "rg", "tool_search", "codebase_explore"} {
+	for _, expected := range []string{
+		"bash",
+		"read_file",
+		"write_file",
+		"edit_file",
+		"grep_search",
+		"rg",
+		"tool_search",
+		"codebase_explore",
+		"autonomous",
+		"team_create",
+		"team_get",
+		"team_list",
+		"team_orchestrate",
+		"team_cleanup",
+		"team_delete",
+	} {
 		if !names[expected] {
 			t.Fatalf("default tool set missing %q; names=%v", expected, names)
 		}
 	}
-	if names["video"] || names["voice"] || names["team_create"] || names["browser_start"] {
-		t.Fatalf("default tool set should omit bulky specialized tools; names=%v", names)
+	if names["video"] || names["voice"] || names["browser_start"] {
+		t.Fatalf("default tool set should omit unrelated bulky specialized tools; names=%v", names)
 	}
 	if len(tools) >= len(mvpToolSpecs()) {
 		t.Fatalf("default tool set size = %d, want smaller than all built-ins %d", len(tools), len(mvpToolSpecs()))

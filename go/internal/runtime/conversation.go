@@ -45,6 +45,13 @@ var defaultProviderContextToolNames = []string{
 	"tool_search",
 	"codebase_explore",
 	"powershell",
+	"autonomous",
+	"team_create",
+	"team_get",
+	"team_list",
+	"team_orchestrate",
+	"team_cleanup",
+	"team_delete",
 }
 
 // DefaultMaxIterations returns the unbounded-by-policy runtime iteration cap.

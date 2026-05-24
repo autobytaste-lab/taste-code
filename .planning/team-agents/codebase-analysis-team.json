@@ -1,0 +1,72 @@
+{
+  "name": "Codebase Analysis Team",
+  "description": "Reusable TasteCode autonomous/team-agent plan for evidence-backed codebase analysis.",
+  "cwd": "/Users/dev/autobytaste/taste-code",
+  "action": "start",
+  "lane_count": 4,
+  "isolate_workspace": false,
+  "privacy": "allow_cloud",
+  "wait": false,
+  "timeout_seconds": 900,
+  "objective": "Analyze the TasteCode codebase and refresh evidence-backed understanding of stack, structure, architecture, integrations, testing, conventions, and risks without changing product behavior.",
+  "lanes": [
+    {
+      "name": "Stack and Integrations Analyst",
+      "description": "Identify manifests, runtime dependencies, provider integrations, clients, storage, auth, MCP/plugin surfaces, and runnable commands.",
+      "subagent_type": "researcher",
+      "responsibility": "research",
+      "complexity": "medium",
+      "tool_using": true,
+      "preferred_capabilities": ["tool_call"],
+      "prompt": "Analyze stack and integrations for /Users/dev/autobytaste/taste-code. Read README.md, Makefile, go/go.mod, Flutter pubspecs, landing package.json, .tastecode/settings.json, and relevant docs. Exclude generated/local noise such as .git, .dart_tool, build, dist, .tastecode/browser-profile-*, go/.tastecode/browser-profile-*. Produce concise evidence with file paths and verification commands."
+    },
+    {
+      "name": "Architecture and Entrypoints Analyst",
+      "description": "Map major runtime flows, package boundaries, entrypoints, high-coupling hubs, and frontend/backend API boundaries.",
+      "subagent_type": "architect",
+      "responsibility": "architecture",
+      "complexity": "high",
+      "tool_using": true,
+      "preferred_capabilities": ["tool_call", "reasoning"],
+      "prompt": "Analyze architecture and entrypoints for /Users/dev/autobytaste/taste-code. Focus on go/cmd/tastecode/main.go, go/internal/tastecodeapp, go/internal/runtime, go/internal/webui, go/internal/api, go/internal/tools, go/internal/mcp, go/internal/plugin, go/internal/gateway, and Flutter runtime model/API use. Use codebase_explore/rg/read_file evidence. Produce key flows, boundaries, and blast-radius risks with concrete paths."
+    },
+    {
+      "name": "Testing and Quality Analyst",
+      "description": "Find tests, verification commands, lint/static analysis expectations, fixtures, CI workflows, and coverage gaps.",
+      "subagent_type": "qa",
+      "responsibility": "qa",
+      "complexity": "medium",
+      "tool_using": true,
+      "preferred_capabilities": ["tool_call"],
+      "prompt": "Analyze testing and quality practices for /Users/dev/autobytaste/taste-code. Inspect Makefile, .github/workflows, go tests, Flutter tests, landing tests, docs, and current verification guidance. Identify safe focused commands before broad checks. Produce evidence-backed commands and gaps."
+    },
+    {
+      "name": "Risks and Conventions Analyst",
+      "description": "Document repository conventions, generated-path exclusions, local state risks, TODO/FIXME evidence, security/secrets concerns, and safe-change rules.",
+      "subagent_type": "reviewer",
+      "responsibility": "review",
+      "complexity": "medium",
+      "tool_using": true,
+      "preferred_capabilities": ["tool_call"],
+      "prompt": "Analyze conventions and risks for /Users/dev/autobytaste/taste-code. Inspect CLAUDE.md, .planning/codebase docs, .gitignore, config/settings, high-coupling packages, generated/local state, TODO/FIXME/HACK markers excluding generated/local/planning noise, and secret/auth handling. Produce actionable safe-change guidance with file paths."
+    }
+  ],
+  "expected_outputs": [
+    "/Users/dev/autobytaste/taste-code/.planning/codebase/STACK.md",
+    "/Users/dev/autobytaste/taste-code/.planning/codebase/STRUCTURE.md",
+    "/Users/dev/autobytaste/taste-code/.planning/codebase/ARCHITECTURE.md",
+    "/Users/dev/autobytaste/taste-code/.planning/codebase/INTEGRATIONS.md",
+    "/Users/dev/autobytaste/taste-code/.planning/codebase/TESTING.md",
+    "/Users/dev/autobytaste/taste-code/.planning/codebase/CONVENTIONS.md",
+    "/Users/dev/autobytaste/taste-code/.planning/codebase/CONCERNS.md"
+  ],
+  "launch_examples": [
+    "tastecode --permission-mode workspace-write prompt 'Use the autonomous tool with the JSON payload in .planning/team-agents/codebase-analysis-team.json to analyze the codebase.'",
+    "In the REPL: ask TasteCode to run autonomous start with the payload in .planning/team-agents/codebase-analysis-team.json"
+  ],
+  "notes": [
+    "isolate_workspace is false because this is a read-mostly analysis workflow intended to update planning docs only when requested.",
+    "If launching lanes to write docs, verify git status first and preserve unrelated user changes.",
+    "Use codebase_explore first, then targeted rg/read_file/shell checks."
+  ]
+}
