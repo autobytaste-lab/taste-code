@@ -679,8 +679,8 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 	switch c.provider {
 	case config.ProviderAnthropic:
 		req.Header.Set("anthropic-version", "2023-06-01")
-		if c.apiKey != "" {
-			req.Header.Set("x-api-key", c.apiKey)
+		if apiKey := c.providerAPIKey(); apiKey != "" {
+			req.Header.Set("x-api-key", apiKey)
 		} else if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
 			auth.ApplyHeaders(req)
 		}
@@ -2993,7 +2993,9 @@ func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*htt
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", c.apiKey)
+	if apiKey := c.providerAPIKey(); apiKey != "" {
+		req.Header.Set("x-api-key", apiKey)
+	}
 	req.Header.Set("anthropic-version", "2023-06-01")
 
 	return c.httpClient.Do(req)

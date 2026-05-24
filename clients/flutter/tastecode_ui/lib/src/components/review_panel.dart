@@ -40,6 +40,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onValidateRawSettings,
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
+    required this.onFetchProviderModelsForConfig,
     required this.onShowProviderAndModelChanged,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
@@ -120,6 +121,8 @@ class _ReviewPanel extends StatelessWidget {
   ) onValidateRawSettings;
   final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
+  final Future<List<String>> Function(RuntimeProviderModelFetchRequest)
+      onFetchProviderModelsForConfig;
   final ValueChanged<bool> onShowProviderAndModelChanged;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
@@ -473,7 +476,7 @@ class _ReviewPanel extends StatelessWidget {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            '${headerTotals.files} files',
+                            'File Changes · ${headerTotals.files} files',
                             style: TextStyle(
                               color: context.tcPalette.muted,
                               fontSize: tcRightPanelSmallFontSize,
@@ -719,6 +722,8 @@ class _ReviewPanel extends StatelessWidget {
                                                 onSaveRawSettings,
                                             onSaveWorkspaceSettings:
                                                 onSaveWorkspaceSettings,
+                                            onFetchProviderModelsForConfig:
+                                                onFetchProviderModelsForConfig,
                                             onShowProviderAndModelChanged:
                                                 onShowProviderAndModelChanged,
                                             embedded: true,
@@ -749,6 +754,8 @@ class _ReviewPanel extends StatelessWidget {
                                                     onSaveRawSettings,
                                                 onSaveWorkspaceSettings:
                                                     onSaveWorkspaceSettings,
+                                                onFetchProviderModelsForConfig:
+                                                    onFetchProviderModelsForConfig,
                                                 onShowProviderAndModelChanged:
                                                     onShowProviderAndModelChanged,
                                                 embedded: true,

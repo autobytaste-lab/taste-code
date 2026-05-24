@@ -141,13 +141,13 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 
 	_, err := SaveWorkspaceSettingsPatch(workspace, WorkspaceSettingsPatch{
 		Settings: WorkspaceSettingsBody{
-			TeamAgent: TeamAgentSettings{LaneCount: 4, IsolateWorkspace: true, Privacy: "local_only", TimeoutSeconds: 900},
-			Monitor:   MonitorSettingsView{Name: "new", Labels: map[string]string{"team": "runtime"}, SnapshotIntervalMS: 4000, QueueSize: 64},
-			Providers: map[string]any{"openai": map[string]any{"apiKey": "new-secret"}},
+			TeamAgent: DefaultTeamAgentSettings(),
+			Monitor:   MonitorSettingsView{Labels: map[string]string{}},
+			Providers: map[string]any{"openai": map[string]any{"accessToken": "new-token"}},
 		},
 	})
 	if err == nil {
-		t.Fatalf("SaveWorkspaceSettingsPatch should reject secret writes")
+		t.Fatalf("SaveWorkspaceSettingsPatch should reject non-api-key secret writes")
 	}
 
 	view, err := SaveWorkspaceSettingsPatch(workspace, WorkspaceSettingsPatch{
@@ -155,6 +155,7 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 			TeamAgent: TeamAgentSettings{LaneCount: 4, IsolateWorkspace: true, Privacy: "local_only", TimeoutSeconds: 900, PostMergeCommands: []string{"go test ./internal/runtime"}},
 			Monitor:   MonitorSettingsView{Name: "new", Labels: map[string]string{"team": "runtime"}, SnapshotIntervalMS: 4000, QueueSize: 64},
 			Tailscale: TailscaleSettingsView{Enabled: true, Hostname: "tastecode-dev", Ephemeral: true, Tags: []string{"tag:tastecode-runtime"}, ServeRuntimeAPI: true, ListenPort: 8765, AdminAPI: TailscaleAdminSettingsView{Enabled: true, Tailnet: "example.com", OAuthClientID: "oauth-client", Scopes: []string{"devices:core"}}},
+			Providers: map[string]any{"openai": map[string]any{"apiKey": "new-secret"}},
 		},
 	})
 	if err != nil {
@@ -188,8 +189,8 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	}
 	providers := saved["providers"].(map[string]any)
 	openai := providers["openai"].(map[string]any)
-	if openai["apiKey"] != "keep-provider-secret" {
-		t.Fatalf("provider secret should be preserved: %+v", openai)
+	if openai["apiKey"] != "new-secret" {
+		t.Fatalf("provider apiKey should be replaced by explicit provider settings save: %+v", openai)
 	}
 	tailscale := saved["tailscale"].(map[string]any)
 	if tailscale["authKey"] != "keep-auth-key" || tailscale["hostname"] != "tastecode-dev" {

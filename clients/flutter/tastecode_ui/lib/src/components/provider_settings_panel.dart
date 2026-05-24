@@ -126,6 +126,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     _reloadDrafts(selectPreferred: true);
     _baseUrlController.addListener(_scheduleAutoFetchModels);
     _apiKeyEnvController.addListener(_scheduleAutoFetchModels);
+    _apiKeyController.addListener(_scheduleAutoFetchModels);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _scheduleAutoFetchModels();
@@ -146,6 +147,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     _modelFetchDebounce?.cancel();
     _baseUrlController.removeListener(_scheduleAutoFetchModels);
     _apiKeyEnvController.removeListener(_scheduleAutoFetchModels);
+    _apiKeyController.removeListener(_scheduleAutoFetchModels);
     _providerSearchController.dispose();
     _modelSearchController.dispose();
     _labelController.dispose();
@@ -243,6 +245,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       ..type = _selectedType.trim()
       ..baseUrl = _baseUrlController.text.trim()
       ..apiKeyEnv = _apiKeyEnvController.text.trim()
+      ..apiKey = _apiKeyController.text.trim()
       ..auth = _selectedAuth.trim()
       ..conversationDisplay =
           _normalizeProviderConversationDisplay(_selectedConversationDisplay)
@@ -422,7 +425,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     if (!_providerBaseUrlCanFetch(baseUrl)) {
       return;
     }
-    final key = _modelFetchKey(provider, baseUrl);
+    final key = _modelFetchKey(provider);
     if (key == _lastAutoFetchKey) {
       return;
     }
@@ -435,23 +438,31 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     });
   }
 
-  String _modelFetchKey(_ProviderDraft provider, String baseUrl) {
+  String _modelFetchKey(_ProviderDraft provider) {
     return [
       provider.id,
-      provider.type,
+      _selectedType.trim(),
       provider.openAIAPI,
-      provider.auth,
-      provider.apiKeyEnv,
+      _selectedAuth.trim(),
+      _apiKeyEnvController.text.trim(),
+      _apiKeyController.text.trim(),
       provider.oauthProvider,
       provider.oauthTokenEnv,
       provider.oauthTokenPath,
-      baseUrl,
+      _baseUrlController.text.trim(),
     ].join('\u0000');
   }
 
   Future<void> _fetchProviderModels({bool auto = false}) async {
     final provider = _selectedProvider;
     if (provider == null || _fetchingModels) {
+      return;
+    }
+    _applySelectedFieldChanges();
+    if (_localError != null) {
+      if (!auto) {
+        setState(() {});
+      }
       return;
     }
     final baseUrl = _baseUrlController.text.trim();
@@ -468,14 +479,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       }
       return;
     }
-    _applySelectedFieldChanges();
-    if (_localError != null) {
-      if (!auto) {
-        setState(() {});
-      }
-      return;
-    }
-    final key = _modelFetchKey(provider, baseUrl);
+    final key = _modelFetchKey(provider);
     setState(() {
       _fetchingModels = true;
       _localError = null;
@@ -484,11 +488,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     try {
       final models = await fetch(RuntimeProviderModelFetchRequest(
         id: provider.id,
-        type: provider.type,
+        type: _selectedType.trim(),
         baseUrl: baseUrl,
         openAIAPI: provider.openAIAPI,
-        auth: provider.auth,
-        apiKeyEnv: provider.apiKeyEnv,
+        auth: _selectedAuth.trim(),
+        apiKeyEnv: _apiKeyEnvController.text.trim(),
+        apiKey: _apiKeyController.text.trim(),
         oauthProvider: provider.oauthProvider,
         oauthTokenEnv: provider.oauthTokenEnv,
         oauthTokenPath: provider.oauthTokenPath,
@@ -685,6 +690,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                         type == 'openai-compatible' ? 'lmstudio' : 'auto',
                     auth: auth,
                     apiKeyEnv: '',
+                    apiKey: '',
                     oauthProvider: '',
                     oauthTokenEnv: '',
                     oauthTokenPath: '',
@@ -1326,14 +1332,28 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       children: [
         _providerConfigRow(
           title: 'API Key',
-          subtitle: 'Use the runtime environment variable for this provider',
+          subtitle:
+              'Paste a provider key to use for model fetch and save it as the provider secret',
+          control: _providerDarkTextField(
+            _apiKeyController,
+            hintText: provider.secretConfigured
+                ? 'Saved secret configured — paste to replace'
+                : 'sk-…',
+            helper: providerSecret,
+            obscureText: true,
+            showVisibilityIcon: true,
+          ),
+        ),
+        const SizedBox(height: 16),
+        _providerConfigRow(
+          title: 'API Key Environment',
+          subtitle:
+              'Optional runtime environment variable fallback for this provider',
           control: _providerDarkTextField(
             _apiKeyEnvController,
             hintText: provider.apiKeyEnv.isEmpty
                 ? '${provider.id.toUpperCase()}_API_KEY'
                 : provider.apiKeyEnv,
-            helper: providerSecret,
-            showVisibilityIcon: true,
           ),
         ),
         const SizedBox(height: 16),
@@ -1528,11 +1548,15 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     TextEditingController controller, {
     required String hintText,
     String helper = '',
+    bool obscureText = false,
     bool showVisibilityIcon = false,
   }) {
     return TextField(
       controller: controller,
       enabled: !widget.disabled && !widget.saving,
+      obscureText: obscureText,
+      enableSuggestions: !obscureText,
+      autocorrect: !obscureText,
       style: TextStyle(color: context.tcPalette.text, fontSize: 13),
       cursorColor: context.tcPalette.text,
       decoration: InputDecoration(
@@ -3058,6 +3082,7 @@ class _ProviderDraft {
     required this.conversationDisplay,
     required this.auth,
     required this.apiKeyEnv,
+    required this.apiKey,
     required this.oauthProvider,
     required this.oauthTokenEnv,
     required this.oauthTokenPath,
@@ -3077,6 +3102,7 @@ class _ProviderDraft {
   String conversationDisplay;
   String auth;
   String apiKeyEnv;
+  String apiKey;
   String oauthProvider;
   String oauthTokenEnv;
   String oauthTokenPath;
@@ -3123,6 +3149,9 @@ class _ProviderDraft {
     }
     if (apiKeyEnv.trim().isNotEmpty) {
       out['apiKeyEnv'] = apiKeyEnv.trim();
+    }
+    if (apiKey.trim().isNotEmpty) {
+      out['apiKey'] = apiKey.trim();
     }
     if (oauthProvider.trim().isNotEmpty) {
       out['oauthProvider'] = oauthProvider.trim();
@@ -3240,6 +3269,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'ANTHROPIC_API_KEY',
+    apiKey: '',
     oauthProvider: '',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3259,6 +3289,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'OPENAI_API_KEY',
+    apiKey: '',
     oauthProvider: '',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3278,6 +3309,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'oauth',
     apiKeyEnv: '',
+    apiKey: '',
     oauthProvider: 'codex',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3297,6 +3329,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'lmstudio',
     auth: 'none',
     apiKeyEnv: '',
+    apiKey: '',
     oauthProvider: '',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3316,6 +3349,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'lmstudio',
     auth: 'none',
     apiKeyEnv: '',
+    apiKey: '',
     oauthProvider: '',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3335,6 +3369,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'XAI_API_KEY',
+    apiKey: '',
     oauthProvider: '',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3354,6 +3389,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'DASHSCOPE_API_KEY',
+    apiKey: '',
     oauthProvider: '',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3373,6 +3409,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     conversationDisplay: 'codex',
     auth: 'api_key',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
+    apiKey: '',
     oauthProvider: '',
     oauthTokenEnv: '',
     oauthTokenPath: '',
@@ -3421,6 +3458,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
         raw['apiKeyEnv'] ?? raw['api_key_env'],
         fallback: existing?.apiKeyEnv ?? '',
       ),
+      apiKey: '',
       oauthProvider: _providerString(
         raw['oauthProvider'] ?? raw['oauth_provider'],
         fallback: existing?.oauthProvider ?? '',

@@ -7370,7 +7370,7 @@ func TestSettingsEndpointActiveRuntimeLiveApplyFailureReturnsWarning(t *testing.
 func TestSettingsEndpointStructuredSaveRejectsSecretPatch(t *testing.T) {
 	dir := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: filepath.Join(dir, "user", ".tastecode")})
-	payload := `{"settings":{"teamAgent":{"laneCount":4,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"providers":{"openai":{"apiKey":"secret"}}}}`
+	payload := `{"settings":{"teamAgent":{"laneCount":4,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"providers":{"openai":{"accessToken":"secret"}}}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

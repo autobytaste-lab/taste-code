@@ -355,23 +355,26 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
-  Future<void> _loadProviders() async {
+  Future<void> _loadProviders({bool refreshModels = true}) async {
     _setHomeState(() {
       _providerLoading = true;
-      _modelLoading = true;
+      _modelLoading = refreshModels;
       _providerError = '';
-      _modelError = '';
+      _modelError = refreshModels ? '' : _modelError;
     });
     List<String> models = _modelChoices;
-    String modelError = '';
+    String modelError = _modelError;
     try {
       final providers = await _api.fetchProviders();
-      try {
-        final fetchedModels = await _api.fetchProviderModels();
-        models = fetchedModels;
-      } catch (error) {
-        models = const [];
-        modelError = error.toString();
+      if (refreshModels) {
+        try {
+          final fetchedModels = await _api.fetchProviderModels();
+          models = fetchedModels;
+          modelError = '';
+        } catch (error) {
+          models = const [];
+          modelError = error.toString();
+        }
       }
       if (!mounted) {
         return;
@@ -437,6 +440,25 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     await _switchProvider(preferred, refreshProviders: false);
   }
 
+  Future<List<String>> _fetchModelsForProviderChoice(
+    RuntimeProviderChoice choice,
+  ) async {
+    if (choice.baseUrl.trim().isEmpty) {
+      return _api.fetchProviderModels();
+    }
+    return _api.fetchProviderModelsForConfig(
+      RuntimeProviderModelFetchRequest(
+        id: choice.id,
+        type: choice.type.trim().isEmpty ? 'openai-compatible' : choice.type,
+        baseUrl: choice.baseUrl,
+        openAIAPI: choice.openAIAPI,
+        auth: choice.auth,
+        apiKeyEnv: choice.apiKeyEnv,
+        model: choice.model,
+      ),
+    );
+  }
+
   Future<void> _switchProvider(
     RuntimeProviderChoice choice, {
     String? model,
@@ -466,6 +488,14 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         choice.id,
         model: model,
       );
+      String modelError = '';
+      var models = _modelChoices;
+      try {
+        models = await _fetchModelsForProviderChoice(choice);
+      } catch (error) {
+        models = const [];
+        modelError = error.toString();
+      }
       if (!mounted) {
         return;
       }
@@ -484,12 +514,14 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
           _providerChoices,
           provider.id.isEmpty ? choice.id : provider.id,
         );
+        _modelChoices = models;
         _providerLoading = false;
         _modelLoading = false;
+        _modelError = modelError;
         _status = model == null ? 'provider switched' : 'model switched';
       });
       if (refreshProviders) {
-        unawaited(_loadProviders());
+        unawaited(_loadProviders(refreshModels: false));
       }
     } catch (error) {
       if (!mounted) {

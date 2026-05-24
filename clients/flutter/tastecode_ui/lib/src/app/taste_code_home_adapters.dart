@@ -180,6 +180,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onValidateRawSettings: _validateRawSettingsJSON,
       onSaveRawSettings: _saveRawSettingsJSON,
       onSaveWorkspaceSettings: _saveWorkspaceSettings,
+      onFetchProviderModelsForConfig: _api.fetchProviderModelsForConfig,
       onShowProviderAndModelChanged: _setShowProviderAndModel,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,

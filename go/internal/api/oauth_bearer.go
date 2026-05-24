@@ -47,7 +47,7 @@ func (c *Client) providerAPIKey() string {
 		return strings.TrimSpace(c.apiKey)
 	}
 	if envName := strings.TrimSpace(c.apiKeyEnv); envName != "" {
-		return strings.TrimSpace(os.Getenv(envName))
+		return providerAPIKeyFromEnv(envName)
 	}
 	var envName string
 	switch c.provider {
@@ -64,7 +64,22 @@ func (c *Client) providerAPIKey() string {
 	default:
 		return ""
 	}
-	return strings.TrimSpace(os.Getenv(envName))
+	return providerAPIKeyFromEnv(envName)
+}
+
+// providerAPIKeyFromEnv resolves an API key from the process environment or nearest .env file.
+func providerAPIKeyFromEnv(envName string) string {
+	envName = strings.TrimSpace(envName)
+	if envName == "" {
+		return ""
+	}
+	if value := strings.TrimSpace(os.Getenv(envName)); value != "" {
+		return value
+	}
+	if value, err := DotEnvValue(envName); err == nil {
+		return strings.TrimSpace(value)
+	}
+	return ""
 }
 
 // Client.providerOAuthToken implements the provider o auth token operation for the Client receiver.
