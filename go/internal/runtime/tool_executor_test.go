@@ -273,6 +273,42 @@ func TestToolExecutorRgSearchBuiltin(t *testing.T) {
 	}
 }
 
+func TestToolExecutorRgImplementationMode(t *testing.T) {
+	baseDir := t.TempDir()
+	source := `package main
+
+func runner() {
+	targetWorker()
+}
+
+func targetWorker() {
+	println("implementation body")
+}
+`
+	if err := os.WriteFile(filepath.Join(baseDir, "worker.go"), []byte(source), 0o644); err != nil {
+		t.Fatalf("write worker: %v", err)
+	}
+
+	exec := NewToolExecutor(baseDir)
+	out, err := exec.Execute(context.Background(), "rg", `{"pattern":"targetWorker","glob":"**/*.go","output_mode":"implementation","symbol":"targetWorker","head_limit":20}`)
+	if err != nil {
+		t.Fatalf("rg implementation execution failed: %v; output=%s", err, out)
+	}
+	var parsed GrepSearchOutput
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("rg output is not GrepSearchOutput JSON: %v; output=%s", err, out)
+	}
+	if parsed.Mode == nil || *parsed.Mode != "implementation" {
+		t.Fatalf("mode = %v, want implementation", parsed.Mode)
+	}
+	if parsed.Content == nil || !strings.Contains(*parsed.Content, "func targetWorker()") || !strings.Contains(*parsed.Content, "implementation body") {
+		t.Fatalf("rg implementation output missing body: %#v", parsed)
+	}
+	if strings.Contains(*parsed.Content, "func runner()") {
+		t.Fatalf("rg implementation output included call site: %s", *parsed.Content)
+	}
+}
+
 // TestToolExecutorAcceptsCanonicalMvpToolNames verifies the behavior covered by tool executor
 // accepts canonical mvp tool names.
 func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {

@@ -27,6 +27,7 @@ const (
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
 	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
+	defaultProviderNoContentTimeout           = 90 * time.Second
 	maxProgressOnlyAutoContinuations          = 2
 	progressOnlyContinuationPrompt            = "Continue the task. Your previous response only described intended work and did not call a tool. If work remains, call the next appropriate tool now. Only provide the final answer after the requested work is complete."
 )
@@ -45,41 +46,42 @@ func DefaultAutoCompactionThreshold() uint32 {
 // ConversationRuntime is the core engine that manages conversation turns,
 // tool execution, streaming responses, and automatic compaction.
 type ConversationRuntime struct {
-	session                 *session.Session
-	apiClient               *api.Client
-	toolExecutor            ToolExecutor
-	permissionPolicy        PermissionPolicy
-	prompter                Prompter
-	permissionPrompter      PermissionPrompter // structured permission prompter (optional)
-	maxIterations           int
-	autoCompactionThreshold uint32
-	systemPrompt            string
-	promptContextProvider   promptpkg.ContextProvider
-	temperature             *float64
-	reasoningEffort         string
-	maxTokens               int
-	stopSequences           []string
-	allowedTools            []string
-	pluginTools             []PluginTool
-	pluginToolProvider      func() []PluginTool
-	hookRunner              HookRunner
-	hookProgressReporter    HookProgressReporter // optional progress reporter for long-running hooks
-	hookAbortSignal         *HookAbortSignal     // created once per runtime, shared across turns
-	parallelism             ParallelismConfig
-	usageTracker            UsageTracker
-	cumulativeUsage         types.CumulativeUsage
-	mu                      sync.Mutex
-	emptyStreamRetries      int
-	currentIteration        int
-	preflightAutoCompaction *types.AutoCompactionEvent
-	sessionTracer           *SessionTracer // optional telemetry tracer
-	toolErrorDiagnostics    ToolErrorDiagnostics
-	logger                  *logger.Logger
-	toolDefinitionCacheKey  string
-	toolDefinitionCache     []api.ToolDef
-	sessionRepo             persist.Repository
-	sessionHandle           persist.SessionHandle
-	turnEconomyPolicy       TurnEconomyPolicy
+	session                  *session.Session
+	apiClient                *api.Client
+	toolExecutor             ToolExecutor
+	permissionPolicy         PermissionPolicy
+	prompter                 Prompter
+	permissionPrompter       PermissionPrompter // structured permission prompter (optional)
+	maxIterations            int
+	autoCompactionThreshold  uint32
+	systemPrompt             string
+	promptContextProvider    promptpkg.ContextProvider
+	temperature              *float64
+	reasoningEffort          string
+	maxTokens                int
+	stopSequences            []string
+	allowedTools             []string
+	pluginTools              []PluginTool
+	pluginToolProvider       func() []PluginTool
+	hookRunner               HookRunner
+	hookProgressReporter     HookProgressReporter // optional progress reporter for long-running hooks
+	hookAbortSignal          *HookAbortSignal     // created once per runtime, shared across turns
+	parallelism              ParallelismConfig
+	usageTracker             UsageTracker
+	cumulativeUsage          types.CumulativeUsage
+	mu                       sync.Mutex
+	emptyStreamRetries       int
+	providerNoContentTimeout time.Duration
+	currentIteration         int
+	preflightAutoCompaction  *types.AutoCompactionEvent
+	sessionTracer            *SessionTracer // optional telemetry tracer
+	toolErrorDiagnostics     ToolErrorDiagnostics
+	logger                   *logger.Logger
+	toolDefinitionCacheKey   string
+	toolDefinitionCache      []api.ToolDef
+	sessionRepo              persist.Repository
+	sessionHandle            persist.SessionHandle
+	turnEconomyPolicy        TurnEconomyPolicy
 }
 
 type ToolErrorDiagnostics interface {
@@ -291,18 +293,19 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 
 	usageTracker := reconstructUsageTracker(sess)
 	r := &ConversationRuntime{
-		session:                 sess,
-		apiClient:               apiClient,
-		toolExecutor:            NewToolExecutor(cwd),
-		maxIterations:           DefaultMaxIterations(),
-		maxTokens:               runtimeMaxTokensForClient(apiClient),
-		autoCompactionThreshold: threshold,
-		emptyStreamRetries:      maxEmptyStreamRetries,
-		parallelism:             DetectParallelism(),
-		usageTracker:            *usageTracker,
-		cumulativeUsage:         usageTracker.CumulativeUsage(),
-		logger:                  logger.Default(),
-		turnEconomyPolicy:       NewTurnEconomyPolicy(config.TurnEconomyConfig{}),
+		session:                  sess,
+		apiClient:                apiClient,
+		toolExecutor:             NewToolExecutor(cwd),
+		maxIterations:            DefaultMaxIterations(),
+		maxTokens:                runtimeMaxTokensForClient(apiClient),
+		autoCompactionThreshold:  threshold,
+		emptyStreamRetries:       maxEmptyStreamRetries,
+		providerNoContentTimeout: defaultProviderNoContentTimeout,
+		parallelism:              DetectParallelism(),
+		usageTracker:             *usageTracker,
+		cumulativeUsage:          usageTracker.CumulativeUsage(),
+		logger:                   logger.Default(),
+		turnEconomyPolicy:        NewTurnEconomyPolicy(config.TurnEconomyConfig{}),
 	}
 
 	for _, opt := range opts {
@@ -718,13 +721,15 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		}
 		observations := make([]TurnEconomyToolObservation, 0, len(pendingToolUses))
 		for i, toolUse := range pendingToolUses {
+			hasUsefulOutput := false
 			obs := TurnEconomyToolObservation{
 				ToolName: toolUse.ToolName,
 				Kind:     classifyTurnEconomyTool(toolUse.ToolName),
 				Success:  true,
 			}
 			if i < len(toolResults) {
-				obs.Empty = !toolResultHasOutput(toolResults[i])
+				hasUsefulOutput = toolResultHasUsefulOutput(toolUse.ToolName, toolResults[i])
+				obs.Empty = !hasUsefulOutput
 			}
 			observations = append(observations, obs)
 		}
@@ -965,8 +970,10 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			r.sessionTracer.RecordHTTPRequestStarted(attemptNumber, "POST", "/provider/messages", r.providerRequestTelemetryAttrs())
 		}
 		requestStart := time.Now()
-		eventsChan, err := r.apiClient.SendMessage(ctx, messages, opts)
+		attemptCtx, cancelAttempt := context.WithCancel(ctx)
+		eventsChan, err := r.apiClient.SendMessage(attemptCtx, messages, opts)
 		if err != nil {
+			cancelAttempt()
 			lastErr = err
 			if r.sessionTracer != nil {
 				r.sessionTracer.RecordHTTPRequestFailedWithDuration(attemptNumber, "POST", "/provider/messages", err.Error(), attempt < r.emptyStreamRetries, r.providerRequestTelemetryAttrs(), durationSinceMillis(requestStart))
@@ -980,7 +987,35 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		// Check if stream is empty (retry logic)
 		var hasContent bool
 		sawProcessingComplete := false
-		for event := range eventsChan {
+		streamClosed := false
+		streamTimedOut := false
+		noContentTimeout := r.providerNoContentTimeout
+		var noContentTimer *time.Timer
+		var noContentDeadline <-chan time.Time
+		if noContentTimeout > 0 {
+			noContentTimer = time.NewTimer(noContentTimeout)
+			noContentDeadline = noContentTimer.C
+		}
+		for !streamClosed {
+			var event types.AssistantEvent
+			select {
+			case <-ctx.Done():
+				cancelAttempt()
+				stopProviderNoContentTimer(noContentTimer)
+				return nil, ctx.Err()
+			case <-noContentDeadline:
+				cancelAttempt()
+				streamTimedOut = true
+				streamClosed = true
+				continue
+			case next, ok := <-eventsChan:
+				if !ok {
+					streamClosed = true
+					continue
+				}
+				resetProviderNoContentTimer(noContentTimer, noContentTimeout)
+				event = next
+			}
 			switch event.Type {
 			case types.EventTextDelta:
 				hasContent = true
@@ -1006,11 +1041,18 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			}
 
 			if hasContent {
-				return prependAssistantEvent(event, eventsChan), nil
+				return prependAssistantEventWithCancel(event, eventsChan, cancelAttempt), nil
 			}
 		}
+		stopProviderNoContentTimer(noContentTimer)
+		cancelAttempt()
 
-		lastErr = fmt.Errorf("empty stream response (attempt %d)", attempt+1)
+		if streamTimedOut {
+			lastErr = fmt.Errorf("provider stream produced no assistant content within %s (attempt %d)", noContentTimeout, attempt+1)
+			return nil, lastErr
+		} else {
+			lastErr = fmt.Errorf("empty stream response (attempt %d)", attempt+1)
+		}
 		// Use delay only when we have no evidence the server completed
 		// processing (sawProcessingComplete means retry immediately).
 		delayNextRetry = !sawProcessingComplete
@@ -1119,9 +1161,41 @@ func cloneAPIToolDefs(defs []api.ToolDef) []api.ToolDef {
 
 // prependAssistantEvent implements the prepend assistant event operation.
 func prependAssistantEvent(first types.AssistantEvent, rest <-chan types.AssistantEvent) <-chan types.AssistantEvent {
+	return prependAssistantEventWithCancel(first, rest, nil)
+}
+
+func resetProviderNoContentTimer(timer *time.Timer, timeout time.Duration) {
+	if timer == nil || timeout <= 0 {
+		return
+	}
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(timeout)
+}
+
+func stopProviderNoContentTimer(timer *time.Timer) {
+	if timer == nil {
+		return
+	}
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+}
+
+func prependAssistantEventWithCancel(first types.AssistantEvent, rest <-chan types.AssistantEvent, cancel context.CancelFunc) <-chan types.AssistantEvent {
 	out := make(chan types.AssistantEvent, 64)
 	go func() {
 		defer close(out)
+		if cancel != nil {
+			defer cancel()
+		}
 		out <- first
 		for event := range rest {
 			out <- event
@@ -2471,6 +2545,67 @@ func toolResultHasOutput(msg types.ConversationMessage) bool {
 		}
 	}
 	return false
+}
+
+func toolResultHasUsefulOutput(toolName string, msg types.ConversationMessage) bool {
+	if !toolResultHasOutput(msg) {
+		return false
+	}
+	switch canonicalExecutorToolName(toolName) {
+	case "grep_search", "rg", "glob_search":
+		for _, block := range msg.Blocks {
+			if block.Type != "tool_result" {
+				continue
+			}
+			if searchToolResultIsZeroMatch(block.Output) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func searchToolResultIsZeroMatch(output string) bool {
+	var payload map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &payload); err != nil {
+		return false
+	}
+	if content, ok := payload["content"].(string); ok && strings.TrimSpace(content) != "" {
+		return false
+	}
+	if filenames, ok := payload["filenames"].([]interface{}); ok && len(filenames) > 0 {
+		return false
+	}
+	numFiles, hasNumFiles := numericJSONValue(payload["numFiles"])
+	numMatches, hasNumMatches := numericJSONValue(payload["numMatches"])
+	numLines, hasNumLines := numericJSONValue(payload["numLines"])
+	if hasNumFiles && numFiles > 0 {
+		return false
+	}
+	if hasNumMatches && numMatches > 0 {
+		return false
+	}
+	if hasNumLines && numLines > 0 {
+		return false
+	}
+	return hasNumFiles || hasNumMatches || hasNumLines
+}
+
+func numericJSONValue(value interface{}) (float64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case int:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case uint:
+		return float64(v), true
+	case uint64:
+		return float64(v), true
+	default:
+		return 0, false
+	}
 }
 
 func appendTurnEconomyPrompt(base, guidance string) string {

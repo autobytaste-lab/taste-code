@@ -4,6 +4,9 @@ package tools
 import (
 	"bufio"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -125,6 +128,7 @@ type GrepSearchInput struct {
 	Glob                      *string  `json:"glob,omitempty"`
 	OutputMode                *string  `json:"output_mode,omitempty"`
 	Intent                    string   `json:"intent,omitempty"`
+	Symbol                    *string  `json:"symbol,omitempty"`
 	Before                    *uint    `json:"-B,omitempty"`
 	After                     *uint    `json:"-A,omitempty"`
 	ContextShort              *uint    `json:"-C,omitempty"`
@@ -451,6 +455,7 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 	}
 
 	isContent := outputMode == "content"
+	isImplementation := outputMode == "implementation"
 
 	// Collect candidate files. Apply path-level filters during the walk so
 	// large workspaces avoid building and re-filtering a full file list.
@@ -483,11 +488,13 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 			defer wg.Done()
 			for fp := range jobs {
 				result, ok := f.grepFile(fp, re, grepFileOptions{
-					isContent:   isContent,
-					lineNumbers: lineNumbers,
-					beforeCtx:   beforeCtx,
-					afterCtx:    afterCtx,
-					multiline:   multiline,
+					isContent:        isContent,
+					isImplementation: isImplementation,
+					lineNumbers:      lineNumbers,
+					beforeCtx:        beforeCtx,
+					afterCtx:         afterCtx,
+					multiline:        multiline,
+					symbol:           input.Symbol,
 				})
 				if !ok {
 					continue
@@ -525,6 +532,41 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 	}
 
 	filenames, appliedLimit, appliedOffset := applyLimit(filenames, headLimit, offsetVal)
+	var noMatchNote *string
+	if len(results) == 0 {
+		noMatchNote = ptrString("No matches found. Try a broader pattern, a different path or glob, or a different search intent.")
+	}
+
+	// Handle content-like modes separately (applies limit to rendered lines too).
+	if isImplementation {
+		var implementationLines []string
+		var fallbackLines []string
+		for _, r := range results {
+			implementationLines = append(implementationLines, r.contentLines...)
+			fallbackLines = append(fallbackLines, r.fallbackContentLines...)
+		}
+		renderedLines := implementationLines
+		var note *string
+		if len(renderedLines) == 0 && len(fallbackLines) > 0 {
+			renderedLines = fallbackLines
+			note = ptrString("No implementation block was detected. Returned matching content lines instead.")
+		}
+		contentLines, climit, coffset := applyLimit(renderedLines, headLimit, offsetVal)
+		if climit != nil && note == nil {
+			note = ptrString("Implementation output was truncated by head_limit. Increase head_limit or narrow symbol/path/glob to see omitted class or function body lines.")
+		}
+
+		return &GrepSearchOutput{
+			Mode:          &outputMode,
+			NumFiles:      len(filenames),
+			Filenames:     filenames,
+			NumLines:      ptrInt(len(contentLines)),
+			Content:       ptrString(strings.Join(contentLines, "\n")),
+			AppliedLimit:  climit,
+			AppliedOffset: coffset,
+			Note:          firstStringPtr(note, noMatchNote),
+		}, nil
+	}
 
 	// Handle content mode separately (applies limit to content lines too)
 	if isContent {
@@ -542,6 +584,7 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 			Content:       ptrString(strings.Join(contentLines, "\n")),
 			AppliedLimit:  climit,
 			AppliedOffset: coffset,
+			Note:          noMatchNote,
 		}, nil
 	}
 
@@ -554,6 +597,7 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 		NumMatches:    ptrUint(totalMatches),
 		AppliedLimit:  appliedLimit,
 		AppliedOffset: appliedOffset,
+		Note:          noMatchNote,
 	}, nil
 }
 
@@ -842,17 +886,20 @@ func shouldAlwaysSkipSearchDir(name string) bool {
 }
 
 type grepFileOptions struct {
-	isContent   bool
-	lineNumbers bool
-	beforeCtx   uint
-	afterCtx    uint
-	multiline   bool
+	isContent        bool
+	isImplementation bool
+	lineNumbers      bool
+	beforeCtx        uint
+	afterCtx         uint
+	multiline        bool
+	symbol           *string
 }
 
 type grepFileResult struct {
-	filename     string
-	matchCount   int
-	contentLines []string
+	filename             string
+	matchCount           int
+	contentLines         []string
+	fallbackContentLines []string
 }
 
 // FileOps.grepFile implements the grep file operation for the FileOps receiver.
@@ -861,7 +908,7 @@ func (f *FileOps) grepFile(path string, re *regexp.Regexp, opts grepFileOptions)
 	if err != nil || info.IsDir() || info.Size() > MaxReadSize || f.isBinaryFile(path) {
 		return grepFileResult{}, false
 	}
-	if opts.isContent || opts.multiline {
+	if opts.isContent || opts.isImplementation || opts.multiline {
 		return f.grepFileWithContent(path, re, opts)
 	}
 	return f.grepFileLineCount(path, re)
@@ -903,7 +950,7 @@ func (f *FileOps) grepFileWithContent(path string, re *regexp.Regexp, opts grepF
 	}
 
 	var matchedIndices []int
-	if opts.multiline && !opts.isContent {
+	if opts.multiline && !opts.isContent && !opts.isImplementation {
 		count := len(re.FindAllString(fileContent, -1))
 		if count == 0 {
 			return grepFileResult{}, false
@@ -920,42 +967,417 @@ func (f *FileOps) grepFileWithContent(path string, re *regexp.Regexp, opts grepF
 	}
 
 	var contentLines []string
-	if opts.isContent {
-		for _, idx := range matchedIndices {
-			start := idx - int(opts.beforeCtx)
-			if start < 0 {
-				start = 0
+	var fallbackContentLines []string
+	if opts.isImplementation {
+		ranges := implementationRanges(path, fileContent, lines, matchedIndices, opts.symbol)
+		contentLines = renderLineRanges(path, lines, ranges, opts.lineNumbers)
+		fallbackContentLines = renderMatchContentLines(path, lines, matchedIndices, opts)
+	} else if opts.isContent {
+		contentLines = renderMatchContentLines(path, lines, matchedIndices, opts)
+	}
+
+	return grepFileResult{
+		filename:             path,
+		matchCount:           len(matchedIndices),
+		contentLines:         contentLines,
+		fallbackContentLines: fallbackContentLines,
+	}, true
+}
+
+func renderMatchContentLines(path string, lines []string, matchedIndices []int, opts grepFileOptions) []string {
+	var contentLines []string
+	for _, idx := range matchedIndices {
+		start := idx - int(opts.beforeCtx)
+		if start < 0 {
+			start = 0
+		}
+		end := idx + int(opts.afterCtx) + 1
+		if end > len(lines) {
+			end = len(lines)
+		}
+
+		for j := start; j < end; j++ {
+			prefix := ""
+			if opts.lineNumbers {
+				prefix = fmt.Sprintf("%s:%d:", path, j+1) // 1-indexed
+			} else {
+				prefix = fmt.Sprintf("%s:", path)
 			}
-			end := idx + int(opts.afterCtx) + 1
-			if end > len(lines) {
-				end = len(lines)
+
+			var marker string
+			if j == idx {
+				marker = ">>>"
+			} else if j >= idx-int(opts.beforeCtx) && j <= idx+int(opts.afterCtx) {
+				marker = "   "
 			}
 
-			for j := start; j < end; j++ {
-				prefix := ""
-				if opts.lineNumbers {
-					prefix = fmt.Sprintf("%s:%d:", path, j+1) // 1-indexed
-				} else {
-					prefix = fmt.Sprintf("%s:", path)
-				}
+			contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
+		}
+	}
+	return contentLines
+}
 
-				var marker string
-				if j == idx {
-					marker = ">>>"
-				} else if j >= idx-int(opts.beforeCtx) && j <= idx+int(opts.afterCtx) {
-					marker = "   "
-				}
+type lineRange struct {
+	start int
+	end   int
+}
 
-				contentLines = append(contentLines, fmt.Sprintf("%s%s %d: %s", prefix, marker, j+1, lines[j]))
+func implementationRanges(path string, content string, lines []string, matchedIndices []int, symbol *string) []lineRange {
+	if len(lines) == 0 || len(matchedIndices) == 0 {
+		return nil
+	}
+	sym := strings.TrimSpace(ptrStringValue(symbol))
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".go" {
+		if ranges := goImplementationRanges(content, matchedIndices, sym); len(ranges) > 0 {
+			return ranges
+		}
+	}
+
+	var ranges []lineRange
+	for _, idx := range matchedIndices {
+		if idx < 0 || idx >= len(lines) {
+			continue
+		}
+		if !looksLikeDefinitionLine(lines[idx], sym, ext) {
+			continue
+		}
+		if sym != "" && isBraceLanguage(ext) {
+			if classRange, ok := enclosingNamedTypeRange(lines, idx, sym); ok {
+				ranges = append(ranges, classRange)
+				continue
+			}
+		}
+		if isIndentBlockLanguage(ext) {
+			ranges = append(ranges, indentationImplementationRange(lines, idx))
+			continue
+		}
+		ranges = append(ranges, braceImplementationRange(lines, idx))
+	}
+	return dedupeLineRanges(ranges)
+}
+
+func goImplementationRanges(content string, matchedIndices []int, symbol string) []lineRange {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", content, parser.ParseComments)
+	if err != nil {
+		return nil
+	}
+	matched := make(map[int]bool, len(matchedIndices))
+	for _, idx := range matchedIndices {
+		matched[idx] = true
+	}
+
+	var ranges []lineRange
+	addNode := func(name string, node ast.Node) {
+		if node == nil {
+			return
+		}
+		start := fset.Position(node.Pos()).Line - 1
+		end := fset.Position(node.End()).Line
+		if start < 0 || end <= start {
+			return
+		}
+		if symbol != "" && name != symbol {
+			return
+		}
+		if symbol == "" && !rangeTouchesMatchedLine(start, end, matched) {
+			return
+		}
+		ranges = append(ranges, lineRange{start: start, end: end})
+	}
+
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			addNode(d.Name.Name, d)
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					addNode(s.Name.Name, d)
+				case *ast.ValueSpec:
+					for _, name := range s.Names {
+						addNode(name.Name, d)
+					}
+				}
+			}
+		}
+	}
+	return dedupeLineRanges(ranges)
+}
+
+func rangeTouchesMatchedLine(start int, end int, matched map[int]bool) bool {
+	for line := start; line < end; line++ {
+		if matched[line] {
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeDefinitionLine(line string, symbol string, ext string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+		return false
+	}
+	if symbol != "" && !definitionLineDeclaresSymbol(trimmed, symbol) {
+		return false
+	}
+	if strings.HasSuffix(trimmed, ";") && !strings.Contains(trimmed, "=>") {
+		return false
+	}
+	lowered := strings.ToLower(trimmed)
+	if strings.HasPrefix(lowered, "def ") || strings.HasPrefix(lowered, "async def ") || strings.HasPrefix(lowered, "class ") {
+		return strings.HasSuffix(trimmed, ":") || strings.Contains(trimmed, "(")
+	}
+	if strings.HasPrefix(lowered, "func ") || strings.HasPrefix(lowered, "function ") || strings.HasPrefix(lowered, "class ") ||
+		strings.HasPrefix(lowered, "interface ") || strings.HasPrefix(lowered, "enum ") || strings.HasPrefix(lowered, "type ") {
+		return true
+	}
+	if strings.Contains(trimmed, "=>") {
+		return true
+	}
+	if strings.Contains(trimmed, "{") && strings.Contains(trimmed, "(") {
+		return true
+	}
+	return isBraceLanguage(ext) && strings.Contains(trimmed, "(") && strings.Contains(trimmed, ")") && !strings.Contains(trimmed, "=")
+}
+
+func definitionLineDeclaresSymbol(line string, symbol string) bool {
+	symbol = strings.TrimSpace(symbol)
+	if symbol == "" {
+		return true
+	}
+	for _, name := range definitionLineNames(line) {
+		if name == symbol {
+			return true
+		}
+	}
+	return false
+}
+
+func definitionLineNames(line string) []string {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return nil
+	}
+	line = strings.TrimPrefix(line, "export ")
+	line = strings.TrimPrefix(line, "default ")
+
+	patterns := []*regexp.Regexp{
+		regexp.MustCompile(`^(?:abstract\s+|base\s+|final\s+|interface\s+|sealed\s+|mixin\s+)*class\s+([A-Za-z_][A-Za-z0-9_]*)\b`),
+		regexp.MustCompile(`^(?:abstract\s+)?(?:interface|enum|mixin|extension)\s+([A-Za-z_][A-Za-z0-9_]*)\b`),
+		regexp.MustCompile(`^type\s+([A-Za-z_][A-Za-z0-9_]*)\b`),
+		regexp.MustCompile(`^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`),
+		regexp.MustCompile(`^(?:func|function)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`),
+		regexp.MustCompile(`^(?:get|set)\s+([A-Za-z_][A-Za-z0-9_]*)\b`),
+	}
+	for _, pattern := range patterns {
+		if match := pattern.FindStringSubmatch(line); len(match) > 1 {
+			return []string{match[1]}
+		}
+	}
+
+	if idx := strings.Index(line, "("); idx > 0 {
+		before := strings.TrimSpace(line[:idx])
+		if before != "" && !strings.Contains(before, "=") {
+			fields := strings.Fields(before)
+			if len(fields) > 0 {
+				name := trimIdentifierDecorations(fields[len(fields)-1])
+				if isIdentifierName(name) {
+					return []string{name}
+				}
 			}
 		}
 	}
 
-	return grepFileResult{
-		filename:     path,
-		matchCount:   len(matchedIndices),
-		contentLines: contentLines,
-	}, true
+	if idx := strings.Index(line, "=>"); idx > 0 {
+		before := strings.TrimSpace(line[:idx])
+		fields := strings.Fields(before)
+		if len(fields) > 0 {
+			name := trimIdentifierDecorations(fields[len(fields)-1])
+			if isIdentifierName(name) {
+				return []string{name}
+			}
+		}
+	}
+
+	return nil
+}
+
+func enclosingNamedTypeRange(lines []string, idx int, symbol string) (lineRange, bool) {
+	for i := idx; i >= 0; i-- {
+		trimmed := strings.TrimSpace(lines[i])
+		if !typeDefinitionDeclaresSymbol(trimmed, symbol) {
+			continue
+		}
+		return braceImplementationRange(lines, i), true
+	}
+	return lineRange{}, false
+}
+
+func typeDefinitionDeclaresSymbol(line string, symbol string) bool {
+	patterns := []*regexp.Regexp{
+		regexp.MustCompile(`^(?:abstract\s+|base\s+|final\s+|interface\s+|sealed\s+|mixin\s+)*class\s+([A-Za-z_][A-Za-z0-9_]*)\b`),
+		regexp.MustCompile(`^(?:abstract\s+)?(?:interface|enum|mixin|extension)\s+([A-Za-z_][A-Za-z0-9_]*)\b`),
+		regexp.MustCompile(`^type\s+([A-Za-z_][A-Za-z0-9_]*)\b`),
+	}
+	for _, pattern := range patterns {
+		if match := pattern.FindStringSubmatch(line); len(match) > 1 && match[1] == symbol {
+			return true
+		}
+	}
+	return false
+}
+
+func trimIdentifierDecorations(value string) string {
+	value = strings.TrimSpace(value)
+	value = strings.Trim(value, "*&?")
+	if dot := strings.LastIndex(value, "."); dot >= 0 && dot+1 < len(value) {
+		value = value[dot+1:]
+	}
+	return value
+}
+
+func isIdentifierName(value string) bool {
+	if value == "" {
+		return false
+	}
+	return regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(value)
+}
+
+func lineContainsSymbol(line string, symbol string) bool {
+	if symbol == "" {
+		return true
+	}
+	return regexp.MustCompile(`\b` + regexp.QuoteMeta(symbol) + `\b`).MatchString(line)
+}
+
+func isBraceLanguage(ext string) bool {
+	switch ext {
+	case ".dart", ".ts", ".tsx", ".js", ".jsx", ".java", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".kt", ".swift", ".rs", ".php":
+		return true
+	default:
+		return false
+	}
+}
+
+func isIndentBlockLanguage(ext string) bool {
+	return ext == ".py"
+}
+
+func braceImplementationRange(lines []string, start int) lineRange {
+	if start < 0 {
+		start = 0
+	}
+	depth := 0
+	sawOpen := false
+	for i := start; i < len(lines); i++ {
+		for _, r := range lines[i] {
+			switch r {
+			case '{':
+				depth++
+				sawOpen = true
+			case '}':
+				if depth > 0 {
+					depth--
+				}
+			}
+		}
+		if sawOpen && depth == 0 {
+			return lineRange{start: start, end: i + 1}
+		}
+		if !sawOpen && strings.Contains(lines[i], "=>") {
+			return lineRange{start: start, end: i + 1}
+		}
+	}
+	return lineRange{start: start, end: start + 1}
+}
+
+func indentationImplementationRange(lines []string, start int) lineRange {
+	baseIndent := leadingWhitespaceCount(lines[start])
+	end := start + 1
+	for end < len(lines) {
+		trimmed := strings.TrimSpace(lines[end])
+		if trimmed == "" {
+			end++
+			continue
+		}
+		if leadingWhitespaceCount(lines[end]) <= baseIndent {
+			break
+		}
+		end++
+	}
+	return lineRange{start: start, end: end}
+}
+
+func leadingWhitespaceCount(line string) int {
+	count := 0
+	for _, r := range line {
+		if r != ' ' && r != '\t' {
+			break
+		}
+		count++
+	}
+	return count
+}
+
+func dedupeLineRanges(ranges []lineRange) []lineRange {
+	if len(ranges) == 0 {
+		return nil
+	}
+	sort.SliceStable(ranges, func(i, j int) bool {
+		if ranges[i].start == ranges[j].start {
+			return ranges[i].end < ranges[j].end
+		}
+		return ranges[i].start < ranges[j].start
+	})
+	deduped := make([]lineRange, 0, len(ranges))
+	for _, r := range ranges {
+		if r.end <= r.start {
+			continue
+		}
+		if len(deduped) == 0 {
+			deduped = append(deduped, r)
+			continue
+		}
+		last := &deduped[len(deduped)-1]
+		if r.start <= last.end {
+			if r.end > last.end {
+				last.end = r.end
+			}
+			continue
+		}
+		deduped = append(deduped, r)
+	}
+	return deduped
+}
+
+func renderLineRanges(path string, lines []string, ranges []lineRange, lineNumbers bool) []string {
+	var rendered []string
+	for rangeIndex, r := range ranges {
+		if r.start < 0 {
+			r.start = 0
+		}
+		if r.end > len(lines) {
+			r.end = len(lines)
+		}
+		if r.end <= r.start {
+			continue
+		}
+		if rangeIndex > 0 && len(rendered) > 0 {
+			rendered = append(rendered, "--")
+		}
+		for i := r.start; i < r.end; i++ {
+			prefix := fmt.Sprintf("%s:", path)
+			if lineNumbers {
+				prefix = fmt.Sprintf("%s:%d:", path, i+1)
+			}
+			rendered = append(rendered, fmt.Sprintf("%s    %d: %s", prefix, i+1, lines[i]))
+		}
+	}
+	return rendered
 }
 
 // globSinglePattern matches a single glob pattern against the base directory.
@@ -1274,6 +1696,22 @@ func ptrUint(v uint) *uint { return &v }
 
 // ptrString implements the ptr string operation.
 func ptrString(v string) *string { return &v }
+
+func ptrStringValue(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+func firstStringPtr(values ...*string) *string {
+	for _, value := range values {
+		if value != nil && strings.TrimSpace(*value) != "" {
+			return value
+		}
+	}
+	return nil
+}
 
 // minInt implements the min int operation.
 func minInt(a, b int) int {

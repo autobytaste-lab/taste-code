@@ -579,16 +579,11 @@ func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 		appliedOffset = result.aappliedOffset
 	}
 
-	numMatches := totalMatches
-	if !isCount {
-		numMatches = 0 // only set for count mode
-	}
-
 	return GrepSearchOutput{
 		Mode:          stringPtr(outputMode),
 		NumFiles:      len(filenames),
 		Filenames:     filenames,
-		NumMatches:    intPtr(numMatches),
+		NumMatches:    intPtr(totalMatches),
 		AppliedLimit:  appliedLimit,
 		AppliedOffset: appliedOffset,
 	}, nil

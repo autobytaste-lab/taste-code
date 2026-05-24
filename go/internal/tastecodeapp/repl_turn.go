@@ -222,11 +222,14 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 			if event.Type == types.EventMessageStart {
 				flushStreamedAssistantText()
 				resetLLMMetrics(now)
+				emit(tui.BubbleREPLStreamEvent{Status: "waiting for model"})
 			}
 			if event.Type == types.EventPromptProcessing {
+				emit(tui.BubbleREPLStreamEvent{Status: "provider processing prompt"})
 				markPromptProcessing(now)
 			}
 			if event.Type == types.EventPromptProcessingDone {
+				emit(tui.BubbleREPLStreamEvent{Status: "reading provider response"})
 				markPromptProcessingDone(now)
 			}
 			if event.IsText() && event.TextDelta != "" {

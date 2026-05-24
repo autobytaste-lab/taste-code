@@ -162,8 +162,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _setHomeState(() {
         _pluginsPageVisible = false;
         _providerManagerPageVisible = false;
-        _chats.removeWhere((chat) => chat.id == latest.chatId);
-        _chats.insert(0, cached);
+        final existingIndex =
+            _chats.indexWhere((chat) => chat.id == latest.chatId);
+        if (existingIndex >= 0) {
+          _chats[existingIndex] = cached;
+        } else {
+          _chats.add(cached);
+        }
         _activeChatId = latest.chatId;
         _conversationStore.activateHydrated(cached);
         _workspaceTodos = const [];
@@ -183,8 +188,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         _setHomeState(() {
           _pluginsPageVisible = false;
           _providerManagerPageVisible = false;
-          _chats.removeWhere((chat) => chat.id == chatId);
-          _chats.insert(0, cached);
+          final existingIndex = _chats.indexWhere((chat) => chat.id == chatId);
+          if (existingIndex >= 0) {
+            _chats[existingIndex] = cached;
+          } else {
+            _chats.add(cached);
+          }
           _activeChatId = chatId;
           _conversationStore.activateHydrated(cached);
           _workspaceTodos = const [];
@@ -230,13 +239,19 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
-      _chats.removeWhere((candidate) => candidate.id == chatId);
-      _chats.insert(0, selectedChat);
+      final existingIndex =
+          _chats.indexWhere((candidate) => candidate.id == chatId);
+      if (existingIndex >= 0) {
+        _chats[existingIndex] = selectedChat;
+      } else {
+        _chats.add(selectedChat);
+      }
       _activeChatId = chatId;
       _conversationStore.activateHydrated(selectedChat);
       _workspaceTodos = const [];
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
+    _scrollToBottom(immediate: true);
     _focusNode.requestFocus();
   }
 
@@ -253,9 +268,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       title: title,
       workspacePath: _workspacePath,
       status: 'loading chat',
+      createdAt: item.createdAt,
       context: freshChatRuntimeContext(_session),
     );
-    _chats.insert(0, chat);
+    _chats.add(chat);
     _conversationStore.upsertSummary(
       ConversationSummary.fromChat(chat, active: chatId == _activeChatId)
           .copyWith(
@@ -319,8 +335,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       );
       _setHomeState(() {
         final wasActive = _activeChatId == chatId;
-        _chats.removeWhere((chat) => chat.id == chatId);
-        _chats.insert(0, detail.chat);
+        final existingIndex = _chats.indexWhere((chat) => chat.id == chatId);
+        if (existingIndex >= 0) {
+          _chats[existingIndex] = detail.chat;
+        } else {
+          _chats.add(detail.chat);
+        }
         if (wasActive) {
           _conversationStore.hydrate(detail);
           _activeChatId = chatId;

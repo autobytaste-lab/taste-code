@@ -111,3 +111,25 @@ func TestApplyLimitIntsClampsOffset(t *testing.T) {
 		t.Fatalf("negative offset items = %v, want original items", result.items)
 	}
 }
+
+func TestGrepSearchFilesModeReportsMatchCount(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "demo.go")
+	if err := os.WriteFile(path, []byte("needle\nother\nneedle\n"), 0o644); err != nil {
+		t.Fatalf("write test file: %v", err)
+	}
+
+	output, err := GrepSearch(&GrepSearchInput{
+		Pattern: "needle",
+		Path:    stringPtr(dir),
+	})
+	if err != nil {
+		t.Fatalf("GrepSearch returned error: %v", err)
+	}
+	if output.NumFiles != 1 {
+		t.Fatalf("NumFiles = %d; want 1", output.NumFiles)
+	}
+	if output.NumMatches == nil || *output.NumMatches != 2 {
+		t.Fatalf("NumMatches = %v; want 2", output.NumMatches)
+	}
+}

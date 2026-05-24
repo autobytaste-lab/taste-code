@@ -1176,6 +1176,128 @@ func TestRunTurnErrorsWhenMaxIterationsReachedBeforeFinalAssistant(t *testing.T)
 	}
 }
 
+func TestRunTurnAllowsModelToStopAfterZeroMatchSearch(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_search","name":"grep_search","input":{"pattern":"doesNotExist","glob":"**/*.go"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_stop"}`,
+			)
+		default:
+			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
+				t.Fatalf("decode second request: %v", err)
+			}
+			choice := secondRequest["tool_choice"].(map[string]interface{})
+			if choice["type"] != "auto" {
+				t.Fatalf("second request tool_choice = %#v, want auto", choice)
+			}
+			messages := secondRequest["messages"].([]interface{})
+			wireText := providerRequestMessagesText(messages)
+			if strings.Contains(wireText, "different search strategy") {
+				t.Fatalf("second request should not include forced zero-match recovery prompt:\n%s", wireText)
+			}
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":4}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"No matches found; I can proceed from that result."}}`,
+				`{"type":"message_stop"}`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	sess := session.New().WithWorkspaceRoot(root)
+	rt := New(sess,
+		newConversationTestClient(t, server.URL),
+		WithToolExecutor(NewToolExecutor(root)),
+		WithAllowedTools([]string{"grep_search"}),
+		WithMaxIterations(3),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), "find missing symbol")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("request count = %d; want tool request and model decision", got)
+	}
+	if len(summary.ToolResults) != 1 {
+		t.Fatalf("tool results = %d; want zero-match search result", len(summary.ToolResults))
+	}
+	blocks := summary.ToolResults[0].ToolResults()
+	if len(blocks) != 1 || !strings.Contains(blocks[0].Output, "No matches found") {
+		t.Fatalf("zero-match search output missing guidance: %+v", blocks)
+	}
+	if got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent(); !strings.Contains(got, "No matches found") {
+		t.Fatalf("final assistant text = %q, want model stop after zero-match result", got)
+	}
+}
+
+func TestRunTurnAllowsModelToContinueWithAlternateSearchAfterZeroMatches(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequest map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch requests.Add(1) {
+		case 1:
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_search_1","function":{"name":"grep_search","arguments":"{\\\"pattern\\\":\\\"doesNotExist\\\",\\\"glob\\\":\\\"**/*.go\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		case 2:
+			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
+				t.Fatalf("decode second request: %v", err)
+			}
+			if secondRequest["tool_choice"] != "auto" {
+				t.Fatalf("second request tool_choice = %#v, want auto", secondRequest["tool_choice"])
+			}
+			messages := secondRequest["messages"].([]interface{})
+			if wireText := providerRequestMessagesText(messages); strings.Contains(wireText, "different search strategy") {
+				t.Fatalf("second request should not include forced zero-match recovery prompt:\n%s", wireText)
+			}
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_search_2","function":{"name":"grep_search","arguments":"{\\\"pattern\\\":\\\"relatedSymbol\\\",\\\"glob\\\":\\\"**/*.go\\\",\\\"output_mode\\\":\\\"content\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		default:
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Found the related implementation."},"finish_reason":"stop"}]}`+"\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		}
+	}))
+	defer server.Close()
+
+	rt := New(session.New(),
+		newOpenAICompatibleChatConversationTestClient(t, server.URL+"/v1"),
+		WithToolExecutor(&sequenceToolExecutor{outputs: []string{
+			`{"mode":"files_with_matches","numFiles":0,"numMatches":0,"numLines":0,"note":"No matches found."}`,
+			`{"mode":"content","content":"src/main.go:10: func relatedSymbol() {}","numFiles":1,"numMatches":1,"numLines":1}`,
+		}}),
+		WithAllowedTools([]string{"grep_search"}),
+		WithMaxIterations(4),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), "find missing symbol")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 3 {
+		t.Fatalf("request count = %d; want initial search, alternate search, final", got)
+	}
+	if len(summary.ToolResults) != 2 {
+		t.Fatalf("tool results = %d; want zero-match and alternate search result", len(summary.ToolResults))
+	}
+	if got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent(); got != "Found the related implementation." {
+		t.Fatalf("final assistant text = %q", got)
+	}
+}
+
 // TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair verifies the behavior covered
 // by run turn marks failed shell tool result and asks assistant to repair.
 func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T) {
@@ -1869,6 +1991,23 @@ type fakeToolExecutor struct {
 // fakeToolExecutor.Execute implements the execute operation for the fakeToolExecutor receiver.
 func (e fakeToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	return e.output, e.err
+}
+
+type sequenceToolExecutor struct {
+	outputs []string
+	err     error
+	index   atomic.Int32
+}
+
+func (e *sequenceToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+	if e.err != nil {
+		return "", e.err
+	}
+	i := int(e.index.Add(1)) - 1
+	if i < 0 || i >= len(e.outputs) {
+		return "", fmt.Errorf("unexpected tool execution %d for %s", i+1, toolName)
+	}
+	return e.outputs[i], nil
 }
 
 type blockingToolExecutor struct {
@@ -2573,6 +2712,63 @@ func TestSendStreamMessageUsesProjectedSummaryTailPayload(t *testing.T) {
 	}
 	if strings.Contains(wireText, veryOldBody) {
 		t.Fatalf("provider payload included old transcript verbatim")
+	}
+}
+
+func TestSendStreamMessageTimesOutWhenProjectedProviderStreamStalls(t *testing.T) {
+	requestBody := make(chan map[string]interface{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		requestBody <- body
+		w.Header().Set("Content-Type", "text/event-stream")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	oldBody := strings.Repeat("old transcript detail that should be projected ", 260)
+	for i := 0; i < 20; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old request %02d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %02d %s", i, oldBody))}))
+	}
+	_ = sess.PushUserText("latest user request stays verbatim")
+
+	rt := New(sess, newConversationTestClientWithCompactWindow(t, server.URL, 8_000))
+	rt.maxTokens = 256
+	rt.emptyStreamRetries = 0
+	rt.providerNoContentTimeout = 10 * time.Millisecond
+
+	start := time.Now()
+	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false)
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("stalled provider stream took %s, want bounded timeout", elapsed)
+	}
+	if err == nil {
+		if events != nil {
+			for range events {
+			}
+		}
+		t.Fatal("sendStreamMessage error = nil, want no-content timeout")
+	}
+	if !strings.Contains(err.Error(), "no assistant content") {
+		t.Fatalf("sendStreamMessage error = %q, want no-content timeout", err.Error())
+	}
+
+	var body map[string]interface{}
+	select {
+	case body = <-requestBody:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive provider request")
+	}
+	messages := body["messages"].([]interface{})
+	if len(messages) >= len(sess.Messages) {
+		t.Fatalf("provider messages = %d, want projected transcript shorter than %d", len(messages), len(sess.Messages))
 	}
 }
 

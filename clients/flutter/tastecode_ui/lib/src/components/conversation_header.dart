@@ -66,7 +66,7 @@ class _Header extends StatelessWidget {
     final titleBarPillPadding = mobileLayout
         ? const EdgeInsets.symmetric(horizontal: 13, vertical: 6)
         : const EdgeInsets.symmetric(horizontal: 10, vertical: 4);
-    final titleBarPillRadius = 6.0;
+    const titleBarPillRadius = 6.0;
     final titleBarLabelSize = mobileLayout ? 12.0 : 11.0;
     final palette = context.tcPalette;
     final accent = darkPanelsMode ? palette.yellow : palette.text;
@@ -256,15 +256,32 @@ class _HeaderBrandButton extends StatelessWidget {
           color: background,
           borderRadius: BorderRadius.circular(radius),
         ),
-        child: Text(
-          'AutoByTaste',
-          style: TextStyle(
-            color: palette.darkPanels
-                ? palette.appBackground
-                : const Color(0xff171c28),
-            fontWeight: tcAppFontWeight,
-            fontSize: fontSize,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'AutoByTaste',
+              style: TextStyle(
+                color: palette.darkPanels
+                    ? palette.appBackground
+                    : const Color(0xff171c28),
+                fontWeight: tcAppFontWeight,
+                fontSize: fontSize,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'v$tasteCodeAppVersion',
+              style: TextStyle(
+                color: (palette.darkPanels
+                        ? palette.appBackground
+                        : const Color(0xff171c28))
+                    .withValues(alpha: 0.72),
+                fontWeight: FontWeight.w600,
+                fontSize: fontSize - 1,
+              ),
+            ),
+          ],
         ),
       ),
     );

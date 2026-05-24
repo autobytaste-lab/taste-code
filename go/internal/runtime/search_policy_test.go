@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
 func TestSearchPolicyDefaultsToCodeIntent(t *testing.T) {
@@ -68,6 +70,22 @@ func TestSearchPolicyUsesFileListFirstForBroadRepoRootSearch(t *testing.T) {
 	}
 }
 
+func TestSearchPolicyDoesNotForceImplementationModeToFileList(t *testing.T) {
+	baseDir := t.TempDir()
+	input := tools.GrepSearchInput{
+		Pattern:    "search",
+		Path:       stringPtr(baseDir),
+		OutputMode: stringPtr("implementation"),
+	}
+	policy := applySearchPolicyToGrepInput(baseDir, &input)
+	if policy.FileListFirst {
+		t.Fatalf("FileListFirst = true, want false for explicit implementation mode")
+	}
+	if input.OutputMode == nil || *input.OutputMode != "implementation" {
+		t.Fatalf("output mode = %v, want implementation", input.OutputMode)
+	}
+}
+
 func TestSearchPolicyDoesNotNarrowExplicitSubdirectorySearch(t *testing.T) {
 	baseDir := t.TempDir()
 	policy := BuildSearchPolicy(baseDir, filepath.Join(baseDir, "go/internal/runtime"), "handleGrepSearch", "")
@@ -89,6 +107,9 @@ func TestSearchIntentSchemaAvailableForGrepAndRg(t *testing.T) {
 		}
 		if _, ok := properties["intent"]; !ok {
 			t.Fatalf("%s schema missing intent property", name)
+		}
+		if _, ok := properties["symbol"]; !ok {
+			t.Fatalf("%s schema missing symbol property", name)
 		}
 	}
 }

@@ -469,11 +469,6 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
-    final byActivity =
-        _historySortActivityTime(b).compareTo(_historySortActivityTime(a));
-    if (byActivity != 0) {
-      return byActivity;
-    }
     final byCreated = b.createdAt.compareTo(a.createdAt);
     if (byCreated != 0) {
       return byCreated;
@@ -485,15 +480,6 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
     return b.chatId.compareTo(a.chatId);
   });
   return sorted;
-}
-
-DateTime _historySortActivityTime(ProjectChatHistoryItem item) {
-  // Running conversations are updated frequently while tokens/tools stream in.
-  // Sorting those rows by updatedAt makes the sidebar jump during an active
-  // turn. Keep their list position anchored to their stable creation time until
-  // the conversation is no longer running; completed chats still sort by latest
-  // activity so fresh finished work can rise naturally.
-  return item.running ? item.createdAt : item.updatedAt;
 }
 
 int _localChatSortRank(ProjectChatHistoryItem item) {
@@ -717,6 +703,7 @@ class ChatMessage {
   bool turnChangeActionRunning = false;
   String turnChangeActionError = '';
   String finishReason;
+  String activity = '';
 
   String get text => _textCache ??= _textBuffer.toString();
 
@@ -785,7 +772,17 @@ class ChatMessage {
   void markTurnDone([DateTime? at]) {
     turnDone = true;
     completedAt ??= at ?? DateTime.now();
+    activity = '';
     finishRunningTools();
+  }
+
+  void setActivity(String value) {
+    final compact = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (activity == compact) {
+      return;
+    }
+    activity = compact;
+    _markRenderDirty();
   }
 
   void finishRunningTools() {

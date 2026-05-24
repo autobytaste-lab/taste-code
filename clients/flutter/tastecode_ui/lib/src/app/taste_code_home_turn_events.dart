@@ -544,6 +544,14 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     RuntimeEvent event,
   ) {
     switch (event.type) {
+      case 'status':
+        final status = event.status.trim();
+        if (status.isEmpty) {
+          return false;
+        }
+        chat.status = status;
+        _ensureAssistantForChat(chat).setActivity(status);
+        return true;
       case 'reasoning':
         final reasoning = event.reasoning;
         if (reasoning.isEmpty) {
@@ -553,6 +561,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (assistant.usesLMStudioConversationDisplay) {
           _finishRunningToolsForChat(chat);
         }
+        assistant.setActivity('reasoning');
         assistant.appendReasoning(reasoning);
         chat.status = 'reasoning';
         return true;
@@ -565,8 +574,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         _upsertToolFeedForChat(chat, tool);
         if (chat.toolFeed.any((item) => item.running)) {
           chat.status = 'using tools';
+          _ensureAssistantForChat(chat).setActivity('using tools');
         } else if (chat.status == 'using tools') {
           chat.status = 'tool complete';
+          _ensureAssistantForChat(chat).setActivity('tool complete');
         }
         return true;
       case 'token_speed':
@@ -599,6 +610,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           _appendCompactionNoticeToChat(chat, compaction);
         }
         chat.status = 'compacting context; continuing';
+        _ensureAssistantForChat(chat).setActivity(chat.status);
         return true;
       default:
         return false;
@@ -686,6 +698,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     _setHomeState(() {
       switch (event.type) {
+        case 'status':
+          final status = event.status.trim();
+          if (status.isNotEmpty) {
+            chat.status = status;
+            _ensureAssistantForChat(chat).setActivity(status);
+          }
+          break;
         case 'queued':
           chat.status = 'queued behind active turn';
           break;
@@ -699,6 +718,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             if (assistant.usesLMStudioConversationDisplay) {
               _finishRunningToolsForChat(chat);
             }
+            assistant.setActivity('reasoning');
             assistant.appendReasoning(reasoning);
             chat.status = 'reasoning';
           }
@@ -710,8 +730,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             _upsertToolFeedForChat(chat, tool);
             if (chat.toolFeed.any((item) => item.running)) {
               chat.status = 'using tools';
+              _ensureAssistantForChat(chat).setActivity('using tools');
             } else if (chat.status == 'using tools') {
               chat.status = 'tool complete';
+              _ensureAssistantForChat(chat).setActivity('tool complete');
             }
           }
           break;
@@ -788,6 +810,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             _appendCompactionNoticeToChat(chat, compaction);
           }
           chat.status = 'compacting context; continuing';
+          _ensureAssistantForChat(chat).setActivity(chat.status);
           break;
         case 'workforce':
           final workforce = event.workforce;

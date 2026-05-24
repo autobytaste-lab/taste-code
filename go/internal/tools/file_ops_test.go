@@ -283,6 +283,140 @@ func main() {
 	}
 }
 
+func TestGrepSearchImplementationModeReturnsGoFunctionBody(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	content := `package main
+
+func callSite() {
+	targetWorker()
+}
+
+func targetWorker() string {
+	value := "implementation body"
+	return value
+}
+
+func anotherCallSite() {
+	println(targetWorker())
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "targetWorker",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.go"),
+		OutputMode: ptrString("implementation"),
+		Symbol:     ptrString("targetWorker"),
+		HeadLimit:  ptrUint(20),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if !strings.Contains(*out.Content, "func targetWorker() string") || !strings.Contains(*out.Content, `value := "implementation body"`) {
+		t.Fatalf("implementation body missing from content:\n%s", *out.Content)
+	}
+	if strings.Contains(*out.Content, "func callSite") || strings.Contains(*out.Content, "func anotherCallSite") {
+		t.Fatalf("implementation mode included call-site functions:\n%s", *out.Content)
+	}
+}
+
+func TestGrepSearchImplementationModeReturnsDartMethodBody(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	content := `class Controller {
+  void build() {
+    renderFlavor();
+  }
+
+  String renderFlavor() {
+    final flavor = 'implementation body';
+    return flavor;
+  }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "controller.dart"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "renderFlavor",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.dart"),
+		OutputMode: ptrString("implementation"),
+		Symbol:     ptrString("renderFlavor"),
+		HeadLimit:  ptrUint(20),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if !strings.Contains(*out.Content, "String renderFlavor()") || !strings.Contains(*out.Content, "final flavor = 'implementation body';") {
+		t.Fatalf("dart implementation body missing from content:\n%s", *out.Content)
+	}
+	if strings.Contains(*out.Content, "void build()") {
+		t.Fatalf("implementation mode included call-site method:\n%s", *out.Content)
+	}
+}
+
+func TestGrepSearchImplementationModePrioritizesExactDartClassSymbolUnderLimit(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	content := `Widget renderOne(ProjectChatHistoryItem item) {
+  return Text(item.title);
+}
+
+Widget renderTwo(ProjectChatHistoryItem item) {
+  return Text(item.subtitle);
+}
+
+class ProjectChatHistoryItem {
+  final String title;
+  final String subtitle;
+
+  ProjectChatHistoryItem({
+    required this.title,
+    required this.subtitle,
+  });
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "history.dart"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "ProjectChatHistoryItem",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.dart"),
+		OutputMode: ptrString("implementation"),
+		Symbol:     ptrString("ProjectChatHistoryItem"),
+		HeadLimit:  ptrUint(8),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if !strings.Contains(*out.Content, "class ProjectChatHistoryItem") {
+		t.Fatalf("class declaration missing from implementation output:\n%s", *out.Content)
+	}
+	if strings.Contains(*out.Content, "Widget renderOne") || strings.Contains(*out.Content, "Widget renderTwo") {
+		t.Fatalf("implementation output included related methods before exact class declaration:\n%s", *out.Content)
+	}
+}
+
 // TestGrepSearchOffsetPastResultsReturnsEmpty verifies the behavior covered by grep search
 // offset past results returns empty.
 func TestGrepSearchOffsetPastResultsReturnsEmpty(t *testing.T) {
@@ -308,6 +442,30 @@ func TestGrepSearchOffsetPastResultsReturnsEmpty(t *testing.T) {
 	}
 	if out.AppliedOffset == nil || *out.AppliedOffset != 10 {
 		t.Fatalf("applied offset = %v, want 10", out.AppliedOffset)
+	}
+}
+
+func TestGrepSearchNoMatchesReturnsGuidanceNote(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern: "missingSymbol",
+		Path:    ptrString(dir),
+		Glob:    ptrString("**/*.go"),
+	})
+	if err != nil {
+		t.Fatalf("grep should not fail for zero matches: %v", err)
+	}
+	if out.NumFiles != 0 || len(out.Filenames) != 0 {
+		t.Fatalf("zero match grep returned files: %#v", out)
+	}
+	if out.Note == nil || !strings.Contains(*out.Note, "No matches found") {
+		t.Fatalf("zero match grep note = %v, want guidance", out.Note)
 	}
 }
 
