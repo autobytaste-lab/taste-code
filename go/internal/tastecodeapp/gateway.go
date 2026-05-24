@@ -52,7 +52,7 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		Sandbox:     gatewaypkg.NewDefaultSandboxAdapter(),
 		Superpower:  superpower,
 		BindAddress: addr,
-		Version:     "0.1.0",
+		Version:     "0.1.2",
 	})
 	httpServer := &http.Server{Addr: addr, Handler: server, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

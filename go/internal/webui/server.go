@@ -375,7 +375,10 @@ type pendingAsk struct {
 }
 
 type activeTurn struct {
-	ID     uint64
-	Cancel context.CancelFunc
-	Hub    *turnEventHub
+	ID        uint64
+	Cancel    context.CancelCauseFunc
+	Hub       *turnEventHub
+	ChatID    string
+	CWD       string
+	StartedAt time.Time
 }

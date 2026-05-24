@@ -466,6 +466,9 @@ func jsonlHandle(workspaceRoot string, handle sessionpkg.SessionHandle) persist.
 // referenceString implements the reference string operation.
 func referenceString(ref persist.SessionRef) (string, error) {
 	if id := strings.TrimSpace(ref.ID); id != "" {
+		if canonicalID := sessionIDFromPath(id); canonicalID != "" {
+			return canonicalID, nil
+		}
 		return id, nil
 	}
 	if alias := strings.TrimSpace(ref.Alias); alias != "" {
@@ -591,7 +594,11 @@ func legacySessionsRoot(sessionsDir string) string {
 
 // sessionIDFromPath implements the session id from path operation.
 func sessionIDFromPath(path string) string {
-	name := filepath.Base(strings.TrimSpace(path))
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return ""
+	}
+	name := filepath.Base(trimmed)
 	for _, ext := range []string{".jsonl", ".json"} {
 		if strings.HasSuffix(name, ext) {
 			name = strings.TrimSuffix(name, ext)

@@ -41,7 +41,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Settings != nil {
 			activeRuntimeUpdate := activeRuntimeSettingsPresent(req.Settings.ActiveRuntime)
-			view, err := config.SaveWorkspaceSettingsPatch(s.cfg.CWD, config.WorkspaceSettingsPatch{Settings: *req.Settings})
+			settings, err := s.settingsWithProviderAPIKeysInUserSettings(*req.Settings)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			view, err := config.SaveWorkspaceSettingsPatch(s.cfg.CWD, config.WorkspaceSettingsPatch{Settings: settings})
 			if err != nil {
 				if validation, ok := err.(*config.WorkspaceSettingsValidationError); ok {
 					writeJSON(w, http.StatusBadRequest, map[string]any{"error": validation.Error(), "fields": validation.Fields})
@@ -86,6 +91,73 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost+", "+http.MethodPut)
 	}
+}
+
+func (s *Server) settingsWithProviderAPIKeysInUserSettings(settings config.WorkspaceSettingsBody) (config.WorkspaceSettingsBody, error) {
+	if len(settings.Providers) == 0 {
+		return settings, nil
+	}
+	sanitized := make(map[string]any, len(settings.Providers))
+	secrets := map[string]string{}
+	for id, raw := range settings.Providers {
+		provider, ok := raw.(map[string]any)
+		if !ok {
+			sanitized[id] = raw
+			continue
+		}
+		next := make(map[string]any, len(provider))
+		for key, value := range provider {
+			if key == "apiKey" || key == "api_key" {
+				if secret, ok := value.(string); ok && strings.TrimSpace(secret) != "" {
+					secrets[id] = strings.TrimSpace(secret)
+				}
+				continue
+			}
+			next[key] = value
+		}
+		sanitized[id] = next
+	}
+	settings.Providers = sanitized
+	if len(secrets) == 0 {
+		return settings, nil
+	}
+	if err := s.saveProviderAPIKeysToUserSettings(secrets); err != nil {
+		return config.WorkspaceSettingsBody{}, err
+	}
+	return settings, nil
+}
+
+func (s *Server) saveProviderAPIKeysToUserSettings(secrets map[string]string) error {
+	settingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
+	settings := map[string]interface{}{}
+	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
+		if err := json.Unmarshal(data, &settings); err != nil {
+			return fmt.Errorf("parse user settings: %w", err)
+		}
+	}
+	providers, _ := settings["providers"].(map[string]interface{})
+	if providers == nil {
+		providers = map[string]interface{}{}
+		settings["providers"] = providers
+	}
+	for id, secret := range secrets {
+		id = strings.TrimSpace(id)
+		if id == "" || secret == "" {
+			continue
+		}
+		provider, _ := providers[id].(map[string]interface{})
+		if provider == nil {
+			provider = map[string]interface{}{}
+			providers[id] = provider
+		}
+		provider["apiKey"] = secret
+	}
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, _, err = config.WriteSettingsJSON(s.userSettingsDir(), string(data))
+	return err
 }
 
 // Server.handleSessionPersistence implements the handle session persistence operation for the

@@ -480,7 +480,10 @@ void main() {}
         userNearBottom: false,
       );
 
-      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(decision.notifyActiveTurn, isTrue);
       expect(decision.notifySummaries, isFalse);
       expect(decision.scrollAction, ChatPerformanceScrollAction.none);
       expect(decision.streamFlushDelay, const Duration(milliseconds: 96));
@@ -622,7 +625,8 @@ void main() {}
       expect(decision.streamFlushDelay <= const Duration(milliseconds: 160),
           isTrue);
       expect(decision.flushPendingTextNow, isFalse);
-      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifyActiveTurn, isTrue);
     });
 
     test('terminal events flush pending text immediately', () {
@@ -696,7 +700,8 @@ void main() {}
       );
 
       expect(decision.scrollAction, ChatPerformanceScrollAction.none);
-      expect(decision.notifyActiveConversation, isTrue);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifyActiveTurn, isTrue);
     });
 
     test(

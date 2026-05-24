@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
+
+var errTurnStoppedByUser = errors.New("turn stopped by user")
 
 // Server.handleTurn implements the handle turn operation for the Server receiver.
 func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +125,11 @@ func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *
 		return
 	}
 	if req.Resume && !started {
+		logger.Default().Info("webui.chat_turn_resumed",
+			"chat_id", chatID,
+			"cwd", workspaceRoot,
+			"after_seq", req.AfterSeq,
+		)
 		writer.Write(streamEvent{Type: "heartbeat", DurationMS: time.Since(start).Milliseconds()})
 	}
 	events, unsubscribe := hub.Subscribe(req.AfterSeq)
@@ -159,17 +167,23 @@ func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot strin
 	s.nextTurnID++
 	turnID := s.nextTurnID
 	hub := newTurnEventHub()
-	turnCtx, cancel := context.WithCancel(context.Background())
-	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, Hub: hub}
+	turnCtx, cancel := context.WithCancelCause(context.Background())
+	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, Hub: hub, ChatID: chatID, CWD: workspaceRoot, StartedAt: start}
 	s.turnCancelMu.Unlock()
+	logger.Default().Info("webui.chat_turn_started",
+		"chat_id", chatID,
+		"turn_id", turnID,
+		"cwd", workspaceRoot,
+		"resume", req.Resume,
+	)
 
 	go s.runChatTurn(turnCtx, cancel, turnID, chatID, workspaceRoot, req, hub, start)
 	return hub, true
 }
 
 // Server.runChatTurn implements the run chat turn operation for the Server receiver.
-func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, turnID uint64, chatID string, workspaceRoot string, req turnRequest, hub *turnEventHub, start time.Time) {
-	defer cancel()
+func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc, turnID uint64, chatID string, workspaceRoot string, req turnRequest, hub *turnEventHub, start time.Time) {
+	defer cancel(nil)
 	defer hub.Close()
 	defer s.finishChatTurn(chatID, turnID)
 	s.invalidateChatSummaryCache(workspaceRoot, chatID)
@@ -192,6 +206,13 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, tur
 	s.invalidateChatSummaryCache(workspaceRoot, chatID)
 	turnSummary := finishTurnGitSnapshot(context.Background(), turnGit)
 	if err != nil {
+		logger.Default().Error("webui.chat_turn_failed", err,
+			"chat_id", chatID,
+			"turn_id", turnID,
+			"cwd", workspaceRoot,
+			"duration_ms", time.Since(start).Milliseconds(),
+			"context_cause", turnContextCause(turnCtx),
+		)
 		stopHeartbeat()
 		if summary := s.drainUIErrorSummary(); summary != nil {
 			hub.Publish(streamEvent{Type: "ui_error_summary", UIErrors: summary})
@@ -204,6 +225,12 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, tur
 		})
 		return
 	}
+	logger.Default().Info("webui.chat_turn_completed",
+		"chat_id", chatID,
+		"turn_id", turnID,
+		"cwd", workspaceRoot,
+		"duration_ms", time.Since(start).Milliseconds(),
+	)
 	stopHeartbeat()
 	if summary := s.drainUIErrorSummary(); summary != nil {
 		hub.Publish(streamEvent{Type: "ui_error_summary", UIErrors: summary})
@@ -751,16 +778,16 @@ func (s *Server) beginTurnContext(parent context.Context, chatID string) (contex
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithCancel(parent)
+	ctx, cancel := context.WithCancelCause(parent)
 
 	s.turnCancelMu.Lock()
 	s.nextTurnID++
 	turnID := s.nextTurnID
-	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel}
+	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, ChatID: chatID, StartedAt: time.Now()}
 	s.turnCancelMu.Unlock()
 
 	finish := func() {
-		cancel()
+		cancel(nil)
 		s.turnCancelMu.Lock()
 		if current, ok := s.activeTurns[key]; ok && current.ID == turnID {
 			delete(s.activeTurns, key)
@@ -803,9 +830,16 @@ func (s *Server) cancelTurn(chatID string) bool {
 	}
 	s.turnCancelMu.Unlock()
 	if !ok || turn.Cancel == nil {
+		logger.Default().Info("webui.chat_turn_stop_missed", "chat_id", chatID)
 		return false
 	}
-	turn.Cancel()
+	logger.Default().Info("webui.chat_turn_stop_requested",
+		"chat_id", chatID,
+		"turn_id", turn.ID,
+		"cwd", turn.CWD,
+		"duration_ms", time.Since(turn.StartedAt).Milliseconds(),
+	)
+	turn.Cancel(errTurnStoppedByUser)
 	return true
 }
 
@@ -816,6 +850,19 @@ func turnContextKey(chatID string) string {
 		return "default"
 	}
 	return key
+}
+
+func turnContextCause(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return cause.Error()
+	}
+	if err := ctx.Err(); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // startTurnStreamHeartbeat implements the start turn stream heartbeat operation.

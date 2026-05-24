@@ -159,7 +159,7 @@ func monitorAgentConfigFromFeature(feature config.RuntimeFeatureConfig, cwd, pro
 	}
 	version := strings.TrimSpace(os.Getenv("TASTECODE_VERSION"))
 	if version == "" {
-		version = "0.1.0"
+		version = "0.1.2"
 	}
 	return monitorpkg.AgentConfig{
 		CoordinatorURL:   strings.TrimSpace(mon.CoordinatorURL),

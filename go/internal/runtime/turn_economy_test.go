@@ -92,6 +92,20 @@ func TestTurnEconomyNudgeContinuesImplementationPrompt(t *testing.T) {
 	}
 }
 
+func TestTurnEconomyOffNeverSendsNudgeForImplementationPrompt(t *testing.T) {
+	state := NewTurnEconomyTurnState()
+	state.RecordToolRound([]TurnEconomyToolObservation{
+		{ToolName: "read_file", Kind: TurnEconomyToolRead, Success: true, Empty: false},
+	})
+	policy := NewTurnEconomyPolicy(config.TurnEconomyConfig{Mode: "off"})
+	if got := policy.FinalAnswerNudgeForPrompt(state, "let fix it in tastecode"); got != "" {
+		t.Fatalf("off mode implementation nudge = %q, want empty", got)
+	}
+	if state.FinalAnswerNudgeSent {
+		t.Fatal("FinalAnswerNudgeSent = true, want false when mode is off")
+	}
+}
+
 func TestTurnEconomyDoesNotNudgeForUnknownOrEmptyResults(t *testing.T) {
 	for _, obs := range [][]TurnEconomyToolObservation{
 		{{ToolName: "unknown_tool", Kind: TurnEconomyToolUnknown, Success: true, Empty: false}},

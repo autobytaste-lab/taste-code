@@ -190,6 +190,7 @@ func webProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialLo
 			Model:               choice.Model,
 			BaseURL:             choice.BaseURL,
 			OpenAIAPI:           choice.OpenAIAPI,
+			APIKeyEnv:           choice.APIKeyEnv,
 			Auth:                choice.Auth,
 			Local:               choice.Local,
 			ConversationDisplay: choice.ConversationDisplay,

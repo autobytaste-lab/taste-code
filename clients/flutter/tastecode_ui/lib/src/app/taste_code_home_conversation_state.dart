@@ -82,18 +82,9 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
   ChatModelRoute _currentGlobalModelRoute() {
     final session = _session;
     final choice = activeProviderChoice(_providerChoices, session);
-    return ChatModelRoute(
-      providerId: firstNonEmpty([
-        session?.provider ?? '',
-        choice?.provider ?? '',
-        choice?.id ?? '',
-      ]),
-      providerLabel: choice?.displayName ?? '',
-      model: firstNonEmpty([
-        session?.model ?? '',
-        choice?.model ?? '',
-      ]),
-      baseUrl: choice?.baseUrl ?? '',
+    return chatModelRouteForProviderSelection(
+      session: session,
+      choice: choice,
     );
   }
 

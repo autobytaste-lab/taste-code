@@ -123,7 +123,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
           chatId: activeEntries.last.key.id,
         );
       }
-      if (activeTurnOnly) {
+      final notifyActiveTurn =
+          activeTurnOnly || (lastDecision?.notifyActiveTurn ?? false);
+      if (notifyActiveTurn) {
         for (final entry in activeEntries) {
           _notifyActiveTurnChanged(entry.key);
         }

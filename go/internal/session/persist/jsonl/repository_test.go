@@ -177,6 +177,68 @@ func TestRepositoryListAndLoadMergeRotatedFamily(t *testing.T) {
 	}
 }
 
+func TestRepositoryListCoalescesNumberedRotatedFamily(t *testing.T) {
+	ctx := context.Background()
+	repo := mustRepository(t, t.TempDir())
+	writeRepositorySession(t, repo, "chat-numbered-family", 1000, "base prompt")
+	writeRepositorySession(t, repo, "chat-numbered-family.r0001", 2000, "rotated prompt one")
+	writeRepositorySession(t, repo, "chat-numbered-family.r0002", 3000, "rotated prompt two")
+
+	summaries, err := repo.List(ctx, persist.ListSessionsQuery{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var count int
+	for _, summary := range summaries {
+		if strings.HasPrefix(summary.ID, "chat-numbered-family") {
+			count++
+			if summary.ID != "chat-numbered-family" {
+				t.Fatalf("summary ID = %q, want canonical chat-numbered-family", summary.ID)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("family summary count = %d, want 1", count)
+	}
+}
+
+func TestRepositoryLoadArchiveDeleteResolveNumberedRotatedFamily(t *testing.T) {
+	ctx := context.Background()
+	repo := mustRepository(t, t.TempDir())
+	base := writeRepositorySession(t, repo, "chat-numbered-family", 1000, "base prompt")
+	rot1 := writeRepositorySession(t, repo, "chat-numbered-family.r0001", 2000, "rotated prompt one")
+	rot2 := writeRepositorySession(t, repo, "chat-numbered-family.r0002", 3000, "rotated prompt two")
+
+	loaded, err := repo.Load(ctx, persist.SessionRef{ID: "chat-numbered-family.r0001"})
+	if err != nil {
+		t.Fatalf("Load rotated ref: %v", err)
+	}
+	if loaded.Session.SessionID == "" {
+		t.Fatal("loaded session should include a session id")
+	}
+
+	if err := repo.Archive(ctx, persist.SessionHandle{ID: "chat-numbered-family.r0001", URI: rot1}); err != nil {
+		t.Fatalf("Archive rotated ref: %v", err)
+	}
+	for _, path := range []string{base, rot1, rot2} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s should be archived away, stat err=%v", path, err)
+		}
+	}
+
+	base = writeRepositorySession(t, repo, "chat-numbered-family", 1000, "base prompt")
+	rot1 = writeRepositorySession(t, repo, "chat-numbered-family.r0001", 2000, "rotated prompt one")
+	rot2 = writeRepositorySession(t, repo, "chat-numbered-family.r0002", 3000, "rotated prompt two")
+	if err := repo.Delete(ctx, persist.SessionHandle{ID: "chat-numbered-family", URI: base}); err != nil {
+		t.Fatalf("Delete canonical ref: %v", err)
+	}
+	for _, path := range []string{base, rot1, rot2} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s should be deleted, stat err=%v", path, err)
+		}
+	}
+}
+
 func TestRepositoryArchiveByRotatedIDArchivesWholeFamily(t *testing.T) {
 	ctx := context.Background()
 	workspace := t.TempDir()
@@ -280,6 +342,65 @@ func TestRepositoryForkArchiveDeleteAndPrune(t *testing.T) {
 	}
 }
 
+func TestSessionIDFromPathCanonicalizesRotatedFiles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "canonical jsonl", path: "/tmp/tastecode/sessions/chat-abc.jsonl", want: "chat-abc"},
+		{name: "canonical json", path: "/tmp/tastecode/sessions/chat-abc.json", want: "chat-abc"},
+		{name: "rot timestamp jsonl", path: "/tmp/tastecode/sessions/chat-abc.rot-1778559248735.jsonl", want: "chat-abc"},
+		{name: "numbered rotation jsonl", path: "/tmp/tastecode/sessions/chat-abc.r1.jsonl", want: "chat-abc"},
+		{name: "numbered rotation json", path: "/tmp/tastecode/sessions/chat-abc.r2.json", want: "chat-abc"},
+		{name: "non numeric rot suffix remains literal", path: "/tmp/tastecode/sessions/chat-abc.rot-backup.jsonl", want: "chat-abc.rot-backup"},
+		{name: "non numeric numbered suffix remains literal", path: "/tmp/tastecode/sessions/chat-abc.rbackup.jsonl", want: "chat-abc.rbackup"},
+		{name: "blank", path: "   ", want: ""},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := sessionIDFromPath(tt.path); got != tt.want {
+				t.Fatalf("sessionIDFromPath(%q) = %q, want %q", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMatchesSessionFileNameMatchesCanonicalFamily(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		file string
+		id   string
+		want bool
+	}{
+		{name: "canonical file canonical id", file: "chat-abc.jsonl", id: "chat-abc", want: true},
+		{name: "rot timestamp file canonical id", file: "chat-abc.rot-1778559248735.jsonl", id: "chat-abc", want: true},
+		{name: "numbered rotation file canonical id", file: "chat-abc.r1.jsonl", id: "chat-abc", want: true},
+		{name: "canonical file rotated timestamp id", file: "chat-abc.jsonl", id: "chat-abc.rot-1778559248735", want: true},
+		{name: "canonical file numbered rotation id", file: "chat-abc.jsonl", id: "chat-abc.r2", want: true},
+		{name: "different session", file: "chat-other.rot-1778559248735.jsonl", id: "chat-abc", want: false},
+		{name: "non numeric rot suffix is not family", file: "chat-abc.rot-backup.jsonl", id: "chat-abc", want: false},
+		{name: "non numeric numbered suffix is not family", file: "chat-abc.rbackup.jsonl", id: "chat-abc", want: false},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := matchesSessionFileName(tt.file, tt.id); got != tt.want {
+				t.Fatalf("matchesSessionFileName(%q, %q) = %v, want %v", tt.file, tt.id, got, tt.want)
+			}
+		})
+	}
+}
+
 // mustRepository implements the must repository operation.
 func mustRepository(t *testing.T, workspace string) *Repository {
 	t.Helper()
@@ -298,6 +419,22 @@ func mustRepositoryFromDataDir(t *testing.T, dataDir string, workspace string) *
 		t.Fatalf("FromDataDir: %v", err)
 	}
 	return repo
+}
+
+func writeRepositorySession(t *testing.T, repo *Repository, id string, updatedAt uint64, prompt string) string {
+	t.Helper()
+	handle := repo.store.CreateHandle(id)
+	sess := sessionpkg.New().WithWorkspaceRoot(repo.store.WorkspaceRoot()).WithPersistencePath(handle.Path)
+	sess.SessionID = id
+	sess.CreatedAtMS = updatedAt
+	sess.UpdatedAtMS = updatedAt
+	if err := sess.PushMessage(types.NewUserText(prompt)); err != nil {
+		t.Fatalf("PushMessage(%s): %v", id, err)
+	}
+	if err := sess.SaveToPath(handle.Path); err != nil {
+		t.Fatalf("SaveToPath(%s): %v", id, err)
+	}
+	return handle.Path
 }
 
 // rotatedFixturePath implements the rotated fixture path operation.

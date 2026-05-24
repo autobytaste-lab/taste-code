@@ -25,9 +25,10 @@ const (
 	defaultMaxOutputTokens                    = 64000
 	UnlimitedAutoCompactionThreshold          = ^uint32(0)
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
+	providerNoContentTimeoutEnvVar            = "TASTECODE_PROVIDER_NO_CONTENT_TIMEOUT_SECONDS"
 	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
-	defaultProviderNoContentTimeout           = 5 * time.Minute
+	defaultProviderNoContentTimeout           = 0
 	maxProgressOnlyAutoContinuations          = 2
 	progressOnlyContinuationPrompt            = "Continue the task. Your previous response only described intended work and did not call a tool. If work remains, call the next appropriate tool now. Only provide the final answer after the requested work is complete."
 )
@@ -180,6 +181,15 @@ func (r *ConversationRuntime) SetTurnEconomyConfig(cfg config.TurnEconomyConfig)
 	r.turnEconomyPolicy = NewTurnEconomyPolicy(cfg)
 }
 
+func (r *ConversationRuntime) currentTurnEconomyPolicy() TurnEconomyPolicy {
+	if r == nil {
+		return NewTurnEconomyPolicy(config.TurnEconomyConfig{})
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.turnEconomyPolicy
+}
+
 // WithPermissionPolicy sets the permission policy for tool execution.
 func WithPermissionPolicy(p PermissionPolicy) Option {
 	return func(r *ConversationRuntime) { r.permissionPolicy = p }
@@ -310,7 +320,7 @@ func New(sess *session.Session, apiClient *api.Client, opts ...Option) *Conversa
 		maxTokens:                runtimeMaxTokensForClient(apiClient),
 		autoCompactionThreshold:  threshold,
 		emptyStreamRetries:       maxEmptyStreamRetries,
-		providerNoContentTimeout: defaultProviderNoContentTimeout,
+		providerNoContentTimeout: providerNoContentTimeoutFromEnv(),
 		parallelism:              DetectParallelism(),
 		usageTracker:             *usageTracker,
 		cumulativeUsage:          usageTracker.CumulativeUsage(),
@@ -380,9 +390,39 @@ func runtimeMaxTokensForClient(apiClient *api.Client) int {
 	}
 	maxTokens := api.MaxTokensForModel(apiClient.Model())
 	if maxTokens == 0 {
-		return defaultMaxOutputTokens
+		maxTokens = defaultMaxOutputTokens
 	}
-	return int(maxTokens)
+	return clampMaxOutputTokensForContextWindow(
+		int(maxTokens),
+		int(apiClient.EffectiveContextWindow()),
+	)
+}
+
+// clampMaxOutputTokensForContextWindow keeps the requested output budget inside
+// the configured effective context window, leaving room for at least half of the
+// window to be used by input plus the same safety reserve used by compaction.
+func clampMaxOutputTokensForContextWindow(maxTokens int, contextWindow int) int {
+	if maxTokens <= 0 {
+		maxTokens = defaultMaxOutputTokens
+	}
+	if contextWindow <= 0 {
+		return maxTokens
+	}
+	maxAllowed := contextWindow/2 - providerContextSafetyReserve(contextWindow)
+	minAllowed := contextWindow / 4
+	if minAllowed < 1 {
+		minAllowed = 1
+	}
+	if minAllowed > 1024 {
+		minAllowed = 1024
+	}
+	if maxAllowed < minAllowed {
+		maxAllowed = minAllowed
+	}
+	if maxTokens > maxAllowed {
+		return maxAllowed
+	}
+	return maxTokens
 }
 
 // RunOption holds options for a single run turn.
@@ -397,7 +437,8 @@ type ProviderNoContentRecoveryRequest struct {
 }
 
 // ProviderNoContentRecoveryHandler lets interactive callers decide whether a
-// stalled provider stream should keep waiting after the no-content timeout.
+// stalled provider stream should keep waiting after an explicitly configured
+// no-content timeout.
 type ProviderNoContentRecoveryHandler func(context.Context, ProviderNoContentRecoveryRequest) (bool, error)
 
 // RunConfig holds the configuration for a single run turn.
@@ -591,8 +632,20 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	var summary types.TurnSummary
 	turnEconomyState := NewTurnEconomyTurnState()
 	initialUserInput := userInput
+	turnEconomyPolicy := r.currentTurnEconomyPolicy()
+	r.logInfo("turn.economy_mode_selected",
+		"session_id", r.session.SessionID,
+		"mode", string(turnEconomyPolicy.Mode()),
+		"enabled", turnEconomyPolicy.Enabled(),
+	)
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordFeatureEvent("turn_economy", "mode_selected", map[string]interface{}{
+			"mode":    string(turnEconomyPolicy.Mode()),
+			"enabled": turnEconomyPolicy.Enabled(),
+		})
+	}
 	baseRunSystemPrompt := runOpts.SystemPrompt
-	runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, r.turnEconomyPolicy.InitialGuidance())
+	runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, turnEconomyPolicy.InitialGuidance())
 	attachCurrentAutoCompaction := func() {
 		r.mu.Lock()
 		preflight := cloneAutoCompactionEvent(r.preflightAutoCompaction)
@@ -787,12 +840,12 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			toolContext.WriteString("\n")
 		}
 		userInput = toolContext.String()
-		if nudge := r.turnEconomyPolicy.FinalAnswerNudgeForPrompt(turnEconomyState, initialUserInput); nudge != "" {
+		if nudge := turnEconomyPolicy.FinalAnswerNudgeForPrompt(turnEconomyState, initialUserInput); nudge != "" {
 			transientProviderMessages = []types.ConversationMessage{types.NewUserText(nudge)}
 		} else {
 			transientProviderMessages = nil
 		}
-		runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, r.turnEconomyPolicy.InitialGuidance())
+		runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, turnEconomyPolicy.InitialGuidance())
 	}
 
 	if len(pendingToolUses) > 0 || len(transientProviderMessages) > 0 {
@@ -857,7 +910,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	if turnEconomyState.TerminalOutcome == "" {
 		turnEconomyState.TerminalOutcome = "answer"
 	}
-	diag := turnEconomyState.Diagnostics(r.turnEconomyPolicy.Mode())
+	diag := turnEconomyState.Diagnostics(turnEconomyPolicy.Mode())
 	r.logInfo("turn.economy",
 		"session_id", r.session.SessionID,
 		"mode", diag.Mode,
@@ -935,22 +988,6 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	if len(transientMessages) > 0 {
 		providerMessages = append(append([]types.ConversationMessage(nil), sessionMessages...), transientMessages...)
 	}
-	messages, contextCompacted := projectMessagesForProviderContext(providerMessages, r.providerWindowCompactionThreshold(), r.apiClient.EstimateTokens)
-	if contextCompacted {
-		originalTokens := r.apiClient.EstimateTokens(r.session.Messages)
-		projectedTokens := r.apiClient.EstimateTokens(messages)
-		r.logInfo("turn.provider_context_compacted",
-			"session_id", r.session.SessionID,
-			"original_message_count", len(r.session.Messages),
-			"projected_message_count", len(messages),
-			"original_tokens", originalTokens,
-			"projected_tokens", projectedTokens,
-			"saved_tokens", max(0, originalTokens-projectedTokens),
-		)
-		if r.sessionTracer != nil {
-			r.sessionTracer.RecordProviderContextProjection(originalTokens, projectedTokens, len(r.session.Messages), len(messages))
-		}
-	}
 	tools, err := r.apiToolDefinitionsForSend()
 	if err != nil {
 		return nil, err
@@ -971,6 +1008,30 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			toolChoice = "required"
 		}
 		opts.ToolChoice = &api.ToolChoice{Type: toolChoice}
+	}
+	providerBudget := r.providerWindowCompactionThreshold()
+	if providerBudget > 0 {
+		providerBudget -= providerRequestOverheadTokens(opts)
+		if providerBudget < 1 {
+			providerBudget = 1
+		}
+	}
+	messages, contextCompacted := projectMessagesForProviderContext(providerMessages, providerBudget, r.apiClient.EstimateTokens)
+	if contextCompacted {
+		originalTokens := r.apiClient.EstimateTokens(r.session.Messages)
+		projectedTokens := r.apiClient.EstimateTokens(messages)
+		r.logInfo("turn.provider_context_compacted",
+			"session_id", r.session.SessionID,
+			"original_message_count", len(r.session.Messages),
+			"projected_message_count", len(messages),
+			"original_tokens", originalTokens,
+			"projected_tokens", projectedTokens,
+			"saved_tokens", max(0, originalTokens-projectedTokens),
+			"provider_budget", providerBudget,
+		)
+		if r.sessionTracer != nil {
+			r.sessionTracer.RecordProviderContextProjection(originalTokens, projectedTokens, len(r.session.Messages), len(messages))
+		}
 	}
 
 	var lastErr error
@@ -1016,6 +1077,9 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 		if r.sessionTracer != nil {
 			r.sessionTracer.RecordHTTPRequestSucceededWithDuration(attemptNumber, "POST", "/provider/messages", 200, nil, r.providerRequestTelemetryAttrs(), durationSinceMillis(requestStart))
 		}
+		r.recordProviderStreamTrace("opened", r.currentIteration, int(attemptNumber), map[string]interface{}{
+			"timeout_ms": r.providerNoContentTimeout.Milliseconds(),
+		})
 
 		// Check if stream is empty (retry logic)
 		var hasContent bool
@@ -1035,10 +1099,19 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			case <-ctx.Done():
 				cancelAttempt()
 				stopProviderNoContentTimer(noContentTimer)
+				r.recordProviderStreamTrace("context_canceled", r.currentIteration, int(attemptNumber), map[string]interface{}{
+					"duration_ms": durationSinceMillis(requestStart),
+					"cause":       contextCancelCause(ctx),
+				})
 				return nil, ctx.Err()
 			case <-noContentDeadline:
 				lastErr = fmt.Errorf("provider stream produced no assistant content within %s (attempt %d)", noContentTimeout, attempt+1)
+				r.recordProviderStreamTrace("no_content_timeout", r.currentIteration, int(attemptNumber), map[string]interface{}{
+					"duration_ms": durationSinceMillis(requestStart),
+					"timeout_ms":  noContentTimeout.Milliseconds(),
+				})
 				if noContentRecovery != nil {
+					r.recordProviderStreamTrace("no_content_recovery_prompt", r.currentIteration, int(attemptNumber), nil)
 					shouldContinue, promptErr := noContentRecovery(ctx, ProviderNoContentRecoveryRequest{
 						Timeout: noContentTimeout,
 						Attempt: attempt + 1,
@@ -1050,10 +1123,12 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 						return nil, promptErr
 					}
 					if shouldContinue {
+						r.recordProviderStreamTrace("no_content_keep_waiting", r.currentIteration, int(attemptNumber), nil)
 						resetProviderNoContentTimer(noContentTimer, noContentTimeout)
 						continue
 					}
 				}
+				r.recordProviderStreamTrace("no_content_stop", r.currentIteration, int(attemptNumber), nil)
 				cancelAttempt()
 				streamTimedOut = true
 				streamClosed = true
@@ -1091,6 +1166,10 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			}
 
 			if hasContent {
+				r.recordProviderStreamTrace("first_content", r.currentIteration, int(attemptNumber), map[string]interface{}{
+					"duration_ms": durationSinceMillis(requestStart),
+					"event_type":  string(event.Type),
+				})
 				return prependAssistantEventWithCancel(event, eventsChan, cancelAttempt), nil
 			}
 		}
@@ -1258,6 +1337,7 @@ func prependAssistantEventWithCancel(first types.AssistantEvent, rest <-chan typ
 // It handles text block flushing, usage tracking, and prompt cache events.
 func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.AssistantEvent, streamCallback func(types.AssistantEvent)) (types.ConversationMessage, *types.TokenUsage, []types.PromptCacheEvent, error) {
 	var textBuilder strings.Builder
+	var reasoningBuilder strings.Builder
 	var blocks []types.ContentBlock
 	var promptCacheEvents []types.PromptCacheEvent
 	var usage *types.TokenUsage
@@ -1268,6 +1348,8 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 			streamCallback(event)
 		}
 		switch event.Type {
+		case types.EventReasoningDelta:
+			reasoningBuilder.WriteString(event.TextDelta)
 		case types.EventTextDelta:
 			textBuilder.WriteString(event.TextDelta)
 		case types.EventToolUse:
@@ -1305,6 +1387,12 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	// Flush any remaining text
 	if textBuilder.Len() > 0 {
 		blocks = append(blocks, types.ContentBlock{Type: "text", Text: textBuilder.String()})
+	}
+
+	// Keep provider reasoning ahead of visible assistant text so providers such
+	// as DeepSeek can replay thinking-mode transcripts exactly on the next turn.
+	if reasoningBuilder.Len() > 0 {
+		blocks = append([]types.ContentBlock{types.NewReasoningBlock(reasoningBuilder.String())}, blocks...)
 	}
 
 	if !hasStop {
@@ -2413,6 +2501,21 @@ func (r *ConversationRuntime) ProviderContextEstimatedTokens() int {
 	return r.apiClient.EstimateTokens(messages)
 }
 
+// ProviderContextEstimatedTokensForInput returns the provider-facing token
+// estimate after adding a pending user input and applying the same bounded
+// provider-context projection used before real model requests.
+func (r *ConversationRuntime) ProviderContextEstimatedTokensForInput(input string) int {
+	if r == nil || r.session == nil {
+		return 0
+	}
+	messages := append([]types.ConversationMessage(nil), r.session.Messages...)
+	if strings.TrimSpace(input) != "" {
+		messages = append(messages, types.NewUserText(input))
+	}
+	projected, _ := projectMessagesForProviderContext(messages, r.providerWindowCompactionThreshold(), r.apiClient.EstimateTokens)
+	return r.apiClient.EstimateTokens(projected)
+}
+
 // ConversationRuntime.effectiveAutoCompactionThreshold implements the effective auto
 // compaction threshold operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) effectiveAutoCompactionThreshold() int {
@@ -2450,10 +2553,7 @@ func (r *ConversationRuntime) providerWindowCompactionThreshold() int {
 	if outputReserve > modelWindow/2 {
 		outputReserve = modelWindow / 2
 	}
-	safetyReserve := int(float64(modelWindow) * 0.05)
-	if safetyReserve < 2_000 {
-		safetyReserve = 2_000
-	}
+	safetyReserve := providerContextSafetyReserve(modelWindow)
 	threshold := modelWindow - outputReserve - safetyReserve
 	minThreshold := modelWindow / 2
 	if threshold < minThreshold {
@@ -2463,6 +2563,61 @@ func (r *ConversationRuntime) providerWindowCompactionThreshold() int {
 		return 1
 	}
 	return threshold
+}
+
+func providerContextSafetyReserve(modelWindow int) int {
+	if modelWindow <= 0 {
+		return 0
+	}
+	safetyReserve := int(float64(modelWindow) * 0.05)
+	if safetyReserve < 2_000 {
+		safetyReserve = 2_000
+	}
+	return safetyReserve
+}
+
+func providerRequestOverheadTokens(opts api.SendOptions) int {
+	total := estimateRuntimeSerializedTokens(opts.SystemPrompt)
+	if len(opts.Tools) > 0 {
+		total += estimateRuntimeSerializedTokens(opts.Tools)
+	}
+	if opts.ToolChoice != nil {
+		total += estimateRuntimeSerializedTokens(opts.ToolChoice)
+	}
+	if len(opts.StopSequences) > 0 {
+		total += estimateRuntimeSerializedTokens(opts.StopSequences)
+	}
+	if strings.TrimSpace(opts.ReasoningEffort) != "" {
+		total += estimateRuntimeSerializedTokens(opts.ReasoningEffort)
+	}
+	if total < 0 {
+		return 0
+	}
+	return total
+}
+
+func estimateRuntimeSerializedTokens(value interface{}) int {
+	switch v := value.(type) {
+	case nil:
+		return 0
+	case string:
+		if strings.TrimSpace(v) == "" {
+			return 0
+		}
+	case []api.ToolDef:
+		if len(v) == 0 {
+			return 0
+		}
+	case []string:
+		if len(v) == 0 {
+			return 0
+		}
+	}
+	data, err := json.Marshal(value)
+	if err != nil || len(data) == 0 {
+		return 0
+	}
+	return len(data)/4 + 1
 }
 
 // ForkSession creates a copy of the current session with new provenance metadata.
@@ -2541,6 +2696,47 @@ func (r *ConversationRuntime) recordTurnFailed(stage string, iteration int, errM
 	)
 }
 
+// recordProviderStreamTrace records provider-stream lifecycle milestones that are
+// otherwise hard to infer from HTTP status alone.
+func (r *ConversationRuntime) recordProviderStreamTrace(action string, iteration int, attempt int, attrs map[string]interface{}) {
+	if r == nil {
+		return
+	}
+	if attrs == nil {
+		attrs = map[string]interface{}{}
+	}
+	sessionID := ""
+	if r.session != nil {
+		sessionID = r.session.SessionID
+	}
+	attrs["iteration"] = iteration
+	attrs["attempt"] = attempt
+	attrs["session_id"] = sessionID
+	r.logInfo("provider.stream."+action,
+		"session_id", sessionID,
+		"iteration", iteration,
+		"attempt", attempt,
+		"attrs", attrs,
+	)
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordFeatureEvent("provider_stream", action, attrs)
+	}
+}
+
+func contextCancelCause(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	cause := context.Cause(ctx)
+	if cause == nil {
+		if err := ctx.Err(); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	return cause.Error()
+}
+
 // recordToolErrorDiagnostics records failed tool execution details on a best-effort basis.
 func (r *ConversationRuntime) recordToolErrorDiagnostics(event ToolErrorDiagnosticEvent) {
 	if r == nil || r.toolErrorDiagnostics == nil {
@@ -2599,6 +2795,22 @@ func autoCompactionThresholdFromEnv() uint32 {
 		return defaultAutoCompactionInputTokensThreshold
 	}
 	return uint32(n)
+}
+
+// providerNoContentTimeoutFromEnv reads the provider no-content timeout from the
+// environment. The value is seconds. By default the runtime waits for a
+// successfully opened provider stream to produce content or close; setting this
+// env var to a positive value restores a bounded no-content watchdog.
+func providerNoContentTimeoutFromEnv() time.Duration {
+	val := strings.TrimSpace(os.Getenv(providerNoContentTimeoutEnvVar))
+	if val == "" {
+		return defaultProviderNoContentTimeout
+	}
+	n, err := strconv.ParseInt(val, 10, 64)
+	if err != nil || n <= 0 {
+		return defaultProviderNoContentTimeout
+	}
+	return time.Duration(n) * time.Second
 }
 
 // reconstructUsageTracker builds a UsageTracker from an existing session's messages.

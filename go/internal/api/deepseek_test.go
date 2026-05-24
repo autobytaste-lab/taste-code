@@ -124,6 +124,56 @@ func TestDeepSeekBuildRequestJSONResponseFormat(t *testing.T) {
 	}
 }
 
+func TestDeepSeekBuildRequestReplaysPersistedAssistantReasoning(t *testing.T) {
+	client := NewDeepSeekClient("test-key")
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewUserText("question"),
+		types.NewAssistant([]types.ContentBlock{
+			types.NewReasoningBlock("step one. "),
+			types.NewReasoningBlock("step two."),
+			{Type: "text", Text: "answer"},
+		}),
+		types.NewUserText("follow up"),
+	}, SendOptions{Model: "deepseek-chat"}, false)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	got := decodeDeepSeekRequestForTest(t, body)
+	messages := got["messages"].([]interface{})
+	if len(messages) != 3 {
+		t.Fatalf("messages len = %d, want 3: %#v", len(messages), messages)
+	}
+	assistant := messages[1].(map[string]interface{})
+	if assistant["role"] != "assistant" || assistant["content"] != "answer" {
+		t.Fatalf("assistant message = %#v", assistant)
+	}
+	if assistant["reasoning_content"] != "step one. step two." {
+		t.Fatalf("reasoning_content = %#v", assistant["reasoning_content"])
+	}
+}
+
+func TestDeepSeekBuildRequestDoesNotSendReasoningForOtherRoles(t *testing.T) {
+	client := NewDeepSeekClient("test-key")
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{
+			Role: types.MessageRoleUser,
+			Blocks: []types.ContentBlock{
+				types.NewReasoningBlock("user-private"),
+				{Type: "text", Text: "hello"},
+			},
+		},
+	}, SendOptions{Model: "deepseek-chat"}, false)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	got := decodeDeepSeekRequestForTest(t, body)
+	messages := got["messages"].([]interface{})
+	user := messages[0].(map[string]interface{})
+	if _, ok := user["reasoning_content"]; ok {
+		t.Fatalf("user message unexpectedly included reasoning_content: %#v", user)
+	}
+}
+
 func TestDeepSeekClientFromEnvMissingCredentials(t *testing.T) {
 	t.Setenv(DeepSeekAPIKeyEnv, "")
 	_, err := NewDeepSeekClientFromEnv()

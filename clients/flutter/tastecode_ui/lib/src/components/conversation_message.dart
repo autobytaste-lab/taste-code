@@ -140,7 +140,7 @@ class _MessageView extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10),
                         decoration: BoxDecoration(
-                          color: context.tcPalette.sidebarBackground,
+                          color: context.tcPalette.userPromptBackground,
                           borderRadius: BorderRadius.circular(18),
                         ),
                         child: Column(
@@ -218,7 +218,7 @@ class _MessageView extends StatelessWidget {
             turnChangeControls: turnChangeControls,
             dedupeRepeatedText: message.usesLMStudioConversationDisplay,
             suppressAssistantText: false,
-            renderReasoningBlocks: message.usesLMStudioConversationDisplay,
+            renderReasoningBlocks: message.reasoningText.trim().isNotEmpty,
             showAssistantTextInTurnSummary: false,
             allowExpandedToolDetails: !clearOldActivityForFinalOutput,
             deferRichContent: isLatestAssistant &&

@@ -45,6 +45,7 @@ func TestReplProviderChoicesDisableMissingBuiltinsWhenProviderRegistryExists(t *
 			Type:      "deepseek",
 			BaseURL:   "https://api.deepseek.com/v1",
 			OpenAIAPI: "chat_completions",
+			APIKeyEnv: "DEEPSEEK_API_KEY",
 		},
 	}
 
@@ -63,6 +64,21 @@ func TestReplProviderChoicesDisableMissingBuiltinsWhenProviderRegistryExists(t *
 	deepseek := byID["deepseek"]
 	if !deepseek.Enabled || !deepseek.Available {
 		t.Fatalf("configured provider should remain enabled: %+v", deepseek)
+	}
+	if deepseek.APIKeyEnv != "DEEPSEEK_API_KEY" {
+		t.Fatalf("deepseek APIKeyEnv = %q, want DEEPSEEK_API_KEY", deepseek.APIKeyEnv)
+	}
+
+	webChoices := webProviderChoices(cfg, nil, "", "")
+	var webDeepSeek string
+	for _, choice := range webChoices {
+		if choice.ID == "deepseek" {
+			webDeepSeek = choice.APIKeyEnv
+			break
+		}
+	}
+	if webDeepSeek != "DEEPSEEK_API_KEY" {
+		t.Fatalf("web deepseek APIKeyEnv = %q, want DEEPSEEK_API_KEY", webDeepSeek)
 	}
 }
 

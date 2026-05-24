@@ -212,10 +212,10 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 		}
 		emitAutoCompactionEvent(summary.AutoCompaction)
 	}
-	emitContextWindow(saturatingAddUint32(
-		uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens()),
-		uint32FromNonNegativeInt(estimateTextTokens(len(input))),
-	), true)
+	emitContextWindow(
+		uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokensForInput(input)),
+		true,
+	)
 	promptProviderNoContentRecovery := func(ctx context.Context, req runtimepkg.ProviderNoContentRecoveryRequest) (bool, error) {
 		reply := make(chan string, 1)
 		emit(tui.BubbleREPLStreamEvent{Status: "provider stream stalled"})

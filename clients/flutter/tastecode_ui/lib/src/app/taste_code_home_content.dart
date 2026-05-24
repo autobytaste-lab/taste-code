@@ -170,59 +170,62 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                     final isLatestAssistant =
                         message.role == MessageRole.assistant &&
                             index == messages.length - 1;
-                    final row = _ConversationEntrance(
-                      key: ValueKey(
-                        '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 850),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _MessageView(
-                                message: message,
-                                messageIndex: index,
-                                performanceProbe: performanceProbe,
-                                onAnswerAsk: onAnswerAsk,
-                                onStopTurn: onStopTurn,
-                                workspacePath: workspacePath,
-                                runtimeBaseUrl: runtimeBaseUrl,
-                                onShowArtifactInReview: (path) =>
-                                    onRightPanelCommand(
-                                  RightPanelCommand.openArtifact(path: path),
+                    Widget buildRow() {
+                      return _ConversationEntrance(
+                        key: ValueKey(
+                          '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
+                        ),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 850),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _MessageView(
+                                  message: message,
+                                  messageIndex: index,
+                                  performanceProbe: performanceProbe,
+                                  onAnswerAsk: onAnswerAsk,
+                                  onStopTurn: onStopTurn,
+                                  workspacePath: workspacePath,
+                                  runtimeBaseUrl: runtimeBaseUrl,
+                                  onShowArtifactInReview: (path) =>
+                                      onRightPanelCommand(
+                                    RightPanelCommand.openArtifact(path: path),
+                                  ),
+                                  onOpenBrowserTarget: (target) =>
+                                      onRightPanelCommand(
+                                    isHttpUrl(target)
+                                        ? RightPanelCommand.openUrl(url: target)
+                                        : RightPanelCommand.openArtifact(
+                                            path: target,
+                                            preferredSurface: 'browser',
+                                          ),
+                                  ),
+                                  onOpenArtifact: onOpenArtifact,
+                                  turnChangeControls:
+                                      turnChangeControlsForMessage(message),
+                                  isLatestAssistant: isLatestAssistant,
+                                  deferLatestAssistantRichContent:
+                                      deferLatestAssistantRichContent &&
+                                          isLatestAssistant &&
+                                          !message.turnDone,
+                                  suppressInlineWorkforce: false,
                                 ),
-                                onOpenBrowserTarget: (target) =>
-                                    onRightPanelCommand(
-                                  isHttpUrl(target)
-                                      ? RightPanelCommand.openUrl(url: target)
-                                      : RightPanelCommand.openArtifact(
-                                          path: target,
-                                          preferredSurface: 'browser',
-                                        ),
-                                ),
-                                onOpenArtifact: onOpenArtifact,
-                                turnChangeControls:
-                                    turnChangeControlsForMessage(message),
-                                isLatestAssistant: isLatestAssistant,
-                                deferLatestAssistantRichContent:
-                                    deferLatestAssistantRichContent &&
-                                        isLatestAssistant &&
-                                        !message.turnDone,
-                                suppressInlineWorkforce: false,
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    );
+                      );
+                    }
+
                     if (isLatestAssistant && !message.turnDone) {
                       return ActiveTurnRevisionBuilder(
                         revision: activeTurnRevision,
-                        childBuilder: (_) => row,
+                        childBuilder: (_) => buildRow(),
                       );
                     }
-                    return RepaintBoundary(child: row);
+                    return RepaintBoundary(child: buildRow());
                   },
                 ),
               ),

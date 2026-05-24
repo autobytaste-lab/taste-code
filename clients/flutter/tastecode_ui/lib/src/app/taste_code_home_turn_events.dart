@@ -119,6 +119,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     if (_conversationStore.summaryFor(chat.id) == null) {
       _upsertSummaryForChat(chat);
     }
+    final before = _conversationStore.summaryFor(chat.id);
     _conversationStore.applyBackgroundText(
       chat.id,
       text,
@@ -128,7 +129,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       active: _chatIsActive(chat),
       hydrated: _conversationStore.detailFor(chat.id) != null,
     );
-    _notifyConversationSummariesChanged();
+    final after = _conversationStore.summaryFor(chat.id);
+    if (before == null ||
+        after == null ||
+        conversationSummaryVisibleFieldsChanged(before, after)) {
+      _notifyConversationSummariesChanged();
+    }
   }
 
   void _applyActiveAssistantTextToSummary(ChatConversation chat, String text) {
@@ -254,6 +260,20 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     return notice;
   }
 
+  bool _contextEventShouldApply(
+    ChatConversation chat,
+    RuntimeContext context,
+  ) {
+    final previous = chat.context;
+    if (previous == null) {
+      return true;
+    }
+    if (context.overLimit && !chat.contextOverLimitNoticeShown) {
+      return true;
+    }
+    return runtimeContextDisplayChanged(previous, context);
+  }
+
   String _appendCompactionNoticeToChat(
     ChatConversation chat,
     RuntimeCompaction compaction,
@@ -278,6 +298,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   }
 
   void _applyInactiveEventToSummary(ChatConversation chat, RuntimeEvent event) {
+    if (event.type == 'context') {
+      final context = event.context;
+      if (context == null || !_contextEventShouldApply(chat, context)) {
+        return;
+      }
+    }
     final previousSummary = _conversationStore.summaryFor(chat.id);
     var summary = _summaryForChat(chat).copyWith(
       active: false,
@@ -677,6 +703,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (decision.scrollAction != ChatPerformanceScrollAction.none) {
           _scrollToBottomIfActive(chat);
         }
+        return;
+      }
+    }
+    if (event.type == 'context') {
+      final context = event.context;
+      if (context == null || !_contextEventShouldApply(chat, context)) {
         return;
       }
     }
