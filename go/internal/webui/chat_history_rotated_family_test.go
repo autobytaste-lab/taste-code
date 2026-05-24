@@ -18,6 +18,50 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+func TestChatHistoryAPIGroupsNumberedRotatedSessionFamily(t *testing.T) {
+	workspace := t.TempDir()
+	repo := mustWebUIJSONLRepository(t, workspace)
+	logicalID := "chat-numbered-family"
+
+	canonical := sessionpkg.New().WithWorkspaceRoot(workspace)
+	canonical.SessionID = logicalID
+	canonical.CreatedAtMS = 1000
+	canonical.UpdatedAtMS = 3000
+	canonical.Messages = []types.ConversationMessage{types.NewUserText("canonical prompt")}
+	handle := repo.Store().CreateHandle(logicalID)
+	saveWebUITestSession(t, canonical, handle.Path)
+
+	firstRotated := sessionpkg.New().WithWorkspaceRoot(workspace)
+	firstRotated.SessionID = logicalID
+	firstRotated.CreatedAtMS = 1000
+	firstRotated.UpdatedAtMS = 4000
+	firstRotated.Messages = []types.ConversationMessage{types.NewUserText("numbered rotated first prompt")}
+	saveWebUITestSession(t, firstRotated, numberedRotatedWebUITestPath(handle.Path, 1))
+
+	secondRotated := sessionpkg.New().WithWorkspaceRoot(workspace)
+	secondRotated.SessionID = logicalID
+	secondRotated.CreatedAtMS = 1000
+	secondRotated.UpdatedAtMS = 5000
+	secondRotated.Messages = []types.ConversationMessage{types.NewUserText("numbered rotated latest prompt")}
+	saveWebUITestSession(t, secondRotated, numberedRotatedWebUITestPath(handle.Path, 2))
+
+	body := getChatHistoryForWorkspace(t, workspace, Config{CWD: workspace})
+
+	if got := countHistoryID(body.History, logicalID); got != 1 {
+		t.Fatalf("history contains %d rows for %q, want 1: %#v", got, logicalID, body.History)
+	}
+	if countHistoryID(body.History, logicalID+".r0001") != 0 || countHistoryID(body.History, logicalID+".r0002") != 0 {
+		t.Fatalf("history exposed numbered rotated id: %#v", body.History)
+	}
+	item := findHistoryItem(t, body.History, logicalID)
+	if item.ChatID != logicalID {
+		t.Fatalf("chatId = %q, want canonical %q", item.ChatID, logicalID)
+	}
+	if item.Preview != "numbered rotated latest prompt" {
+		t.Fatalf("preview = %q, want latest numbered rotated prompt", item.Preview)
+	}
+}
+
 func TestChatHistoryAPIGroupsRotatedSessionFamily(t *testing.T) {
 	workspace := t.TempDir()
 	repo := mustWebUIJSONLRepository(t, workspace)
@@ -199,6 +243,12 @@ func rotatedWebUITestPath(canonicalPath string, timestamp uint64) string {
 	ext := filepath.Ext(canonicalPath)
 	stem := strings.TrimSuffix(canonicalPath, ext)
 	return fmt.Sprintf("%s.rot-%d.jsonl", stem, timestamp)
+}
+
+func numberedRotatedWebUITestPath(canonicalPath string, index int) string {
+	ext := filepath.Ext(canonicalPath)
+	stem := strings.TrimSuffix(canonicalPath, ext)
+	return fmt.Sprintf("%s.r%04d.jsonl", stem, index)
 }
 
 func getChatHistoryForWorkspace(t *testing.T, workspace string, cfg Config) chatHistoryResponse {

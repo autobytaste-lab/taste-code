@@ -16,6 +16,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _settings = settings;
+        _turnEconomyMode = _turnEconomyModeFromSettings(settings);
       });
       return settings;
     } catch (_) {
@@ -312,6 +313,23 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       return normalizePermissionMode(sessionMode);
     }
     return tcPermissionModeDangerFullAccess;
+  }
+
+  String _turnEconomyModeFromSettings(RuntimeSettings settings) {
+    final performance = settings.workspace.settings.performance;
+    final rawTurnEconomy = performance['turnEconomy'];
+    final turnEconomy = rawTurnEconomy is Map
+        ? rawTurnEconomy.map((key, value) => MapEntry(key.toString(), value))
+        : const <String, dynamic>{};
+    return normalizeTurnEconomyMode(turnEconomy['mode']?.toString() ?? '');
+  }
+
+  void _setTurnEconomyMode(String mode) {
+    _setHomeState(() {
+      _turnEconomyMode = normalizeTurnEconomyMode(mode);
+      _status =
+          'turn economy ${turnEconomyModeShortLabel(_turnEconomyMode).toLowerCase()}';
+    });
   }
 
   Future<void> _setPermissionMode(String mode) async {

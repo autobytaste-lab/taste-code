@@ -5463,6 +5463,27 @@ func TestTurnEndpointPassesAttachmentsToChatSubmit(t *testing.T) {
 	}
 }
 
+func TestTurnEndpointPassesTurnEconomyModeToChatSubmit(t *testing.T) {
+	var gotMode string
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			gotMode = TurnEconomyModeFromContext(ctx)
+			emit(tui.BubbleREPLStreamEvent{Text: "ok"})
+			return tui.BubbleREPLSubmitResult{Output: "ok"}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/turn", bytes.NewBufferString(`{"input":"hello","turnEconomyMode":"aggressive"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if gotMode != "aggressive" {
+		t.Fatalf("turn economy mode = %q, want aggressive", gotMode)
+	}
+}
+
 // TestTurnEventHubLastSeqTracksPublishedEvents verifies the behavior covered by turn event hub
 // last seq tracks published events.
 func TestTurnEventHubLastSeqTracksPublishedEvents(t *testing.T) {

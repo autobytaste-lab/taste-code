@@ -187,6 +187,7 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelFunc, tur
 	if req.DangerouslyDisableSandbox {
 		turnCtx = runtimepkg.ContextWithDangerouslyDisableSandbox(turnCtx)
 	}
+	turnCtx = ContextWithTurnEconomyMode(turnCtx, req.TurnEconomyMode)
 	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, req.ModelRoute, req.Attachments, emit)
 	s.invalidateChatSummaryCache(workspaceRoot, chatID)
 	turnSummary := finishTurnGitSnapshot(context.Background(), turnGit)

@@ -308,6 +308,9 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 	if input == "" {
 		return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
 	}
+	if mode := webui.TurnEconomyModeFromContext(ctx); mode != "" && state.runtime != nil {
+		state.runtime.SetTurnEconomyConfig(config.TurnEconomyConfig{Mode: mode})
+	}
 	if strings.HasPrefix(input, "/") {
 		emitEstimatedContextWindow := func(extraChars int) {
 			emitEstimatedTUIContextWindow(emit, state.runtime, client.Model(), extraChars)

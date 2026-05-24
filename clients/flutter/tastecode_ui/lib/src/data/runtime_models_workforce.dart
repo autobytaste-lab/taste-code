@@ -1065,6 +1065,95 @@ Color permissionModeColor(String mode) {
   }
 }
 
+const turnEconomyModeOptions = <String>[
+  tcTurnEconomyModeOff,
+  tcTurnEconomyModeConservative,
+  tcTurnEconomyModeBalanced,
+  tcTurnEconomyModeAggressive,
+];
+
+String normalizeTurnEconomyMode(String value) {
+  final normalized = value.trim().toLowerCase().replaceAll('_', '-');
+  switch (normalized) {
+    case tcTurnEconomyModeOff:
+      return tcTurnEconomyModeOff;
+    case tcTurnEconomyModeConservative:
+      return tcTurnEconomyModeConservative;
+    case tcTurnEconomyModeAggressive:
+      return tcTurnEconomyModeAggressive;
+    case '':
+    case tcTurnEconomyModeBalanced:
+      return tcTurnEconomyModeBalanced;
+    default:
+      return tcTurnEconomyModeBalanced;
+  }
+}
+
+String turnEconomyModeLabel(String mode) {
+  switch (normalizeTurnEconomyMode(mode)) {
+    case tcTurnEconomyModeOff:
+      return 'Economy off';
+    case tcTurnEconomyModeConservative:
+      return 'Conservative';
+    case tcTurnEconomyModeAggressive:
+      return 'Aggressive';
+    default:
+      return 'Balanced';
+  }
+}
+
+String turnEconomyModeShortLabel(String mode) {
+  switch (normalizeTurnEconomyMode(mode)) {
+    case tcTurnEconomyModeOff:
+      return 'Off';
+    case tcTurnEconomyModeConservative:
+      return 'Eco safe';
+    case tcTurnEconomyModeAggressive:
+      return 'Eco fast';
+    default:
+      return 'Eco';
+  }
+}
+
+String turnEconomyModeDescription(String mode) {
+  switch (normalizeTurnEconomyMode(mode)) {
+    case tcTurnEconomyModeOff:
+      return 'Disable turn economy prompt guidance.';
+    case tcTurnEconomyModeConservative:
+      return 'Prefer quality; only shorten turns when evidence is clear.';
+    case tcTurnEconomyModeAggressive:
+      return 'Push for fewer tool rounds and faster turn closure.';
+    default:
+      return 'Reduce extra tool rounds without changing the requested task.';
+  }
+}
+
+IconData turnEconomyModeIcon(String mode) {
+  switch (normalizeTurnEconomyMode(mode)) {
+    case tcTurnEconomyModeOff:
+      return Icons.pause_circle_outline;
+    case tcTurnEconomyModeConservative:
+      return Icons.shield_outlined;
+    case tcTurnEconomyModeAggressive:
+      return Icons.speed_outlined;
+    default:
+      return Icons.bolt_outlined;
+  }
+}
+
+Color turnEconomyModeColor(String mode) {
+  switch (normalizeTurnEconomyMode(mode)) {
+    case tcTurnEconomyModeOff:
+      return tcMuted;
+    case tcTurnEconomyModeConservative:
+      return tcGreen;
+    case tcTurnEconomyModeAggressive:
+      return tcYellow;
+    default:
+      return tcBlue;
+  }
+}
+
 Map<String, dynamic> _jsonMap(Object? value) {
   if (value is Map<String, dynamic>) {
     return value;

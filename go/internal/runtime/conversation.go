@@ -27,7 +27,7 @@ const (
 	autoCompactionThresholdEnvVar             = "TASTECODE_AUTO_COMPACT_INPUT_TOKENS"
 	maxEmptyStreamRetries                     = 10
 	emptyStreamRetryDelay                     = time.Second
-	defaultProviderNoContentTimeout           = 90 * time.Second
+	defaultProviderNoContentTimeout           = 5 * time.Minute
 	maxProgressOnlyAutoContinuations          = 2
 	progressOnlyContinuationPrompt            = "Continue the task. Your previous response only described intended work and did not call a tool. If work remains, call the next appropriate tool now. Only provide the final answer after the requested work is complete."
 )
@@ -168,6 +168,16 @@ func WithTurnEconomyConfig(cfg config.TurnEconomyConfig) Option {
 	return func(r *ConversationRuntime) {
 		r.turnEconomyPolicy = NewTurnEconomyPolicy(cfg)
 	}
+}
+
+// SetTurnEconomyConfig updates the interactive chat turn economy policy.
+func (r *ConversationRuntime) SetTurnEconomyConfig(cfg config.TurnEconomyConfig) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.turnEconomyPolicy = NewTurnEconomyPolicy(cfg)
 }
 
 // WithPermissionPolicy sets the permission policy for tool execution.
@@ -580,6 +590,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 	var summary types.TurnSummary
 	turnEconomyState := NewTurnEconomyTurnState()
+	initialUserInput := userInput
 	baseRunSystemPrompt := runOpts.SystemPrompt
 	runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, r.turnEconomyPolicy.InitialGuidance())
 	attachCurrentAutoCompaction := func() {
@@ -776,7 +787,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			toolContext.WriteString("\n")
 		}
 		userInput = toolContext.String()
-		if nudge := r.turnEconomyPolicy.FinalAnswerNudge(turnEconomyState); nudge != "" {
+		if nudge := r.turnEconomyPolicy.FinalAnswerNudgeForPrompt(turnEconomyState, initialUserInput); nudge != "" {
 			transientProviderMessages = []types.ConversationMessage{types.NewUserText(nudge)}
 		} else {
 			transientProviderMessages = nil

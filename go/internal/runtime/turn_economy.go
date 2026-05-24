@@ -51,11 +51,11 @@ func (p TurnEconomyPolicy) InitialGuidance() string {
 	case TurnEconomyOff:
 		return ""
 	case TurnEconomyConservative:
-		return strings.TrimSpace(`Turn economy guidance: Gather evidence efficiently. Batch independent read-only lookups when safe. Preserve quality over speed, and only synthesize when evidence is sufficient.`)
+		return strings.TrimSpace(`Turn economy guidance: Gather evidence efficiently. Batch independent read-only lookups when safe. Preserve quality over speed, and only synthesize when evidence is sufficient. For requested code work, act on sufficient evidence with the appropriate tool and only provide the final answer after the requested work is complete.`)
 	case TurnEconomyAggressive:
-		return strings.TrimSpace(`Turn economy guidance: Gather evidence efficiently. Batch independent read-only lookups in one tool round when possible. After one useful evidence round, strongly prefer a final answer. Do not call more tools unless you can name the specific missing fact. If blocked, ask one focused follow-up.`)
+		return strings.TrimSpace(`Turn economy guidance: Gather evidence efficiently. Batch independent read-only lookups in one tool round when possible. After one useful evidence round, strongly prefer either the next concrete implementation action or a final answer, depending on the user's request. Do not call more tools unless you can name the specific missing fact. If blocked, ask one focused follow-up.`)
 	default:
-		return strings.TrimSpace(`Turn economy guidance: Gather evidence efficiently. Batch independent read-only lookups when possible instead of inspecting one file at a time. After one useful evidence-gathering round, synthesize the answer unless a specific blocker remains. Do not call more tools unless you can name the specific missing fact. If blocked, ask one focused follow-up.`)
+		return strings.TrimSpace(`Turn economy guidance: Gather evidence efficiently. Batch independent read-only lookups when possible instead of inspecting one file at a time. After one useful evidence-gathering round, either synthesize the answer or proceed with the next concrete implementation action, depending on the user's request. Do not call more tools unless you can name the specific missing fact. If blocked, ask one focused follow-up.`)
 	}
 }
 
@@ -180,8 +180,16 @@ func classifyTurnEconomyTool(toolName string) TurnEconomyToolKind {
 }
 
 func (p TurnEconomyPolicy) FinalAnswerNudge(state *TurnEconomyTurnState) string {
+	return p.FinalAnswerNudgeForPrompt(state, "")
+}
+
+func (p TurnEconomyPolicy) FinalAnswerNudgeForPrompt(state *TurnEconomyTurnState, prompt string) string {
 	if state == nil || state.FinalAnswerNudgeSent || !state.UsefulEvidenceObserved {
 		return ""
+	}
+	if turnEconomyPromptNeedsImplementation(prompt) {
+		state.FinalAnswerNudgeSent = true
+		return "Turn economy: You have completed a useful safe evidence round. The user's request is code work; if evidence is sufficient, make the next appropriate code or tool change now. Only provide the final answer after the requested work is complete. Do not call more read-only tools unless you can name the specific missing fact."
 	}
 	var nudge string
 	switch p.mode {
@@ -196,4 +204,8 @@ func (p TurnEconomyPolicy) FinalAnswerNudge(state *TurnEconomyTurnState) string 
 	}
 	state.FinalAnswerNudgeSent = true
 	return nudge
+}
+
+func turnEconomyPromptNeedsImplementation(prompt string) bool {
+	return searchPromptImpliesImplementation(prompt)
 }

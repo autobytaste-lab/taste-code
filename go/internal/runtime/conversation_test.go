@@ -284,6 +284,56 @@ func TestRunTurnAppliesBalancedTurnEconomyNudgeAfterReadOnlyToolRound(t *testing
 	}
 }
 
+func TestRunTurnUsesImplementationNudgeForCodeActionPrompt(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requests = append(requests, string(body))
+		w.Header().Set("Content-Type", "text/event-stream")
+		if len(requests) == 1 {
+			writeSSE(t, w,
+				`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"read_file","input":{"path":"example.txt"}}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`,
+				`{"type":"message_stop"}`,
+			)
+			return
+		}
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_2","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done."}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "example.txt"), []byte("evidence"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL),
+		WithToolExecutor(NewToolExecutor(tmp)),
+		WithTurnEconomyConfig(config.TurnEconomyConfig{Mode: "balanced"}),
+	)
+	if _, err := rt.RunTurn(context.Background(), "let fix it in tastecode"); err != nil {
+		t.Fatalf("RunTurn error: %v", err)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(requests))
+	}
+	if !strings.Contains(requests[1], "make the next appropriate code or tool change now") {
+		t.Fatalf("second request missing implementation nudge:\n%s", requests[1])
+	}
+	if strings.Contains(requests[1], "synthesize the final answer now") {
+		t.Fatalf("implementation prompt received final-answer synthesis nudge:\n%s", requests[1])
+	}
+}
+
 type recordingSessionRepository struct {
 	appended  []types.ConversationMessage
 	snapshots int
@@ -653,6 +703,8 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 		"read_file.path",
 		"## Assistant Visibility",
 		"Before calling one or more tools",
+		"# Search policy",
+		"Choose grep_search/rg output_mode from the task",
 		"## Host Environment",
 		"Operating system:",
 		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
@@ -672,6 +724,8 @@ func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *t
 		"base instructions",
 		"## Assistant Visibility",
 		"Before calling one or more tools",
+		"# Search policy",
+		"Choose grep_search/rg output_mode from the task",
 		"## Host Environment",
 		"Operating system: " + hostOSDisplayName(goruntime.GOOS) + " (" + goruntime.GOOS + ")",
 		"Default shell:",

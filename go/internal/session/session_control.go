@@ -697,7 +697,7 @@ func isManagedSessionFile(path string) bool {
 
 // isRotatedSessionFileName implements the is rotated session file name operation.
 func isRotatedSessionFileName(name string) bool {
-	_, ok := rotatedSessionBaseAndTimestamp(name)
+	_, _, ok := rotatedSessionBaseTimestampParts(name)
 	return ok
 }
 
@@ -710,24 +710,32 @@ func rotatedSessionBaseAndTimestamp(name string) (string, bool) {
 // rotatedSessionBaseTimestampParts implements the rotated session base timestamp parts operation.
 func rotatedSessionBaseTimestampParts(name string) (string, uint64, bool) {
 	name = strings.TrimSpace(filepath.Base(name))
-	if !strings.HasSuffix(name, "."+primarySessionExtension) {
+	ext := filepath.Ext(name)
+	if ext != "."+primarySessionExtension && ext != "."+legacySessionExtension {
 		return "", 0, false
 	}
-	stem := strings.TrimSuffix(name, "."+primarySessionExtension)
-	marker := ".rot-"
-	idx := strings.LastIndex(stem, marker)
-	if idx < 0 || idx+len(marker) >= len(stem) {
-		return "", 0, false
-	}
-	rawTimestamp := stem[idx+len(marker):]
-	var ts uint64
-	for _, r := range rawTimestamp {
-		if r < '0' || r > '9' {
-			return "", 0, false
+	stem := strings.TrimSuffix(name, ext)
+	for _, marker := range []string{".rot-", ".r"} {
+		idx := strings.LastIndex(stem, marker)
+		if idx < 0 || idx+len(marker) >= len(stem) {
+			continue
 		}
-		ts = ts*10 + uint64(r-'0')
+		rawSequence := stem[idx+len(marker):]
+		var sequence uint64
+		for _, r := range rawSequence {
+			if r < '0' || r > '9' {
+				sequence = 0
+				rawSequence = ""
+				break
+			}
+			sequence = sequence*10 + uint64(r-'0')
+		}
+		if rawSequence == "" {
+			continue
+		}
+		return stem[:idx], sequence, true
 	}
-	return stem[:idx], ts, true
+	return "", 0, false
 }
 
 // classifySessionFile implements the classify session file operation.

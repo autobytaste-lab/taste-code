@@ -591,18 +591,20 @@ func legacySessionsRoot(sessionsDir string) string {
 
 // sessionIDFromPath implements the session id from path operation.
 func sessionIDFromPath(path string) string {
-	name := filepath.Base(path)
+	name := filepath.Base(strings.TrimSpace(path))
 	for _, ext := range []string{".jsonl", ".json"} {
 		if strings.HasSuffix(name, ext) {
 			name = strings.TrimSuffix(name, ext)
 			break
 		}
 	}
-	const marker = ".rot-"
-	if idx := strings.LastIndex(name, marker); idx > 0 {
-		suffix := name[idx+len(marker):]
-		if allDigits(suffix) {
-			name = name[:idx]
+	for _, marker := range []string{".rot-", ".r"} {
+		if idx := strings.LastIndex(name, marker); idx > 0 {
+			suffix := name[idx+len(marker):]
+			if allDigits(suffix) {
+				name = name[:idx]
+				break
+			}
 		}
 	}
 	return strings.TrimSpace(name)
@@ -610,9 +612,11 @@ func sessionIDFromPath(path string) string {
 
 // matchesSessionFileName implements the matches session file name operation.
 func matchesSessionFileName(name string, id string) bool {
-	return name == id+".jsonl" ||
-		name == id+".json" ||
-		(strings.HasPrefix(name, id+".rot-") && strings.HasSuffix(name, ".jsonl"))
+	canonicalID := sessionIDFromPath(id)
+	if canonicalID == "" {
+		canonicalID = strings.TrimSpace(id)
+	}
+	return sessionIDFromPath(name) == canonicalID
 }
 
 // allDigits implements the all digits operation.
