@@ -207,8 +207,53 @@ func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *conf
 	copyFeature.OAuthProvider = strings.TrimSpace(decision.OAuthProvider)
 	copyFeature.OAuthTokenEnv = strings.TrimSpace(decision.OAuthTokenEnv)
 	copyFeature.OAuthTokenPath = strings.TrimSpace(decision.OAuthTokenPath)
+	copyFeature.Models = applyRouteModelProfile(copyFeature.Models, decision)
 	copyCfg.FeatureConfig = copyFeature
 	return &copyCfg
+}
+
+// applyRouteModelProfile returns a copied model registry with the selected route's
+// registry limits attached to the effective runtime model. This keeps api.NewClient
+// from falling back to provider defaults (for example 64k) when routing selected a
+// configured model entry whose provider model name differs from its registry key.
+func applyRouteModelProfile(models map[string]config.ModelRegistryEntryConfig, decision RouteDecision) map[string]config.ModelRegistryEntryConfig {
+	model := strings.TrimSpace(decision.Model)
+	if model == "" || (decision.ContextWindow == 0 && decision.CompactContextWindow == 0 && decision.MaxOutputTokens == 0) {
+		return models
+	}
+	copyModels := make(map[string]config.ModelRegistryEntryConfig, len(models)+1)
+	for key, value := range models {
+		copyModels[key] = value
+	}
+	entryKey := strings.TrimSpace(decision.ModelEntryID)
+	entry, ok := copyModels[entryKey]
+	if !ok {
+		entryKey = model
+		entry, ok = copyModels[entryKey]
+	}
+	if !ok {
+		entry = config.ModelRegistryEntryConfig{Provider: strings.TrimSpace(decision.ProviderID)}
+		entryKey = model
+	}
+	if strings.TrimSpace(entry.Provider) == "" {
+		entry.Provider = strings.TrimSpace(decision.ProviderID)
+	}
+	entry.Model = model
+	if decision.ContextWindow > 0 {
+		entry.ContextWindow = decision.ContextWindow
+	}
+	if decision.CompactContextWindow > 0 {
+		entry.CompactContextWindow = decision.CompactContextWindow
+	}
+	if decision.MaxOutputTokens > 0 {
+		entry.MaxOutputTokens = decision.MaxOutputTokens
+	}
+	copyModels[entryKey] = entry
+	if entryKey != model {
+		aliasEntry := entry
+		copyModels[model] = aliasEntry
+	}
+	return copyModels
 }
 
 // sortedModelCapabilities implements the sorted model capabilities operation.

@@ -2365,19 +2365,27 @@ func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]Model
 		if cost, ok := obj["cost"].(float64); ok {
 			cfg.Cost = int(cost)
 		}
-		if contextWindow, ok := obj["contextWindow"].(float64); ok {
-			cfg.ContextWindow = uint32(contextWindow)
-		} else if contextWindow, ok := obj["context_window"].(float64); ok {
+		if contextWindow, ok := firstNumberMapValue(obj,
+			"contextWindow",
+			"context_window",
+			"maxContextWindow",
+			"max_context_window",
+			"maximumContextWindow",
+			"maximum_context_window",
+			"maximumContextSize",
+			"maximum_context_size",
+		); ok {
 			cfg.ContextWindow = uint32(contextWindow)
 		}
-		if compactContextWindow, ok := obj["compactContextWindow"].(float64); ok {
-			cfg.CompactContextWindow = uint32(compactContextWindow)
-		} else if compactContextWindow, ok := obj["compact_context_window"].(float64); ok {
+		if compactContextWindow, ok := firstNumberMapValue(obj,
+			"compactContextWindow",
+			"compact_context_window",
+			"effectiveContextWindow",
+			"effective_context_window",
+		); ok {
 			cfg.CompactContextWindow = uint32(compactContextWindow)
 		}
-		if maxOutputTokens, ok := obj["maxOutputTokens"].(float64); ok {
-			cfg.MaxOutputTokens = uint32(maxOutputTokens)
-		} else if maxOutputTokens, ok := obj["max_output_tokens"].(float64); ok {
+		if maxOutputTokens, ok := firstNumberMapValue(obj, "maxOutputTokens", "max_output_tokens"); ok {
 			cfg.MaxOutputTokens = uint32(maxOutputTokens)
 		}
 		if enabled, ok := obj["enabled"].(bool); ok {

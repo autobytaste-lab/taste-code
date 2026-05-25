@@ -101,14 +101,19 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 			}
 		}
 	}
-	if providerDisplay == "" && reg.DefaultID != "" {
+	if reg.DefaultID != "" {
 		if def, ok := reg.Models[reg.DefaultID]; ok {
-			if provider, ok := reg.Providers[def.ProviderID]; ok {
-				providerID = provider.ID
-				providerDisplay = ProviderConfigName(provider)
-				providerAuth = provider
-				if baseURL == "" {
-					baseURL = provider.BaseURL
+			if model == "" {
+				model = strings.TrimSpace(def.Model)
+			}
+			if providerDisplay == "" {
+				if provider, ok := reg.Providers[def.ProviderID]; ok {
+					providerID = provider.ID
+					providerDisplay = ProviderConfigName(provider)
+					providerAuth = provider
+					if baseURL == "" {
+						baseURL = provider.BaseURL
+					}
 				}
 			}
 		}

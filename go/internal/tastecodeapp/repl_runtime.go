@@ -54,6 +54,7 @@ func toolErrorDiagnosticsRuntimeOption(cwd string, sess *session.Session, monito
 // replRuntimeOptions implements the repl runtime options operation.
 func replRuntimeOptions(
 	cwd string,
+	agentDefaults runtimepkg.AgentDefaultRoute,
 	mode config.PermissionMode,
 	allowedTools []string,
 	monitor *logger.Logger,
@@ -93,11 +94,44 @@ func replRuntimeOptions(
 	}
 	switch {
 	case askHandler != nil:
-		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPAndApproval(cwd, askHandler, mcpManager, permissionPrompter)))
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(cwd, askHandler, mcpManager, permissionPrompter, agentDefaults)))
 	case mcpManager != nil:
-		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithMCPApproval(cwd, mcpManager, permissionPrompter)))
+		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(cwd, nil, mcpManager, permissionPrompter, agentDefaults)))
 	}
 	return options
+}
+
+// agentDefaultRouteFromClient returns the active composer route used as the
+// default provider route for newly-created agent/team lanes.
+func agentDefaultRouteFromClient(client interface {
+	Provider() config.Provider
+	Model() string
+	BaseURL() string
+}) runtimepkg.AgentDefaultRoute {
+	if client == nil {
+		return runtimepkg.AgentDefaultRoute{}
+	}
+	return runtimepkg.AgentDefaultRoute{
+		Provider: client.Provider().String(),
+		Model:    client.Model(),
+		BaseURL:  client.BaseURL(),
+	}
+}
+
+// agentDefaultRouteFromFeature returns the active configured provider route used
+// when a client instance is not directly available.
+func agentDefaultRouteFromFeature(feature config.RuntimeFeatureConfig) runtimepkg.AgentDefaultRoute {
+	defaults := runtimepkg.AgentDefaultRoute{}
+	if feature.DefaultProvider != nil {
+		defaults.Provider = strings.TrimSpace(*feature.DefaultProvider)
+	}
+	if feature.Model != nil {
+		defaults.Model = strings.TrimSpace(*feature.Model)
+	}
+	if feature.BaseURL != nil {
+		defaults.BaseURL = strings.TrimSpace(*feature.BaseURL)
+	}
+	return defaults
 }
 
 // replPermissionPolicy implements the repl permission policy operation.

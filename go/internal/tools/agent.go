@@ -4,6 +4,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -219,6 +220,23 @@ func agentRunTimeout() time.Duration {
 		return 0
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// agentContextTerminalMessage converts background context termination into a
+// visible lane failure message. Without this, a provider stream that stops
+// responding after emitting message_start leaves team status on the last
+// activity, usually "thinking", until the runner happens to return.
+func agentContextTerminalMessage(err error) string {
+	if err == nil {
+		return "agent context finished"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Sprintf("agent run timed out after %s", agentRunTimeout())
+	}
+	if errors.Is(err, context.Canceled) {
+		return "agent run canceled"
+	}
+	return err.Error()
 }
 
 var reNonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
@@ -454,6 +472,15 @@ func LoadAgentManifestFile(path string) (*AgentOutput, error) {
 // persistAgentTerminalState updates an AgentOutput with terminal status and persists it.
 func persistAgentTerminalStatus(output *AgentOutput, status string, result *string, errMsg *string) error {
 	now := iso8601Now()
+	if errMsg == nil && strings.EqualFold(strings.TrimSpace(output.Status), "failed") && output.Error != nil && strings.TrimSpace(*output.Error) != "" {
+		if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
+			output.CompletedAt = &now
+		}
+		if output.CurrentBlocker != nil && strings.TrimSpace(output.CurrentActivity) == "" {
+			output.CurrentActivity = "failed: " + output.CurrentBlocker.Class
+		}
+		return writeAgentManifest(output)
+	}
 	if errMsg != nil && strings.EqualFold(strings.TrimSpace(output.Status), "failed") && output.Error != nil && strings.TrimSpace(*output.Error) != "" {
 		if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
 			output.CompletedAt = &now
@@ -553,7 +580,7 @@ func ClassifyLaneBlockerForRuntime(errMsg string) LaneEventBlocker {
 	if strings.Contains(lower, "permission") || strings.Contains(lower, "access denied") {
 		return LaneEventBlocker{Class: "permission", Message: errMsg}
 	}
-	if strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded") {
+	if strings.Contains(lower, "timeout") || strings.Contains(lower, "timed out") || strings.Contains(lower, "deadline exceeded") {
 		return LaneEventBlocker{Class: "timeout", Message: errMsg}
 	}
 	if strings.Contains(lower, "network") || strings.Contains(lower, "connection") {
@@ -834,7 +861,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	)
 
 	normalizedSubagentType := normalizeSubagentType(input.SubagentType)
-	model := resolveAgentModel(input.Model)
+	model := normalizeOptionalString(input.Model)
 	provider := normalizeOptionalString(input.Provider)
 	baseURL := normalizeAgentBaseURL(input)
 	mergePolicy := normalizeAgentMergePolicy(input)
@@ -877,7 +904,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		Name:                  agentName,
 		Description:           input.Description,
 		SubagentType:          &normalizedSubagentType,
-		Model:                 &model,
+		Model:                 model,
 		Provider:              provider,
 		BaseURL:               baseURL,
 		OpenAIAPI:             normalizeOptionalString(input.OpenAIAPI),
@@ -954,6 +981,23 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	agentCancelRegistry.Unlock()
 
 	// Spawn agent in a goroutine.
+	var terminalOnce sync.Once
+	persistTerminal := func(status string, result *string, errMsg *string) {
+		terminalOnce.Do(func() {
+			if err := persistAgentTerminalStatus(&job.Manifest, status, result, errMsg); err != nil {
+				agentLaneLog(&job.Manifest, "agent terminal status persist failed", "status", status, "error", err.Error())
+			}
+		})
+	}
+	go func() {
+		<-ctx.Done()
+		if ctx.Err() == nil {
+			return
+		}
+		message := agentContextTerminalMessage(ctx.Err())
+		agentLaneLog(&job.Manifest, "agent context finished before runner returned", "error", message)
+		persistTerminal("failed", nil, &message)
+	}()
 	go func() {
 		defer func() {
 			cancel()
@@ -973,14 +1017,14 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		if result != nil {
 			errMsg := fmt.Sprintf("sub-agent failed: %v", result)
 			agentLaneLog(&job.Manifest, "agent runner failed", "error", errMsg)
-			persistAgentTerminalStatus(&job.Manifest, "failed", nil, &errMsg)
+			persistTerminal("failed", nil, &errMsg)
 		} else {
 			summary := strings.TrimSpace(job.Result)
 			if summary == "" {
 				summary = fmt.Sprintf("Completed task: %s", input.Description)
 			}
 			agentLaneLog(&job.Manifest, "agent runner completed", "result_chars", len(summary))
-			persistAgentTerminalStatus(&job.Manifest, "completed", &summary, nil)
+			persistTerminal("completed", &summary, nil)
 		}
 	}()
 

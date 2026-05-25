@@ -130,7 +130,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			},
 		}
 	}
-	runtimeOptions := replRuntimeOptions(cwd, mode, allowedTools, monitor, reasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), cfg.FeatureConfig.Performance.TurnEconomy, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+	runtimeOptions := replRuntimeOptions(cwd, agentDefaultRouteFromClient(client), mode, allowedTools, monitor, reasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), cfg.FeatureConfig.Performance.TurnEconomy, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 	runtimeOptions = append(runtimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, monitor))
 	runtimeOptions = append(runtimeOptions, refreshMainTelemetry(sess, monitor)...)
 	runtimeOptions = appendSessionRepositoryOption(runtimeOptions, sessionRepo, sessionHandle)

@@ -3510,11 +3510,22 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
           raw.containsKey('enabled') ? _providerBool(raw['enabled']) : true,
       capabilities: _providerStringList(raw['capabilities']),
       responsibilities: _providerStringList(raw['responsibilities']),
-      contextWindow:
-          _providerInt(raw['contextWindow'] ?? raw['context_window']),
-      compactContextWindow: _providerInt(
-        raw['compactContextWindow'] ?? raw['compact_context_window'],
-      ),
+      contextWindow: _providerFirstInt(raw, const [
+        'contextWindow',
+        'context_window',
+        'maxContextWindow',
+        'max_context_window',
+        'maximumContextWindow',
+        'maximum_context_window',
+        'maximumContextSize',
+        'maximum_context_size',
+      ]),
+      compactContextWindow: _providerFirstInt(raw, const [
+        'compactContextWindow',
+        'compact_context_window',
+        'effectiveContextWindow',
+        'effective_context_window',
+      ]),
     ));
   }
 
@@ -3896,6 +3907,19 @@ int _providerInt(Object? value, {int fallback = 0}) {
   }
   if (value is String) {
     return int.tryParse(value.trim()) ?? fallback;
+  }
+  return fallback;
+}
+
+int _providerFirstInt(
+  Map<String, dynamic> raw,
+  List<String> keys, {
+  int fallback = 0,
+}) {
+  for (final key in keys) {
+    if (raw.containsKey(key)) {
+      return _providerInt(raw[key], fallback: fallback);
+    }
   }
   return fallback;
 }

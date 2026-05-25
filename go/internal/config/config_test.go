@@ -747,6 +747,19 @@ func TestModelRegistryParsesCompactContextWindowSpellings(t *testing.T) {
 				"compact_context_window": 65536,
 				"max_output_tokens": 4096,
 				"enabled": true
+			},
+			"maximum": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"maximum_context_window": 262144,
+				"effective_context_window": 98304,
+				"enabled": true
+			},
+			"maximumSize": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"maximumContextSize": 196608,
+				"enabled": true
 			}
 		}
 	}`
@@ -763,6 +776,15 @@ func TestModelRegistryParsesCompactContextWindowSpellings(t *testing.T) {
 	}
 	if got := cfg.FeatureConfig.Models["snake"].CompactContextWindow; got != 65536 {
 		t.Fatalf("snake compact_context_window = %d, want 65536", got)
+	}
+	if got := cfg.FeatureConfig.Models["maximum"].ContextWindow; got != 262144 {
+		t.Fatalf("maximum maximum_context_window = %d, want 262144", got)
+	}
+	if got := cfg.FeatureConfig.Models["maximum"].CompactContextWindow; got != 98304 {
+		t.Fatalf("maximum effective_context_window = %d, want 98304", got)
+	}
+	if got := cfg.FeatureConfig.Models["maximumSize"].ContextWindow; got != 196608 {
+		t.Fatalf("maximumSize maximumContextSize = %d, want 196608", got)
 	}
 }
 

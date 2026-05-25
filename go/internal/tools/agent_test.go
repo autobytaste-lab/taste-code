@@ -422,6 +422,65 @@ func TestExecuteAgent_Success(t *testing.T) {
 	}
 }
 
+// TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked verifies that
+// a provider/runner that does not return after the agent context expires is still
+// moved out of the visible "thinking" state and into a terminal failure.
+func TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked(t *testing.T) {
+	t.Setenv(agentRunTimeoutEnvVar, "1")
+
+	runnerStarted := make(chan struct{})
+	unblockRunner := make(chan struct{})
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		close(runnerStarted)
+		<-unblockRunner
+		return nil
+	})
+	defer restore()
+	defer close(unblockRunner)
+
+	store := NewAgentStore(t.TempDir())
+	output, err := store.ExecuteAgent(AgentInput{Description: "stuck provider", Prompt: "wait forever"})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+
+	select {
+	case <-runnerStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not start")
+	}
+
+	var parsed AgentOutput
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		data, readErr := os.ReadFile(output.ManifestFile)
+		if readErr != nil {
+			t.Fatalf("read manifest: %v", readErr)
+		}
+		parsed = AgentOutput{}
+		if unmarshalErr := json.Unmarshal(data, &parsed); unmarshalErr != nil {
+			t.Fatalf("unmarshal manifest: %v", unmarshalErr)
+		}
+		if parsed.Status == "failed" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if parsed.Status != "failed" {
+		t.Fatalf("status = %q, want failed; activity=%q", parsed.Status, parsed.CurrentActivity)
+	}
+	if parsed.CurrentActivity == "thinking" || parsed.CurrentActivity == "" {
+		t.Fatalf("current_activity = %q, want terminal failure activity", parsed.CurrentActivity)
+	}
+	if parsed.CurrentBlocker == nil || parsed.CurrentBlocker.Class != "timeout" {
+		t.Fatalf("current_blocker = %+v, want timeout", parsed.CurrentBlocker)
+	}
+	if parsed.Error == nil || !strings.Contains(*parsed.Error, "timed out") {
+		t.Fatalf("error = %v, want timeout message", parsed.Error)
+	}
+}
+
 // --- Test: ExecuteAgent with custom name and model ---
 func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 	store := NewAgentStore("")

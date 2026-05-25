@@ -2,6 +2,7 @@ package modelrouting
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -159,6 +160,40 @@ func TestResolveIncludesCompactAndEffectiveContextWindow(t *testing.T) {
 	}
 }
 
+func TestRoutedConfigPropagatesModelProfileToAPIClient(t *testing.T) {
+	cfg := routingTestConfig()
+	decision, err := Resolve(cfg, RouteRequest{Responsibility: ResponsibilityImplement, ToolUsing: true, Prompt: "implement the parser"})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.ModelEntryID != "local-qwopus" {
+		t.Fatalf("ModelEntryID = %q, want local-qwopus; decision=%+v", decision.ModelEntryID, decision)
+	}
+
+	routed := ApplyRouteToConfig(cfg, decision)
+	if routed == cfg {
+		t.Fatal("ApplyDecision returned original config pointer")
+	}
+	entry, ok := routed.FeatureConfig.Models["qwopus3.6-27b-v1-preview"]
+	if !ok {
+		t.Fatalf("routed config missing selected model alias; models=%v", sortedMapKeys(routed.FeatureConfig.Models))
+	}
+	if entry.ContextWindow != 256000 {
+		t.Fatalf("routed alias ContextWindow = %d, want 256000", entry.ContextWindow)
+	}
+
+	client, err := api.NewClient(routed)
+	if err != nil {
+		t.Fatalf("api.NewClient failed: %v", err)
+	}
+	if client.Model() != "qwopus3.6-27b-v1-preview" {
+		t.Fatalf("client Model = %q, want qwopus3.6-27b-v1-preview", client.Model())
+	}
+	if client.EffectiveContextWindow() != 256000 {
+		t.Fatalf("client EffectiveContextWindow = %d, want 256000", client.EffectiveContextWindow())
+	}
+}
+
 // TestResolveEffectiveContextWindowFallsBackToContextWindow verifies the behavior covered by
 // resolve effective context window falls back to context window.
 func TestResolveEffectiveContextWindowFallsBackToContextWindow(t *testing.T) {
@@ -287,6 +322,49 @@ func TestResolveExplicitOverrideBypassesRouter(t *testing.T) {
 	}
 	if decision.SelectedBy != "explicit" || decision.Model != "manual-model" || decision.Provider != "local-lmstudio" || decision.BaseURL != "http://127.0.0.1:1234/v1" {
 		t.Fatalf("unexpected explicit decision: %+v", decision)
+	}
+}
+
+// TestResolveProviderOnlyExplicitOverrideUsesConfiguredDefaultModel verifies that inheriting only
+// the Agent Brain provider does not erase the configured model and fall back to a client default.
+func TestResolveProviderOnlyExplicitOverrideUsesConfiguredDefaultModel(t *testing.T) {
+	cfg := routingTestConfig()
+	defaultProvider := "codex"
+	defaultModel := "gpt-5.5"
+	defaultBaseURL := "https://chatgpt.com/backend-api/codex"
+	openAIAPI := "responses"
+	auth := "oauth"
+	oauthProvider := "codex"
+	cfg.FeatureConfig.DefaultProvider = &defaultProvider
+	cfg.FeatureConfig.Model = &defaultModel
+	cfg.FeatureConfig.BaseURL = &defaultBaseURL
+	cfg.FeatureConfig.OpenAIAPI = openAIAPI
+	cfg.FeatureConfig.Auth = auth
+	cfg.FeatureConfig.OAuthProvider = oauthProvider
+	cfg.FeatureConfig.Providers = map[string]config.ProviderEndpointConfig{
+		"codex": {
+			Type:          "codex",
+			BaseURL:       defaultBaseURL,
+			OpenAIAPI:     openAIAPI,
+			Auth:          auth,
+			OAuthProvider: oauthProvider,
+		},
+	}
+	cfg.FeatureConfig.Models = nil
+	cfg.FeatureConfig.AgentModelRouting.Enabled = false
+
+	decision, err := Resolve(cfg, RouteRequest{
+		Responsibility: ResponsibilityImplement,
+		ToolUsing:      true,
+		Explicit: ExplicitModelOverride{
+			Provider: "codex",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if decision.SelectedBy != "explicit" || decision.Model != "gpt-5.5" || decision.Provider != "codex" || decision.BaseURL != defaultBaseURL || decision.OpenAIAPI != "responses" || decision.Auth != "oauth" || decision.OAuthProvider != "codex" {
+		t.Fatalf("provider-only explicit override should keep configured default model/auth: %+v", decision)
 	}
 }
 
@@ -766,4 +844,13 @@ func largeRoutingTestConfig(providerCount, modelCount int) *config.RuntimeConfig
 		Enabled:          &enabled,
 	}
 	return cfg
+}
+
+func sortedMapKeys[V any](values map[string]V) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
