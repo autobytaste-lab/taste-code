@@ -24,13 +24,15 @@ func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg 
 	if err != nil {
 		t.Fatal(err)
 	}
+	activity := "testing " + status
 	manifest := tools.AgentOutput{
 		AgentID:         agentID,
 		Name:            agentID,
 		Status:          status,
 		OutputFile:      path + ".md",
 		ManifestFile:    path,
-		CurrentActivity: "testing " + status,
+		CurrentActivity: activity,
+		LaneEvents:      []tools.LaneEvent{{Name: "test_activity", At: time.Now().UTC().Format(time.RFC3339), Detail: &activity}},
 		DerivedState:    status,
 		Error:           errMsg,
 	}
@@ -50,7 +52,7 @@ func writeTeamProviderSettings(t *testing.T, workspaceDir, provider string) {
 	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf(`{"defaultProvider":%q,"model":"configured-model-should-not-inherit"}`, provider)
+	settings := fmt.Sprintf(`{"defaultProvider":%q,"model":"configured-model-should-inherit","baseURL":"https://workspace-provider.example.test/v1"}`, provider)
 	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +88,9 @@ func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
 	}
 	if len(got.Agents) != 2 || got.Agents[0].CurrentActivity == "" {
 		t.Fatalf("team_get should expose agent current activity: %+v output=%s", got.Agents, raw)
+	}
+	if len(got.Agents[0].LaneEvents) == 0 || got.Agents[0].LaneEvents[0].Detail == nil {
+		t.Fatalf("team_get should expose full agent lane activity log: %+v output=%s", got.Agents[0].LaneEvents, raw)
 	}
 	updated, ok := defaultTeamRegistry.Get(team.TeamID)
 	if !ok || updated.Status != TeamCompleted {
@@ -216,6 +221,81 @@ func TestTeamGetDoesNotKeepStatusRunningForStaleActiveOrchestration(t *testing.T
 	updated, ok := defaultTeamRegistry.Get(team.TeamID)
 	if !ok || updated.Status != TeamCompleted {
 		t.Fatalf("registry status should update to completed despite stale orchestration, got ok=%v team=%+v", ok, updated)
+	}
+}
+
+// TestTeamGetMarksStaleRunningAgentFailed verifies a persisted running agent manifest does
+// not keep the UI in a thinking state after the runner process is gone.
+func TestTeamGetMarksStaleRunningAgentFailed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTest(t, "agent-a", "running", nil)
+	manifest, err := tools.LoadAgentManifest("agent-a")
+	if err != nil {
+		t.Fatalf("load agent manifest: %v", err)
+	}
+	startedAt := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	manifest.StartedAt = &startedAt
+	if err := tools.SaveAgentManifest(manifest); err != nil {
+		t.Fatalf("save started agent manifest: %v", err)
+	}
+	team := defaultTeamRegistry.Create("stale lane", []string{"task-a"}, []string{"agent-a"})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != TeamFailed.String() || got.Summary.Failed != 1 || got.Summary.Running != 0 {
+		t.Fatalf("team_get should fail stale running lane, got snapshot=%+v output=%s", got, raw)
+	}
+	if len(got.Agents) != 1 || got.Agents[0].Status != "failed" || got.Agents[0].CurrentBlocker == nil || got.Agents[0].CurrentBlocker.Class != "stale_runner" {
+		t.Fatalf("team_get should expose stale runner blocker, agents=%+v output=%s", got.Agents, raw)
+	}
+
+	manifest, err = tools.LoadAgentManifest("agent-a")
+	if err != nil {
+		t.Fatalf("load persisted agent manifest: %v", err)
+	}
+	if manifest.Status != "failed" || manifest.CompletedAt == nil || manifest.Error == nil || !strings.Contains(*manifest.Error, "no active runner") {
+		t.Fatalf("stale runner failure should be persisted, manifest=%+v", manifest)
+	}
+	if len(manifest.LaneEvents) < 2 || manifest.LaneEvents[len(manifest.LaneEvents)-1].Name != "failed" {
+		t.Fatalf("stale runner failure should append lane events, manifest=%+v", manifest)
+	}
+}
+
+// TestTeamGetMarksMissingAgentManifestFailed verifies a team does not remain running/unknown
+// forever when an agent lane references a manifest that was never written or was cleaned up.
+func TestTeamGetMarksMissingAgentManifestFailed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	team := defaultTeamRegistry.Create("missing manifest", []string{"task-a"}, []string{"agent-missing"})
+	defaultTeamRegistry.UpdateStatus(team.TeamID, TeamRunning)
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != TeamFailed.String() || got.Summary.Failed != 1 || got.Summary.Unknown != 0 || got.Summary.Running != 0 {
+		t.Fatalf("missing manifest should fail the team when no active lanes remain, got snapshot=%+v output=%s", got, raw)
+	}
+	if len(got.Agents) != 1 || got.Agents[0].Status != "failed" || got.Agents[0].DerivedState != "failed" || got.Agents[0].CurrentBlocker == nil || got.Agents[0].CurrentBlocker.Class != "missing_manifest" {
+		t.Fatalf("team_get should expose missing manifest blocker as a terminal failed lane, agents=%+v output=%s", got.Agents, raw)
+	}
+	if got.Agents[0].Error == nil || !strings.Contains(*got.Agents[0].Error, "manifest unavailable") {
+		t.Fatalf("team_get should expose manifest error, agent=%+v output=%s", got.Agents[0], raw)
+	}
+	updated, ok := defaultTeamRegistry.Get(team.TeamID)
+	if !ok || updated.Status != TeamFailed {
+		t.Fatalf("registry status should update to failed for missing manifest, got ok=%v team=%+v", ok, updated)
 	}
 }
 
@@ -480,8 +560,11 @@ func TestTeamGetAggregatesFailedAndMissingAgentManifests(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
 	}
-	if got.Status != "failed" || got.Summary.Failed != 1 || got.Summary.Unknown != 1 || len(got.Warnings) != 1 {
+	if got.Status != "failed" || got.Summary.Failed != 2 || got.Summary.Unknown != 0 || len(got.Warnings) != 1 {
 		t.Fatalf("unexpected failed aggregate: %+v output=%s", got, raw)
+	}
+	if len(got.Agents) != 2 || got.Agents[1].Status != "failed" || got.Agents[1].CurrentBlocker == nil || got.Agents[1].CurrentBlocker.Class != "missing_manifest" {
+		t.Fatalf("missing manifest should be represented as failed blocker lane: %+v output=%s", got.Agents, raw)
 	}
 }
 
@@ -580,8 +663,11 @@ func TestTeamGetKeepsRunningTeamRunningWhenManifestTemporarilyMissing(t *testing
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
 	}
-	if got.Status != "running" || got.Summary.Running != 1 || got.Summary.Unknown != 1 {
-		t.Fatalf("running team should not fail for transient unknown lane: %+v output=%s", got, raw)
+	if got.Status != "running" || got.Summary.Running != 1 || got.Summary.Failed != 1 || got.Summary.Unknown != 0 {
+		t.Fatalf("running team should not fail while at least one lane is active: %+v output=%s", got, raw)
+	}
+	if len(got.Agents) != 2 || got.Agents[1].Status != "failed" || got.Agents[1].CurrentBlocker == nil || got.Agents[1].CurrentBlocker.Class != "missing_manifest" {
+		t.Fatalf("missing manifest should still be explicit while team remains running: %+v output=%s", got.Agents, raw)
 	}
 }
 
@@ -684,9 +770,13 @@ func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
 	defer restore()
 
 	exec := NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceDir, nil, nil, nil, AgentDefaultRoute{
-		Provider: "anthropic",
-		Model:    "claude-sonnet-4-20250514",
-		BaseURL:  "https://chat.example.test/v1",
+		Provider:      "deepseek",
+		Model:         "deepseek-chat",
+		BaseURL:       "https://api.deepseek.com",
+		OpenAIAPI:     "chat_completions",
+		APIKeyEnv:     "DEEPSEEK_API_KEY",
+		Auth:          "api_key",
+		OAuthProvider: "",
 	})
 	raw, err := exec.Execute(context.Background(), "team_create", fmt.Sprintf(`{
 		"name":"chat composer provider team",
@@ -700,23 +790,32 @@ func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("team_create failed: %v", err)
 	}
-	if !strings.Contains(raw, `"provider":"anthropic"`) {
-		t.Fatalf("team_create output should include chat composer provider anthropic: %s", raw)
+	if !strings.Contains(raw, `"provider":"deepseek"`) {
+		t.Fatalf("team_create output should include chat composer provider deepseek: %s", raw)
 	}
-	if !strings.Contains(raw, `"model":"claude-sonnet-4-20250514"`) {
+	if !strings.Contains(raw, `"model":"deepseek-chat"`) {
 		t.Fatalf("team_create output should include chat composer model: %s", raw)
 	}
 	select {
 	case manifest := <-seen:
 		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
-		if manifest.Provider == nil || *manifest.Provider != "anthropic" {
-			t.Fatalf("manifest provider = %v, want anthropic", manifest.Provider)
+		if manifest.Provider == nil || *manifest.Provider != "deepseek" {
+			t.Fatalf("manifest provider = %v, want deepseek", manifest.Provider)
 		}
-		if manifest.Model == nil || *manifest.Model != "claude-sonnet-4-20250514" {
+		if manifest.Model == nil || *manifest.Model != "deepseek-chat" {
 			t.Fatalf("manifest model = %v, want chat composer model", manifest.Model)
 		}
-		if manifest.BaseURL == nil || *manifest.BaseURL != "https://chat.example.test/v1" {
+		if manifest.BaseURL == nil || *manifest.BaseURL != "https://api.deepseek.com" {
 			t.Fatalf("manifest baseURL = %v, want chat composer base URL", manifest.BaseURL)
+		}
+		if manifest.OpenAIAPI == nil || *manifest.OpenAIAPI != "chat_completions" {
+			t.Fatalf("manifest openAIAPI = %v, want chat_completions", manifest.OpenAIAPI)
+		}
+		if manifest.APIKeyEnv == nil || *manifest.APIKeyEnv != "DEEPSEEK_API_KEY" {
+			t.Fatalf("manifest apiKeyEnv = %v, want DEEPSEEK_API_KEY", manifest.APIKeyEnv)
+		}
+		if manifest.Auth == nil || *manifest.Auth != "api_key" {
+			t.Fatalf("manifest auth = %v, want api_key", manifest.Auth)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for team lane launch")
@@ -758,8 +857,11 @@ func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 		if manifest.Provider == nil || *manifest.Provider != "openai" {
 			t.Fatalf("manifest provider = %v, want openai", manifest.Provider)
 		}
-		if manifest.Model != nil && *manifest.Model == "configured-model-should-not-inherit" {
-			t.Fatalf("provider inheritance must not copy configured default model, got %q", *manifest.Model)
+		if manifest.Model == nil || *manifest.Model != "configured-model-should-inherit" {
+			t.Fatalf("manifest model = %v, want configured workspace default model", manifest.Model)
+		}
+		if manifest.BaseURL == nil || *manifest.BaseURL != "https://workspace-provider.example.test/v1" {
+			t.Fatalf("manifest baseURL = %v, want configured workspace default base URL", manifest.BaseURL)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for team lane launch")
@@ -1142,4 +1244,127 @@ func TestTeamCreatePlanningPhaseFilter(t *testing.T) {
 		t.Fatalf("expected only phase 2 agent, got %+v output=%s", got, raw)
 	}
 	waitForRuntimeAgentManifestStatus(t, got.Agents[0].ManifestFile, "completed")
+}
+
+// TestTeamGetDefaultsOmitBulkyAgentFields verifies team_get is safe for context by default.
+func TestTeamGetDefaultsOmitBulkyAgentFields(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+
+	agentID := "agent-bulky-default"
+	path, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	largeDetail := strings.Repeat("large result detail ", 2000)
+	manifest := tools.AgentOutput{
+		AgentID:      agentID,
+		Name:         agentID,
+		Status:       "completed",
+		OutputFile:   path + ".md",
+		ManifestFile: path,
+		LaneEvents: []tools.LaneEvent{
+			{Name: "started", At: "2026-01-01T00:00:00Z"},
+			{Name: "finished", At: "2026-01-01T00:00:01Z", Data: map[string]interface{}{"detail": largeDetail}},
+		},
+		DerivedState: "completed",
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	team := defaultTeamRegistry.Create("bulky", []string{"task-a"}, []string{agentID})
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 {
+		t.Fatalf("agents = %d, want 1; output=%s", len(got.Agents), raw)
+	}
+	agent := got.Agents[0]
+	if agent.ResultDetail != "" {
+		t.Fatalf("default team_get must omit result_detail, got %d chars", len(agent.ResultDetail))
+	}
+	if len(agent.FullConversation) != 0 {
+		t.Fatalf("default team_get must omit full_conversation, got %d lines", len(agent.FullConversation))
+	}
+	if agent.ResultSummary == "" || len(agent.ResultSummary) > 260 {
+		t.Fatalf("result_summary should be compact, got %d chars: %q", len(agent.ResultSummary), agent.ResultSummary)
+	}
+	if strings.Contains(raw, largeDetail[:1000]) {
+		t.Fatalf("default team_get leaked large detail into output")
+	}
+}
+
+// TestTeamGetFullFieldsAreOptInAndCapped verifies bulky fields require explicit opt-in and caps.
+func TestTeamGetFullFieldsAreOptInAndCapped(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+
+	agentID := "agent-bulky-optin"
+	path, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	largeDetail := strings.Repeat("detail-token ", 500)
+	laneEvents := make([]tools.LaneEvent, 0, 5)
+	for i := 0; i < 5; i++ {
+		laneEvents = append(laneEvents, tools.LaneEvent{Name: fmt.Sprintf("event-%d", i), At: "2026-01-01T00:00:00Z"})
+	}
+	laneEvents = append(laneEvents, tools.LaneEvent{Name: "finished", At: "2026-01-01T00:00:01Z", Data: map[string]interface{}{"detail": largeDetail}})
+	manifest := tools.AgentOutput{
+		AgentID:      agentID,
+		Name:         agentID,
+		Status:       "completed",
+		OutputFile:   path + ".md",
+		ManifestFile: path,
+		LaneEvents:   laneEvents,
+		DerivedState: "completed",
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	liveConversation := make([]teamAgentConversationLine, 0, 5)
+	for i := 0; i < 5; i++ {
+		liveConversation = append(liveConversation, teamAgentConversationLine{Role: "assistant", Text: fmt.Sprintf("line-%d %s", i, strings.Repeat("x", 20))})
+	}
+	convData, err := json.Marshal(liveConversation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), agentID+".conversation.json"), convData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	team := defaultTeamRegistry.Create("bulky optin", []string{"task-a"}, []string{agentID})
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q,"include_result_detail":true,"include_full_conversation":true,"max_result_detail_chars":120,"max_full_conversation_lines":2,"max_lane_events":3}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	agent := got.Agents[0]
+	if agent.ResultDetail == "" || len(agent.ResultDetail) > 140 || !strings.Contains(agent.ResultDetail, "[truncated]") {
+		t.Fatalf("result_detail should be opt-in and capped, len=%d detail=%q", len(agent.ResultDetail), agent.ResultDetail)
+	}
+	if len(agent.FullConversation) != 2 || !strings.Contains(agent.FullConversation[0].Text, "line-3") || !strings.Contains(agent.FullConversation[1].Text, "line-4") {
+		t.Fatalf("full_conversation should keep last 2 lines, got %+v", agent.FullConversation)
+	}
+	if len(agent.LaneEvents) != 3 || agent.LaneEvents[0].Name != "event-3" || agent.LaneEvents[2].Name != "finished" {
+		t.Fatalf("lane_events should keep last 3 entries, got %+v", agent.LaneEvents)
+	}
 }

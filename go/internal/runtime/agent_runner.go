@@ -185,7 +185,20 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	rt := New(agentSession, client, runtimeOptions...)
 
 	var streamed strings.Builder
+	var liveLines []teamAgentConversationLine
 	lastPreviewWrite := time.Time{}
+	appendLiveLine := func(role, text string) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return
+		}
+		liveLines = append(liveLines, teamAgentConversationLine{Role: role, Text: text})
+		const maxLiveLines = 80
+		if len(liveLines) > maxLiveLines {
+			liveLines = liveLines[len(liveLines)-maxLiveLines:]
+		}
+	}
+	appendLiveLine("user", job.Prompt)
 	writeLivePreview := func(force bool) {
 		if liveConversationPath == "" {
 			return
@@ -202,10 +215,15 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		if strings.TrimSpace(assistantText) == "" {
 			assistantText = agentActivityPreviewText(job.Manifest.CurrentActivity)
 		}
-		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
-			{Role: "user", Text: compactAgentConversationText(job.Prompt)},
-			{Role: "assistant", Text: compactAgentConversationText(assistantText)},
-		})
+		lines := append([]teamAgentConversationLine(nil), liveLines...)
+		if strings.TrimSpace(assistantText) != "" {
+			if len(lines) > 0 && lines[len(lines)-1].Role == "assistant" {
+				lines[len(lines)-1].Text = assistantText
+			} else {
+				lines = append(lines, teamAgentConversationLine{Role: "assistant", Text: assistantText})
+			}
+		}
+		writeAgentLiveConversationPreview(liveConversationPath, lines)
 	}
 	runCtx := job.Context
 	if runCtx == nil {
@@ -215,10 +233,19 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
 			updateAgentActivityFromEvent(&job.Manifest, event)
+			recordAgentLaneEventFromAssistantEvent(&job.Manifest, event)
 			if tracker != nil {
 				tracker.observeEvent(event)
 			}
 			logRuntimeAgentProgressEvent(job.Manifest.AgentID, event, streamed.Len())
+			switch event.Type {
+			case types.EventToolUse:
+				appendLiveLine("tool", agentToolUsePreviewText(event))
+				writeLivePreview(true)
+			case types.EventToolResult:
+				appendLiveLine("tool", agentToolResultPreviewText(event))
+				writeLivePreview(true)
+			}
 			if event.IsText() {
 				streamed.WriteString(event.TextDelta)
 				writeLivePreview(false)
@@ -605,6 +632,120 @@ func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.Assis
 	case "error":
 		updateAgentCurrentActivity(manifest, "provider error")
 	}
+}
+
+// recordAgentLaneEventFromAssistantEvent persists high-signal child-agent runtime
+// activity into the agent manifest so live team_status polling can display tool calls
+// even when the session JSONL has not flushed a complete message yet.
+func recordAgentLaneEventFromAssistantEvent(manifest *tools.AgentOutput, event types.AssistantEvent) {
+	if manifest == nil {
+		return
+	}
+	var laneEvent tools.LaneEvent
+	switch event.Type {
+	case types.EventToolUse:
+		toolName := strings.TrimSpace(event.ToolName)
+		if toolName == "" {
+			toolName = "tool"
+		}
+		detail := strings.TrimSpace(event.ToolInput)
+		laneEvent = tools.LaneEvent{
+			Name:   "tool_use",
+			At:     time.Now().UTC().Format(time.RFC3339),
+			Detail: optionalStringPtr(truncateTeamStatusText(detail, defaultTeamStatusMaxEventTextChars)),
+			Data: map[string]interface{}{
+				"tool":          toolName,
+				"tool_name":     toolName,
+				"tool_use_id":   event.ToolUseID,
+				"input":         detail,
+				"input_summary": compactAgentConversationText(detail),
+			},
+		}
+	case types.EventToolResult:
+		toolName := strings.TrimSpace(event.ToolName)
+		if toolName == "" {
+			toolName = "tool"
+		}
+		detail := strings.TrimSpace(event.ToolOutput)
+		name := "tool_result"
+		if event.IsError {
+			name = "tool_error"
+		}
+		laneEvent = tools.LaneEvent{
+			Name:   name,
+			At:     time.Now().UTC().Format(time.RFC3339),
+			Detail: optionalStringPtr(truncateTeamStatusText(detail, defaultTeamStatusMaxEventTextChars)),
+			Data: map[string]interface{}{
+				"tool":           toolName,
+				"tool_name":      toolName,
+				"tool_use_id":    event.ToolUseID,
+				"output":         detail,
+				"output_summary": compactAgentConversationText(detail),
+				"is_error":       event.IsError,
+			},
+		}
+	default:
+		return
+	}
+	recordAgentLaneEvent(manifest, laneEvent)
+}
+
+func recordAgentLaneEvent(manifest *tools.AgentOutput, event tools.LaneEvent) {
+	if manifest == nil || strings.TrimSpace(event.Name) == "" {
+		return
+	}
+	if strings.TrimSpace(event.At) == "" {
+		event.At = time.Now().UTC().Format(time.RFC3339)
+	}
+	manifest.LaneEvents = append(manifest.LaneEvents, event)
+	const maxPersistedLaneEvents = 200
+	if len(manifest.LaneEvents) > maxPersistedLaneEvents {
+		manifest.LaneEvents = manifest.LaneEvents[len(manifest.LaneEvents)-maxPersistedLaneEvents:]
+	}
+	if err := tools.SaveAgentManifest(manifest); err != nil {
+		logger.Default().Debug("runtime agent lane event save failed",
+			"agent_id", manifest.AgentID,
+			"event", event.Name,
+			"manifest_file", manifest.ManifestFile,
+			"error", err.Error(),
+		)
+	}
+}
+
+func optionalStringPtr(text string) *string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	return &text
+}
+
+func agentToolUsePreviewText(event types.AssistantEvent) string {
+	toolName := strings.TrimSpace(event.ToolName)
+	if toolName == "" {
+		toolName = "tool"
+	}
+	detail := compactAgentConversationText(event.ToolInput)
+	if detail == "" {
+		return "Using tool: " + toolName
+	}
+	return "Using tool: " + toolName + " — " + detail
+}
+
+func agentToolResultPreviewText(event types.AssistantEvent) string {
+	toolName := strings.TrimSpace(event.ToolName)
+	if toolName == "" {
+		toolName = "tool"
+	}
+	label := "Tool finished"
+	if event.IsError {
+		label = "Tool failed"
+	}
+	detail := compactAgentConversationText(event.ToolOutput)
+	if detail == "" {
+		return label + ": " + toolName
+	}
+	return label + ": " + toolName + " — " + detail
 }
 
 // updateAgentCurrentActivity implements the update agent current activity operation.

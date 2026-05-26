@@ -20,6 +20,7 @@ const (
 	minToolResultHeadChars                = 2_000
 	minToolResultTailChars                = 1_000
 	maxAdaptiveToolResultCompactionPasses = 5
+	defaultToolResultSerializedMaxBytes   = 64 * 1024
 )
 
 // projectMessagesForProviderContext implements the project messages for provider context operation.
@@ -63,7 +64,8 @@ func compactToolResultMessageForContext(msg types.ConversationMessage) (types.Co
 		block.Output = output
 		changed = true
 	}
-	return compacted, changed
+	bounded, boundedChanged := enforceToolResultSerializedByteBudget(compacted, defaultToolResultSerializedMaxBytes)
+	return bounded, changed || boundedChanged
 }
 
 // toolResultContextBudgetTokens implements the tool result context budget tokens operation.
@@ -189,6 +191,120 @@ func compactToolOutput(toolName, output string, maxTokens int) (string, bool) {
 	}
 	head, tail := splitHeadTailByRunes(output, originalChars, headChars, tailChars)
 	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
+}
+
+func enforceToolResultSerializedByteBudget(msg types.ConversationMessage, maxBytes int) (types.ConversationMessage, bool) {
+	if maxBytes <= 0 || msg.Role != types.MessageRoleTool {
+		return msg, false
+	}
+	data, err := json.Marshal(msg)
+	if err != nil || len(data) <= maxBytes {
+		return msg, false
+	}
+	var toolResultIndexes []int
+	for i, block := range msg.Blocks {
+		if block.Type == "tool_result" && block.Output != "" {
+			toolResultIndexes = append(toolResultIndexes, i)
+		}
+	}
+	if len(toolResultIndexes) == 0 {
+		return msg, false
+	}
+
+	bounded := msg
+	bounded.Blocks = append([]types.ContentBlock(nil), msg.Blocks...)
+	changed := false
+	targetPerOutput := maxBytes / len(toolResultIndexes)
+	if targetPerOutput < 512 {
+		targetPerOutput = 512
+	}
+	for pass := 0; pass < 8; pass++ {
+		for _, idx := range toolResultIndexes {
+			block := &bounded.Blocks[idx]
+			if block.Output == "" {
+				continue
+			}
+			budget := targetPerOutput
+			for i := 0; i < pass; i++ {
+				budget = (budget * 2) / 3
+				if budget < 512 {
+					budget = 512
+				}
+			}
+			output, ok := compactToolOutputForSerializedByteBudget(block.ToolName, block.Output, budget)
+			if ok {
+				block.Output = output
+				changed = true
+			}
+		}
+		data, err = json.Marshal(bounded)
+		if err != nil || len(data) <= maxBytes {
+			return bounded, changed
+		}
+	}
+
+	for _, idx := range toolResultIndexes {
+		block := &bounded.Blocks[idx]
+		block.Output = serializedToolOutputOmissionNote(block.ToolName, block.Output)
+		changed = true
+	}
+	return bounded, changed
+}
+
+func compactToolOutputForSerializedByteBudget(toolName, output string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 || len(output) <= maxBytes {
+		return output, false
+	}
+	header := fmt.Sprintf("[tool output compacted for serialized context budget]\nTool: %s\nOriginal: %d bytes, %d chars, %d lines. The TUI already received the full output; this transcript keeps only bounded excerpts so one tool result cannot overflow the next provider request.\nIf omitted content is needed, rerun the tool with a narrower path, query, range, or limit.\n\n", strings.TrimSpace(toolName), len(output), utf8.RuneCountInString(output), strings.Count(output, "\n")+1)
+	separator := "\n\n--- omitted middle content ---\n\n"
+	footer := "\n\n[compact serialized tool output end]"
+	overhead := len(header) + len(separator) + len(footer)
+	if maxBytes <= overhead+128 {
+		return serializedToolOutputOmissionNote(toolName, output), true
+	}
+	available := maxBytes - overhead
+	headBytes := (available * 2) / 3
+	tailBytes := available - headBytes
+	if headBytes+tailBytes >= len(output) {
+		return output, false
+	}
+	head, tail := splitHeadTailByBytes(output, headBytes, tailBytes)
+	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
+}
+
+func serializedToolOutputOmissionNote(toolName, output string) string {
+	return fmt.Sprintf("[tool output omitted for serialized context budget]\nTool: %s\nOriginal: %d bytes, %d chars, %d lines. The full output was returned to the TUI, but this transcript stores only this note to keep the next provider request within the global tool-result byte budget. Rerun the tool with a narrower request if the omitted content is needed.", strings.TrimSpace(toolName), len(output), utf8.RuneCountInString(output), strings.Count(output, "\n")+1)
+}
+
+func splitHeadTailByBytes(text string, headBytes, tailBytes int) (string, string) {
+	if headBytes < 0 {
+		headBytes = 0
+	}
+	if tailBytes < 0 {
+		tailBytes = 0
+	}
+	if headBytes+tailBytes >= len(text) {
+		return text, ""
+	}
+	headEnd := clampUTF8Boundary(text, headBytes)
+	tailStart := clampUTF8Boundary(text, len(text)-tailBytes)
+	if tailStart < headEnd {
+		tailStart = headEnd
+	}
+	return text[:headEnd], text[tailStart:]
+}
+
+func clampUTF8Boundary(text string, idx int) int {
+	if idx <= 0 {
+		return 0
+	}
+	if idx >= len(text) {
+		return len(text)
+	}
+	for idx > 0 && !utf8.RuneStart(text[idx]) {
+		idx--
+	}
+	return idx
 }
 
 // messagesForProviderContext implements the messages for provider context operation.

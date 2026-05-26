@@ -254,12 +254,12 @@ func TestSharedHTTPClientDoesNotUseWholeRequestTimeout(t *testing.T) {
 	}
 }
 
-// TestSharedHTTPClientUsesConfiguredWholeRequestTimeout verifies the behavior covered by
-// shared http client uses configured whole request timeout.
-func TestSharedHTTPClientUsesConfiguredWholeRequestTimeout(t *testing.T) {
+// TestSharedHTTPClientIgnoresConfiguredWholeRequestTimeoutForStreaming verifies the behavior
+// covered by shared http client ignoring configured whole request timeout.
+func TestSharedHTTPClientIgnoresConfiguredWholeRequestTimeoutForStreaming(t *testing.T) {
 	client := newSharedHTTPClient(2500 * time.Millisecond)
-	if client.Timeout != 2500*time.Millisecond {
-		t.Fatalf("shared streaming client timeout = %v, want 2500ms", client.Timeout)
+	if client.Timeout != 0 {
+		t.Fatalf("shared streaming client timeout = %v, want no whole-request timeout", client.Timeout)
 	}
 }
 
@@ -624,6 +624,85 @@ func TestClientCodexDefaultProviderIgnoresStaleLocalOpenAIBaseURL(t *testing.T) 
 
 // TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls verifies the behavior
 // covered by client send message displays responses api streaming text and tool calls.
+
+// TestClientSendMessageCodexFirstByteWatchdogDoesNotCancelActiveStream verifies that the
+// Codex no-response watchdog only covers the pre-stream phase. Once the first response byte
+// arrives, a long-running assistant stream must not later fail with context deadline exceeded.
+func TestClientSendMessageCodexFirstByteWatchdogDoesNotCancelActiveStream(t *testing.T) {
+	oldCodexBackendBaseURL := openAICodexBackendBaseURL
+	oldTimeout := getCodexNoResponseTimeout()
+	oldMaxRetries := getCodexNoResponseMaxRetries()
+	oldBackoff := getCodexNoResponseRetryBackoff()
+	defer func() {
+		openAICodexBackendBaseURL = oldCodexBackendBaseURL
+		setCodexNoResponseTimeout(oldTimeout)
+		setCodexNoResponseMaxRetries(oldMaxRetries)
+		setCodexNoResponseRetryBackoff(oldBackoff)
+	}()
+
+	setCodexNoResponseTimeout(50 * time.Millisecond)
+	setCodexNoResponseMaxRetries(0)
+	setCodexNoResponseRetryBackoff(0)
+
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("streaming not supported")
+		}
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first \"}\n\n")
+		flusher.Flush()
+
+		// This delay exceeds the first-byte watchdog. The watchdog should already be stopped,
+		// so the second delta should still reach the caller instead of surfacing as an error.
+		time.Sleep(3 * getCodexNoResponseTimeout())
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"second\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		flusher.Flush()
+	}))
+	defer server.Close()
+
+	openAICodexBackendBaseURL = server.URL + "/v1"
+	client := &Client{
+		httpClient: newSharedHTTPClient(),
+		provider:   config.ProviderOpenAI,
+		baseURL:    openAICodexBackendBaseURL,
+		openAIAPI:  "responses",
+		model:      "gpt-5.5",
+	}
+	if !client.usesOpenAICodexBackend() {
+		t.Fatalf("test client should use Codex backend for %q", client.baseURL)
+	}
+
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{
+		types.NewUserText("stream slowly"),
+	}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	var text strings.Builder
+	for evt := range eventsCh {
+		switch evt.Type {
+		case types.EventTextDelta:
+			text.WriteString(evt.TextDelta)
+		case "error":
+			t.Fatalf("unexpected error event after stream started: %s", evt.TextDelta)
+		}
+	}
+	if gotPath != "/v1/responses" {
+		t.Fatalf("request path = %q, want /v1/responses", gotPath)
+	}
+	if text.String() != "first second" {
+		t.Fatalf("text = %q, want first second", text.String())
+	}
+}
+
 func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -2637,9 +2716,9 @@ func TestClientAPIKeyConfigOverridesEnv(t *testing.T) {
 	}
 }
 
-// TestNewClientHTTPClientTimeoutFromConfig verifies the behavior covered by new client http
-// client timeout from config.
-func TestNewClientHTTPClientTimeoutFromConfig(t *testing.T) {
+// TestNewClientHTTPClientTimeoutFromConfigDoesNotSetWholeRequestTimeout verifies that the
+// configured HTTP timeout does not become http.Client.Timeout for streaming provider requests.
+func TestNewClientHTTPClientTimeoutFromConfigDoesNotSetWholeRequestTimeout(t *testing.T) {
 	model := "gpt-4o"
 	timeoutURL := "http://localhost:8080/v1"
 	cfg := &config.RuntimeConfig{
@@ -2655,8 +2734,8 @@ func TestNewClientHTTPClientTimeoutFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient error: %v", err)
 	}
-	if client.httpClient.Timeout != 12345*time.Millisecond {
-		t.Fatalf("http client timeout = %v, want 12345ms", client.httpClient.Timeout)
+	if client.httpClient.Timeout != 0 {
+		t.Fatalf("http client timeout = %v, want no whole-request timeout", client.httpClient.Timeout)
 	}
 }
 
@@ -2976,5 +3055,142 @@ func TestDeepSeekBaseURLFromEnv(t *testing.T) {
 	}
 	if client.BaseURL() != "https://deepseek.example.test" {
 		t.Fatalf("base URL = %q", client.BaseURL())
+	}
+}
+
+func TestClientCodexNoResponseTimeoutRetriesBeforeStreaming(t *testing.T) {
+	oldBaseURL := openAICodexBackendBaseURL
+	oldTimeout := getCodexNoResponseTimeout()
+	oldRetries := getCodexNoResponseMaxRetries()
+	oldBackoff := getCodexNoResponseRetryBackoff()
+	defer func() {
+		openAICodexBackendBaseURL = oldBaseURL
+		setCodexNoResponseTimeout(oldTimeout)
+		setCodexNoResponseMaxRetries(oldRetries)
+		setCodexNoResponseRetryBackoff(oldBackoff)
+	}()
+	setCodexNoResponseTimeout(40 * time.Millisecond)
+	setCodexNoResponseMaxRetries(1)
+	setCodexNoResponseRetryBackoff(0)
+
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if r.Header.Get("Origin") != "https://chatgpt.com" {
+			t.Errorf("Origin header = %q, want Codex backend header", r.Header.Get("Origin"))
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		if attempts == 1 {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"retried\"}\n\n")
+		fmt.Fprint(w, "event: response.completed\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	openAICodexBackendBaseURL = server.URL + "/backend-api/codex"
+
+	provider := config.ProviderOpenAI.String()
+	model := "gpt-5.1-codex"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			Auth:            "codex",
+			APIKey:          "token",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{types.NewUserText("hello")}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+		if evt.Type == types.EventTextDelta {
+			text.WriteString(evt.TextDelta)
+		}
+	}
+	if attempts != 2 {
+		t.Fatalf("attempts = %d, want 2", attempts)
+	}
+	if text.String() != "retried" {
+		t.Fatalf("text = %q, want retried", text.String())
+	}
+}
+
+func TestClientCodexNoResponseTimeoutDoesNotRetryAfterFirstByte(t *testing.T) {
+	oldBaseURL := openAICodexBackendBaseURL
+	oldTimeout := getCodexNoResponseTimeout()
+	oldRetries := getCodexNoResponseMaxRetries()
+	oldBackoff := getCodexNoResponseRetryBackoff()
+	defer func() {
+		openAICodexBackendBaseURL = oldBaseURL
+		setCodexNoResponseTimeout(oldTimeout)
+		setCodexNoResponseMaxRetries(oldRetries)
+		setCodexNoResponseRetryBackoff(oldBackoff)
+	}()
+	setCodexNoResponseTimeout(40 * time.Millisecond)
+	setCodexNoResponseMaxRetries(1)
+	setCodexNoResponseRetryBackoff(0)
+
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	openAICodexBackendBaseURL = server.URL + "/backend-api/codex"
+
+	provider := config.ProviderOpenAI.String()
+	model := "gpt-5.1-codex"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			Auth:            "codex",
+			APIKey:          "token",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	eventsCh, err := client.SendMessage(context.Background(), []types.ConversationMessage{types.NewUserText("hello")}, SendOptions{})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	var text strings.Builder
+	for evt := range eventsCh {
+		if evt.Type == "error" {
+			t.Fatalf("unexpected error event: %s", evt.TextDelta)
+		}
+		if evt.Type == types.EventTextDelta {
+			text.WriteString(evt.TextDelta)
+		}
+	}
+	if attempts != 1 {
+		t.Fatalf("attempts = %d, want 1", attempts)
+	}
+	if text.String() != "first" {
+		t.Fatalf("text = %q, want first", text.String())
 	}
 }

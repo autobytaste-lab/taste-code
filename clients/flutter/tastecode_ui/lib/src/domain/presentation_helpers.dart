@@ -792,7 +792,9 @@ String toolHumanLabel(RuntimeTool tool) {
           'terminal' => running ? 'running' : 'run',
           'search' => running ? 'searching' : 'search',
           'todo' => running ? 'updating plan' : 'updated plan',
-          _ => running ? 'working' : 'used tool',
+          _ => running
+              ? 'using ${displayToolName(tool.name)}'
+              : 'used ${displayToolName(tool.name)}',
         };
   if (target.isEmpty || action == 'updated plan' || action == 'updating plan') {
     return action;
@@ -3003,6 +3005,11 @@ String toolTitle(RuntimeTool tool) {
     return '$verb ${basenamePath(meta)}';
   }
   return name;
+}
+
+String displayToolName(String raw) {
+  final trimmed = raw.trim();
+  return trimmed.isEmpty ? 'tool' : trimmed;
 }
 
 String simplifyToolName(String raw) {

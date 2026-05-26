@@ -33,20 +33,26 @@ func toJSON(v interface{}) (string, error) {
 
 // toolExecutor implements ToolExecutor by dispatching to registered tools.
 type toolExecutor struct {
-	fileOps              *tools.FileOps
-	baseDir              string
-	todoBaseDir          string
-	todoSessionID        string
-	todoSessionPath      string
-	defaultAgentProvider string
-	defaultAgentModel    string
-	defaultAgentBaseURL  string
-	askUserQuestion      AskUserQuestionHandler
-	mcpManager           *mcppkg.McpServerManager
-	mcpApprovalPrompter  PermissionPrompter
-	mcpApprovalMu        sync.Mutex
-	mcpApprovalGrants    map[string]struct{}
-	browserManager       *browsertools.Manager
+	fileOps                    *tools.FileOps
+	baseDir                    string
+	todoBaseDir                string
+	todoSessionID              string
+	todoSessionPath            string
+	defaultAgentProvider       string
+	defaultAgentModel          string
+	defaultAgentBaseURL        string
+	defaultAgentOpenAIAPI      string
+	defaultAgentAPIKeyEnv      string
+	defaultAgentAuth           string
+	defaultAgentOAuthProvider  string
+	defaultAgentOAuthTokenEnv  string
+	defaultAgentOAuthTokenPath string
+	askUserQuestion            AskUserQuestionHandler
+	mcpManager                 *mcppkg.McpServerManager
+	mcpApprovalPrompter        PermissionPrompter
+	mcpApprovalMu              sync.Mutex
+	mcpApprovalGrants          map[string]struct{}
+	browserManager             *browsertools.Manager
 }
 
 type searchPromptContextKey struct{}
@@ -131,9 +137,15 @@ func NewToolExecutorWithAskUserQuestionMCPAndApproval(baseDir string, handler As
 // as the default for agent/team lanes when a lane does not set an explicit
 // provider.
 type AgentDefaultRoute struct {
-	Provider string
-	Model    string
-	BaseURL  string
+	Provider       string
+	Model          string
+	BaseURL        string
+	OpenAIAPI      string
+	APIKeyEnv      string
+	Auth           string
+	OAuthProvider  string
+	OAuthTokenEnv  string
+	OAuthTokenPath string
 }
 
 // NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults creates a tool
@@ -141,14 +153,20 @@ type AgentDefaultRoute struct {
 // active chat composer provider unless the lane sets provider explicitly.
 func NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(baseDir string, handler AskUserQuestionHandler, manager *mcppkg.McpServerManager, prompter PermissionPrompter, defaults AgentDefaultRoute) ToolExecutor {
 	return &toolExecutor{
-		baseDir:              baseDir,
-		fileOps:              tools.NewFileOps(baseDir),
-		askUserQuestion:      handler,
-		mcpManager:           manager,
-		mcpApprovalPrompter:  prompter,
-		defaultAgentProvider: strings.TrimSpace(defaults.Provider),
-		defaultAgentModel:    strings.TrimSpace(defaults.Model),
-		defaultAgentBaseURL:  strings.TrimSpace(defaults.BaseURL),
+		baseDir:                    baseDir,
+		fileOps:                    tools.NewFileOps(baseDir),
+		askUserQuestion:            handler,
+		mcpManager:                 manager,
+		mcpApprovalPrompter:        prompter,
+		defaultAgentProvider:       strings.TrimSpace(defaults.Provider),
+		defaultAgentModel:          strings.TrimSpace(defaults.Model),
+		defaultAgentBaseURL:        strings.TrimSpace(defaults.BaseURL),
+		defaultAgentOpenAIAPI:      strings.TrimSpace(defaults.OpenAIAPI),
+		defaultAgentAPIKeyEnv:      strings.TrimSpace(defaults.APIKeyEnv),
+		defaultAgentAuth:           strings.TrimSpace(defaults.Auth),
+		defaultAgentOAuthProvider:  strings.TrimSpace(defaults.OAuthProvider),
+		defaultAgentOAuthTokenEnv:  strings.TrimSpace(defaults.OAuthTokenEnv),
+		defaultAgentOAuthTokenPath: strings.TrimSpace(defaults.OAuthTokenPath),
 	}
 }
 
@@ -181,9 +199,15 @@ func (t *toolExecutor) BindTodoSession(workspaceRoot, sessionID, persistencePath
 
 func (t *toolExecutor) handleTeamCreate(input string) (string, error) {
 	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{
-		Provider: t.defaultAgentProvider,
-		Model:    t.defaultAgentModel,
-		BaseURL:  t.defaultAgentBaseURL,
+		Provider:       t.defaultAgentProvider,
+		Model:          t.defaultAgentModel,
+		BaseURL:        t.defaultAgentBaseURL,
+		OpenAIAPI:      t.defaultAgentOpenAIAPI,
+		APIKeyEnv:      t.defaultAgentAPIKeyEnv,
+		Auth:           t.defaultAgentAuth,
+		OAuthProvider:  t.defaultAgentOAuthProvider,
+		OAuthTokenEnv:  t.defaultAgentOAuthTokenEnv,
+		OAuthTokenPath: t.defaultAgentOAuthTokenPath,
 	})
 }
 

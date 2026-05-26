@@ -1011,6 +1011,7 @@ func TestRuntimeDefaultToolDefinitionsUseCompactCoreSet(t *testing.T) {
 		"edit_file",
 		"grep_search",
 		"rg",
+		"todo_write",
 		"tool_search",
 		"codebase_explore",
 		"autonomous",
@@ -3046,6 +3047,54 @@ func TestMessagesForProviderContextReturnsOriginalWhenWithinBudget(t *testing.T)
 	}
 	if len(projected) != len(messages) || projected[0].TextContent() != "small request" || projected[1].TextContent() != "small answer" {
 		t.Fatalf("unexpected projected messages: %#v", projected)
+	}
+}
+
+// TestCompactToolResultMessageEnforcesSerializedByteBudget verifies many individually
+// small tool-result blocks are globally capped before they are persisted into provider
+// context for the next turn.
+func TestCompactToolResultMessageEnforcesSerializedByteBudget(t *testing.T) {
+	blocks := make([]types.ContentBlock, 0, 40)
+	for i := 0; i < 40; i++ {
+		blocks = append(blocks, types.NewToolResultBlock(
+			fmt.Sprintf("toolu_%02d", i),
+			"team_get",
+			fmt.Sprintf("RESULT-%02d-HEAD\n%s\nRESULT-%02d-TAIL", i, strings.Repeat("payload ", 900), i),
+			false,
+		))
+	}
+	msg := types.ConversationMessage{Role: types.MessageRoleTool, Blocks: blocks}
+	original, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatalf("marshal original: %v", err)
+	}
+	if len(original) <= defaultToolResultSerializedMaxBytes {
+		t.Fatalf("test setup original bytes = %d, want > %d", len(original), defaultToolResultSerializedMaxBytes)
+	}
+
+	compacted, changed := compactToolResultMessageForContext(msg)
+	if !changed {
+		t.Fatal("compactToolResultMessageForContext changed = false, want true")
+	}
+	data, err := json.Marshal(compacted)
+	if err != nil {
+		t.Fatalf("marshal compacted: %v", err)
+	}
+	if len(data) > defaultToolResultSerializedMaxBytes {
+		t.Fatalf("compacted bytes = %d, want <= %d", len(data), defaultToolResultSerializedMaxBytes)
+	}
+	if got := msg.Blocks[0].Output; !strings.Contains(got, "RESULT-00-HEAD") || strings.Contains(got, "serialized context budget") {
+		t.Fatalf("original message mutated: %q", got[:min(len(got), 200)])
+	}
+	foundMarker := false
+	for _, block := range compacted.Blocks {
+		if strings.Contains(block.Output, "serialized context budget") {
+			foundMarker = true
+			break
+		}
+	}
+	if !foundMarker {
+		t.Fatalf("compacted outputs missing serialized budget marker")
 	}
 }
 

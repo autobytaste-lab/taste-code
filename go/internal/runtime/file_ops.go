@@ -947,6 +947,14 @@ func expandBraces(pattern string) []string {
 // Helper pointer utilities.
 func stringPtr(s string) *string { return &s }
 
+// derefString implements the deref string operation.
+func derefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 // stringPtrIfNotEmpty implements the string ptr if not empty operation.
 func stringPtrIfNotEmpty(s string) *string {
 	if s != "" {

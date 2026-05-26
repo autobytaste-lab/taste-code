@@ -107,14 +107,26 @@ func agentDefaultRouteFromClient(client interface {
 	Provider() config.Provider
 	Model() string
 	BaseURL() string
+	OpenAIAPI() string
+	APIKeyEnv() string
+	Auth() string
+	OAuthProvider() string
+	OAuthTokenEnv() string
+	OAuthTokenPath() string
 }) runtimepkg.AgentDefaultRoute {
 	if client == nil {
 		return runtimepkg.AgentDefaultRoute{}
 	}
 	return runtimepkg.AgentDefaultRoute{
-		Provider: client.Provider().String(),
-		Model:    client.Model(),
-		BaseURL:  client.BaseURL(),
+		Provider:       client.Provider().String(),
+		Model:          client.Model(),
+		BaseURL:        client.BaseURL(),
+		OpenAIAPI:      client.OpenAIAPI(),
+		APIKeyEnv:      client.APIKeyEnv(),
+		Auth:           client.Auth(),
+		OAuthProvider:  client.OAuthProvider(),
+		OAuthTokenEnv:  client.OAuthTokenEnv(),
+		OAuthTokenPath: client.OAuthTokenPath(),
 	}
 }
 

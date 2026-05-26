@@ -854,6 +854,101 @@ Selected browser element context:
     });
   });
 
+  group('runtime workforce live activity parsing', () {
+    test('parses snake_case team snapshots and lane activity fallbacks', () {
+      final workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_get',
+        'teams': [
+          {
+            'team_id': 'team_live',
+            'name': 'Live Team',
+            'status': 'running',
+            'summary': {
+              'running': 1,
+              'completed': 1,
+              'failed': 0,
+              'unknown': 0,
+            },
+            'orchestration': {'status': 'waiting'},
+            'agents': [
+              {
+                'agent_id': 'agent_live',
+                'name': 'Builder',
+                'responsibility': 'implement',
+                'status': 'running',
+                'current_activity': 'editing conversation_workforce.dart',
+                'derived_state': 'working',
+                'lane_events': [
+                  {
+                    'name': 'tool_call',
+                    'at': '2026-05-26T12:00:00Z',
+                    'data': {
+                      'tool_name': 'edit_file',
+                      'input_summary': 'patching card rows',
+                    },
+                  },
+                ],
+                'conversation': [
+                  {'role': 'assistant', 'text': 'I am patching the UI'},
+                ],
+              },
+              {
+                'agent_id': 'agent_fallback',
+                'responsibility': 'qa',
+                'status': 'pending',
+                'derived_state': 'waiting for tests',
+                'lane_events': [
+                  {
+                    'name': 'test_plan',
+                    'detail': 'preparing focused widget coverage',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        'agents': [],
+      });
+
+      final team = workforce.teams.single;
+      expect(team.teamId, 'team_live');
+      expect(team.isTerminal, isFalse);
+      expect(team.summary.running, 1);
+
+      final live = team.agents.first;
+      expect(live.activity, 'editing conversation_workforce.dart');
+      expect(live.displayActivity, 'editing conversation_workforce.dart');
+      expect(live.laneEvents.single.isToolCall, isTrue);
+      expect(live.laneEvents.single.displayTitle, 'tool: edit_file');
+      expect(live.laneEvents.single.displayDetail, 'patching card rows');
+      expect(live.conversation.single.text, 'I am patching the UI');
+
+      final fallback = team.agents.last;
+      expect(fallback.displayActivity, 'preparing focused widget coverage');
+      expect(workforce.activeAgents.map((agent) => agent.agentId),
+          ['agent_live', 'agent_fallback']);
+    });
+
+    test('blocker objects produce friendly failed agent state', () {
+      final agent = RuntimeWorkforceAgent.fromJson({
+        'agent_id': 'agent_blocked',
+        'responsibility': 'review',
+        'status': 'running',
+        'current_blocker': {
+          'class': 'merge_conflict',
+          'message': 'conversation_workforce.dart changed underneath',
+        },
+        'result_summary': 'Could not merge lane output',
+      });
+
+      expect(agent.status, 'failed');
+      expect(agent.isTerminal, isTrue);
+      expect(agent.blocker,
+          'merge_conflict: conversation_workforce.dart changed underneath');
+      expect(agent.displayActivity, 'Could not merge lane output');
+    });
+  });
+
   group('workforce ledger prune API', () {
     test('pruneWorkforceLedger posts dry-run request and parses snapshot',
         () async {

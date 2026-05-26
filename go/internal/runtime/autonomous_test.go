@@ -16,6 +16,8 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
+	restoreOrchestrator := InstallTeamOrchestratorForTest(runTeamOrchestrator)
+	defer restoreOrchestrator()
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		job.Result = "done"
 		return nil
@@ -82,6 +84,8 @@ func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
+	restoreOrchestrator := InstallTeamOrchestratorForTest(runTeamOrchestrator)
+	defer restoreOrchestrator()
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		job.Result = "done"
 		return nil

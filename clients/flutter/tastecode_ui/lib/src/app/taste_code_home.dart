@@ -106,6 +106,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _streamTextFlushTimer;
   Timer? _autoDiffRefreshTimer;
   Timer? _serverStatusTimer;
+  Timer? _workforceSnapshotTimer;
   final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
   final _workforceReconnectTimers = <String, Timer>{};
   final _workforceSnapshotHydrationWorkspaces = <String>{};
@@ -246,6 +247,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _streamTextFlushTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
     _serverStatusTimer?.cancel();
+    _workforceSnapshotTimer?.cancel();
     _superpowerSubscription?.cancel();
     unawaited(_deepLinkSubscription?.cancel());
     if (widget.deepLinkBridge == null) {

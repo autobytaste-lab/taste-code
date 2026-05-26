@@ -388,12 +388,12 @@ func TestSanitizeToolMessagePairing(t *testing.T) {
 			expected: 1,
 		},
 		{
-			name: "tool message without preceding assistant kept (not sanitized)",
+			name: "tool message without preceding assistant dropped",
 			input: []map[string]interface{}{
 				{"role": "user"},
 				{"role": "tool", "tool_call_id": "tool-1"},
 			},
-			expected: 2, // not dropped because preceding is user, not assistant
+			expected: 1,
 		},
 		{
 			name: "multiple tool calls paired correctly",
@@ -1156,5 +1156,131 @@ func TestDeltaToolCallJSON(t *testing.T) {
 	tc := chunk.Choices[0].Delta.ToolCalls[0]
 	if tc.ID != "tool-123" || tc.Function.Name != "bash" {
 		t.Errorf("unexpected tool call: %+v", tc)
+	}
+}
+
+func TestOpenAiCompatBuildChatCompletionRequestRequiresModel(t *testing.T) {
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      "https://api.example.com/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	})
+	_, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{}, false)
+	if err == nil {
+		t.Fatal("expected missing model error")
+	}
+	if strings.Contains(err.Error(), "https://api.example.com/v1") {
+		t.Fatalf("missing model error should not use DefaultBaseURL as model: %v", err)
+	}
+}
+
+func TestTranslateMessageDropsInvalidToolMessages(t *testing.T) {
+	cases := []types.ConversationMessage{
+		{Role: types.MessageRoleTool},
+		{Role: types.MessageRoleTool, Blocks: []types.ContentBlock{{Type: "text", Text: "not a tool result"}}},
+		{Role: types.MessageRoleTool, Blocks: []types.ContentBlock{{Type: "tool_result", Output: "missing id"}}},
+	}
+	for i, msg := range cases {
+		if got := translateMessage(&msg, "gpt-4o"); got != nil {
+			t.Fatalf("case %d: expected nil for invalid tool message, got %#v", i, got)
+		}
+	}
+}
+
+func TestOpenAiCompatSendMessageAttachesRequestID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(requestIDHeader, "req-non-stream")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	events, err := client.SendMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "gpt-4o", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	if len(events) == 0 {
+		t.Fatalf("expected events")
+	}
+	if events[0].RequestID == nil || *events[0].RequestID != "req-non-stream" {
+		t.Fatalf("request id = %#v, want req-non-stream", events[0].RequestID)
+	}
+}
+
+func TestOpenAiCompatStreamMessageAttachesRequestID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(requestIDHeader, "req-stream")
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	ch, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "gpt-4o", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+	var events []types.AssistantEvent
+	for event := range ch {
+		events = append(events, event)
+	}
+	if len(events) == 0 || events[0].Type != types.EventMessageStart {
+		t.Fatalf("expected message_start event, got %#v", events)
+	}
+	if events[0].RequestID == nil || *events[0].RequestID != "req-stream" {
+		t.Fatalf("request id = %#v, want req-stream", events[0].RequestID)
+	}
+}
+
+func TestOpenAiCompatSendMessageRetryCounts(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		maxRetries uint32
+		wantCalls  int
+	}{
+		{name: "no retries", maxRetries: 0, wantCalls: 1},
+		{name: "one retry", maxRetries: 1, wantCalls: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				http.Error(w, `{"error":{"message":"try later"}}`, http.StatusTooManyRequests)
+			}))
+			defer server.Close()
+
+			client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+				ProviderName:        "OpenAI",
+				DefaultBaseURL:      server.URL,
+				MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+			}).WithBaseURL(server.URL).WithRetryPolicy(tt.maxRetries, 0, 0)
+
+			_, err := client.SendMessage([]types.ConversationMessage{
+				{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+			}, SendOptions{Model: "gpt-4o", MaxTokens: 16})
+			if err == nil {
+				t.Fatal("expected retryable provider error")
+			}
+			if calls != tt.wantCalls {
+				t.Fatalf("calls = %d, want %d", calls, tt.wantCalls)
+			}
+		})
 	}
 }

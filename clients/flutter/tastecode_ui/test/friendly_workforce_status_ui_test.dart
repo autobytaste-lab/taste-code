@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -16,6 +16,7 @@ RuntimeWorkforceAgent _agent({
   String model = 'gpt-test',
   List<RuntimeWorkforceConversationLine> conversation = const [],
   List<RuntimeWorkforceConversationLine> fullConversation = const [],
+  List<RuntimeWorkforceLaneEvent> laneEvents = const [],
 }) {
   return RuntimeWorkforceAgent(
     agentId: id,
@@ -33,6 +34,7 @@ RuntimeWorkforceAgent _agent({
     resultDetail: resultDetail,
     conversation: conversation,
     fullConversation: fullConversation,
+    laneEvents: laneEvents,
   );
 }
 
@@ -189,6 +191,60 @@ void main() {
     expect(
         find.text('Agent status details are still loading.'), findsOneWidget);
     expect(find.text('Loading Team'), findsNothing);
+  });
+
+  testWidgets('compact card renders lane-event fallback and blocker activity',
+      (tester) async {
+    final message = _assistantWithWorkforce(
+      _workforce(
+        agents: [
+          _agent(
+            id: 'builder-1',
+            responsibility: 'implement',
+            status: 'running',
+            laneEvents: [
+              RuntimeWorkforceLaneEvent(
+                name: 'file_edit',
+                at: '2026-05-26T12:00:00Z',
+                detail: 'editing conversation_workforce.dart',
+                data: const {},
+              ),
+            ],
+          ),
+          _agent(
+            id: 'qa-1',
+            responsibility: 'qa',
+            status: 'failed',
+            blocker: 'Test runner lost connection',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('conversation-workforce-card')),
+        findsOneWidget);
+    expect(
+      find.byKey(
+          const ValueKey('conversation-workforce-active-agent-builder-1')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Builder: editing conversation_workforce.dart'),
+        findsOneWidget);
+    expect(find.textContaining('Tester: Test runner lost connection'),
+        findsOneWidget);
+
+    await tester.tap(
+        find.byKey(const ValueKey('conversation-workforce-details-button')));
+    await tester.pump();
+
+    expect(find.text('Team details'), findsOneWidget);
+    expect(
+        find.textContaining('file_edit: editing conversation_workforce.dart'),
+        findsOneWidget);
+    expect(find.text('Needs help'), findsOneWidget);
   });
 
   testWidgets('completed workforce remains visible as compact receipt',

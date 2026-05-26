@@ -1322,13 +1322,19 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "team_get",
-			Description:        "Get a team and aggregate status for its parallel agent lanes.",
+			Description:        "Get a team and aggregate status for its parallel agent lanes. Returns bounded summaries by default; full agent conversations and detailed results are opt-in and capped.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"team_id"},
 				"properties": map[string]interface{}{
-					"team_id": map[string]interface{}{"type": "string"},
+					"team_id":                     map[string]interface{}{"type": "string"},
+					"include_full_conversation":   map[string]interface{}{"type": "boolean", "description": "Opt in to full agent conversation lines. Defaults to false; output is capped."},
+					"include_result_detail":       map[string]interface{}{"type": "boolean", "description": "Opt in to detailed agent results. Defaults to false; output is capped."},
+					"max_result_detail_chars":     map[string]interface{}{"type": "integer", "minimum": 1},
+					"max_full_conversation_lines": map[string]interface{}{"type": "integer", "minimum": 1},
+					"max_lane_events":             map[string]interface{}{"type": "integer", "minimum": 1},
+					"max_orchestration_events":    map[string]interface{}{"type": "integer", "minimum": 1},
 				},
 				"additionalProperties": false,
 			},

@@ -2016,7 +2016,7 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	if byName["base"].URL != "https://base.example.test/mcp" {
 		t.Fatalf("base MCP config missing or changed: %+v", byName)
 	}
-	pluginConfig, ok := byName["tastecode-plugin-demo-external-remote"]
+	pluginConfig, ok := byName["tastecode-plugin-demo-remote"]
 	if !ok {
 		t.Fatalf("enabled plugin MCP config missing: %+v", byName)
 	}
@@ -3287,7 +3287,7 @@ func writeReplConfig(t *testing.T, dir string, baseURL string) {
 	if err := os.MkdirAll(tasteDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	settings := fmt.Sprintf(`{"model":"claude-sonnet-4-20250514","defaultProvider":"anthropic","auth":"api","oauthProvider":"","baseURL":%q}`, baseURL)
+	settings := fmt.Sprintf(`{"model":"claude-sonnet-4-20250514","defaultProvider":"anthropic","auth":"api","oauthProvider":"","baseURL":%q,"providers":{"anthropic":{"type":"anthropic","baseURL":%q,"auth":"api","enabled":true}}}`, baseURL, baseURL)
 	if err := os.WriteFile(filepath.Join(tasteDir, "settings.json"), []byte(settings), 0644); err != nil {
 		t.Fatal(err)
 	}

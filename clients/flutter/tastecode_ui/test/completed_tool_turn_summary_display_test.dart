@@ -289,6 +289,32 @@ void main() {
     expect(find.textContaining('+10 -7'), findsOneWidget);
   });
 
+  test('unknown tool summary displays the actual tool name', () {
+    final summary = buildToolLineSummary(RuntimeTool(
+      id: 'custom-tool-1',
+      name: 'plugin.weather_lookup',
+      input: '{}',
+      output: '',
+      isError: false,
+      running: false,
+    ));
+
+    expect(summary.title, 'used plugin.weather_lookup');
+  });
+
+  test('running unknown tool summary displays the actual tool name', () {
+    final summary = buildToolLineSummary(RuntimeTool(
+      id: 'custom-tool-2',
+      name: 'plugin.weather_lookup',
+      input: '{}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    expect(summary.title, 'using plugin.weather_lookup');
+  });
+
   testWidgets('completed assistant tool turn without final text keeps summary',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: false);

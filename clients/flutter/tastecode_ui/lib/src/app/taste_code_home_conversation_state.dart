@@ -163,7 +163,19 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     }
     _workforceSnapshotHydrationWorkspaces.add(workspace);
     try {
-      final workforce = await _api.fetchWorkforceSnapshot(cwd: workspace);
+      RuntimeWorkforce liveWorkforce;
+      try {
+        liveWorkforce = await _api.fetchWorkforce(cwd: workspace);
+      } catch (_) {
+        liveWorkforce = RuntimeWorkforce(
+          source: 'live',
+          teams: const [],
+          agents: const [],
+        );
+      }
+      final workforce = liveWorkforce.isEmpty
+          ? await _api.fetchWorkforceSnapshot(cwd: workspace)
+          : liveWorkforce;
       if (!mounted ||
           workforce.isEmpty ||
           !sameWorkspacePath(workspace, _workspacePath)) {
@@ -266,6 +278,14 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       unawaited(_workforceSubscriptions.remove(workspace)?.cancel());
       _workforceReconnectTimers.remove(workspace)?.cancel();
     }
+    final trackedWorkspaces = _trackedWorkforceWorkspaces();
+    for (final workspace in trackedWorkspaces) {
+      _startWorkforceSubscriptionForWorkspace(workspace);
+    }
+    _syncWorkforceSnapshotPolling(trackedWorkspaces);
+  }
+
+  Set<String> _trackedWorkforceWorkspaces() {
     final trackedWorkspaces = <String>{};
     for (final chat in _chats) {
       if (!_chatNeedsWorkforceSubscription(chat)) {
@@ -276,8 +296,35 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         trackedWorkspaces.add(workspace);
       }
     }
-    for (final workspace in trackedWorkspaces) {
-      _startWorkforceSubscriptionForWorkspace(workspace);
+    return trackedWorkspaces;
+  }
+
+  void _syncWorkforceSnapshotPolling([Set<String>? trackedWorkspaces]) {
+    final workspaces = trackedWorkspaces ?? _trackedWorkforceWorkspaces();
+    if (workspaces.isEmpty) {
+      _workforceSnapshotTimer?.cancel();
+      _workforceSnapshotTimer = null;
+      return;
+    }
+    if (_workforceSnapshotTimer != null) {
+      return;
+    }
+    _workforceSnapshotTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!mounted) {
+        return;
+      }
+      final currentWorkspaces = _trackedWorkforceWorkspaces();
+      if (currentWorkspaces.isEmpty) {
+        _workforceSnapshotTimer?.cancel();
+        _workforceSnapshotTimer = null;
+        return;
+      }
+      for (final workspace in currentWorkspaces) {
+        unawaited(_hydrateWorkforceSnapshotForWorkspace(workspace));
+      }
+    });
+    for (final workspace in workspaces) {
+      unawaited(_hydrateWorkforceSnapshotForWorkspace(workspace));
     }
   }
 

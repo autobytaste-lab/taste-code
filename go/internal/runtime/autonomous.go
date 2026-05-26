@@ -100,6 +100,7 @@ func startAutonomousTeam(ctx context.Context, params autonomousInput) (string, e
 			"subagent_type":     lane.SubagentType,
 			"responsibility":    autonomousLaneResponsibility(lane),
 			"isolate_workspace": true,
+			"workflow_phase":    0,
 		}
 		if strings.TrimSpace(lane.Complexity) != "" {
 			task["complexity"] = strings.TrimSpace(lane.Complexity)
@@ -205,7 +206,10 @@ func startAutonomousTeam(ctx context.Context, params autonomousInput) (string, e
 		if timeout > 0 {
 			result.TimeoutSeconds = timeout
 		}
-		status, _ := waitAutonomousTeam(ctx, result.TeamID, time.Duration(timeout)*time.Second)
+		status, waitErr := waitAutonomousTeam(ctx, result.TeamID, time.Duration(timeout)*time.Second)
+		if waitErr != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("wait failed: %v", waitErr))
+		}
 		if status != nil {
 			result.Waited = true
 			result.Team = status

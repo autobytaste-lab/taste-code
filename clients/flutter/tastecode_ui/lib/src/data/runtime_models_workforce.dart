@@ -144,24 +144,52 @@ class RuntimeWorkforce {
 
   bool get hasActiveAgents {
     for (final team in teams) {
-      if (team.orchestration.isActive) {
+      if (!team.isTerminal) {
         return true;
-      }
-      if (isActiveWorkforceStatus(team.status)) {
-        return true;
-      }
-      for (final agent in team.agents) {
-        if (isActiveWorkforceStatus(agent.status)) {
-          return true;
-        }
       }
     }
     for (final agent in agents) {
-      if (isActiveWorkforceStatus(agent.status)) {
+      if (!agent.isTerminal) {
         return true;
       }
     }
     return false;
+  }
+
+  List<RuntimeWorkforceAgent> get activeAgents {
+    final all = <RuntimeWorkforceAgent>[
+      for (final team in teams) ...team.agents,
+      ...agents,
+    ];
+    int rank(RuntimeWorkforceAgent agent) {
+      if (isActiveWorkforceStatus(agent.status)) {
+        return 0;
+      }
+      if (agent.error.trim().isNotEmpty ||
+          agent.blocker.trim().isNotEmpty ||
+          normalizeWorkforceStatus(agent.status) == 'failed') {
+        return 1;
+      }
+      if (agent.isTerminal) {
+        return 3;
+      }
+      return 2;
+    }
+
+    return all.toList(growable: false)
+      ..sort((a, b) {
+        final byRank = rank(a).compareTo(rank(b));
+        if (byRank != 0) {
+          return byRank;
+        }
+        final aActivity = a.displayActivity.trim().isNotEmpty ? 0 : 1;
+        final bActivity = b.displayActivity.trim().isNotEmpty ? 0 : 1;
+        final byActivity = aActivity.compareTo(bActivity);
+        if (byActivity != 0) {
+          return byActivity;
+        }
+        return a.displayName.compareTo(b.displayName);
+      });
   }
 
   RuntimeWorkforce filterToTracked(RuntimeWorkforce tracked) {
@@ -323,12 +351,28 @@ class RuntimeWorkforceTeam {
       return name.trim();
     }
     if (teamId.trim().isNotEmpty) {
-      return teamId.trim();
+      return 'Team ${previewText(teamId.trim(), max: 12)}';
     }
     return 'team';
   }
 
   int get totalAgents => agentCount <= 0 ? agents.length : agentCount;
+
+  bool get isTerminal {
+    final normalized = normalizeWorkforceStatus(status);
+    if (normalized == 'completed' ||
+        normalized == 'complete' ||
+        normalized == 'done' ||
+        normalized == 'success' ||
+        normalized == 'failed' ||
+        normalized == 'deleted' ||
+        normalized == 'cancelled' ||
+        normalized == 'canceled') {
+      return !orchestration.isActive &&
+          agents.every((agent) => agent.isTerminal);
+    }
+    return false;
+  }
 }
 
 class RuntimeWorkforceOrchestration {
@@ -495,6 +539,7 @@ class RuntimeWorkforceAgent {
     required this.resultDetail,
     required this.conversation,
     required this.fullConversation,
+    required this.laneEvents,
   });
 
   factory RuntimeWorkforceAgent.fromJson(Map<String, dynamic> json) {
@@ -549,6 +594,12 @@ class RuntimeWorkforceAgent {
               RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
           .where((line) => line.text.trim().isNotEmpty)
           .toList(),
+      laneEvents: _list(
+              json['LaneEvents'] ?? json['laneEvents'] ?? json['lane_events'])
+          .map((item) => RuntimeWorkforceLaneEvent.fromJson(_jsonMap(item)))
+          .where((event) =>
+              event.name.trim().isNotEmpty || event.detail.trim().isNotEmpty)
+          .toList(),
     );
   }
 
@@ -567,6 +618,7 @@ class RuntimeWorkforceAgent {
   final String resultDetail;
   final List<RuntimeWorkforceConversationLine> conversation;
   final List<RuntimeWorkforceConversationLine> fullConversation;
+  final List<RuntimeWorkforceLaneEvent> laneEvents;
 
   List<RuntimeWorkforceConversationLine> get detailConversation {
     return fullConversation.isNotEmpty ? fullConversation : conversation;
@@ -576,8 +628,50 @@ class RuntimeWorkforceAgent {
     return resultDetail.trim().isNotEmpty ? resultDetail : resultSummary;
   }
 
+  bool get isTerminal {
+    switch (normalizeWorkforceStatus(status)) {
+      case 'completed':
+      case 'complete':
+      case 'done':
+      case 'success':
+      case 'failed':
+      case 'error':
+      case 'cancelled':
+      case 'canceled':
+      case 'deleted':
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  String get displayActivity {
+    final direct = activity.trim();
+    if (direct.isNotEmpty) {
+      return direct;
+    }
+    for (final event in laneEvents.reversed) {
+      final detail = event.displayDetail.trim();
+      if (detail.isNotEmpty) {
+        return detail;
+      }
+      final title = event.displayTitle.trim();
+      if (title.isNotEmpty && title != 'event') {
+        return title;
+      }
+    }
+    if (derivedState.trim().isNotEmpty) {
+      return derivedState.trim();
+    }
+    if (resultSummary.trim().isNotEmpty) {
+      return resultSummary.trim();
+    }
+    return '';
+  }
+
   bool get hasDetailActivity {
     return detailConversation.isNotEmpty ||
+        laneEvents.isNotEmpty ||
         detailResult.trim().isNotEmpty ||
         activity.trim().isNotEmpty ||
         error.trim().isNotEmpty ||
@@ -592,6 +686,82 @@ class RuntimeWorkforceAgent {
       }
     }
     return 'agent';
+  }
+}
+
+class RuntimeWorkforceLaneEvent {
+  RuntimeWorkforceLaneEvent({
+    required this.name,
+    required this.at,
+    required this.detail,
+    required this.data,
+  });
+
+  factory RuntimeWorkforceLaneEvent.fromJson(Map<String, dynamic> json) {
+    return RuntimeWorkforceLaneEvent(
+      name: _string(json['Name'] ?? json['name']),
+      at: _string(json['At'] ?? json['at']),
+      detail: _string(json['Detail'] ?? json['detail']),
+      data: _jsonMap(json['Data'] ?? json['data']),
+    );
+  }
+
+  final String name;
+  final String at;
+  final String detail;
+  final Map<String, dynamic> data;
+
+  bool get isToolCall {
+    final normalized = name.trim().toLowerCase().replaceAll('-', '_');
+    if (normalized.contains('tool')) {
+      return true;
+    }
+    return toolName.trim().isNotEmpty;
+  }
+
+  String get toolName => firstNonEmpty([
+        _string(data['tool']),
+        _string(data['tool_name']),
+        _string(data['toolName']),
+        _string(data['name']),
+      ]).trim();
+
+  String get displayTitle {
+    final tool = toolName;
+    if (tool.isNotEmpty) {
+      return 'tool: $tool';
+    }
+    final trimmed = name.trim();
+    return trimmed.isEmpty ? 'event' : trimmed;
+  }
+
+  String get displayDetail {
+    final values = <String>[
+      detail,
+      _string(data['summary']),
+      _string(data['input_summary']),
+      _string(data['inputSummary']),
+      _string(data['output_summary']),
+      _string(data['outputSummary']),
+      _string(data['output']),
+      _string(data['args']),
+      _string(data['arguments']),
+      _string(data['path']),
+      _string(data['command']),
+      _string(data['error']),
+    ];
+    final text = firstNonEmpty(values).trim();
+    if (text.isNotEmpty) {
+      return text;
+    }
+    if (data.isEmpty) {
+      return '';
+    }
+    return data.entries
+        .take(4)
+        .map((entry) => '${entry.key}: ${_string(entry.value)}')
+        .where((value) => value.trim().isNotEmpty)
+        .join(' · ');
   }
 }
 

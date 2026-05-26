@@ -91,10 +91,14 @@ type AgentOutput struct {
 	StartedAt             *string                `json:"startedAt,omitempty"`
 	CompletedAt           *string                `json:"completedAt,omitempty"`
 	CurrentActivity       string                 `json:"current_activity,omitempty"`
-	LaneEvents            []LaneEvent            `json:"lane_events,omitempty"`
-	CurrentBlocker        *LaneEventBlocker      `json:"current_blocker,omitempty"`
-	DerivedState          string                 `json:"derivedState"`
-	Error                 *string                `json:"error,omitempty"`
+	// LaneEvents is the durable activity log for this agent lane. It captures
+	// startup, routing, runner, blocker, and terminal events so team status can
+	// explain why a lane appears stuck instead of only showing the latest state.
+	LaneEvents     []LaneEvent       `json:"lane_events,omitempty"`
+	CurrentBlocker *LaneEventBlocker `json:"current_blocker,omitempty"`
+	DerivedState   string            `json:"derivedState"`
+	Error          *string           `json:"error,omitempty"`
+	HeartbeatAt    *string           `json:"heartbeat_at,omitempty"`
 }
 
 // AgentFallbackAttempt records a safe pre-work model fallback attempt.
@@ -197,10 +201,32 @@ func CancelAgents(agentIDs []string) int {
 	return count
 }
 
+// AgentRunning reports whether this process has an active cancel hook for the
+// agent's background runner, or whether a recent heartbeat on disk indicates a
+// live runner in another process. Persisted manifests can outlive the process
+// that spawned them; callers use this to avoid displaying stale "running/thinking"
+// lanes forever after a restart or runner crash.
+func AgentRunning(agentID string) bool {
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return false
+	}
+	agentCancelRegistry.Lock()
+	cancel, ok := agentCancelRegistry.cancel[agentID]
+	agentCancelRegistry.Unlock()
+	if ok && cancel != nil {
+		return true
+	}
+	// Cross-process fallback: check the persisted heartbeat.
+	return agentHeartbeatIsFresh(agentID)
+}
+
 const (
-	defaultAgentModel      = "gpt-5.5"
-	agentRunTimeoutEnvVar  = "TASTECODE_AGENT_RUN_TIMEOUT_SECONDS"
-	defaultAgentRunTimeout = 30 * time.Minute
+	defaultAgentModel            = "gpt-5.5"
+	agentRunTimeoutEnvVar        = "TASTECODE_AGENT_RUN_TIMEOUT_SECONDS"
+	defaultAgentRunTimeout       = 30 * time.Minute
+	agentHeartbeatInterval       = 10 * time.Second
+	agentHeartbeatStaleThreshold = 35 * time.Second
 )
 
 // agentRunTimeout returns the maximum wall-clock duration for a background
@@ -220,6 +246,22 @@ func agentRunTimeout() time.Duration {
 		return 0
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// agentHeartbeatIsFresh reports whether the persisted heartbeat timestamp for
+// the given agent ID indicates a runner that is still alive. It is used as a
+// cross-process fallback so team status does not mark lanes stale after a
+// process restart when the runner is still active in a different process.
+func agentHeartbeatIsFresh(agentID string) bool {
+	manifest, err := LoadAgentManifest(agentID)
+	if err != nil || manifest == nil || manifest.HeartbeatAt == nil {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, *manifest.HeartbeatAt)
+	if err != nil {
+		return false
+	}
+	return time.Since(t) < agentHeartbeatStaleThreshold
 }
 
 // agentContextTerminalMessage converts background context termination into a
@@ -369,16 +411,19 @@ func allowedToolsForSubagent(subagentType string) map[string]struct{} {
 }
 
 // buildAgentSystemPrompt builds the system prompt for a subagent.
-func buildAgentSystemPrompt(subagentType string) ([]string, error) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, fmt.Errorf("get cwd: %w", err)
+func buildAgentSystemPrompt(workspaceDir, subagentType string) ([]string, error) {
+	if strings.TrimSpace(workspaceDir) == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("get cwd: %w", err)
+		}
+		workspaceDir = cwd
 	}
 
 	prompt := []string{}
 
 	// Load project-level system prompt if available.
-	clawInstructions := filepath.Join(cwd, ".tastecode", "instructions.md")
+	clawInstructions := filepath.Join(workspaceDir, ".tastecode", "instructions.md")
 	if data, err := os.ReadFile(clawInstructions); err == nil && len(data) > 0 {
 		prompt = append(prompt, string(data))
 	}
@@ -469,8 +514,48 @@ func LoadAgentManifestFile(path string) (*AgentOutput, error) {
 	return &manifest, nil
 }
 
+// persistAgentHeartbeat writes the current time into the agent manifest's
+// HeartbeatAt field so cross-process callers can determine whether the runner
+// goroutine is still alive. It is best-effort and must not return errors that
+// would interfere with the runner's control flow.
+func persistAgentHeartbeat(ctx context.Context, manifest *AgentOutput, done <-chan struct{}) {
+	ticker := time.NewTicker(agentHeartbeatInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
+			return
+		case <-ticker.C:
+		}
+		now := iso8601Now()
+		latest, err := LoadAgentManifestFile(manifest.ManifestFile)
+		if err != nil {
+			latest = manifest
+		}
+		if latest == nil || latest.CompletedAt != nil || !agentStatusAllowsHeartbeat(latest.Status) {
+			return
+		}
+		latest.HeartbeatAt = &now
+		if err := writeAgentManifest(latest); err == nil {
+			manifest.HeartbeatAt = &now
+		}
+	}
+}
+
+func agentStatusAllowsHeartbeat(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "", "running", "working", "created", "pending", "queued", "in_progress", "active":
+		return true
+	default:
+		return false
+	}
+}
+
 // persistAgentTerminalState updates an AgentOutput with terminal status and persists it.
 func persistAgentTerminalStatus(output *AgentOutput, status string, result *string, errMsg *string) error {
+	output.HeartbeatAt = nil // Clear heartbeat since runner is entering a terminal state.
 	now := iso8601Now()
 	if errMsg == nil && strings.EqualFold(strings.TrimSpace(output.Status), "failed") && output.Error != nil && strings.TrimSpace(*output.Error) != "" {
 		if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
@@ -498,8 +583,8 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 		output.CurrentActivity = "failed: " + blocker.Class
 		output.CurrentBlocker = &blocker
 		output.LaneEvents = append(output.LaneEvents,
-			LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message},
-			LaneEvent{Name: "failed", At: now, Detail: &blocker.Message},
+			LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": blocker.Class, "error": *errMsg}},
+			LaneEvent{Name: "failed", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": blocker.Class, "error": *errMsg}},
 		)
 		output.Error = errMsg
 	} else {
@@ -632,7 +717,8 @@ func iso8601Now() string {
 
 // laneEventStarted creates a LaneEvent for the "started" lifecycle event.
 func laneEventStarted() LaneEvent {
-	return LaneEvent{Name: "started", At: iso8601Now()}
+	detail := "agent manifest created; runner goroutine scheduled"
+	return LaneEvent{Name: "queued", At: iso8601Now(), Detail: &detail}
 }
 
 // laneEventRouteSelected implements the lane event route selected operation.
@@ -665,8 +751,36 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 	if output == nil {
 		return
 	}
+	if detail == nil {
+		if generated := defaultLaneEventDetail(name, data); generated != "" {
+			detail = &generated
+		}
+	}
 	event := LaneEvent{Name: name, At: iso8601Now(), Detail: detail, Data: data}
 	output.LaneEvents = append(output.LaneEvents, event)
+	if strings.TrimSpace(name) == "runner_failed" {
+		errText := stringPtrValue(detail)
+		if errText == "" && data != nil {
+			if value, ok := data["error"].(string); ok {
+				errText = strings.TrimSpace(value)
+			}
+		}
+		if errText != "" {
+			blocker := classifyLaneBlocker(errText)
+			now := iso8601Now()
+			output.Status = "failed"
+			output.DerivedState = "failed"
+			output.Error = &errText
+			output.CurrentBlocker = &blocker
+			if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
+				output.CompletedAt = &now
+			}
+			output.HeartbeatAt = nil
+		}
+	}
+	if activity := activityForLaneEvent(name, detail); activity != "" {
+		output.CurrentActivity = activity
+	}
 	_ = writeAgentManifest(output)
 	args := []any{"agent_id", output.AgentID, "name", output.Name, "event", name, "status", output.Status, "activity", output.CurrentActivity, "workspace_mode", output.WorkspaceMode, "workspace_dir", output.WorkspaceDir, "manifest_file", output.ManifestFile}
 	if detail != nil {
@@ -691,6 +805,57 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 			"responsibility":  stringPtrValue(output.Responsibility),
 		},
 	})
+}
+
+// defaultLaneEventDetail returns a human-readable detail string for lifecycle
+// events that would otherwise only have structured data. This makes persisted
+// activity logs useful in UI/status views and in failure diagnostics.
+func defaultLaneEventDetail(name string, data map[string]interface{}) string {
+	switch strings.TrimSpace(name) {
+	case "runner_started":
+		parts := []string{"runner goroutine started"}
+		if data != nil {
+			if workspace, ok := data["workspace_dir"].(string); ok && strings.TrimSpace(workspace) != "" {
+				parts = append(parts, "workspace="+strings.TrimSpace(workspace))
+			}
+			if tools, ok := data["allowed_tool_count"].(int); ok {
+				parts = append(parts, fmt.Sprintf("allowed_tools=%d", tools))
+			}
+		}
+		return strings.Join(parts, "; ")
+	case "blocked", "failed":
+		if data != nil {
+			if errText, ok := data["error"].(string); ok && strings.TrimSpace(errText) != "" {
+				return strings.TrimSpace(errText)
+			}
+		}
+	}
+	return ""
+}
+
+// activityForLaneEvent derives the latest visible activity from a lifecycle
+// event while preserving concise terminal labels such as failed:<class>.
+func activityForLaneEvent(name string, detail *string) string {
+	switch strings.TrimSpace(name) {
+	case "queued":
+		if detail != nil && strings.TrimSpace(*detail) != "" {
+			return "queued: " + compressSummaryText(strings.TrimSpace(*detail))
+		}
+		return "queued: runner goroutine scheduled"
+	case "runner_started":
+		return "running: runner started"
+	case "blocked":
+		if detail != nil && strings.TrimSpace(*detail) != "" {
+			return "blocked: " + compressSummaryText(strings.TrimSpace(*detail))
+		}
+		return "blocked"
+	case "runner_failed", "failed":
+		if detail != nil && strings.TrimSpace(*detail) != "" {
+			return "failed: " + compressSummaryText(strings.TrimSpace(*detail))
+		}
+		return "failed"
+	}
+	return ""
 }
 
 // stringPtrValue implements the string ptr value operation.
@@ -878,7 +1043,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	}
 
 	createdAt := iso8601Now()
-	sysPrompt, err := buildAgentSystemPrompt(normalizedSubagentType)
+	sysPrompt, err := buildAgentSystemPrompt(workspaceDir, normalizedSubagentType)
 	if err != nil {
 		return nil, fmt.Errorf("build system prompt: %w", err)
 	}
@@ -936,7 +1101,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		CreatedAt:             createdAtStr,
 		StartedAt:             &createdAtStr,
 		CompletedAt:           nil,
-		CurrentActivity:       "starting",
+		CurrentActivity:       "queued: runner goroutine scheduled",
 		LaneEvents:            laneEvents,
 		CurrentBlocker:        nil,
 		DerivedState:          "working",
@@ -998,12 +1163,22 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		agentLaneLog(&job.Manifest, "agent context finished before runner returned", "error", message)
 		persistTerminal("failed", nil, &message)
 	}()
+	heartbeatDone := make(chan struct{})
 	go func() {
 		defer func() {
 			cancel()
 			agentCancelRegistry.Lock()
 			delete(agentCancelRegistry.cancel, agentID)
 			agentCancelRegistry.Unlock()
+		}()
+		done := make(chan struct{})
+		go func() {
+			defer close(heartbeatDone)
+			persistAgentHeartbeat(ctx, &job.Manifest, done)
+		}()
+		defer func() {
+			close(done)
+			<-heartbeatDone
 		}()
 		agentLaneTrace(&job.Manifest, "runner_started", nil, map[string]interface{}{
 			"workspace_dir":       job.WorkspaceDir,
@@ -1017,6 +1192,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		if result != nil {
 			errMsg := fmt.Sprintf("sub-agent failed: %v", result)
 			agentLaneLog(&job.Manifest, "agent runner failed", "error", errMsg)
+			agentLaneTrace(&job.Manifest, "runner_failed", &errMsg, map[string]interface{}{"error": errMsg})
 			persistTerminal("failed", nil, &errMsg)
 		} else {
 			summary := strings.TrimSpace(job.Result)

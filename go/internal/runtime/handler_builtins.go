@@ -1479,6 +1479,7 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefa
 		if baseURL := strings.TrimSpace(defaults.BaseURL); baseURL != "" {
 			launch.BaseURL = baseURL
 		}
+		inheritTeamLaunchDefaultAuth(&launch, defaults)
 		return launch, nil
 	}
 	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
@@ -1501,6 +1502,16 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefa
 		return launch, nil
 	}
 	launch.Provider = provider
+	if cfg.FeatureConfig.Model != nil {
+		if model := strings.TrimSpace(*cfg.FeatureConfig.Model); model != "" {
+			launch.Model = model
+		}
+	}
+	if cfg.FeatureConfig.BaseURL != nil {
+		if baseURL := strings.TrimSpace(*cfg.FeatureConfig.BaseURL); baseURL != "" {
+			launch.BaseURL = baseURL
+		}
+	}
 	launch.OpenAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
 	launch.APIKeyEnv = strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv)
 	launch.Auth = strings.TrimSpace(cfg.FeatureConfig.Auth)
@@ -1508,6 +1519,34 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefa
 	launch.OAuthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
 	launch.OAuthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
 	return launch, nil
+}
+
+// inheritTeamLaunchDefaultAuth copies auth metadata from the active chat route
+// into inherited lanes. This is necessary for OpenAI-compatible aliases such as
+// DeepSeek: provider/model/base_url alone can accidentally select Codex OAuth in
+// a child process, while the parent route knows the API mode and key env.
+func inheritTeamLaunchDefaultAuth(launch *teamAgentLaunch, defaults AgentDefaultRoute) {
+	if launch == nil {
+		return
+	}
+	if openAIAPI := strings.TrimSpace(defaults.OpenAIAPI); openAIAPI != "" && strings.TrimSpace(launch.OpenAIAPI) == "" {
+		launch.OpenAIAPI = openAIAPI
+	}
+	if apiKeyEnv := strings.TrimSpace(defaults.APIKeyEnv); apiKeyEnv != "" && strings.TrimSpace(launch.APIKeyEnv) == "" {
+		launch.APIKeyEnv = apiKeyEnv
+	}
+	if auth := strings.TrimSpace(defaults.Auth); auth != "" && strings.TrimSpace(launch.Auth) == "" {
+		launch.Auth = auth
+	}
+	if oauthProvider := strings.TrimSpace(defaults.OAuthProvider); oauthProvider != "" && strings.TrimSpace(launch.OAuthProvider) == "" {
+		launch.OAuthProvider = oauthProvider
+	}
+	if oauthTokenEnv := strings.TrimSpace(defaults.OAuthTokenEnv); oauthTokenEnv != "" && strings.TrimSpace(launch.OAuthTokenEnv) == "" {
+		launch.OAuthTokenEnv = oauthTokenEnv
+	}
+	if oauthTokenPath := strings.TrimSpace(defaults.OAuthTokenPath); oauthTokenPath != "" && strings.TrimSpace(launch.OAuthTokenPath) == "" {
+		launch.OAuthTokenPath = oauthTokenPath
+	}
 }
 
 // teamExplicitDefaultProvider implements the team explicit default provider operation.
@@ -1783,7 +1822,13 @@ func capabilityStrings(values []api.ModelCapability) []string {
 // handleTeamGetBuiltin returns a team status snapshot with aggregated agent lane state.
 func handleTeamGetBuiltin(input string) (string, error) {
 	var params struct {
-		TeamID string `json:"team_id"`
+		TeamID                   string `json:"team_id"`
+		IncludeFullConversation  bool   `json:"include_full_conversation"`
+		IncludeResultDetail      bool   `json:"include_result_detail"`
+		MaxResultDetailChars     int    `json:"max_result_detail_chars"`
+		MaxFullConversationLines int    `json:"max_full_conversation_lines"`
+		MaxLaneEvents            int    `json:"max_lane_events"`
+		MaxOrchestrationEvents   int    `json:"max_orchestration_events"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil || strings.TrimSpace(params.TeamID) == "" {
 		return "", fmt.Errorf("team_get requires team_id")
@@ -1792,7 +1837,14 @@ func handleTeamGetBuiltin(input string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("team not found: %s", params.TeamID)
 	}
-	snapshot := buildTeamStatusSnapshot(team)
+	snapshot := buildTeamStatusSnapshotWithOptions(team, teamStatusSnapshotOptions{
+		IncludeFullConversation:  params.IncludeFullConversation,
+		IncludeResultDetail:      params.IncludeResultDetail,
+		MaxResultDetailChars:     params.MaxResultDetailChars,
+		MaxFullConversationLines: params.MaxFullConversationLines,
+		MaxLaneEvents:            params.MaxLaneEvents,
+		MaxOrchestrationEvents:   params.MaxOrchestrationEvents,
+	})
 	logger.Default().Debug("team_get snapshot built", "team_id", team.TeamID, "status", snapshot.Status, "agent_count", snapshot.AgentCount, "running", snapshot.Summary.Running, "completed", snapshot.Summary.Completed, "failed", snapshot.Summary.Failed, "unknown", snapshot.Summary.Unknown, "warning_count", len(snapshot.Warnings))
 	status := TeamCreated
 	switch snapshot.Status {

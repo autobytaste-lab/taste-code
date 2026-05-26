@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -49,6 +50,7 @@ type teamAgentSnapshot struct {
 	StartedAt        *string                      `json:"started_at,omitempty"`
 	CompletedAt      *string                      `json:"completed_at,omitempty"`
 	CurrentActivity  string                       `json:"current_activity,omitempty"`
+	LaneEvents       []tools.LaneEvent            `json:"lane_events,omitempty"`
 	DerivedState     string                       `json:"derived_state,omitempty"`
 	Error            *string                      `json:"error,omitempty"`
 	CurrentBlocker   *tools.LaneEventBlocker      `json:"current_blocker,omitempty"`
@@ -100,8 +102,46 @@ type teamStatusSnapshot struct {
 	Warnings      []string                   `json:"warnings,omitempty"`
 }
 
+type teamStatusSnapshotOptions struct {
+	IncludeFullConversation  bool
+	IncludeResultDetail      bool
+	MaxResultDetailChars     int
+	MaxFullConversationLines int
+	MaxLaneEvents            int
+	MaxOrchestrationEvents   int
+}
+
+const (
+	defaultTeamStatusMaxLaneEvents            = 20
+	defaultTeamStatusMaxOrchestrationEvents   = 40
+	defaultTeamStatusMaxResultDetailChars     = 12_000
+	defaultTeamStatusMaxFullConversationLines = 80
+	defaultTeamStatusMaxEventTextChars        = 1_000
+)
+
 // buildTeamStatusSnapshot implements the build team status snapshot operation.
 func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
+	return buildTeamStatusSnapshotWithOptions(team, teamStatusSnapshotOptions{})
+}
+
+func normalizeTeamStatusSnapshotOptions(opts teamStatusSnapshotOptions) teamStatusSnapshotOptions {
+	if opts.MaxLaneEvents <= 0 {
+		opts.MaxLaneEvents = defaultTeamStatusMaxLaneEvents
+	}
+	if opts.MaxOrchestrationEvents <= 0 {
+		opts.MaxOrchestrationEvents = defaultTeamStatusMaxOrchestrationEvents
+	}
+	if opts.MaxResultDetailChars <= 0 {
+		opts.MaxResultDetailChars = defaultTeamStatusMaxResultDetailChars
+	}
+	if opts.MaxFullConversationLines <= 0 {
+		opts.MaxFullConversationLines = defaultTeamStatusMaxFullConversationLines
+	}
+	return opts
+}
+
+func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOptions) teamStatusSnapshot {
+	opts = normalizeTeamStatusSnapshotOptions(opts)
 	agents := make([]teamAgentSnapshot, 0, len(team.AgentIDs))
 	warnings := []string{}
 	summary := teamStatusSummary{Total: len(team.AgentIDs)}
@@ -116,16 +156,22 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 	for _, agentID := range team.AgentIDs {
 		agent, err := tools.LoadAgentManifest(agentID)
 		if err != nil {
-			summary.Unknown++
+			summary.Failed++
+			message := fmt.Sprintf("agent %s manifest unavailable: %v", agentID, err)
+			blocker := tools.LaneEventBlocker{Class: "missing_manifest", Message: message}
 			agents = append(agents, teamAgentSnapshot{
-				AgentID: agentID,
-				Status:  "unknown",
-				Error:   strPtr(fmt.Sprintf("%v", err)),
+				AgentID:         agentID,
+				Status:          "failed",
+				CurrentActivity: "failed: missing_manifest",
+				DerivedState:    "failed",
+				Error:           strPtr(message),
+				CurrentBlocker:  &blocker,
 			})
-			warnings = append(warnings, fmt.Sprintf("agent %s manifest unavailable: %v", agentID, err))
+			warnings = append(warnings, message)
 			logger.Default().Debug("team_status agent manifest unavailable",
 				"team_id", team.TeamID,
 				"agent_id", agentID,
+				"blocker_class", blocker.Class,
 				"error", err.Error(),
 			)
 			continue
@@ -133,6 +179,32 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 		status := normalizeTeamAgentStatus(agent.Status)
 		if status == "" {
 			status = "unknown"
+		}
+		if teamAgentStatusIsRunning(status) && agent.StartedAt != nil && !tools.AgentRunning(agent.AgentID) {
+			message := fmt.Sprintf("agent %s is marked %s but no active runner is registered in this process", agent.AgentID, status)
+			blocker := tools.ClassifyLaneBlockerForRuntime(message)
+			now := time.Now().UTC().Format(time.RFC3339)
+			agent.Status = "failed"
+			agent.DerivedState = "failed"
+			agent.CurrentActivity = "failed: stale_runner"
+			agent.CurrentBlocker = &tools.LaneEventBlocker{Class: "stale_runner", Message: message}
+			agent.Error = strPtr(message)
+			agent.CompletedAt = &now
+			agent.LaneEvents = append(agent.LaneEvents,
+				tools.LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": "stale_runner"}},
+				tools.LaneEvent{Name: "failed", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": "stale_runner"}},
+			)
+			if err := tools.SaveAgentManifest(agent); err != nil {
+				warnings = append(warnings, fmt.Sprintf("agent %s stale runner status could not be persisted: %v", agent.AgentID, err))
+				logger.Default().Debug("team_status stale running agent persist failed",
+					"team_id", team.TeamID,
+					"agent_id", agent.AgentID,
+					"error", err.Error(),
+				)
+			} else {
+				warnings = append(warnings, message)
+			}
+			status = "failed"
 		}
 		switch status {
 		case "completed":
@@ -145,9 +217,15 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			summary.Unknown++
 		}
 		conversation := loadAgentConversationPreview(agent)
-		fullConversation := loadAgentFullConversation(agent)
+		var fullConversation []teamAgentConversationLine
+		if opts.IncludeFullConversation {
+			fullConversation = limitAgentConversationLines(loadAgentFullConversation(agent), opts.MaxFullConversationLines)
+		}
 		resultSummary := loadAgentResultSummary(agent)
-		resultDetail := loadAgentFullResultDetail(agent)
+		resultDetail := ""
+		if opts.IncludeResultDetail {
+			resultDetail = truncateTeamStatusText(loadAgentFullResultDetail(agent), opts.MaxResultDetailChars)
+		}
 		logger.Default().Debug("team_status agent snapshot",
 			"team_id", team.TeamID,
 			"agent_id", agent.AgentID,
@@ -199,6 +277,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 			StartedAt:        agent.StartedAt,
 			CompletedAt:      agent.CompletedAt,
 			CurrentActivity:  agent.CurrentActivity,
+			LaneEvents:       recentLaneEvents(agent.LaneEvents, opts.MaxLaneEvents),
 			DerivedState:     agent.DerivedState,
 			Error:            agent.Error,
 			CurrentBlocker:   agent.CurrentBlocker,
@@ -209,7 +288,7 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 		})
 	}
 
-	orchestration := buildTeamOrchestrationSnapshot(team.Orchestration)
+	orchestration := buildTeamOrchestrationSnapshotWithOptions(team.Orchestration, opts)
 	status := aggregateTeamStatusWithOrchestration(team.TeamID, team.Status, summary, team.Orchestration)
 	logger.Default().Debug("team_status snapshot built",
 		"team_id", team.TeamID,
@@ -241,9 +320,14 @@ func buildTeamStatusSnapshot(team Team) teamStatusSnapshot {
 
 // buildTeamOrchestrationSnapshot implements the build team orchestration snapshot operation.
 func buildTeamOrchestrationSnapshot(orchestration *TeamOrchestration) *teamOrchestrationSnapshot {
+	return buildTeamOrchestrationSnapshotWithOptions(orchestration, teamStatusSnapshotOptions{})
+}
+
+func buildTeamOrchestrationSnapshotWithOptions(orchestration *TeamOrchestration, opts teamStatusSnapshotOptions) *teamOrchestrationSnapshot {
 	if orchestration == nil {
 		return nil
 	}
+	opts = normalizeTeamStatusSnapshotOptions(opts)
 	snapshot := &teamOrchestrationSnapshot{
 		Status:           orchestration.Status.String(),
 		StartedAt:        orchestration.StartedAt,
@@ -258,13 +342,84 @@ func buildTeamOrchestrationSnapshot(orchestration *TeamOrchestration) *teamOrche
 		Warnings:         append([]string(nil), orchestration.Warnings...),
 		RecoveryAttempts: append([]TeamRecoveryAttempt(nil), orchestration.RecoveryAttempts...),
 		TaskCoverage:     append([]TeamTaskCoverage(nil), orchestration.TaskCoverage...),
-		Events:           append([]TeamOrchestrationEvent(nil), orchestration.Events...),
+		Events:           recentOrchestrationEvents(orchestration.Events, opts.MaxOrchestrationEvents),
 	}
 	if orchestration.Verification != nil {
 		verification := *orchestration.Verification
 		snapshot.Verification = &verification
 	}
 	return snapshot
+}
+
+func recentLaneEvents(events []tools.LaneEvent, maxEvents int) []tools.LaneEvent {
+	if len(events) == 0 {
+		return nil
+	}
+	if maxEvents > 0 && len(events) > maxEvents {
+		events = events[len(events)-maxEvents:]
+	}
+	out := make([]tools.LaneEvent, 0, len(events))
+	for _, event := range events {
+		out = append(out, compactLaneEventForTeamStatus(event))
+	}
+	return out
+}
+
+func compactLaneEventForTeamStatus(event tools.LaneEvent) tools.LaneEvent {
+	if event.Detail != nil {
+		detail := truncateTeamStatusText(*event.Detail, defaultTeamStatusMaxEventTextChars)
+		event.Detail = &detail
+	}
+	if len(event.Data) == 0 {
+		return event
+	}
+	data := make(map[string]interface{}, len(event.Data))
+	for key, value := range event.Data {
+		switch typed := value.(type) {
+		case string:
+			data[key] = truncateTeamStatusText(typed, defaultTeamStatusMaxEventTextChars)
+		case []byte:
+			data[key] = truncateTeamStatusText(string(typed), defaultTeamStatusMaxEventTextChars)
+		default:
+			data[key] = typed
+		}
+	}
+	event.Data = data
+	return event
+}
+
+func recentOrchestrationEvents(events []TeamOrchestrationEvent, maxEvents int) []TeamOrchestrationEvent {
+	if len(events) == 0 {
+		return nil
+	}
+	if maxEvents <= 0 || len(events) <= maxEvents {
+		return append([]TeamOrchestrationEvent(nil), events...)
+	}
+	return append([]TeamOrchestrationEvent(nil), events[len(events)-maxEvents:]...)
+}
+
+func limitAgentConversationLines(lines []teamAgentConversationLine, maxLines int) []teamAgentConversationLine {
+	if len(lines) == 0 {
+		return nil
+	}
+	if maxLines > 0 && len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return append([]teamAgentConversationLine(nil), lines...)
+}
+
+func truncateTeamStatusText(text string, maxChars int) string {
+	text = strings.TrimSpace(text)
+	if text == "" || maxChars <= 0 || len(text) <= maxChars {
+		return text
+	}
+	truncated := strings.TrimSpace(text[:maxChars])
+	if lastNewline := strings.LastIndex(truncated, "\n"); lastNewline > maxChars/2 {
+		truncated = strings.TrimSpace(truncated[:lastNewline])
+	} else if lastSpace := strings.LastIndex(truncated, " "); lastSpace > maxChars/2 {
+		truncated = strings.TrimSpace(truncated[:lastSpace])
+	}
+	return truncated + "\n... [truncated]"
 }
 
 // loadAgentResultSummary implements the load agent result summary operation.
@@ -476,17 +631,23 @@ func aggregateTeamStatus(current TeamStatus, summary teamStatusSummary) TeamStat
 	if summary.Total == 0 {
 		return current
 	}
+	if summary.Running > 0 {
+		return TeamRunning
+	}
 	if summary.Failed > 0 {
 		return TeamFailed
 	}
 	if summary.Completed == summary.Total {
 		return TeamCompleted
 	}
-	if summary.Running > 0 || summary.Completed > 0 || current == TeamRunning || current == TeamCreated {
+	if summary.Completed > 0 {
 		return TeamRunning
 	}
 	if summary.Unknown > 0 {
 		return TeamFailed
+	}
+	if current == TeamRunning || current == TeamCreated {
+		return TeamRunning
 	}
 	return TeamRunning
 }
@@ -529,6 +690,15 @@ func activeTeamOrchestratorRegistered(teamID string) bool {
 	defer teamOrchestratorCancelMu.Unlock()
 	entry, ok := teamOrchestratorCancels[teamID]
 	return ok && entry.cancel != nil
+}
+
+func teamAgentStatusIsRunning(status string) bool {
+	switch normalizeTeamAgentStatus(status) {
+	case "running", "working", "created", "pending", "queued", "in_progress", "active":
+		return true
+	default:
+		return false
+	}
 }
 
 // normalizeTeamAgentStatus implements the normalize team agent status operation.

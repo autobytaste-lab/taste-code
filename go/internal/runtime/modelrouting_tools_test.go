@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -536,6 +537,10 @@ func waitForRuntimeTeamOrchestrationTerminalByRegistry(registry *TeamRegistry, t
 			}
 			if team.Orchestration == nil {
 				return fmt.Errorf("team %s orchestration did not start before timeout", teamID)
+			}
+			activity := strings.TrimSpace(team.Orchestration.CurrentActivity)
+			if activity != "" {
+				return fmt.Errorf("team %s orchestration did not reach terminal state, last status=%s, activity=%s", teamID, team.Orchestration.Status, activity)
 			}
 			return fmt.Errorf("team %s orchestration did not reach terminal state, last status=%s", teamID, team.Orchestration.Status)
 		}

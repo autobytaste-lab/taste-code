@@ -132,7 +132,7 @@ func TestAllowedToolsForSubagent(t *testing.T) {
 
 // --- Test: buildAgentSystemPrompt ---
 func TestBuildAgentSystemPrompt(t *testing.T) {
-	prompt, err := buildAgentSystemPrompt("Explore")
+	prompt, err := buildAgentSystemPrompt("", "Explore")
 	if err != nil {
 		t.Fatalf("buildAgentSystemPrompt error: %v", err)
 	}
@@ -147,6 +147,43 @@ func TestBuildAgentSystemPrompt(t *testing.T) {
 	}
 	if !strings.Contains(lastLine, "background sub-agent") {
 		t.Errorf("system prompt missing expected text, got: %s", lastLine)
+	}
+}
+
+func TestBuildAgentSystemPromptUsesWorkspaceInstructions(t *testing.T) {
+	parent := t.TempDir()
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(parent, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir parent instructions dir: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(workspace, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir workspace instructions dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, ".tastecode", "instructions.md"), []byte("parent instructions"), 0644); err != nil {
+		t.Fatalf("write parent instructions: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".tastecode", "instructions.md"), []byte("workspace instructions"), 0644); err != nil {
+		t.Fatalf("write workspace instructions: %v", err)
+	}
+	oldwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(parent); err != nil {
+		t.Fatalf("chdir parent: %v", err)
+	}
+	defer os.Chdir(oldwd)
+
+	prompt, err := buildAgentSystemPrompt(workspace, "Explore")
+	if err != nil {
+		t.Fatalf("buildAgentSystemPrompt error: %v", err)
+	}
+	joined := strings.Join(prompt, "\n")
+	if !strings.Contains(joined, "workspace instructions") {
+		t.Fatalf("expected workspace instructions in prompt, got %q", joined)
+	}
+	if strings.Contains(joined, "parent instructions") {
+		t.Fatalf("prompt should not include parent cwd instructions, got %q", joined)
 	}
 }
 
@@ -422,6 +459,119 @@ func TestExecuteAgent_Success(t *testing.T) {
 	}
 }
 
+// TestExecuteAgent_InitialManifestShowsQueuedActivity verifies the immediately
+// returned manifest is not an opaque "starting" state before the runner goroutine
+// has had a chance to record runner_started.
+func TestExecuteAgent_InitialManifestShowsQueuedActivity(t *testing.T) {
+	runnerEntered := make(chan struct{})
+	unblockRunner := make(chan struct{})
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		close(runnerEntered)
+		<-unblockRunner
+		return nil
+	})
+	defer restore()
+
+	store := NewAgentStore(t.TempDir())
+	output, err := store.ExecuteAgent(AgentInput{Description: "queued diagnostics", Prompt: "wait until inspected"})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+	defer close(unblockRunner)
+
+	if output.CurrentActivity == "starting" || output.CurrentActivity == "" {
+		t.Fatalf("current_activity = %q, want queued diagnostic activity", output.CurrentActivity)
+	}
+	if output.CurrentActivity != "queued: runner goroutine scheduled" {
+		t.Fatalf("current_activity = %q, want queued: runner goroutine scheduled", output.CurrentActivity)
+	}
+	if len(output.LaneEvents) == 0 || output.LaneEvents[0].Name != "queued" {
+		t.Fatalf("initial lane event = %+v, want queued", output.LaneEvents)
+	}
+
+	data, err := os.ReadFile(output.ManifestFile)
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	var parsed AgentOutput
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	if parsed.CurrentActivity == "starting" || parsed.CurrentActivity == "" {
+		t.Fatalf("persisted current_activity = %q, want queued diagnostic activity", parsed.CurrentActivity)
+	}
+	if len(parsed.LaneEvents) == 0 || parsed.LaneEvents[0].Name != "queued" {
+		t.Fatalf("persisted initial lane event = %+v, want queued", parsed.LaneEvents)
+	}
+
+	select {
+	case <-runnerEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not start")
+	}
+}
+
+// TestExecuteAgent_RunnerStartUpdatesActivityLog verifies that a lane that has
+// successfully entered its runner does not remain visibly stuck at "starting".
+func TestExecuteAgent_RunnerStartUpdatesActivityLog(t *testing.T) {
+	runnerStarted := make(chan struct{})
+	unblockRunner := make(chan struct{})
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		close(runnerStarted)
+		<-unblockRunner
+		return nil
+	})
+	defer restore()
+
+	store := NewAgentStore(t.TempDir())
+	output, err := store.ExecuteAgent(AgentInput{Description: "slow start diagnostics", Prompt: "wait until inspected"})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+
+	select {
+	case <-runnerStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not start")
+	}
+
+	var parsed AgentOutput
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		data, readErr := os.ReadFile(output.ManifestFile)
+		if readErr != nil {
+			t.Fatalf("read manifest: %v", readErr)
+		}
+		parsed = AgentOutput{}
+		if unmarshalErr := json.Unmarshal(data, &parsed); unmarshalErr != nil {
+			t.Fatalf("unmarshal manifest: %v", unmarshalErr)
+		}
+		if parsed.CurrentActivity == "running: runner started" {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if parsed.CurrentActivity == "starting" || parsed.CurrentActivity == "" {
+		t.Fatalf("current_activity = %q, want runner progress", parsed.CurrentActivity)
+	}
+	if parsed.CurrentActivity != "running: runner started" {
+		t.Fatalf("current_activity = %q, want running: runner started", parsed.CurrentActivity)
+	}
+	found := false
+	for _, event := range parsed.LaneEvents {
+		if event.Name == "runner_started" {
+			found = true
+			if event.Detail == nil || !strings.Contains(*event.Detail, "runner goroutine started") {
+				t.Fatalf("runner_started detail = %v, want full start detail", event.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("lane_events missing runner_started: %+v", parsed.LaneEvents)
+	}
+}
+
 // TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked verifies that
 // a provider/runner that does not return after the agent context expires is still
 // moved out of the visible "thinking" state and into a terminal failure.
@@ -436,7 +586,6 @@ func TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked(t *test
 		return nil
 	})
 	defer restore()
-	defer close(unblockRunner)
 
 	store := NewAgentStore(t.TempDir())
 	output, err := store.ExecuteAgent(AgentInput{Description: "stuck provider", Prompt: "wait forever"})
@@ -478,6 +627,14 @@ func TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked(t *test
 	}
 	if parsed.Error == nil || !strings.Contains(*parsed.Error, "timed out") {
 		t.Fatalf("error = %v, want timeout message", parsed.Error)
+	}
+	close(unblockRunner)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !AgentRunning(output.AgentID) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 }
 
@@ -611,8 +768,11 @@ func TestAgentRegistry(t *testing.T) {
 // --- Test: laneEventStarted ---
 func TestLaneEventStarted(t *testing.T) {
 	ev := laneEventStarted()
-	if ev.Name != "started" {
-		t.Errorf("event name = %q, want started", ev.Name)
+	if ev.Name != "queued" {
+		t.Errorf("event name = %q, want queued", ev.Name)
+	}
+	if ev.Detail == nil || !strings.Contains(*ev.Detail, "runner goroutine scheduled") {
+		t.Fatalf("event detail = %v, want scheduled runner detail", ev.Detail)
 	}
 	if ev.At == "" {
 		t.Error("event time should be set")
@@ -961,7 +1121,7 @@ func TestAgentRunTimeoutFailsManifest(t *testing.T) {
 	if manifest == nil || manifest.Status != "failed" {
 		t.Fatalf("agent should fail after timeout, got %+v", manifest)
 	}
-	if manifest.Error == nil || !strings.Contains(*manifest.Error, "context deadline exceeded") {
+	if manifest.Error == nil || !(strings.Contains(*manifest.Error, "context deadline exceeded") || strings.Contains(*manifest.Error, "timed out")) {
 		t.Fatalf("manifest error should explain timeout, got %+v", manifest.Error)
 	}
 	if manifest.CompletedAt == nil || *manifest.CompletedAt == "" {

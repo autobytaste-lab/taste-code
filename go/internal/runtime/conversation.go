@@ -42,6 +42,7 @@ var defaultProviderContextToolNames = []string{
 	"glob_search",
 	"grep_search",
 	"rg",
+	"todo_write",
 	"tool_search",
 	"codebase_explore",
 	"powershell",

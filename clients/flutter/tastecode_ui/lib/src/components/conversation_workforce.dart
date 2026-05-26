@@ -84,6 +84,7 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
       container: true,
       label: '${summary.headline}, ${summary.countText}',
       child: Container(
+        key: const ValueKey('conversation-workforce-card'),
         width: double.infinity,
         margin: const EdgeInsets.only(top: 4, bottom: 2),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -151,10 +152,16 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                 ],
               ),
             ],
+            if (_friendlyActiveActivityRows(summary).isNotEmpty) ...[
+              const SizedBox(height: 7),
+              for (final agent in _friendlyActiveActivityRows(summary))
+                _FriendlyAgentActivitySnippet(agent: agent),
+            ],
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
+                key: const ValueKey('conversation-workforce-details-button'),
                 onPressed: () => _showFriendlyTeamDetailsDialog(
                   context,
                   workforce,
@@ -191,6 +198,7 @@ class _FriendlyAgentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _friendlyStatusColor(agent.status);
     return Container(
+      key: ValueKey('conversation-workforce-agent-${agent.agent.agentId}'),
       constraints: const BoxConstraints(maxWidth: 180),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
@@ -229,6 +237,51 @@ class _FriendlyAgentChip extends StatelessWidget {
           Text(
             _friendlyStatusLabel(agent.status),
             style: TextStyle(color: color, fontSize: 10),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FriendlyAgentActivitySnippet extends StatelessWidget {
+  const _FriendlyAgentActivitySnippet({required this.agent});
+
+  final _FriendlyWorkforceAgentDisplay agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _friendlyStatusColor(agent.status);
+    final text = agent.issue.isNotEmpty ? agent.issue : agent.activity;
+    if (text.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      key: ValueKey(
+          'conversation-workforce-active-agent-${agent.agent.agentId}'),
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            agent.status == _FriendlyAgentStatus.needsHelp
+                ? Icons.warning_amber_rounded
+                : Icons.bolt_rounded,
+            size: 13,
+            color: color,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${agent.role}: ${previewText(text, max: 110)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: responsiveToolCallFontSize(context) - 1,
+                height: 1.2,
+              ),
+            ),
           ),
         ],
       ),
@@ -417,6 +470,7 @@ class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
               ),
             ),
           ],
+          _FriendlyLanePreview(agent: agent.agent),
           if (technicalDetails.isNotEmpty) ...[
             const SizedBox(height: 6),
             InkWell(
@@ -461,6 +515,59 @@ class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
               ),
             ],
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FriendlyLanePreview extends StatelessWidget {
+  const _FriendlyLanePreview({required this.agent});
+
+  final RuntimeWorkforceAgent agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final events = agent.laneEvents
+        .skip(math.max(0, agent.laneEvents.length - 3))
+        .toList(growable: false);
+    final conversation = agent.conversation
+        .skip(math.max(0, agent.conversation.length - 2))
+        .toList(growable: false);
+    if (events.isEmpty &&
+        conversation.isEmpty &&
+        agent.resultSummary.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final event in events)
+            Text(
+              '• ${previewText([
+                    event.displayTitle,
+                    event.displayDetail
+                  ].where((value) => value.trim().isNotEmpty).join(': '), max: 120)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
+            ),
+          for (final line in conversation)
+            Text(
+              '${line.role}: ${previewText(line.text, max: 120)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
+            ),
+          if (agent.resultSummary.trim().isNotEmpty)
+            Text(
+              'Result: ${previewText(agent.resultSummary, max: 120)}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
+            ),
         ],
       ),
     );
@@ -686,6 +793,9 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
             ),
             if (_expanded && rows.isNotEmpty) ...[
               const SizedBox(height: 10),
+              _WorkforceRecentEvents(events: _recentWorkforceLaneEvents(rows)),
+              if (_recentWorkforceLaneEvents(rows).isNotEmpty)
+                const SizedBox(height: 8),
               if (compact)
                 for (final row in visibleRows)
                   _WorkforceMonitorCompactRow(
@@ -783,9 +893,10 @@ class _WorkforceMonitorTable extends StatelessWidget {
             row: row,
             showTeam: showTeam,
             expanded: expandedAgentKeys.contains(row.key),
-            onToggle: row.agent.conversation.isEmpty
-                ? null
-                : () => onToggleAgent(row.key),
+            onToggle:
+                row.agent.conversation.isEmpty && row.agent.laneEvents.isEmpty
+                    ? null
+                    : () => onToggleAgent(row.key),
             onOpenDetails: row.agent.hasDetailActivity
                 ? () => _showAgentActivityDialog(context, row.line)
                 : null,
@@ -970,11 +1081,13 @@ class _WorkforceMonitorDesktopRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (expanded && row.agent.conversation.isNotEmpty) ...[
+            if (expanded &&
+                (row.agent.conversation.isNotEmpty ||
+                    row.agent.laneEvents.isNotEmpty)) ...[
               const SizedBox(height: 5),
               Padding(
                 padding: const EdgeInsets.only(left: 24, right: 8),
-                child: _AgentConversationTrace(lines: row.agent.conversation),
+                child: _AgentActivityTrace(agent: row.agent),
               ),
             ],
           ],
@@ -1105,11 +1218,13 @@ class _WorkforceMonitorCompactRow extends StatelessWidget {
               ),
             ),
           ),
-          if (expanded && row.agent.conversation.isNotEmpty) ...[
+          if (expanded &&
+              (row.agent.conversation.isNotEmpty ||
+                  row.agent.laneEvents.isNotEmpty)) ...[
             const SizedBox(height: 5),
             Padding(
               padding: const EdgeInsets.only(left: 12, right: 4),
-              child: _AgentConversationTrace(lines: row.agent.conversation),
+              child: _AgentActivityTrace(agent: row.agent),
             ),
           ],
         ],
@@ -1154,8 +1269,15 @@ List<_WorkforceMonitorRow> _workforceMonitorRows(RuntimeWorkforce workforce) {
 }
 
 String _agentActivityText(RuntimeWorkforceAgent agent) {
-  if (agent.activity.trim().isNotEmpty) {
-    return agent.activity.trim();
+  if (agent.displayActivity.trim().isNotEmpty) {
+    return agent.displayActivity.trim();
+  }
+  if (agent.laneEvents.isNotEmpty) {
+    final latest = agent.laneEvents.last;
+    return [latest.displayTitle, latest.displayDetail]
+        .where((value) => value.trim().isNotEmpty)
+        .join(': ')
+        .replaceAll(RegExp(r'\s+'), ' ');
   }
   if (agent.conversation.isNotEmpty) {
     return agent.conversation.last.text.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -1458,6 +1580,14 @@ Future<void> _showAgentActivityDialog(
                             ),
                           ),
                         ),
+                      if (agent.laneEvents.isNotEmpty)
+                        _AgentDetailSection(
+                          title: 'Recent lane events',
+                          child: _AgentLaneEventTrace(
+                            events: agent.laneEvents,
+                            compact: false,
+                          ),
+                        ),
                       if (conversation.isNotEmpty)
                         _AgentDetailSection(
                           title: 'Full activity',
@@ -1467,6 +1597,7 @@ Future<void> _showAgentActivityDialog(
                           ),
                         ),
                       if (conversation.isEmpty &&
+                          agent.laneEvents.isEmpty &&
                           result.isEmpty &&
                           agent.activity.trim().isEmpty &&
                           _agentIssueText(agent).isEmpty)
@@ -1485,6 +1616,102 @@ Future<void> _showAgentActivityDialog(
       );
     },
   );
+}
+
+class _WorkforceRecentEvent {
+  const _WorkforceRecentEvent({required this.row, required this.event});
+
+  final _WorkforceMonitorRow row;
+  final RuntimeWorkforceLaneEvent event;
+}
+
+List<_WorkforceRecentEvent> _recentWorkforceLaneEvents(
+  List<_WorkforceMonitorRow> rows,
+) {
+  final events = <_WorkforceRecentEvent>[
+    for (final row in rows)
+      for (final event in row.agent.laneEvents)
+        if (event.displayTitle.trim().isNotEmpty ||
+            event.displayDetail.trim().isNotEmpty)
+          _WorkforceRecentEvent(row: row, event: event),
+  ];
+  events.sort((a, b) => a.event.at.compareTo(b.event.at));
+  final hidden = math.max(0, events.length - 5);
+  return events
+      .skip(hidden)
+      .toList(growable: false)
+      .reversed
+      .toList(growable: false);
+}
+
+class _WorkforceRecentEvents extends StatelessWidget {
+  const _WorkforceRecentEvents({required this.events});
+
+  final List<_WorkforceRecentEvent> events;
+
+  @override
+  Widget build(BuildContext context) {
+    if (events.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tcLine.withValues(alpha: 0.55)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Recent activity',
+            style: TextStyle(
+              color: context.tcPalette.muted,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.2,
+            ),
+          ),
+          const SizedBox(height: 5),
+          for (final item in events)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    item.event.isToolCall
+                        ? Icons.build_circle_outlined
+                        : Icons.bolt_outlined,
+                    size: 12,
+                    color: item.event.isToolCall ? tcYellow : tcBlue,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      [
+                        item.row.agent.displayName,
+                        item.event.displayTitle,
+                        item.event.displayDetail,
+                      ].where((value) => value.trim().isNotEmpty).join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: tcTerminalText,
+                        fontSize: 10,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _AgentDetailSection extends StatelessWidget {
@@ -1513,6 +1740,90 @@ class _AgentDetailSection extends StatelessWidget {
           child,
         ],
       ),
+    );
+  }
+}
+
+class _AgentActivityTrace extends StatelessWidget {
+  const _AgentActivityTrace({required this.agent});
+
+  final RuntimeWorkforceAgent agent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (agent.laneEvents.isNotEmpty)
+          _AgentLaneEventTrace(events: agent.laneEvents),
+        if (agent.laneEvents.isNotEmpty && agent.conversation.isNotEmpty)
+          const SizedBox(height: 5),
+        if (agent.conversation.isNotEmpty)
+          _AgentConversationTrace(lines: agent.conversation),
+      ],
+    );
+  }
+}
+
+class _AgentLaneEventTrace extends StatelessWidget {
+  const _AgentLaneEventTrace({required this.events, this.compact = true});
+
+  final List<RuntimeWorkforceLaneEvent> events;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final hidden = compact ? math.max(0, events.length - 6) : 0;
+    final visible =
+        compact ? events.skip(hidden).toList(growable: false) : events;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final event in visible)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 42,
+                  child: Text(
+                    event.isToolCall ? 'tool' : 'event',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: event.isToolCall ? tcYellow : tcBlue,
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SelectableText(
+                    [event.displayTitle, event.displayDetail]
+                        .where((value) => value.trim().isNotEmpty)
+                        .join(' — ')
+                        .replaceAll(RegExp(r'\s+'), ' '),
+                    style: const TextStyle(
+                      color: tcTerminalText,
+                      fontSize: 10,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (hidden > 0)
+          Text(
+            '$hidden older events hidden',
+            style: TextStyle(
+              color: context.tcPalette.muted,
+              fontSize: 10,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1597,6 +1908,41 @@ Color _workforceConversationTextColor(String role) {
     default:
       return tcTerminalText;
   }
+}
+
+List<_FriendlyWorkforceAgentDisplay> _friendlyActiveActivityRows(
+  _FriendlyWorkforceSummary summary,
+) {
+  final rows = summary.agents.where((agent) {
+    if (agent.issue.trim().isNotEmpty) {
+      return true;
+    }
+    if (agent.activity.trim().isEmpty) {
+      return false;
+    }
+    return agent.status == _FriendlyAgentStatus.working ||
+        agent.status == _FriendlyAgentStatus.needsHelp ||
+        agent.status == _FriendlyAgentStatus.waiting;
+  }).toList(growable: false);
+  rows.sort((a, b) {
+    int rank(_FriendlyWorkforceAgentDisplay agent) {
+      switch (agent.status) {
+        case _FriendlyAgentStatus.working:
+          return 0;
+        case _FriendlyAgentStatus.needsHelp:
+          return 1;
+        case _FriendlyAgentStatus.waiting:
+          return 2;
+        case _FriendlyAgentStatus.done:
+          return 3;
+        case _FriendlyAgentStatus.unknown:
+          return 4;
+      }
+    }
+
+    return rank(a).compareTo(rank(b));
+  });
+  return rows.take(3).toList(growable: false);
 }
 
 List<_WorkforceAgentLine> _workforceAgentLines(RuntimeWorkforce workforce) {

@@ -174,6 +174,32 @@ func TestDeepSeekBuildRequestDoesNotSendReasoningForOtherRoles(t *testing.T) {
 	}
 }
 
+func TestDeepSeekBuildRequestDropsUnpairedToolHistoryAfterProviderSwitch(t *testing.T) {
+	client := NewDeepSeekClient("test-key")
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewUserText("before switch"),
+		{
+			Role:   types.MessageRoleTool,
+			Blocks: []types.ContentBlock{{Type: "tool_result", ToolUseID: "codex-tool-1", Output: "old codex tool output"}},
+		},
+		types.NewUserText("continue on deepseek"),
+	}, SendOptions{Model: "deepseek-chat"}, false)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	got := decodeDeepSeekRequestForTest(t, body)
+	messages := got["messages"].([]interface{})
+	if len(messages) != 2 {
+		t.Fatalf("messages len = %d, want 2 after dropping unpaired tool result: %#v", len(messages), messages)
+	}
+	for _, item := range messages {
+		msg := item.(map[string]interface{})
+		if msg["role"] == "tool" {
+			t.Fatalf("unpaired tool message was sent to DeepSeek: %#v", messages)
+		}
+	}
+}
+
 func TestDeepSeekClientFromEnvMissingCredentials(t *testing.T) {
 	t.Setenv(DeepSeekAPIKeyEnv, "")
 	_, err := NewDeepSeekClientFromEnv()

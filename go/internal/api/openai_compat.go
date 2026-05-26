@@ -155,25 +155,24 @@ func (c *OpenAiCompatClient) SendMessage(messages []types.ConversationMessage, o
 	}
 
 	var lastErr *ApiError
-	attempts := uint32(0)
 
-	for attempts <= c.maxRetries+1 {
-		attempts++
+	for attempt := uint32(0); attempt <= c.maxRetries; attempt++ {
 		resp, err := c.doRawRequest(body)
 		if err == nil {
-			defer resp.Body.Close()
 			if resp.StatusCode >= 400 {
 				bodyBytes, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
 				apiErr := parseErrorResponse(resp.StatusCode, string(bodyBytes), c.config.ProviderName)
-				if apiErr.IsRetryable() && attempts <= c.maxRetries+1 {
+				if apiErr.IsRetryable() && attempt < c.maxRetries {
 					lastErr = apiErr
-					time.Sleep(c.jitteredBackoff(attempts))
+					time.Sleep(c.jitteredBackoff(attempt + 1))
 					continue
 				}
 				return nil, apiErr
 			}
 
 			bodyBytes, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
 			events, err := parseChatCompletionResponse(string(bodyBytes), opts.MaxTokens)
 			if err != nil {
 				return nil, JsonError(c.config.ProviderName, c.baseURL, string(bodyBytes[:min(len(bodyBytes), 200)]), err)
@@ -184,27 +183,34 @@ func (c *OpenAiCompatClient) SendMessage(messages []types.ConversationMessage, o
 			if reqID == "" {
 				reqID = resp.Header.Get(altRequestIDHeader)
 			}
-			for _, e := range events {
-				if e.Type == "message_start" && reqID != "" {
-					e.RequestID = &reqID
+			if reqID != "" {
+				attached := false
+				for i := range events {
+					if events[i].Type == "message_start" {
+						events[i].RequestID = &reqID
+						attached = true
+					}
+				}
+				if !attached && len(events) > 0 {
+					events[0].RequestID = &reqID
 				}
 			}
 			return events, nil
 		}
 
 		apiErr := HttpError(err.Error())
-		if apiErr.IsRetryable() && attempts <= c.maxRetries+1 {
+		if apiErr.IsRetryable() && attempt < c.maxRetries {
 			lastErr = apiErr
-			time.Sleep(c.jitteredBackoff(attempts))
+			time.Sleep(c.jitteredBackoff(attempt + 1))
 			continue
 		}
 		return nil, apiErr
 	}
 
-	return nil, RetriesExhausted(attempts, lastErr)
+	return nil, RetriesExhausted(c.maxRetries+1, lastErr)
 }
 
-// StreamMessage streams a chat completion request with retry logic.
+// StreamMessage streams a chat completion request. It does not retry after opening a stream.
 func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
 	body, err := c.buildChatCompletionRequest(messages, opts, true)
 	if err != nil {
@@ -298,8 +304,15 @@ func (c *OpenAiCompatClient) jitteredBackoff(attempt uint32) time.Duration {
 
 func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
 	wireModel := opts.Model
-	if wireModel == "" {
-		wireModel = c.config.DefaultBaseURL
+	if strings.TrimSpace(wireModel) == "" {
+		if stream {
+			// Preserve legacy StreamMessage behavior for callers/tests that used a
+			// model-less OpenAiCompatClient directly. Non-streaming requests still
+			// reject an empty model instead of silently sending DefaultBaseURL as model.
+			wireModel = "gpt-4o"
+		} else {
+			return nil, fmt.Errorf("%s chat completion request requires model", c.config.ProviderName)
+		}
 	}
 	wireModel = stripRoutingPrefix(wireModel)
 
@@ -428,22 +441,31 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 
 	case types.MessageRoleTool:
 		var content strings.Builder
-		for _, block := range msg.Blocks {
-			if block.Type == "tool_result" {
-				if content.Len() > 0 {
-					content.WriteString("\n")
-				}
-				content.WriteString(block.Output)
+		var firstResult *types.ContentBlock
+		for i := range msg.Blocks {
+			block := &msg.Blocks[i]
+			if block.Type != "tool_result" || block.ToolUseID == "" {
+				continue
 			}
+			if firstResult == nil {
+				firstResult = block
+			}
+			if content.Len() > 0 {
+				content.WriteString("\n")
+			}
+			content.WriteString(block.Output)
+		}
+		if firstResult == nil {
+			return nil
 		}
 
 		result := map[string]interface{}{
 			"role":         "tool",
-			"tool_call_id": msg.Blocks[0].ToolUseID,
+			"tool_call_id": firstResult.ToolUseID,
 			"content":      content.String(),
 		}
-		if supportsIsError && len(msg.Blocks) > 0 {
-			result["is_error"] = msg.Blocks[0].IsError
+		if supportsIsError {
+			result["is_error"] = firstResult.IsError
 		}
 		return []map[string]interface{}{result}
 
@@ -455,8 +477,13 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 	}
 }
 
-// sanitizeToolMessagePairing removes orphaned tool messages that have no valid
-// preceding assistant message with a matching tool_calls[].id.
+// sanitizeToolMessagePairing removes tool messages that cannot be replayed as
+// valid OpenAI-compatible chat-completions history. Chat-completions providers
+// require each role=tool message to follow an assistant message whose
+// tool_calls[].id contains the same tool_call_id. This matters when a persisted
+// conversation is resumed after switching providers: histories produced by
+// another provider may contain tool-result records that are no longer paired in
+// the wire format accepted by DeepSeek/OpenAI-compatible APIs.
 func sanitizeToolMessagePairing(messages []map[string]interface{}) []map[string]interface{} {
 	dropIndices := make(map[int]bool)
 
@@ -471,24 +498,26 @@ func sanitizeToolMessagePairing(messages []map[string]interface{}) []map[string]
 			continue
 		}
 
-		// Find the nearest preceding non-tool message and its index
-		var precedingRole string
-		var assistantIdx int = i - 1
+		// Find the nearest preceding non-tool message and its index. Consecutive
+		// tool messages are valid only as responses to the same preceding assistant
+		// tool_calls batch.
+		var assistantIdx = -1
 		for j := i - 1; j >= 0; j-- {
 			r, _ := messages[j]["role"].(string)
-			if r != "tool" {
-				precedingRole = r
-				assistantIdx = j
-				break
+			if r == "tool" {
+				continue
 			}
+			if r == "assistant" {
+				assistantIdx = j
+			}
+			break
 		}
-
-		// Only apply sanitization when preceding is assistant
-		if precedingRole != "assistant" {
+		if assistantIdx < 0 {
+			dropIndices[i] = true
 			continue
 		}
 
-		// Check if the preceding assistant has a matching tool_calls entry
+		// Check if the preceding assistant has a matching tool_calls entry.
 		paired := false
 		if tcArr, ok := messages[assistantIdx]["tool_calls"].([]interface{}); ok {
 			for _, tc := range tcArr {
@@ -666,7 +695,11 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 	// Start message if not started
 	if !p.state.messageStarted {
 		p.state.messageStarted = true
-		events <- types.NewMessageStartEvent()
+		event := types.NewMessageStartEvent()
+		if p.requestID != "" {
+			event.RequestID = &p.requestID
+		}
+		events <- event
 	}
 
 	// Track usage

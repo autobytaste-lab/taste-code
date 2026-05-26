@@ -410,10 +410,12 @@ func waitForTeamAgentsTerminal(ctx context.Context, registry *TeamRegistry, team
 		agents := make([]*tools.AgentOutput, 0, len(team.AgentIDs))
 		failed := []failedTeamAgent{}
 		pending := 0
+		pendingDetails := []string{}
 		for _, agentID := range team.AgentIDs {
 			agent, err := tools.LoadAgentManifest(agentID)
 			if err != nil {
 				pending++
+				pendingDetails = append(pendingDetails, fmt.Sprintf("%s:manifest_unavailable", agentID))
 				continue
 			}
 			agents = append(agents, agent)
@@ -427,6 +429,7 @@ func waitForTeamAgentsTerminal(ctx context.Context, registry *TeamRegistry, team
 				failed = append(failed, failedTeamAgent{Agent: agent, Message: message})
 			default:
 				pending++
+				pendingDetails = append(pendingDetails, fmt.Sprintf("%s:%s", agentID, normalizeTeamAgentStatus(agent.Status)))
 			}
 		}
 		if pending == 0 && len(agents) == len(team.AgentIDs) {
@@ -434,6 +437,17 @@ func waitForTeamAgentsTerminal(ctx context.Context, registry *TeamRegistry, team
 				return agents[i].AgentID < agents[j].AgentID
 			})
 			return agents, failed, nil
+		}
+		if registry != nil {
+			pendingDetail := fmt.Sprintf("waiting for %d/%d agent lanes", pending, len(team.AgentIDs))
+			if len(pendingDetails) > 0 {
+				pendingDetail = fmt.Sprintf("%s (%s)", pendingDetail, strings.Join(pendingDetails, ", "))
+			}
+			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+				if orchestration.Status == TeamOrchestrationWaiting {
+					orchestration.CurrentActivity = pendingDetail
+				}
+			})
 		}
 		select {
 		case <-ctx.Done():

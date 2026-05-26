@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -21,6 +22,34 @@ import (
 
 const defaultMaxOutputTokens = 4096
 const systemPromptDynamicBoundary = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
+
+var codexNoResponseTimeoutNS int64 = int64(60 * time.Second)
+var codexNoResponseMaxRetries uint32 = 2
+var codexNoResponseRetryBackoffNS int64 = int64(250 * time.Millisecond)
+
+func getCodexNoResponseTimeout() time.Duration {
+	return time.Duration(atomic.LoadInt64(&codexNoResponseTimeoutNS))
+}
+
+func setCodexNoResponseTimeout(timeout time.Duration) {
+	atomic.StoreInt64(&codexNoResponseTimeoutNS, int64(timeout))
+}
+
+func getCodexNoResponseMaxRetries() uint32 {
+	return atomic.LoadUint32(&codexNoResponseMaxRetries)
+}
+
+func setCodexNoResponseMaxRetries(retries uint32) {
+	atomic.StoreUint32(&codexNoResponseMaxRetries, retries)
+}
+
+func getCodexNoResponseRetryBackoff() time.Duration {
+	return time.Duration(atomic.LoadInt64(&codexNoResponseRetryBackoffNS))
+}
+
+func setCodexNoResponseRetryBackoff(backoff time.Duration) {
+	atomic.StoreInt64(&codexNoResponseRetryBackoffNS, int64(backoff))
+}
 
 // Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
 // streaming responses via SSE, and token usage tracking.
@@ -144,6 +173,24 @@ func (c *Client) SupportsCapability(capability ModelCapability) bool {
 
 // BaseURL returns the API base URL.
 func (c *Client) BaseURL() string { return c.baseURL }
+
+// OpenAIAPI returns the OpenAI-compatible API mode for the configured provider.
+func (c *Client) OpenAIAPI() string { return c.openAIAPI }
+
+// APIKeyEnv returns the environment variable used for API-key auth.
+func (c *Client) APIKeyEnv() string { return c.apiKeyEnv }
+
+// Auth returns the configured auth mode.
+func (c *Client) Auth() string { return c.authMode }
+
+// OAuthProvider returns the configured OAuth provider alias.
+func (c *Client) OAuthProvider() string { return c.oauthProvider }
+
+// OAuthTokenEnv returns the environment variable used for OAuth bearer tokens.
+func (c *Client) OAuthTokenEnv() string { return c.oauthTokenEnv }
+
+// OAuthTokenPath returns the token file path used for OAuth auth.
+func (c *Client) OAuthTokenPath() string { return c.oauthTokenPath }
 
 // UsesLocalOpenAIResponsesAPI reports whether the client is targeting a local
 // OpenAI-compatible Responses endpoint, such as LM Studio.
@@ -456,6 +503,9 @@ func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientA
 	if mode := openAIAPIFromBaseURLPath(baseURL); mode != "" {
 		return mode
 	}
+	if isOpenAICodexBackendBaseURL(baseURL) {
+		return "responses"
+	}
 	if isOfficialOpenAIBaseURL(baseURL) {
 		return "responses"
 	}
@@ -477,7 +527,7 @@ func shouldUseOpenAICodexBackend(provider config.Provider, baseURL string, setti
 	if provider != config.ProviderOpenAI || !codexOAuthAuthSettings(settings, named, defaultProvider) {
 		return false
 	}
-	if defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider) && isLocalOpenAICompatibleBaseURL(baseURL) {
+	if isLocalOpenAICompatibleBaseURL(baseURL) && (valueLooksCodexOAuth(settings.authMode) || (defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider))) {
 		return true
 	}
 	if strings.TrimSpace(baseURL) == "" || isOfficialOpenAIBaseURL(baseURL) {
@@ -828,6 +878,8 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			resp, err = c.doAnthropicRequest(ctx, reqBody)
 		case c.usesLMStudioAPI():
 			resp, err = c.doLMStudioChatRequest(ctx, reqBody)
+		case c.usesOpenAICodexBackend():
+			resp, err = c.doOpenAICodexBackendRequestWithNoResponseRetry(ctx, reqBody)
 		default:
 			resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
 		}
@@ -3022,6 +3074,143 @@ func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte
 	return c.httpClient.Do(req)
 }
 
+// Client.doOpenAICodexBackendRequestWithNoResponseRetry performs Codex backend requests with
+// a no-response watchdog. If Codex accepts the connection but sends no response bytes for a
+// long time, cancel that attempt and retry before any events have been emitted to the caller.
+func (c *Client) doOpenAICodexBackendRequestWithNoResponseRetry(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
+	timeout := getCodexNoResponseTimeout()
+	if !c.usesOpenAICodexBackend() || timeout <= 0 {
+		return c.doOpenAICompatibleRequest(ctx, bodyBytes)
+	}
+	var lastErr error
+	attempts := getCodexNoResponseMaxRetries() + 1
+	for attempt := uint32(1); attempt <= attempts; attempt++ {
+		attemptCtx, cancel := context.WithCancel(ctx)
+		var timedOut uint32
+		timer := time.AfterFunc(timeout, func() {
+			atomic.StoreUint32(&timedOut, 1)
+			cancel()
+		})
+		resp, err := c.doOpenAICompatibleRequest(attemptCtx, bodyBytes)
+		if err == nil {
+			resp, err = ensureFirstResponseByte(attemptCtx, resp)
+		}
+		if err == nil {
+			// The watchdog is only intended to protect the pre-stream phase (request
+			// setup, response headers, and the first response byte). Once the provider
+			// has started streaming, stop the timer so long-running assistant messages
+			// are not aborted mid-stream with "context deadline exceeded".
+			if !timer.Stop() && atomic.LoadUint32(&timedOut) != 0 {
+				if resp != nil && resp.Body != nil {
+					resp.Body.Close()
+				}
+				cancel()
+				lastErr = context.DeadlineExceeded
+			} else {
+				if resp != nil && resp.Body != nil {
+					resp.Body = &cancelOnCloseReadCloser{ReadCloser: resp.Body, cancel: cancel}
+				} else {
+					cancel()
+				}
+				return resp, nil
+			}
+		} else {
+			timer.Stop()
+			cancel()
+			lastErr = err
+		}
+		if ctx.Err() != nil || attempt >= attempts || atomic.LoadUint32(&timedOut) == 0 {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, err
+		}
+		backoff := getCodexNoResponseRetryBackoff()
+		if backoff > 0 {
+			timer := time.NewTimer(backoff)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	return nil, lastErr
+}
+
+func ensureFirstResponseByte(ctx context.Context, resp *http.Response) (*http.Response, error) {
+	if resp == nil || resp.Body == nil || resp.StatusCode >= 400 {
+		return resp, nil
+	}
+	type readResult struct {
+		n   int
+		err error
+	}
+	buf := make([]byte, 1)
+	resultCh := make(chan readResult, 1)
+	go func() {
+		n, err := resp.Body.Read(buf)
+		resultCh <- readResult{n: n, err: err}
+	}()
+	select {
+	case result := <-resultCh:
+		if result.n > 0 {
+			resp.Body = &prefixedReadCloser{prefix: buf[:result.n], rc: resp.Body}
+			return resp, nil
+		}
+		if result.err == nil || result.err == io.EOF {
+			return resp, nil
+		}
+		resp.Body.Close()
+		return nil, result.err
+	case <-ctx.Done():
+		resp.Body.Close()
+		return nil, ctx.Err()
+	}
+}
+
+type prefixedReadCloser struct {
+	prefix []byte
+	rc     io.ReadCloser
+}
+
+func (r *prefixedReadCloser) Read(p []byte) (int, error) {
+	if len(r.prefix) > 0 {
+		n := copy(p, r.prefix)
+		r.prefix = r.prefix[n:]
+		return n, nil
+	}
+	return r.rc.Read(p)
+}
+
+func (r *prefixedReadCloser) Close() error {
+	return r.rc.Close()
+}
+
+type cancelOnCloseReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (r *cancelOnCloseReadCloser) Close() error {
+	err := r.ReadCloser.Close()
+	if r.cancel != nil {
+		r.cancel()
+	}
+	return err
+}
+
+func isNoResponseTimeoutError(err error, attemptCtx context.Context) bool {
+	if err == nil {
+		return false
+	}
+	if attemptCtx != nil && attemptCtx.Err() == context.DeadlineExceeded {
+		return true
+	}
+	return false
+}
+
 // Client.applyOpenAICodexBackendHeaders implements the apply open ai codex backend headers
 // operation for the Client receiver.
 func (c *Client) applyOpenAICodexBackendHeaders(req *http.Request) {
@@ -3064,11 +3253,15 @@ func (c *Client) providerChatGPTAccountID() string {
 // --- HTTP client ---
 
 func newSharedHTTPClient(timeout ...time.Duration) *http.Client {
-	client := &http.Client{Transport: newStreamingTransport()}
-	if len(timeout) > 0 && timeout[0] > 0 {
-		client.Timeout = timeout[0]
-	}
-	return client
+	// Do not set http.Client.Timeout on provider clients. For streaming responses,
+	// Client.Timeout is a whole-request deadline that keeps running after headers
+	// arrive and will abort otherwise-healthy long responses with
+	// "context deadline exceeded" while the assistant is still working. The
+	// transport still bounds connection setup, TLS handshakes, and response-header
+	// latency; runtime-level watchdogs handle streams that open but produce no
+	// content.
+	_ = timeout
+	return &http.Client{Transport: newStreamingTransport()}
 }
 
 // newStreamingTransport implements the new streaming transport operation.
