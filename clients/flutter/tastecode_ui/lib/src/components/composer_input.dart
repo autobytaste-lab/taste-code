@@ -17,20 +17,26 @@ class _ComposerTextInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final planMode = uiMode == TasteCodeUIMode.plan;
     final superpowerMode = uiMode == TasteCodeUIMode.superpower;
     final pluginMcpMode = uiMode == TasteCodeUIMode.pluginMcp;
     final featureManagerMode = uiMode == TasteCodeUIMode.featureManager;
     final mcpConnectMode = uiMode == TasteCodeUIMode.mcpConnect;
-    final skillPrefixMode =
-        superpowerMode || pluginMcpMode || featureManagerMode || mcpConnectMode;
+    final skillPrefixMode = planMode ||
+        superpowerMode ||
+        pluginMcpMode ||
+        featureManagerMode ||
+        mcpConnectMode;
     final skillPrefixColor = _workflowModeColor(uiMode);
-    final skillPrefixLabel = superpowerMode
-        ? 'superpower:'
-        : mcpConnectMode
-            ? 'mcp connect:'
-            : featureManagerMode
-                ? 'feature manager:'
-                : 'skill:';
+    final skillPrefixLabel = planMode
+        ? 'plan:'
+        : superpowerMode
+            ? 'superpower:'
+            : mcpConnectMode
+                ? 'mcp connect:'
+                : featureManagerMode
+                    ? 'feature manager:'
+                    : 'skill:';
     final palette = context.tcPalette;
     final plainTextColor =
         palette.darkPanels ? palette.text : palette.neutralActive;
@@ -85,17 +91,19 @@ class _ComposerTextInput extends StatelessWidget {
                     : TextInputAction.newline,
                 style: inputStyle,
                 decoration: InputDecoration(
-                  hintText: superpowerMode
-                      ? 'Describe what Superpower should help with'
-                      : pluginMcpMode
-                          ? 'Describe the plugin or MCP integration'
-                          : featureManagerMode
-                              ? 'Describe the feature, acceptance criteria, or release scope'
-                              : mcpConnectMode
-                                  ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
-                                  : mobileLayout
-                                      ? 'Ask TasteCode'
-                                      : 'Ask for follow-up changes or drop files',
+                  hintText: planMode
+                      ? 'Describe what to research and plan before coding'
+                      : superpowerMode
+                          ? 'Describe what Superpower should help with'
+                          : pluginMcpMode
+                              ? 'Describe the plugin or MCP integration'
+                              : featureManagerMode
+                                  ? 'Describe the feature, acceptance criteria, or release scope'
+                                  : mcpConnectMode
+                                      ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
+                                      : mobileLayout
+                                          ? 'Ask TasteCode'
+                                          : 'Ask for follow-up changes or drop files',
                   hintStyle: TextStyle(
                     color: palette.darkPanels
                         ? palette.muted

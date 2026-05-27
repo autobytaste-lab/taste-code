@@ -36,6 +36,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _setHomeState(() {
       _uiMode = mode;
       _status = switch (mode) {
+        TasteCodeUIMode.plan => 'plan mode',
         TasteCodeUIMode.design => 'design mode',
         TasteCodeUIMode.gsd => 'gsd mode',
         TasteCodeUIMode.superpower => 'superpower mode',

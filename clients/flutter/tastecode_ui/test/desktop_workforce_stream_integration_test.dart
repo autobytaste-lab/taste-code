@@ -42,11 +42,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
+      await tester.tap(find.byTooltip('Workflow mode'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(find.text('Plan').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
       final composerInput = find.byWidgetPredicate(
         (widget) =>
             widget is TextField &&
             widget.decoration?.hintText ==
-                'Ask for follow-up changes or drop files',
+                'Describe what to research and plan before coding',
       );
       expect(composerInput, findsOneWidget);
 
@@ -58,6 +65,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(runtime.turnInputs, contains('build with a team'));
+      expect(runtime.turnRequests.last['turnMode'], 'plan');
       expect(find.text('Team is working'), findsWidgets);
       expect(find.text('Stop team'), findsOneWidget);
       await tester.tap(find.text('Stop team'));
@@ -352,6 +360,7 @@ class _FakeDesktopRuntime {
   final _workforceController = StreamController<List<int>>.broadcast();
   final _workforceSubscriberReady = Completer<void>();
   final turnInputs = <String>[];
+  final turnRequests = <Map<String, dynamic>>[];
   final turnModelRoutes = <Map<String, dynamic>>[];
   final workforceStreamQueries = <Map<String, String>>[];
   final stoppedTurns = <Map<String, dynamic>>[];
@@ -476,6 +485,7 @@ class _FakeDesktopRuntime {
     }
     if (method == 'POST' && path == '/api/turn') {
       final decoded = jsonDecode(body) as Map<String, dynamic>;
+      turnRequests.add(decoded);
       turnInputs.add(decoded['input'] as String? ?? '');
       final route = decoded['modelRoute'];
       if (route is Map<String, dynamic>) {

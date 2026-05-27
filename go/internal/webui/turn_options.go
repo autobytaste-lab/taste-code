@@ -6,6 +6,7 @@ import (
 )
 
 type turnEconomyModeContextKey struct{}
+type turnModeContextKey struct{}
 
 // ContextWithTurnEconomyMode stores the per-turn economy mode requested by the UI.
 func ContextWithTurnEconomyMode(ctx context.Context, mode string) context.Context {
@@ -19,5 +20,20 @@ func ContextWithTurnEconomyMode(ctx context.Context, mode string) context.Contex
 // TurnEconomyModeFromContext returns the per-turn economy mode requested by the UI.
 func TurnEconomyModeFromContext(ctx context.Context) string {
 	mode, _ := ctx.Value(turnEconomyModeContextKey{}).(string)
+	return strings.TrimSpace(mode)
+}
+
+// ContextWithTurnMode stores the UI workflow mode requested for this turn.
+func ContextWithTurnMode(ctx context.Context, mode string) context.Context {
+	mode = strings.TrimSpace(mode)
+	if mode == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, turnModeContextKey{}, mode)
+}
+
+// TurnModeFromContext returns the UI workflow mode requested for this turn.
+func TurnModeFromContext(ctx context.Context) string {
+	mode, _ := ctx.Value(turnModeContextKey{}).(string)
 	return strings.TrimSpace(mode)
 }

@@ -1673,6 +1673,7 @@ class TasteCodeApi {
     ChatModelRoute modelRoute = ChatModelRoute.empty,
     List<ChatAttachment> attachments = const [],
     String turnEconomyMode = '',
+    String turnMode = '',
     bool resume = false,
     int afterSeq = 0,
   }) async* {
@@ -1691,6 +1692,10 @@ class TasteCodeApi {
     final normalizedTurnEconomyMode = normalizeTurnEconomyMode(turnEconomyMode);
     if (normalizedTurnEconomyMode.isNotEmpty) {
       body['turnEconomyMode'] = normalizedTurnEconomyMode;
+    }
+    final normalizedTurnMode = turnMode.trim();
+    if (normalizedTurnMode.isNotEmpty) {
+      body['turnMode'] = normalizedTurnMode;
     }
     if (resume) {
       body['resume'] = true;

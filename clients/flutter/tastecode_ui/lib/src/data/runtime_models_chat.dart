@@ -1260,6 +1260,7 @@ class QueuedChatInput {
     required this.displayText,
     required this.attachments,
     this.turnEconomyMode = tcTurnEconomyModeOff,
+    this.turnMode = '',
   });
 
   final int id;
@@ -1267,6 +1268,7 @@ class QueuedChatInput {
   final String displayText;
   final List<ChatAttachment> attachments;
   final String turnEconomyMode;
+  final String turnMode;
 
   String get preview {
     if (displayText.trim().isNotEmpty) {

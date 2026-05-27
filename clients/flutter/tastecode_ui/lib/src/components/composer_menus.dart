@@ -335,6 +335,8 @@ class _WorkflowModeMenu extends StatelessWidget {
 
 Color _workflowModeColor(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.plan:
+      return const Color(0xff60a5fa);
     case TasteCodeUIMode.design:
       return const Color(0xff8fd3ff);
     case TasteCodeUIMode.superpower:
@@ -354,6 +356,8 @@ Color _workflowModeColor(TasteCodeUIMode mode) {
 
 String _workflowModeDescription(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.plan:
+      return 'Research with search tools, inspect context, and return an implementation plan without edits.';
     case TasteCodeUIMode.design:
       return 'Design-first workspace and visual planning.';
     case TasteCodeUIMode.superpower:
@@ -704,8 +708,8 @@ class _ComposerMetaPill extends StatelessWidget {
             : lightMode
                 ? palette.neutralActive
                 : color;
-    final borderColor = Colors.transparent;
-    final backgroundColor = Colors.transparent;
+    const borderColor = Colors.transparent;
+    const backgroundColor = Colors.transparent;
     return Container(
       height: 24,
       constraints: const BoxConstraints(maxWidth: 210),

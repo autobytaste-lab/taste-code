@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/file_entry.dart';
 
 enum TasteCodeUIMode {
+  plan,
   design,
   defaultMode,
   gsd,
@@ -80,6 +81,8 @@ class GsdPlanningFileStatus {
 
 String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.plan:
+      return 'Plan';
     case TasteCodeUIMode.design:
       return 'Design';
     case TasteCodeUIMode.superpower:
@@ -103,6 +106,8 @@ String tasteCodeUIModeTooltip(TasteCodeUIMode mode) {
 
 IconData tasteCodeUIModeIcon(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.plan:
+      return Icons.manage_search_outlined;
     case TasteCodeUIMode.design:
       return Icons.design_services_outlined;
     case TasteCodeUIMode.superpower:
@@ -122,6 +127,8 @@ IconData tasteCodeUIModeIcon(TasteCodeUIMode mode) {
 
 TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
   switch (mode) {
+    case TasteCodeUIMode.plan:
+      return TasteCodeUIMode.design;
     case TasteCodeUIMode.design:
       return TasteCodeUIMode.defaultMode;
     case TasteCodeUIMode.defaultMode:
@@ -133,9 +140,9 @@ TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
     case TasteCodeUIMode.featureManager:
       return TasteCodeUIMode.pluginMcp;
     case TasteCodeUIMode.pluginMcp:
-      return TasteCodeUIMode.design;
+      return TasteCodeUIMode.plan;
     case TasteCodeUIMode.mcpConnect:
-      return TasteCodeUIMode.design;
+      return TasteCodeUIMode.plan;
   }
 }
 

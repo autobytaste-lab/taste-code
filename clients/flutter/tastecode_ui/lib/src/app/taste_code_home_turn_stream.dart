@@ -130,6 +130,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       displayText: displayText,
       attachments: attachments,
       turnEconomyMode: _turnEconomyMode,
+      turnMode: _uiMode.name,
     );
     _inputController.clear();
     _setHomeState(() {
@@ -327,6 +328,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           modelRoute: chat.modelRoute,
           attachments: queued.attachments,
           turnEconomyMode: queued.turnEconomyMode,
+          turnMode: queued.turnMode,
           resume: resume,
           afterSeq: lastSeq,
         )) {

@@ -432,6 +432,7 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 			}, nil
 		}
 	}
+	turnMode := webui.TurnModeFromContext(ctx)
 	if handled, message, err := handleDirectFileRequest(ctx, workspaceRoot, m.currentMode(), input); handled {
 		if err != nil && state.monitor != nil {
 			state.monitor.Error("webui.chat_direct_file_request_failed", err, "chat_id", chatID, "session_id", state.session.SessionID)
@@ -441,7 +442,11 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 			ContextWindow: tuiContextWindow(state.runtime, client.Model()),
 		}, err
 	}
-	result, err := runAssistantTurnFor(ctx, input, emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+	assistantOptions := m.AssistantTurnOptions
+	if isPlanTurnMode(turnMode) {
+		assistantOptions = assistantOptions.withAdditionalSystemPrompt(planTurnModeSystemPrompt)
+	}
+	result, err := runAssistantTurnFor(ctx, input, emit, state.runtime, state.monitor, state.session, assistantOptions)
 	if persistPluginAttachmentsOnLatestUserMessage(state.session, attachments) {
 		if saveErr := saveSessionWithRepository(state.repo, state.repoHandle, state.session); saveErr != nil && state.monitor != nil {
 			state.monitor.Error("webui.chat_plugin_attachments_save_failed", saveErr, "chat_id", chatID, "session_id", state.session.SessionID)
@@ -452,6 +457,36 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 
 // persistPluginAttachmentsOnLatestUserMessage implements the persist plugin attachments on
 // latest user message operation.
+
+func isPlanTurnMode(mode string) bool {
+	mode = strings.TrimSpace(strings.ToLower(mode))
+	return mode == "plan" || mode == "planmode" || mode == "plan_mode"
+}
+
+const planTurnModeSystemPrompt = `
+
+# Plan mode
+The current UI turn is in Plan mode. Use available read-only/search/context tools to inspect the codebase and gather relevant details before answering. Do not modify files, run write operations, apply patches, create commits, or start implementation work in this turn. Produce a concise, actionable implementation plan with the evidence you found, risks, and suggested verification steps. If the user explicitly asks you to implement while Plan mode is active, explain that this turn is planning-only and provide the plan instead.`
+
+func (options replAssistantTurnOptions) withAdditionalSystemPrompt(extra string) replAssistantTurnOptions {
+	extra = strings.TrimSpace(extra)
+	if extra == "" {
+		return options
+	}
+	baseProvider := options.SystemPrompt
+	options.SystemPrompt = func() string {
+		base := ""
+		if baseProvider != nil {
+			base = strings.TrimSpace(baseProvider())
+		}
+		if base == "" {
+			return extra
+		}
+		return base + "\n\n" + extra
+	}
+	return options
+}
+
 func persistPluginAttachmentsOnLatestUserMessage(sess *session.Session, attachments []webui.ChatAttachment) bool {
 	if sess == nil || len(attachments) == 0 {
 		return false
