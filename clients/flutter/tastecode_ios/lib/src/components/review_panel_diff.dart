@@ -388,7 +388,7 @@ class _SelectedArtifactNotice extends StatelessWidget {
               'No diff found for $path',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
+              style: const TextStyle(
                 color: _muted,
                 fontSize: 12,
                 fontWeight: _appFontWeight,

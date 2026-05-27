@@ -41,7 +41,9 @@ extension _TasteCodeIosMobileLeftSidebar on _TasteCodeIosHomeState {
               activeWorkspacePath: _activeMobileChatWorkspacePath,
               workspaces: _workspaceEntries,
               messages: List.unmodifiable(_messages),
-              historyByWorkspace: Map.unmodifiable(_chatHistoryByWorkspace),
+              historyByWorkspace: Map.unmodifiable(
+                _chatHistory.historyByWorkspace,
+              ),
               historyLoadingWorkspaces: Set.unmodifiable(
                 _chatHistoryLoadingWorkspaces,
               ),
@@ -155,11 +157,13 @@ class _IosLeftSidebarSheet extends StatelessWidget {
   final void Function(
     RuntimeWorkspaceEntry workspace,
     ProjectChatHistoryItem item,
-  ) onOpenHistory;
+  )
+  onOpenHistory;
   final void Function(
     RuntimeWorkspaceEntry workspace,
     ProjectChatHistoryItem item,
-  ) onArchiveHistory;
+  )
+  onArchiveHistory;
   final VoidCallback onOpenRuntime;
 
   @override
@@ -234,8 +238,9 @@ class _IosLeftSidebarSheet extends StatelessWidget {
                         _IosStandaloneChatRow(
                           selected: standaloneSelected,
                           hasMessages: standaloneHasMessages,
-                          messageCount:
-                              standaloneSelected ? messages.length : 0,
+                          messageCount: standaloneSelected
+                              ? messages.length
+                              : 0,
                           onTap: onSelectStandaloneChat,
                         ),
                         const SizedBox(height: 18),
@@ -252,20 +257,25 @@ class _IosLeftSidebarSheet extends StatelessWidget {
                           for (final workspace in workspaces) ...[
                             _IosProjectHistorySection(
                               workspace: workspace,
-                              selected: activeWorkspacePath.isNotEmpty &&
+                              selected:
+                                  activeWorkspacePath.isNotEmpty &&
                                   sameWorkspacePath(
                                     workspace.path,
                                     activeWorkspacePath,
                                   ),
                               messages: messages,
-                              history: historyByWorkspace[
-                                      normalizeWorkspacePath(workspace.path)] ??
+                              history:
+                                  historyByWorkspace[normalizeWorkspacePath(
+                                    workspace.path,
+                                  )] ??
                                   const [],
                               loading: historyLoadingWorkspaces.contains(
                                 normalizeWorkspacePath(workspace.path),
                               ),
-                              errorText: historyErrorByWorkspace[
-                                      normalizeWorkspacePath(workspace.path)] ??
+                              errorText:
+                                  historyErrorByWorkspace[normalizeWorkspacePath(
+                                    workspace.path,
+                                  )] ??
                                   '',
                               onSelectWorkspace: () =>
                                   onSelectWorkspace(workspace),
@@ -328,7 +338,8 @@ class _IosLeftSidebarRuntimeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final online = status.toLowerCase().contains('online') ||
+    final online =
+        status.toLowerCase().contains('online') ||
         status.toLowerCase().contains('ready') ||
         status.toLowerCase().contains('using');
     final provider = [
@@ -417,10 +428,7 @@ class _IosLeftSidebarStatusDot extends StatelessWidget {
       return SizedBox(
         width: _iosTinyIconSize,
         height: _iosTinyIconSize,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: color,
-        ),
+        child: CircularProgressIndicator(strokeWidth: 2, color: color),
       );
     }
     return Container(
@@ -513,8 +521,8 @@ class _IosStandaloneChatRow extends StatelessWidget {
     final subtitle = selected && messageCount > 0
         ? '$messageCount messages'
         : hasMessages
-            ? 'Saved standalone conversation'
-            : 'Chat without a project workspace';
+        ? 'Saved standalone conversation'
+        : 'Chat without a project workspace';
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -641,8 +649,10 @@ class _IosProjectHistorySection extends StatelessWidget {
             padding: const EdgeInsets.only(left: 34, top: 8, bottom: 6),
             child: Text(
               'History unavailable',
-              style:
-                  TextStyle(color: _red.withValues(alpha: 0.85), fontSize: 12),
+              style: TextStyle(
+                color: _red.withValues(alpha: 0.85),
+                fontSize: 12,
+              ),
             ),
           )
         else if (history.isEmpty && !hasCurrentChat)
@@ -669,8 +679,9 @@ class _IosProjectHistorySection extends StatelessWidget {
                     ? '${item.turnCount} turns'
                     : item.preview,
                 active: item.active,
-                archiveTooltip:
-                    item.running ? 'Chat is running' : 'Archive chat',
+                archiveTooltip: item.running
+                    ? 'Chat is running'
+                    : 'Archive chat',
                 onArchive: item.running ? null : () => onArchiveHistory(item),
                 onTap: () => onOpenHistory(item),
               ),

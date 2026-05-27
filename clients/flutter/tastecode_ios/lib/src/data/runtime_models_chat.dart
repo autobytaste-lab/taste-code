@@ -98,13 +98,17 @@ bool chatVisibleInProjectHistory(ChatConversation chat) {
   return !chat.isReusableEmptyChat;
 }
 
+String normalizeChatHistoryId(String value) => value.trim();
+
 List<ProjectChatHistoryItem> filterArchivedChatHistory(
   Iterable<ProjectChatHistoryItem> history,
   Set<String> archivedIds,
 ) {
+  final normalizedArchivedIds = archivedIds.map(normalizeChatHistoryId).toSet();
   return dedupeProjectChatHistory([
     for (final item in history)
-      if (!archivedIds.contains(item.chatId.trim())) item,
+      if (!normalizedArchivedIds.contains(normalizeChatHistoryId(item.chatId)))
+        item,
   ]);
 }
 
@@ -114,7 +118,7 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
   final seen = <String>{};
   final deduped = <ProjectChatHistoryItem>[];
   for (final item in history) {
-    final id = item.chatId.trim();
+    final id = normalizeChatHistoryId(item.chatId);
     if (id.isEmpty || !seen.add(id)) {
       continue;
     }
@@ -125,28 +129,28 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
 
 class ConversationElement {
   ConversationElement.text(String text)
-      : kind = ConversationElementKind.text,
-        toolKey = '',
-        _textBuffer = StringBuffer(text),
-        _textCache = text,
-        tool = null,
-        ask = null;
+    : kind = ConversationElementKind.text,
+      toolKey = '',
+      _textBuffer = StringBuffer(text),
+      _textCache = text,
+      tool = null,
+      ask = null;
 
   ConversationElement.tool(RuntimeTool value)
-      : kind = ConversationElementKind.tool,
-        toolKey = value.key,
-        _textBuffer = StringBuffer(),
-        _textCache = '',
-        tool = value,
-        ask = null;
+    : kind = ConversationElementKind.tool,
+      toolKey = value.key,
+      _textBuffer = StringBuffer(),
+      _textCache = '',
+      tool = value,
+      ask = null;
 
   ConversationElement.ask(RuntimeAsk value)
-      : kind = ConversationElementKind.ask,
-        toolKey = '',
-        _textBuffer = StringBuffer(),
-        _textCache = '',
-        tool = null,
-        ask = value;
+    : kind = ConversationElementKind.ask,
+      toolKey = '',
+      _textBuffer = StringBuffer(),
+      _textCache = '',
+      tool = null,
+      ask = value;
 
   final ConversationElementKind kind;
   final String toolKey;
@@ -176,22 +180,24 @@ class ChatMessage {
     String text, {
     DateTime? startedAt,
     List<ChatAttachment> attachments = const [],
-  })  : role = MessageRole.user,
-        attachments = List<ChatAttachment>.unmodifiable(attachments),
-        _textBuffer = StringBuffer(text),
-        _textCache = text,
-        turnDone = true,
-        startedAt = startedAt ?? DateTime.now() {
+  }) : role = MessageRole.user,
+       attachments = List<ChatAttachment>.unmodifiable(attachments),
+       _textBuffer = StringBuffer(text),
+       _textCache = text,
+       turnDone = true,
+       startedAt = startedAt ?? DateTime.now() {
     completedAt = this.startedAt;
   }
 
-  ChatMessage.assistant(String text,
-      {this.turnDone = true, DateTime? startedAt})
-      : role = MessageRole.assistant,
-        attachments = const [],
-        _textBuffer = StringBuffer(text),
-        _textCache = text,
-        startedAt = startedAt ?? DateTime.now() {
+  ChatMessage.assistant(
+    String text, {
+    this.turnDone = true,
+    DateTime? startedAt,
+  }) : role = MessageRole.assistant,
+       attachments = const [],
+       _textBuffer = StringBuffer(text),
+       _textCache = text,
+       startedAt = startedAt ?? DateTime.now() {
     if (turnDone) {
       completedAt = this.startedAt;
     }
