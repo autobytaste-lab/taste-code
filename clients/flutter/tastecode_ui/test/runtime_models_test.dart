@@ -7,6 +7,43 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  group('team monitor workforce events', () {
+    test('parses raw monitor SSE agent events as workforce deltas', () {
+      final event = RuntimeEvent.fromSseFrame(
+        'event: agent.activity_changed\n'
+        'data: {"type":"agent.activity_changed","team_id":"team-1","agent_id":"agent-1","timestamp":"2026-05-26T12:00:00Z","payload":{"activity":"editing runtime_models.dart","responsibility":"ui","model":"gpt-5.1"}}\n',
+      );
+
+      expect(event.type, 'agent.activity_changed');
+      final workforce = event.workforce;
+      expect(workforce, isNotNull);
+      expect(workforce!.source, 'team-monitor');
+      expect(workforce.agents, hasLength(1));
+      expect(workforce.agents.single.agentId, 'agent-1');
+      expect(workforce.agents.single.teamId, 'team-1');
+      expect(workforce.agents.single.status, 'running');
+      expect(workforce.agents.single.displayActivity,
+          'editing runtime_models.dart');
+      expect(workforce.agents.single.laneEvents.single.name,
+          'agent.activity_changed');
+    });
+
+    test('parses raw monitor SSE team events as workforce deltas', () {
+      final event = RuntimeEvent.fromSseFrame(
+        'event: team.completed\n'
+        'data: {"type":"team.completed","team_id":"team-1","timestamp":"2026-05-26T12:00:00Z","payload":{"summary":"merged 2 branches"}}\n',
+      );
+
+      final workforce = event.workforce;
+      expect(workforce, isNotNull);
+      expect(workforce!.teams, hasLength(1));
+      expect(workforce.teams.single.teamId, 'team-1');
+      expect(workforce.teams.single.status, 'completed');
+      expect(workforce.teams.single.orchestration.displayText,
+          'merged 2 branches');
+    });
+  });
+
   group('workspace settings active runtime', () {
     test('serializes provider model fetch endpoint options', () {
       final request = RuntimeProviderModelFetchRequest(
@@ -119,6 +156,216 @@ void main() {
       updatedAt: updatedAt,
     );
   }
+
+  group('workforce chat update gating', () {
+    RuntimeWorkforce workforce() => RuntimeWorkforce.fromJson({
+          'source': 'workforce',
+          'teams': [
+            {'teamId': 'team-1', 'name': 'Team 1', 'status': 'running'},
+          ],
+        });
+
+    test('busy chat accepts first subscribed workforce update', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..busy = true
+        ..activeAssistant = ChatMessage.assistant('');
+
+      expect(chatHasWorkforceTracking(chat), isFalse);
+      expect(
+        shouldApplyWorkforceUpdateToChat(
+          chat: chat,
+          workforce: workforce(),
+        ),
+        isTrue,
+      );
+      expect(
+        shouldApplyStreamedWorkforceToChat(
+          chat: chat,
+          workforce: workforce(),
+        ),
+        isTrue,
+      );
+    });
+
+    test('idle chat without workforce ignores ambient subscribed updates', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+
+      expect(
+        shouldApplyWorkforceUpdateToChat(
+          chat: chat,
+          workforce: workforce(),
+        ),
+        isFalse,
+      );
+    });
+
+    test('active workforce keeps chat live after parent turn finishes', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('')
+        ..status = 'ready';
+      chat.activeAssistant!.workforce = workforce();
+
+      expect(chat.busy, isFalse);
+      expect(chat.hasLiveWork, isTrue);
+      expect(chatHasWorkforceTracking(chat), isTrue);
+      expect(
+        shouldApplyWorkforceUpdateToChat(
+          chat: chat,
+          workforce: workforce(),
+        ),
+        isTrue,
+      );
+    });
+
+    test('terminal workforce allows chat live state to clear', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+      chat.activeAssistant!.workforce = RuntimeWorkforce.fromJson({
+        'source': 'workforce',
+        'teams': [
+          {'teamId': 'team-1', 'name': 'Team 1', 'status': 'completed'},
+        ],
+      });
+
+      expect(chat.hasLiveWork, isFalse);
+      expect(chatHasWorkforceTracking(chat), isTrue);
+    });
+
+    test('snapshot updates are scoped to tracked team ids', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+      chat.activeAssistant!.workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_create',
+        'teams': [
+          {
+            'teamId': 'team-1',
+            'name': 'Tracked Team',
+            'status': 'running',
+            'agents': [
+              {'agentId': 'agent-1', 'status': 'running'},
+            ],
+          },
+        ],
+      });
+
+      final scoped = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: RuntimeWorkforce.fromJson({
+          'source': 'snapshot',
+          'teams': [
+            {
+              'teamId': 'team-1',
+              'name': 'Tracked Team',
+              'status': 'running',
+              'agents': [
+                {'agentId': 'agent-1', 'status': 'running'},
+              ],
+            },
+            {
+              'teamId': 'team-2',
+              'name': 'Other Team',
+              'status': 'running',
+              'agents': [
+                {'agentId': 'agent-2', 'status': 'running'},
+              ],
+            },
+          ],
+        }),
+      );
+
+      expect(scoped.teams.map((team) => team.teamId), ['team-1']);
+      expect(scoped.totalAgents, 1);
+      expect(
+        shouldApplyWorkforceUpdateToChat(chat: chat, workforce: scoped),
+        isTrue,
+      );
+    });
+
+    test('direct workforce events can seed an idle chat', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+      final direct = RuntimeWorkforce.fromJson({
+        'source': 'team_get',
+        'teams': [
+          {'teamId': 'team-1', 'name': 'Team 1', 'status': 'running'},
+        ],
+      });
+
+      expect(chat.busy, isFalse);
+      expect(chatHasWorkforceTracking(chat), isFalse);
+      expect(
+        shouldApplyStreamedWorkforceToChat(chat: chat, workforce: direct),
+        isTrue,
+      );
+    });
+  });
+
+  group('workforce status normalization', () {
+    test('success variants are terminal completed statuses', () {
+      for (final status in ['success', 'succeeded', 'successful']) {
+        final agent = RuntimeWorkforceAgent.fromJson({
+          'agentId': 'agent-$status',
+          'status': status,
+        });
+        expect(agent.status, 'success');
+        expect(agent.isTerminal, isTrue);
+        expect(isCompletedWorkforceStatus(agent.status), isTrue);
+      }
+    });
+
+    test('summary counts canonical completed and failed statuses', () {
+      final summary = RuntimeWorkforceSummary.fromAgents([
+        RuntimeWorkforceAgent.fromJson({
+          'agentId': 'agent-success',
+          'status': 'succeeded',
+        }),
+        RuntimeWorkforceAgent.fromJson({
+          'agentId': 'agent-done',
+          'status': 'done',
+        }),
+        RuntimeWorkforceAgent.fromJson({
+          'agentId': 'agent-error',
+          'status': 'error',
+        }),
+        RuntimeWorkforceAgent.fromJson({
+          'agentId': 'agent-running',
+          'status': 'in-progress',
+        }),
+      ]);
+
+      expect(summary.completed, 2);
+      expect(summary.failed, 1);
+      expect(summary.running, 1);
+      expect(summary.unknown, 0);
+    });
+    test('parses conversation lines from structured maps and JSON strings', () {
+      final agent = RuntimeWorkforceAgent.fromJson({
+        'agentId': 'agent-conversation',
+        'status': 'failed',
+        'conversation': [
+          {'role': 'user', 'text': 'delegated prompt'},
+          jsonEncode({
+            'role': 'error',
+            'text': 'Agent failed: send stream message: stream error',
+          }),
+        ],
+        'full_conversation': [
+          jsonEncode({'Role': 'assistant', 'Text': 'clean assistant text'}),
+        ],
+      });
+
+      expect(agent.conversation, hasLength(2));
+      expect(agent.conversation.last.role, 'error');
+      expect(
+        agent.conversation.last.text,
+        'Agent failed: send stream message: stream error',
+      );
+      expect(agent.conversation.last.text, isNot(contains('{"role"')));
+      expect(agent.detailConversation.single.role, 'assistant');
+      expect(agent.detailConversation.single.text, 'clean assistant text');
+    });
+  });
 
   group('project chat history latest activity', () {
     test('local chat summary preview and updatedAt use latest message', () {
@@ -878,6 +1125,8 @@ Selected browser element context:
                 'status': 'running',
                 'current_activity': 'editing conversation_workforce.dart',
                 'derived_state': 'working',
+                'OutputFile': '/tmp/tastecode/builder.md',
+                'ManifestFile': '/tmp/tastecode/builder.json',
                 'lane_events': [
                   {
                     'name': 'tool_call',
@@ -918,6 +1167,8 @@ Selected browser element context:
       final live = team.agents.first;
       expect(live.activity, 'editing conversation_workforce.dart');
       expect(live.displayActivity, 'editing conversation_workforce.dart');
+      expect(live.outputFile, '/tmp/tastecode/builder.md');
+      expect(live.manifestFile, '/tmp/tastecode/builder.json');
       expect(live.laneEvents.single.isToolCall, isTrue);
       expect(live.laneEvents.single.displayTitle, 'tool: edit_file');
       expect(live.laneEvents.single.displayDetail, 'patching card rows');
@@ -927,6 +1178,38 @@ Selected browser element context:
       expect(fallback.displayActivity, 'preparing focused widget coverage');
       expect(workforce.activeAgents.map((agent) => agent.agentId),
           ['agent_live', 'agent_fallback']);
+    });
+
+    test('tracked team keeps top-level child agents from ledger snapshots', () {
+      final tracked = RuntimeWorkforce.fromJson({
+        'source': 'team_create',
+        'teams': [
+          {'team_id': 'team_live', 'name': 'Live Team', 'status': 'running'},
+        ],
+      });
+      final snapshot = RuntimeWorkforce.fromJson({
+        'source': 'work-ledger',
+        'teams': [
+          {'team_id': 'team_live', 'name': 'Live Team', 'status': 'running'},
+        ],
+        'agents': [
+          {
+            'agent_id': 'late_agent',
+            'team_id': 'team_live',
+            'status': 'running',
+            'current_activity': 'reading files',
+          },
+        ],
+      });
+
+      final filtered = snapshot.filterToTracked(tracked);
+
+      expect(filtered.teams.single.teamId, 'team_live');
+      expect(filtered.agents.single.agentId, 'late_agent');
+      expect(filtered.agents.single.teamId, 'team_live');
+      expect(filtered.agents.single.displayActivity, 'reading files');
+      expect(
+          filtered.activeAgents.map((agent) => agent.agentId), ['late_agent']);
     });
 
     test('blocker objects produce friendly failed agent state', () {
@@ -1294,6 +1577,34 @@ Selected browser element context:
         assistantVisibleStreamingText('First paragraph.\r\rSecond streaming'),
         'First paragraph.\r\r',
       );
+    });
+  });
+
+  group('assistantStreamingTextBufferSplit', () {
+    test('holds incomplete prose until a complete sentence is available', () {
+      final incomplete =
+          assistantStreamingTextBufferSplit('Partial streaming fragment');
+
+      expect(incomplete.releasableText, '');
+      expect(incomplete.heldText, 'Partial streaming fragment');
+    });
+
+    test('releases complete sentences and keeps unfinished tail buffered', () {
+      const text = 'First sentence is complete. Tail is still streaming';
+      final split = assistantStreamingTextBufferSplit(text);
+
+      expect(split.releasableText, 'First sentence is complete. ');
+      expect(split.heldText, 'Tail is still streaming');
+    });
+
+    test('force releases the full buffer for terminal stream events', () {
+      final split = assistantStreamingTextBufferSplit(
+        'Partial terminal fragment',
+        force: true,
+      );
+
+      expect(split.releasableText, 'Partial terminal fragment');
+      expect(split.heldText, '');
     });
   });
 

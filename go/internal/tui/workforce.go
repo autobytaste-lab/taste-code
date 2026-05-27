@@ -146,21 +146,25 @@ func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus
 		return BubbleREPLAgentStatus{}
 	}
 	return BubbleREPLAgentStatus{
-		AgentID:        workforceStringField(payload, "agent_id", "agentId", "id"),
-		Name:           workforceStringField(payload, "name"),
-		Status:         workforceStringField(payload, "status", "derivedState", "derived_state"),
-		Activity:       workforceStringField(payload, "current_activity", "currentActivity", "activity"),
-		Responsibility: workforceStringField(payload, "responsibility"),
-		Model:          workforceStringField(payload, "model"),
-		Provider:       workforceStringField(payload, "provider"),
-		WorkspaceMode:  workforceStringField(payload, "workspace_mode", "workspaceMode"),
-		OutputFile:     workforceStringField(payload, "output_file", "outputFile"),
-		ManifestFile:   workforceStringField(payload, "manifest_file", "manifestFile"),
-		Error:          workforceStringField(payload, "error", "err"),
-		Blocker:        workforceBlockerText(payload["current_blocker"], payload["currentBlocker"], payload["blocker"]),
-		DerivedState:   workforceStringField(payload, "derived_state", "derivedState"),
-		ResultSummary:  workforceStringField(payload, "result_summary", "resultSummary", "summary", "result"),
-		Conversation:   workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
+		AgentID:          workforceStringField(payload, "agent_id", "agentId", "id"),
+		TeamID:           workforceStringField(payload, "team_id", "teamId"),
+		Name:             workforceStringField(payload, "name"),
+		Status:           workforceStringField(payload, "status", "derivedState", "derived_state"),
+		Activity:         workforceStringField(payload, "current_activity", "currentActivity", "activity"),
+		Responsibility:   workforceStringField(payload, "responsibility"),
+		Model:            workforceStringField(payload, "model"),
+		Provider:         workforceStringField(payload, "provider"),
+		WorkspaceMode:    workforceStringField(payload, "workspace_mode", "workspaceMode"),
+		OutputFile:       workforceStringField(payload, "output_file", "outputFile"),
+		ManifestFile:     workforceStringField(payload, "manifest_file", "manifestFile"),
+		Error:            workforceStringField(payload, "error", "err"),
+		Blocker:          workforceBlockerText(payload["current_blocker"], payload["currentBlocker"], payload["blocker"]),
+		DerivedState:     workforceStringField(payload, "derived_state", "derivedState"),
+		ResultSummary:    workforceStringField(payload, "result_summary", "resultSummary", "summary", "result"),
+		ResultDetail:     workforceStringField(payload, "result_detail", "resultDetail", "full_result", "fullResult"),
+		Conversation:     workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
+		FullConversation: workforceConversationLines(payload["full_conversation"], payload["fullConversation"], payload["FullConversation"]),
+		LaneEvents:       workforceLaneEvents(payload["lane_events"], payload["laneEvents"], payload["LaneEvents"]),
 	}
 }
 
@@ -257,6 +261,7 @@ func normalizeWorkforceTeamOrchestration(orchestration BubbleREPLTeamOrchestrati
 // normalizeWorkforceAgent implements the normalize workforce agent operation.
 func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus {
 	agent.AgentID = strings.TrimSpace(agent.AgentID)
+	agent.TeamID = strings.TrimSpace(agent.TeamID)
 	agent.Name = strings.TrimSpace(agent.Name)
 	agent.Status = normalizeWorkforceStatus(agent.Status)
 	agent.Activity = strings.TrimSpace(agent.Activity)
@@ -270,7 +275,10 @@ func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus 
 	agent.Blocker = strings.TrimSpace(agent.Blocker)
 	agent.DerivedState = strings.TrimSpace(agent.DerivedState)
 	agent.ResultSummary = strings.TrimSpace(agent.ResultSummary)
-	agent.Conversation = normalizeWorkforceConversation(agent.Conversation)
+	agent.ResultDetail = strings.TrimSpace(agent.ResultDetail)
+	agent.Conversation = normalizeWorkforceConversation(agent.Conversation, 6)
+	agent.FullConversation = normalizeWorkforceConversation(agent.FullConversation, 200)
+	agent.LaneEvents = normalizeWorkforceLaneEvents(agent.LaneEvents)
 	if agent.Error != "" {
 		agent.Status = "failed"
 	} else if agent.Status == "" && agent.DerivedState != "" {
@@ -756,7 +764,7 @@ func workforceConversationLines(values ...interface{}) []BubbleREPLAgentConversa
 				}
 			}
 			if len(lines) > 0 {
-				return normalizeWorkforceConversation(lines)
+				return normalizeWorkforceConversation(lines, 6)
 			}
 		case []string:
 			lines := make([]BubbleREPLAgentConversationLine, 0, len(typed))
@@ -766,7 +774,7 @@ func workforceConversationLines(values ...interface{}) []BubbleREPLAgentConversa
 				}
 			}
 			if len(lines) > 0 {
-				return normalizeWorkforceConversation(lines)
+				return normalizeWorkforceConversation(lines, 6)
 			}
 		}
 	}
@@ -798,11 +806,13 @@ func workforceBlockerText(values ...interface{}) string {
 }
 
 // normalizeWorkforceConversation implements the normalize workforce conversation operation.
-func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine) []BubbleREPLAgentConversationLine {
+func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine, maxLines int) []BubbleREPLAgentConversationLine {
 	if len(lines) == 0 {
 		return nil
 	}
-	const maxLines = 6
+	if maxLines <= 0 {
+		maxLines = 6
+	}
 	out := make([]BubbleREPLAgentConversationLine, 0, min(maxLines, len(lines)))
 	for _, line := range lines {
 		role := strings.TrimSpace(line.Role)
@@ -814,6 +824,62 @@ func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine) []B
 		if len(out) >= maxLines {
 			break
 		}
+	}
+	return out
+}
+
+// workforceLaneEvents implements the workforce lane events operation.
+func workforceLaneEvents(values ...interface{}) []BubbleREPLLaneEvent {
+	for _, value := range values {
+		switch typed := value.(type) {
+		case []BubbleREPLLaneEvent:
+			if len(typed) > 0 {
+				return normalizeWorkforceLaneEvents(typed)
+			}
+		case []interface{}:
+			events := make([]BubbleREPLLaneEvent, 0, len(typed))
+			for _, item := range typed {
+				switch event := item.(type) {
+				case string:
+					if detail := strings.TrimSpace(event); detail != "" {
+						events = append(events, BubbleREPLLaneEvent{Detail: detail})
+					}
+				case map[string]interface{}:
+					events = append(events, BubbleREPLLaneEvent{
+						Name:   workforceStringField(event, "name", "event", "type"),
+						At:     workforceStringField(event, "at", "time", "timestamp"),
+						Detail: workforceStringField(event, "detail", "message", "activity", "text"),
+						Data:   event,
+					})
+				}
+			}
+			if len(events) > 0 {
+				return normalizeWorkforceLaneEvents(events)
+			}
+		}
+	}
+	return nil
+}
+
+// normalizeWorkforceLaneEvents implements the normalize workforce lane events operation.
+func normalizeWorkforceLaneEvents(events []BubbleREPLLaneEvent) []BubbleREPLLaneEvent {
+	if len(events) == 0 {
+		return nil
+	}
+	const maxEvents = 20
+	start := 0
+	if len(events) > maxEvents {
+		start = len(events) - maxEvents
+	}
+	out := make([]BubbleREPLLaneEvent, 0, len(events)-start)
+	for _, event := range events[start:] {
+		event.Name = strings.TrimSpace(event.Name)
+		event.At = strings.TrimSpace(event.At)
+		event.Detail = strings.Join(strings.Fields(strings.TrimSpace(event.Detail)), " ")
+		if event.Name == "" && event.At == "" && event.Detail == "" && len(event.Data) == 0 {
+			continue
+		}
+		out = append(out, event)
 	}
 	return out
 }

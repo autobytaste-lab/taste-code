@@ -61,6 +61,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   void _flushPendingAssistantText({
     ChatConversation? chat,
     bool activeTurnOnly = false,
+    bool force = false,
   }) {
     if (_pendingAssistantText.isEmpty) {
       _streamTextFlushTimer?.cancel();
@@ -71,18 +72,31 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     _streamTextFlushTimer = null;
     final targetChatID = chat?.id;
     final entries = <MapEntry<String, String>>[];
+    var skippedNonTarget = false;
     for (final entry in _pendingAssistantText.entries.toList()) {
       if (targetChatID != null && entry.key != targetChatID) {
+        skippedNonTarget = true;
         continue;
       }
       final text = entry.value.toString();
-      if (text.isNotEmpty) {
-        entries.add(MapEntry(entry.key, text));
+      if (text.isEmpty) {
+        _pendingAssistantText.remove(entry.key);
+        continue;
       }
-      _pendingAssistantText.remove(entry.key);
+      final split = assistantStreamingTextBufferSplit(text, force: force);
+      if (split.releasableText.isEmpty) {
+        continue;
+      }
+      entries.add(MapEntry(entry.key, split.releasableText));
+      if (split.heldText.isEmpty) {
+        _pendingAssistantText.remove(entry.key);
+      } else {
+        _pendingAssistantText[entry.key] = StringBuffer()
+          ..write(split.heldText);
+      }
     }
     if (entries.isEmpty) {
-      if (_pendingAssistantText.isNotEmpty) {
+      if (skippedNonTarget) {
         _scheduleAssistantTextFlush();
       }
       return;
@@ -136,7 +150,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (shouldScrollActive) {
       _scrollToBottomForStreamingOutput();
     }
-    if (_pendingAssistantText.isNotEmpty) {
+    if (skippedNonTarget) {
       _scheduleAssistantTextFlush();
     }
   }
@@ -145,7 +159,11 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (!_pendingAssistantText.containsKey(chat.id)) {
       return;
     }
-    _flushPendingAssistantText(chat: chat, activeTurnOnly: false);
+    _flushPendingAssistantText(
+      chat: chat,
+      activeTurnOnly: false,
+      force: true,
+    );
   }
 
   Future<void> _answerAsk(RuntimeAsk ask, String answer) async {

@@ -1,15 +1,240 @@
 package webui
 
 import (
+	"bufio"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
+
+// TestWorkforceCurrentFallsBackToWorkLedger verifies the Flutter-facing workforce endpoint
+// returns durable team and child-agent activity when no in-memory TUI workforce exists.
+func TestWorkforceCurrentFallsBackToWorkLedger(t *testing.T) {
+	workspace := t.TempDir()
+	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
+	restore := workledger.SetDefaultForTest(ledger)
+	defer restore()
+	if _, err := workledger.Append(workledger.Event{
+		Type:          "team.created",
+		WorkspaceRoot: workspace,
+		TeamID:        "team1",
+		Status:        "running",
+		Message:       "team created",
+		Data: map[string]any{
+			"name":        "Team One",
+			"agent_count": 1,
+			"agent_ids":   []string{"agent1"},
+		},
+	}); err != nil {
+		t.Fatalf("append team event: %v", err)
+	}
+	if _, err := workledger.Append(workledger.Event{
+		Type:          "lane.running",
+		WorkspaceRoot: workspace,
+		TeamID:        "team1",
+		AgentID:       "agent1",
+		Status:        "running",
+		Message:       "reading files",
+		Data: map[string]any{
+			"name":             "Research Lane",
+			"responsibility":   "research",
+			"current_activity": "reading files",
+			"model":            "gpt-test",
+			"provider":         "test-provider",
+		},
+	}); err != nil {
+		t.Fatalf("append lane event: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+	req := httptest.NewRequest(http.MethodGet, "/api/workforce?workspaceRoot="+workspace, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var response workforceDTO
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Source != "work-ledger" {
+		t.Fatalf("source = %q body=%s", response.Source, rec.Body.String())
+	}
+	if len(response.Teams) != 1 || response.Teams[0].TeamID != "team1" || response.Teams[0].Name != "Team One" {
+		t.Fatalf("unexpected teams: %#v", response.Teams)
+	}
+	if len(response.Teams[0].Agents) != 1 {
+		t.Fatalf("expected nested child agent, got %#v", response.Teams[0].Agents)
+	}
+	agent := response.Teams[0].Agents[0]
+	if agent.AgentID != "agent1" || agent.TeamID != "team1" || agent.Status != "running" || agent.Activity != "reading files" || agent.Responsibility != "research" {
+		t.Fatalf("unexpected child agent: %#v", agent)
+	}
+	if len(agent.LaneEvents) != 1 || agent.LaneEvents[0].Name != "lane.running" || agent.LaneEvents[0].Detail != "reading files" {
+		t.Fatalf("unexpected lane events: %#v", agent.LaneEvents)
+	}
+}
+
+// TestWorkforceEventsStreamPublishesUpdatedChildAgentActivity verifies the Flutter-facing
+// workforce SSE API emits fresh child-agent activity instead of leaving the UI stuck on queued.
+func TestWorkforceEventsStreamPublishesUpdatedChildAgentActivity(t *testing.T) {
+	workspace := t.TempDir()
+	previousInterval := workforcePubSubInterval
+	workforcePubSubInterval = 10 * time.Millisecond
+	t.Cleanup(func() { workforcePubSubInterval = previousInterval })
+
+	var mu sync.Mutex
+	status := "queued"
+	activity := "queued"
+	provider := func() *tui.BubbleREPLWorkforceEvent {
+		mu.Lock()
+		defer mu.Unlock()
+		agent := tui.BubbleREPLAgentStatus{
+			AgentID:        "agent-builder",
+			TeamID:         "team-live",
+			Name:           "Builder",
+			Status:         status,
+			Activity:       activity,
+			Responsibility: "implement",
+			Provider:       "openai",
+			Model:          "gpt-test",
+			LaneEvents: []tui.BubbleREPLLaneEvent{{
+				Name:   "activity",
+				At:     "2026-05-26T12:00:00Z",
+				Detail: activity,
+			}},
+		}
+		summary := tui.BubbleREPLTeamSummary{Unknown: 1}
+		if status == "running" {
+			summary = tui.BubbleREPLTeamSummary{Running: 1}
+		}
+		return &tui.BubbleREPLWorkforceEvent{
+			Source: "test-provider",
+			Teams: []tui.BubbleREPLTeamStatus{{
+				TeamID:     "team-live",
+				Name:       "Live Team",
+				Status:     "running",
+				TaskCount:  1,
+				AgentCount: 1,
+				Summary:    summary,
+				Agents:     []tui.BubbleREPLAgentStatus{agent},
+			}},
+		}
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, WorkforceStatus: provider})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/workforce/events?workspaceRoot="+workspace, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	readWorkforce := func(wantActivity string) streamEvent {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		lines := make(chan string, 1)
+		go func() {
+			for scanner.Scan() {
+				line := scanner.Text()
+				if strings.HasPrefix(line, "data: ") {
+					lines <- strings.TrimPrefix(line, "data: ")
+					return
+				}
+			}
+			lines <- ""
+		}()
+		for {
+			select {
+			case raw := <-lines:
+				if raw == "" {
+					t.Fatalf("stream ended before activity %q", wantActivity)
+				}
+				var event streamEvent
+				if err := json.Unmarshal([]byte(raw), &event); err != nil {
+					t.Fatalf("decode SSE data %q: %v", raw, err)
+				}
+				if event.Type == "workforce" && event.Workforce != nil && len(event.Workforce.Teams) == 1 &&
+					len(event.Workforce.Teams[0].Agents) == 1 && event.Workforce.Teams[0].Agents[0].Activity == wantActivity {
+					return event
+				}
+				go func() {
+					for scanner.Scan() {
+						line := scanner.Text()
+						if strings.HasPrefix(line, "data: ") {
+							lines <- strings.TrimPrefix(line, "data: ")
+							return
+						}
+					}
+					lines <- ""
+				}()
+			case <-deadline:
+				t.Fatalf("timed out waiting for activity %q", wantActivity)
+			}
+		}
+	}
+
+	initial := readWorkforce("queued")
+	if got := initial.Workforce.Teams[0].Agents[0].Status; got != "queued" {
+		t.Fatalf("initial status = %q", got)
+	}
+	mu.Lock()
+	status = "running"
+	activity = "using tool: read_file"
+	mu.Unlock()
+	updated := readWorkforce("using tool: read_file")
+	agent := updated.Workforce.Teams[0].Agents[0]
+	if agent.Status != "running" || len(agent.LaneEvents) != 1 || agent.LaneEvents[0].Detail != "using tool: read_file" {
+		t.Fatalf("updated agent did not include live status/activity/lane event: %#v", agent)
+	}
+}
+
+// TestWorkforceFromLedgerSnapshotKeepsAgentWithUnknownTeam verifies child-agent activity is
+// still exposed when a filtered/replayed ledger contains a lane event but not its team event.
+func TestWorkforceFromLedgerSnapshotKeepsAgentWithUnknownTeam(t *testing.T) {
+	workforce := workforceFromLedgerSnapshot(workledger.Snapshot{
+		Agents: []workledger.AgentSnapshot{{
+			AgentID:       "agent1",
+			TeamID:        "team1",
+			Status:        "running",
+			Message:       "still running",
+			LastEventType: "lane.running",
+			Data: map[string]any{
+				"name":             "Worker Lane",
+				"current_activity": "still running",
+			},
+		}},
+	})
+	if workforce == nil {
+		t.Fatal("expected workforce DTO")
+	}
+	if len(workforce.Teams) != 0 {
+		t.Fatalf("expected no teams, got %#v", workforce.Teams)
+	}
+	if len(workforce.Agents) != 1 {
+		t.Fatalf("expected standalone agent, got %#v", workforce.Agents)
+	}
+	agent := workforce.Agents[0]
+	if agent.AgentID != "agent1" || agent.TeamID != "team1" || agent.Status != "running" || agent.Activity != "still running" {
+		t.Fatalf("unexpected standalone agent: %#v", agent)
+	}
+}
 
 // TestWorkforceEventsReplayReadsWorkLedger verifies the behavior covered by workforce events
 // replay reads work ledger.

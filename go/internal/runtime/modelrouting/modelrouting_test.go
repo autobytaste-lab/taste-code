@@ -39,6 +39,26 @@ func TestLoadRegistryIncludesImplicitAndConfiguredModels(t *testing.T) {
 	}
 }
 
+func TestLoadRegistryTreatsProviderDefaultProfileAsLegacyNoop(t *testing.T) {
+	cfg := routingTestConfig()
+	cfg.FeatureConfig.Providers["codex"] = config.ProviderEndpointConfig{
+		Type:    "openai",
+		BaseURL: "https://chatgpt.com/backend-api/codex",
+		Auth:    "oauth",
+	}
+	cfg.FeatureConfig.AgentModelRouting.DefaultProfile = "codex"
+
+	reg, diagnostics := LoadRegistry(cfg)
+	if reg.DefaultID != "default" {
+		t.Fatalf("DefaultID = %q, want implicit default", reg.DefaultID)
+	}
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Field == "agentModelRouting.defaultProfile" {
+			t.Fatalf("unexpected defaultProfile diagnostic for provider id: %+v", diagnostic)
+		}
+	}
+}
+
 // TestResolveRoutesResponsibilitiesToConfiguredModels verifies the behavior covered by resolve
 // routes responsibilities to configured models.
 func TestResolveRoutesResponsibilitiesToConfiguredModels(t *testing.T) {

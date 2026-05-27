@@ -79,6 +79,7 @@ type Config struct {
 	ContextMax              uint32
 	WorkforceStatus         func() *tui.BubbleREPLWorkforceEvent
 	WorkforceTeamCompleted  func(workspaceRoot string, team tui.BubbleREPLTeamStatus)
+	TeamMonitorBroker       *runtimepkg.TeamMonitorBroker
 	SuperpowerStatus        func() runtimepkg.SuperpowerPublicStatus
 	SetSuperpower           func(runtimepkg.SuperpowerState)
 	SuperpowerStatusForChat func(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus

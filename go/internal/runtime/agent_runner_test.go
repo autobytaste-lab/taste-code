@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -33,6 +34,95 @@ func installStubAgentRunner(t *testing.T) {
 		wg.Wait()
 		restore()
 	})
+}
+
+// TestAgentManifestIncrementalUpdatesPreserveLatestDiskFields verifies runner-side
+// activity and lane-event saves merge with the latest manifest on disk instead of
+// clobbering concurrent heartbeat/status updates from a stale in-memory copy.
+func TestAgentManifestIncrementalUpdatesPreserveLatestDiskFields(t *testing.T) {
+	tmp := t.TempDir()
+	manifestFile := filepath.Join(tmp, "agents", "agent-race.json")
+	if err := os.MkdirAll(filepath.Dir(manifestFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	initialHeartbeat := "2026-01-01T00:00:00Z"
+	latestHeartbeat := "2026-01-01T00:00:05Z"
+	stale := &tools.AgentOutput{
+		AgentID:         "agent-race",
+		Status:          "running",
+		DerivedState:    "queued",
+		CurrentActivity: "queued",
+		HeartbeatAt:     &initialHeartbeat,
+		ManifestFile:    manifestFile,
+	}
+	latest := *stale
+	latest.DerivedState = "running"
+	latest.CurrentActivity = "thinking"
+	latest.HeartbeatAt = &latestHeartbeat
+	latest.LaneEvents = []tools.LaneEvent{{Name: "heartbeat", At: latestHeartbeat}}
+	if err := tools.SaveAgentManifest(&latest); err != nil {
+		t.Fatal(err)
+	}
+
+	updateAgentCurrentActivity(stale, "using tool: read_file")
+	recordAgentLaneEvent(stale, tools.LaneEvent{Name: "tool_use", At: "2026-01-01T00:00:06Z"})
+
+	got, err := tools.LoadAgentManifestFile(manifestFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CurrentActivity != "using tool: read_file" {
+		t.Fatalf("current activity = %q", got.CurrentActivity)
+	}
+	if got.HeartbeatAt == nil || *got.HeartbeatAt != latestHeartbeat {
+		t.Fatalf("heartbeat was clobbered: got %v want %q", got.HeartbeatAt, latestHeartbeat)
+	}
+	if len(got.LaneEvents) != 2 || got.LaneEvents[0].Name != "heartbeat" || got.LaneEvents[1].Name != "tool_use" {
+		t.Fatalf("lane events were not merged: %+v", got.LaneEvents)
+	}
+	if stale.HeartbeatAt == nil || *stale.HeartbeatAt != latestHeartbeat || len(stale.LaneEvents) != 2 {
+		t.Fatalf("in-memory manifest was not refreshed: heartbeat=%v events=%+v", stale.HeartbeatAt, stale.LaneEvents)
+	}
+}
+
+func TestAgentActivityUpdatePublishesTeamMonitorEvent(t *testing.T) {
+	tmp := t.TempDir()
+	manifestFile := filepath.Join(tmp, "agents", "agent-live.json")
+	if err := os.MkdirAll(filepath.Dir(manifestFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	broker := NewTeamMonitorBroker(10)
+	events, unsubscribe := broker.Subscribe(TeamMonitorFilter{TeamID: "team-live", AgentID: "agent-live"})
+	defer unsubscribe()
+	manifest := &tools.AgentOutput{
+		AgentID:            "agent-live",
+		TeamID:             "team-live",
+		Name:               "Builder",
+		Status:             "running",
+		CurrentActivity:    "queued",
+		ManifestFile:       manifestFile,
+		LaneEventPublisher: teamAgentLaneEventPublisher(broker),
+	}
+	if err := tools.SaveAgentManifest(manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	updateAgentCurrentActivity(manifest, "using read_file")
+
+	select {
+	case event := <-events:
+		if event.Type != TeamMonitorEventAgentActivityChanged {
+			t.Fatalf("event type = %q, want %q", event.Type, TeamMonitorEventAgentActivityChanged)
+		}
+		if event.TeamID != "team-live" || event.AgentID != "agent-live" {
+			t.Fatalf("event target = team %q agent %q", event.TeamID, event.AgentID)
+		}
+		if got, _ := event.Payload["activity"].(string); got != "using read_file" {
+			t.Fatalf("payload activity = %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for monitor event")
+	}
 }
 
 // TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult verifies the behavior covered by

@@ -51,7 +51,6 @@ class _MessageView extends StatelessWidget {
     this.turnChangeControls,
     this.isLatestAssistant = false,
     this.deferLatestAssistantRichContent = false,
-    this.suppressInlineWorkforce = false,
   });
 
   final ChatMessage message;
@@ -68,7 +67,6 @@ class _MessageView extends StatelessWidget {
   final TurnChangeSummaryControls? turnChangeControls;
   final bool isLatestAssistant;
   final bool deferLatestAssistantRichContent;
-  final bool suppressInlineWorkforce;
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +81,6 @@ class _MessageView extends StatelessWidget {
     final hasToolActivity = displayElements.any(
       (element) => element.kind == ConversationElementKind.tool,
     );
-    final toolLoopCount = _conversationToolLoopCount(displayElements);
     TurnToolSummary? turnSummary;
     if (message.turnDone) {
       turnSummary = message.turnSummary;
@@ -287,12 +284,6 @@ class _MessageView extends StatelessWidget {
               if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 const _StreamingCursorLine(),
-              ],
-              if (!suppressInlineWorkforce &&
-                  message.workforce != null &&
-                  !message.workforce!.isEmpty) ...[
-                const SizedBox(height: 12),
-                _WorkforceProgressBlock(workforce: message.workforce!),
               ],
             ],
           ),

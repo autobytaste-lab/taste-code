@@ -39,6 +39,7 @@ type replSubmitOptions struct {
 	SupportsInteractivePrompts bool
 	ReasoningEffort            string
 	RefreshTelemetry           runtimeTelemetryOptionsProvider
+	TeamMonitorBroker          *runtimepkg.TeamMonitorBroker
 	RunAssistantTurn           func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 }
 
@@ -64,7 +65,7 @@ func newReplSubmitHandler(options replSubmitOptions) func(context.Context, strin
 					return nil
 				}
 				return options.RefreshTelemetry(nextSession, nextMonitor, workspace)
-			}); handled {
+			}, options.TeamMonitorBroker); handled {
 				emitEstimatedContextWindow(len(input) + len(output))
 				monitor := currentSubmitMonitor(options.Monitor)
 				sess := currentSubmitSession(options.Session)

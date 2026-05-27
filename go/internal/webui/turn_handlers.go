@@ -274,7 +274,7 @@ func (s *Server) handleWorkforce(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, workforceDTO{})
 		return
 	}
-	writeJSON(w, http.StatusOK, workforceFromTUI(*workforce))
+	writeJSON(w, http.StatusOK, filterWorkforceDTOByRequest(workforceFromTUI(*workforce), r))
 }
 
 // Server.currentWorkforce implements the current workforce operation for the Server receiver.
@@ -292,7 +292,46 @@ func (s *Server) currentWorkforceForWorkspace(workspaceRoot string) *tui.BubbleR
 			}
 		}
 	}
-	return s.workforceFromTeamListRoot(workspaceRoot)
+	if workforce := s.workforceFromLedgerRoot(workspaceRoot); workforce != nil {
+		if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
+			return workforce
+		}
+	}
+	if workforce := s.workforceFromTeamListRoot(workspaceRoot); workforce != nil {
+		if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
+			return workforce
+		}
+	}
+	return nil
+}
+
+// Server.workforceFromLedgerRoot implements the workforce from ledger root operation for the
+// Server receiver.
+func (s *Server) workforceFromLedgerRoot(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	if workspaceRoot == "" {
+		return nil
+	}
+	_, snapshot, err := workforceLedgerSnapshot(workledger.Filter{WorkspaceRoot: workspaceRoot, Limit: 500}, workspaceRoot)
+	if err != nil {
+		logger.Default().Debug("webui workforce ledger fallback failed",
+			"workspace_root", workspaceRoot,
+			"error", err.Error(),
+		)
+		return nil
+	}
+	if len(snapshot.Teams) == 0 && len(snapshot.Agents) == 0 {
+		return nil
+	}
+	dto := workforceFromLedgerSnapshot(snapshot)
+	if dto == nil {
+		return nil
+	}
+	return &tui.BubbleREPLWorkforceEvent{
+		Source: dto.Source,
+		Teams:  append([]tui.BubbleREPLTeamStatus(nil), dto.Teams...),
+		Agents: append([]tui.BubbleREPLAgentStatus(nil), dto.Agents...),
+	}
 }
 
 // Server.workforceFromTeamList implements the workforce from team list operation for the
@@ -405,11 +444,13 @@ func (s *Server) handleWorkforceSnapshot(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspaceRoot is required"})
 		return
 	}
+	query := r.URL.Query()
 	filter := workledger.Filter{
 		WorkspaceRoot: workspaceRoot,
-		TeamID:        strings.TrimSpace(r.URL.Query().Get("team_id")),
-		AgentID:       strings.TrimSpace(r.URL.Query().Get("agent_id")),
-		Type:          strings.TrimSpace(r.URL.Query().Get("type")),
+		ChatID:        firstNonEmpty(query.Get("chat_id"), query.Get("chatId"), query.Get("chat"), query.Get("session_group_id"), query.Get("sessionGroupId")),
+		TeamID:        firstNonEmpty(query.Get("team_id"), query.Get("teamId"), query.Get("team")),
+		AgentID:       firstNonEmpty(query.Get("agent_id"), query.Get("agentId"), query.Get("agent")),
+		Type:          strings.TrimSpace(query.Get("type")),
 		Limit:         parsePositiveQueryInt(r, "limit", 500),
 	}
 	events, snapshot, err := workforceLedgerSnapshot(filter, workspaceRoot)
@@ -465,6 +506,10 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 		s.handleWorkforceLedgerReplay(w, r)
 		return
 	}
+	if wantsTeamMonitorEvents(r) {
+		s.handleTeamMonitorEvents(w, r)
+		return
+	}
 	if _, ok := w.(http.Flusher); !ok {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
 		return
@@ -479,8 +524,20 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Accel-Buffering", "no")
 
+	scope := workforceRequestScopeFromRequest(r)
 	updates, unsubscribe := s.workforceHub.Subscribe(workspaceRoot)
 	defer unsubscribe()
+	var monitorEvents <-chan runtimepkg.TeamMonitorEvent
+	var unsubscribeMonitor func()
+	if s.cfg.TeamMonitorBroker != nil {
+		monitorFilter := runtimepkg.TeamMonitorFilter{
+			TeamID:  firstNonEmpty(r.URL.Query().Get("team_id"), r.URL.Query().Get("teamId"), r.URL.Query().Get("team")),
+			AgentID: firstNonEmpty(r.URL.Query().Get("agent_id"), r.URL.Query().Get("agentId"), r.URL.Query().Get("agent")),
+			LaneID:  firstNonEmpty(r.URL.Query().Get("lane_id"), r.URL.Query().Get("laneId"), r.URL.Query().Get("lane")),
+		}
+		monitorEvents, unsubscribeMonitor = s.cfg.TeamMonitorBroker.Subscribe(monitorFilter)
+		defer unsubscribeMonitor()
+	}
 	writeSSEEvent(w, "ready", streamEvent{Type: "ready"})
 	for {
 		select {
@@ -488,7 +545,19 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
+			if event.Workforce != nil {
+				event.Workforce = filterWorkforceDTO(event.Workforce, scope)
+				if event.Workforce == nil || (len(event.Workforce.Teams) == 0 && len(event.Workforce.Agents) == 0) {
+					continue
+				}
+			}
 			writeSSEEvent(w, event.Type, event)
+		case _, ok := <-monitorEvents:
+			if !ok {
+				monitorEvents = nil
+				continue
+			}
+			s.workforceHub.Notify(workspaceRoot)
 		case <-r.Context().Done():
 			return
 		}
@@ -501,6 +570,77 @@ func wantsWorkforceLedgerReplay(r *http.Request) bool {
 	return value == "1" || value == "true" || value == "json" || value == "ledger"
 }
 
+// wantsTeamMonitorEvents implements the wants team monitor events operation.
+func wantsTeamMonitorEvents(r *http.Request) bool {
+	value := strings.ToLower(strings.TrimSpace(firstNonEmpty(r.URL.Query().Get("monitor"), r.URL.Query().Get("team_monitor"), r.URL.Query().Get("teamMonitor"))))
+	return value == "1" || value == "true" || value == "events" || value == "live"
+}
+
+// Server.handleTeamMonitorEvents implements the handle team monitor events operation for the
+// Server receiver.
+func (s *Server) handleTeamMonitorEvents(w http.ResponseWriter, r *http.Request) {
+	if _, ok := w.(http.Flusher); !ok {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})
+		return
+	}
+	if s.cfg.TeamMonitorBroker == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "team monitor broker is not configured"})
+		return
+	}
+	filter := runtimepkg.TeamMonitorFilter{
+		TeamID:  firstNonEmpty(r.URL.Query().Get("team_id"), r.URL.Query().Get("teamId"), r.URL.Query().Get("team")),
+		AgentID: firstNonEmpty(r.URL.Query().Get("agent_id"), r.URL.Query().Get("agentId"), r.URL.Query().Get("agent")),
+		LaneID:  firstNonEmpty(r.URL.Query().Get("lane_id"), r.URL.Query().Get("laneId"), r.URL.Query().Get("lane")),
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	lastSequence := parseInt64Query(r, "after_seq", parseInt64Query(r, "afterSeq", 0))
+	if lastSequence > 0 {
+		if replay, ok := s.cfg.TeamMonitorBroker.ReplaySince(lastSequence, filter); ok {
+			for _, event := range replay {
+				writeSSEEvent(w, event.Type, event)
+				lastSequence = event.Sequence
+			}
+		} else {
+			snapshotEvent := s.cfg.TeamMonitorBroker.Publish(runtimepkg.TeamMonitorEvent{Type: runtimepkg.TeamMonitorEventSnapshotRequired})
+			writeSSEEvent(w, snapshotEvent.Type, snapshotEvent)
+			lastSequence = snapshotEvent.Sequence
+		}
+	}
+
+	events, unsubscribe := s.cfg.TeamMonitorBroker.Subscribe(filter)
+	defer unsubscribe()
+	writeSSEEvent(w, "ready", map[string]any{"type": "ready", "last_sequence": lastSequence})
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				return
+			}
+			writeSSEEvent(w, event.Type, event)
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// parseInt64Query implements the parse int64 query operation.
+func parseInt64Query(r *http.Request, key string, fallback int64) int64 {
+	if r == nil {
+		return fallback
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get(key)); raw != "" {
+		var parsed int64
+		if _, err := fmt.Sscanf(raw, "%d", &parsed); err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
 // Server.handleWorkforceLedgerReplay implements the handle workforce ledger replay operation
 // for the Server receiver.
 func (s *Server) handleWorkforceLedgerReplay(w http.ResponseWriter, r *http.Request) {
@@ -509,11 +649,13 @@ func (s *Server) handleWorkforceLedgerReplay(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspaceRoot is required"})
 		return
 	}
+	query := r.URL.Query()
 	filter := workledger.Filter{
 		WorkspaceRoot: workspaceRoot,
-		TeamID:        strings.TrimSpace(r.URL.Query().Get("team_id")),
-		AgentID:       strings.TrimSpace(r.URL.Query().Get("agent_id")),
-		Type:          strings.TrimSpace(r.URL.Query().Get("type")),
+		ChatID:        firstNonEmpty(query.Get("chat_id"), query.Get("chatId"), query.Get("chat"), query.Get("session_group_id"), query.Get("sessionGroupId")),
+		TeamID:        firstNonEmpty(query.Get("team_id"), query.Get("teamId"), query.Get("team")),
+		AgentID:       firstNonEmpty(query.Get("agent_id"), query.Get("agentId"), query.Get("agent")),
+		Type:          strings.TrimSpace(query.Get("type")),
 		Limit:         parsePositiveQueryInt(r, "limit", 500),
 	}
 	events, snapshot, err := workforceLedgerSnapshot(filter, workspaceRoot)
@@ -544,6 +686,7 @@ func (h *workforcePubSub) Subscribe(workspaceRoot string) (<-chan streamEvent, f
 		topic = &workforceTopic{
 			workspaceRoot:  key,
 			subscribers:    make(map[chan streamEvent]struct{}),
+			wake:           make(chan struct{}, 1),
 			completedTeams: make(map[string]string),
 		}
 		h.topics[key] = topic
@@ -586,10 +729,45 @@ func (h *workforcePubSub) runTopic(ctx context.Context, key string) {
 		select {
 		case <-ticker.C:
 			h.publishCurrent(key)
+		case <-h.topicWake(key):
+			h.publishCurrent(key)
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+// workforcePubSub.Notify wakes active subscribers for a workspace so they can publish a
+// fresh snapshot immediately instead of waiting for the polling interval.
+func (h *workforcePubSub) Notify(workspaceRoot string) {
+	if h == nil {
+		return
+	}
+	key := filepath.Clean(strings.TrimSpace(workspaceRoot))
+	h.mu.Lock()
+	topic := h.topics[key]
+	h.mu.Unlock()
+	if topic == nil || topic.wake == nil {
+		return
+	}
+	select {
+	case topic.wake <- struct{}{}:
+	default:
+	}
+}
+
+// workforcePubSub.topicWake returns the wake channel for a topic, or nil when the topic has
+// already been removed. A nil channel disables that select case.
+func (h *workforcePubSub) topicWake(key string) <-chan struct{} {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if topic := h.topics[key]; topic != nil {
+		return topic.wake
+	}
+	return nil
 }
 
 // workforcePubSub.publishCurrent implements the publish current operation for the

@@ -282,6 +282,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       _mergeAgentModelRouting(
         existing: widget.settings.agentModelRouting,
         drafts: _roleDrafts,
+        knownModelIds: _models.map((model) => model.id).toSet(),
       ),
       activeRuntime,
     );
@@ -3560,11 +3561,20 @@ List<_AgentRoleDraft> _agentRoleDraftsFromRouting(
 Map<String, dynamic> _mergeAgentModelRouting({
   required Map<String, dynamic> existing,
   required List<_AgentRoleDraft> drafts,
+  Set<String>? knownModelIds,
 }) {
   final merged = Map<String, dynamic>.from(existing);
   final existingResponsibilities =
       _providerJsonMap(existing['responsibilities']);
   final responsibilities = <String, dynamic>{};
+  final availableModelIds = knownModelIds ?? <String>{};
+
+  if (availableModelIds.isNotEmpty) {
+    final defaultProfile = _providerString(merged['defaultProfile']).trim();
+    if (defaultProfile.isNotEmpty && !availableModelIds.contains(defaultProfile)) {
+      merged.remove('defaultProfile');
+    }
+  }
 
   for (final entry in existingResponsibilities.entries) {
     if (!_curatedAgentRoles.contains(entry.key)) {

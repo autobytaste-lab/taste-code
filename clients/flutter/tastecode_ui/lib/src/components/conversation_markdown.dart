@@ -1747,6 +1747,45 @@ String assistantVisibleStreamingText(String text) {
   return visibleEnd <= 0 ? '' : text.substring(0, visibleEnd);
 }
 
+class AssistantStreamingTextBufferSplit {
+  const AssistantStreamingTextBufferSplit({
+    required this.releasableText,
+    required this.heldText,
+  });
+
+  final String releasableText;
+  final String heldText;
+}
+
+AssistantStreamingTextBufferSplit assistantStreamingTextBufferSplit(
+  String text, {
+  bool force = false,
+}) {
+  if (text.isEmpty) {
+    return const AssistantStreamingTextBufferSplit(
+      releasableText: '',
+      heldText: '',
+    );
+  }
+  if (force) {
+    return AssistantStreamingTextBufferSplit(
+      releasableText: text,
+      heldText: '',
+    );
+  }
+  final releasableText = assistantVisibleStreamingText(text);
+  if (releasableText.isEmpty) {
+    return AssistantStreamingTextBufferSplit(
+      releasableText: '',
+      heldText: text,
+    );
+  }
+  return AssistantStreamingTextBufferSplit(
+    releasableText: releasableText,
+    heldText: text.substring(releasableText.length),
+  );
+}
+
 int _assistantLastCompleteSentenceEnd(
   String text, {
   required int start,

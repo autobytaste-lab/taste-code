@@ -21,6 +21,41 @@ func init() {
 	defaultTeamOrchestrate = func(context.Context, *TeamRegistry, Team, teamOrchestratorOptions) {}
 }
 
+func TestTeamOrchestrationReportRendersCompletedDuringSynthesis(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	registry := NewTeamRegistry()
+	team := registry.Create("report status", []string{"task-a"}, []string{"agent-report-status"})
+	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		orchestration.Status = TeamOrchestrationSynthesizing
+		orchestration.CurrentActivity = "writing team synthesis"
+	})
+	updated, ok := registry.Get(team.TeamID)
+	if !ok {
+		t.Fatalf("expected team to exist")
+	}
+	agent := &tools.AgentOutput{
+		AgentID:         "agent-report-status",
+		Name:            "review",
+		Status:          "completed",
+		CurrentActivity: "review complete",
+	}
+
+	reportPath, _, err := writeTeamOrchestrationReport(registry, updated, []*tools.AgentOutput{agent}, teamMergeResult{}, &TeamVerificationResult{Status: "skipped"})
+	if err != nil {
+		t.Fatalf("write report: %v", err)
+	}
+	data, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	if !strings.Contains(string(data), "- status: completed\n") {
+		t.Fatalf("report should render final completed status, got:\n%s", string(data))
+	}
+	if strings.Contains(string(data), "- status: synthesizing") || strings.Contains(string(data), "- status: running") {
+		t.Fatalf("report should not render transient status, got:\n%s", string(data))
+	}
+}
+
 // TestTeamCreateStartsTeamOrchestrator verifies the behavior covered by team create starts
 // team orchestrator.
 func TestTeamCreateStartsTeamOrchestrator(t *testing.T) {
@@ -33,18 +68,23 @@ func TestTeamCreateStartsTeamOrchestrator(t *testing.T) {
 	})
 	defer restoreAgent()
 
+	broker := NewTeamMonitorBroker(10)
 	started := make(chan Team, 1)
-	restoreOrchestrator := InstallTeamOrchestratorForTest(func(_ context.Context, registry *TeamRegistry, team Team, _ teamOrchestratorOptions) {
+	restoreOrchestrator := InstallTeamOrchestratorForTest(func(_ context.Context, registry *TeamRegistry, team Team, opts teamOrchestratorOptions) {
 		started <- team
-		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+		updated, ok := registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
 			orchestration.Status = TeamOrchestrationCompleted
 			orchestration.CurrentActivity = "coordination complete"
 			orchestration.ResultSummary = "coordinated"
 		})
+		if ok {
+			publishTeamOrchestrationMonitorUpdate(opts.Publisher, TeamMonitorEventTeamSummaryUpdated, updated)
+			publishTeamOrchestrationMonitorUpdate(opts.Publisher, TeamMonitorEventTeamCompleted, updated)
+		}
 	})
 	defer restoreOrchestrator()
 
-	raw, err := handleTeamCreateBuiltin(`{"name":"coordinated","tasks":[{"prompt":"do work","isolate_workspace":false}]}`)
+	raw, err := handleTeamCreateBuiltinWithDefaults(`{"name":"coordinated","tasks":[{"prompt":"do work","isolate_workspace":false}]}`, AgentDefaultRoute{}, broker)
 	if err != nil {
 		t.Fatalf("team_create failed: %v", err)
 	}
@@ -73,6 +113,13 @@ func TestTeamCreateStartsTeamOrchestrator(t *testing.T) {
 	}
 	if snapshot.Orchestration == nil || snapshot.Orchestration.Status != TeamOrchestrationCompleted.String() {
 		t.Fatalf("expected completed orchestration, got %+v output=%s", snapshot.Orchestration, statusJSON)
+	}
+	events, ok := broker.ReplaySince(0, TeamMonitorFilter{TeamID: created.TeamID})
+	if !ok || len(events) == 0 {
+		t.Fatalf("expected monitor events for team %s, ok=%v", created.TeamID, ok)
+	}
+	if got := events[len(events)-1]; got.Type != TeamMonitorEventTeamCompleted || got.Payload["result_summary"] != "coordinated" {
+		t.Fatalf("expected completed monitor event with summary, got %+v in events %+v", got, events)
 	}
 }
 

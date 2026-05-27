@@ -20,6 +20,11 @@ import (
 // writeAgentManifestForTeamTest implements the write agent manifest for team test operation.
 func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg *string) {
 	t.Helper()
+	writeAgentManifestForTeamTestWithDerivedState(t, agentID, status, status, errMsg)
+}
+
+func writeAgentManifestForTeamTestWithDerivedState(t *testing.T, agentID, status, derivedState string, errMsg *string) {
+	t.Helper()
 	path, err := tools.AgentManifestPath(agentID)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +38,7 @@ func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg 
 		ManifestFile:    path,
 		CurrentActivity: activity,
 		LaneEvents:      []tools.LaneEvent{{Name: "test_activity", At: time.Now().UTC().Format(time.RFC3339), Detail: &activity}},
-		DerivedState:    status,
+		DerivedState:    derivedState,
 		Error:           errMsg,
 	}
 	data, err := json.Marshal(manifest)
@@ -95,6 +100,31 @@ func TestTeamGetAggregatesCompletedAgentManifests(t *testing.T) {
 	updated, ok := defaultTeamRegistry.Get(team.TeamID)
 	if !ok || updated.Status != TeamCompleted {
 		t.Fatalf("registry status should update to completed, got ok=%v team=%+v", ok, updated)
+	}
+}
+
+func TestTeamGetTerminalStatusOverridesStaleWorkingDerivedState(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	writeAgentManifestForTeamTestWithDerivedState(t, "agent-stale-derived", "completed", "working", nil)
+	team := defaultTeamRegistry.Create("stale derived state", []string{"task-a"}, []string{"agent-stale-derived"})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if got.Status != "completed" || got.Summary.Completed != 1 {
+		t.Fatalf("expected completed team aggregate, got %+v output=%s", got, raw)
+	}
+	if len(got.Agents) != 1 {
+		t.Fatalf("expected one agent, got %+v output=%s", got.Agents, raw)
+	}
+	if got.Agents[0].Status != "completed" || got.Agents[0].DerivedState != "completed" {
+		t.Fatalf("terminal status should override stale derived state, got agent=%+v output=%s", got.Agents[0], raw)
 	}
 }
 
@@ -506,6 +536,46 @@ func TestTeamGetIncludesLiveAgentConversationPreviewBeforeSessionSave(t *testing
 	}
 }
 
+// TestTeamGetParsesLegacyStringEncodedLiveConversationPreview verifies legacy previews
+// whose array entries were JSON strings still surface structured child-agent messages.
+func TestTeamGetParsesLegacyStringEncodedLiveConversationPreview(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	defaultTeamRegistry = NewTeamRegistry()
+	agentID := "agent-legacy-live-chat"
+	writeAgentManifestForTeamTest(t, agentID, "failed", nil)
+	manifestPath, err := tools.AgentManifestPath(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := []string{
+		`{"role":"user","text":"inspect the stream failure"}`,
+		`{"role":"error","text":"Agent failed: send stream message: stream error"}`,
+	}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(manifestPath), agentID+".conversation.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	team := defaultTeamRegistry.Create("legacy live chat", []string{"task-a"}, []string{agentID})
+
+	raw, err := handleTeamGetBuiltin(fmt.Sprintf(`{"team_id":%q}`, team.TeamID))
+	if err != nil {
+		t.Fatalf("team_get failed: %v", err)
+	}
+	var got teamStatusSnapshot
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("team_get output should decode: %v; output=%s", err, raw)
+	}
+	if len(got.Agents) != 1 || len(got.Agents[0].Conversation) != 2 {
+		t.Fatalf("team_get should include legacy live conversation preview: %+v output=%s", got.Agents, raw)
+	}
+	if got.Agents[0].Conversation[1].Role != "error" || !strings.Contains(got.Agents[0].Conversation[1].Text, "send stream message") {
+		t.Fatalf("unexpected legacy live conversation preview: %+v", got.Agents[0].Conversation)
+	}
+}
+
 // TestTeamGetIncludesAgentResultSummary verifies the behavior covered by team get includes
 // agent result summary.
 func TestTeamGetIncludesAgentResultSummary(t *testing.T) {
@@ -862,6 +932,73 @@ func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 		}
 		if manifest.BaseURL == nil || *manifest.BaseURL != "https://workspace-provider.example.test/v1" {
 			t.Fatalf("manifest baseURL = %v, want configured workspace default base URL", manifest.BaseURL)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for team lane launch")
+	}
+}
+
+// TestTeamCreateGenericOpenAIChildLaneUsesChatComposerDefaultProvider verifies that
+// OpenAI-compatible child lanes inherit the concrete active Agent Brain route.
+func TestTeamCreateGenericOpenAIChildLaneUsesChatComposerDefaultProvider(t *testing.T) {
+	resetTeamCreateTestRegistries(t)
+	workspaceDir := t.TempDir()
+	writeTeamProviderSettings(t, workspaceDir, "openai")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		job.Result = "done"
+		return nil
+	})
+	defer restore()
+
+	exec := NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceDir, nil, nil, nil, AgentDefaultRoute{
+		Provider:  "deepseek",
+		Model:     "deepseek-chat",
+		BaseURL:   "https://api.deepseek.com",
+		OpenAIAPI: "chat_completions",
+		APIKeyEnv: "DEEPSEEK_API_KEY",
+		Auth:      "api_key",
+	})
+	raw, err := exec.Execute(context.Background(), "team_create", fmt.Sprintf(`{
+		"name":"generic openai child lane team",
+		"tasks":[{
+			"name":"generic-openai-lane",
+			"prompt":"inspect generic provider override",
+			"provider":"openai",
+			"workspace_dir":%q,
+			"isolate_workspace":false
+		}]
+	}`, workspaceDir))
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	if strings.Contains(raw, `"provider":"openai"`) {
+		t.Fatalf("team_create output should not keep generic openai provider when chat composer selected deepseek: %s", raw)
+	}
+	if !strings.Contains(raw, `"provider":"deepseek"`) {
+		t.Fatalf("team_create output should include chat composer provider deepseek: %s", raw)
+	}
+	select {
+	case manifest := <-seen:
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+		if manifest.Provider == nil || *manifest.Provider != "deepseek" {
+			t.Fatalf("manifest provider = %v, want deepseek", manifest.Provider)
+		}
+		if manifest.Model == nil || *manifest.Model != "deepseek-chat" {
+			t.Fatalf("manifest model = %v, want deepseek-chat", manifest.Model)
+		}
+		if manifest.BaseURL == nil || *manifest.BaseURL != "https://api.deepseek.com" {
+			t.Fatalf("manifest baseURL = %v, want DeepSeek base URL", manifest.BaseURL)
+		}
+		if manifest.OpenAIAPI == nil || *manifest.OpenAIAPI != "chat_completions" {
+			t.Fatalf("manifest openAIAPI = %v, want chat_completions", manifest.OpenAIAPI)
+		}
+		if manifest.APIKeyEnv == nil || *manifest.APIKeyEnv != "DEEPSEEK_API_KEY" {
+			t.Fatalf("manifest apiKeyEnv = %v, want DEEPSEEK_API_KEY", manifest.APIKeyEnv)
+		}
+		if manifest.Auth == nil || *manifest.Auth != "api_key" {
+			t.Fatalf("manifest auth = %v, want api_key", manifest.Auth)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for team lane launch")

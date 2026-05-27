@@ -15,6 +15,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _todosTabOpen = true;
     _reviewTabOpen = true;
     _filesTabOpen = true;
+    _workforceTabOpen = true;
     _rightPanelExpanded = false;
     _settingsTabOpen = false;
     _tailscaleTabOpen = false;
@@ -90,6 +91,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
       filesTabOpen: _filesTabOpen,
+      workforceTabOpen: _workforceTabOpen,
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
@@ -115,6 +117,12 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         !_openPluginTabIds.contains(_selectedPluginTabId)) {
       _selectedPluginTabId = _openPluginTabIds.first;
     }
+  }
+
+  void _showWorkforceInRightPanel() {
+    _rightPanelVisible = true;
+    _workforceTabOpen = true;
+    _reviewMode = ReviewPanelMode.workforce;
   }
 
   void _openSettingsTab() {
@@ -287,6 +295,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _filesTabOpen;
           _filesTabOpen = false;
           break;
+        case 'workforce':
+          closed = _workforceTabOpen;
+          _workforceTabOpen = false;
+          break;
         case 'settings':
           closed = _settingsTabOpen;
           _settingsTabOpen = false;
@@ -369,6 +381,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.files:
           _filesTabOpen = true;
           break;
+        case ReviewPanelMode.workforce:
+          _workforceTabOpen = true;
+          break;
         case ReviewPanelMode.settings:
           _settingsTabOpen = true;
           break;
@@ -413,6 +428,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case 'files':
           _filesTabOpen = true;
           _reviewMode = ReviewPanelMode.files;
+          break;
+        case 'workforce':
+          _workforceTabOpen = true;
+          _reviewMode = ReviewPanelMode.workforce;
           break;
         case 'settings':
           _settingsTabOpen = true;
@@ -466,6 +485,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     final opened = id == 'todos' ||
         id == 'review' ||
         id == 'files' ||
+        id == 'workforce' ||
         id == 'settings' ||
         id == 'tailscale' ||
         id == 'gsd' ||
@@ -487,6 +507,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'review';
       case ReviewPanelMode.files:
         return 'files';
+      case ReviewPanelMode.workforce:
+        return 'workforce';
       case ReviewPanelMode.settings:
         return 'settings';
       case ReviewPanelMode.tailscale:

@@ -633,12 +633,12 @@ type teamWorkflowPhase struct {
 
 // handleTeamCreateBuiltin handles team creation.
 func handleTeamCreateBuiltin(input string) (string, error) {
-	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{})
+	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{}, nil)
 }
 
 // handleTeamCreateBuiltinWithDefaults implements the handle team create builtin with defaults
 // operation.
-func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRoute) (string, error) {
+func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRoute, publisher TeamMonitorPublisher) (string, error) {
 	var params struct {
 		Name        string        `json:"name"`
 		Tasks       []interface{} `json:"tasks"`
@@ -738,15 +738,65 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 	if workflow.Sequential && len(workflow.Phases) > 0 {
 		initialLaunches = workflow.Phases[0].Launches
 	}
-	agentIDs, agents, launchWarnings := launchTeamAgentBatch(initialLaunches, defaults)
+	team := defaultTeamRegistry.Create(params.Name, taskIDs)
+	agentIDs, agents, launchWarnings := launchTeamAgentBatch(initialLaunches, defaults, team.TeamID, publisher)
 	warnings = append(warnings, launchWarnings...)
-
-	team := defaultTeamRegistry.Create(params.Name, taskIDs, agentIDs)
-	recordTeamWorkLedgerEvent(team, resolvedTeamWorkspaceDir(params.Cwd, launches), "team.created", "team created")
+	if len(agentIDs) > 0 {
+		if updated, ok := defaultTeamRegistry.AppendAgentIDs(team.TeamID, agentIDs...); ok {
+			team = updated
+		}
+	}
 	for _, agentID := range agentIDs {
+		if manifest, err := tools.AssignAgentToTeam(agentID, team.TeamID); err != nil {
+			warnings = append(warnings, fmt.Sprintf("agent %s team assignment metadata could not be persisted: %v", agentID, err))
+		} else if strings.EqualFold(strings.TrimSpace(manifest.Status), "failed") {
+			message := "agent lane failed"
+			if manifest.Error != nil && strings.TrimSpace(*manifest.Error) != "" {
+				message = strings.TrimSpace(*manifest.Error)
+			}
+			_, _ = workledger.Append(workledger.Event{
+				Type:          "lane.failed",
+				WorkspaceRoot: manifest.WorkspaceDir,
+				TeamID:        team.TeamID,
+				AgentID:       agentID,
+				Status:        "failed",
+				Message:       message,
+				Data: map[string]any{
+					"manifest_file": manifest.ManifestFile,
+					"output_file":   manifest.OutputFile,
+				},
+			})
+		}
+	}
+	workspaceRoot := resolvedTeamWorkspaceDir(params.Cwd, launches)
+	recordTeamWorkLedgerEvent(team, workspaceRoot, "team.created", "team created")
+	publishTeamMonitorEvent(publisher, TeamMonitorEvent{
+		Type:   TeamMonitorEventTeamCreated,
+		TeamID: team.TeamID,
+		Payload: map[string]any{
+			"name":                team.Name,
+			"status":              team.Status.String(),
+			"task_ids":            append([]string(nil), team.TaskIDs...),
+			"agent_ids":           append([]string(nil), team.AgentIDs...),
+			"planned_agent_count": len(launches),
+			"workspace_root":      workspaceRoot,
+		},
+	})
+	for _, agentID := range agentIDs {
+		publishTeamMonitorEvent(publisher, TeamMonitorEvent{
+			Type:    TeamMonitorEventAgentCreated,
+			TeamID:  team.TeamID,
+			AgentID: agentID,
+			LaneID:  agentID,
+			Payload: map[string]any{
+				"status":         "assigned",
+				"message":        "agent lane assigned to team",
+				"workspace_root": workspaceRoot,
+			},
+		})
 		_, _ = workledger.Append(workledger.Event{
 			Type:          "lane.assigned",
-			WorkspaceRoot: resolvedTeamWorkspaceDir(params.Cwd, launches),
+			WorkspaceRoot: workspaceRoot,
 			TeamID:        team.TeamID,
 			AgentID:       agentID,
 			Status:        "assigned",
@@ -754,8 +804,9 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 		})
 	}
 	orchestratorOpts := teamOrchestratorOptions{
-		WorkspaceDir: resolvedTeamWorkspaceDir(params.Cwd, launches),
+		WorkspaceDir: workspaceRoot,
 		Enabled:      true,
+		Publisher:    publisher,
 	}
 	if workflow.Sequential {
 		startTeamWorkflowOrchestrator(defaultTeamRegistry, team, workflow, orchestratorOpts, defaults, agentIDs)
@@ -792,6 +843,16 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 		"warnings":             warnings,
 	})
 	return result, nil
+}
+
+func publishTeamMonitorEvent(publisher TeamMonitorPublisher, event TeamMonitorEvent) {
+	if publisher == nil {
+		return
+	}
+	if event.Timestamp.IsZero() {
+		event.Timestamp = time.Now().UTC()
+	}
+	publisher.Publish(event)
 }
 
 // recordTeamWorkLedgerEvent implements the record team work ledger event operation.
@@ -958,13 +1019,13 @@ func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, e
 }
 
 // launchTeamAgentBatch implements the launch team agent batch operation.
-func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute) ([]string, []map[string]interface{}, []string) {
+func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute, teamID string, publisher TeamMonitorPublisher) ([]string, []map[string]interface{}, []string) {
 	agentIDs := make([]string, 0, len(launches))
 	agents := make([]map[string]interface{}, 0, len(launches))
 	warnings := []string{}
 	logger.Default().Debug("team_create launching agent batch", "launch_count", len(launches))
 	for _, launch := range launches {
-		agent, summary, launchWarnings, err := launchTeamAgentLane(launch, defaults)
+		agent, summary, launchWarnings, err := launchTeamAgentLane(launch, defaults, teamID, publisher)
 		warnings = append(warnings, launchWarnings...)
 		if err != nil {
 			logger.Default().Error("team_create agent launch failed", err, "task_id", launch.TaskID, "name", launch.Name)
@@ -978,7 +1039,7 @@ func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute
 }
 
 // launchTeamAgentLane implements the launch team agent lane operation.
-func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute) (*tools.AgentOutput, map[string]interface{}, []string, error) {
+func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, teamID string, publisher TeamMonitorPublisher) (*tools.AgentOutput, map[string]interface{}, []string, error) {
 	warnings := []string{}
 	var inheritanceWarnings []string
 	launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch, defaults)
@@ -988,9 +1049,11 @@ func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute) (*t
 		description = launch.Prompt
 	}
 	agentInput := tools.AgentInput{
-		Description:      description,
-		Prompt:           launch.Prompt,
-		IsolateWorkspace: launch.Isolate,
+		Description:        description,
+		TeamID:             strings.TrimSpace(teamID),
+		Prompt:             launch.Prompt,
+		IsolateWorkspace:   launch.Isolate,
+		LaneEventPublisher: teamAgentLaneEventPublisher(publisher),
 	}
 	if strings.TrimSpace(launch.WorkspaceDir) != "" {
 		agentInput.WorkspaceDir = &launch.WorkspaceDir
@@ -1073,6 +1136,60 @@ func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute) (*t
 	}
 	logger.Default().Debug("team_create agent lane launched", "task_id", launch.TaskID, "agent_id", agent.AgentID, "name", agent.Name, "manifest_file", agent.ManifestFile, "workspace_dir", agent.WorkspaceDir, "workspace_mode", agent.WorkspaceMode)
 	return agent, teamAgentSummary(launch, agent), warnings, nil
+}
+
+func teamAgentLaneEventPublisher(publisher TeamMonitorPublisher) tools.LaneEventPublisher {
+	if publisher == nil {
+		return nil
+	}
+	return func(manifest tools.AgentOutput, event tools.LaneEvent) {
+		publishTeamMonitorEvent(publisher, teamMonitorEventFromAgentLaneEvent(manifest, event))
+	}
+}
+
+func teamMonitorEventFromAgentLaneEvent(manifest tools.AgentOutput, event tools.LaneEvent) TeamMonitorEvent {
+	eventType := TeamMonitorEventAgentActivityChanged
+	switch strings.TrimSpace(event.Name) {
+	case "runner_started":
+		eventType = TeamMonitorEventAgentStarted
+	case "finished":
+		eventType = TeamMonitorEventAgentCompleted
+	case "runner_failed", "blocked", "failed":
+		eventType = TeamMonitorEventAgentFailed
+	}
+	payload := map[string]any{
+		"event":          event.Name,
+		"status":         manifest.Status,
+		"activity":       manifest.CurrentActivity,
+		"name":           manifest.Name,
+		"workspace_root": manifest.WorkspaceDir,
+		"workspace_mode": manifest.WorkspaceMode,
+		"manifest_file":  manifest.ManifestFile,
+		"output_file":    manifest.OutputFile,
+	}
+	if event.Detail != nil && strings.TrimSpace(*event.Detail) != "" {
+		payload["message"] = strings.TrimSpace(*event.Detail)
+	}
+	if len(event.Data) > 0 {
+		payload["data"] = event.Data
+	}
+	if manifest.CurrentBlocker != nil {
+		payload["blocker"] = map[string]any{
+			"class":   manifest.CurrentBlocker.Class,
+			"message": manifest.CurrentBlocker.Message,
+		}
+	}
+	monitorEvent := TeamMonitorEvent{
+		Type:    eventType,
+		TeamID:  manifest.TeamID,
+		AgentID: manifest.AgentID,
+		LaneID:  manifest.AgentID,
+		Payload: payload,
+	}
+	if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(event.At)); err == nil {
+		monitorEvent.Timestamp = parsed.UTC()
+	}
+	return monitorEvent
 }
 
 // teamAgentSummary implements the team agent summary operation.
@@ -1468,18 +1585,27 @@ func normalizeTeamMergePolicy(value string) string {
 
 // inheritTeamLaunchDefaultProvider implements the inherit team launch default provider operation.
 func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefaultRoute) (teamAgentLaunch, []string) {
-	if strings.TrimSpace(launch.Provider) != "" {
+	defaults = trimAgentDefaultRoute(defaults)
+	defaultProvider := strings.TrimSpace(defaults.Provider)
+	launchProvider := strings.TrimSpace(launch.Provider)
+	if defaultProvider != "" {
+		// The active chat/Agent Brain route is the safest default for child lanes.
+		// Tool calls often contain a generic provider such as "openai" because many
+		// OpenAI-compatible providers use that API shape. If the parent selected a
+		// concrete provider (for example DeepSeek), keep children on that route
+		// unless they have supplied a non-generic provider themselves.
+		if launchProvider == "" || shouldPreferAgentDefaultProvider(launchProvider, defaultProvider) {
+			launch.Provider = defaultProvider
+			launchProvider = defaultProvider
+		}
+		if providerMatchesDefaultRoute(launchProvider, defaultProvider) {
+			inheritTeamLaunchDefaultModelEndpoint(&launch, defaults)
+			inheritTeamLaunchDefaultAuth(&launch, defaults)
+			return launch, nil
+		}
 		return launch, nil
 	}
-	if provider := strings.TrimSpace(defaults.Provider); provider != "" {
-		launch.Provider = provider
-		if model := strings.TrimSpace(defaults.Model); model != "" {
-			launch.Model = model
-		}
-		if baseURL := strings.TrimSpace(defaults.BaseURL); baseURL != "" {
-			launch.BaseURL = baseURL
-		}
-		inheritTeamLaunchDefaultAuth(&launch, defaults)
+	if launchProvider != "" {
 		return launch, nil
 	}
 	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
@@ -1519,6 +1645,35 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefa
 	launch.OAuthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
 	launch.OAuthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
 	return launch, nil
+}
+
+// shouldPreferAgentDefaultProvider returns true when a child lane supplied a
+// generic OpenAI-compatible provider but the parent turn has a concrete route.
+func shouldPreferAgentDefaultProvider(launchProvider, defaultProvider string) bool {
+	launchProvider = strings.ToLower(strings.TrimSpace(launchProvider))
+	defaultProvider = strings.ToLower(strings.TrimSpace(defaultProvider))
+	if launchProvider == "" || defaultProvider == "" || launchProvider == defaultProvider {
+		return false
+	}
+	return launchProvider == "openai"
+}
+
+func providerMatchesDefaultRoute(launchProvider, defaultProvider string) bool {
+	launchProvider = strings.TrimSpace(launchProvider)
+	defaultProvider = strings.TrimSpace(defaultProvider)
+	return launchProvider == "" || strings.EqualFold(launchProvider, defaultProvider)
+}
+
+func inheritTeamLaunchDefaultModelEndpoint(launch *teamAgentLaunch, defaults AgentDefaultRoute) {
+	if launch == nil {
+		return
+	}
+	if model := strings.TrimSpace(defaults.Model); model != "" && strings.TrimSpace(launch.Model) == "" {
+		launch.Model = model
+	}
+	if baseURL := strings.TrimSpace(defaults.BaseURL); baseURL != "" && strings.TrimSpace(launch.BaseURL) == "" {
+		launch.BaseURL = baseURL
+	}
 }
 
 // inheritTeamLaunchDefaultAuth copies auth metadata from the active chat route

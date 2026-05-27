@@ -18,6 +18,7 @@ import (
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/webui"
 )
 
 // toolErrorDiagnosticsRuntimeOption implements the tool error diagnostics runtime option operation.
@@ -128,6 +129,30 @@ func agentDefaultRouteFromClient(client interface {
 		OAuthTokenEnv:  client.OAuthTokenEnv(),
 		OAuthTokenPath: client.OAuthTokenPath(),
 	}
+}
+
+func agentDefaultRouteFromClientAndRoute(client interface {
+	Provider() config.Provider
+	Model() string
+	BaseURL() string
+	OpenAIAPI() string
+	APIKeyEnv() string
+	Auth() string
+	OAuthProvider() string
+	OAuthTokenEnv() string
+	OAuthTokenPath() string
+}, route webui.ChatModelRoute) runtimepkg.AgentDefaultRoute {
+	defaults := agentDefaultRouteFromClient(client)
+	if provider := strings.TrimSpace(route.ProviderID); provider != "" {
+		defaults.Provider = provider
+	}
+	if model := strings.TrimSpace(route.Model); model != "" {
+		defaults.Model = model
+	}
+	if baseURL := strings.TrimSpace(route.BaseURL); baseURL != "" {
+		defaults.BaseURL = baseURL
+	}
+	return defaults
 }
 
 // agentDefaultRouteFromFeature returns the active configured provider route used

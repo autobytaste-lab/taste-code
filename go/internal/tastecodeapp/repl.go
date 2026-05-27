@@ -130,7 +130,9 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 			},
 		}
 	}
+	teamMonitorBroker := runtimepkg.NewTeamMonitorBroker(1000)
 	runtimeOptions := replRuntimeOptions(cwd, agentDefaultRouteFromClient(client), mode, allowedTools, monitor, reasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), cfg.FeatureConfig.Performance.TurnEconomy, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+	runtimeOptions = append(runtimeOptions, runtimepkg.WithTeamMonitorPublisher(teamMonitorBroker))
 	runtimeOptions = append(runtimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, monitor))
 	runtimeOptions = append(runtimeOptions, refreshMainTelemetry(sess, monitor)...)
 	runtimeOptions = appendSessionRepositoryOption(runtimeOptions, sessionRepo, sessionHandle)
@@ -156,6 +158,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		ReasoningEffort:     reasoningEffort,
 		InitialLocalBaseURL: initialLocalBaseURL,
 		InitialLocalModel:   initialLocalModel,
+		TeamMonitorBroker:   teamMonitorBroker,
 	})
 	var chatManager *webChatManager
 	switchProvider := func(req commandspkg.ProviderSwitchRequest) (commandspkg.ProviderSwitchResult, error) {
@@ -250,7 +253,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		RefreshTelemetry: func(nextSession *session.Session, nextMonitor *logger.Logger, workspace string) []runtimepkg.Option {
 			return refreshMainTelemetry(nextSession, nextMonitor)
 		},
-		RunAssistantTurn: runAssistantTurn,
+		TeamMonitorBroker: teamMonitorBroker,
+		RunAssistantTurn:  runAssistantTurn,
 	})
 
 	chatManager = newWebChatManager(webChatManagerOptions{
@@ -277,6 +281,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		InitialLocalBaseURL:        initialLocalBaseURL,
 		InitialLocalModel:          initialLocalModel,
 		SwitchProvider:             switchProvider,
+		TeamMonitorBroker:          teamMonitorBroker,
 		AssistantTurnOptions:       assistantTurnOptions,
 		SupportsInteractivePrompts: supportsInteractivePrompts,
 	})
@@ -334,6 +339,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				TailnetAdmin:      tailnetAdmin,
 				Submit:            submit,
 				SubmitChat:        submitChat,
+				TeamMonitorBroker: teamMonitorBroker,
 				SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
 					if rt == nil {
 						return runtimepkg.SuperpowerState{}.PublicStatus()

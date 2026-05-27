@@ -105,6 +105,7 @@ type ConversationRuntime struct {
 	sessionRepo              persist.Repository
 	sessionHandle            persist.SessionHandle
 	turnEconomyPolicy        TurnEconomyPolicy
+	teamMonitorPublisher     TeamMonitorPublisher
 }
 
 type ToolErrorDiagnostics interface {
@@ -225,6 +226,25 @@ func (r *ConversationRuntime) currentTurnEconomyPolicy() TurnEconomyPolicy {
 	return r.turnEconomyPolicy
 }
 
+// WithTeamMonitorPublisher sets the live team monitor event publisher used by team tools.
+func WithTeamMonitorPublisher(publisher TeamMonitorPublisher) Option {
+	return func(r *ConversationRuntime) {
+		r.teamMonitorPublisher = publisher
+		r.applyTeamMonitorPublisherToToolExecutor()
+	}
+}
+
+// SetTeamMonitorPublisher updates the live team monitor publisher for future team tool calls.
+func (r *ConversationRuntime) SetTeamMonitorPublisher(publisher TeamMonitorPublisher) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.teamMonitorPublisher = publisher
+	r.applyTeamMonitorPublisherToToolExecutor()
+}
+
 // WithPermissionPolicy sets the permission policy for tool execution.
 func WithPermissionPolicy(p PermissionPolicy) Option {
 	return func(r *ConversationRuntime) { r.permissionPolicy = p }
@@ -289,6 +309,7 @@ func WithToolExecutor(exec ToolExecutor) Option {
 	return func(r *ConversationRuntime) {
 		r.toolExecutor = exec
 		r.applyParallelismToToolExecutor()
+		r.applyTeamMonitorPublisherToToolExecutor()
 	}
 }
 
@@ -1829,6 +1850,15 @@ func (r *ConversationRuntime) applyParallelismToToolExecutor() {
 	}
 	if exec, ok := r.toolExecutor.(*toolExecutor); ok {
 		exec.SetSearchParallelism(r.parallelism.SearchParallelism)
+	}
+}
+
+func (r *ConversationRuntime) applyTeamMonitorPublisherToToolExecutor() {
+	if r == nil || r.toolExecutor == nil {
+		return
+	}
+	if exec, ok := r.toolExecutor.(*toolExecutor); ok {
+		exec.SetTeamMonitorPublisher(r.teamMonitorPublisher)
 	}
 }
 

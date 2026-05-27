@@ -19,6 +19,57 @@ class TasteCodeHome extends StatefulWidget {
   State<TasteCodeHome> createState() => _TasteCodeHomeState();
 }
 
+class _WorkforceSubscriptionScope {
+  const _WorkforceSubscriptionScope({
+    required this.workspacePath,
+    this.chatId = '',
+    this.teamId = '',
+    this.agentId = '',
+  });
+
+  final String workspacePath;
+  final String chatId;
+  final String teamId;
+  final String agentId;
+
+  String get key {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    final team = teamId.trim();
+    final agent = agentId.trim();
+    if (team.isNotEmpty) {
+      return '$workspace|team:$team';
+    }
+    if (agent.isNotEmpty) {
+      return '$workspace|agent:$agent';
+    }
+    final chat = chatId.trim();
+    if (chat.isNotEmpty) {
+      return '$workspace|chat:$chat';
+    }
+    return '$workspace|workspace';
+  }
+
+  bool get hasSpecificTarget =>
+      chatId.trim().isNotEmpty ||
+      teamId.trim().isNotEmpty ||
+      agentId.trim().isNotEmpty;
+
+  _WorkforceSubscriptionScope normalized() => _WorkforceSubscriptionScope(
+        workspacePath: normalizeWorkspacePath(workspacePath),
+        chatId: chatId.trim(),
+        teamId: teamId.trim(),
+        agentId: agentId.trim(),
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _WorkforceSubscriptionScope && other.key == key;
+
+  @override
+  int get hashCode => key.hashCode;
+}
+
 class _TasteCodeHomeState extends State<TasteCodeHome> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _inputController = TextEditingController();
@@ -109,7 +160,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _workforceSnapshotTimer;
   final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
   final _workforceReconnectTimers = <String, Timer>{};
-  final _workforceSnapshotHydrationWorkspaces = <String>{};
+  final _workforceSnapshotHydrationScopes = <String>{};
   final _pendingAssistantText = <String, StringBuffer>{};
   io.Directory? _uploadRoot;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
@@ -117,6 +168,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _todosTabOpen = true;
   bool _reviewTabOpen = true;
   bool _filesTabOpen = true;
+  bool _workforceTabOpen = true;
   bool _settingsTabOpen = false;
   bool _tailscaleTabOpen = false;
   bool _gsdTabOpen = false;
@@ -230,7 +282,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     for (final chatId in _pendingAssistantText.keys.toList()) {
       final chat = _chatByIdAnyScope(chatId);
       if (chat != null) {
-        _flushPendingAssistantText(chat: chat);
+        _flushPendingAssistantText(chat: chat, force: true);
       }
     }
     _inputController.dispose();

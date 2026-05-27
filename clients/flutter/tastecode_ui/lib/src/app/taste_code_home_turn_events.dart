@@ -690,6 +690,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         _flushPendingAssistantText(
           chat: chat,
           activeTurnOnly: decision.notifyActiveTurn,
+          force: true,
         );
       }
     }
@@ -859,6 +860,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             }
             final assistant = _ensureAssistantForChat(chat);
             assistant.workforce = scopedWorkforce;
+            _showWorkforceInRightPanel();
             _startWorkforceSubscription(chat);
             _updateChatWorkforceStatus(chat, scopedWorkforce);
           }

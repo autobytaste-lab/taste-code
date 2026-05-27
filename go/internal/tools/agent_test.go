@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 // --- Test: normalizeSubagentType ---
@@ -569,6 +571,38 @@ func TestExecuteAgent_RunnerStartUpdatesActivityLog(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("lane_events missing runner_started: %+v", parsed.LaneEvents)
+	}
+}
+
+func TestAgentLaneTraceWritesTeamIDToWorkLedger(t *testing.T) {
+	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
+	restoreLedger := workledger.SetDefaultForTest(ledger)
+	defer restoreLedger()
+
+	manifest := &AgentOutput{
+		AgentID:         "agent-live",
+		TeamID:          "team-live",
+		Name:            "Builder",
+		Status:          "running",
+		WorkspaceDir:    "/workspace/app",
+		ManifestFile:    filepath.Join(t.TempDir(), "agent-live.json"),
+		CurrentActivity: "queued: runner goroutine scheduled",
+	}
+	agentLaneTrace(manifest, "runner_started", nil, nil)
+
+	events, err := ledger.Replay(workledger.Filter{
+		WorkspaceRoot: "/workspace/app",
+		TeamID:        "team-live",
+		AgentID:       "agent-live",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("team-scoped ledger replay returned %d events, want 1: %#v", len(events), events)
+	}
+	if events[0].TeamID != "team-live" || events[0].AgentID != "agent-live" {
+		t.Fatalf("ledger target = team %q agent %q", events[0].TeamID, events[0].AgentID)
 	}
 }
 

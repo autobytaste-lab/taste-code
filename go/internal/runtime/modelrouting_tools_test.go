@@ -99,6 +99,157 @@ func TestModelRoutingPreviewTools(t *testing.T) {
 	}
 }
 
+func TestAgentToolRoutesWhenInputContainsMainAgentDefaults(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configHome := filepath.Join(t.TempDir(), "config-home")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		return nil
+	})
+	t.Cleanup(restore)
+
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider":"codex",
+		"provider":"codex",
+		"model":"gpt-5.5",
+		"baseURL":"https://chatgpt.com/backend-api/codex",
+		"providers":{
+			"codex":{"type":"codex","baseURL":"https://chatgpt.com/backend-api/codex","auth":"oauth","oauthProvider":"codex","openAIAPI":"responses","enabled":true},
+			"deepseek-main":{"type":"openai-compatible","baseURL":"https://api.deepseek.com/v1","enabled":true,"priority":90}
+		},
+		"models":{
+			"technical-deepseek":{"provider":"deepseek-main","model":"deepseek-v4-flash","capabilities":["tool_call","reasoning"],"responsibilities":["implement","debug","qa"],"enabled":true,"quality":8,"speed":9,"cost":2},
+			"codex-technical":{"provider":"codex","model":"gpt-5.5","capabilities":["tool_call","reasoning"],"responsibilities":["implement","debug","qa"],"enabled":true,"quality":7,"speed":4,"cost":6}
+		},
+		"agentModelRouting":{"enabled":true,"defaultProfile":"technical-deepseek","responsibilities":{"implement":["technical-deepseek","codex-technical"],"debug":["technical-deepseek","codex-technical"],"qa":["technical-deepseek","codex-technical"]}}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	agentJSON, err := handleAgentBuiltin(`{"name":"technical","prompt":"implement parser","description":"technical implementation lane","responsibility":"implement","workspace_dir":"` + workspace + `","provider":"codex","model":"gpt-5.5","base_url":"https://chatgpt.com/backend-api/codex"}`)
+	if err != nil {
+		t.Fatalf("agent failed: %v", err)
+	}
+	var result struct {
+		Model        *string `json:"model"`
+		Provider     *string `json:"provider"`
+		BaseURL      *string `json:"base_url"`
+		ModelEntryID *string `json:"model_entry_id"`
+		SelectedBy   *string `json:"selected_by"`
+	}
+	if err := json.Unmarshal([]byte(agentJSON), &result); err != nil {
+		t.Fatalf("agent output should decode: %v; output=%s", err, agentJSON)
+	}
+	if stringPtrValue(result.Model) != "deepseek-v4-flash" ||
+		stringPtrValue(result.Provider) != "deepseek-main" ||
+		stringPtrValue(result.BaseURL) != "https://api.deepseek.com/v1" ||
+		stringPtrValue(result.ModelEntryID) != "technical-deepseek" ||
+		stringPtrValue(result.SelectedBy) != "model_router" {
+		t.Fatalf("direct agent should use routed technical model, got %+v raw=%s", result, agentJSON)
+	}
+
+	select {
+	case manifest := <-seen:
+		if stringPtrValue(manifest.Model) != "deepseek-v4-flash" || stringPtrValue(manifest.Provider) != "deepseek-main" || stringPtrValue(manifest.ModelEntryID) != "technical-deepseek" {
+			t.Fatalf("runner manifest should use routed technical model: %+v", manifest)
+		}
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for agent manifest")
+	}
+}
+
+func TestAgentToolUsesAgentBrainsFallbackWhenNoRouteMatches(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configHome := filepath.Join(t.TempDir(), "config-home")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		return nil
+	})
+	t.Cleanup(restore)
+
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider":"codex",
+		"provider":"codex",
+		"model":"gpt-5.5",
+		"baseURL":"https://chatgpt.com/backend-api/codex",
+		"providers":{
+			"codex":{"type":"codex","baseURL":"https://chatgpt.com/backend-api/codex","auth":"oauth","oauthProvider":"codex","openAIAPI":"responses","enabled":true},
+			"deepseek-main":{"type":"openai-compatible","baseURL":"https://api.deepseek.com/v1","enabled":true,"priority":90}
+		},
+		"models":{
+			"agent-brains-fallback":{"provider":"deepseek-main","model":"deepseek-v4-flash","capabilities":["tool_call","reasoning"],"enabled":true,"quality":8,"speed":9,"cost":2},
+			"codex-main":{"provider":"codex","model":"gpt-5.5","capabilities":["tool_call","reasoning"],"enabled":true,"quality":7,"speed":4,"cost":6}
+		},
+		"agentModelRouting":{"enabled":true,"defaultProfile":"agent-brains-fallback","responsibilities":{"implement":["codex-main"]}}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	agentJSON, err := handleAgentBuiltin(`{"name":"research","prompt":"research options","description":"research lane","responsibility":"research","workspace_dir":"` + workspace + `","provider":"codex","model":"gpt-5.5","base_url":"https://chatgpt.com/backend-api/codex"}`)
+	if err != nil {
+		t.Fatalf("agent failed: %v", err)
+	}
+	var result struct {
+		Model        *string `json:"model"`
+		Provider     *string `json:"provider"`
+		BaseURL      *string `json:"base_url"`
+		ModelEntryID *string `json:"model_entry_id"`
+		SelectedBy   *string `json:"selected_by"`
+	}
+	if err := json.Unmarshal([]byte(agentJSON), &result); err != nil {
+		t.Fatalf("agent output should decode: %v; output=%s", err, agentJSON)
+	}
+	if stringPtrValue(result.Model) != "deepseek-v4-flash" ||
+		stringPtrValue(result.Provider) != "deepseek-main" ||
+		stringPtrValue(result.BaseURL) != "https://api.deepseek.com/v1" ||
+		stringPtrValue(result.ModelEntryID) != "agent-brains-fallback" {
+		t.Fatalf("direct agent should use Agent Brains fallback model, got %+v raw=%s", result, agentJSON)
+	}
+
+	select {
+	case manifest := <-seen:
+		if stringPtrValue(manifest.Model) != "deepseek-v4-flash" || stringPtrValue(manifest.Provider) != "deepseek-main" || stringPtrValue(manifest.ModelEntryID) != "agent-brains-fallback" {
+			t.Fatalf("runner manifest should use Agent Brains fallback model: %+v", manifest)
+		}
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for agent manifest")
+	}
+}
+
 // TestTeamCreateRoutesAgentModelsWhenConfigured verifies the behavior covered by team create
 // routes agent models when configured.
 func TestTeamCreateRoutesAgentModelsWhenConfigured(t *testing.T) {

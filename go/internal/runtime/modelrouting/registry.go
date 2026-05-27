@@ -103,6 +103,14 @@ func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 		reg.Models[id] = buildModelEntry(id, providerID, model, modelCfg, "config", cfg)
 	}
 
+	if defaultProfile := strings.TrimSpace(cfg.FeatureConfig.AgentModelRouting.DefaultProfile); defaultProfile != "" {
+		if _, ok := reg.Models[defaultProfile]; ok {
+			reg.DefaultID = defaultProfile
+		} else if _, ok := reg.Providers[defaultProfile]; !ok {
+			diagnostics = append(diagnostics, Diagnostic{Kind: "warning", Field: "agentModelRouting.defaultProfile", Message: "default profile references unknown model " + defaultProfile})
+		}
+	}
+
 	if len(reg.Models) == 0 {
 		diagnostics = append(diagnostics, Diagnostic{Kind: "warning", Field: "model", Message: "no model configured; routing has no candidates"})
 	}

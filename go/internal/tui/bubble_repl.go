@@ -144,21 +144,33 @@ type BubbleREPLTeamOrchestration struct {
 
 // BubbleREPLAgentStatus is a compact TUI snapshot of an agent lane.
 type BubbleREPLAgentStatus struct {
-	AgentID        string
-	Name           string
-	Status         string
-	Activity       string
-	Responsibility string
-	Model          string
-	Provider       string
-	WorkspaceMode  string
-	OutputFile     string
-	ManifestFile   string
-	Error          string
-	Blocker        string
-	DerivedState   string
-	ResultSummary  string
-	Conversation   []BubbleREPLAgentConversationLine
+	AgentID          string
+	TeamID           string
+	Name             string
+	Status           string
+	Activity         string
+	Responsibility   string
+	Model            string
+	Provider         string
+	WorkspaceMode    string
+	OutputFile       string
+	ManifestFile     string
+	Error            string
+	Blocker          string
+	DerivedState     string
+	ResultSummary    string
+	ResultDetail     string
+	Conversation     []BubbleREPLAgentConversationLine
+	FullConversation []BubbleREPLAgentConversationLine
+	LaneEvents       []BubbleREPLLaneEvent
+}
+
+// BubbleREPLLaneEvent is a compact live activity event for one child agent lane.
+type BubbleREPLLaneEvent struct {
+	Name   string                 `json:"name,omitempty"`
+	At     string                 `json:"at,omitempty"`
+	Detail string                 `json:"detail,omitempty"`
+	Data   map[string]interface{} `json:"data,omitempty"`
 }
 
 // BubbleREPLAgentConversationLine is a compact transcript preview for one agent.

@@ -49,27 +49,14 @@ class _FriendlyWorkforceSummary {
   bool get hasAttention => needsHelp > 0;
 }
 
-class _WorkforceProgressBlock extends StatefulWidget {
-  const _WorkforceProgressBlock({required this.workforce});
-
-  final RuntimeWorkforce workforce;
-
-  @override
-  State<_WorkforceProgressBlock> createState() =>
-      _WorkforceProgressBlockState();
-}
-
-class _WorkforceProgressBlockState extends State<_WorkforceProgressBlock> {
-  @override
-  Widget build(BuildContext context) {
-    return _FriendlyWorkforceSummaryCard(workforce: widget.workforce);
-  }
-}
-
 class _FriendlyWorkforceSummaryCard extends StatelessWidget {
-  const _FriendlyWorkforceSummaryCard({required this.workforce});
+  const _FriendlyWorkforceSummaryCard({
+    required this.workforce,
+    this.onStopTeam,
+  });
 
   final RuntimeWorkforce workforce;
+  final VoidCallback? onStopTeam;
 
   @override
   Widget build(BuildContext context) {
@@ -158,29 +145,51 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                 _FriendlyAgentActivitySnippet(agent: agent),
             ],
             const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const ValueKey('conversation-workforce-details-button'),
-                onPressed: () => _showFriendlyTeamDetailsDialog(
-                  context,
-                  workforce,
-                  summary,
-                ),
-                icon: const Icon(Icons.open_in_new, size: 13),
-                label: const Text('View team details'),
-                style: TextButton.styleFrom(
-                  foregroundColor: context.tcPalette.muted,
-                  textStyle: TextStyle(
-                    fontSize: responsiveToolCallFontSize(context) - 1,
-                    fontWeight: FontWeight.w600,
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton.icon(
+                  key: const ValueKey('conversation-workforce-details-button'),
+                  onPressed: () => _showFriendlyTeamDetailsDialog(
+                    context,
+                    workforce,
+                    summary,
                   ),
-                  visualDensity: VisualDensity.compact,
-                  minimumSize: const Size(0, 28),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  icon: const Icon(Icons.open_in_new, size: 13),
+                  label: const Text('View team details'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: context.tcPalette.muted,
+                    textStyle: TextStyle(
+                      fontSize: responsiveToolCallFontSize(context) - 1,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 28),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
                 ),
-              ),
+                if (active && onStopTeam != null)
+                  TextButton.icon(
+                    key: const ValueKey('conversation-workforce-stop-button'),
+                    onPressed: onStopTeam,
+                    icon: const Icon(Icons.stop_circle_outlined, size: 13),
+                    label: const Text('Stop team'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: tcRed,
+                      textStyle: TextStyle(
+                        fontSize: responsiveToolCallFontSize(context) - 1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    ),
+                  ),
+              ],
             ),
           ],
         ),
@@ -587,65 +596,6 @@ String _friendlyTechnicalDetails(_WorkforceAgentLine line) {
   ].join('\n');
 }
 
-class _WorkforceTeamLine extends StatelessWidget {
-  const _WorkforceTeamLine({required this.team});
-
-  final RuntimeWorkforceTeam team;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = math.max(1, team.totalAgents);
-    final completed = team.summary.completed.clamp(0, total);
-    final coordination = team.orchestration.displayText;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const SizedBox(width: 24),
-              Icon(Icons.account_tree_outlined,
-                  size: 13, color: context.tcPalette.muted),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  team.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(color: context.tcPalette.muted, fontSize: 11),
-                ),
-              ),
-              _WorkforceStatusPill(status: team.status),
-              const SizedBox(width: 8),
-              Text(
-                '$completed/$total done',
-                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
-              ),
-            ],
-          ),
-          if (coordination.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            Padding(
-              padding: const EdgeInsets.only(left: 44),
-              child: Text(
-                'coordination: $coordination',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: team.orchestration.isFailed ? tcRed : tcMuted,
-                  fontSize: 11,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _WorkforceAgentLine {
   const _WorkforceAgentLine({
     required this.agent,
@@ -661,14 +611,11 @@ class _WorkforceMonitorPanel extends StatefulWidget {
     required this.workforce,
     required this.active,
     required this.onStopTurn,
-    this.fixed = false,
   });
 
   final RuntimeWorkforce workforce;
   final bool active;
   final VoidCallback onStopTurn;
-  final bool fixed;
-
   @override
   State<_WorkforceMonitorPanel> createState() => _WorkforceMonitorPanelState();
 }
@@ -703,14 +650,7 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         width: double.infinity,
-        margin: widget.fixed
-            ? EdgeInsets.fromLTRB(
-                compact ? 12 : 24,
-                compact ? 10 : 14,
-                compact ? 12 : 24,
-                compact ? 8 : 10,
-              )
-            : EdgeInsets.zero,
+        margin: EdgeInsets.zero,
         padding: EdgeInsets.all(compact ? 10 : 12),
         decoration: BoxDecoration(
           color: context.tcPalette.surface,
@@ -722,15 +662,6 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
                     ? tcBlue.withValues(alpha: 0.28)
                     : tcLine,
           ),
-          boxShadow: widget.fixed
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.12),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ]
-              : null,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -801,7 +732,7 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
                   _WorkforceMonitorCompactRow(
                     row: row,
                     expanded: _expandedAgents.contains(row.key),
-                    onToggle: row.agent.conversation.isEmpty
+                    onToggle: !_agentHasInlineTrace(row.agent)
                         ? null
                         : () => _toggleAgent(row.key),
                     onOpenDetails: row.agent.hasDetailActivity
@@ -893,10 +824,9 @@ class _WorkforceMonitorTable extends StatelessWidget {
             row: row,
             showTeam: showTeam,
             expanded: expandedAgentKeys.contains(row.key),
-            onToggle:
-                row.agent.conversation.isEmpty && row.agent.laneEvents.isEmpty
-                    ? null
-                    : () => onToggleAgent(row.key),
+            onToggle: !_agentHasInlineTrace(row.agent)
+                ? null
+                : () => onToggleAgent(row.key),
             onOpenDetails: row.agent.hasDetailActivity
                 ? () => _showAgentActivityDialog(context, row.line)
                 : null,
@@ -1081,9 +1011,7 @@ class _WorkforceMonitorDesktopRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (expanded &&
-                (row.agent.conversation.isNotEmpty ||
-                    row.agent.laneEvents.isNotEmpty)) ...[
+            if (expanded && _agentHasInlineTrace(row.agent)) ...[
               const SizedBox(height: 5),
               Padding(
                 padding: const EdgeInsets.only(left: 24, right: 8),
@@ -1218,9 +1146,7 @@ class _WorkforceMonitorCompactRow extends StatelessWidget {
               ),
             ),
           ),
-          if (expanded &&
-              (row.agent.conversation.isNotEmpty ||
-                  row.agent.laneEvents.isNotEmpty)) ...[
+          if (expanded && _agentHasInlineTrace(row.agent)) ...[
             const SizedBox(height: 5),
             Padding(
               padding: const EdgeInsets.only(left: 12, right: 4),
@@ -1300,7 +1226,7 @@ String _workforceMonitorSummary(_WorkforceCounts counts, String behavior) {
 }
 
 class _WorkforceAgentLineView extends StatefulWidget {
-  const _WorkforceAgentLineView({super.key, required this.line});
+  const _WorkforceAgentLineView({required this.line});
 
   final _WorkforceAgentLine line;
 
@@ -1568,6 +1494,11 @@ Future<void> _showAgentActivityDialog(
                                 color: tcTerminalText, fontSize: 12),
                           ),
                         ),
+                      if (_agentStatusTraceRows(agent).isNotEmpty)
+                        _AgentDetailSection(
+                          title: 'Status trace',
+                          child: _AgentStatusTrace(agent: agent),
+                        ),
                       if (result.isNotEmpty)
                         _AgentDetailSection(
                           title: 'Result',
@@ -1600,6 +1531,7 @@ Future<void> _showAgentActivityDialog(
                           agent.laneEvents.isEmpty &&
                           result.isEmpty &&
                           agent.activity.trim().isEmpty &&
+                          _agentStatusTraceRows(agent).isEmpty &&
                           _agentIssueText(agent).isEmpty)
                         Text(
                           'No detailed activity has been reported for this subagent yet.',
@@ -1751,15 +1683,68 @@ class _AgentActivityTrace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final statusRows = _agentStatusTraceRows(agent);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (statusRows.isNotEmpty) _AgentStatusTrace(agent: agent),
+        if (statusRows.isNotEmpty &&
+            (agent.laneEvents.isNotEmpty || agent.conversation.isNotEmpty))
+          const SizedBox(height: 5),
         if (agent.laneEvents.isNotEmpty)
           _AgentLaneEventTrace(events: agent.laneEvents),
         if (agent.laneEvents.isNotEmpty && agent.conversation.isNotEmpty)
           const SizedBox(height: 5),
         if (agent.conversation.isNotEmpty)
           _AgentConversationTrace(lines: agent.conversation),
+      ],
+    );
+  }
+}
+
+class _AgentStatusTrace extends StatelessWidget {
+  const _AgentStatusTrace({required this.agent});
+
+  final RuntimeWorkforceAgent agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _agentStatusTraceRows(agent);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final row in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 64,
+                  child: Text(
+                    row.key,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: row.key == 'issue' ? tcRed : tcBlue,
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SelectableText(
+                    row.value.replaceAll(RegExp(r'\s+'), ' '),
+                    style: TextStyle(
+                      color: row.key == 'issue' ? tcRed : tcTerminalText,
+                      fontSize: 10,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -1922,7 +1907,8 @@ List<_FriendlyWorkforceAgentDisplay> _friendlyActiveActivityRows(
     }
     return agent.status == _FriendlyAgentStatus.working ||
         agent.status == _FriendlyAgentStatus.needsHelp ||
-        agent.status == _FriendlyAgentStatus.waiting;
+        agent.status == _FriendlyAgentStatus.waiting ||
+        agent.status == _FriendlyAgentStatus.done;
   }).toList(growable: false);
   rows.sort((a, b) {
     int rank(_FriendlyWorkforceAgentDisplay agent) {
@@ -1957,7 +1943,7 @@ List<_WorkforceAgentLine> _workforceAgentLines(RuntimeWorkforce workforce) {
 
 _FriendlyWorkforceSummary _friendlyWorkforceSummary(
     RuntimeWorkforce workforce) {
-  final active = workforce.hasActiveAgents;
+  var active = workforce.hasActiveAgents;
   final lines = _workforceAgentLines(workforce);
   final usedRoles = <String, int>{};
   final agents = <_FriendlyWorkforceAgentDisplay>[];
@@ -2033,6 +2019,15 @@ _FriendlyWorkforceSummary _friendlyWorkforceSummary(
       working = 1;
       unknown = math.max(0, unknown - 1);
     }
+  }
+  final countsTerminal = total > 0 &&
+      needsHelp == 0 &&
+      working == 0 &&
+      waiting == 0 &&
+      unknown == 0 &&
+      done >= total;
+  if (countsTerminal) {
+    active = false;
   }
   final headline = needsHelp > 0
       ? 'Team needs attention'
@@ -2209,28 +2204,6 @@ String _friendlyWorkforceCountText({
   return parts.join(' · ');
 }
 
-String _workforceProgressMeta(
-  RuntimeWorkforce workforce,
-  List<_WorkforceAgentLine> agents,
-  _WorkforceCounts counts,
-) {
-  final activeNames = agents
-      .where((line) => isActiveWorkforceStatus(line.agent.status))
-      .map((line) => line.agent.displayName)
-      .where((name) => name.trim().isNotEmpty)
-      .take(2)
-      .join(', ');
-  final behavior = workforceBehaviorSnapshot(workforce);
-  final parts = <String>[
-    '${counts.total} agents',
-    if (counts.running > 0) '${counts.running} running',
-    if (counts.failed > 0) '${counts.failed} failed',
-    if (behavior.isNotEmpty) behavior,
-    if (activeNames.isNotEmpty && behavior.isEmpty) activeNames,
-  ];
-  return parts.join(' · ');
-}
-
 String _agentDetailText(_WorkforceAgentLine line) {
   final agent = line.agent;
   return [
@@ -2253,6 +2226,46 @@ String _agentIssueText(RuntimeWorkforceAgent agent) {
     return agent.blocker.trim();
   }
   return '';
+}
+
+bool _agentHasInlineTrace(RuntimeWorkforceAgent agent) {
+  return agent.laneEvents.isNotEmpty ||
+      agent.conversation.isNotEmpty ||
+      _agentStatusTraceRows(agent).isNotEmpty;
+}
+
+List<MapEntry<String, String>> _agentStatusTraceRows(
+  RuntimeWorkforceAgent agent,
+) {
+  final issue = _agentIssueText(agent);
+  final latestEvent = agent.laneEvents.isEmpty
+      ? ''
+      : [
+          agent.laneEvents.last.displayTitle,
+          agent.laneEvents.last.displayDetail,
+        ].where((value) => value.trim().isNotEmpty).join(' — ');
+  final route = [agent.provider, agent.model]
+      .where((value) => value.trim().isNotEmpty)
+      .join(' · ');
+  final rows = <MapEntry<String, String>>[
+    MapEntry('status', normalizeWorkforceStatus(agent.status)),
+    if (agent.activity.trim().isNotEmpty)
+      MapEntry('activity', agent.activity.trim()),
+    if (issue.isNotEmpty) MapEntry('issue', issue),
+    if (agent.derivedState.trim().isNotEmpty &&
+        normalizeWorkforceStatus(agent.derivedState) !=
+            normalizeWorkforceStatus(agent.status))
+      MapEntry('derived', agent.derivedState.trim()),
+    if (latestEvent.trim().isNotEmpty) MapEntry('last event', latestEvent),
+    if (route.isNotEmpty) MapEntry('route', route),
+    if (agent.outputFile.trim().isNotEmpty)
+      MapEntry('result file', agent.outputFile.trim()),
+    if (agent.manifestFile.trim().isNotEmpty)
+      MapEntry('manifest', agent.manifestFile.trim()),
+  ];
+  return rows
+      .where((row) => row.value.trim().isNotEmpty)
+      .toList(growable: false);
 }
 
 class _WorkforceCounts {
@@ -2388,5 +2401,214 @@ String compactWorkforceRole(String role) {
       return 'msg';
     default:
       return previewText(role.trim().toLowerCase(), max: 6);
+  }
+}
+
+class _WorkforceMonitorHeader extends StatelessWidget {
+  const _WorkforceMonitorHeader({required this.workforce});
+
+  final RuntimeWorkforce? workforce;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = workforce?.hasActiveAgents ?? false;
+    final total = workforce?.totalAgents ?? 0;
+    final failed = workforce?.failedAgents ?? 0;
+    final status = workforce == null || workforce!.isEmpty
+        ? 'no active team'
+        : active
+            ? 'live'
+            : failed > 0
+                ? 'needs review'
+                : 'complete';
+    final color = workforce == null || workforce!.isEmpty
+        ? context.tcPalette.muted
+        : failed > 0
+            ? tcRed
+            : active
+                ? tcBlue
+                : tcGreen;
+    return Row(
+      children: [
+        Icon(Icons.groups_2_outlined, size: 14, color: color),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'Workforce monitor',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontWeight: tcAppFontWeight,
+              fontSize: tcRightPanelBaseFontSize,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            total == 0 ? status : '$total agents • $status',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              color: color,
+              fontSize: tcRightPanelSmallFontSize,
+              fontWeight: total == 0 ? FontWeight.w500 : FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WorkforceMonitorView extends StatelessWidget {
+  const _WorkforceMonitorView({
+    required this.workforce,
+    required this.onStopTurn,
+  });
+
+  final RuntimeWorkforce? workforce;
+  final VoidCallback onStopTurn;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = workforce;
+    if (current == null || current.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.groups_2_outlined,
+                size: 34,
+                color: context.tcPalette.muted,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'No team agents are active for this chat.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontWeight: FontWeight.w700,
+                  fontSize: tcRightPanelBaseFontSize,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'When an agent team starts, this tab shows live child-agent activity independently from the conversation stream.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  height: 1.35,
+                  fontSize: tcRightPanelSmallFontSize,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final summary = _friendlyWorkforceSummary(current);
+    return ListView(
+      key: const ValueKey('right-panel-workforce-monitor'),
+      padding: const EdgeInsets.all(10),
+      children: [
+        _FriendlyWorkforceSummaryCard(
+          workforce: current,
+          onStopTeam: onStopTurn,
+        ),
+        const SizedBox(height: 8),
+        _WorkforceMonitorStats(summary: summary),
+        const SizedBox(height: 8),
+        for (final agent in summary.agents) ...[
+          _FriendlyTeamDetailRow(agent: agent),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+}
+
+class _WorkforceMonitorStats extends StatelessWidget {
+  const _WorkforceMonitorStats({required this.summary});
+
+  final _FriendlyWorkforceSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: context.tcPalette.surface.withValues(alpha: 0.54),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: context.tcPalette.line.withValues(alpha: 0.45),
+          width: 0.7,
+        ),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          _WorkforceMonitorStatChip(
+            label: 'Working',
+            value: summary.working,
+            color: tcBlue,
+          ),
+          _WorkforceMonitorStatChip(
+            label: 'Waiting',
+            value: summary.waiting,
+            color: tcYellow,
+          ),
+          _WorkforceMonitorStatChip(
+            label: 'Done',
+            value: summary.done,
+            color: tcGreen,
+          ),
+          _WorkforceMonitorStatChip(
+            label: 'Needs help',
+            value: summary.needsHelp,
+            color: tcRed,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkforceMonitorStatChip extends StatelessWidget {
+  const _WorkforceMonitorStatChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final int value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.16), width: 0.7),
+      ),
+      child: Text(
+        '$label $value',
+        style: TextStyle(
+          color: value == 0 ? context.tcPalette.muted : color,
+          fontSize: tcRightPanelSmallFontSize,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 }

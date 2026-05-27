@@ -60,9 +60,12 @@ class RuntimeEvent {
   RuntimeCompaction? get compaction => data['compaction'] == null
       ? null
       : RuntimeCompaction.fromJson(_jsonMap(data['compaction']));
-  RuntimeWorkforce? get workforce => data['workforce'] == null
-      ? null
-      : RuntimeWorkforce.fromJson(_jsonMap(data['workforce']));
+  RuntimeWorkforce? get workforce {
+    if (data['workforce'] != null) {
+      return RuntimeWorkforce.fromJson(_jsonMap(data['workforce']));
+    }
+    return _workforceFromMonitorEvent(data);
+  }
   RuntimeProvider? get provider => data['provider'] == null
       ? null
       : RuntimeProvider.fromJson(_jsonMap(data['provider']));
@@ -84,6 +87,115 @@ class RuntimeEvent {
       ? null
       : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
   TurnToolSummary? get turnSummary => parseTurnSummaryPayload(data);
+}
+
+RuntimeWorkforce? _workforceFromMonitorEvent(Map<String, dynamic> data) {
+  final type = _string(data['type']).trim();
+  if (!type.startsWith('team.') && !type.startsWith('agent.')) {
+    return null;
+  }
+  final teamId = _string(data['team_id'] ?? data['teamId']).trim();
+  final agentId = _string(data['agent_id'] ?? data['agentId']).trim();
+  if (teamId.isEmpty && agentId.isEmpty) {
+    return null;
+  }
+  final payload = _jsonMap(data['payload']);
+  final status = firstNonEmpty([
+    _string(payload['status']),
+    _statusForMonitorType(type),
+    type.startsWith('team.') ? 'running' : 'running',
+  ]);
+  final activity = firstNonEmpty([
+    _string(payload['activity']),
+    _string(payload['current_activity']),
+    _string(payload['currentActivity']),
+    _string(payload['message']),
+    _string(payload['summary']),
+    _string(payload['tool_name']),
+    _string(payload['toolName']),
+    type,
+  ]);
+  if (type.startsWith('team.')) {
+    return RuntimeWorkforce.fromJson({
+      'source': 'team-monitor',
+      'teams': [
+        {
+          'team_id': teamId,
+          'name': _string(payload['name']),
+          'status': status,
+          'orchestration': {
+            'status': isActiveWorkforceStatus(status) ? 'waiting' : status,
+            'activity': activity,
+            'summary': _string(payload['result_summary'] ?? payload['resultSummary']),
+            'error': _string(payload['error']),
+          },
+        },
+      ],
+    });
+  }
+  final laneData = <String, dynamic>{
+    ...payload,
+    if (teamId.isNotEmpty) 'team_id': teamId,
+    if (agentId.isNotEmpty) 'agent_id': agentId,
+    'monitor_event_type': type,
+  };
+  return RuntimeWorkforce.fromJson({
+    'source': 'team-monitor',
+    'agents': [
+      {
+        'agent_id': agentId,
+        'team_id': teamId,
+        'name': _string(payload['name']),
+        'status': status,
+        'activity': activity,
+        'responsibility': _string(payload['responsibility']),
+        'model': _string(payload['model']),
+        'provider': _string(payload['provider']),
+        'workspace_mode': _string(payload['workspace_mode'] ?? payload['workspaceMode']),
+        'error': _string(payload['error']),
+        'blocker': payload['blocker'],
+        'derived_state': _string(payload['derived_state'] ?? payload['derivedState']),
+        'result_summary': _string(payload['result_summary'] ?? payload['resultSummary']),
+        'result_detail': _string(payload['result_detail'] ?? payload['resultDetail']),
+        'lane_events': [
+          {
+            'name': type,
+            'at': _string(data['timestamp']),
+            'detail': activity,
+            'data': laneData,
+          },
+        ],
+      },
+    ],
+  });
+}
+
+String _statusForMonitorType(String type) {
+  switch (type.trim()) {
+    case 'team.completed':
+    case 'agent.completed':
+      return 'completed';
+    case 'team.failed':
+    case 'agent.failed':
+      return 'failed';
+    case 'team.cancelled':
+      return 'cancelled';
+    case 'team.created':
+    case 'agent.created':
+      return 'created';
+    case 'team.started':
+    case 'agent.started':
+    case 'team.status_changed':
+    case 'agent.status_changed':
+    case 'agent.activity_changed':
+    case 'agent.tool_started':
+    case 'agent.tool_finished':
+    case 'agent.message':
+    case 'agent.retrying':
+      return 'running';
+    default:
+      return '';
+  }
 }
 
 class RuntimeUIErrorSummary {

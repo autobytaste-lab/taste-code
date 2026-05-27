@@ -130,13 +130,12 @@ class RuntimeWorkforce {
   int get failedAgents {
     final nested = teams.fold<int>(0, (total, team) {
       final failedLines = team.agents
-          .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
+          .where((agent) => isFailedWorkforceStatus(agent.status))
           .length;
       return total + math.max(team.summary.failed, failedLines);
     });
-    final standalone = agents
-        .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
-        .length;
+    final standalone =
+        agents.where((agent) => isFailedWorkforceStatus(agent.status)).length;
     return nested + standalone;
   }
 
@@ -167,7 +166,7 @@ class RuntimeWorkforce {
       }
       if (agent.error.trim().isNotEmpty ||
           agent.blocker.trim().isNotEmpty ||
-          normalizeWorkforceStatus(agent.status) == 'failed') {
+          isFailedWorkforceStatus(agent.status)) {
         return 1;
       }
       if (agent.isTerminal) {
@@ -232,10 +231,20 @@ class RuntimeWorkforce {
         }
         continue;
       }
-      final teamAgents = team.agents
-          .where((agent) => trackedAgentIds.contains(agent.agentId.trim()))
-          .toList(growable: false);
+      final teamAgents = team.agents.where((agent) {
+        final agentId = agent.agentId.trim();
+        return agentId.isNotEmpty && trackedAgentIds.contains(agentId);
+      }).toList(growable: false);
       if (teamAgents.isEmpty) {
+        if (teamId.isNotEmpty && trackedTeamIds.contains(teamId)) {
+          filteredTeams.add(team);
+          for (final agent in team.agents) {
+            final agentId = agent.agentId.trim();
+            if (agentId.isNotEmpty) {
+              includedAgentIds.add(agentId);
+            }
+          }
+        }
         continue;
       }
       filteredTeams.add(team.copyWith(
@@ -253,9 +262,11 @@ class RuntimeWorkforce {
 
     final filteredAgents = agents.where((agent) {
       final agentId = agent.agentId.trim();
+      final teamId = agent.teamId.trim();
       return agentId.isNotEmpty &&
-          trackedAgentIds.contains(agentId) &&
-          !includedAgentIds.contains(agentId);
+          !includedAgentIds.contains(agentId) &&
+          (trackedAgentIds.contains(agentId) ||
+              (teamId.isNotEmpty && trackedTeamIds.contains(teamId)));
     }).toList(growable: false);
 
     return RuntimeWorkforce(
@@ -434,11 +445,12 @@ class RuntimeWorkforceOrchestration {
   }
 
   bool get isTerminalSuccess {
-    return status == 'completed' || status == 'done' || status == 'success';
+    return isCompletedWorkforceStatus(status);
   }
 
   bool get isFailed =>
-      status == 'failed' || (!isTerminalSuccess && error.trim().isNotEmpty);
+      isFailedWorkforceStatus(status) ||
+      (!isTerminalSuccess && error.trim().isNotEmpty);
 
   bool get isEmpty {
     return status.trim().isEmpty &&
@@ -495,14 +507,11 @@ class RuntimeWorkforceSummary {
       final status = normalizeWorkforceStatus(agent.status);
       if (agent.error.trim().isNotEmpty ||
           agent.blocker.trim().isNotEmpty ||
-          status == 'failed' ||
-          status == 'error') {
+          isFailedWorkforceStatus(status)) {
         failed++;
       } else if (isActiveWorkforceStatus(status)) {
         running++;
-      } else if (status == 'completed' ||
-          status == 'complete' ||
-          status == 'done') {
+      } else if (isCompletedWorkforceStatus(status)) {
         completed++;
       } else {
         unknown++;
@@ -525,6 +534,7 @@ class RuntimeWorkforceSummary {
 class RuntimeWorkforceAgent {
   RuntimeWorkforceAgent({
     required this.agentId,
+    required this.teamId,
     required this.name,
     required this.status,
     required this.activity,
@@ -540,6 +550,8 @@ class RuntimeWorkforceAgent {
     required this.conversation,
     required this.fullConversation,
     required this.laneEvents,
+    this.outputFile = '',
+    this.manifestFile = '',
   });
 
   factory RuntimeWorkforceAgent.fromJson(Map<String, dynamic> json) {
@@ -554,6 +566,7 @@ class RuntimeWorkforceAgent {
     return RuntimeWorkforceAgent(
       agentId: _string(
           json['AgentID'] ?? json['agentId'] ?? json['agent_id'] ?? json['id']),
+      teamId: _string(json['TeamID'] ?? json['teamId'] ?? json['team_id']),
       name: _string(json['Name'] ?? json['name']),
       status: error.trim().isNotEmpty || blocker.trim().isNotEmpty
           ? 'failed'
@@ -568,6 +581,11 @@ class RuntimeWorkforceAgent {
       workspaceMode: _string(json['WorkspaceMode'] ??
           json['workspaceMode'] ??
           json['workspace_mode']),
+      outputFile: _string(
+          json['OutputFile'] ?? json['outputFile'] ?? json['output_file']),
+      manifestFile: _string(json['ManifestFile'] ??
+          json['manifestFile'] ??
+          json['manifest_file']),
       error: error,
       blocker: blocker,
       derivedState: _string(json['DerivedState'] ??
@@ -582,16 +600,14 @@ class RuntimeWorkforceAgent {
           json['result_detail'] ??
           json['fullResult'] ??
           json['full_result']),
-      conversation: _list(json['Conversation'] ?? json['conversation'])
-          .map((item) =>
-              RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
+      conversation: _parseWorkforceConversationLines(
+              json['Conversation'] ?? json['conversation'])
           .where((line) => line.text.trim().isNotEmpty)
           .toList(),
-      fullConversation: _list(json['FullConversation'] ??
-              json['fullConversation'] ??
-              json['full_conversation'])
-          .map((item) =>
-              RuntimeWorkforceConversationLine.fromJson(_jsonMap(item)))
+      fullConversation: _parseWorkforceConversationLines(
+              json['FullConversation'] ??
+                  json['fullConversation'] ??
+                  json['full_conversation'])
           .where((line) => line.text.trim().isNotEmpty)
           .toList(),
       laneEvents: _list(
@@ -604,6 +620,7 @@ class RuntimeWorkforceAgent {
   }
 
   final String agentId;
+  final String teamId;
   final String name;
   final String status;
   final String activity;
@@ -611,6 +628,8 @@ class RuntimeWorkforceAgent {
   final String model;
   final String provider;
   final String workspaceMode;
+  final String outputFile;
+  final String manifestFile;
   final String error;
   final String blocker;
   final String derivedState;
@@ -629,20 +648,11 @@ class RuntimeWorkforceAgent {
   }
 
   bool get isTerminal {
-    switch (normalizeWorkforceStatus(status)) {
-      case 'completed':
-      case 'complete':
-      case 'done':
-      case 'success':
-      case 'failed':
-      case 'error':
-      case 'cancelled':
-      case 'canceled':
-      case 'deleted':
-        return true;
-      default:
-        return false;
-    }
+    final normalizedStatus = normalizeWorkforceStatus(status);
+    return isCompletedWorkforceStatus(normalizedStatus) ||
+        isFailedWorkforceStatus(normalizedStatus) ||
+        normalizedStatus == 'canceled' ||
+        normalizedStatus == 'deleted';
   }
 
   String get displayActivity {
@@ -797,8 +807,76 @@ class RuntimeWorkforceConversationLine {
   final String text;
 }
 
+List<RuntimeWorkforceConversationLine> _parseWorkforceConversationLines(
+    Object? value) {
+  final raw = value is List ? value : _list(value);
+  return raw
+      .map(_parseWorkforceConversationLine)
+      .where((line) => line.text.trim().isNotEmpty)
+      .toList(growable: false);
+}
+
+RuntimeWorkforceConversationLine _parseWorkforceConversationLine(
+    Object? value) {
+  final directMap = _jsonMap(value);
+  if (directMap.isNotEmpty) {
+    return RuntimeWorkforceConversationLine.fromJson(directMap);
+  }
+  final raw = _string(value).trim();
+  if (raw.isEmpty) {
+    return RuntimeWorkforceConversationLine(role: 'message', text: '');
+  }
+  if ((raw.startsWith('{') && raw.endsWith('}')) ||
+      (raw.startsWith('[') && raw.endsWith(']'))) {
+    try {
+      final decoded = jsonDecode(raw);
+      final decodedMap = _jsonMap(decoded);
+      if (decodedMap.isNotEmpty) {
+        final line = RuntimeWorkforceConversationLine.fromJson(decodedMap);
+        if (line.text.trim().isNotEmpty) {
+          return line;
+        }
+      }
+    } catch (_) {
+      // Fall back to rendering the original text below.
+    }
+  }
+  return RuntimeWorkforceConversationLine(role: 'message', text: raw);
+}
+
 String normalizeWorkforceStatus(String status) {
-  return status.trim().toLowerCase().replaceAll('-', '_');
+  final normalized = status.trim().toLowerCase().replaceAll('-', '_');
+  switch (normalized) {
+    case 'succeeded':
+    case 'successful':
+      return 'success';
+    case 'cancelled':
+      return 'canceled';
+    default:
+      return normalized;
+  }
+}
+
+bool isCompletedWorkforceStatus(String status) {
+  switch (normalizeWorkforceStatus(status)) {
+    case 'completed':
+    case 'complete':
+    case 'done':
+    case 'success':
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool isFailedWorkforceStatus(String status) {
+  switch (normalizeWorkforceStatus(status)) {
+    case 'failed':
+    case 'error':
+      return true;
+    default:
+      return false;
+  }
 }
 
 bool isActiveWorkforceStatus(String status) {
@@ -842,7 +920,7 @@ String workforceBehaviorSnapshot(RuntimeWorkforce workforce) {
   final agent = agents.firstWhere(
     (agent) =>
         isActiveWorkforceStatus(agent.status) ||
-        normalizeWorkforceStatus(agent.status) == 'failed',
+        isFailedWorkforceStatus(agent.status),
     orElse: () => agents.first,
   );
   final detail = [
@@ -874,10 +952,10 @@ String workforceCompletionReport(RuntimeWorkforce workforce) {
     return '';
   }
   final failed = agents
-      .where((agent) => normalizeWorkforceStatus(agent.status) == 'failed')
+      .where((agent) => isFailedWorkforceStatus(agent.status))
       .toList(growable: false);
   final completed = agents
-      .where((agent) => normalizeWorkforceStatus(agent.status) != 'failed')
+      .where((agent) => !isFailedWorkforceStatus(agent.status))
       .toList(growable: false);
   final buffer = StringBuffer()
     ..writeln()

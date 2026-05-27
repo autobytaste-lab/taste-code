@@ -2,10 +2,12 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,12 +19,14 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 // AgentInput is the input payload for the Agent tool.
 type AgentInput struct {
 	Description           string                 `json:"description"`
+	TeamID                string                 `json:"team_id,omitempty"`
 	Prompt                string                 `json:"prompt"`
 	SubagentType          *string                `json:"subagent_type,omitempty"`
 	Name                  *string                `json:"name,omitempty"`
@@ -50,11 +54,13 @@ type AgentInput struct {
 	FallbackAttempts      []AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
 	IsolateWorkspace      *bool                  `json:"isolate_workspace,omitempty"`
 	WorkspaceDir          *string                `json:"workspace_dir,omitempty"`
+	LaneEventPublisher    LaneEventPublisher     `json:"-"`
 }
 
 // AgentOutput is the manifest written for each spawned agent.
 type AgentOutput struct {
 	AgentID               string                 `json:"agentId"`
+	TeamID                string                 `json:"team_id,omitempty"`
 	Name                  string                 `json:"name"`
 	Description           string                 `json:"description"`
 	SubagentType          *string                `json:"subagent_type,omitempty"`
@@ -90,15 +96,17 @@ type AgentOutput struct {
 	CreatedAt             string                 `json:"createdAt"`
 	StartedAt             *string                `json:"startedAt,omitempty"`
 	CompletedAt           *string                `json:"completedAt,omitempty"`
+	Usage                 *types.TokenUsage      `json:"usage,omitempty"`
 	CurrentActivity       string                 `json:"current_activity,omitempty"`
 	// LaneEvents is the durable activity log for this agent lane. It captures
 	// startup, routing, runner, blocker, and terminal events so team status can
 	// explain why a lane appears stuck instead of only showing the latest state.
-	LaneEvents     []LaneEvent       `json:"lane_events,omitempty"`
-	CurrentBlocker *LaneEventBlocker `json:"current_blocker,omitempty"`
-	DerivedState   string            `json:"derivedState"`
-	Error          *string           `json:"error,omitempty"`
-	HeartbeatAt    *string           `json:"heartbeat_at,omitempty"`
+	LaneEvents         []LaneEvent        `json:"lane_events,omitempty"`
+	CurrentBlocker     *LaneEventBlocker  `json:"current_blocker,omitempty"`
+	DerivedState       string             `json:"derivedState"`
+	Error              *string            `json:"error,omitempty"`
+	HeartbeatAt        *string            `json:"heartbeat_at,omitempty"`
+	LaneEventPublisher LaneEventPublisher `json:"-"`
 }
 
 // AgentFallbackAttempt records a safe pre-work model fallback attempt.
@@ -110,6 +118,11 @@ type AgentFallbackAttempt struct {
 	Reason       string `json:"reason"`
 	At           string `json:"at"`
 }
+
+// LaneEventPublisher observes durable lane events as they are recorded. It is
+// intentionally generic so the tools package can notify runtime-owned live
+// monitor brokers without importing runtime and creating a package cycle.
+type LaneEventPublisher func(manifest AgentOutput, event LaneEvent)
 
 // LaneEvent represents a lifecycle event on an agent lane.
 type LaneEvent struct {
@@ -489,6 +502,27 @@ func AgentManifestPath(agentID string) (string, error) {
 	return filepath.Join(dir, fmt.Sprintf("%s.json", agentID)), nil
 }
 
+// AssignAgentToTeam persists team ownership on an existing agent manifest.
+func AssignAgentToTeam(agentID, teamID string) (*AgentOutput, error) {
+	agentID = strings.TrimSpace(agentID)
+	teamID = strings.TrimSpace(teamID)
+	if agentID == "" {
+		return nil, fmt.Errorf("agent ID must not be empty")
+	}
+	manifest, err := LoadAgentManifest(agentID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(manifest.TeamID) == teamID {
+		return manifest, nil
+	}
+	manifest.TeamID = teamID
+	if err := writeAgentManifest(manifest); err != nil {
+		return nil, err
+	}
+	return manifest, nil
+}
+
 // LoadAgentManifest loads an agent manifest from the default agent store.
 func LoadAgentManifest(agentID string) (*AgentOutput, error) {
 	path, err := AgentManifestPath(agentID)
@@ -636,6 +670,7 @@ func recordAgentWorkLedgerEvent(output *AgentOutput, status string, result *stri
 	_, _ = workledger.Append(workledger.Event{
 		Type:          eventType,
 		WorkspaceRoot: output.WorkspaceDir,
+		TeamID:        output.TeamID,
 		AgentID:       output.AgentID,
 		Status:        status,
 		Message:       message,
@@ -782,6 +817,7 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 		output.CurrentActivity = activity
 	}
 	_ = writeAgentManifest(output)
+	publishAgentLaneEvent(output, event)
 	args := []any{"agent_id", output.AgentID, "name", output.Name, "event", name, "status", output.Status, "activity", output.CurrentActivity, "workspace_mode", output.WorkspaceMode, "workspace_dir", output.WorkspaceDir, "manifest_file", output.ManifestFile}
 	if detail != nil {
 		args = append(args, "detail", *detail)
@@ -793,6 +829,7 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 	_, _ = workledger.Append(workledger.Event{
 		Type:          "lane." + strings.ReplaceAll(strings.TrimSpace(name), "_", "."),
 		WorkspaceRoot: output.WorkspaceDir,
+		TeamID:        output.TeamID,
 		AgentID:       output.AgentID,
 		Status:        output.Status,
 		Message:       stringPtrValue(detail),
@@ -805,6 +842,13 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 			"responsibility":  stringPtrValue(output.Responsibility),
 		},
 	})
+}
+
+func publishAgentLaneEvent(output *AgentOutput, event LaneEvent) {
+	if output == nil || output.LaneEventPublisher == nil {
+		return
+	}
+	output.LaneEventPublisher(*output, event)
 }
 
 // defaultLaneEventDetail returns a human-readable detail string for lifecycle
@@ -936,7 +980,177 @@ func prepareAgentWorkspace(agentID, outputDir string, input AgentInput) (workspa
 		msg := fmt.Sprintf("workspace isolation disabled: git worktree add failed: %v: %s", err, strings.TrimSpace(string(output)))
 		return workspaceSource, fallbackMode, repoRoot, branch, false, &msg
 	}
+	if snapshotNote, err := snapshotDirtyWorkspaceIntoWorktree(repoRoot, worktreeDir); err != nil {
+		cleanupCmd := exec.Command("git", "worktree", "remove", "--force", worktreeDir)
+		cleanupCmd.Dir = repoRoot
+		_ = cleanupCmd.Run()
+		msg := fmt.Sprintf("workspace isolation disabled: copy dirty workspace into worktree failed: %v", err)
+		return workspaceSource, fallbackMode, repoRoot, branch, false, &msg
+	} else if strings.TrimSpace(snapshotNote) != "" {
+		return worktreeDir, "git_worktree", repoRoot, branch, true, &snapshotNote
+	}
 	return worktreeDir, "git_worktree", repoRoot, branch, true, nil
+}
+
+// snapshotDirtyWorkspaceIntoWorktree copies the source repository's current dirty
+// working tree into a newly-created agent worktree. Git worktrees are created from
+// HEAD, so without this step review lanes that inspect uncommitted changes would
+// see a clean tree and incorrectly complete with no findings.
+func snapshotDirtyWorkspaceIntoWorktree(repoRoot, worktreeDir string) (string, error) {
+	statusCmd := exec.Command("git", "status", "--porcelain=v1", "-z")
+	statusCmd.Dir = repoRoot
+	statusOutput, err := statusCmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git status: %w", err)
+	}
+	entries := parseGitPorcelainZ(statusOutput)
+	if len(entries) == 0 {
+		return "", nil
+	}
+	copied := 0
+	removed := 0
+	for _, entry := range entries {
+		for _, path := range entry.Paths {
+			if strings.TrimSpace(path) == "" {
+				continue
+			}
+			if shouldSkipDirtyWorkspaceSnapshotPath(path) {
+				continue
+			}
+			sourcePath := filepath.Join(repoRoot, path)
+			targetPath := filepath.Join(worktreeDir, path)
+			if entry.Deleted || pathIsMissing(sourcePath) {
+				if err := os.RemoveAll(targetPath); err != nil {
+					return "", fmt.Errorf("remove %s: %w", path, err)
+				}
+				removed++
+				continue
+			}
+			if err := copyDirtyWorkspacePath(sourcePath, targetPath); err != nil {
+				return "", fmt.Errorf("copy %s: %w", path, err)
+			}
+			copied++
+		}
+	}
+	note := fmt.Sprintf("workspace isolation copied dirty source snapshot into worktree: %d path(s) copied, %d path(s) removed", copied, removed)
+	return note, nil
+}
+
+type dirtyWorkspaceEntry struct {
+	Paths   []string
+	Deleted bool
+}
+
+func parseGitPorcelainZ(output []byte) []dirtyWorkspaceEntry {
+	parts := bytes.Split(output, []byte{0})
+	entries := make([]dirtyWorkspaceEntry, 0, len(parts))
+	for i := 0; i < len(parts); i++ {
+		part := string(parts[i])
+		if strings.TrimSpace(part) == "" || len(part) < 4 {
+			continue
+		}
+		status := part[:2]
+		path := strings.TrimSpace(part[3:])
+		if path == "" {
+			continue
+		}
+		entry := dirtyWorkspaceEntry{Paths: []string{path}, Deleted: strings.Contains(status, "D")}
+		if status[0] == 'R' || status[0] == 'C' {
+			if i+1 < len(parts) {
+				oldPath := strings.TrimSpace(string(parts[i+1]))
+				if oldPath != "" {
+					entry.Paths = append(entry.Paths, oldPath)
+				}
+				i++
+			}
+			entry.Deleted = false
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func shouldSkipDirtyWorkspaceSnapshotPath(path string) bool {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "." || clean == "" || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		return true
+	}
+	return clean == ".git" || strings.HasPrefix(clean, ".git"+string(filepath.Separator))
+}
+
+func pathIsMissing(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func copyDirtyWorkspacePath(sourcePath, targetPath string) error {
+	info, err := os.Lstat(sourcePath)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return copyDirtyWorkspaceDir(sourcePath, targetPath)
+	}
+	return copyDirtyWorkspaceFile(sourcePath, targetPath, info)
+}
+
+func copyDirtyWorkspaceDir(sourceDir, targetDir string) error {
+	return filepath.WalkDir(sourceDir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(sourceDir, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return os.MkdirAll(targetDir, 0755)
+		}
+		if shouldSkipDirtyWorkspaceSnapshotPath(rel) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		targetPath := filepath.Join(targetDir, rel)
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return os.MkdirAll(targetPath, info.Mode().Perm())
+		}
+		return copyDirtyWorkspaceFile(path, targetPath, info)
+	})
+}
+
+func copyDirtyWorkspaceFile(sourcePath, targetPath string, info os.FileInfo) error {
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		linkTarget, err := os.Readlink(sourcePath)
+		if err != nil {
+			return err
+		}
+		_ = os.RemoveAll(targetPath)
+		return os.Symlink(linkTarget, targetPath)
+	}
+	input, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(output, input)
+	closeErr := output.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
 
 // gitTopLevel implements the git top level operation.
@@ -1066,6 +1280,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	}
 	output := AgentOutput{
 		AgentID:               agentID,
+		TeamID:                strings.TrimSpace(input.TeamID),
 		Name:                  agentName,
 		Description:           input.Description,
 		SubagentType:          &normalizedSubagentType,
@@ -1106,6 +1321,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		CurrentBlocker:        nil,
 		DerivedState:          "working",
 		Error:                 nil,
+		LaneEventPublisher:    input.LaneEventPublisher,
 	}
 	if err := writeAgentManifest(&output); err != nil {
 		return nil, fmt.Errorf("write initial manifest: %w", err)

@@ -11,6 +11,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 type teamAgentConversationLine struct {
@@ -49,6 +50,7 @@ type teamAgentSnapshot struct {
 	WorkspaceNote    *string                      `json:"workspace_note,omitempty"`
 	StartedAt        *string                      `json:"started_at,omitempty"`
 	CompletedAt      *string                      `json:"completed_at,omitempty"`
+	Usage            *types.TokenUsage            `json:"usage,omitempty"`
 	CurrentActivity  string                       `json:"current_activity,omitempty"`
 	LaneEvents       []tools.LaneEvent            `json:"lane_events,omitempty"`
 	DerivedState     string                       `json:"derived_state,omitempty"`
@@ -226,6 +228,7 @@ func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOption
 		if opts.IncludeResultDetail {
 			resultDetail = truncateTeamStatusText(loadAgentFullResultDetail(agent), opts.MaxResultDetailChars)
 		}
+		derivedState := deriveTeamAgentSnapshotState(status, agent.DerivedState)
 		logger.Default().Debug("team_status agent snapshot",
 			"team_id", team.TeamID,
 			"agent_id", agent.AgentID,
@@ -276,9 +279,10 @@ func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOption
 			WorkspaceNote:    agent.WorkspaceNote,
 			StartedAt:        agent.StartedAt,
 			CompletedAt:      agent.CompletedAt,
+			Usage:            agent.Usage,
 			CurrentActivity:  agent.CurrentActivity,
 			LaneEvents:       recentLaneEvents(agent.LaneEvents, opts.MaxLaneEvents),
-			DerivedState:     agent.DerivedState,
+			DerivedState:     derivedState,
 			Error:            agent.Error,
 			CurrentBlocker:   agent.CurrentBlocker,
 			ResultSummary:    resultSummary,
@@ -569,11 +573,12 @@ func loadAgentLiveConversation(agent *tools.AgentOutput, preview bool) []teamAge
 		return nil
 	}
 	var raw []teamAgentConversationLine
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if parsed, ok := parseAgentLiveConversationPreview(data); ok {
+		raw = parsed
+	} else {
 		logger.Default().Debug("team_status live conversation parse failed",
 			"agent_id", agent.AgentID,
 			"path", path,
-			"error", err.Error(),
 		)
 		return nil
 	}
@@ -607,6 +612,44 @@ func loadAgentLiveConversation(agent *tools.AgentOutput, preview bool) []teamAge
 		"lines", len(lines),
 	)
 	return lines
+}
+
+// parseAgentLiveConversationPreview decodes the current structured preview format and
+// legacy previews that accidentally stored each line as a JSON string. Supporting both
+// keeps team_get from dropping child-agent conversation details when an older writer
+// produced entries like "{\"role\":\"error\",\"text\":\"...\"}".
+func parseAgentLiveConversationPreview(data []byte) ([]teamAgentConversationLine, bool) {
+	var structured []teamAgentConversationLine
+	if err := json.Unmarshal(data, &structured); err == nil {
+		return structured, true
+	}
+
+	var rawItems []json.RawMessage
+	if err := json.Unmarshal(data, &rawItems); err != nil {
+		return nil, false
+	}
+	lines := make([]teamAgentConversationLine, 0, len(rawItems))
+	for _, item := range rawItems {
+		var line teamAgentConversationLine
+		if err := json.Unmarshal(item, &line); err == nil {
+			lines = append(lines, line)
+			continue
+		}
+		var encoded string
+		if err := json.Unmarshal(item, &encoded); err != nil {
+			continue
+		}
+		encoded = strings.TrimSpace(encoded)
+		if encoded == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(encoded), &line); err == nil {
+			lines = append(lines, line)
+		} else {
+			lines = append(lines, teamAgentConversationLine{Role: "message", Text: encoded})
+		}
+	}
+	return lines, true
 }
 
 // compactAgentConversationText implements the compact agent conversation text operation.
@@ -699,6 +742,19 @@ func teamAgentStatusIsRunning(status string) bool {
 	default:
 		return false
 	}
+}
+
+func deriveTeamAgentSnapshotState(status, derivedState string) string {
+	normalizedStatus := normalizeTeamAgentStatus(status)
+	switch normalizedStatus {
+	case "completed", "failed", "cancelled", "canceled":
+		return normalizedStatus
+	}
+	derivedState = normalizeTeamAgentStatus(derivedState)
+	if derivedState != "" {
+		return derivedState
+	}
+	return normalizedStatus
 }
 
 // normalizeTeamAgentStatus implements the normalize team agent status operation.

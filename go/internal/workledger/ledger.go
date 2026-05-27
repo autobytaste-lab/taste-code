@@ -30,6 +30,7 @@ type Event struct {
 // Filter constrains event replay.
 type Filter struct {
 	WorkspaceRoot string
+	ChatID        string
 	TeamID        string
 	AgentID       string
 	Type          string
@@ -151,6 +152,7 @@ func replayFromReader(reader io.Reader, filter Filter) ([]Event, error) {
 	if filter.WorkspaceRoot == "." {
 		filter.WorkspaceRoot = ""
 	}
+	filter.ChatID = strings.TrimSpace(filter.ChatID)
 	filter.TeamID = strings.TrimSpace(filter.TeamID)
 	filter.AgentID = strings.TrimSpace(filter.AgentID)
 	filter.Type = strings.TrimSpace(filter.Type)
@@ -186,6 +188,9 @@ func matchEvent(event Event, filter Filter) bool {
 	if filter.WorkspaceRoot != "" && filepath.Clean(strings.TrimSpace(event.WorkspaceRoot)) != filter.WorkspaceRoot {
 		return false
 	}
+	if filter.ChatID != "" && eventChatID(event) != filter.ChatID {
+		return false
+	}
 	if filter.TeamID != "" && strings.TrimSpace(event.TeamID) != filter.TeamID {
 		return false
 	}
@@ -202,6 +207,19 @@ func matchEvent(event Event, filter Filter) bool {
 		}
 	}
 	return true
+}
+
+// eventChatID returns the chat/session identifier attached to a work-ledger event.
+func eventChatID(event Event) string {
+	if len(event.Data) == 0 {
+		return ""
+	}
+	for _, key := range []string{"chat_id", "chatId", "session_group_id", "sessionGroupId", "session_id", "sessionId"} {
+		if value := strings.TrimSpace(fmt.Sprint(event.Data[key])); value != "" && value != "<nil>" {
+			return value
+		}
+	}
+	return ""
 }
 
 // normalizeEvent implements the normalize event operation.

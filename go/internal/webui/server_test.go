@@ -6372,6 +6372,80 @@ func TestWorkforceEventsEndpointPublishesChangedSnapshots(t *testing.T) {
 	}
 }
 
+// TestWorkforceEventsEndpointStreamsTeamMonitorEvents verifies opt-in team monitor SSE events
+// are streamed through the existing workforce events endpoint without disturbing snapshots.
+func TestWorkforceEventsEndpointStreamsTeamMonitorEvents(t *testing.T) {
+	broker := runtimepkg.NewTeamMonitorBroker(10)
+	handler := NewHandler(Config{TeamMonitorBroker: broker})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/workforce/events?monitor=1&team_id=team-a", nil)
+	if err != nil {
+		t.Fatalf("create request: %v", err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("subscribe team monitor events: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+
+	events := make(chan runtimepkg.TeamMonitorEvent, 16)
+	scanErr := make(chan error, 1)
+	go func() {
+		defer close(events)
+		scanErr <- scanSSE(res.Body, func(eventName string, data string) error {
+			if eventName == "ready" {
+				return nil
+			}
+			var event runtimepkg.TeamMonitorEvent
+			if err := json.Unmarshal([]byte(data), &event); err != nil {
+				return err
+			}
+			if event.Type != "" {
+				events <- event
+			}
+			return nil
+		})
+	}()
+
+	broker.Publish(runtimepkg.TeamMonitorEvent{Type: runtimepkg.TeamMonitorEventAgentStatusChanged, TeamID: "team-b", AgentID: "agent-b"})
+	published := broker.Publish(runtimepkg.TeamMonitorEvent{
+		Type:    runtimepkg.TeamMonitorEventAgentStatusChanged,
+		TeamID:  "team-a",
+		AgentID: "agent-a",
+		Payload: map[string]any{"status": "running", "activity": "writing tests"},
+	})
+
+	select {
+	case got, ok := <-events:
+		if !ok {
+			t.Fatal("stream closed before team monitor event")
+		}
+		if got.ID != published.ID || got.Sequence != published.Sequence || got.TeamID != "team-a" || got.AgentID != "agent-a" {
+			t.Fatalf("unexpected monitor event: %#v, published %#v", got, published)
+		}
+		if got.Payload["activity"] != "writing tests" {
+			t.Fatalf("payload not streamed: %#v", got.Payload)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for team monitor event")
+	}
+
+	cancel()
+	res.Body.Close()
+	select {
+	case <-scanErr:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for team monitor stream scanner to stop")
+	}
+}
+
 // TestChatTurnCanResumeAfterClientStreamCloses verifies the behavior covered by chat turn can
 // resume after client stream closes.
 func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {

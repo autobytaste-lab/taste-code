@@ -5,7 +5,10 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
   Future<void> _stopActiveChatTurn() async {
     final chat = _activeChat;
     final subscription = chat.activeTurnSubscription;
-    if (!chat.busy) {
+    final activeWorkforce = chat.activeAssistant?.workforce;
+    final teamIsWorking = (activeWorkforce?.hasActiveAgents ?? false) ||
+        _messages.any((message) => message.workforce?.hasActiveAgents ?? false);
+    if (!chat.busy && !teamIsWorking) {
       return;
     }
     _setHomeState(() {
@@ -182,6 +185,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       chat.toolFeed.clear();
     });
     _syncTurnElapsedTimer();
+    _startWorkforceSubscription(chat);
     _scrollToBottomIfActive(chat);
 
     final done = Completer<void>();
@@ -234,7 +238,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         chatId: chat.id,
         context: 'streamTurn',
       );
-      _flushPendingAssistantText(chat: chat);
+      _flushPendingAssistantText(chat: chat, force: true);
       _mutateChatAndSummary(chat, () {
         final assistant = _ensureAssistantForChat(chat);
         assistant.appendText('\nError: $error');
@@ -245,7 +249,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     } finally {
       if (mounted) {
         QueuedChatInput? nextQueued;
-        _flushPendingAssistantText(chat: chat);
+        _flushPendingAssistantText(chat: chat, force: true);
         _mutateChatAndSummary(chat, () {
           final stopped = chat.stopRequested;
           chat.activeTurnSubscription = null;

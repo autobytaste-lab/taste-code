@@ -894,6 +894,7 @@ type workforceTopic struct {
 	workspaceRoot  string
 	subscribers    map[chan streamEvent]struct{}
 	cancel         context.CancelFunc
+	wake           chan struct{}
 	lastKey        string
 	completedTeams map[string]string
 }

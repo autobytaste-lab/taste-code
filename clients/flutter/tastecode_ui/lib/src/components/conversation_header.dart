@@ -259,14 +259,18 @@ class _HeaderBrandButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'AutoByTaste',
-              style: TextStyle(
-                color: palette.darkPanels
-                    ? palette.appBackground
-                    : const Color(0xff171c28),
-                fontWeight: tcAppFontWeight,
-                fontSize: fontSize,
+            Flexible(
+              child: Text(
+                'AutoByTaste',
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: TextStyle(
+                  color: palette.darkPanels
+                      ? palette.appBackground
+                      : const Color(0xff171c28),
+                  fontWeight: tcAppFontWeight,
+                  fontSize: fontSize,
+                ),
               ),
             ),
             const SizedBox(width: 6),

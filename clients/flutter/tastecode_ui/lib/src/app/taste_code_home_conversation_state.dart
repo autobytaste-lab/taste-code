@@ -156,16 +156,50 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
 
   Future<void> _hydrateWorkforceSnapshotForWorkspace(
       String workspacePath) async {
-    final workspace = normalizeWorkspacePath(workspacePath);
-    if (workspace.isEmpty ||
-        _workforceSnapshotHydrationWorkspaces.contains(workspace)) {
+    final chat = _activeChat;
+    if (!sameWorkspacePath(chat.workspacePath, workspacePath)) {
       return;
     }
-    _workforceSnapshotHydrationWorkspaces.add(workspace);
+    final scopes = _workforceScopesForChat(chat).where(
+      (scope) => sameWorkspacePath(scope.workspacePath, workspacePath),
+    );
+    if (scopes.isEmpty) {
+      final workspace = normalizeWorkspacePath(workspacePath);
+      final chatId = chat.id.trim();
+      if (workspace.isEmpty || chatId.isEmpty) {
+        return;
+      }
+      unawaited(_hydrateWorkforceSnapshotForScope(_WorkforceSubscriptionScope(
+        workspacePath: workspace,
+        chatId: chatId,
+      )));
+      return;
+    }
+    for (final scope in scopes) {
+      unawaited(_hydrateWorkforceSnapshotForScope(scope));
+    }
+  }
+
+  Future<void> _hydrateWorkforceSnapshotForScope(
+    _WorkforceSubscriptionScope scope,
+  ) async {
+    final workspace = normalizeWorkspacePath(scope.workspacePath);
+    if (workspace.isEmpty ||
+        !scope.hasSpecificTarget ||
+        _workforceSnapshotHydrationScopes.contains(scope.key)) {
+      return;
+    }
+    _workforceSnapshotHydrationScopes.add(scope.key);
     try {
+      final queryChatId = _workforceQueryChatId(scope);
       RuntimeWorkforce liveWorkforce;
       try {
-        liveWorkforce = await _api.fetchWorkforce(cwd: workspace);
+        liveWorkforce = await _api.fetchWorkforce(
+          chatId: queryChatId,
+          cwd: workspace,
+          teamId: scope.teamId,
+          agentId: scope.agentId,
+        );
       } catch (_) {
         liveWorkforce = RuntimeWorkforce(
           source: 'live',
@@ -174,134 +208,201 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         );
       }
       final workforce = liveWorkforce.isEmpty
-          ? await _api.fetchWorkforceSnapshot(cwd: workspace)
+          ? await _api.fetchWorkforceSnapshot(
+              chatId: queryChatId,
+              cwd: workspace,
+              teamId: scope.teamId,
+              agentId: scope.agentId,
+            )
           : liveWorkforce;
       if (!mounted ||
           workforce.isEmpty ||
           !sameWorkspacePath(workspace, _workspacePath)) {
         return;
       }
-      if (_workspaceHasTrackedWorkforce(workspace)) {
-        _applySubscribedWorkforce(workspace, workforce);
+      if (_scopeHasTrackedWorkforce(scope)) {
+        _applySubscribedWorkforce(scope, workforce);
         return;
       }
       _setHomeState(() {
         final chat = _activeChat;
-        if (!sameWorkspacePath(chat.workspacePath, workspace)) {
+        if (!_chatMatchesWorkforceScope(chat, scope)) {
           return;
         }
         final assistant = chat.activeAssistant;
         if (assistant == null) {
           return;
         }
-        assistant.workforce = workforce;
-        _appendWorkforceCompletionReportIfReady(chat, assistant, workforce);
-        _updateChatWorkforceStatus(chat, workforce);
+        final scopedWorkforce = scopedWorkforceForChatUpdate(
+          chat: chat,
+          workforce: workforce,
+        );
+        if (scopedWorkforce.isEmpty) {
+          return;
+        }
+        assistant.workforce = scopedWorkforce;
+        _appendWorkforceCompletionReportIfReady(
+            chat, assistant, scopedWorkforce);
+        _updateChatWorkforceStatus(chat, scopedWorkforce);
       });
       _upsertSummaryForChat(_activeChat);
       _syncWorkforceSubscriptions();
     } catch (_) {
       // Snapshot hydration is opportunistic; live turns and SSE updates remain authoritative.
     } finally {
-      _workforceSnapshotHydrationWorkspaces.remove(workspace);
+      _workforceSnapshotHydrationScopes.remove(scope.key);
     }
   }
 
   void _startWorkforceSubscription(ChatConversation chat) {
-    if (!_chatNeedsWorkforceSubscription(chat)) {
+    if (!_chatNeedsWorkforceSubscription(chat) && !chat.busy) {
       _syncWorkforceSubscriptions();
       return;
     }
-    _startWorkforceSubscriptionForWorkspace(
-      normalizeWorkspacePath(chat.workspacePath),
-      chatId: chat.id,
-    );
+    for (final scope in _workforceScopesForChat(chat)) {
+      _startWorkforceSubscriptionForScope(scope);
+    }
   }
 
-  void _startWorkforceSubscriptionForWorkspace(
-    String workspacePath, {
-    String chatId = '',
-  }) {
-    final workspace = normalizeWorkspacePath(workspacePath);
-    if (workspace.isEmpty || _workforceSubscriptions.containsKey(workspace)) {
+  void _startWorkforceSubscriptionForScope(_WorkforceSubscriptionScope scope) {
+    final workspace = normalizeWorkspacePath(scope.workspacePath);
+    if (workspace.isEmpty ||
+        !scope.hasSpecificTarget ||
+        _workforceSubscriptions.containsKey(scope.key)) {
       return;
     }
-    _workforceReconnectTimers.remove(workspace)?.cancel();
-    _workforceSubscriptions[workspace] = _api
+    _workforceReconnectTimers.remove(scope.key)?.cancel();
+    _workforceSubscriptions[scope.key] = _api
         .streamWorkforceEvents(
       cwd: workspace,
-      chatId: chatId,
+      chatId: _workforceQueryChatId(scope),
+      teamId: scope.teamId,
+      agentId: scope.agentId,
+      liveMonitor: false,
     )
         .listen(
       (event) {
-        if (!mounted || event.type != 'workforce') {
+        if (!mounted ||
+            (event.type != 'workforce' &&
+                !event.type.startsWith('team.') &&
+                !event.type.startsWith('agent.'))) {
           return;
         }
         final workforce = event.workforce;
         if (workforce == null) {
           return;
         }
-        _applySubscribedWorkforce(workspace, workforce);
+        _applySubscribedWorkforce(scope, workforce);
       },
       onError: (_) {
-        _workforceSubscriptions.remove(workspace);
-        _scheduleWorkforceSubscriptionReconnect(workspace);
+        _workforceSubscriptions.remove(scope.key);
+        _scheduleWorkforceSubscriptionReconnect(scope);
       },
       onDone: () {
-        _workforceSubscriptions.remove(workspace);
-        _scheduleWorkforceSubscriptionReconnect(workspace);
+        _workforceSubscriptions.remove(scope.key);
+        _scheduleWorkforceSubscriptionReconnect(scope);
       },
     );
   }
 
-  void _scheduleWorkforceSubscriptionReconnect(String workspace) {
+  void _scheduleWorkforceSubscriptionReconnect(
+    _WorkforceSubscriptionScope scope,
+  ) {
     if (!mounted ||
-        _workforceReconnectTimers.containsKey(workspace) ||
-        !_workspaceHasTrackedWorkforce(workspace)) {
+        _workforceReconnectTimers.containsKey(scope.key) ||
+        !_scopeHasTrackedWorkforce(scope)) {
       return;
     }
-    _workforceReconnectTimers[workspace] =
+    _workforceReconnectTimers[scope.key] =
         Timer(const Duration(seconds: 2), () {
-      _workforceReconnectTimers.remove(workspace);
-      if (!mounted || !_workspaceHasTrackedWorkforce(workspace)) {
+      _workforceReconnectTimers.remove(scope.key);
+      if (!mounted || !_scopeHasTrackedWorkforce(scope)) {
         return;
       }
-      _startWorkforceSubscriptionForWorkspace(workspace);
+      _startWorkforceSubscriptionForScope(scope);
     });
   }
 
   void _syncWorkforceSubscriptions() {
-    for (final workspace in _workforceSubscriptions.keys.toList()) {
-      if (_workspaceHasTrackedWorkforce(workspace)) {
+    final trackedScopes = _trackedWorkforceScopes();
+    final trackedKeys = trackedScopes.map((scope) => scope.key).toSet();
+    for (final key in _workforceSubscriptions.keys.toList()) {
+      if (trackedKeys.contains(key)) {
         continue;
       }
-      unawaited(_workforceSubscriptions.remove(workspace)?.cancel());
-      _workforceReconnectTimers.remove(workspace)?.cancel();
+      unawaited(_workforceSubscriptions.remove(key)?.cancel());
+      _workforceReconnectTimers.remove(key)?.cancel();
     }
-    final trackedWorkspaces = _trackedWorkforceWorkspaces();
-    for (final workspace in trackedWorkspaces) {
-      _startWorkforceSubscriptionForWorkspace(workspace);
+    for (final scope in trackedScopes) {
+      _startWorkforceSubscriptionForScope(scope);
     }
-    _syncWorkforceSnapshotPolling(trackedWorkspaces);
+    _syncWorkforceSnapshotPolling(trackedScopes);
   }
 
-  Set<String> _trackedWorkforceWorkspaces() {
-    final trackedWorkspaces = <String>{};
-    for (final chat in _chats) {
-      if (!_chatNeedsWorkforceSubscription(chat)) {
-        continue;
-      }
-      final workspace = normalizeWorkspacePath(chat.workspacePath);
-      if (workspace.isNotEmpty) {
-        trackedWorkspaces.add(workspace);
-      }
+  Set<_WorkforceSubscriptionScope> _trackedWorkforceScopes() {
+    final chat = _activeChat;
+    if (!_chatNeedsWorkforceSubscription(chat) && !chat.busy) {
+      return const <_WorkforceSubscriptionScope>{};
     }
-    return trackedWorkspaces;
+    return _workforceScopesForChat(chat);
   }
 
-  void _syncWorkforceSnapshotPolling([Set<String>? trackedWorkspaces]) {
-    final workspaces = trackedWorkspaces ?? _trackedWorkforceWorkspaces();
-    if (workspaces.isEmpty) {
+  Set<_WorkforceSubscriptionScope> _workforceScopesForChat(
+    ChatConversation chat,
+  ) {
+    final workspace = normalizeWorkspacePath(chat.workspacePath);
+    if (workspace.isEmpty) {
+      return const <_WorkforceSubscriptionScope>{};
+    }
+    final chatId = chat.id.trim();
+    final workforce = trackedWorkforceForChat(chat);
+    final scopes = <_WorkforceSubscriptionScope>{};
+    if (workforce != null && !workforce.isEmpty) {
+      for (final team in workforce.teams) {
+        final teamId = team.teamId.trim();
+        if (teamId.isNotEmpty) {
+          scopes.add(_WorkforceSubscriptionScope(
+            workspacePath: workspace,
+            chatId: chatId,
+            teamId: teamId,
+          ));
+        }
+        for (final agent in team.agents) {
+          final agentId = agent.agentId.trim();
+          if (teamId.isEmpty && agentId.isNotEmpty) {
+            scopes.add(_WorkforceSubscriptionScope(
+              workspacePath: workspace,
+              chatId: chatId,
+              agentId: agentId,
+            ));
+          }
+        }
+      }
+      for (final agent in workforce.agents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          scopes.add(_WorkforceSubscriptionScope(
+            workspacePath: workspace,
+            chatId: chatId,
+            agentId: agentId,
+          ));
+        }
+      }
+    }
+    if (scopes.isEmpty && chatId.isNotEmpty) {
+      scopes.add(_WorkforceSubscriptionScope(
+        workspacePath: workspace,
+        chatId: chatId,
+      ));
+    }
+    return scopes;
+  }
+
+  void _syncWorkforceSnapshotPolling([
+    Set<_WorkforceSubscriptionScope>? trackedScopes,
+  ]) {
+    final scopes = trackedScopes ?? _trackedWorkforceScopes();
+    if (scopes.isEmpty) {
       _workforceSnapshotTimer?.cancel();
       _workforceSnapshotTimer = null;
       return;
@@ -313,30 +414,58 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
-      final currentWorkspaces = _trackedWorkforceWorkspaces();
-      if (currentWorkspaces.isEmpty) {
+      final currentScopes = _trackedWorkforceScopes();
+      if (currentScopes.isEmpty) {
         _workforceSnapshotTimer?.cancel();
         _workforceSnapshotTimer = null;
         return;
       }
-      for (final workspace in currentWorkspaces) {
-        unawaited(_hydrateWorkforceSnapshotForWorkspace(workspace));
+      for (final scope in currentScopes) {
+        unawaited(_hydrateWorkforceSnapshotForScope(scope));
       }
     });
-    for (final workspace in workspaces) {
-      unawaited(_hydrateWorkforceSnapshotForWorkspace(workspace));
+    for (final scope in scopes) {
+      unawaited(_hydrateWorkforceSnapshotForScope(scope));
     }
   }
 
-  bool _workspaceHasTrackedWorkforce(String workspacePath) {
-    final workspace = normalizeWorkspacePath(workspacePath);
-    return _chats.any((chat) =>
-        sameWorkspacePath(chat.workspacePath, workspace) &&
-        _chatNeedsWorkforceSubscription(chat));
+  bool _scopeHasTrackedWorkforce(_WorkforceSubscriptionScope scope) {
+    return _trackedWorkforceScopes().contains(scope);
+  }
+
+  bool _chatMatchesWorkforceScope(
+    ChatConversation chat,
+    _WorkforceSubscriptionScope scope,
+  ) {
+    if (!sameWorkspacePath(chat.workspacePath, scope.workspacePath)) {
+      return false;
+    }
+    if (scope.chatId.isNotEmpty) {
+      return chat.id == scope.chatId;
+    }
+    final workforce = trackedWorkforceForChat(chat);
+    if (workforce == null || workforce.isEmpty) {
+      return chat.busy && scope.teamId.isEmpty && scope.agentId.isEmpty;
+    }
+    if (scope.teamId.isNotEmpty) {
+      return workforce.teams
+              .any((team) => team.teamId.trim() == scope.teamId) ||
+          workforce.agents.any((agent) => agent.teamId.trim() == scope.teamId);
+    }
+    if (scope.agentId.isNotEmpty) {
+      for (final team in workforce.teams) {
+        if (team.agents.any((agent) => agent.agentId.trim() == scope.agentId)) {
+          return true;
+        }
+      }
+      return workforce.agents
+          .any((agent) => agent.agentId.trim() == scope.agentId);
+    }
+    return chat.busy || chatHasWorkforceTracking(chat);
   }
 
   bool _chatNeedsWorkforceSubscription(ChatConversation chat) {
-    final workforce = chat.activeAssistant?.workforce;
+    final workforce = trackedWorkforceForChat(chat);
     return workforce != null &&
         !workforce.isEmpty &&
         (chat.busy || workforce.hasActiveAgents);
@@ -363,13 +492,13 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
   }
 
   void _applySubscribedWorkforce(
-    String workspacePath,
+    _WorkforceSubscriptionScope scope,
     RuntimeWorkforce workforce,
   ) {
     final updates = <ChatConversation, RuntimeWorkforce>{};
     for (final chat in _chats) {
-      if (!sameWorkspacePath(chat.workspacePath, workspacePath) ||
-          !chatHasWorkforceTracking(chat)) {
+      if (!_chatMatchesWorkforceScope(chat, scope) ||
+          !chatHasWorkforceTracking(chat) && !chat.busy) {
         continue;
       }
       final scopedWorkforce = scopedWorkforceForChatUpdate(
@@ -397,7 +526,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     });
     if (backgroundUpdates.isNotEmpty) {
       backgroundUpdates.forEach((chat, scopedWorkforce) {
-        final assistant = chat.activeAssistant;
+        final assistant = trackedWorkforceMessageForChat(chat);
         if (assistant != null) {
           assistant.workforce = scopedWorkforce;
           _appendWorkforceCompletionReportIfReady(
@@ -411,11 +540,13 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (activeUpdates.isNotEmpty) {
       _setHomeState(() {
         activeUpdates.forEach((chat, scopedWorkforce) {
-          final assistant = _ensureAssistantForChat(chat);
+          final assistant = trackedWorkforceMessageForChat(chat) ??
+              _ensureAssistantForChat(chat);
           assistant.workforce = scopedWorkforce;
           _appendWorkforceCompletionReportIfReady(
               chat, assistant, scopedWorkforce);
           _updateChatWorkforceStatus(chat, scopedWorkforce);
+          _showWorkforceInRightPanel();
         });
       });
       for (final chat in activeUpdates.keys) {
@@ -426,5 +557,15 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (activeUpdates.isNotEmpty) {
       _scrollToBottomIfActive(_activeChat);
     }
+  }
+
+  String _workforceQueryChatId(_WorkforceSubscriptionScope scope) {
+    // Runtime workforce snapshots can be reliably filtered by team/agent id,
+    // while many persisted team snapshots do not carry a chat id. Keep chat
+    // ownership in the Flutter scope and only send chatId for chat-only probes.
+    if (scope.teamId.trim().isNotEmpty || scope.agentId.trim().isNotEmpty) {
+      return '';
+    }
+    return scope.chatId;
   }
 }

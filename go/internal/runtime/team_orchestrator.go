@@ -31,6 +31,7 @@ type teamOrchestratorOptions struct {
 	WorkspaceDir string
 	Timeout      time.Duration
 	Enabled      bool
+	Publisher    TeamMonitorPublisher
 }
 
 type TeamOrchestratorRunner func(context.Context, *TeamRegistry, Team, teamOrchestratorOptions)
@@ -263,7 +264,7 @@ func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry,
 				"roles": append([]string(nil), next.Roles...),
 			})
 		})
-		nextIDs, _, warnings := launchTeamAgentBatch(next.Launches, defaults)
+		nextIDs, _, warnings := launchTeamAgentBatch(next.Launches, defaults, team.TeamID, opts.Publisher)
 		if len(warnings) > 0 {
 			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
 				orchestration.Warnings = append(orchestration.Warnings, warnings...)
@@ -389,6 +390,8 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 		appendTeamOrchestrationEvent(orchestration, "completed", resultSummary, map[string]any{"result_file": resultFile})
 	}); ok {
 		recordTeamOrchestrationWorkLedgerEvent(updated, "team.orchestration.completed", resultSummary)
+		publishTeamOrchestrationMonitorUpdate(opts.Publisher, TeamMonitorEventTeamSummaryUpdated, updated)
+		publishTeamOrchestrationMonitorUpdate(opts.Publisher, TeamMonitorEventTeamCompleted, updated)
 	}
 	logger.Default().Debug("team orchestrator completed", "team_id", team.TeamID, "result_file", resultFile)
 }
@@ -1230,7 +1233,21 @@ func writeTeamOrchestrationReport(registry *TeamRegistry, team Team, agents []*t
 	fmt.Fprintf(&b, "# Team Orchestration\n\n")
 	fmt.Fprintf(&b, "- team_id: %s\n", team.TeamID)
 	fmt.Fprintf(&b, "- name: %s\n", team.Name)
-	fmt.Fprintf(&b, "- status: %s\n\n", team.Status.String())
+	status := team.Status.String()
+	if team.Orchestration != nil {
+		orchestrationStatus := strings.TrimSpace(team.Orchestration.Status.String())
+		if orchestrationStatus != "" {
+			status = orchestrationStatus
+		}
+		// The synthesis report is written immediately before the registry is marked
+		// completed. Render that final artifact as completed so the markdown report
+		// agrees with the subsequent JSON/team status instead of preserving the
+		// transient "synthesizing" state.
+		if team.Orchestration.Status == TeamOrchestrationSynthesizing {
+			status = TeamOrchestrationCompleted.String()
+		}
+	}
+	fmt.Fprintf(&b, "- status: %s\n\n", status)
 	fmt.Fprintf(&b, "## Coordination Summary\n\n%s\n\n", summary)
 	fmt.Fprintf(&b, "## Lanes\n\n")
 	for _, result := range agentResults {
@@ -1505,6 +1522,33 @@ func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string) {
 	if ok {
 		recordTeamOrchestrationWorkLedgerEvent(team, "team.orchestration.failed", strings.TrimSpace(msg))
 	}
+}
+
+// publishTeamOrchestrationMonitorUpdate publishes a team-level orchestration snapshot for live workforce streams.
+func publishTeamOrchestrationMonitorUpdate(publisher TeamMonitorPublisher, eventType string, team Team) {
+	if publisher == nil || strings.TrimSpace(team.TeamID) == "" {
+		return
+	}
+	payload := map[string]any{
+		"name":          team.Name,
+		"status":        team.Status.String(),
+		"task_ids":      append([]string(nil), team.TaskIDs...),
+		"agent_ids":     append([]string(nil), team.AgentIDs...),
+		"agent_count":   len(team.AgentIDs),
+		"orchestration": buildTeamOrchestrationSnapshot(team.Orchestration),
+	}
+	if team.Orchestration != nil {
+		payload["orchestration_status"] = team.Orchestration.Status.String()
+		payload["activity"] = team.Orchestration.CurrentActivity
+		payload["result_summary"] = team.Orchestration.ResultSummary
+		payload["result_file"] = team.Orchestration.ResultFile
+		payload["error"] = team.Orchestration.Error
+	}
+	publishTeamMonitorEvent(publisher, TeamMonitorEvent{
+		Type:    eventType,
+		TeamID:  team.TeamID,
+		Payload: payload,
+	})
 }
 
 // recordTeamOrchestrationWorkLedgerEvent implements the record team orchestration work ledger

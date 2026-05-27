@@ -228,7 +228,13 @@ class ChatConversation {
     return createdAt;
   }
 
-  bool get hasLiveWork => busy || queuedInputs.isNotEmpty;
+  bool get hasLiveWork {
+    if (busy || queuedInputs.isNotEmpty) {
+      return true;
+    }
+    final workforce = activeAssistant?.workforce;
+    return workforce != null && workforce.hasActiveAgents;
+  }
 
   bool get canStop => busy && activeTurnSubscription != null;
 
@@ -1292,23 +1298,56 @@ String visibleQueuedInputText(QueuedChatInput queued) {
   return queued.attachments.isEmpty ? chatEndUserDisplayText(queued.input) : '';
 }
 
+RuntimeWorkforce? trackedWorkforceForChat(ChatConversation chat) {
+  final activeWorkforce = chat.activeAssistant?.workforce;
+  if (activeWorkforce != null && !activeWorkforce.isEmpty) {
+    return activeWorkforce;
+  }
+  for (final message in chat.messages.reversed) {
+    final workforce = message.workforce;
+    if (workforce != null && !workforce.isEmpty) {
+      return workforce;
+    }
+  }
+  return null;
+}
+
+ChatMessage? trackedWorkforceMessageForChat(ChatConversation chat) {
+  final activeAssistant = chat.activeAssistant;
+  final activeWorkforce = activeAssistant?.workforce;
+  if (activeAssistant != null &&
+      activeWorkforce != null &&
+      !activeWorkforce.isEmpty) {
+    return activeAssistant;
+  }
+  for (final message in chat.messages.reversed) {
+    final workforce = message.workforce;
+    if (workforce != null && !workforce.isEmpty) {
+      return message;
+    }
+  }
+  return null;
+}
+
 bool chatHasWorkforceTracking(ChatConversation chat) {
-  final workforce = chat.activeAssistant?.workforce;
-  return workforce != null && !workforce.isEmpty;
+  return trackedWorkforceForChat(chat) != null;
 }
 
 bool shouldApplyWorkforceUpdateToChat({
   required ChatConversation chat,
   required RuntimeWorkforce workforce,
 }) {
-  return chatHasWorkforceTracking(chat) && !workforce.isEmpty;
+  if (workforce.isEmpty) {
+    return false;
+  }
+  return chat.busy || chatHasWorkforceTracking(chat);
 }
 
 RuntimeWorkforce scopedWorkforceForChatUpdate({
   required ChatConversation chat,
   required RuntimeWorkforce workforce,
 }) {
-  final tracked = chat.activeAssistant?.workforce;
+  final tracked = trackedWorkforceForChat(chat);
   if (tracked == null ||
       tracked.isEmpty ||
       workforce.isEmpty ||
@@ -1338,7 +1377,9 @@ bool shouldApplyStreamedWorkforceToChat({
   if (workforce.isEmpty) {
     return false;
   }
-  return chatHasWorkforceTracking(chat) || isDirectWorkforceEvent(workforce);
+  return chat.busy ||
+      chatHasWorkforceTracking(chat) ||
+      isDirectWorkforceEvent(workforce);
 }
 
 bool isUnknownSuperpowerCommandOutput({

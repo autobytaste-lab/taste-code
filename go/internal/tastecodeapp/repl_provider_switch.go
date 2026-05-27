@@ -36,6 +36,7 @@ type replProviderSwitcherOptions struct {
 	ReasoningEffort     string
 	InitialLocalBaseURL string
 	InitialLocalModel   string
+	TeamMonitorBroker   *runtimepkg.TeamMonitorBroker
 }
 
 type replProviderSwitcher struct {
@@ -250,6 +251,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		nextMonitor = logger.Default()
 	}
 	nextRuntimeOptions := replRuntimeOptions(s.CWD, agentDefaultRouteFromClient(client), s.currentMode(), s.AllowedTools, nextMonitor, s.ReasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), cfg.FeatureConfig.Performance.TurnEconomy, s.AskHandler, s.PermissionPrompter, s.MCPManager, s.PluginTools, s.PluginToolProvider, s.HookConfigs)
+	nextRuntimeOptions = append(nextRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(s.TeamMonitorBroker))
 	nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(s.CWD, sess, nextMonitor))
 	nextRuntimeOptions = append(nextRuntimeOptions, s.telemetryOptions()...)
 	nextRuntimeOptions = appendSessionRepositoryOption(nextRuntimeOptions, s.SessionRepository, *s.SessionHandle)

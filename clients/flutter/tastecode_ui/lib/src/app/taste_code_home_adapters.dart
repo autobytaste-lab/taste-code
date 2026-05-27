@@ -160,6 +160,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       todosTabOpen: _todosTabOpen,
       reviewTabOpen: _reviewTabOpen,
       filesTabOpen: _filesTabOpen,
+      workforce: trackedWorkforceForChat(_activeChat),
+      workforceTabOpen: _workforceTabOpen,
+      onStopTurn: _stopActiveChatTurn,
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
@@ -198,6 +201,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _reviewTabOpen = true;
           } else if (mode == ReviewPanelMode.files) {
             _filesTabOpen = true;
+          } else if (mode == ReviewPanelMode.workforce) {
+            _workforceTabOpen = true;
           } else if (mode == ReviewPanelMode.settings) {
             _settingsTabOpen = true;
           } else if (mode == ReviewPanelMode.tailscale) {
@@ -467,16 +472,12 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
 
   Widget _buildConversation() {
     final performanceDecision = _evaluateChatPerformance(_activeChat);
-    final activeWorkforce = _activeChat.activeAssistant?.workforce;
     return _TasteCodeConversationSurface(
       hydrationError: _chatHydrationErrors[_activeChatId],
       hydrating: _hydratingChatIds.contains(_activeChatId),
       messages: _messages,
       revision: _activeConversationRevision,
       activeTurnRevision: _activeTurnRevision,
-      activeWorkforce: activeWorkforce,
-      activeWorkforceRunning:
-          _activeChat.busy || (activeWorkforce?.hasActiveAgents ?? false),
       scrollController: _scrollController,
       workspacePath: _activeChat.workspacePath,
       runtimeBaseUrl: _api.baseUrl,

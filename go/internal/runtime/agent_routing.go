@@ -27,7 +27,10 @@ func routeAgentInputForWorkspace(input *tools.AgentInput, workspaceDir string) [
 	if err != nil {
 		return []string{fmt.Sprintf("agent route skipped: load config: %v", err)}
 	}
-	baseURL := firstNonEmpty(ptrValue(input.BaseURL), ptrValue(input.BaseURLCamel))
+	provider := strings.TrimSpace(ptrValue(input.Provider))
+	model := strings.TrimSpace(ptrValue(input.Model))
+	baseURL := strings.TrimSpace(firstNonEmpty(ptrValue(input.BaseURL), ptrValue(input.BaseURLCamel)))
+	provider, model, baseURL = agentExplicitRouteOverride(cfg, provider, model, baseURL)
 	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
 		Responsibility: modelrouting.NormalizeResponsibility(ptrValue(input.Responsibility)),
 		SubagentType:   ptrValue(input.SubagentType),
@@ -39,8 +42,8 @@ func routeAgentInputForWorkspace(input *tools.AgentInput, workspaceDir string) [
 		Required:       parseRouteCapabilities(input.RequiredCapabilities),
 		Preferred:      parseRouteCapabilities(input.PreferredCapabilities),
 		Explicit: modelrouting.ExplicitModelOverride{
-			Provider: ptrValue(input.Provider),
-			Model:    ptrValue(input.Model),
+			Provider: provider,
+			Model:    model,
 			BaseURL:  baseURL,
 		},
 	})
@@ -61,4 +64,46 @@ func ptrValue(value *string) string {
 		return ""
 	}
 	return strings.TrimSpace(*value)
+}
+
+func agentExplicitRouteOverride(cfg *config.RuntimeConfig, provider, model, baseURL string) (string, string, string) {
+	provider = strings.TrimSpace(provider)
+	model = strings.TrimSpace(model)
+	baseURL = strings.TrimSpace(baseURL)
+
+	defaultProvider := strings.TrimSpace(runtimeConfigString(cfg, "provider"))
+	if defaultProvider == "" {
+		defaultProvider = strings.TrimSpace(runtimeConfigString(cfg, "defaultProvider"))
+	}
+	defaultModel := strings.TrimSpace(runtimeConfigString(cfg, "model"))
+	defaultBaseURL := strings.TrimSpace(runtimeConfigString(cfg, "baseURL"))
+
+	providerMatchesDefault := provider != "" && strings.EqualFold(provider, defaultProvider)
+	modelMatchesDefault := model != "" && model == defaultModel
+	baseURLMatchesDefault := baseURL != "" && baseURL == defaultBaseURL
+
+	// The direct Agent tool may be invoked by a main-agent transport that has
+	// already populated provider/model/baseURL with the workspace's main-agent
+	// defaults. Those values are ambient context, not an explicit sub-agent model
+	// choice, and must not block agentModelRouting from selecting the configured
+	// responsibility route. Preserve any real override that differs from the
+	// workspace default.
+	if providerMatchesDefault {
+		provider = ""
+	}
+	if modelMatchesDefault {
+		model = ""
+	}
+	if baseURLMatchesDefault {
+		baseURL = ""
+	}
+	return provider, model, baseURL
+}
+
+func runtimeConfigString(cfg *config.RuntimeConfig, key string) string {
+	if cfg == nil {
+		return ""
+	}
+	value, _ := cfg.Get(key).(string)
+	return value
 }

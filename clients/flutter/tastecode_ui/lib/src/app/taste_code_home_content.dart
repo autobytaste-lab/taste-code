@@ -91,8 +91,6 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.messages,
     required this.revision,
     required this.activeTurnRevision,
-    this.activeWorkforce,
-    this.activeWorkforceRunning = false,
     required this.scrollController,
     required this.workspacePath,
     required this.runtimeBaseUrl,
@@ -110,8 +108,6 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final List<ChatMessage> messages;
   final ValueListenable<int> revision;
   final ValueListenable<int> activeTurnRevision;
-  final RuntimeWorkforce? activeWorkforce;
-  final bool activeWorkforceRunning;
   final ScrollController scrollController;
   final String workspacePath;
   final String runtimeBaseUrl;
@@ -210,7 +206,6 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                                       deferLatestAssistantRichContent &&
                                           isLatestAssistant &&
                                           !message.turnDone,
-                                  suppressInlineWorkforce: false,
                                 ),
                               ],
                             ),

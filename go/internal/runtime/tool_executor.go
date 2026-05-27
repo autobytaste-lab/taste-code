@@ -53,6 +53,7 @@ type toolExecutor struct {
 	mcpApprovalMu              sync.Mutex
 	mcpApprovalGrants          map[string]struct{}
 	browserManager             *browsertools.Manager
+	teamMonitorPublisher       TeamMonitorPublisher
 }
 
 type searchPromptContextKey struct{}
@@ -148,6 +149,54 @@ type AgentDefaultRoute struct {
 	OAuthTokenPath string
 }
 
+type agentDefaultRouteContextKey struct{}
+
+// ContextWithAgentDefaultRoute stores the per-turn default provider route for
+// child agent/team lane creation. This lets desktop/web chat model selection
+// override executor defaults that may have been captured when the chat runtime
+// was originally constructed.
+func ContextWithAgentDefaultRoute(ctx context.Context, route AgentDefaultRoute) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	route = trimAgentDefaultRoute(route)
+	if route.empty() {
+		return ctx
+	}
+	return context.WithValue(ctx, agentDefaultRouteContextKey{}, route)
+}
+
+// AgentDefaultRouteFromContext returns the per-turn child-agent default route.
+func AgentDefaultRouteFromContext(ctx context.Context) (AgentDefaultRoute, bool) {
+	if ctx == nil {
+		return AgentDefaultRoute{}, false
+	}
+	route, ok := ctx.Value(agentDefaultRouteContextKey{}).(AgentDefaultRoute)
+	if !ok {
+		return AgentDefaultRoute{}, false
+	}
+	route = trimAgentDefaultRoute(route)
+	return route, !route.empty()
+}
+
+func trimAgentDefaultRoute(route AgentDefaultRoute) AgentDefaultRoute {
+	return AgentDefaultRoute{
+		Provider:       strings.TrimSpace(route.Provider),
+		Model:          strings.TrimSpace(route.Model),
+		BaseURL:        strings.TrimSpace(route.BaseURL),
+		OpenAIAPI:      strings.TrimSpace(route.OpenAIAPI),
+		APIKeyEnv:      strings.TrimSpace(route.APIKeyEnv),
+		Auth:           strings.TrimSpace(route.Auth),
+		OAuthProvider:  strings.TrimSpace(route.OAuthProvider),
+		OAuthTokenEnv:  strings.TrimSpace(route.OAuthTokenEnv),
+		OAuthTokenPath: strings.TrimSpace(route.OAuthTokenPath),
+	}
+}
+
+func (route AgentDefaultRoute) empty() bool {
+	return route.Provider == "" && route.Model == "" && route.BaseURL == "" && route.OpenAIAPI == "" && route.APIKeyEnv == "" && route.Auth == "" && route.OAuthProvider == "" && route.OAuthTokenEnv == "" && route.OAuthTokenPath == ""
+}
+
 // NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults creates a tool
 // executor for chat runtimes and lets team-created agent lanes inherit the
 // active chat composer provider unless the lane sets provider explicitly.
@@ -180,6 +229,14 @@ func (t *toolExecutor) SetSearchParallelism(n int) {
 	t.fileOps.SetSearchParallelism(n)
 }
 
+// SetTeamMonitorPublisher sets the live team monitor event publisher used by team tools.
+func (t *toolExecutor) SetTeamMonitorPublisher(publisher TeamMonitorPublisher) {
+	if t == nil {
+		return
+	}
+	t.teamMonitorPublisher = publisher
+}
+
 // toolExecutor.BindTodoSession implements the bind todo session operation for the toolExecutor
 // receiver.
 func (t *toolExecutor) BindTodoSession(workspaceRoot, sessionID, persistencePath string) {
@@ -197,8 +254,8 @@ func (t *toolExecutor) BindTodoSession(workspaceRoot, sessionID, persistencePath
 
 // Execute dispatches a tool call to the appropriate handler.
 
-func (t *toolExecutor) handleTeamCreate(input string) (string, error) {
-	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{
+func (t *toolExecutor) handleTeamCreate(ctx context.Context, input string) (string, error) {
+	defaults := AgentDefaultRoute{
 		Provider:       t.defaultAgentProvider,
 		Model:          t.defaultAgentModel,
 		BaseURL:        t.defaultAgentBaseURL,
@@ -208,7 +265,11 @@ func (t *toolExecutor) handleTeamCreate(input string) (string, error) {
 		OAuthProvider:  t.defaultAgentOAuthProvider,
 		OAuthTokenEnv:  t.defaultAgentOAuthTokenEnv,
 		OAuthTokenPath: t.defaultAgentOAuthTokenPath,
-	})
+	}
+	if turnDefaults, ok := AgentDefaultRouteFromContext(ctx); ok {
+		defaults = turnDefaults
+	}
+	return handleTeamCreateBuiltinWithDefaults(input, defaults, t.teamMonitorPublisher)
 }
 
 // toolExecutor.Execute implements the execute operation for the toolExecutor receiver.
@@ -302,7 +363,7 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		"remote_trigger", "testing_permission":
 		return executeBuiltinTool(canonicalName, input)
 	case "team_create":
-		return t.handleTeamCreate(input)
+		return t.handleTeamCreate(ctx, input)
 	case "list_mcp_resources":
 		if t.mcpManager != nil {
 			return t.handleMcpListResources(ctx, input)

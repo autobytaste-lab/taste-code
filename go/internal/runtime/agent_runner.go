@@ -185,6 +185,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	rt := New(agentSession, client, runtimeOptions...)
 
 	var streamed strings.Builder
+	var usage types.TokenUsage
 	var liveLines []teamAgentConversationLine
 	lastPreviewWrite := time.Time{}
 	appendLiveLine := func(role, text string) {
@@ -232,6 +233,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	summary, err := rt.RunTurn(runCtx, job.Prompt,
 		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
+			updateAgentUsageFromEvent(&job.Manifest, &usage, event)
 			updateAgentActivityFromEvent(&job.Manifest, event)
 			recordAgentLaneEventFromAssistantEvent(&job.Manifest, event)
 			if tracker != nil {
@@ -593,6 +595,43 @@ func logRuntimeAgentProgressEvent(agentID string, event types.AssistantEvent, st
 	logger.Default().Debug("runtime agent progress event", args...)
 }
 
+// updateAgentUsageFromEvent accumulates provider token usage for this child-agent
+// run and persists the latest total into the manifest for live team status.
+func updateAgentUsageFromEvent(manifest *tools.AgentOutput, total *types.TokenUsage, event types.AssistantEvent) {
+	if manifest == nil || total == nil || event.Type != types.EventUsage || event.Usage == nil {
+		return
+	}
+	usage := *event.Usage
+	total.InputTokens += usage.InputTokens
+	total.OutputTokens += usage.OutputTokens
+	total.CacheReadInput += usage.CacheReadInput
+	total.CacheCreation += usage.CacheCreation
+	if usage.TotalTokens > 0 {
+		total.TotalTokens += usage.TotalTokens
+	} else {
+		total.TotalTokens += usage.InputTokens + usage.OutputTokens + usage.CacheReadInput + usage.CacheCreation
+	}
+	persistAgentUsage(manifest, *total)
+}
+
+func persistAgentUsage(manifest *tools.AgentOutput, usage types.TokenUsage) {
+	if manifest == nil {
+		return
+	}
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.Usage = &usage
+	manifest.Usage = &usage
+	manifest.HeartbeatAt = latest.HeartbeatAt
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
+	if err := tools.SaveAgentManifest(latest); err != nil {
+		logger.Default().Debug("runtime agent usage save failed",
+			"agent_id", latest.AgentID,
+			"manifest_file", latest.ManifestFile,
+			"error", err.Error(),
+		)
+	}
+}
+
 // updateAgentActivityFromEvent implements the update agent activity from event operation.
 func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.AssistantEvent) {
 	if manifest == nil {
@@ -697,19 +736,24 @@ func recordAgentLaneEvent(manifest *tools.AgentOutput, event tools.LaneEvent) {
 	if strings.TrimSpace(event.At) == "" {
 		event.At = time.Now().UTC().Format(time.RFC3339)
 	}
-	manifest.LaneEvents = append(manifest.LaneEvents, event)
+	publisher := manifest.LaneEventPublisher
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.LaneEvents = append(latest.LaneEvents, event)
 	const maxPersistedLaneEvents = 200
-	if len(manifest.LaneEvents) > maxPersistedLaneEvents {
-		manifest.LaneEvents = manifest.LaneEvents[len(manifest.LaneEvents)-maxPersistedLaneEvents:]
+	if len(latest.LaneEvents) > maxPersistedLaneEvents {
+		latest.LaneEvents = latest.LaneEvents[len(latest.LaneEvents)-maxPersistedLaneEvents:]
 	}
-	if err := tools.SaveAgentManifest(manifest); err != nil {
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
+	if err := tools.SaveAgentManifest(latest); err != nil {
 		logger.Default().Debug("runtime agent lane event save failed",
-			"agent_id", manifest.AgentID,
+			"agent_id", latest.AgentID,
 			"event", event.Name,
-			"manifest_file", manifest.ManifestFile,
+			"manifest_file", latest.ManifestFile,
 			"error", err.Error(),
 		)
+		return
 	}
+	publishRuntimeAgentLaneEvent(latest, publisher, event)
 }
 
 func optionalStringPtr(text string) *string {
@@ -757,24 +801,70 @@ func updateAgentCurrentActivity(manifest *tools.AgentOutput, activity string) {
 	if activity == "" || manifest.CurrentActivity == activity {
 		return
 	}
-	previous := manifest.CurrentActivity
+	publisher := manifest.LaneEventPublisher
+	latest := latestAgentManifestForUpdate(manifest)
+	previous := latest.CurrentActivity
+	if previous == activity {
+		manifest.CurrentActivity = activity
+		return
+	}
+	latest.CurrentActivity = activity
 	manifest.CurrentActivity = activity
-	if err := tools.SaveAgentManifest(manifest); err != nil {
+	manifest.HeartbeatAt = latest.HeartbeatAt
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
+	if err := tools.SaveAgentManifest(latest); err != nil {
 		logger.Default().Debug("runtime agent activity save failed",
-			"agent_id", manifest.AgentID,
+			"agent_id", latest.AgentID,
 			"previous_activity", previous,
 			"current_activity", activity,
-			"manifest_file", manifest.ManifestFile,
+			"manifest_file", latest.ManifestFile,
 			"error", err.Error(),
 		)
 		return
 	}
 	logger.Default().Debug("runtime agent activity updated",
-		"agent_id", manifest.AgentID,
+		"agent_id", latest.AgentID,
 		"previous_activity", previous,
 		"current_activity", activity,
-		"manifest_file", manifest.ManifestFile,
+		"manifest_file", latest.ManifestFile,
 	)
+	publishRuntimeAgentLaneEvent(latest, publisher, tools.LaneEvent{
+		Name:   "activity_changed",
+		At:     time.Now().UTC().Format(time.RFC3339),
+		Detail: optionalStringPtr(activity),
+		Data: map[string]interface{}{
+			"activity": activity,
+		},
+	})
+}
+
+func publishRuntimeAgentLaneEvent(manifest *tools.AgentOutput, publisher tools.LaneEventPublisher, event tools.LaneEvent) {
+	if manifest == nil || publisher == nil || strings.TrimSpace(event.Name) == "" {
+		return
+	}
+	copy := *manifest
+	copy.LaneEventPublisher = publisher
+	publisher(copy, event)
+}
+
+// latestAgentManifestForUpdate returns the freshest manifest from disk before applying
+// an incremental runner update. Agent runners update activity/lane-events while a
+// heartbeat goroutine also reloads and saves the same manifest; saving the runner's
+// older in-memory copy can otherwise clobber fields that changed milliseconds ago
+// and make the UI appear permanently stuck on the initial queued activity.
+func latestAgentManifestForUpdate(manifest *tools.AgentOutput) *tools.AgentOutput {
+	if manifest == nil {
+		return nil
+	}
+	path := strings.TrimSpace(manifest.ManifestFile)
+	if path == "" {
+		return manifest
+	}
+	latest, err := tools.LoadAgentManifestFile(path)
+	if err != nil || latest == nil {
+		return manifest
+	}
+	return latest
 }
 
 // markRuntimeAgentFailed implements the mark runtime agent failed operation.
@@ -788,28 +878,30 @@ func markRuntimeAgentFailed(manifest *tools.AgentOutput, cause error) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	blocker := tools.ClassifyLaneBlockerForRuntime(message)
-	manifest.Status = "failed"
-	manifest.DerivedState = "failed"
-	manifest.CompletedAt = &now
-	manifest.CurrentActivity = "failed: " + blocker.Class
-	manifest.CurrentBlocker = &blocker
-	manifest.Error = &message
-	manifest.LaneEvents = append(manifest.LaneEvents,
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.Status = "failed"
+	latest.DerivedState = "failed"
+	latest.CompletedAt = &now
+	latest.CurrentActivity = "failed: " + blocker.Class
+	latest.CurrentBlocker = &blocker
+	latest.Error = &message
+	latest.LaneEvents = append(latest.LaneEvents,
 		tools.LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message},
 		tools.LaneEvent{Name: "failed", At: now, Detail: &blocker.Message},
 	)
-	if err := tools.SaveAgentManifest(manifest); err != nil {
+	*manifest = *latest
+	if err := tools.SaveAgentManifest(latest); err != nil {
 		logger.Default().Debug("runtime agent failure save failed",
-			"agent_id", manifest.AgentID,
-			"manifest_file", manifest.ManifestFile,
+			"agent_id", latest.AgentID,
+			"manifest_file", latest.ManifestFile,
 			"error", err.Error(),
 			"cause", message,
 		)
 		return
 	}
 	logger.Default().Debug("runtime agent marked failed",
-		"agent_id", manifest.AgentID,
-		"manifest_file", manifest.ManifestFile,
+		"agent_id", latest.AgentID,
+		"manifest_file", latest.ManifestFile,
 		"blocker_class", blocker.Class,
 		"error", message,
 	)
@@ -1163,7 +1255,8 @@ func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAtt
 	if cause != nil {
 		reason = cause.Error()
 	}
-	manifest.FallbackAttempts = append(manifest.FallbackAttempts, tools.AgentFallbackAttempt{
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.FallbackAttempts = append(latest.FallbackAttempts, tools.AgentFallbackAttempt{
 		ModelEntryID: attempt.ModelEntryID,
 		Provider:     attempt.Provider,
 		Model:        attempt.Model,
@@ -1171,15 +1264,19 @@ func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAtt
 		Reason:       reason,
 		At:           time.Now().UTC().Format(time.RFC3339),
 	})
+	manifest.FallbackAttempts = append([]tools.AgentFallbackAttempt(nil), latest.FallbackAttempts...)
+	manifest.HeartbeatAt = latest.HeartbeatAt
+	manifest.CurrentActivity = latest.CurrentActivity
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
 	logger.Default().Debug("runtime agent fallback recorded",
-		"agent_id", manifest.AgentID,
+		"agent_id", latest.AgentID,
 		"model_entry_id", attempt.ModelEntryID,
 		"provider", attempt.Provider,
 		"model", attempt.Model,
 		"base_url", attempt.BaseURL,
 		"reason", reason,
 	)
-	_ = tools.SaveAgentManifest(manifest)
+	_ = tools.SaveAgentManifest(latest)
 }
 
 // stringPtrTrim implements the string ptr trim operation.

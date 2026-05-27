@@ -42,6 +42,7 @@ func handleReplSlashCommand(
 	pluginToolProvider func() []runtimepkg.PluginTool,
 	hookConfigs []runtimepkg.HookConfig,
 	telemetryOptions runtimeTelemetryOptionsProvider,
+	teamMonitorPublisher runtimepkg.TeamMonitorPublisher,
 ) (string, bool) {
 	parts := strings.Fields(input)
 	command := strings.ToLower(strings.TrimPrefix(parts[0], "/"))
@@ -96,6 +97,7 @@ func handleReplSlashCommand(
 			*handle = nextHandle
 			*repoHandle = nextRepoHandle
 			nextRuntimeOptions := replRuntimeOptions(cwd, agentDefaultRouteFromClient(client), mode, allowedTools, nextMonitor, reasoningEffort, maxIterations, autoCompactionThreshold, parallelism, turnEconomy, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+			nextRuntimeOptions = append(nextRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(teamMonitorPublisher))
 			nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, next, nextMonitor))
 			nextRuntimeOptions = append(nextRuntimeOptions, telemetryOptionsForSession(telemetryOptions, next, nextMonitor, cwd)...)
 			nextRuntimeOptions = appendSessionRepositoryOption(nextRuntimeOptions, repo, nextRepoHandle)

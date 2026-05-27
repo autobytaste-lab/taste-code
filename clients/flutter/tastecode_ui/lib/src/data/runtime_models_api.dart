@@ -1716,14 +1716,52 @@ class TasteCodeApi {
         final body = await response.stream.bytesToString();
         throw TasteCodeApiException(response.statusCode, body);
       }
-      await for (final line in response.stream
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())) {
-        final trimmed = line.trim();
-        if (trimmed.isEmpty) {
-          continue;
+      var buffer = '';
+      await for (final chunk in response.stream.transform(utf8.decoder)) {
+        buffer += chunk;
+        while (true) {
+          final sseIndex = buffer.indexOf('\n\n');
+          final lineIndex = buffer.indexOf('\n');
+          if (sseIndex >= 0 &&
+              (lineIndex < 0 ||
+                  sseIndex <= lineIndex ||
+                  buffer.substring(0, sseIndex).contains('data:') ||
+                  buffer.substring(0, sseIndex).contains('event:'))) {
+            final frame = buffer.substring(0, sseIndex);
+            buffer = buffer.substring(sseIndex + 2);
+            if (frame.trim().isEmpty) {
+              continue;
+            }
+            if (_looksLikeSseFrame(frame)) {
+              yield RuntimeEvent.fromSseFrame(frame);
+            } else {
+              yield RuntimeEvent.fromJson(_jsonMap(jsonDecode(frame.trim())));
+            }
+            continue;
+          }
+          if (lineIndex >= 0) {
+            final line = buffer.substring(0, lineIndex);
+            buffer = buffer.substring(lineIndex + 1);
+            final trimmed = line.trim();
+            if (trimmed.isEmpty) {
+              continue;
+            }
+            if (_looksLikeSseFrame(trimmed)) {
+              continue;
+            }
+            yield RuntimeEvent.fromJson(_jsonMap(jsonDecode(trimmed)));
+            continue;
+          }
+          break;
         }
-        yield RuntimeEvent.fromJson(_jsonMap(jsonDecode(trimmed)));
+      }
+      final trimmedRemainder = buffer.trim();
+      if (trimmedRemainder.isNotEmpty) {
+        if (_looksLikeSseFrame(trimmedRemainder)) {
+          yield RuntimeEvent.fromSseFrame(trimmedRemainder);
+        } else {
+          yield RuntimeEvent.fromJson(_jsonMap(jsonDecode(trimmedRemainder)));
+        }
       }
     } finally {
       streamClient.close();
@@ -1774,13 +1812,19 @@ class TasteCodeApi {
   Stream<RuntimeEvent> streamWorkforceEvents({
     String? chatId,
     String? cwd,
+    String? teamId,
+    String? agentId,
+    bool liveMonitor = false,
   }) async* {
     final client = _streamClientFactory();
     final request = http.Request(
       'GET',
       _uri(_withQuery('/api/workforce/events', {
+        if (liveMonitor) 'monitor': '1',
         if ((chatId?.trim() ?? '').isNotEmpty) 'chatId': chatId!.trim(),
         if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+        if ((teamId?.trim() ?? '').isNotEmpty) 'team_id': teamId!.trim(),
+        if ((agentId?.trim() ?? '').isNotEmpty) 'agent_id': agentId!.trim(),
       })),
     );
     try {
@@ -1809,9 +1853,17 @@ class TasteCodeApi {
     }
   }
 
-  Future<RuntimeWorkforce> fetchWorkforce({String? cwd}) async {
+  Future<RuntimeWorkforce> fetchWorkforce({
+    String? chatId,
+    String? cwd,
+    String? teamId,
+    String? agentId,
+  }) async {
     final response = await _client.get(_uri(_withQuery('/api/workforce', {
+      if ((chatId?.trim() ?? '').isNotEmpty) 'chatId': chatId!.trim(),
       if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+      if ((teamId?.trim() ?? '').isNotEmpty) 'team_id': teamId!.trim(),
+      if ((agentId?.trim() ?? '').isNotEmpty) 'agent_id': agentId!.trim(),
     })));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
@@ -1839,6 +1891,7 @@ class TasteCodeApi {
   }
 
   Future<RuntimeWorkforce> fetchWorkforceSnapshot({
+    String? chatId,
     String? cwd,
     String? teamId,
     String? agentId,
@@ -1846,6 +1899,7 @@ class TasteCodeApi {
   }) async {
     final response =
         await _client.get(_uri(_withQuery('/api/workforce/snapshot', {
+      if ((chatId?.trim() ?? '').isNotEmpty) 'chatId': chatId!.trim(),
       if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
       if ((teamId?.trim() ?? '').isNotEmpty) 'team_id': teamId!.trim(),
       if ((agentId?.trim() ?? '').isNotEmpty) 'agent_id': agentId!.trim(),
@@ -2211,6 +2265,19 @@ class TasteCodeApi {
   void dispose() {
     _client.close();
   }
+}
+
+bool _looksLikeSseFrame(String value) {
+  for (final rawLine in value.split('\n')) {
+    final line = rawLine.trimLeft();
+    if (line.startsWith('data:') ||
+        line.startsWith('event:') ||
+        line.startsWith('id:') ||
+        line.startsWith('retry:')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const _shortRequestTimeout = Duration(seconds: 5);
