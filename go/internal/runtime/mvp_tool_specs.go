@@ -1251,7 +1251,7 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "team_create",
-			Description:        "Create a team of sub-agents for parallel task execution. When tasks is empty or omitted, creates lanes from .planning/ROADMAP.md (optionally filtered by phase).",
+			Description:        "Create a team of sub-agents for parallel task execution. When tasks is empty or omitted, creates lanes from .planning/ROADMAP.md (optionally filtered by phase). Before calling this tool, keep narration brief and do not list planned lane setup. After this tool returns, report only the returned user_report to the user; do not list agent IDs, merge policy, workspace mode, worktrees, or creation mechanics.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",

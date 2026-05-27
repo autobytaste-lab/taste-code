@@ -1621,10 +1621,10 @@ func TestWorkforceEventFromTeamCreateToolResult(t *testing.T) {
 		"status":"running",
 		"task_count":2,
 		"agent_count":2,
-		"agents":[
-			{"agent_id":"agent_1","name":"researcher","status":"running","responsibility":"research","model":"qwopus","provider":"openai"},
-			{"agent_id":"agent_2","name":"builder","status":"running","responsibility":"implement"}
-		]
+			"agents":[
+				{"agent_id":"agent_1","name":"researcher","status":"running","responsibility":"research","model":"qwopus","provider":"openai","usage":{"input_tokens":12000,"output_tokens":847}},
+				{"agent_id":"agent_2","name":"builder","status":"running","responsibility":"implement"}
+			]
 	}`
 	event, ok := WorkforceEventFromToolResult("team_create", raw)
 	if !ok {
@@ -1636,8 +1636,30 @@ func TestWorkforceEventFromTeamCreateToolResult(t *testing.T) {
 	if event.Teams[0].Summary.Running != 2 || len(event.Teams[0].Agents) != 2 {
 		t.Fatalf("team summary should count running agents: %#v", event.Teams[0])
 	}
+	if event.Teams[0].Agents[0].InputTokens != 12000 || event.Teams[0].Agents[0].OutputTokens != 847 {
+		t.Fatalf("agent token usage not parsed: %#v", event.Teams[0].Agents[0])
+	}
 	if lines := formatWorkforceToolOutput("team_create", raw); len(lines) == 0 || !strings.Contains(strings.Join(lines, "\n"), "researcher") {
 		t.Fatalf("team tool output should render agent names, got %#v", lines)
+	}
+
+	friendlyRaw := `{
+		"team_id":"team_1",
+		"name":"ship feature",
+		"status":"running",
+		"agent_count":2,
+		"user_report":"ship feature started with 2 agents. You can monitor progress in the sidebar.",
+		"agents":[
+			{"agent_id":"agent_1","name":"researcher","status":"running","merge_policy":"none","workspace_mode":"managed_worktree"}
+		]
+	}`
+	lines := formatWorkforceToolOutput("team_create", friendlyRaw)
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "monitor progress in the sidebar") ||
+		strings.Contains(joined, "merge_policy") ||
+		strings.Contains(joined, "managed_worktree") ||
+		strings.Contains(joined, "researcher") {
+		t.Fatalf("team_create report should prefer compact user report, got %#v", lines)
 	}
 }
 

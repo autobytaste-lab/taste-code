@@ -282,6 +282,133 @@ void main() {
       );
     });
 
+    test('failed tracked team reselects active recreated team from snapshot',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+      chat.activeAssistant!.workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_list',
+        'teams': [
+          {
+            'teamId': 'team-old',
+            'name': 'Feature Team',
+            'status': 'failed',
+            'agents': [
+              {
+                'agentId': 'agent-old',
+                'status': 'failed',
+                'blocker': {'class': 'missing_manifest'},
+              },
+            ],
+          },
+        ],
+      });
+
+      final scoped = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: RuntimeWorkforce.fromJson({
+          'source': 'snapshot',
+          'teams': [
+            {
+              'teamId': 'team-old',
+              'name': 'Feature Team',
+              'status': 'failed',
+              'agents': [
+                {
+                  'agentId': 'agent-old',
+                  'status': 'failed',
+                  'blocker': {'class': 'missing_manifest'},
+                },
+              ],
+            },
+            {
+              'teamId': 'team-new',
+              'name': 'Feature Team',
+              'status': 'running',
+              'agents': [
+                {'agentId': 'agent-new', 'status': 'running'},
+              ],
+            },
+          ],
+        }),
+      );
+
+      expect(scoped.teams.map((team) => team.teamId), ['team-new']);
+      expect(scoped.totalAgents, 1);
+      expect(scoped.hasActiveAgents, isTrue);
+    });
+
+    test('completed tracked team does not reselect unrelated active team', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+      chat.activeAssistant!.workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_list',
+        'teams': [
+          {'teamId': 'team-done', 'name': 'Done Team', 'status': 'completed'},
+        ],
+      });
+
+      final scoped = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: RuntimeWorkforce.fromJson({
+          'source': 'snapshot',
+          'teams': [
+            {'teamId': 'team-done', 'name': 'Done Team', 'status': 'completed'},
+            {'teamId': 'team-other', 'name': 'Other Team', 'status': 'running'},
+          ],
+        }),
+      );
+
+      expect(scoped.teams.map((team) => team.teamId), ['team-done']);
+      expect(scoped.hasActiveAgents, isFalse);
+    });
+
+    test('failed named team does not reselect unrelated active team', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+      chat.activeAssistant!.workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_list',
+        'teams': [
+          {
+            'teamId': 'team-old',
+            'name': 'Feature Team',
+            'status': 'failed',
+            'agents': [
+              {'agentId': 'agent-old', 'status': 'failed'},
+            ],
+          },
+        ],
+      });
+
+      final scoped = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: RuntimeWorkforce.fromJson({
+          'source': 'snapshot',
+          'teams': [
+            {
+              'teamId': 'team-old',
+              'name': 'Feature Team',
+              'status': 'failed',
+              'agents': [
+                {'agentId': 'agent-old', 'status': 'failed'},
+              ],
+            },
+            {
+              'teamId': 'team-other',
+              'name': 'Other Team',
+              'status': 'running',
+              'agents': [
+                {'agentId': 'agent-other', 'status': 'running'},
+              ],
+            },
+          ],
+        }),
+      );
+
+      expect(scoped.teams.map((team) => team.teamId), ['team-old']);
+      expect(scoped.hasActiveAgents, isFalse);
+    });
+
     test('direct workforce events can seed an idle chat', () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
         ..activeAssistant = ChatMessage.assistant('');
@@ -6150,6 +6277,10 @@ Selected browser element context:
               'Provider': 'codex',
               'WorkspaceMode': 'isolated',
               'DerivedState': 'blocked_background_job',
+              'Usage': {
+                'input_tokens': 12000,
+                'output_tokens': 847,
+              },
               'Conversation': [
                 {'Role': 'assistant', 'Text': 'I am implementing the fix.'},
                 {'Role': 'assistant', 'Text': ''},
@@ -6180,6 +6311,8 @@ Selected browser element context:
     expect(workforce.teams.single.status, 'in_progress');
     expect(workforce.teams.single.summary.running, 1);
     expect(workforce.teams.single.agents.single.displayName, 'Builder');
+    expect(workforce.teams.single.agents.single.usage.inputTokens, 12000);
+    expect(workforce.teams.single.agents.single.usage.outputTokens, 847);
     expect(workforce.teams.single.agents.single.derivedState,
         'blocked_background_job');
     expect(workforce.teams.single.agents.single.conversation.single.text,
@@ -7842,6 +7975,42 @@ diff --git a/README.md b/README.md
     expect(details, isNot(contains('allowedMounts')));
     expect(details, isNot(contains('"command"')));
     expect(details, isNot(contains('{')));
+  });
+
+  test('team_create tool preview uses compact user report', () {
+    final tool = RuntimeTool(
+      id: 'team-1',
+      name: 'team_create',
+      input: '{}',
+      output: jsonEncode({
+        'team_id': 'team_1',
+        'name': 'Review team',
+        'agent_count': 3,
+        'user_report':
+            'Review team started with 3 agents. You can monitor progress in the sidebar.',
+        'agents': [
+          {
+            'agent_id': 'agent_1',
+            'name': 'go-backend-reviewer',
+            'merge_policy': 'none',
+            'workspace_mode': 'managed_worktree',
+          },
+        ],
+      }),
+      isError: false,
+      running: false,
+    );
+
+    final summary = buildToolLineSummary(tool);
+    final preview = toolOutputPreview(tool);
+    final details = formatToolFriendlyDetails(tool);
+
+    expect(summary.title, 'Team started');
+    expect(preview, contains('monitor progress in the sidebar'));
+    expect(details, contains('Review team started with 3 agents'));
+    expect(details, isNot(contains('merge_policy')));
+    expect(details, isNot(contains('managed_worktree')));
+    expect(details, isNot(contains('go-backend-reviewer')));
   });
 
   test('composePromptWithAttachments appends local file references', () {

@@ -163,6 +163,8 @@ type BubbleREPLAgentStatus struct {
 	Conversation     []BubbleREPLAgentConversationLine
 	FullConversation []BubbleREPLAgentConversationLine
 	LaneEvents       []BubbleREPLLaneEvent
+	InputTokens      uint32
+	OutputTokens     uint32
 }
 
 // BubbleREPLLaneEvent is a compact live activity event for one child agent lane.

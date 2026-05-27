@@ -145,6 +145,7 @@ func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus
 	if payload == nil {
 		return BubbleREPLAgentStatus{}
 	}
+	usage := workforceMap(payload["usage"])
 	return BubbleREPLAgentStatus{
 		AgentID:          workforceStringField(payload, "agent_id", "agentId", "id"),
 		TeamID:           workforceStringField(payload, "team_id", "teamId"),
@@ -165,6 +166,8 @@ func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus
 		Conversation:     workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
 		FullConversation: workforceConversationLines(payload["full_conversation"], payload["fullConversation"], payload["FullConversation"]),
 		LaneEvents:       workforceLaneEvents(payload["lane_events"], payload["laneEvents"], payload["LaneEvents"]),
+		InputTokens:      uint32(workforceFirstIntField(payload, usage, "input_tokens", "inputTokens", "InputTokens", "prompt_tokens", "promptTokens")),
+		OutputTokens:     uint32(workforceFirstIntField(payload, usage, "output_tokens", "outputTokens", "OutputTokens", "completion_tokens", "completionTokens")),
 	}
 }
 
@@ -662,6 +665,14 @@ func renderWorkforceBlock(content string, width int) []string {
 
 // formatWorkforceToolOutput implements the format workforce tool output operation.
 func formatWorkforceToolOutput(toolName, output string) []string {
+	if normalizeWorkforceToolName(toolName) == "team_create" {
+		var payload map[string]interface{}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &payload); err == nil {
+			if report := workforceStringField(payload, "user_report", "userReport"); report != "" {
+				return strings.Split(report, "\n")
+			}
+		}
+	}
 	event, ok := WorkforceEventFromToolResult(toolName, output)
 	if !ok {
 		return nil
@@ -739,6 +750,16 @@ func workforceIntField(payload map[string]interface{}, names ...string) int {
 			n, _ := typed.Int64()
 			return int(n)
 		}
+	}
+	return 0
+}
+
+func workforceFirstIntField(payload, nested map[string]interface{}, names ...string) int {
+	if value := workforceIntField(payload, names...); value > 0 {
+		return value
+	}
+	if value := workforceIntField(nested, names...); value > 0 {
+		return value
 	}
 	return 0
 }

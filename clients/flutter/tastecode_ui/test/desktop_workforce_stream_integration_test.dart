@@ -95,7 +95,7 @@ void main() {
       expect(find.text('Team is working'), findsWidgets);
       expect(find.textContaining('1 working'), findsWidgets);
       expect(find.textContaining('1 waiting'), findsWidgets);
-      expect(find.text('Answering'), findsWidgets);
+      expect(find.text('Planning'), findsWidgets);
       expect(find.textContaining('Builder: Creating the implementation plan'),
           findsNothing);
       expect(find.textContaining('I am planning the implementation.'),
@@ -119,7 +119,7 @@ void main() {
       expect(find.textContaining('1 done'), findsWidgets);
       expect(
           find.textContaining('Implementation patch is ready'), findsNothing);
-      expect(find.textContaining('Reviewing the patch'), findsNothing);
+      expect(find.textContaining('Reviewing the patch'), findsOneWidget);
       expect(find.textContaining('The implementation patch is ready.'),
           findsNothing);
       expect(find.textContaining('I am reviewing the patch.'), findsNothing);
@@ -137,17 +137,23 @@ void main() {
           of: workforcePanel,
           matching: find.text('Builder'),
         ),
-        findsWidgets,
+        findsOneWidget,
       );
       expect(
         find.descendant(
           of: workforcePanel,
           matching: find.text('Reviewer'),
         ),
-        findsWidgets,
+        findsOneWidget,
       );
       expect(find.text('Done'), findsWidgets);
-      expect(find.text('Answering'), findsWidgets);
+      expect(find.text('Reviewing'), findsWidgets);
+      expect(find.text('Input 12k · Output 847'), findsOneWidget);
+      expect(find.text('Input 8k · Output 312'), findsOneWidget);
+      expect(find.byKey(const ValueKey('workforce-agent-running-shimmer')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('workforce-agent-running-robot')),
+          findsOneWidget);
       expect(
         find.descendant(
           of: workforcePanel,
@@ -156,7 +162,7 @@ void main() {
         findsNothing,
       );
       expect(find.textContaining('I am reviewing the patch.'), findsNothing);
-      expect(find.textContaining('Reviewing the patch'), findsNothing);
+      expect(find.textContaining('Reviewing the patch'), findsOneWidget);
       expect(find.textContaining('RAW_TOOL_CALL_SHOULD_STAY_HIDDEN'),
           findsNothing);
 
@@ -224,12 +230,12 @@ void main() {
 
       expect(find.text('Team is working'), findsWidgets);
       expect(find.text('Builder'), findsWidgets);
-      expect(find.text('Thinking'), findsWidgets);
+      expect(find.text('Planning'), findsWidgets);
 
       await tester.tap(find.text('View team details').first);
       await tester.pump();
       expect(find.text('Team details'), findsOneWidget);
-      expect(find.text('Builder · Thinking'), findsWidgets);
+      expect(find.text('Builder · Planning'), findsWidgets);
       expect(find.text('Technical details'), findsWidgets);
 
       final technicalDetailsLabel = find.descendant(
@@ -280,7 +286,57 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.text('Answering'), findsWidgets);
+      expect(find.text('Planning'), findsWidgets);
+
+      api.dispose();
+      runtime.dispose();
+    },
+  );
+
+  testWidgets(
+    'desktop home appends team agent report from terminal turn workforce event',
+    (tester) async {
+      final runtime = _FakeDesktopRuntime(completeInTurnStream: true);
+      final api = TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: runtime.client,
+        streamClientFactory: runtime.createStreamClient,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TasteCodeHome(
+            api: api,
+            deepLinkBridge: _NoopDeepLinkBridge(),
+            darkPanelsMode: false,
+            onTogglePaletteMode: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final composerInput = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText ==
+                'Ask for follow-up changes or drop files',
+      );
+      await tester.tap(composerInput);
+      await tester.enterText(composerInput, 'build and report');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.textContaining('Team agent report'), findsOneWidget);
+      expect(
+          find.textContaining('All 2 team agents completed.'), findsOneWidget);
+      expect(find.textContaining('Builder: completed'), findsOneWidget);
+      expect(find.textContaining('The implementation patch is ready'),
+          findsOneWidget);
+      expect(find.textContaining('Reviewer: completed'), findsOneWidget);
+      expect(find.textContaining('Review passed'), findsOneWidget);
 
       api.dispose();
       runtime.dispose();
@@ -300,8 +356,12 @@ class _FakeDesktopRuntime {
   final workforceStreamQueries = <Map<String, String>>[];
   final stoppedTurns = <Map<String, dynamic>>[];
   final bool useAgentBrainDeepSeek;
+  final bool completeInTurnStream;
 
-  _FakeDesktopRuntime({this.useAgentBrainDeepSeek = false}) {
+  _FakeDesktopRuntime({
+    this.useAgentBrainDeepSeek = false,
+    this.completeInTurnStream = false,
+  }) {
     _workforceController.onListen = () {
       if (!_workforceSubscriberReady.isCompleted) {
         _workforceSubscriberReady.complete();
@@ -421,17 +481,30 @@ class _FakeDesktopRuntime {
       if (route is Map<String, dynamic>) {
         turnModelRoutes.add(route);
       }
+      final streamedWorkforce = completeInTurnStream
+          ? _workforceSnapshot(
+              teamStatus: 'completed',
+              orchestrationStatus: 'completed',
+              builderStatus: 'completed',
+              builderActivity: 'Implementation patch is ready',
+              builderAssistantMessage: 'The implementation patch is ready.',
+              reviewerStatus: 'completed',
+              reviewerActivity: 'Review complete',
+              reviewerAssistantMessage: 'Review passed.',
+            )
+          : _workforceSnapshot(
+              builderStatus: useAgentBrainDeepSeek ? 'running' : 'queued',
+              builderActivity: useAgentBrainDeepSeek
+                  ? 'Creating the implementation plan'
+                  : '',
+              provider: useAgentBrainDeepSeek ? 'deepseek' : 'openai',
+              model: useAgentBrainDeepSeek ? 'deepseek-chat' : 'gpt-test',
+            );
       final frames = [
         jsonEncode({'type': 'text', 'text': 'I am coordinating the team.'}),
         jsonEncode({
           'type': 'workforce',
-          'workforce': _workforceSnapshot(
-            builderStatus: useAgentBrainDeepSeek ? 'running' : 'queued',
-            builderActivity:
-                useAgentBrainDeepSeek ? 'Creating the implementation plan' : '',
-            provider: useAgentBrainDeepSeek ? 'deepseek' : 'openai',
-            model: useAgentBrainDeepSeek ? 'deepseek-chat' : 'gpt-test',
-          ),
+          'workforce': streamedWorkforce,
         }),
         jsonEncode({'type': 'done'}),
       ].join('\n');
@@ -519,6 +592,8 @@ String _sseFrame(String event, Map<String, Object?> data) {
 }
 
 Map<String, Object?> _workforceSnapshot({
+  String teamStatus = 'running',
+  String orchestrationStatus = 'waiting',
   String builderStatus = 'running',
   String builderActivity = 'Creating the implementation plan',
   String builderAssistantMessage = '',
@@ -541,6 +616,10 @@ Map<String, Object?> _workforceSnapshot({
       'workspaceMode': 'managed',
       'outputFile': '/tmp/tastecode/builder-1.md',
       'manifestFile': '/tmp/tastecode/builder-1.json',
+      'usage': {
+        'input_tokens': 12000,
+        'output_tokens': 847,
+      },
       'conversation': _agentConversation(builderAssistantMessage),
     },
     {
@@ -555,6 +634,10 @@ Map<String, Object?> _workforceSnapshot({
       'workspaceMode': 'managed',
       'outputFile': '/tmp/tastecode/reviewer-1.md',
       'manifestFile': '/tmp/tastecode/reviewer-1.json',
+      'usage': {
+        'input_tokens': 8400,
+        'output_tokens': 312,
+      },
       'conversation': _agentConversation(reviewerAssistantMessage),
     },
   ];
@@ -564,7 +647,7 @@ Map<String, Object?> _workforceSnapshot({
       {
         'teamId': 'team-1',
         'name': 'Feature Team',
-        'status': 'running',
+        'status': teamStatus,
         'taskCount': 1,
         'agentCount': 2,
         'summary': {
@@ -577,7 +660,7 @@ Map<String, Object?> _workforceSnapshot({
               agents.where((agent) => agent['status'] == 'pending').length,
         },
         'orchestration': {
-          'status': 'waiting',
+          'status': orchestrationStatus,
           'activity': '',
           'resultSummary': '',
           'resultFile': '',

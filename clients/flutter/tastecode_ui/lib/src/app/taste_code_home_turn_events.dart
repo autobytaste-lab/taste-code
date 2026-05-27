@@ -424,7 +424,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             workforce: scopedWorkforce,
           )) {
             if (_shouldRetainInactiveAssistantDetail(chat)) {
-              _ensureAssistantForChat(chat).workforce = scopedWorkforce;
+              final assistant = _ensureAssistantForChat(chat);
+              assistant.workforce = scopedWorkforce;
+              _appendWorkforceCompletionReportIfReady(
+                  chat, assistant, scopedWorkforce);
             }
             _updateChatWorkforceStatus(chat, scopedWorkforce);
           }
@@ -860,8 +863,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             }
             final assistant = _ensureAssistantForChat(chat);
             assistant.workforce = scopedWorkforce;
+            _appendWorkforceCompletionReportIfReady(
+                chat, assistant, scopedWorkforce);
             _showWorkforceInRightPanel();
-            _startWorkforceSubscription(chat);
+            _syncWorkforceSubscriptions();
             _updateChatWorkforceStatus(chat, scopedWorkforce);
           }
           break;

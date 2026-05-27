@@ -58,11 +58,13 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
     required this.workforce,
     this.onStopTeam,
     this.showActivityRows = true,
+    this.showAgentChips = true,
   });
 
   final RuntimeWorkforce workforce;
   final VoidCallback? onStopTeam;
   final bool showActivityRows;
+  final bool showAgentChips;
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +137,7 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (summary.agents.isNotEmpty) ...[
+            if (showAgentChips && summary.agents.isNotEmpty) ...[
               const SizedBox(height: 7),
               Wrap(
                 spacing: 5,
@@ -576,6 +578,7 @@ class _WorkforceAgentCompactCard extends StatelessWidget {
     final color = _friendlyStatusColor(agent.status);
     final statusLabel = _friendlyAgentPanelStatusLabel(agent);
     final statusDetail = _friendlyAgentPanelStatusDetail(agent);
+    final tokenUsage = _agentTokenUsageText(agent.agent);
     final assistantMessages =
         _assistantWorkforceMessages(agent.agent, detail: true);
     final canOpen = assistantMessages.isNotEmpty || agent.issue.isNotEmpty;
@@ -587,32 +590,21 @@ class _WorkforceAgentCompactCard extends StatelessWidget {
             ? () => _showAgentActivityDialog(context, agent.line)
             : null,
         borderRadius: BorderRadius.circular(10),
-        child: Container(
+        child: _WorkforceMonitorAgentSurface(
+          key: ValueKey(
+              'workforce-agent-running-surface-${agent.agent.agentId}'),
+          active: agent.status == _FriendlyAgentStatus.working,
+          activeColor: color,
+          inactiveBaseColor: color.withValues(alpha: 0.045),
+          inactiveBorderColor: color.withValues(alpha: 0.14),
           width: double.infinity,
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.045),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: color.withValues(alpha: 0.14),
-              width: 0.7,
-            ),
-          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(
-                  Icons.smart_toy_outlined,
-                  size: 17,
-                  color: color,
-                ),
+              _AnimatedWorkforceRobotIcon(
+                active: agent.status == _FriendlyAgentStatus.working,
+                color: color,
               ),
               const SizedBox(width: 9),
               Expanded(
@@ -666,6 +658,20 @@ class _WorkforceAgentCompactCard extends StatelessWidget {
                         height: 1.25,
                       ),
                     ),
+                    if (tokenUsage.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        tokenUsage,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1074,13 +1080,10 @@ class _WorkforceMonitorDesktopRow extends StatelessWidget {
             InkWell(
               onTap: onOpenDetails ?? onToggle,
               borderRadius: BorderRadius.circular(10),
-              child: Container(
+              child: _WorkforceMonitorAgentSurface(
+                key: ValueKey('workforce-agent-running-surface-${row.key}'),
+                active: isActiveWorkforceStatus(row.status),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: tcLine.withValues(alpha: 0.75)),
-                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -1208,13 +1211,10 @@ class _WorkforceMonitorCompactRow extends StatelessWidget {
           InkWell(
             onTap: onOpenDetails ?? onToggle,
             borderRadius: BorderRadius.circular(10),
-            child: Container(
+            child: _WorkforceMonitorAgentSurface(
+              key: ValueKey('workforce-agent-running-surface-${row.key}'),
+              active: isActiveWorkforceStatus(row.status),
               padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: tcLine.withValues(alpha: 0.75)),
-              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1314,6 +1314,232 @@ class _WorkforceMonitorCompactRow extends StatelessWidget {
   }
 }
 
+class _AnimatedWorkforceRobotIcon extends StatefulWidget {
+  const _AnimatedWorkforceRobotIcon({
+    required this.active,
+    required this.color,
+  });
+
+  final bool active;
+  final Color color;
+
+  @override
+  State<_AnimatedWorkforceRobotIcon> createState() =>
+      _AnimatedWorkforceRobotIconState();
+}
+
+class _AnimatedWorkforceRobotIconState
+    extends State<_AnimatedWorkforceRobotIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+    if (widget.active) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedWorkforceRobotIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.active && _controller.isAnimating) {
+      _controller.stop();
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 30,
+      height: 30,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final motion = widget.active ? _controller.value : 0.0;
+          final lift = -1.5 * motion;
+          final tilt = (motion - 0.5) * 0.08;
+          final glow = widget.active ? 0.11 + (motion * 0.09) : 0.08;
+          return Container(
+            key: widget.active
+                ? const ValueKey('workforce-agent-running-robot')
+                : null,
+            decoration: BoxDecoration(
+              color: widget.color.withValues(alpha: glow),
+              borderRadius: BorderRadius.circular(9),
+              border: widget.active
+                  ? Border.all(
+                      color: widget.color.withValues(alpha: 0.2),
+                      width: 0.7,
+                    )
+                  : null,
+              boxShadow: widget.active
+                  ? [
+                      BoxShadow(
+                        color: widget.color
+                            .withValues(alpha: 0.12 + motion * 0.08),
+                        blurRadius: 8 + motion * 3,
+                        spreadRadius: 0.5,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Transform.translate(
+              offset: Offset(0, lift),
+              child: Transform.rotate(
+                angle: tilt,
+                child: Icon(
+                  Icons.smart_toy_outlined,
+                  size: 17,
+                  color: widget.color,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _WorkforceMonitorAgentSurface extends StatefulWidget {
+  const _WorkforceMonitorAgentSurface({
+    super.key,
+    required this.active,
+    required this.padding,
+    required this.child,
+    this.activeColor = tcBlue,
+    this.inactiveBaseColor,
+    this.inactiveBorderColor,
+    this.width,
+  });
+
+  final bool active;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+  final Color activeColor;
+  final Color? inactiveBaseColor;
+  final Color? inactiveBorderColor;
+  final double? width;
+
+  @override
+  State<_WorkforceMonitorAgentSurface> createState() =>
+      _WorkforceMonitorAgentSurfaceState();
+}
+
+class _WorkforceMonitorAgentSurfaceState
+    extends State<_WorkforceMonitorAgentSurface>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1450),
+    );
+    if (widget.active) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _WorkforceMonitorAgentSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!widget.active && _controller.isAnimating) {
+      _controller.stop();
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(10);
+    final borderColor = widget.active
+        ? widget.activeColor.withValues(alpha: 0.32)
+        : widget.inactiveBorderColor ?? tcLine.withValues(alpha: 0.75);
+    final baseColor = widget.active
+        ? widget.activeColor.withValues(alpha: 0.055)
+        : widget.inactiveBaseColor ?? Colors.black.withValues(alpha: 0.08);
+    return ClipRRect(
+      borderRadius: radius,
+      child: Stack(
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            width: widget.width,
+            padding: widget.padding,
+            decoration: BoxDecoration(
+              color: baseColor,
+              borderRadius: radius,
+              border: Border.all(color: borderColor),
+            ),
+            child: widget.child,
+          ),
+          if (widget.active)
+            Positioned.fill(
+              key: const ValueKey('workforce-agent-running-shimmer'),
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) {
+                    return Align(
+                      alignment:
+                          Alignment(-1.45 + (_controller.value * 2.9), 0),
+                      child: FractionallySizedBox(
+                        widthFactor: 0.34,
+                        heightFactor: 1,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                Colors.white.withValues(alpha: 0),
+                                Colors.white.withValues(alpha: 0.13),
+                                widget.activeColor.withValues(alpha: 0.08),
+                                Colors.white.withValues(alpha: 0),
+                              ],
+                              stops: const [0, 0.44, 0.58, 1],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _WorkforceMonitorCell extends StatelessWidget {
   const _WorkforceMonitorCell(this.text, {this.color = tcMuted});
 
@@ -1367,6 +1593,20 @@ String _agentActivityText(RuntimeWorkforceAgent agent) {
     return agent.derivedState.trim();
   }
   return '';
+}
+
+String _agentTokenUsageText(RuntimeWorkforceAgent agent) {
+  final usage = agent.usage;
+  if (usage.isEmpty) {
+    return '';
+  }
+  final parts = <String>[
+    if (usage.inputTokens > 0)
+      'Input ${formatContextTokens(usage.inputTokens)}',
+    if (usage.outputTokens > 0)
+      'Output ${formatContextTokens(usage.outputTokens)}',
+  ];
+  return parts.join(' · ');
 }
 
 List<RuntimeWorkforceConversationLine> _assistantWorkforceMessages(
@@ -2185,6 +2425,7 @@ String _friendlyAgentPanelStatusLabel(_FriendlyWorkforceAgentDisplay agent) {
       agent.status == _FriendlyAgentStatus.needsHelp) {
     return 'Error';
   }
+  final activityLabel = _friendlyAgentActivityStatusLabel(agent);
   switch (normalizeWorkforceStatus(agent.rawStatus)) {
     case 'created':
     case 'queued':
@@ -2197,6 +2438,9 @@ String _friendlyAgentPanelStatusLabel(_FriendlyWorkforceAgentDisplay agent) {
     case 'working':
     case 'in_progress':
     case 'active':
+      if (activityLabel.isNotEmpty) {
+        return activityLabel;
+      }
       return agent.assistantMessage.trim().isNotEmpty
           ? 'Answering'
           : 'Thinking';
@@ -2215,6 +2459,9 @@ String _friendlyAgentPanelStatusLabel(_FriendlyWorkforceAgentDisplay agent) {
     default:
       switch (agent.status) {
         case _FriendlyAgentStatus.working:
+          if (activityLabel.isNotEmpty) {
+            return activityLabel;
+          }
           return agent.assistantMessage.trim().isNotEmpty
               ? 'Answering'
               : 'Thinking';
@@ -2230,8 +2477,84 @@ String _friendlyAgentPanelStatusLabel(_FriendlyWorkforceAgentDisplay agent) {
   }
 }
 
+String _friendlyAgentActivityStatusLabel(_FriendlyWorkforceAgentDisplay agent) {
+  final activity = _friendlyAgentCurrentActivity(agent).toLowerCase();
+  if (activity.isEmpty) {
+    return '';
+  }
+  if (_containsAny(activity, const [
+    'tool:',
+    'tool call',
+    'tool_call',
+    'using tool',
+    'using bash',
+    'using read_file',
+    'using grep',
+    'using glob',
+    'using edit',
+    'using write',
+  ])) {
+    return 'Tool call';
+  }
+  if (_containsAny(activity, const ['review', 'reviewing'])) {
+    return 'Reviewing';
+  }
+  if (_containsAny(activity, const [
+    'edit',
+    'editing',
+    'patch',
+    'applying',
+    'modify',
+    'modifying',
+    'refactor',
+    'updating',
+  ])) {
+    return 'Editing';
+  }
+  if (_containsAny(activity, const [
+    'write',
+    'writing',
+    'draft',
+    'composing',
+    'generating',
+  ])) {
+    return 'Writing';
+  }
+  if (_containsAny(activity, const ['plan', 'planning'])) {
+    return 'Planning';
+  }
+  if (_containsAny(activity, const ['search', 'grep', 'glob', 'find'])) {
+    return 'Searching';
+  }
+  if (_containsAny(activity, const ['read', 'scan', 'inspect', 'explore'])) {
+    return 'Reading';
+  }
+  if (_containsAny(activity, const ['test', 'verify', 'checking', 'check'])) {
+    return 'Checking';
+  }
+  if (_containsAny(activity, const ['run', 'running', 'build'])) {
+    return 'Running';
+  }
+  return '';
+}
+
+String _friendlyAgentCurrentActivity(_FriendlyWorkforceAgentDisplay agent) {
+  if (agent.issue.trim().isNotEmpty) {
+    return agent.issue.trim();
+  }
+  final current = agent.agent.displayActivity.trim();
+  if (current.isNotEmpty) {
+    return current;
+  }
+  if (agent.assistantMessage.trim().isNotEmpty) {
+    return 'answering';
+  }
+  return agent.activity.trim();
+}
+
 String _friendlyAgentPanelStatusDetail(_FriendlyWorkforceAgentDisplay agent) {
   final label = _friendlyAgentPanelStatusLabel(agent);
+  final activity = _friendlyAgentCurrentActivity(agent);
   switch (label) {
     case 'Starting':
       return 'Starting up';
@@ -2239,6 +2562,16 @@ String _friendlyAgentPanelStatusDetail(_FriendlyWorkforceAgentDisplay agent) {
       return 'Thinking through the task';
     case 'Answering':
       return 'Answering now';
+    case 'Tool call':
+    case 'Editing':
+    case 'Writing':
+    case 'Reviewing':
+    case 'Planning':
+    case 'Searching':
+    case 'Reading':
+    case 'Checking':
+    case 'Running':
+      return activity.isEmpty ? label : previewText(activity, max: 96);
     case 'Waiting':
       return 'Waiting for its turn';
     case 'Done':
@@ -2598,6 +2931,7 @@ class _WorkforceMonitorView extends StatelessWidget {
           workforce: current,
           onStopTeam: onStopTurn,
           showActivityRows: false,
+          showAgentChips: false,
         ),
         const SizedBox(height: 8),
         _WorkforceMonitorStats(summary: summary),

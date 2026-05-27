@@ -306,7 +306,8 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 			Status       string `json:"status"`
 			ManifestFile string `json:"manifest_file"`
 		} `json:"agents"`
-		Status string `json:"status"`
+		Status     string `json:"status"`
+		UserReport string `json:"user_report"`
 	}
 	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
 		t.Fatalf("team_create output should decode: %v", err)
@@ -316,6 +317,10 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	}
 	if teamResult.Status != "running" {
 		t.Fatalf("team should be running when agent lanes are launched: %s", teamJSON)
+	}
+	if !strings.Contains(teamResult.UserReport, "parallel started with 2 agents") ||
+		!strings.Contains(teamResult.UserReport, "monitor progress in the sidebar") {
+		t.Fatalf("team_create should return compact user report, got %q in %s", teamResult.UserReport, teamJSON)
 	}
 	for _, agent := range teamResult.Agents {
 		if agent.TaskID == "" || agent.AgentID == "" || agent.Status != "running" || agent.ManifestFile == "" {

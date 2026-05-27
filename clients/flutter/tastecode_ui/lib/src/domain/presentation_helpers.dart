@@ -735,6 +735,17 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
       isFileOperation && filePath.isNotEmpty && _looksLikePath(filePath);
   final command = toolCommand(tool.input);
   final statusMeta = toolStatusMeta(tool);
+  final teamCreateReport = _teamCreateUserReport(outputMap);
+  if (_isTeamCreateTool(tool.name) && teamCreateReport.isNotEmpty) {
+    return ToolLineSummary(
+      title: tool.running ? 'Starting team' : 'Team started',
+      meta: teamCreateReport,
+      filePath: '',
+      added: totals.added,
+      removed: totals.removed,
+      color: tool.running ? tcBlue : tcMuted,
+    );
+  }
   final readableTitle = toolHumanLabel(tool);
   final title = readableTitle.isNotEmpty
       ? readableTitle
@@ -772,6 +783,9 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
 }
 
 String toolHumanLabel(RuntimeTool tool) {
+  if (_isTeamCreateTool(tool.name)) {
+    return tool.running ? 'starting team' : 'team started';
+  }
   final simple = simplifyToolName(tool.name);
   final inputMap = _decodeToolMap(tool.input);
   final outputMap = _decodeToolMap(tool.output);
@@ -1486,7 +1500,9 @@ List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
     add('command', command);
   }
 
-  if (simple == 'search') {
+  if (_isTeamCreateTool(tool.name)) {
+    add('status', _teamCreateUserReport(outputMap));
+  } else if (simple == 'search') {
     final query = _firstKnownToolString(inputMap, const [
       'query',
       'pattern',
@@ -2447,6 +2463,9 @@ String toolOutputPreview(RuntimeTool tool) {
     return raw;
   }
   final simple = simplifyToolName(tool.name);
+  if (_isTeamCreateTool(tool.name)) {
+    return _teamCreateUserReport(parsed);
+  }
   if (simple == 'terminal') {
     return _bashToolOutputPreview(parsed);
   }
@@ -3010,6 +3029,54 @@ String toolTitle(RuntimeTool tool) {
 String displayToolName(String raw) {
   final trimmed = raw.trim();
   return trimmed.isEmpty ? 'tool' : trimmed;
+}
+
+bool _isTeamCreateTool(String raw) {
+  final compact = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+  return compact == 'teamcreate';
+}
+
+String _teamCreateUserReport(Map<String, dynamic> outputMap) {
+  final explicit =
+      _firstKnownToolString(outputMap, const ['user_report', 'userReport']);
+  if (explicit.trim().isNotEmpty) {
+    return explicit.trim();
+  }
+  final agentCount = _firstKnownToolInt(outputMap, const [
+    'agent_count',
+    'agentCount',
+    'launched_agent_count',
+    'launchedAgentCount',
+    'planned_agent_count',
+    'plannedAgentCount',
+  ]);
+  final teamName =
+      _firstKnownToolString(outputMap, const ['name', 'team_name', 'teamName'])
+          .trim();
+  final subject = teamName.isEmpty ? 'Team' : teamName;
+  if (agentCount != null && agentCount > 0) {
+    return '$subject started with $agentCount agent${agentCount == 1 ? '' : 's'}. You can monitor progress in the sidebar.';
+  }
+  if (outputMap.isNotEmpty) {
+    return '$subject started. You can monitor progress in the sidebar.';
+  }
+  return '';
+}
+
+int? _firstKnownToolInt(Map<String, dynamic> map, List<String> keys) {
+  for (final key in keys) {
+    final value = _optionalInt(map[key]);
+    if (value != null) {
+      return value;
+    }
+  }
+  for (final key in keys) {
+    final value = _optionalInt(_findNestedToolValue(map, key));
+    if (value != null) {
+      return value;
+    }
+  }
+  return null;
 }
 
 String simplifyToolName(String raw) {

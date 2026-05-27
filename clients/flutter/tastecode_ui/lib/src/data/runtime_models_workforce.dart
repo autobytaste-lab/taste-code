@@ -275,6 +275,113 @@ class RuntimeWorkforce {
       agents: filteredAgents,
     );
   }
+
+  RuntimeWorkforce activeReplacementForFailedTracked(RuntimeWorkforce tracked) {
+    if (!tracked.hasFailedState ||
+        tracked.hasActiveAgents ||
+        !hasActiveAgents) {
+      return RuntimeWorkforce(
+          source: source, teams: const [], agents: const []);
+    }
+
+    final trackedTeamIds = <String>{};
+    final trackedTeamNames = <String>{};
+    final trackedAgentIds = <String>{};
+    for (final team in tracked.teams) {
+      final teamId = team.teamId.trim();
+      if (teamId.isNotEmpty) {
+        trackedTeamIds.add(teamId);
+      }
+      final teamName = team.name.trim().toLowerCase();
+      if (teamName.isNotEmpty) {
+        trackedTeamNames.add(teamName);
+      }
+      for (final agent in team.agents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          trackedAgentIds.add(agentId);
+        }
+      }
+    }
+    for (final agent in tracked.agents) {
+      final agentId = agent.agentId.trim();
+      if (agentId.isNotEmpty) {
+        trackedAgentIds.add(agentId);
+      }
+    }
+
+    final includedAgentIds = <String>{};
+    final replacementTeams = <RuntimeWorkforceTeam>[];
+    for (final team in teams) {
+      final teamId = team.teamId.trim();
+      if ((teamId.isNotEmpty && trackedTeamIds.contains(teamId)) ||
+          team.isTerminal) {
+        continue;
+      }
+      final teamName = team.name.trim().toLowerCase();
+      if (trackedTeamNames.isNotEmpty && !trackedTeamNames.contains(teamName)) {
+        continue;
+      }
+      final activeAgents = team.agents
+          .where((agent) =>
+              !agent.isTerminal &&
+              !trackedAgentIds.contains(agent.agentId.trim()))
+          .toList(growable: false);
+      if (!isActiveWorkforceStatus(team.status) && activeAgents.isEmpty) {
+        continue;
+      }
+      replacementTeams.add(team.copyWith(
+        agentCount:
+            activeAgents.isEmpty ? team.agentCount : activeAgents.length,
+        summary: activeAgents.isEmpty
+            ? team.summary
+            : RuntimeWorkforceSummary.fromAgents(activeAgents),
+        agents: activeAgents.isEmpty ? team.agents : activeAgents,
+      ));
+      for (final agent in activeAgents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          includedAgentIds.add(agentId);
+        }
+      }
+    }
+
+    final replacementAgents = agents.where((agent) {
+      final agentId = agent.agentId.trim();
+      final teamId = agent.teamId.trim();
+      return agentId.isNotEmpty &&
+          trackedTeamNames.isEmpty &&
+          !agent.isTerminal &&
+          !trackedAgentIds.contains(agentId) &&
+          !includedAgentIds.contains(agentId) &&
+          (teamId.isEmpty || !trackedTeamIds.contains(teamId));
+    }).toList(growable: false);
+
+    return RuntimeWorkforce(
+      source: source,
+      teams: replacementTeams,
+      agents: replacementAgents,
+    );
+  }
+
+  bool get hasFailedState {
+    if (failedAgents > 0) {
+      return true;
+    }
+    for (final team in teams) {
+      if (isFailedWorkforceStatus(team.status) || team.orchestration.isFailed) {
+        return true;
+      }
+    }
+    for (final agent in agents) {
+      if (isFailedWorkforceStatus(agent.status) ||
+          agent.error.trim().isNotEmpty ||
+          agent.blocker.trim().isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 class RuntimeWorkforceTeam {
@@ -550,6 +657,7 @@ class RuntimeWorkforceAgent {
     required this.conversation,
     required this.fullConversation,
     required this.laneEvents,
+    this.usage = RuntimeWorkforceTokenUsage.empty,
     this.outputFile = '',
     this.manifestFile = '',
   });
@@ -616,6 +724,7 @@ class RuntimeWorkforceAgent {
           .where((event) =>
               event.name.trim().isNotEmpty || event.detail.trim().isNotEmpty)
           .toList(),
+      usage: RuntimeWorkforceTokenUsage.fromJson(json),
     );
   }
 
@@ -638,6 +747,7 @@ class RuntimeWorkforceAgent {
   final List<RuntimeWorkforceConversationLine> conversation;
   final List<RuntimeWorkforceConversationLine> fullConversation;
   final List<RuntimeWorkforceLaneEvent> laneEvents;
+  final RuntimeWorkforceTokenUsage usage;
 
   List<RuntimeWorkforceConversationLine> get detailConversation {
     return fullConversation.isNotEmpty ? fullConversation : conversation;
@@ -697,6 +807,53 @@ class RuntimeWorkforceAgent {
     }
     return 'agent';
   }
+}
+
+class RuntimeWorkforceTokenUsage {
+  const RuntimeWorkforceTokenUsage({
+    required this.inputTokens,
+    required this.outputTokens,
+  });
+
+  factory RuntimeWorkforceTokenUsage.fromJson(Map<String, dynamic> json) {
+    final usage = _jsonMap(json['Usage'] ?? json['usage']);
+    return RuntimeWorkforceTokenUsage(
+      inputTokens: _firstPositiveInt([
+        json['InputTokens'],
+        json['inputTokens'],
+        json['input_tokens'],
+        json['promptTokens'],
+        json['prompt_tokens'],
+        usage['InputTokens'],
+        usage['inputTokens'],
+        usage['input_tokens'],
+        usage['promptTokens'],
+        usage['prompt_tokens'],
+      ]),
+      outputTokens: _firstPositiveInt([
+        json['OutputTokens'],
+        json['outputTokens'],
+        json['output_tokens'],
+        json['completionTokens'],
+        json['completion_tokens'],
+        usage['OutputTokens'],
+        usage['outputTokens'],
+        usage['output_tokens'],
+        usage['completionTokens'],
+        usage['completion_tokens'],
+      ]),
+    );
+  }
+
+  static const empty = RuntimeWorkforceTokenUsage(
+    inputTokens: 0,
+    outputTokens: 0,
+  );
+
+  final int inputTokens;
+  final int outputTokens;
+
+  bool get isEmpty => inputTokens <= 0 && outputTokens <= 0;
 }
 
 class RuntimeWorkforceLaneEvent {
@@ -1523,6 +1680,16 @@ int _int(Object? value, {int fallback = 0}) {
     return value.toInt();
   }
   return int.tryParse(value?.toString() ?? '') ?? fallback;
+}
+
+int _firstPositiveInt(List<Object?> values) {
+  for (final value in values) {
+    final parsed = _int(value);
+    if (parsed > 0) {
+      return parsed;
+    }
+  }
+  return 0;
 }
 
 DateTime _dateTime(Object? value, {DateTime? fallback}) {

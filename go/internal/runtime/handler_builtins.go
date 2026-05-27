@@ -829,6 +829,7 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 	result, _ := toJSON(map[string]interface{}{
 		"team_id":              team.TeamID,
 		"name":                 team.Name,
+		"user_report":          teamCreateUserReport(team, len(agentIDs), len(launches)),
 		"task_count":           len(team.TaskIDs),
 		"task_ids":             team.TaskIDs,
 		"agent_count":          len(agentIDs),
@@ -843,6 +844,27 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 		"warnings":             warnings,
 	})
 	return result, nil
+}
+
+// teamCreateUserReport returns the short, user-facing status that assistants
+// should show after team_create instead of narrating creation internals.
+func teamCreateUserReport(team Team, launchedAgents, plannedAgents int) string {
+	count := launchedAgents
+	if count <= 0 {
+		count = plannedAgents
+	}
+	agentLabel := "agents"
+	if count == 1 {
+		agentLabel = "agent"
+	}
+	name := strings.TrimSpace(team.Name)
+	if name == "" {
+		name = "Team"
+	}
+	if count <= 0 {
+		return fmt.Sprintf("%s started. You can monitor progress in the sidebar.", name)
+	}
+	return fmt.Sprintf("%s started with %d %s. You can monitor progress in the sidebar.", name, count, agentLabel)
 }
 
 func publishTeamMonitorEvent(publisher TeamMonitorPublisher, event TeamMonitorEvent) {
