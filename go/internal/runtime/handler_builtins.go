@@ -1793,6 +1793,10 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 	if launch.ToolUsing != nil {
 		toolUsing = *launch.ToolUsing
 	}
+	provider := strings.TrimSpace(launch.Provider)
+	model := strings.TrimSpace(launch.Model)
+	baseURL := strings.TrimSpace(launch.BaseURL)
+	provider, model, baseURL = agentExplicitRouteOverride(cfg, provider, model, baseURL)
 	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
 		Responsibility: modelrouting.NormalizeResponsibility(launch.Responsibility),
 		SubagentType:   launch.SubagentType,
@@ -1807,9 +1811,9 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 		Required:       parseRouteCapabilities(launch.RequiredCapabilities),
 		Preferred:      parseRouteCapabilities(launch.PreferredCapabilities),
 		Explicit: modelrouting.ExplicitModelOverride{
-			Provider: launch.Provider,
-			Model:    launch.Model,
-			BaseURL:  launch.BaseURL,
+			Provider: provider,
+			Model:    model,
+			BaseURL:  baseURL,
 		},
 	})
 	if err != nil {

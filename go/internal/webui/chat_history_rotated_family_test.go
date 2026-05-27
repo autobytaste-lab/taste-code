@@ -226,6 +226,114 @@ func TestChatHistoryAPIActiveRotatedFamilyAppearsOnce(t *testing.T) {
 	}
 }
 
+func TestCoalesceChatHistorySummariesMergesDuplicateLogicalFamilies(t *testing.T) {
+	activeID := "duplicate-family"
+	summaries := []persist.SessionSummary{
+		{
+			ID:                    activeID,
+			WorkspaceRoot:         "/workspace",
+			CreatedAtMS:           1000,
+			UpdatedAtMS:           2000,
+			ModifiedEpochMillis:   2000,
+			MessageCount:          2,
+			UserMessageCount:      1,
+			AssistantMessageCount: 1,
+			Title:                 "canonical prompt",
+			Preview:               "canonical prompt",
+			Status:                "saved",
+		},
+		{
+			ID:                    activeID + ".rot-1778559248735",
+			WorkspaceRoot:         "/workspace",
+			CreatedAtMS:           1000,
+			UpdatedAtMS:           3000,
+			ModifiedEpochMillis:   3000,
+			MessageCount:          2,
+			UserMessageCount:      1,
+			AssistantMessageCount: 1,
+			Title:                 "rotated prompt",
+			Preview:               "rotated latest prompt",
+			Status:                "saved",
+		},
+		{
+			ID:                  "other-family.r0001",
+			WorkspaceRoot:       "/workspace",
+			CreatedAtMS:         1500,
+			UpdatedAtMS:         2500,
+			ModifiedEpochMillis: 2500,
+			MessageCount:        1,
+			UserMessageCount:    1,
+			Title:               "other prompt",
+			Preview:             "other prompt",
+			Status:              "saved",
+		},
+	}
+
+	coalesced := coalesceChatHistorySummaries(summaries, activeID+".rot-1778559248735")
+
+	if len(coalesced) != 2 {
+		t.Fatalf("coalesced length = %d, want 2: %#v", len(coalesced), coalesced)
+	}
+	item := coalesced[0]
+	if item.ID != activeID {
+		t.Fatalf("coalesced active id = %q, want canonical %q", item.ID, activeID)
+	}
+	if !item.Active || item.Status != "active" {
+		t.Fatalf("coalesced active state = active:%v status:%q, want active/active", item.Active, item.Status)
+	}
+	if item.Preview != "rotated latest prompt" {
+		t.Fatalf("preview = %q, want latest rotated preview", item.Preview)
+	}
+	if item.MessageCount != 4 || item.UserMessageCount != 2 || item.AssistantMessageCount != 2 {
+		t.Fatalf("counts = messages:%d users:%d assistants:%d, want 4/2/2", item.MessageCount, item.UserMessageCount, item.AssistantMessageCount)
+	}
+	for _, summary := range coalesced {
+		if strings.Contains(summary.ID, ".rot-") || strings.Contains(summary.ID, ".r0001") {
+			t.Fatalf("coalesced summary exposed rotated id: %#v", coalesced)
+		}
+	}
+}
+
+func TestChatHistoryAPILoadByRotatedIDReturnsCanonicalMergedConversation(t *testing.T) {
+	workspace := t.TempDir()
+	repo := mustWebUIJSONLRepository(t, workspace)
+	logicalID := "chat-load-rotated"
+	handle := repo.Store().CreateHandle(logicalID)
+
+	canonical := sessionpkg.New().WithWorkspaceRoot(workspace)
+	canonical.SessionID = logicalID
+	canonical.CreatedAtMS = 1000
+	canonical.UpdatedAtMS = 2000
+	canonical.Messages = []types.ConversationMessage{types.NewUserText("canonical load prompt")}
+	saveWebUITestSession(t, canonical, handle.Path)
+
+	rotated := sessionpkg.New().WithWorkspaceRoot(workspace)
+	rotated.SessionID = logicalID
+	rotated.CreatedAtMS = 1000
+	rotated.UpdatedAtMS = 3000
+	rotated.Messages = []types.ConversationMessage{types.NewUserText("rotated load prompt")}
+	rotatedID := logicalID + ".rot-1778559248735"
+	saveWebUITestSession(t, rotated, rotatedWebUITestPath(handle.Path, 1778559248735))
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history/"+url.PathEscape(rotatedID)+"?cwd="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("load status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatConversationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode load response: %v", err)
+	}
+	if body.ChatID != logicalID || body.SessionGroupID != logicalID {
+		t.Fatalf("loaded ids = %q/%q, want canonical %q", body.ChatID, body.SessionGroupID, logicalID)
+	}
+	if len(body.Messages) != 2 {
+		t.Fatalf("loaded messages = %d, want merged canonical+rotated messages: %#v", len(body.Messages), body.Messages)
+	}
+}
+
 func mustWebUIJSONLRepository(t *testing.T, workspace string) *jsonlrepo.Repository {
 	t.Helper()
 	repo, err := jsonlrepo.FromCwd(workspace)

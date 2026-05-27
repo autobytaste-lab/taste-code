@@ -175,6 +175,102 @@ func TestAgentToolRoutesWhenInputContainsMainAgentDefaults(t *testing.T) {
 	}
 }
 
+func TestTeamCreateRoutesWhenParentDefaultsMatchMainAgentDefaults(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configHome := filepath.Join(t.TempDir(), "config-home")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		return nil
+	})
+	t.Cleanup(restore)
+
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider":"codex",
+		"provider":"codex",
+		"model":"gpt-5.5",
+		"baseURL":"https://chatgpt.com/backend-api/codex",
+		"providers":{
+			"codex":{"type":"codex","baseURL":"https://chatgpt.com/backend-api/codex","auth":"oauth","oauthProvider":"codex","openAIAPI":"responses","enabled":true},
+			"deepseek-main":{"type":"openai-compatible","baseURL":"https://api.deepseek.com/v1","enabled":true,"priority":90}
+		},
+		"models":{
+			"technical-deepseek":{"provider":"deepseek-main","model":"deepseek-v4-flash","capabilities":["tool_call","reasoning"],"responsibilities":["implement","debug","qa"],"enabled":true,"quality":8,"speed":9,"cost":2},
+			"codex-technical":{"provider":"codex","model":"gpt-5.5","capabilities":["tool_call","reasoning"],"responsibilities":["implement","debug","qa"],"enabled":true,"quality":7,"speed":4,"cost":6}
+		},
+		"agentModelRouting":{"enabled":true,"defaultProfile":"technical-deepseek","responsibilities":{"implement":["technical-deepseek","codex-technical"],"debug":["technical-deepseek","codex-technical"],"qa":["technical-deepseek","codex-technical"]}}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+
+	teamJSON, err := handleTeamCreateBuiltinWithDefaults(
+		`{"name":"routing-defaults","tasks":[{"prompt":"implement parser","description":"technical implementation lane","responsibility":"implement","workspace_dir":"`+workspace+`"}]}`,
+		AgentDefaultRoute{
+			Provider:      "codex",
+			Model:         "gpt-5.5",
+			BaseURL:       "https://chatgpt.com/backend-api/codex",
+			OpenAIAPI:     "responses",
+			Auth:          "oauth",
+			OAuthProvider: "codex",
+		},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var teamResult struct {
+		Agents []struct {
+			Model        *string `json:"model"`
+			Provider     *string `json:"provider"`
+			BaseURL      *string `json:"base_url"`
+			ModelEntryID *string `json:"model_entry_id"`
+			SelectedBy   *string `json:"selected_by"`
+			ManifestFile string  `json:"manifest_file"`
+		} `json:"agents"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, teamJSON)
+	}
+	if len(teamResult.Warnings) != 0 || len(teamResult.Agents) != 1 {
+		t.Fatalf("unexpected team output: %+v raw=%s", teamResult, teamJSON)
+	}
+	agent := teamResult.Agents[0]
+	if stringPtrValue(agent.Model) != "deepseek-v4-flash" ||
+		stringPtrValue(agent.Provider) != "deepseek-main" ||
+		stringPtrValue(agent.BaseURL) != "https://api.deepseek.com/v1" ||
+		stringPtrValue(agent.ModelEntryID) != "technical-deepseek" ||
+		stringPtrValue(agent.SelectedBy) != "model_router" {
+		t.Fatalf("team lane should ignore inherited main-agent defaults and use routed technical model, got %+v raw=%s", agent, teamJSON)
+	}
+	select {
+	case manifest := <-seen:
+		if stringPtrValue(manifest.Model) != "deepseek-v4-flash" || stringPtrValue(manifest.Provider) != "deepseek-main" || stringPtrValue(manifest.ModelEntryID) != "technical-deepseek" {
+			t.Fatalf("runner manifest should use routed technical model: %+v", manifest)
+		}
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for team agent manifest")
+	}
+}
+
 func TestAgentToolUsesAgentBrainsFallbackWhenNoRouteMatches(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -405,8 +501,8 @@ func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 	if stringPtrValue(agent.Model) != "gpt-5.5" ||
 		stringPtrValue(agent.Provider) != "codex" ||
 		stringPtrValue(agent.BaseURL) != "https://chatgpt.com/backend-api/codex" ||
-		stringPtrValue(agent.ModelEntryID) != "explicit" ||
-		stringPtrValue(agent.SelectedBy) != "explicit" {
+		stringPtrValue(agent.ModelEntryID) != "default" ||
+		stringPtrValue(agent.SelectedBy) != "default" {
 		t.Fatalf("agent should use configured default model via inherited provider override, got %+v output=%s", agent, teamJSON)
 	}
 	select {

@@ -83,6 +83,8 @@ class _ProjectSidebar extends StatelessWidget {
         children: [
           Expanded(
             child: ListView(
+              key: const PageStorageKey<String>('project-sidebar-scroll'),
+              primary: false,
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
               children: [
                 _SidebarAction(

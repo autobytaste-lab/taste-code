@@ -280,9 +280,13 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 // summaries separately.
 func coalesceChatHistorySummaries(summaries []persist.SessionSummary, activeSessionID string) []persist.SessionSummary {
 	activeSessionID = canonicalChatHistoryID(activeSessionID)
-	byID := make(map[string]persist.SessionSummary, len(summaries))
+	type familySummary struct {
+		summary persist.SessionSummary
+	}
+	byID := make(map[string]*familySummary, len(summaries))
 	for _, summary := range summaries {
-		logicalID := canonicalChatHistoryID(summary.ID)
+		rawID := strings.TrimSpace(summary.ID)
+		logicalID := canonicalChatHistoryID(rawID)
 		if logicalID == "" {
 			continue
 		}
@@ -291,19 +295,61 @@ func coalesceChatHistorySummaries(summaries []persist.SessionSummary, activeSess
 		if summary.Active {
 			summary.Status = "active"
 		}
-		existing, ok := byID[logicalID]
-		if !ok || chatHistorySummaryIsBetter(summary, existing) {
-			byID[logicalID] = summary
+		family := byID[logicalID]
+		if family == nil {
+			family = &familySummary{summary: summary}
+			byID[logicalID] = family
+		} else {
+			family.summary = mergeChatHistoryFamilySummary(family.summary, summary)
 		}
 	}
 	out := make([]persist.SessionSummary, 0, len(byID))
-	for _, summary := range byID {
-		out = append(out, summary)
+	for _, family := range byID {
+		family.summary.ID = canonicalChatHistoryID(family.summary.ID)
+		out = append(out, family.summary)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return chatHistorySummarySortLess(out[i], out[j])
 	})
 	return out
+}
+
+func mergeChatHistoryFamilySummary(existing persist.SessionSummary, candidate persist.SessionSummary) persist.SessionSummary {
+	merged := existing
+	display := existing
+	if chatHistorySummaryIsBetter(candidate, existing) {
+		display = candidate
+	}
+	merged.WorkspaceRoot = firstNonEmpty(display.WorkspaceRoot, existing.WorkspaceRoot, candidate.WorkspaceRoot)
+	merged.Title = firstNonEmpty(display.Title, existing.Title, candidate.Title)
+	merged.Preview = firstNonEmpty(display.Preview, existing.Preview, candidate.Preview)
+	merged.ParentSessionID = display.ParentSessionID
+	if merged.ParentSessionID == nil {
+		merged.ParentSessionID = existing.ParentSessionID
+	}
+	if merged.ParentSessionID == nil {
+		merged.ParentSessionID = candidate.ParentSessionID
+	}
+	merged.BranchName = display.BranchName
+	if merged.BranchName == nil {
+		merged.BranchName = existing.BranchName
+	}
+	if merged.BranchName == nil {
+		merged.BranchName = candidate.BranchName
+	}
+	merged.Active = existing.Active || candidate.Active
+	merged.Status = firstNonEmpty(display.Status, existing.Status, candidate.Status)
+	if merged.Active {
+		merged.Status = "active"
+	}
+	merged.CreatedAtMS = earliestNonZeroUint64(existing.CreatedAtMS, candidate.CreatedAtMS)
+	merged.UpdatedAtMS = maxUint64(existing.UpdatedAtMS, candidate.UpdatedAtMS)
+	merged.ModifiedEpochMillis = maxUint64(existing.ModifiedEpochMillis, candidate.ModifiedEpochMillis)
+	merged.MessageCount = existing.MessageCount + candidate.MessageCount
+	merged.UserMessageCount = existing.UserMessageCount + candidate.UserMessageCount
+	merged.AssistantMessageCount = existing.AssistantMessageCount + candidate.AssistantMessageCount
+	merged.ID = canonicalChatHistoryID(firstNonEmpty(existing.ID, candidate.ID))
+	return merged
 }
 
 func chatHistorySummaryIsBetter(candidate persist.SessionSummary, existing persist.SessionSummary) bool {
@@ -334,6 +380,9 @@ func chatHistorySummaryIsBetter(candidate persist.SessionSummary, existing persi
 }
 
 func chatHistorySummarySortLess(left persist.SessionSummary, right persist.SessionSummary) bool {
+	if left.Active != right.Active {
+		return left.Active
+	}
 	if left.CreatedAtMS != right.CreatedAtMS {
 		return left.CreatedAtMS > right.CreatedAtMS
 	}
@@ -348,6 +397,23 @@ func chatHistorySummarySortLess(left persist.SessionSummary, right persist.Sessi
 func summaryLooksCanonical(summary persist.SessionSummary) bool {
 	id := strings.TrimSpace(summary.ID)
 	return id != "" && id == canonicalChatHistoryID(id)
+}
+
+func earliestNonZeroUint64(left uint64, right uint64) uint64 {
+	if left == 0 {
+		return right
+	}
+	if right == 0 || left < right {
+		return left
+	}
+	return right
+}
+
+func maxUint64(left uint64, right uint64) uint64 {
+	if left > right {
+		return left
+	}
+	return right
 }
 
 type chatSummaryCacheKey struct {

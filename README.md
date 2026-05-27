@@ -290,5 +290,5 @@ Inside the interactive REPL, the same workflows are available as `/doctor`,
 
 | Implementation | Version | Status |
 |---|---|---|
-| Go runtime | `v0.1.0` | Active |
-| Flutter UI | `0.1.0` | Active |
+| Go runtime | `v0.1.3` | Active |
+| Flutter UI | `0.1.3` | Active |
