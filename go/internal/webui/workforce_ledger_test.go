@@ -276,6 +276,48 @@ func TestWorkforceEventsReplayReadsWorkLedger(t *testing.T) {
 	}
 }
 
+func TestWorkforceLedgerSnapshotIncludesTeamLaneEventsFromChildWorktree(t *testing.T) {
+	workspace := t.TempDir()
+	childWorktree := filepath.Join(t.TempDir(), "worktrees", "agent1")
+	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
+	restore := workledger.SetDefaultForTest(ledger)
+	defer restore()
+	if _, err := workledger.Append(workledger.Event{
+		Type:          "team.created",
+		WorkspaceRoot: workspace,
+		TeamID:        "team1",
+		Status:        "running",
+		Data: map[string]any{
+			"name":      "Team One",
+			"agent_ids": []string{"agent1"},
+		},
+	}); err != nil {
+		t.Fatalf("append team event: %v", err)
+	}
+	if _, err := workledger.Append(workledger.Event{
+		Type:          "lane.completed",
+		WorkspaceRoot: childWorktree,
+		TeamID:        "team1",
+		AgentID:       "agent1",
+		Status:        "completed",
+		Message:       "done",
+		Data:          map[string]any{"name": "Agent One"},
+	}); err != nil {
+		t.Fatalf("append lane event: %v", err)
+	}
+
+	events, snapshot, err := workforceLedgerSnapshot(workledger.Filter{WorkspaceRoot: workspace, Limit: 500}, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("events = %d, want parent team plus child lane: %#v", len(events), events)
+	}
+	if len(snapshot.Agents) != 1 || snapshot.Agents[0].AgentID != "agent1" || snapshot.Agents[0].Status != "completed" {
+		t.Fatalf("snapshot did not include child worktree lane completion: %+v", snapshot)
+	}
+}
+
 // TestWorkforceSnapshotReadsWorkLedger verifies the behavior covered by workforce snapshot
 // reads work ledger.
 func TestWorkforceSnapshotReadsWorkLedger(t *testing.T) {

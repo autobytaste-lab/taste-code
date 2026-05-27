@@ -467,7 +467,9 @@ func TestExecuteAgent_Success(t *testing.T) {
 func TestExecuteAgent_InitialManifestShowsQueuedActivity(t *testing.T) {
 	runnerEntered := make(chan struct{})
 	unblockRunner := make(chan struct{})
+	runnerDone := make(chan struct{})
 	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		defer close(runnerDone)
 		close(runnerEntered)
 		<-unblockRunner
 		return nil
@@ -475,11 +477,20 @@ func TestExecuteAgent_InitialManifestShowsQueuedActivity(t *testing.T) {
 	defer restore()
 
 	store := NewAgentStore(t.TempDir())
+	var output *AgentOutput
 	output, err := store.ExecuteAgent(AgentInput{Description: "queued diagnostics", Prompt: "wait until inspected"})
 	if err != nil {
 		t.Fatalf("ExecuteAgent error: %v", err)
 	}
-	defer close(unblockRunner)
+	defer func() {
+		close(unblockRunner)
+		select {
+		case <-runnerDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("runner did not stop")
+		}
+		waitForAgentStoppedInTest(t, output)
+	}()
 
 	if output.CurrentActivity == "starting" || output.CurrentActivity == "" {
 		t.Fatalf("current_activity = %q, want queued diagnostic activity", output.CurrentActivity)
@@ -518,12 +529,24 @@ func TestExecuteAgent_InitialManifestShowsQueuedActivity(t *testing.T) {
 func TestExecuteAgent_RunnerStartUpdatesActivityLog(t *testing.T) {
 	runnerStarted := make(chan struct{})
 	unblockRunner := make(chan struct{})
+	runnerDone := make(chan struct{})
 	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		defer close(runnerDone)
 		close(runnerStarted)
 		<-unblockRunner
 		return nil
 	})
 	defer restore()
+	var output *AgentOutput
+	defer func() {
+		close(unblockRunner)
+		select {
+		case <-runnerDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("runner did not stop")
+		}
+		waitForAgentStoppedInTest(t, output)
+	}()
 
 	store := NewAgentStore(t.TempDir())
 	output, err := store.ExecuteAgent(AgentInput{Description: "slow start diagnostics", Prompt: "wait until inspected"})
@@ -579,14 +602,16 @@ func TestAgentLaneTraceWritesTeamIDToWorkLedger(t *testing.T) {
 	restoreLedger := workledger.SetDefaultForTest(ledger)
 	defer restoreLedger()
 
+	manifestFile := filepath.Join(t.TempDir(), "agent-live.json")
 	manifest := &AgentOutput{
-		AgentID:         "agent-live",
-		TeamID:          "team-live",
-		Name:            "Builder",
-		Status:          "running",
-		WorkspaceDir:    "/workspace/app",
-		ManifestFile:    filepath.Join(t.TempDir(), "agent-live.json"),
-		CurrentActivity: "queued: runner goroutine scheduled",
+		AgentID:           "agent-live",
+		TeamID:            "team-live",
+		Name:              "Builder",
+		Status:            "running",
+		WorkspaceDir:      "/workspace/app/.tastecode/worktrees/agent-live",
+		TeamWorkspaceRoot: "/workspace/app",
+		ManifestFile:      manifestFile,
+		CurrentActivity:   "queued: runner goroutine scheduled",
 	}
 	agentLaneTrace(manifest, "runner_started", nil, nil)
 
@@ -604,6 +629,89 @@ func TestAgentLaneTraceWritesTeamIDToWorkLedger(t *testing.T) {
 	if events[0].TeamID != "team-live" || events[0].AgentID != "agent-live" {
 		t.Fatalf("ledger target = team %q agent %q", events[0].TeamID, events[0].AgentID)
 	}
+	if events[0].WorkspaceRoot != "/workspace/app" {
+		t.Fatalf("workspace root = %q, want parent team workspace", events[0].WorkspaceRoot)
+	}
+}
+
+func TestPersistAgentTerminalStatusOverridesStaleRunnerFailure(t *testing.T) {
+	tmp := t.TempDir()
+	manifestFile := filepath.Join(tmp, "agent-race.json")
+	blocker := LaneEventBlocker{Class: "stale_runner", Message: "agent marked running but no active runner"}
+	errMsg := blocker.Message
+	staleFailed := &AgentOutput{
+		AgentID:         "agent-race",
+		TeamID:          "team-race",
+		Name:            "Builder",
+		Status:          "failed",
+		DerivedState:    "failed",
+		CurrentActivity: "failed: stale_runner",
+		CurrentBlocker:  &blocker,
+		Error:           &errMsg,
+		WorkspaceDir:    "/workspace/app/.tastecode/worktrees/agent-race",
+		ManifestFile:    manifestFile,
+		LaneEvents:      []LaneEvent{{Name: "failed", At: iso8601Now(), Detail: &errMsg}},
+	}
+	if err := writeAgentManifest(staleFailed); err != nil {
+		t.Fatal(err)
+	}
+
+	runningOutput := *staleFailed
+	runningOutput.Status = "running"
+	runningOutput.DerivedState = "working"
+	result := "finished successfully"
+	if err := persistAgentTerminalStatus(&runningOutput, "completed", &result, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadAgentManifestFile(manifestFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "completed" || got.CurrentActivity != "completed" || got.Error != nil || got.CurrentBlocker != nil {
+		t.Fatalf("terminal completion did not replace stale runner failure: %+v", got)
+	}
+}
+
+func TestMarkAgentStaleRunnerFailedDoesNotOverwriteTerminalManifest(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	completedAt := iso8601Now()
+	manifest := &AgentOutput{
+		AgentID:         "agent-done",
+		Name:            "Done",
+		Status:          "completed",
+		DerivedState:    "completed",
+		CurrentActivity: "completed",
+		CompletedAt:     &completedAt,
+		ManifestFile:    filepath.Join(os.Getenv("HOME"), ".tastecode", "agents", "agent-done.json"),
+	}
+	if err := writeAgentManifest(manifest); err != nil {
+		t.Fatal(err)
+	}
+	got, marked, err := MarkAgentStaleRunnerFailed("agent-done", "stale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marked {
+		t.Fatalf("completed manifest was marked stale: %+v", got)
+	}
+	if got.Status != "completed" || got.Error != nil || got.CurrentBlocker != nil {
+		t.Fatalf("terminal manifest was overwritten: %+v", got)
+	}
+}
+
+func waitForAgentStoppedInTest(t *testing.T, output *AgentOutput) {
+	t.Helper()
+	if output == nil {
+		return
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !AgentRunning(output.AgentID) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("agent %s did not stop", output.AgentID)
 }
 
 // TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked verifies that

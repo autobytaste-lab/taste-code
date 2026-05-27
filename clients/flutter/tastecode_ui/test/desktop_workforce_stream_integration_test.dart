@@ -69,8 +69,8 @@ void main() {
       expect(find.textContaining('2 waiting'), findsWidgets);
       expect(find.text('Builder'), findsWidgets);
       expect(find.text('Reviewer'), findsWidgets);
-      expect(find.text('Waiting'), findsWidgets);
-      expect(find.text('Working'), findsNothing);
+      expect(find.text('Starting'), findsWidgets);
+      expect(find.text('Answering'), findsNothing);
       expect(find.textContaining('Creating the implementation plan'),
           findsNothing);
       expect(
@@ -86,6 +86,7 @@ void main() {
       runtime.emitWorkforce(_workforceSnapshot(
         builderStatus: 'running',
         builderActivity: 'Creating the implementation plan',
+        builderAssistantMessage: 'I am planning the implementation.',
         reviewerStatus: 'pending',
       ));
       await tester.pump();
@@ -94,15 +95,21 @@ void main() {
       expect(find.text('Team is working'), findsWidgets);
       expect(find.textContaining('1 working'), findsWidgets);
       expect(find.textContaining('1 waiting'), findsWidgets);
-      expect(find.text('Working'), findsWidgets);
+      expect(find.text('Answering'), findsWidgets);
       expect(find.textContaining('Builder: Creating the implementation plan'),
-          findsWidgets);
+          findsNothing);
+      expect(find.textContaining('I am planning the implementation.'),
+          findsNothing);
+      expect(find.textContaining('RAW_TOOL_CALL_SHOULD_STAY_HIDDEN'),
+          findsNothing);
 
       runtime.emitWorkforce(_workforceSnapshot(
         builderStatus: 'completed',
         builderActivity: 'Implementation patch is ready',
+        builderAssistantMessage: 'The implementation patch is ready.',
         reviewerStatus: 'running',
         reviewerActivity: 'Reviewing the patch',
+        reviewerAssistantMessage: 'I am reviewing the patch.',
       ));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -111,29 +118,60 @@ void main() {
       expect(find.textContaining('1 working'), findsWidgets);
       expect(find.textContaining('1 done'), findsWidgets);
       expect(
-          find.textContaining('Implementation patch is ready'), findsWidgets);
-      expect(find.textContaining('Reviewing the patch'), findsWidgets);
+          find.textContaining('Implementation patch is ready'), findsNothing);
+      expect(find.textContaining('Reviewing the patch'), findsNothing);
+      expect(find.textContaining('The implementation patch is ready.'),
+          findsNothing);
+      expect(find.textContaining('I am reviewing the patch.'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('right-panel-tab-workforce')));
       await tester.pump();
 
       expect(find.byKey(const ValueKey('right-panel-workforce-monitor')),
           findsOneWidget);
+      final workforcePanel =
+          find.byKey(const ValueKey('right-panel-workforce-monitor'));
       expect(find.text('Workforce monitor'), findsOneWidget);
-      expect(find.text('Builder · Done'), findsOneWidget);
-      expect(find.text('Reviewer · Working'), findsOneWidget);
-      expect(find.text('Reviewing the patch'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: workforcePanel,
+          matching: find.text('Builder'),
+        ),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(
+          of: workforcePanel,
+          matching: find.text('Reviewer'),
+        ),
+        findsWidgets,
+      );
+      expect(find.text('Done'), findsWidgets);
+      expect(find.text('Answering'), findsWidgets);
+      expect(
+        find.descendant(
+          of: workforcePanel,
+          matching: find.textContaining('I am reviewing the patch.'),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('I am reviewing the patch.'), findsNothing);
+      expect(find.textContaining('Reviewing the patch'), findsNothing);
+      expect(find.textContaining('RAW_TOOL_CALL_SHOULD_STAY_HIDDEN'),
+          findsNothing);
 
       await tester.tap(find
           .descendant(
-            of: find.byKey(const ValueKey('right-panel-workforce-monitor')),
-            matching: find.byTooltip('Open activity log'),
+            of: workforcePanel,
+            matching: find.text('Reviewer'),
           )
           .last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Status trace'), findsOneWidget);
-      expect(find.text('/tmp/tastecode/reviewer-1.md'), findsOneWidget);
+      expect(find.text('Assistant messages'), findsOneWidget);
+      expect(find.text('I am reviewing the patch.'), findsWidgets);
+      expect(find.textContaining('RAW_TOOL_CALL_SHOULD_STAY_HIDDEN'),
+          findsNothing);
 
       api.dispose();
       runtime.dispose();
@@ -186,12 +224,12 @@ void main() {
 
       expect(find.text('Team is working'), findsWidgets);
       expect(find.text('Builder'), findsWidgets);
-      expect(find.text('Working'), findsWidgets);
+      expect(find.text('Thinking'), findsWidgets);
 
       await tester.tap(find.text('View team details').first);
       await tester.pump();
       expect(find.text('Team details'), findsOneWidget);
-      expect(find.text('Builder · Working'), findsWidgets);
+      expect(find.text('Builder · Thinking'), findsWidgets);
       expect(find.text('Technical details'), findsWidgets);
 
       final technicalDetailsLabel = find.descendant(
@@ -217,6 +255,7 @@ void main() {
       runtime.emitWorkforce(_workforceSnapshot(
         builderStatus: 'running',
         builderActivity: 'Creating the implementation plan',
+        builderAssistantMessage: 'I am planning with DeepSeek.',
         provider: 'deepseek',
         model: 'deepseek-chat',
       ));
@@ -227,21 +266,21 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('right-panel-workforce-monitor')),
           findsOneWidget);
+      final workforcePanel =
+          find.byKey(const ValueKey('right-panel-workforce-monitor'));
       final monitorTechnicalDetails = find.descendant(
-        of: find.byKey(const ValueKey('right-panel-workforce-monitor')),
+        of: workforcePanel,
         matching: find.text('Technical details'),
       );
-      expect(monitorTechnicalDetails, findsWidgets);
-      await tester.tap(
-        find
-            .ancestor(
-              of: monitorTechnicalDetails.first,
-              matching: find.byType(InkWell),
-            )
-            .first,
+      expect(monitorTechnicalDetails, findsNothing);
+      expect(
+        find.descendant(
+          of: workforcePanel,
+          matching: find.textContaining('I am planning with DeepSeek.'),
+        ),
+        findsNothing,
       );
-      await tester.pump();
-      expect(find.textContaining('deepseek · deepseek-chat'), findsWidgets);
+      expect(find.text('Answering'), findsWidgets);
 
       api.dispose();
       runtime.dispose();
@@ -482,8 +521,10 @@ String _sseFrame(String event, Map<String, Object?> data) {
 Map<String, Object?> _workforceSnapshot({
   String builderStatus = 'running',
   String builderActivity = 'Creating the implementation plan',
+  String builderAssistantMessage = '',
   String reviewerStatus = 'pending',
   String reviewerActivity = '',
+  String reviewerAssistantMessage = '',
   String provider = 'openai',
   String model = 'gpt-test',
 }) {
@@ -500,6 +541,7 @@ Map<String, Object?> _workforceSnapshot({
       'workspaceMode': 'managed',
       'outputFile': '/tmp/tastecode/builder-1.md',
       'manifestFile': '/tmp/tastecode/builder-1.json',
+      'conversation': _agentConversation(builderAssistantMessage),
     },
     {
       'agentId': 'reviewer-1',
@@ -513,6 +555,7 @@ Map<String, Object?> _workforceSnapshot({
       'workspaceMode': 'managed',
       'outputFile': '/tmp/tastecode/reviewer-1.md',
       'manifestFile': '/tmp/tastecode/reviewer-1.json',
+      'conversation': _agentConversation(reviewerAssistantMessage),
     },
   ];
   return {
@@ -548,4 +591,20 @@ Map<String, Object?> _workforceSnapshot({
     ],
     'agents': <Object>[],
   };
+}
+
+List<Map<String, String>> _agentConversation(String assistantMessage) {
+  if (assistantMessage.trim().isEmpty) {
+    return const <Map<String, String>>[];
+  }
+  return [
+    const {
+      'role': 'tool',
+      'text': 'RAW_TOOL_CALL_SHOULD_STAY_HIDDEN',
+    },
+    {
+      'role': 'assistant',
+      'text': assistantMessage,
+    },
+  ];
 }

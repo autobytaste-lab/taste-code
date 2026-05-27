@@ -54,6 +54,7 @@ type AgentInput struct {
 	FallbackAttempts      []AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
 	IsolateWorkspace      *bool                  `json:"isolate_workspace,omitempty"`
 	WorkspaceDir          *string                `json:"workspace_dir,omitempty"`
+	TeamWorkspaceRoot     string                 `json:"team_workspace_root,omitempty"`
 	LaneEventPublisher    LaneEventPublisher     `json:"-"`
 }
 
@@ -90,6 +91,7 @@ type AgentOutput struct {
 	WorkspaceBranch       string                 `json:"workspace_branch,omitempty"`
 	WorkspaceManaged      bool                   `json:"workspace_managed,omitempty"`
 	WorkspaceNote         *string                `json:"workspace_note,omitempty"`
+	TeamWorkspaceRoot     string                 `json:"team_workspace_root,omitempty"`
 	Status                string                 `json:"status"`
 	OutputFile            string                 `json:"outputFile"`
 	ManifestFile          string                 `json:"manifestFile"`
@@ -158,6 +160,8 @@ var agentCancelRegistry = struct {
 	sync.Mutex
 	cancel map[string]context.CancelFunc
 }{cancel: map[string]context.CancelFunc{}}
+
+var agentManifestWriteMu sync.Mutex
 
 // currentAgentJobRunner implements the current agent job runner operation.
 func currentAgentJobRunner() AgentJobRunner {
@@ -453,6 +457,12 @@ func buildAgentSystemPrompt(workspaceDir, subagentType string) ([]string, error)
 
 // writeAgentManifest persists an AgentOutput manifest to disk as pretty JSON.
 func writeAgentManifest(manifest *AgentOutput) error {
+	agentManifestWriteMu.Lock()
+	defer agentManifestWriteMu.Unlock()
+	return writeAgentManifestLocked(manifest)
+}
+
+func writeAgentManifestLocked(manifest *AgentOutput) error {
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal agent manifest: %w", err)
@@ -487,6 +497,47 @@ func writeAgentManifest(manifest *AgentOutput) error {
 // SaveAgentManifest persists a manifest after runtime-owned metadata changes.
 func SaveAgentManifest(manifest *AgentOutput) error {
 	return writeAgentManifest(manifest)
+}
+
+func MarkAgentStaleRunnerFailed(agentID, message string) (*AgentOutput, bool, error) {
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return nil, false, fmt.Errorf("agent ID must not be empty")
+	}
+	message = strings.TrimSpace(message)
+	if message == "" {
+		message = fmt.Sprintf("agent %s is marked running but no active runner is registered in this process", agentID)
+	}
+	path, err := AgentManifestPath(agentID)
+	if err != nil {
+		return nil, false, err
+	}
+	agentManifestWriteMu.Lock()
+	defer agentManifestWriteMu.Unlock()
+	manifest, err := LoadAgentManifestFile(path)
+	if err != nil {
+		return nil, false, err
+	}
+	if manifest.CompletedAt != nil || !agentStatusAllowsHeartbeat(manifest.Status) {
+		return manifest, false, nil
+	}
+	now := iso8601Now()
+	blocker := LaneEventBlocker{Class: "stale_runner", Message: message}
+	manifest.Status = "failed"
+	manifest.DerivedState = "failed"
+	manifest.CurrentActivity = "failed: stale_runner"
+	manifest.CurrentBlocker = &blocker
+	manifest.Error = &message
+	manifest.CompletedAt = &now
+	manifest.HeartbeatAt = nil
+	manifest.LaneEvents = append(manifest.LaneEvents,
+		LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": "stale_runner"}},
+		LaneEvent{Name: "failed", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": "stale_runner"}},
+	)
+	if err := writeAgentManifestLocked(manifest); err != nil {
+		return nil, false, err
+	}
+	return manifest, true, nil
 }
 
 // AgentManifestPath returns the default manifest path for an agent ID.
@@ -564,17 +615,20 @@ func persistAgentHeartbeat(ctx context.Context, manifest *AgentOutput, done <-ch
 		case <-ticker.C:
 		}
 		now := iso8601Now()
+		agentManifestWriteMu.Lock()
 		latest, err := LoadAgentManifestFile(manifest.ManifestFile)
 		if err != nil {
 			latest = manifest
 		}
 		if latest == nil || latest.CompletedAt != nil || !agentStatusAllowsHeartbeat(latest.Status) {
+			agentManifestWriteMu.Unlock()
 			return
 		}
 		latest.HeartbeatAt = &now
-		if err := writeAgentManifest(latest); err == nil {
+		if err := writeAgentManifestLocked(latest); err == nil {
 			manifest.HeartbeatAt = &now
 		}
+		agentManifestWriteMu.Unlock()
 	}
 }
 
@@ -589,42 +643,71 @@ func agentStatusAllowsHeartbeat(status string) bool {
 
 // persistAgentTerminalState updates an AgentOutput with terminal status and persists it.
 func persistAgentTerminalStatus(output *AgentOutput, status string, result *string, errMsg *string) error {
-	output.HeartbeatAt = nil // Clear heartbeat since runner is entering a terminal state.
+	if output == nil {
+		return nil
+	}
+	agentManifestWriteMu.Lock()
+	defer agentManifestWriteMu.Unlock()
+
+	target := output
+	if strings.TrimSpace(output.ManifestFile) != "" {
+		if latest, err := LoadAgentManifestFile(output.ManifestFile); err == nil && latest != nil {
+			target = latest
+			target.LaneEventPublisher = output.LaneEventPublisher
+		}
+	}
+	if output != target {
+		output.LaneEvents = append([]LaneEvent(nil), target.LaneEvents...)
+		output.Usage = target.Usage
+		output.CurrentActivity = target.CurrentActivity
+		output.CurrentBlocker = target.CurrentBlocker
+		output.Error = target.Error
+		output.Status = target.Status
+		output.DerivedState = target.DerivedState
+		output.HeartbeatAt = target.HeartbeatAt
+	}
+	if errMsg == nil && !terminalStatusCanOverwriteExistingFailure(target) {
+		if target.CompletedAt == nil || strings.TrimSpace(*target.CompletedAt) == "" {
+			now := iso8601Now()
+			target.CompletedAt = &now
+		}
+		if target.CurrentBlocker != nil && strings.TrimSpace(target.CurrentActivity) == "" {
+			target.CurrentActivity = "failed: " + target.CurrentBlocker.Class
+		}
+		syncAgentOutputFromLatest(output, target)
+		return writeAgentManifestLocked(target)
+	}
+	if errMsg != nil && !terminalFailureCanOverwriteExistingFailure(target) {
+		if target.CompletedAt == nil || strings.TrimSpace(*target.CompletedAt) == "" {
+			now := iso8601Now()
+			target.CompletedAt = &now
+		}
+		if target.CurrentBlocker != nil && strings.TrimSpace(target.CurrentActivity) == "" {
+			target.CurrentActivity = "failed: " + target.CurrentBlocker.Class
+		}
+		syncAgentOutputFromLatest(output, target)
+		return writeAgentManifestLocked(target)
+	}
+	target.HeartbeatAt = nil // Clear heartbeat since runner is entering a terminal state.
 	now := iso8601Now()
-	if errMsg == nil && strings.EqualFold(strings.TrimSpace(output.Status), "failed") && output.Error != nil && strings.TrimSpace(*output.Error) != "" {
-		if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
-			output.CompletedAt = &now
-		}
-		if output.CurrentBlocker != nil && strings.TrimSpace(output.CurrentActivity) == "" {
-			output.CurrentActivity = "failed: " + output.CurrentBlocker.Class
-		}
-		return writeAgentManifest(output)
-	}
-	if errMsg != nil && strings.EqualFold(strings.TrimSpace(output.Status), "failed") && output.Error != nil && strings.TrimSpace(*output.Error) != "" {
-		if output.CompletedAt == nil || strings.TrimSpace(*output.CompletedAt) == "" {
-			output.CompletedAt = &now
-		}
-		if output.CurrentBlocker != nil && strings.TrimSpace(output.CurrentActivity) == "" {
-			output.CurrentActivity = "failed: " + output.CurrentBlocker.Class
-		}
-		return writeAgentManifest(output)
-	}
-	output.Status = status
-	output.CompletedAt = &now
+	target.Status = status
+	target.CompletedAt = &now
 
 	if errMsg != nil {
 		blocker := classifyLaneBlocker(*errMsg)
-		output.CurrentActivity = "failed: " + blocker.Class
-		output.CurrentBlocker = &blocker
-		output.LaneEvents = append(output.LaneEvents,
+		target.CurrentActivity = "failed: " + blocker.Class
+		target.CurrentBlocker = &blocker
+		target.LaneEvents = append(target.LaneEvents,
 			LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": blocker.Class, "error": *errMsg}},
 			LaneEvent{Name: "failed", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": blocker.Class, "error": *errMsg}},
 		)
-		output.Error = errMsg
+		target.Error = errMsg
 	} else {
-		output.CurrentActivity = "completed"
-		output.CurrentBlocker = nil
-		finishedSummary := buildLaneFinishedSummary(output, result)
+		target.CurrentActivity = "completed"
+		target.CurrentBlocker = nil
+		target.Error = nil
+		target.DerivedState = "completed"
+		finishedSummary := buildLaneFinishedSummary(target, result)
 		summaryData := map[string]interface{}{
 			"qualityFloorApplied": false,
 		}
@@ -632,14 +715,44 @@ func persistAgentTerminalStatus(output *AgentOutput, status string, result *stri
 			summaryData["detail"] = finishedSummary
 		}
 		ev := LaneEvent{Name: "finished", At: now, Data: summaryData}
-		output.LaneEvents = append(output.LaneEvents, ev)
+		target.LaneEvents = append(target.LaneEvents, ev)
 	}
 
-	if err := writeAgentManifest(output); err != nil {
+	if err := writeAgentManifestLocked(target); err != nil {
 		return err
 	}
-	recordAgentWorkLedgerEvent(output, status, result, errMsg)
+	syncAgentOutputFromLatest(output, target)
+	recordAgentWorkLedgerEvent(target, status, result, errMsg)
 	return nil
+}
+
+func terminalStatusCanOverwriteExistingFailure(output *AgentOutput) bool {
+	if output == nil || !strings.EqualFold(strings.TrimSpace(output.Status), "failed") {
+		return true
+	}
+	if output.CurrentBlocker != nil && strings.TrimSpace(output.CurrentBlocker.Class) == "stale_runner" {
+		return true
+	}
+	return output.Error == nil || strings.TrimSpace(*output.Error) == ""
+}
+
+func terminalFailureCanOverwriteExistingFailure(output *AgentOutput) bool {
+	if output == nil || !strings.EqualFold(strings.TrimSpace(output.Status), "failed") {
+		return true
+	}
+	if output.CurrentBlocker != nil && strings.TrimSpace(output.CurrentBlocker.Class) == "stale_runner" {
+		return true
+	}
+	return output.Error == nil || strings.TrimSpace(*output.Error) == ""
+}
+
+func syncAgentOutputFromLatest(output, latest *AgentOutput) {
+	if output == nil || latest == nil || output == latest {
+		return
+	}
+	publisher := output.LaneEventPublisher
+	*output = *latest
+	output.LaneEventPublisher = publisher
 }
 
 // recordAgentWorkLedgerEvent implements the record agent work ledger event operation.
@@ -654,12 +767,13 @@ func recordAgentWorkLedgerEvent(output *AgentOutput, status string, result *stri
 		message = strings.TrimSpace(*errMsg)
 	}
 	data := map[string]any{
-		"name":           output.Name,
-		"description":    output.Description,
-		"workspace_mode": output.WorkspaceMode,
-		"workspace_dir":  output.WorkspaceDir,
-		"manifest_file":  output.ManifestFile,
-		"output_file":    output.OutputFile,
+		"name":                output.Name,
+		"description":         output.Description,
+		"workspace_mode":      output.WorkspaceMode,
+		"workspace_dir":       output.WorkspaceDir,
+		"team_workspace_root": output.TeamWorkspaceRoot,
+		"manifest_file":       output.ManifestFile,
+		"output_file":         output.OutputFile,
 	}
 	if result != nil && strings.TrimSpace(*result) != "" {
 		data["result_summary"] = compressSummaryText(strings.TrimSpace(*result))
@@ -669,13 +783,23 @@ func recordAgentWorkLedgerEvent(output *AgentOutput, status string, result *stri
 	}
 	_, _ = workledger.Append(workledger.Event{
 		Type:          eventType,
-		WorkspaceRoot: output.WorkspaceDir,
+		WorkspaceRoot: agentWorkLedgerWorkspaceRoot(output),
 		TeamID:        output.TeamID,
 		AgentID:       output.AgentID,
 		Status:        status,
 		Message:       message,
 		Data:          data,
 	})
+}
+
+func agentWorkLedgerWorkspaceRoot(output *AgentOutput) string {
+	if output == nil {
+		return ""
+	}
+	if root := strings.TrimSpace(output.TeamWorkspaceRoot); root != "" {
+		return root
+	}
+	return strings.TrimSpace(output.WorkspaceDir)
 }
 
 // classifyLaneBlocker classifies an error message into a blocker category.
@@ -828,18 +952,20 @@ func agentLaneTrace(output *AgentOutput, name string, detail *string, data map[s
 	logger.Default().Debug("agent lane event", args...)
 	_, _ = workledger.Append(workledger.Event{
 		Type:          "lane." + strings.ReplaceAll(strings.TrimSpace(name), "_", "."),
-		WorkspaceRoot: output.WorkspaceDir,
+		WorkspaceRoot: agentWorkLedgerWorkspaceRoot(output),
 		TeamID:        output.TeamID,
 		AgentID:       output.AgentID,
 		Status:        output.Status,
 		Message:       stringPtrValue(detail),
 		Data: map[string]any{
-			"name":            output.Name,
-			"activity":        output.CurrentActivity,
-			"workspace_mode":  output.WorkspaceMode,
-			"manifest_file":   output.ManifestFile,
-			"lane_event_data": data,
-			"responsibility":  stringPtrValue(output.Responsibility),
+			"name":                output.Name,
+			"activity":            output.CurrentActivity,
+			"workspace_mode":      output.WorkspaceMode,
+			"workspace_dir":       output.WorkspaceDir,
+			"team_workspace_root": output.TeamWorkspaceRoot,
+			"manifest_file":       output.ManifestFile,
+			"lane_event_data":     data,
+			"responsibility":      stringPtrValue(output.Responsibility),
 		},
 	})
 }
@@ -1310,6 +1436,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		WorkspaceBranch:       workspaceBranch,
 		WorkspaceManaged:      workspaceManaged,
 		WorkspaceNote:         workspaceNote,
+		TeamWorkspaceRoot:     strings.TrimSpace(input.TeamWorkspaceRoot),
 		Status:                "running",
 		OutputFile:            outputFile,
 		ManifestFile:          manifestFile,

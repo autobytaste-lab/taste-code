@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -474,11 +475,102 @@ func workforceLedgerSnapshot(filter workledger.Filter, workspaceRoot string) ([]
 	if err != nil {
 		return nil, workledger.Snapshot{}, err
 	}
+	if strings.TrimSpace(filter.WorkspaceRoot) != "" {
+		events = appendTeamScopedLaneEvents(events, filter)
+	}
 	snapshot := workledger.Reduce(events)
 	if strings.TrimSpace(snapshot.WorkspaceRoot) == "" {
 		snapshot.WorkspaceRoot = workspaceRoot
 	}
 	return events, snapshot, nil
+}
+
+func appendTeamScopedLaneEvents(events []workledger.Event, filter workledger.Filter) []workledger.Event {
+	teamIDs := map[string]struct{}{}
+	if teamID := strings.TrimSpace(filter.TeamID); teamID != "" {
+		teamIDs[teamID] = struct{}{}
+	}
+	for _, event := range events {
+		if teamID := strings.TrimSpace(event.TeamID); teamID != "" {
+			teamIDs[teamID] = struct{}{}
+		}
+	}
+	if len(teamIDs) == 0 && strings.TrimSpace(filter.AgentID) == "" {
+		return events
+	}
+	broadFilter := filter
+	broadFilter.WorkspaceRoot = ""
+	if strings.TrimSpace(filter.TeamID) == "" && strings.TrimSpace(filter.AgentID) == "" {
+		broadFilter.TeamID = ""
+		if broadFilter.Limit > 0 && broadFilter.Limit < 2000 {
+			broadFilter.Limit = 2000
+		}
+	}
+	candidates, err := workledger.Replay(broadFilter)
+	if err != nil {
+		return events
+	}
+	seen := make(map[string]struct{}, len(events)+len(candidates))
+	for _, event := range events {
+		if key := workLedgerEventDedupeKey(event); key != "" {
+			seen[key] = struct{}{}
+		}
+	}
+	for _, event := range candidates {
+		if !strings.HasPrefix(strings.TrimSpace(event.Type), "lane.") {
+			continue
+		}
+		if strings.TrimSpace(filter.AgentID) == "" {
+			if _, ok := teamIDs[strings.TrimSpace(event.TeamID)]; !ok {
+				continue
+			}
+		}
+		key := workLedgerEventDedupeKey(event)
+		if key != "" {
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+		}
+		events = append(events, event)
+	}
+	sort.SliceStable(events, func(i, j int) bool {
+		left, leftOK := parseWorkLedgerEventTime(events[i])
+		right, rightOK := parseWorkLedgerEventTime(events[j])
+		if leftOK && rightOK && !left.Equal(right) {
+			return left.Before(right)
+		}
+		if leftOK != rightOK {
+			return leftOK
+		}
+		return strings.TrimSpace(events[i].ID) < strings.TrimSpace(events[j].ID)
+	})
+	return events
+}
+
+func workLedgerEventDedupeKey(event workledger.Event) string {
+	if id := strings.TrimSpace(event.ID); id != "" {
+		return id
+	}
+	return strings.Join([]string{
+		strings.TrimSpace(event.Type),
+		strings.TrimSpace(event.At),
+		strings.TrimSpace(event.TeamID),
+		strings.TrimSpace(event.AgentID),
+		strings.TrimSpace(event.Message),
+	}, "\x00")
+}
+
+func parseWorkLedgerEventTime(event workledger.Event) (time.Time, bool) {
+	at := strings.TrimSpace(event.At)
+	if at == "" {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return parsed, true
 }
 
 // parsePositiveQueryInt implements the parse positive query int operation.

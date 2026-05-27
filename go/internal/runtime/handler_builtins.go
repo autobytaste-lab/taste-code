@@ -738,8 +738,9 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 	if workflow.Sequential && len(workflow.Phases) > 0 {
 		initialLaunches = workflow.Phases[0].Launches
 	}
+	workspaceRoot := resolvedTeamWorkspaceDir(params.Cwd, launches)
 	team := defaultTeamRegistry.Create(params.Name, taskIDs)
-	agentIDs, agents, launchWarnings := launchTeamAgentBatch(initialLaunches, defaults, team.TeamID, publisher)
+	agentIDs, agents, launchWarnings := launchTeamAgentBatch(initialLaunches, defaults, team.TeamID, workspaceRoot, publisher)
 	warnings = append(warnings, launchWarnings...)
 	if len(agentIDs) > 0 {
 		if updated, ok := defaultTeamRegistry.AppendAgentIDs(team.TeamID, agentIDs...); ok {
@@ -756,7 +757,7 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 			}
 			_, _ = workledger.Append(workledger.Event{
 				Type:          "lane.failed",
-				WorkspaceRoot: manifest.WorkspaceDir,
+				WorkspaceRoot: workspaceRoot,
 				TeamID:        team.TeamID,
 				AgentID:       agentID,
 				Status:        "failed",
@@ -768,7 +769,6 @@ func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRout
 			})
 		}
 	}
-	workspaceRoot := resolvedTeamWorkspaceDir(params.Cwd, launches)
 	recordTeamWorkLedgerEvent(team, workspaceRoot, "team.created", "team created")
 	publishTeamMonitorEvent(publisher, TeamMonitorEvent{
 		Type:   TeamMonitorEventTeamCreated,
@@ -1019,13 +1019,13 @@ func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, e
 }
 
 // launchTeamAgentBatch implements the launch team agent batch operation.
-func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute, teamID string, publisher TeamMonitorPublisher) ([]string, []map[string]interface{}, []string) {
+func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute, teamID, teamWorkspaceRoot string, publisher TeamMonitorPublisher) ([]string, []map[string]interface{}, []string) {
 	agentIDs := make([]string, 0, len(launches))
 	agents := make([]map[string]interface{}, 0, len(launches))
 	warnings := []string{}
 	logger.Default().Debug("team_create launching agent batch", "launch_count", len(launches))
 	for _, launch := range launches {
-		agent, summary, launchWarnings, err := launchTeamAgentLane(launch, defaults, teamID, publisher)
+		agent, summary, launchWarnings, err := launchTeamAgentLane(launch, defaults, teamID, teamWorkspaceRoot, publisher)
 		warnings = append(warnings, launchWarnings...)
 		if err != nil {
 			logger.Default().Error("team_create agent launch failed", err, "task_id", launch.TaskID, "name", launch.Name)
@@ -1039,7 +1039,7 @@ func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute
 }
 
 // launchTeamAgentLane implements the launch team agent lane operation.
-func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, teamID string, publisher TeamMonitorPublisher) (*tools.AgentOutput, map[string]interface{}, []string, error) {
+func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, teamID, teamWorkspaceRoot string, publisher TeamMonitorPublisher) (*tools.AgentOutput, map[string]interface{}, []string, error) {
 	warnings := []string{}
 	var inheritanceWarnings []string
 	launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch, defaults)
@@ -1053,6 +1053,7 @@ func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, tea
 		TeamID:             strings.TrimSpace(teamID),
 		Prompt:             launch.Prompt,
 		IsolateWorkspace:   launch.Isolate,
+		TeamWorkspaceRoot:  strings.TrimSpace(teamWorkspaceRoot),
 		LaneEventPublisher: teamAgentLaneEventPublisher(publisher),
 	}
 	if strings.TrimSpace(launch.WorkspaceDir) != "" {
@@ -1162,7 +1163,8 @@ func teamMonitorEventFromAgentLaneEvent(manifest tools.AgentOutput, event tools.
 		"status":         manifest.Status,
 		"activity":       manifest.CurrentActivity,
 		"name":           manifest.Name,
-		"workspace_root": manifest.WorkspaceDir,
+		"workspace_root": firstNonEmpty(manifest.TeamWorkspaceRoot, manifest.WorkspaceDir),
+		"workspace_dir":  manifest.WorkspaceDir,
 		"workspace_mode": manifest.WorkspaceMode,
 		"manifest_file":  manifest.ManifestFile,
 		"output_file":    manifest.OutputFile,
@@ -1236,6 +1238,7 @@ func teamAgentSummaryFromManifest(taskID string, agent *tools.AgentOutput) map[s
 		"capabilities":           agent.Capabilities,
 		"fallback_chain":         agent.FallbackChain,
 		"workspace_dir":          agent.WorkspaceDir,
+		"team_workspace_root":    agent.TeamWorkspaceRoot,
 		"workspace_mode":         agent.WorkspaceMode,
 		"workspace_repo":         agent.WorkspaceRepo,
 		"workspace_branch":       agent.WorkspaceBranch,

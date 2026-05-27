@@ -264,7 +264,7 @@ func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry,
 				"roles": append([]string(nil), next.Roles...),
 			})
 		})
-		nextIDs, _, warnings := launchTeamAgentBatch(next.Launches, defaults, team.TeamID, opts.Publisher)
+		nextIDs, _, warnings := launchTeamAgentBatch(next.Launches, defaults, team.TeamID, opts.WorkspaceDir, opts.Publisher)
 		if len(warnings) > 0 {
 			registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
 				orchestration.Warnings = append(orchestration.Warnings, warnings...)
@@ -541,6 +541,7 @@ func spawnBackupTeamAgent(team Team, opts teamOrchestratorOptions, failure faile
 	prompt := buildBackupAgentPrompt(team, failure)
 	input := tools.AgentInput{
 		Description:           description,
+		TeamID:                strings.TrimSpace(team.TeamID),
 		Prompt:                prompt,
 		SubagentType:          strPtrOrNil(subagentType),
 		Name:                  strPtrOrNil(name),
@@ -561,6 +562,7 @@ func spawnBackupTeamAgent(team Team, opts teamOrchestratorOptions, failure faile
 		RequiredCapabilities:  append([]string(nil), agent.RequiredCapabilities...),
 		PreferredCapabilities: append([]string(nil), agent.PreferredCapabilities...),
 		IsolateWorkspace:      &isolate,
+		TeamWorkspaceRoot:     strings.TrimSpace(opts.WorkspaceDir),
 	}
 	if workspaceDir != "" {
 		input.WorkspaceDir = &workspaceDir

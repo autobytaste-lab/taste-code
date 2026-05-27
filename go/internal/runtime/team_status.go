@@ -20,46 +20,47 @@ type teamAgentConversationLine struct {
 }
 
 type teamAgentSnapshot struct {
-	AgentID          string                       `json:"agent_id"`
-	Name             string                       `json:"name,omitempty"`
-	Status           string                       `json:"status"`
-	OutputFile       string                       `json:"output_file,omitempty"`
-	ManifestFile     string                       `json:"manifest_file,omitempty"`
-	Responsibility   *string                      `json:"responsibility,omitempty"`
-	Privacy          *string                      `json:"privacy,omitempty"`
-	MergePolicy      *string                      `json:"merge_policy,omitempty"`
-	ModelEntryID     *string                      `json:"model_entry_id,omitempty"`
-	Model            *string                      `json:"model,omitempty"`
-	Provider         *string                      `json:"provider,omitempty"`
-	BaseURL          *string                      `json:"base_url,omitempty"`
-	OpenAIAPI        *string                      `json:"openAIAPI,omitempty"`
-	APIKeyEnv        *string                      `json:"apiKeyEnv,omitempty"`
-	Auth             *string                      `json:"auth,omitempty"`
-	OAuthProvider    *string                      `json:"oauthProvider,omitempty"`
-	OAuthTokenEnv    *string                      `json:"oauthTokenEnv,omitempty"`
-	OAuthTokenPath   *string                      `json:"oauthTokenPath,omitempty"`
-	SelectedBy       *string                      `json:"selected_by,omitempty"`
-	SelectionReason  *string                      `json:"selection_reason,omitempty"`
-	FallbackChain    []string                     `json:"fallback_chain,omitempty"`
-	FallbackAttempts []tools.AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
-	WorkspaceDir     string                       `json:"workspace_dir,omitempty"`
-	WorkspaceMode    string                       `json:"workspace_mode,omitempty"`
-	WorkspaceRepo    string                       `json:"workspace_repo,omitempty"`
-	WorkspaceBranch  string                       `json:"workspace_branch,omitempty"`
-	WorkspaceManaged bool                         `json:"workspace_managed,omitempty"`
-	WorkspaceNote    *string                      `json:"workspace_note,omitempty"`
-	StartedAt        *string                      `json:"started_at,omitempty"`
-	CompletedAt      *string                      `json:"completed_at,omitempty"`
-	Usage            *types.TokenUsage            `json:"usage,omitempty"`
-	CurrentActivity  string                       `json:"current_activity,omitempty"`
-	LaneEvents       []tools.LaneEvent            `json:"lane_events,omitempty"`
-	DerivedState     string                       `json:"derived_state,omitempty"`
-	Error            *string                      `json:"error,omitempty"`
-	CurrentBlocker   *tools.LaneEventBlocker      `json:"current_blocker,omitempty"`
-	ResultSummary    string                       `json:"result_summary,omitempty"`
-	ResultDetail     string                       `json:"result_detail,omitempty"`
-	Conversation     []teamAgentConversationLine  `json:"conversation,omitempty"`
-	FullConversation []teamAgentConversationLine  `json:"full_conversation,omitempty"`
+	AgentID           string                       `json:"agent_id"`
+	Name              string                       `json:"name,omitempty"`
+	Status            string                       `json:"status"`
+	OutputFile        string                       `json:"output_file,omitempty"`
+	ManifestFile      string                       `json:"manifest_file,omitempty"`
+	Responsibility    *string                      `json:"responsibility,omitempty"`
+	Privacy           *string                      `json:"privacy,omitempty"`
+	MergePolicy       *string                      `json:"merge_policy,omitempty"`
+	ModelEntryID      *string                      `json:"model_entry_id,omitempty"`
+	Model             *string                      `json:"model,omitempty"`
+	Provider          *string                      `json:"provider,omitempty"`
+	BaseURL           *string                      `json:"base_url,omitempty"`
+	OpenAIAPI         *string                      `json:"openAIAPI,omitempty"`
+	APIKeyEnv         *string                      `json:"apiKeyEnv,omitempty"`
+	Auth              *string                      `json:"auth,omitempty"`
+	OAuthProvider     *string                      `json:"oauthProvider,omitempty"`
+	OAuthTokenEnv     *string                      `json:"oauthTokenEnv,omitempty"`
+	OAuthTokenPath    *string                      `json:"oauthTokenPath,omitempty"`
+	SelectedBy        *string                      `json:"selected_by,omitempty"`
+	SelectionReason   *string                      `json:"selection_reason,omitempty"`
+	FallbackChain     []string                     `json:"fallback_chain,omitempty"`
+	FallbackAttempts  []tools.AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
+	WorkspaceDir      string                       `json:"workspace_dir,omitempty"`
+	TeamWorkspaceRoot string                       `json:"team_workspace_root,omitempty"`
+	WorkspaceMode     string                       `json:"workspace_mode,omitempty"`
+	WorkspaceRepo     string                       `json:"workspace_repo,omitempty"`
+	WorkspaceBranch   string                       `json:"workspace_branch,omitempty"`
+	WorkspaceManaged  bool                         `json:"workspace_managed,omitempty"`
+	WorkspaceNote     *string                      `json:"workspace_note,omitempty"`
+	StartedAt         *string                      `json:"started_at,omitempty"`
+	CompletedAt       *string                      `json:"completed_at,omitempty"`
+	Usage             *types.TokenUsage            `json:"usage,omitempty"`
+	CurrentActivity   string                       `json:"current_activity,omitempty"`
+	LaneEvents        []tools.LaneEvent            `json:"lane_events,omitempty"`
+	DerivedState      string                       `json:"derived_state,omitempty"`
+	Error             *string                      `json:"error,omitempty"`
+	CurrentBlocker    *tools.LaneEventBlocker      `json:"current_blocker,omitempty"`
+	ResultSummary     string                       `json:"result_summary,omitempty"`
+	ResultDetail      string                       `json:"result_detail,omitempty"`
+	Conversation      []teamAgentConversationLine  `json:"conversation,omitempty"`
+	FullConversation  []teamAgentConversationLine  `json:"full_conversation,omitempty"`
 }
 
 type teamStatusSummary struct {
@@ -119,6 +120,7 @@ const (
 	defaultTeamStatusMaxResultDetailChars     = 12_000
 	defaultTeamStatusMaxFullConversationLines = 80
 	defaultTeamStatusMaxEventTextChars        = 1_000
+	teamAgentStaleRunnerGrace                 = 45 * time.Second
 )
 
 // buildTeamStatusSnapshot implements the build team status snapshot operation.
@@ -182,21 +184,10 @@ func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOption
 		if status == "" {
 			status = "unknown"
 		}
-		if teamAgentStatusIsRunning(status) && agent.StartedAt != nil && !tools.AgentRunning(agent.AgentID) {
+		if teamAgentStatusIsRunning(status) && agentStartedLongEnoughToBeStale(agent.StartedAt) && !tools.AgentRunning(agent.AgentID) {
 			message := fmt.Sprintf("agent %s is marked %s but no active runner is registered in this process", agent.AgentID, status)
-			blocker := tools.ClassifyLaneBlockerForRuntime(message)
-			now := time.Now().UTC().Format(time.RFC3339)
-			agent.Status = "failed"
-			agent.DerivedState = "failed"
-			agent.CurrentActivity = "failed: stale_runner"
-			agent.CurrentBlocker = &tools.LaneEventBlocker{Class: "stale_runner", Message: message}
-			agent.Error = strPtr(message)
-			agent.CompletedAt = &now
-			agent.LaneEvents = append(agent.LaneEvents,
-				tools.LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": "stale_runner"}},
-				tools.LaneEvent{Name: "failed", At: now, Detail: &blocker.Message, Data: map[string]interface{}{"class": "stale_runner"}},
-			)
-			if err := tools.SaveAgentManifest(agent); err != nil {
+			updated, marked, err := tools.MarkAgentStaleRunnerFailed(agent.AgentID, message)
+			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("agent %s stale runner status could not be persisted: %v", agent.AgentID, err))
 				logger.Default().Debug("team_status stale running agent persist failed",
 					"team_id", team.TeamID,
@@ -204,9 +195,12 @@ func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOption
 					"error", err.Error(),
 				)
 			} else {
-				warnings = append(warnings, message)
+				agent = updated
+				status = normalizeTeamAgentStatus(agent.Status)
+				if marked {
+					warnings = append(warnings, message)
+				}
 			}
-			status = "failed"
 		}
 		switch status {
 		case "completed":
@@ -249,46 +243,47 @@ func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOption
 			"has_blocker", agent.CurrentBlocker != nil,
 		)
 		agents = append(agents, teamAgentSnapshot{
-			AgentID:          agent.AgentID,
-			Name:             agent.Name,
-			Status:           status,
-			OutputFile:       agent.OutputFile,
-			ManifestFile:     agent.ManifestFile,
-			Responsibility:   agent.Responsibility,
-			Privacy:          agent.Privacy,
-			MergePolicy:      agent.MergePolicy,
-			ModelEntryID:     agent.ModelEntryID,
-			Model:            agent.Model,
-			Provider:         agent.Provider,
-			BaseURL:          agent.BaseURL,
-			OpenAIAPI:        agent.OpenAIAPI,
-			APIKeyEnv:        agent.APIKeyEnv,
-			Auth:             agent.Auth,
-			OAuthProvider:    agent.OAuthProvider,
-			OAuthTokenEnv:    agent.OAuthTokenEnv,
-			OAuthTokenPath:   agent.OAuthTokenPath,
-			SelectedBy:       agent.SelectedBy,
-			SelectionReason:  agent.SelectionReason,
-			FallbackChain:    append([]string(nil), agent.FallbackChain...),
-			FallbackAttempts: append([]tools.AgentFallbackAttempt(nil), agent.FallbackAttempts...),
-			WorkspaceDir:     agent.WorkspaceDir,
-			WorkspaceMode:    agent.WorkspaceMode,
-			WorkspaceRepo:    agent.WorkspaceRepo,
-			WorkspaceBranch:  agent.WorkspaceBranch,
-			WorkspaceManaged: agent.WorkspaceManaged,
-			WorkspaceNote:    agent.WorkspaceNote,
-			StartedAt:        agent.StartedAt,
-			CompletedAt:      agent.CompletedAt,
-			Usage:            agent.Usage,
-			CurrentActivity:  agent.CurrentActivity,
-			LaneEvents:       recentLaneEvents(agent.LaneEvents, opts.MaxLaneEvents),
-			DerivedState:     derivedState,
-			Error:            agent.Error,
-			CurrentBlocker:   agent.CurrentBlocker,
-			ResultSummary:    resultSummary,
-			ResultDetail:     resultDetail,
-			Conversation:     conversation,
-			FullConversation: fullConversation,
+			AgentID:           agent.AgentID,
+			Name:              agent.Name,
+			Status:            status,
+			OutputFile:        agent.OutputFile,
+			ManifestFile:      agent.ManifestFile,
+			Responsibility:    agent.Responsibility,
+			Privacy:           agent.Privacy,
+			MergePolicy:       agent.MergePolicy,
+			ModelEntryID:      agent.ModelEntryID,
+			Model:             agent.Model,
+			Provider:          agent.Provider,
+			BaseURL:           agent.BaseURL,
+			OpenAIAPI:         agent.OpenAIAPI,
+			APIKeyEnv:         agent.APIKeyEnv,
+			Auth:              agent.Auth,
+			OAuthProvider:     agent.OAuthProvider,
+			OAuthTokenEnv:     agent.OAuthTokenEnv,
+			OAuthTokenPath:    agent.OAuthTokenPath,
+			SelectedBy:        agent.SelectedBy,
+			SelectionReason:   agent.SelectionReason,
+			FallbackChain:     append([]string(nil), agent.FallbackChain...),
+			FallbackAttempts:  append([]tools.AgentFallbackAttempt(nil), agent.FallbackAttempts...),
+			WorkspaceDir:      agent.WorkspaceDir,
+			TeamWorkspaceRoot: agent.TeamWorkspaceRoot,
+			WorkspaceMode:     agent.WorkspaceMode,
+			WorkspaceRepo:     agent.WorkspaceRepo,
+			WorkspaceBranch:   agent.WorkspaceBranch,
+			WorkspaceManaged:  agent.WorkspaceManaged,
+			WorkspaceNote:     agent.WorkspaceNote,
+			StartedAt:         agent.StartedAt,
+			CompletedAt:       agent.CompletedAt,
+			Usage:             agent.Usage,
+			CurrentActivity:   agent.CurrentActivity,
+			LaneEvents:        recentLaneEvents(agent.LaneEvents, opts.MaxLaneEvents),
+			DerivedState:      derivedState,
+			Error:             agent.Error,
+			CurrentBlocker:    agent.CurrentBlocker,
+			ResultSummary:     resultSummary,
+			ResultDetail:      resultDetail,
+			Conversation:      conversation,
+			FullConversation:  fullConversation,
 		})
 	}
 
@@ -742,6 +737,17 @@ func teamAgentStatusIsRunning(status string) bool {
 	default:
 		return false
 	}
+}
+
+func agentStartedLongEnoughToBeStale(startedAt *string) bool {
+	if startedAt == nil {
+		return false
+	}
+	parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(*startedAt))
+	if err != nil {
+		return true
+	}
+	return time.Since(parsed) >= teamAgentStaleRunnerGrace
 }
 
 func deriveTeamAgentSnapshotState(status, derivedState string) string {

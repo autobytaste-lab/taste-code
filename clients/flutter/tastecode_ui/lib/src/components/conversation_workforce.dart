@@ -6,17 +6,21 @@ enum _FriendlyAgentStatus { working, waiting, done, needsHelp, unknown }
 class _FriendlyWorkforceAgentDisplay {
   const _FriendlyWorkforceAgentDisplay({
     required this.line,
+    required this.name,
     required this.role,
     required this.status,
     required this.activity,
+    required this.assistantMessage,
     required this.issue,
     required this.rawStatus,
   });
 
   final _WorkforceAgentLine line;
+  final String name;
   final String role;
   final _FriendlyAgentStatus status;
   final String activity;
+  final String assistantMessage;
   final String issue;
   final String rawStatus;
 
@@ -53,10 +57,12 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
   const _FriendlyWorkforceSummaryCard({
     required this.workforce,
     this.onStopTeam,
+    this.showActivityRows = true,
   });
 
   final RuntimeWorkforce workforce;
   final VoidCallback? onStopTeam;
+  final bool showActivityRows;
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +102,8 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                     color: accent.withValues(alpha: 0.07),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(Icons.groups_2_outlined, size: 13, color: accent),
+                  child:
+                      Icon(Icons.smart_toy_outlined, size: 13, color: accent),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -139,7 +146,8 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                 ],
               ),
             ],
-            if (_friendlyActiveActivityRows(summary).isNotEmpty) ...[
+            if (showActivityRows &&
+                _friendlyActiveActivityRows(summary).isNotEmpty) ...[
               const SizedBox(height: 7),
               for (final agent in _friendlyActiveActivityRows(summary))
                 _FriendlyAgentActivitySnippet(agent: agent),
@@ -232,7 +240,7 @@ class _FriendlyAgentChip extends StatelessWidget {
           const SizedBox(width: 5),
           Flexible(
             child: Text(
-              agent.role,
+              agent.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -240,11 +248,12 @@ class _FriendlyAgentChip extends StatelessWidget {
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
+              semanticsLabel: agent.name,
             ),
           ),
           const SizedBox(width: 4),
           Text(
-            _friendlyStatusLabel(agent.status),
+            _friendlyAgentPanelStatusLabel(agent),
             style: TextStyle(color: color, fontSize: 10),
           ),
         ],
@@ -282,7 +291,7 @@ class _FriendlyAgentActivitySnippet extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              '${agent.role}: ${previewText(text, max: 110)}',
+              '${agent.name}: ${previewText(text, max: 110)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -337,7 +346,7 @@ Future<void> _showFriendlyTeamDetailsDialog(
                 padding: const EdgeInsets.fromLTRB(18, 16, 10, 12),
                 child: Row(
                   children: [
-                    Icon(Icons.groups_2_outlined,
+                    Icon(Icons.smart_toy_outlined,
                         size: 18, color: context.tcPalette.text),
                     const SizedBox(width: 10),
                     Expanded(
@@ -423,8 +432,11 @@ class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
   Widget build(BuildContext context) {
     final agent = widget.agent;
     final color = _friendlyStatusColor(agent.status);
-    final activity = agent.issue.isNotEmpty ? agent.issue : agent.activity;
+    final activity =
+        agent.issue.isNotEmpty ? agent.issue : agent.assistantMessage;
     final technicalDetails = _friendlyTechnicalDetails(agent.line);
+    final hasAssistantMessages =
+        _assistantWorkforceMessages(agent.agent, detail: true).isNotEmpty;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -439,14 +451,23 @@ class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
           Row(
             children: [
               Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: color.withValues(alpha: 0.16)),
+                ),
+                child: Icon(
+                  Icons.smart_toy_outlined,
+                  size: 14,
+                  color: color,
+                ),
               ),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  '${agent.role} · ${_friendlyStatusLabel(agent.status)}',
+                  '${agent.name} · ${_friendlyAgentPanelStatusLabel(agent)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -456,9 +477,9 @@ class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
                   ),
                 ),
               ),
-              if (agent.agent.hasDetailActivity)
+              if (hasAssistantMessages || agent.issue.isNotEmpty)
                 IconButton(
-                  tooltip: 'Open activity log',
+                  tooltip: 'Open assistant messages',
                   visualDensity: VisualDensity.compact,
                   onPressed: () =>
                       _showAgentActivityDialog(context, agent.line),
@@ -476,6 +497,19 @@ class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
               style: TextStyle(
                 color: context.tcPalette.muted,
                 fontSize: 11,
+              ),
+            ),
+          ],
+          if (agent.role.trim().isNotEmpty &&
+              agent.role.trim() != agent.name.trim()) ...[
+            const SizedBox(height: 3),
+            Text(
+              agent.role,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: 10.5,
               ),
             ),
           ],
@@ -530,6 +564,151 @@ class _FriendlyTeamDetailRowState extends State<_FriendlyTeamDetailRow> {
   }
 }
 
+class _WorkforceAgentCompactCard extends StatelessWidget {
+  const _WorkforceAgentCompactCard({
+    required this.agent,
+  });
+
+  final _FriendlyWorkforceAgentDisplay agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _friendlyStatusColor(agent.status);
+    final statusLabel = _friendlyAgentPanelStatusLabel(agent);
+    final statusDetail = _friendlyAgentPanelStatusDetail(agent);
+    final assistantMessages =
+        _assistantWorkforceMessages(agent.agent, detail: true);
+    final canOpen = assistantMessages.isNotEmpty || agent.issue.isNotEmpty;
+    return Semantics(
+      button: canOpen,
+      label: '${agent.name}, $statusLabel',
+      child: InkWell(
+        onTap: canOpen
+            ? () => _showAgentActivityDialog(context, agent.line)
+            : null,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.045),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: color.withValues(alpha: 0.14),
+              width: 0.7,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(
+                  Icons.smart_toy_outlined,
+                  size: 17,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            agent.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: context.tcPalette.text,
+                              fontSize: tcRightPanelBaseFontSize,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _FriendlyAgentStatusBadge(
+                          label: statusLabel,
+                          color: color,
+                        ),
+                      ],
+                    ),
+                    if (agent.role.trim().isNotEmpty &&
+                        agent.role.trim() != agent.name.trim()) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        agent.role,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: tcRightPanelSmallFontSize,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 5),
+                    Text(
+                      statusDetail,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: agent.issue.isNotEmpty
+                            ? tcRed
+                            : context.tcPalette.muted,
+                        fontSize: tcRightPanelSmallFontSize,
+                        height: 1.25,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FriendlyAgentStatusBadge extends StatelessWidget {
+  const _FriendlyAgentStatusBadge({
+    required this.label,
+    required this.color,
+  });
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.18), width: 0.7),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: color,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
 class _FriendlyLanePreview extends StatelessWidget {
   const _FriendlyLanePreview({required this.agent});
 
@@ -537,15 +716,11 @@ class _FriendlyLanePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final events = agent.laneEvents
-        .skip(math.max(0, agent.laneEvents.length - 3))
+    final assistantMessages = _assistantWorkforceMessages(agent);
+    final conversation = assistantMessages
+        .skip(math.max(0, assistantMessages.length - 2))
         .toList(growable: false);
-    final conversation = agent.conversation
-        .skip(math.max(0, agent.conversation.length - 2))
-        .toList(growable: false);
-    if (events.isEmpty &&
-        conversation.isEmpty &&
-        agent.resultSummary.trim().isEmpty) {
+    if (conversation.isEmpty) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -553,27 +728,10 @@ class _FriendlyLanePreview extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final event in events)
-            Text(
-              '• ${previewText([
-                    event.displayTitle,
-                    event.displayDetail
-                  ].where((value) => value.trim().isNotEmpty).join(': '), max: 120)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
-            ),
           for (final line in conversation)
             Text(
-              '${line.role}: ${previewText(line.text, max: 120)}',
+              previewText(line.text, max: 120),
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
-            ),
-          if (agent.resultSummary.trim().isNotEmpty)
-            Text(
-              'Result: ${previewText(agent.resultSummary, max: 120)}',
-              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
             ),
@@ -674,7 +832,7 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
                   : () => setState(() => _expanded = !_expanded),
               child: Row(
                 children: [
-                  Icon(Icons.groups_2_outlined, size: 18, color: titleColor),
+                  Icon(Icons.smart_toy_outlined, size: 18, color: titleColor),
                   const SizedBox(width: 8),
                   Text(
                     'Team agents',
@@ -724,9 +882,6 @@ class _WorkforceMonitorPanelState extends State<_WorkforceMonitorPanel> {
             ),
             if (_expanded && rows.isNotEmpty) ...[
               const SizedBox(height: 10),
-              _WorkforceRecentEvents(events: _recentWorkforceLaneEvents(rows)),
-              if (_recentWorkforceLaneEvents(rows).isNotEmpty)
-                const SizedBox(height: 8),
               if (compact)
                 for (final row in visibleRows)
                   _WorkforceMonitorCompactRow(
@@ -1195,23 +1350,56 @@ List<_WorkforceMonitorRow> _workforceMonitorRows(RuntimeWorkforce workforce) {
 }
 
 String _agentActivityText(RuntimeWorkforceAgent agent) {
+  final assistantMessage = _latestAssistantWorkforceMessage(agent);
+  if (assistantMessage.isNotEmpty) {
+    return assistantMessage;
+  }
   if (agent.displayActivity.trim().isNotEmpty) {
     return agent.displayActivity.trim();
   }
-  if (agent.laneEvents.isNotEmpty) {
-    final latest = agent.laneEvents.last;
-    return [latest.displayTitle, latest.displayDetail]
-        .where((value) => value.trim().isNotEmpty)
-        .join(': ')
-        .replaceAll(RegExp(r'\s+'), ' ');
-  }
   if (agent.conversation.isNotEmpty) {
-    return agent.conversation.last.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final assistantMessages = _assistantWorkforceMessages(agent);
+    if (assistantMessages.isNotEmpty) {
+      return assistantMessages.last.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    }
   }
   if (agent.derivedState.trim().isNotEmpty) {
     return agent.derivedState.trim();
   }
   return '';
+}
+
+List<RuntimeWorkforceConversationLine> _assistantWorkforceMessages(
+  RuntimeWorkforceAgent agent, {
+  bool detail = false,
+}) {
+  final source = detail
+      ? agent.detailConversation
+      : agent.conversation.isNotEmpty
+          ? agent.conversation
+          : agent.fullConversation;
+  final messages = source
+      .where((line) => _isAssistantWorkforceMessage(line))
+      .toList(growable: false);
+  if (messages.isNotEmpty || detail || agent.fullConversation.isEmpty) {
+    return messages;
+  }
+  return agent.fullConversation
+      .where((line) => _isAssistantWorkforceMessage(line))
+      .toList(growable: false);
+}
+
+String _latestAssistantWorkforceMessage(RuntimeWorkforceAgent agent) {
+  final messages = _assistantWorkforceMessages(agent);
+  if (messages.isEmpty) {
+    return '';
+  }
+  return messages.last.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+}
+
+bool _isAssistantWorkforceMessage(RuntimeWorkforceConversationLine line) {
+  final role = line.role.trim().toLowerCase().replaceAll('-', '_');
+  return role == 'assistant' || role == 'asst';
 }
 
 String _workforceMonitorSummary(_WorkforceCounts counts, String behavior) {
@@ -1399,15 +1587,10 @@ Future<void> _showAgentActivityDialog(
   _WorkforceAgentLine line,
 ) {
   final agent = line.agent;
-  final conversation = agent.detailConversation;
-  final result = agent.detailResult.trim();
-  final route = [agent.provider, agent.model]
-      .where((value) => value.trim().isNotEmpty)
-      .join(' · ');
+  final conversation = _assistantWorkforceMessages(agent, detail: true);
   final meta = [
     if (line.teamName.trim().isNotEmpty) line.teamName.trim(),
     if (agent.responsibility.trim().isNotEmpty) agent.responsibility.trim(),
-    if (route.trim().isNotEmpty) route.trim(),
   ].join(' · ');
   return showDialog<void>(
     context: context,
@@ -1435,7 +1618,11 @@ Future<void> _showAgentActivityDialog(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            agent.displayName,
+                            _friendlyAgentName(
+                              agent,
+                              fallbackRole:
+                                  _friendlyWorkforceRole(agent.responsibility),
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -1485,56 +1672,18 @@ Future<void> _showAgentActivityDialog(
                             style: const TextStyle(color: tcRed, fontSize: 12),
                           ),
                         ),
-                      if (agent.activity.trim().isNotEmpty)
-                        _AgentDetailSection(
-                          title: 'Current activity',
-                          child: SelectableText(
-                            agent.activity.trim(),
-                            style: const TextStyle(
-                                color: tcTerminalText, fontSize: 12),
-                          ),
-                        ),
-                      if (_agentStatusTraceRows(agent).isNotEmpty)
-                        _AgentDetailSection(
-                          title: 'Status trace',
-                          child: _AgentStatusTrace(agent: agent),
-                        ),
-                      if (result.isNotEmpty)
-                        _AgentDetailSection(
-                          title: 'Result',
-                          child: SelectableText(
-                            result,
-                            style: const TextStyle(
-                              color: tcTerminalText,
-                              fontSize: 12,
-                              height: 1.35,
-                            ),
-                          ),
-                        ),
-                      if (agent.laneEvents.isNotEmpty)
-                        _AgentDetailSection(
-                          title: 'Recent lane events',
-                          child: _AgentLaneEventTrace(
-                            events: agent.laneEvents,
-                            compact: false,
-                          ),
-                        ),
                       if (conversation.isNotEmpty)
                         _AgentDetailSection(
-                          title: 'Full activity',
+                          title: 'Assistant messages',
                           child: _AgentConversationTrace(
                             lines: conversation,
                             compact: false,
                           ),
                         ),
                       if (conversation.isEmpty &&
-                          agent.laneEvents.isEmpty &&
-                          result.isEmpty &&
-                          agent.activity.trim().isEmpty &&
-                          _agentStatusTraceRows(agent).isEmpty &&
                           _agentIssueText(agent).isEmpty)
                         Text(
-                          'No detailed activity has been reported for this subagent yet.',
+                          'No assistant messages have been reported for this agent yet.',
                           style: TextStyle(
                               color: context.tcPalette.muted, fontSize: 12),
                         ),
@@ -1548,102 +1697,6 @@ Future<void> _showAgentActivityDialog(
       );
     },
   );
-}
-
-class _WorkforceRecentEvent {
-  const _WorkforceRecentEvent({required this.row, required this.event});
-
-  final _WorkforceMonitorRow row;
-  final RuntimeWorkforceLaneEvent event;
-}
-
-List<_WorkforceRecentEvent> _recentWorkforceLaneEvents(
-  List<_WorkforceMonitorRow> rows,
-) {
-  final events = <_WorkforceRecentEvent>[
-    for (final row in rows)
-      for (final event in row.agent.laneEvents)
-        if (event.displayTitle.trim().isNotEmpty ||
-            event.displayDetail.trim().isNotEmpty)
-          _WorkforceRecentEvent(row: row, event: event),
-  ];
-  events.sort((a, b) => a.event.at.compareTo(b.event.at));
-  final hidden = math.max(0, events.length - 5);
-  return events
-      .skip(hidden)
-      .toList(growable: false)
-      .reversed
-      .toList(growable: false);
-}
-
-class _WorkforceRecentEvents extends StatelessWidget {
-  const _WorkforceRecentEvents({required this.events});
-
-  final List<_WorkforceRecentEvent> events;
-
-  @override
-  Widget build(BuildContext context) {
-    if (events.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tcLine.withValues(alpha: 0.55)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Recent activity',
-            style: TextStyle(
-              color: context.tcPalette.muted,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.2,
-            ),
-          ),
-          const SizedBox(height: 5),
-          for (final item in events)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    item.event.isToolCall
-                        ? Icons.build_circle_outlined
-                        : Icons.bolt_outlined,
-                    size: 12,
-                    color: item.event.isToolCall ? tcYellow : tcBlue,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      [
-                        item.row.agent.displayName,
-                        item.event.displayTitle,
-                        item.event.displayDetail,
-                      ].where((value) => value.trim().isNotEmpty).join(' · '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: tcTerminalText,
-                        fontSize: 10,
-                        height: 1.25,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _AgentDetailSection extends StatelessWidget {
@@ -1684,19 +1737,15 @@ class _AgentActivityTrace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final statusRows = _agentStatusTraceRows(agent);
+    final assistantMessages = _assistantWorkforceMessages(agent);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (statusRows.isNotEmpty) _AgentStatusTrace(agent: agent),
-        if (statusRows.isNotEmpty &&
-            (agent.laneEvents.isNotEmpty || agent.conversation.isNotEmpty))
+        if (statusRows.isNotEmpty && assistantMessages.isNotEmpty)
           const SizedBox(height: 5),
-        if (agent.laneEvents.isNotEmpty)
-          _AgentLaneEventTrace(events: agent.laneEvents),
-        if (agent.laneEvents.isNotEmpty && agent.conversation.isNotEmpty)
-          const SizedBox(height: 5),
-        if (agent.conversation.isNotEmpty)
-          _AgentConversationTrace(lines: agent.conversation),
+        if (assistantMessages.isNotEmpty)
+          _AgentConversationTrace(lines: assistantMessages),
       ],
     );
   }
@@ -1743,69 +1792,6 @@ class _AgentStatusTrace extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _AgentLaneEventTrace extends StatelessWidget {
-  const _AgentLaneEventTrace({required this.events, this.compact = true});
-
-  final List<RuntimeWorkforceLaneEvent> events;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final hidden = compact ? math.max(0, events.length - 6) : 0;
-    final visible =
-        compact ? events.skip(hidden).toList(growable: false) : events;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final event in visible)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 3),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 42,
-                  child: Text(
-                    event.isToolCall ? 'tool' : 'event',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: event.isToolCall ? tcYellow : tcBlue,
-                      fontSize: 10,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: SelectableText(
-                    [event.displayTitle, event.displayDetail]
-                        .where((value) => value.trim().isNotEmpty)
-                        .join(' — ')
-                        .replaceAll(RegExp(r'\s+'), ' '),
-                    style: const TextStyle(
-                      color: tcTerminalText,
-                      fontSize: 10,
-                      height: 1.25,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (hidden > 0)
-          Text(
-            '$hidden older events hidden',
-            style: TextStyle(
-              color: context.tcPalette.muted,
-              fontSize: 10,
-              fontStyle: FontStyle.italic,
             ),
           ),
       ],
@@ -1954,16 +1940,21 @@ _FriendlyWorkforceSummary _friendlyWorkforceSummary(
     usedRoles[baseRole] = count;
     final role = count == 1 ? baseRole : '$baseRole $count';
     final issue = _agentIssueText(line.agent);
+    final assistantMessage = _latestAssistantWorkforceMessage(line.agent);
     agents.add(
       _FriendlyWorkforceAgentDisplay(
         line: line,
+        name: _friendlyAgentName(line.agent, fallbackRole: role),
         role: role,
         status: _friendlyAgentStatus(
           line.agent.status,
           hasIssue: issue.isNotEmpty,
           teamActive: active,
         ),
-        activity: _friendlyAgentActivity(line.agent),
+        activity: issue.isNotEmpty
+            ? 'Hit a problem'
+            : previewText(assistantMessage, max: 96),
+        assistantMessage: assistantMessage,
         issue: issue,
         rawStatus: normalizeWorkforceStatus(line.agent.status),
       ),
@@ -2099,6 +2090,54 @@ String _friendlyWorkforceRole(String responsibility) {
   return 'Agent';
 }
 
+String _friendlyAgentName(
+  RuntimeWorkforceAgent agent, {
+  required String fallbackRole,
+}) {
+  final explicit = _friendlyAgentRawName(agent.name);
+  if (explicit.isNotEmpty) {
+    return explicit;
+  }
+  final responsibility = _friendlyAgentRawName(agent.responsibility);
+  if (responsibility.isNotEmpty) {
+    final role = _friendlyWorkforceRole(agent.responsibility);
+    return role == 'Agent' ? responsibility : role;
+  }
+  final idName = _friendlyAgentRawName(agent.agentId);
+  if (idName.isNotEmpty && idName.toLowerCase() != 'agent') {
+    return idName;
+  }
+  return fallbackRole.trim().isEmpty ? 'Agent' : fallbackRole.trim();
+}
+
+String _friendlyAgentRawName(String raw) {
+  var value = raw.trim();
+  if (value.isEmpty) {
+    return '';
+  }
+  value = value.split(RegExp(r'[/\\]')).last;
+  if (RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  ).hasMatch(value)) {
+    return '';
+  }
+  value = value
+      .replaceAll(RegExp(r'^(team[_-]?)?agent[_-]?', caseSensitive: false), '')
+      .replaceAll(RegExp(r'[_-]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (value.isEmpty) {
+    return '';
+  }
+  return value.split(' ').where((part) => part.isNotEmpty).map((part) {
+    if (part.length <= 2 && RegExp(r'^\d+$').hasMatch(part)) {
+      return part;
+    }
+    return part.substring(0, 1).toUpperCase() + part.substring(1).toLowerCase();
+  }).join(' ');
+}
+
 bool _containsAny(String value, List<String> needles) {
   return needles.any(value.contains);
 }
@@ -2141,29 +2180,74 @@ _FriendlyAgentStatus _friendlyAgentStatus(
   }
 }
 
-String _friendlyStatusLabel(_FriendlyAgentStatus status) {
-  switch (status) {
-    case _FriendlyAgentStatus.working:
-      return 'Working';
-    case _FriendlyAgentStatus.waiting:
+String _friendlyAgentPanelStatusLabel(_FriendlyWorkforceAgentDisplay agent) {
+  if (agent.issue.trim().isNotEmpty ||
+      agent.status == _FriendlyAgentStatus.needsHelp) {
+    return 'Error';
+  }
+  switch (normalizeWorkforceStatus(agent.rawStatus)) {
+    case 'created':
+    case 'queued':
+    case 'pending':
+      return 'Starting';
+    case 'waiting':
+    case 'recovering':
       return 'Waiting';
-    case _FriendlyAgentStatus.done:
+    case 'running':
+    case 'working':
+    case 'in_progress':
+    case 'active':
+      return agent.assistantMessage.trim().isNotEmpty
+          ? 'Answering'
+          : 'Thinking';
+    case 'completed':
+    case 'complete':
+    case 'done':
+    case 'success':
       return 'Done';
-    case _FriendlyAgentStatus.needsHelp:
-      return 'Needs help';
-    case _FriendlyAgentStatus.unknown:
-      return 'Unknown';
+    case 'failed':
+    case 'error':
+      return 'Error';
+    case '':
+      return agent.status == _FriendlyAgentStatus.waiting
+          ? 'Starting'
+          : 'Unknown';
+    default:
+      switch (agent.status) {
+        case _FriendlyAgentStatus.working:
+          return agent.assistantMessage.trim().isNotEmpty
+              ? 'Answering'
+              : 'Thinking';
+        case _FriendlyAgentStatus.waiting:
+          return 'Waiting';
+        case _FriendlyAgentStatus.done:
+          return 'Done';
+        case _FriendlyAgentStatus.needsHelp:
+          return 'Error';
+        case _FriendlyAgentStatus.unknown:
+          return 'Unknown';
+      }
   }
 }
 
-String _friendlyAgentActivity(RuntimeWorkforceAgent agent) {
-  final issue = _agentIssueText(agent);
-  if (issue.isNotEmpty) {
-    return 'Hit a problem';
+String _friendlyAgentPanelStatusDetail(_FriendlyWorkforceAgentDisplay agent) {
+  final label = _friendlyAgentPanelStatusLabel(agent);
+  switch (label) {
+    case 'Starting':
+      return 'Starting up';
+    case 'Thinking':
+      return 'Thinking through the task';
+    case 'Answering':
+      return 'Answering now';
+    case 'Waiting':
+      return 'Waiting for its turn';
+    case 'Done':
+      return 'Done';
+    case 'Error':
+      return 'Needs attention';
+    default:
+      return 'Status unknown';
   }
-  final detail =
-      _agentActivityText(agent).replaceAll(RegExp(r'\s+'), ' ').trim();
-  return previewText(detail, max: 96);
 }
 
 String _friendlyWorkforceCountText({
@@ -2229,8 +2313,7 @@ String _agentIssueText(RuntimeWorkforceAgent agent) {
 }
 
 bool _agentHasInlineTrace(RuntimeWorkforceAgent agent) {
-  return agent.laneEvents.isNotEmpty ||
-      agent.conversation.isNotEmpty ||
+  return _assistantWorkforceMessages(agent).isNotEmpty ||
       _agentStatusTraceRows(agent).isNotEmpty;
 }
 
@@ -2238,12 +2321,6 @@ List<MapEntry<String, String>> _agentStatusTraceRows(
   RuntimeWorkforceAgent agent,
 ) {
   final issue = _agentIssueText(agent);
-  final latestEvent = agent.laneEvents.isEmpty
-      ? ''
-      : [
-          agent.laneEvents.last.displayTitle,
-          agent.laneEvents.last.displayDetail,
-        ].where((value) => value.trim().isNotEmpty).join(' — ');
   final route = [agent.provider, agent.model]
       .where((value) => value.trim().isNotEmpty)
       .join(' · ');
@@ -2256,7 +2333,6 @@ List<MapEntry<String, String>> _agentStatusTraceRows(
         normalizeWorkforceStatus(agent.derivedState) !=
             normalizeWorkforceStatus(agent.status))
       MapEntry('derived', agent.derivedState.trim()),
-    if (latestEvent.trim().isNotEmpty) MapEntry('last event', latestEvent),
     if (route.isNotEmpty) MapEntry('route', route),
     if (agent.outputFile.trim().isNotEmpty)
       MapEntry('result file', agent.outputFile.trim()),
@@ -2430,7 +2506,7 @@ class _WorkforceMonitorHeader extends StatelessWidget {
                 : tcGreen;
     return Row(
       children: [
-        Icon(Icons.groups_2_outlined, size: 14, color: color),
+        Icon(Icons.smart_toy_outlined, size: 14, color: color),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -2483,7 +2559,7 @@ class _WorkforceMonitorView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.groups_2_outlined,
+                Icons.smart_toy_outlined,
                 size: 34,
                 color: context.tcPalette.muted,
               ),
@@ -2521,13 +2597,14 @@ class _WorkforceMonitorView extends StatelessWidget {
         _FriendlyWorkforceSummaryCard(
           workforce: current,
           onStopTeam: onStopTurn,
+          showActivityRows: false,
         ),
         const SizedBox(height: 8),
         _WorkforceMonitorStats(summary: summary),
         const SizedBox(height: 8),
         for (final agent in summary.agents) ...[
-          _FriendlyTeamDetailRow(agent: agent),
-          const SizedBox(height: 8),
+          _WorkforceAgentCompactCard(agent: agent),
+          const SizedBox(height: 7),
         ],
       ],
     );
