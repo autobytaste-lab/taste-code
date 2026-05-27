@@ -352,10 +352,19 @@ func (b Builder) generateBundleFromAnalysis(analysis map[string]any, outputDir s
 		"defaultEnabled": true,
 		"permissions": []string{"read", "write"},
 		"tools": []map[string]any{{
-			"name": pluginName,
+			"name":        pluginName,
 			"description": "Local setup/status helper; the external MCP server provides the actual MCP tools declared in mcpServers.",
-			"inputSchema": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"status", "mcp_setup", "verify"}}},
-			"command": "./tools/" + driverName,
+			"inputSchema": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"action": map[string]any{
+						"type": "string",
+						"enum": []string{"status", "mcp_setup", "verify"},
+					},
+				},
+			},
+			"command":            "./tools/" + driverName,
 			"requiredPermission": "workspace-write",
 		}},
 		"mcpServers": map[string]any{},

@@ -121,6 +121,52 @@ func TestFetchProviderModelsForVMLXEndpoint(t *testing.T) {
 	}
 }
 
+// TestFetchProviderModelsForCodexEndpointIncludesClientVersion verifies Codex model listing
+// sends the client_version query parameter required by the backend on the first request.
+func TestFetchProviderModelsForCodexEndpointIncludesClientVersion(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "sk-should-not-be-used")
+	t.Setenv("TASTECODE_TEST_CODEX_TOKEN", "codex-token")
+	var gotPath string
+	var gotClientVersion string
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotClientVersion = r.URL.Query().Get("client_version")
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		if gotClientVersion == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"[{'type': 'missing', 'loc': ('query', 'client_version'), 'msg': 'Field required', 'input': None}]"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"gpt-5-codex"}]}`)
+	}))
+	defer server.Close()
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:          "codex",
+		BaseURL:       server.URL + "/backend-api/codex",
+		Auth:          "oauth",
+		OAuthProvider: "codex",
+		OAuthTokenEnv: "TASTECODE_TEST_CODEX_TOKEN",
+	}, 0)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if gotPath != "/backend-api/codex/models" {
+		t.Fatalf("models path = %q, want /backend-api/codex/models", gotPath)
+	}
+	if gotClientVersion != DefaultVMLXClientVersion {
+		t.Fatalf("client_version = %q, want %q", gotClientVersion, DefaultVMLXClientVersion)
+	}
+	if gotAuth != "Bearer codex-token" {
+		t.Fatalf("Authorization = %q, want Codex bearer token", gotAuth)
+	}
+	if len(models) != 1 || models[0] != "gpt-5-codex" {
+		t.Fatalf("models = %#v", models)
+	}
+}
+
 // TestCheckHealthForVMLXIncludesClientVersion verifies the behavior covered by check health
 // for vmlx includes client version.
 func TestCheckHealthForVMLXIncludesClientVersion(t *testing.T) {
