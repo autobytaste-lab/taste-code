@@ -72,6 +72,7 @@ part 'src/domain/presentation_helpers_terminal.dart';
 part 'src/domain/presentation_helpers_sidebar.dart';
 part 'src/data/runtime_models.dart';
 part 'src/data/runtime_models_chat.dart';
+part 'src/data/mobile_chat_history_manager.dart';
 part 'src/data/runtime_models_api.dart';
 part 'src/data/runtime_models_settings.dart';
 part 'src/data/runtime_models_plugins.dart';
