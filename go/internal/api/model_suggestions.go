@@ -196,7 +196,7 @@ func (c *Client) providerModelsEndpoint() string {
 	if c.usesLMStudioAPI() {
 		return lmStudioModelsEndpoint(base)
 	}
-	if c.usesVMLXAPI() || c.usesOpenAICodexBackend() {
+	if c.usesVMLXAPI() {
 		return endpointWithClientVersion(base + "/models")
 	}
 	if c.provider == config.ProviderAnthropic {

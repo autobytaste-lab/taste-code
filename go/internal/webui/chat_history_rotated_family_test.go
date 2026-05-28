@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -307,6 +308,13 @@ func TestChatHistoryAPILoadByRotatedIDReturnsCanonicalMergedConversation(t *test
 	canonical.Messages = []types.ConversationMessage{types.NewUserText("canonical load prompt")}
 	saveWebUITestSession(t, canonical, handle.Path)
 
+	olderRotated := sessionpkg.New().WithWorkspaceRoot(workspace)
+	olderRotated.SessionID = logicalID
+	olderRotated.CreatedAtMS = 1000
+	olderRotated.UpdatedAtMS = 2500
+	olderRotated.Messages = []types.ConversationMessage{types.NewUserText("older rotated load prompt")}
+	saveWebUITestSession(t, olderRotated, rotatedWebUITestPath(handle.Path, 1778559000000))
+
 	rotated := sessionpkg.New().WithWorkspaceRoot(workspace)
 	rotated.SessionID = logicalID
 	rotated.CreatedAtMS = 1000
@@ -329,8 +337,16 @@ func TestChatHistoryAPILoadByRotatedIDReturnsCanonicalMergedConversation(t *test
 	if body.ChatID != logicalID || body.SessionGroupID != logicalID {
 		t.Fatalf("loaded ids = %q/%q, want canonical %q", body.ChatID, body.SessionGroupID, logicalID)
 	}
-	if len(body.Messages) != 2 {
-		t.Fatalf("loaded messages = %d, want merged canonical+rotated messages: %#v", len(body.Messages), body.Messages)
+	if len(body.Messages) != 3 {
+		t.Fatalf("loaded messages = %d, want merged canonical+all rotated messages: %#v", len(body.Messages), body.Messages)
+	}
+	gotTexts := make([]string, 0, len(body.Messages))
+	for _, msg := range body.Messages {
+		gotTexts = append(gotTexts, msg.Text)
+	}
+	wantTexts := []string{"canonical load prompt", "older rotated load prompt", "rotated load prompt"}
+	if !reflect.DeepEqual(gotTexts, wantTexts) {
+		t.Fatalf("loaded message texts = %#v, want %#v", gotTexts, wantTexts)
 	}
 }
 

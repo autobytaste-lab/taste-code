@@ -109,11 +109,8 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 		return chatConversationResponse{}, false, err
 	}
 	var summary *persist.SessionSummary
-	for i := range sessions {
-		if canonicalChatHistoryID(sessions[i].ID) == logicalID {
-			summary = &sessions[i]
-			break
-		}
+	if selected, ok := selectChatHistoryConversationSummary(sessions, logicalID, s.activeChatHistorySessionID(workspaceRoot)); ok {
+		summary = &selected
 	}
 	if summary == nil {
 		return chatConversationResponse{}, false, nil
@@ -312,6 +309,54 @@ func coalesceChatHistorySummaries(summaries []persist.SessionSummary, activeSess
 		return chatHistorySummarySortLess(out[i], out[j])
 	})
 	return out
+}
+
+func selectChatHistoryConversationSummary(summaries []persist.SessionSummary, chatID string, activeSessionID string) (persist.SessionSummary, bool) {
+	logicalID := canonicalChatHistoryID(chatID)
+	if logicalID == "" {
+		return persist.SessionSummary{}, false
+	}
+	activeSessionID = canonicalChatHistoryID(activeSessionID)
+	var selected persist.SessionSummary
+	found := false
+	for _, summary := range summaries {
+		if canonicalChatHistoryID(summary.ID) != logicalID {
+			continue
+		}
+		summary.Active = summary.Active || (activeSessionID != "" && logicalID == activeSessionID)
+		if !found || chatHistorySummaryIsBetterForConversationLoad(summary, selected) {
+			selected = summary
+			found = true
+		}
+	}
+	return selected, found
+}
+
+func chatHistorySummaryIsBetterForConversationLoad(candidate persist.SessionSummary, existing persist.SessionSummary) bool {
+	if candidate.Active != existing.Active {
+		return candidate.Active
+	}
+	if candidate.ModifiedEpochMillis != existing.ModifiedEpochMillis {
+		return candidate.ModifiedEpochMillis > existing.ModifiedEpochMillis
+	}
+	if candidate.UpdatedAtMS != existing.UpdatedAtMS {
+		return candidate.UpdatedAtMS > existing.UpdatedAtMS
+	}
+	if candidate.MessageCount != existing.MessageCount {
+		return candidate.MessageCount > existing.MessageCount
+	}
+	candidateCanonical := summaryLooksCanonical(candidate)
+	existingCanonical := summaryLooksCanonical(existing)
+	if candidateCanonical != existingCanonical {
+		return candidateCanonical
+	}
+	if strings.TrimSpace(candidate.Preview) != "" && strings.TrimSpace(existing.Preview) == "" {
+		return true
+	}
+	if strings.TrimSpace(candidate.Title) != "" && strings.TrimSpace(existing.Title) == "" {
+		return true
+	}
+	return strings.TrimSpace(candidate.ID) > strings.TrimSpace(existing.ID)
 }
 
 func mergeChatHistoryFamilySummary(existing persist.SessionSummary, candidate persist.SessionSummary) persist.SessionSummary {

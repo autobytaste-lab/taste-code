@@ -350,6 +350,37 @@ func TestFetchProviderModelsForEndpointAcceptsHyphenatedAPIKeyAuth(t *testing.T)
 	}
 }
 
+func TestFetchProviderModelsForEndpointCodexDoesNotSendVMLXClientVersion(t *testing.T) {
+	var gotPath string
+	var gotClientVersion string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotClientVersion = r.URL.Query().Get("client_version")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"data":[{"id":"gpt-5.1-codex"}]}`))
+	}))
+	defer server.Close()
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:          "codex",
+		BaseURL:       server.URL,
+		Auth:          "oauth",
+		OAuthProvider: "codex",
+	}, time.Second)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if gotPath != "/models" {
+		t.Fatalf("path = %q, want /models", gotPath)
+	}
+	if gotClientVersion != "" {
+		t.Fatalf("client_version = %q, want empty for Codex model list", gotClientVersion)
+	}
+	if len(models) != 1 || models[0] != "gpt-5.1-codex" {
+		t.Fatalf("models = %#v, want [gpt-5.1-codex]", models)
+	}
+}
+
 func TestFetchProviderModelsForEndpointNormalizesChatCompletionsBaseURL(t *testing.T) {
 	var gotPath string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -3288,8 +3319,8 @@ func TestFetchProviderModelsForEndpointCodexUsesCodexBackendEvenWithOpenAIBaseUR
 		if r.URL.Path != "/models" {
 			t.Fatalf("path = %q, want /models", r.URL.Path)
 		}
-		if got := r.URL.Query().Get("client_version"); got == "" {
-			t.Fatalf("client_version query is missing from Codex model request")
+		if got := r.URL.Query().Get("client_version"); got != "" {
+			t.Fatalf("client_version = %q, want empty for Codex model request", got)
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer codex-token" {
 			t.Fatalf("Authorization = %q, want Codex bearer token", got)
