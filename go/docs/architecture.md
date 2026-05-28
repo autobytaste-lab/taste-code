@@ -1,6 +1,6 @@
 # TasteCode-Go Architecture
 
-Last updated: 2026-05-12
+Last updated: 2026-05-28
 
 ## 1. High-Level Overview
 
@@ -143,6 +143,7 @@ The Go runtime package is intentionally broader than a single chat loop: it is t
 - Agent/team/worker APIs live in the runtime because they need the same tool, permission, git, telemetry, and session semantics as ordinary turns.
 - Worker boot handling tracks trust gates, terminal observations, ready handshakes, prompt delivery, prompt replay after misdelivery, restarts, termination, and provider-degraded completion classification.
 - Team and lane code records lifecycle events (`started`, `green`, `merge_ready`, blockers), branch-lock intent, stale-base checks, and derived completion state for multi-agent work.
+- Team orchestration reports terminal transitions through both the durable work ledger and live monitor publishers. Failures publish summary and failed events; unrecovered-lane skips publish summary updates. This keeps Flutter/live team monitors, CLI status, and persisted orchestration state consistent even when a workflow phase fails before merge or report synthesis.
 - Cron/task registries provide process-local scheduling and background task metadata, with durable status mirrored through `internal/registry` where appropriate.
 
 **Recovery and diagnostics**
@@ -227,7 +228,11 @@ Shell command execution returns structured stdout/stderr/exit metadata. Non-zero
 
 ### `internal/skills/` and `plugins/*` — Bundled Workflow Surfaces
 - `internal/skills` loads local skill definitions and instructions for the `skill` tool.
-- `plugins/gsd` provides planning, roadmap, discovery, codebase mapping, website-copy, debug, and autonomous execution assets.
+- Bundled plugins are packaged as self-contained directories under `go/plugins/*` with a manifest, assets, optional local tool binary in `bin/`, optional install script, and optional plugin-declared MCP servers. The manifest is the host contract; Go implementations and generated command shims are packaging details.
+- `plugins/gsd` provides planning, roadmap, discovery, codebase mapping, website-copy, debug, and autonomous execution assets. Its local manifest tool now runs `./bin/gsd-tool`, and the plugin also declares a `gsd-mcp` stdio MCP server (`./bin/tastecode-gsd-mcp`) with content-length framing and smoke tests for status/list/search/load/run.
+- `plugins/superpower` provides bundled Superpowers skills and the Plugin MCP Builder workflow. Its local manifest tool now runs `./bin/superpower-tool`; the Go builder analyzes candidate MCP repositories, emits redacted provider reports, generates plugin bundles, validates static/live acceptance layers, and writes setup/status helper bundles that declare native MCP providers rather than duplicating provider tools locally.
+- `plugins/voice` provides voice workflow assets. Its local manifest tool runs `./bin/voice-tool`, and it declares a `voice-mcp` stdio MCP server (`./bin/tastecode-voice-mcp`) with list/search/load/plan/status tools.
+- `plugins/officeskills` exposes document, spreadsheet, presentation, Gmail, and inbox-triage skill assets through an Office Skills MCP server with content-length stdio framing; its status payload reports server/command/tool metadata and its run payload includes a prompt field suitable for direct task composition.
 - `plugins/video` provides short-form video planning plus local demo/reframe workflows; the runtime also exposes a built-in `video` tool surface for these flows.
 
 ### `internal/mcp/` — MCP (Model Context Protocol) Integration

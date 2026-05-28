@@ -157,9 +157,6 @@ func (c *Client) ProviderModels(ctx context.Context) ([]string, error) {
 // of applying process-level provider base URL overrides.
 func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.ProviderEndpointConfig, timeout time.Duration) ([]string, error) {
 	baseURL := strings.TrimSpace(endpoint.BaseURL)
-	if baseURL == "" {
-		return nil, fmt.Errorf("provider base URL is required")
-	}
 	provider, _ := providerFromEndpointType(endpoint.Type)
 	authSettings := clientAuthSettings{}
 	authSettings.mergeProvider(endpoint)
@@ -167,6 +164,12 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 	authSettings.inferLMStudioFromAlias(endpoint.Type)
 	authSettings.inferVMLXFromAlias(endpoint.Type)
 	authSettings.finalizeProviderDefaults()
+	if shouldUseOpenAICodexBackend(provider, baseURL, authSettings, &endpoint, nil) {
+		baseURL = openAICodexBackendBaseURL
+	}
+	if baseURL == "" {
+		return nil, fmt.Errorf("provider base URL is required")
+	}
 	if timeout <= 0 {
 		timeout = 8 * time.Second
 	}
@@ -476,6 +479,8 @@ func (c *Client) providerDisplayName() string {
 		return "DashScope"
 	case config.ProviderDeepSeek:
 		return "DeepSeek"
+	case config.ProviderZAI:
+		return "Z.ai"
 	default:
 		return c.provider.String()
 	}

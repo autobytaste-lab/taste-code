@@ -135,7 +135,7 @@
           }
         }
       },
-      "command": "./tools/superpower.py",
+      "command": "./bin/superpower-tool",
       "requiredPermission": "workspace-write"
     }
   ],

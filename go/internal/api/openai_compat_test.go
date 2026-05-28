@@ -26,6 +26,7 @@ func TestOpenAiCompatConfig(t *testing.T) {
 		{"openai", cfg.openai(), "OpenAI"},
 		{"dashscope", cfg.dashscope(), "DashScope"},
 		{"deepseek", cfg.deepseek(), "DeepSeek"},
+		{"zai", cfg.zai(), "Z.ai"},
 	}
 
 	for _, tt := range tests {
@@ -76,6 +77,20 @@ func TestOpenAiCompatConfig(t *testing.T) {
 	}
 	if deepseek.MaxRequestBodyBytes != DeepSeekMaxRequestBodyBytes {
 		t.Errorf("expected %d, got %d", DeepSeekMaxRequestBodyBytes, deepseek.MaxRequestBodyBytes)
+	}
+
+	zai := cfg.zai()
+	if zai.DefaultBaseURL != DefaultZAIBaseURL {
+		t.Errorf("expected %s, got %s", DefaultZAIBaseURL, zai.DefaultBaseURL)
+	}
+	if zai.APIKeyEnv != "ZAI_API_KEY" {
+		t.Errorf("expected ZAI_API_KEY, got %s", zai.APIKeyEnv)
+	}
+	if zai.BaseURLEnv != "ZAI_BASE_URL" {
+		t.Errorf("expected ZAI_BASE_URL, got %s", zai.BaseURLEnv)
+	}
+	if zai.MaxRequestBodyBytes != ZAIMaxRequestBodyBytes {
+		t.Errorf("expected %d, got %d", ZAIMaxRequestBodyBytes, zai.MaxRequestBodyBytes)
 	}
 }
 
@@ -204,6 +219,8 @@ func TestChatCompletionsEndpoint(t *testing.T) {
 		{"https://api.openai.com/v1", "https://api.openai.com/v1/chat/completions"},
 		{"https://api.openai.com/v1/", "https://api.openai.com/v1/chat/completions"},
 		{"https://api.openai.com/v1/chat/completions", "https://api.openai.com/v1/chat/completions"},
+		{DefaultZAIBaseURL, "https://api.z.ai/api/paas/v4/chat/completions"},
+		{"https://api.z.ai/api/paas/v4/chat/completions", "https://api.z.ai/api/paas/v4/chat/completions"},
 	}
 
 	for _, tt := range tests {

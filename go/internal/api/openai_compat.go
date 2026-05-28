@@ -22,12 +22,14 @@ const (
 	DefaultOpenAIBaseURL    = "https://api.openai.com/v1"
 	DefaultDashScopeBaseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 	DefaultDeepSeekBaseURL  = "https://api.deepseek.com"
+	DefaultZAIBaseURL       = "https://api.z.ai/api/paas/v4"
 
 	// Provider-specific request body size limits in bytes.
 	XAIMaxRequestBodyBytes       = 52_428_800  // 50MB
 	OpenAIMaxRequestBodyBytes    = 104_857_600 // 100MB
 	DashScopeMaxRequestBodyBytes = 6_291_456   // 6MB (observed limit)
 	DeepSeekMaxRequestBodyBytes  = 104_857_600 // no smaller provider-specific limit documented
+	ZAIMaxRequestBodyBytes       = 104_857_600 // no smaller provider-specific limit documented
 
 	DefaultInitialBackoff = time.Second
 	DefaultMaxBackoff     = 128 * time.Second
@@ -87,6 +89,17 @@ func (c *OpenAiCompatConfig) deepseek() OpenAiCompatConfig {
 		BaseURLEnv:          "DEEPSEEK_BASE_URL",
 		DefaultBaseURL:      DefaultDeepSeekBaseURL,
 		MaxRequestBodyBytes: DeepSeekMaxRequestBodyBytes,
+	}
+}
+
+// OpenAiCompatConfig.zai implements the zai operation for the OpenAiCompatConfig receiver.
+func (c *OpenAiCompatConfig) zai() OpenAiCompatConfig {
+	return OpenAiCompatConfig{
+		ProviderName:        "Z.ai",
+		APIKeyEnv:           "ZAI_API_KEY",
+		BaseURLEnv:          "ZAI_BASE_URL",
+		DefaultBaseURL:      DefaultZAIBaseURL,
+		MaxRequestBodyBytes: ZAIMaxRequestBodyBytes,
 	}
 }
 

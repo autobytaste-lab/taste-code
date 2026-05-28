@@ -276,8 +276,77 @@
           }
         }
       },
-      "command": "./tools/voice.py",
+      "command": "./bin/voice-tool",
       "requiredPermission": "workspace-write"
     }
-  ]
+  ],
+  "mcpServers": {
+    "voice-mcp": {
+      "transport": "stdio",
+      "command": "./bin/tastecode-voice-mcp",
+      "args": [],
+      "stdio_framing": "content-length",
+      "smokeTests": [
+        {
+          "name": "status",
+          "tool": "voice_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "list",
+          "tool": "voice_list",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "search",
+          "tool": "voice_search",
+          "input": {
+            "query": "tts",
+            "max_results": 2
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "plan",
+          "tool": "voice_plan",
+          "input": {
+            "objective": "smoke test voice workflow"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "assets",
+        "planning"
+      ],
+      "toolsets": [
+        {
+          "name": "assets",
+          "description": "List, search, and load bundled Voice workflow assets.",
+          "default": true
+        },
+        {
+          "name": "planning",
+          "description": "Plan transcription, translation, TTS, cloning, dubbing, separation, and audio extraction workflows.",
+          "default": true
+        }
+      ]
+    }
+  }
 }

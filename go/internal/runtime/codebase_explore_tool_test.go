@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,8 +60,32 @@ func TestCodebaseExplorePathScope(t *testing.T) {
 	}
 }
 
-// TestToolExecutorCodebaseExploreUsesWorkspaceRootAndAlias verifies the behavior covered by
-// tool executor codebase explore uses workspace root and alias.
+// TestCodebaseExplorePathScopeBypassesWorkspaceInventoryLimit verifies explicit scopes are
+// inventoried even when the workspace-wide file walk reaches its cap before that scope.
+func TestCodebaseExplorePathScopeBypassesWorkspaceInventoryLimit(t *testing.T) {
+	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
+	root := t.TempDir()
+	for i := 0; i < 2005; i++ {
+		writeExploreTestFile(t, root, filepath.ToSlash(filepath.Join("aaa", fmt.Sprintf("file%04d.go", i))), "package aaa\n")
+	}
+	writeExploreTestFile(t, root, "zzz/scoped/service.go", "package scoped\n\nfunc RunService() {}\n")
+	writeExploreTestFile(t, root, "zzz/scoped/service_test.go", "package scoped\n\nimport \"testing\"\n\nfunc TestRunService(t *testing.T) {}\n")
+
+	output := runCodebaseExploreTestTool(t, root, `{"paths":["zzz/scoped"],"objective":"scoped service","max_files":10}`)
+	if output.Coverage.FileCount != 2 {
+		t.Fatalf("scoped file count = %d, want 2; output=%+v", output.Coverage.FileCount, output.Coverage)
+	}
+	if output.Coverage.ScannedFileCount < 2002 {
+		t.Fatalf("scanned file count = %d, want capped inventory plus scoped files", output.Coverage.ScannedFileCount)
+	}
+	if !exploreReadsContain(output.RecommendedReads, "zzz/scoped/service.go") {
+		t.Fatalf("recommended reads missing scoped service beyond inventory cap: %#v", output.RecommendedReads)
+	}
+	if len(output.Warnings) > 0 && exploreStringSliceContains(output.Warnings, "Path scope matched no inventoried files.") {
+		t.Fatalf("unexpected no-match warning for scoped path beyond inventory cap: %#v", output.Warnings)
+	}
+}
+
 func TestToolExecutorCodebaseExploreUsesWorkspaceRootAndAlias(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()

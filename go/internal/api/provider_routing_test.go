@@ -16,6 +16,7 @@ func TestProviderKindString(t *testing.T) {
 		{ProviderXAI, "xai"},
 		{ProviderOpenAI, "openai"},
 		{ProviderDeepSeek, "deepseek"},
+		{ProviderZAI, "zai"},
 		{ProviderKind(99), "unknown"},
 	}
 
@@ -45,6 +46,8 @@ func TestResolveModelAliasRouting(t *testing.T) {
 		{"grok-2", "grok-2"},
 		{"kimi", "kimi-k2.5"},
 		{"deepseek", "deepseek-chat"},
+		{"zai", "glm-4.5"},
+		{"glm", "glm-4.5"},
 		// No alias — returns trimmed input
 		{"claude-opus-4-6", "claude-opus-4-6"},
 		{"  gpt-4  ", "gpt-4"}, // trims whitespace
@@ -77,6 +80,9 @@ func TestMetadataForModel(t *testing.T) {
 		{"kimi prefix", "kimi/k2.5", ProviderOpenAI},
 		{"deepseek v4 pro", "deepseek-chat", ProviderDeepSeek},
 		{"deepseek prefix", "deepseek/reasoner", ProviderDeepSeek},
+		{"zai alias", "zai", ProviderZAI},
+		{"zai prefix", "zai/glm-4.5", ProviderZAI},
+		{"glm model", "glm-4.5", ProviderZAI},
 	}
 
 	for _, tt := range tests {
@@ -216,6 +222,7 @@ func TestMaxTokensForModel(t *testing.T) {
 		{"grok-3", 64000},
 		{"qwopus3.6-27B-v1-preview", 16000},
 		{"deepseek-chat", 64000},
+		{"glm-4.5", 64000},
 		{"unknown-model", 64000}, // default
 	}
 
@@ -259,6 +266,7 @@ func TestGetModelTokenLimit(t *testing.T) {
 		{"qwopus3.6-27B-v1-preview", 16000, 256000, true},
 		{"openai/qwopus3.6-27b-v1-preview", 16000, 256000, true},
 		{"vmlx/qwopus3.6-27b-v1-preview", 16000, 256000, true},
+		{"glm-4.5", 64000, 128000, true},
 		{"unknown-model", 0, 0, false},
 	}
 

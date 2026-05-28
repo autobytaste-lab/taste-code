@@ -19,13 +19,20 @@ const defaultSkillName = "tastecode-plugin-mcp-builder"
 // sending action-specific fields while the Go implementation grows to full
 // parity.
 type Request struct {
-	Action      string         `json:"action,omitempty"`
-	Skill       string         `json:"skill,omitempty"`
-	Name        string         `json:"name,omitempty"`
-	Query       string         `json:"query,omitempty"`
-	Prompt      string         `json:"prompt,omitempty"`
-	Instruction string         `json:"instruction,omitempty"`
-	Input       map[string]any `json:"input,omitempty"`
+	Action       string         `json:"action,omitempty"`
+	Skill        string         `json:"skill,omitempty"`
+	Name         string         `json:"name,omitempty"`
+	Query        string         `json:"query,omitempty"`
+	Prompt       string         `json:"prompt,omitempty"`
+	Instruction  string         `json:"instruction,omitempty"`
+	RepoURL      string         `json:"repo_url,omitempty"`
+	OutputDir    string         `json:"output_dir,omitempty"`
+	RunID        string         `json:"run_id,omitempty"`
+	AnalysisPath string         `json:"analysis_path,omitempty"`
+	PluginPath   string         `json:"plugin_path,omitempty"`
+	Live         bool           `json:"live,omitempty"`
+	Bundle       bool           `json:"bundle,omitempty"`
+	Input        map[string]any `json:"input,omitempty"`
 }
 
 type response map[string]any

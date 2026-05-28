@@ -19,6 +19,7 @@ const (
 	maxCodebaseExploreFiles        = 50
 	maxCodebaseExploreRisks        = 20
 	maxCodebaseExploreSnippetChars = 1800
+	maxCodebaseExploreScopeFiles   = 10000
 )
 
 type codebaseExploreInput struct {
@@ -162,6 +163,21 @@ func handleCodebaseExploreWithRoot(ctx context.Context, input string, defaultRoo
 			message = warning.Job + ": " + message
 		}
 		warnings = append(warnings, message)
+	}
+
+	scopedFiles, scopedWarnings := inventoryCodebaseExploreScopes(ctx, root, scopes, maxCodebaseExploreScopeFiles)
+	warnings = append(warnings, scopedWarnings...)
+	existingFilePaths := exploreFilePathSet(snapshot.Files)
+	snapshot.Files = mergeExploreFileInfos(snapshot.Files, scopedFiles)
+	snapshot.Tests = mergeExploreTestInfos(snapshot.Tests, testsFromExploreFiles(scopedFiles))
+	for _, file := range scopedFiles {
+		rel := filepath.ToSlash(file.Path)
+		if existingFilePaths[rel] {
+			continue
+		}
+		if file.Language != "" {
+			snapshot.Languages[file.Language]++
+		}
 	}
 
 	filteredFiles := filterExploreFiles(snapshot.Files, scopes)
@@ -342,6 +358,163 @@ func filterExploreFiles(files []explorer.FileInfo, scopes []string) []explorer.F
 		}
 	}
 	return filtered
+}
+
+// inventoryCodebaseExploreScopes inventories explicit path scopes independently from the general
+// workspace inventory so scoped paths are covered even when the workspace-wide file cap is reached
+// before those paths are walked.
+func inventoryCodebaseExploreScopes(ctx context.Context, root string, scopes []string, limit int) ([]explorer.FileInfo, []string) {
+	if len(scopes) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = maxCodebaseExploreScopeFiles
+	}
+	seen := map[string]bool{}
+	var files []explorer.FileInfo
+	var warnings []string
+	for _, scope := range scopes {
+		if len(files) >= limit {
+			warnings = append(warnings, fmt.Sprintf("Scoped inventory reached file limit (%d); remaining scoped files were not scanned.", limit))
+			break
+		}
+		relScope := filepath.ToSlash(strings.TrimPrefix(filepath.Clean(scope), "./"))
+		if relScope == "" || relScope == "." || strings.HasPrefix(relScope, "../") {
+			continue
+		}
+		abs := filepath.Join(root, filepath.FromSlash(relScope))
+		info, err := os.Stat(abs)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("Path scope %q is not accessible: %v.", relScope, err))
+			continue
+		}
+		if !info.IsDir() {
+			if !info.Mode().IsRegular() || explorer.ShouldSkipFile(filepath.Base(abs)) {
+				continue
+			}
+			file := codebaseExploreFileInfo(relScope, info)
+			if !seen[file.Path] {
+				seen[file.Path] = true
+				files = append(files, file)
+			}
+			continue
+		}
+		err = filepath.WalkDir(abs, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			default:
+			}
+			if path == abs {
+				return nil
+			}
+			name := entry.Name()
+			if entry.IsDir() && explorer.ShouldSkipDir(name) {
+				return filepath.SkipDir
+			}
+			if entry.IsDir() || explorer.ShouldSkipFile(name) {
+				return nil
+			}
+			info, err := entry.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil
+			}
+			rel = filepath.ToSlash(rel)
+			if seen[rel] {
+				return nil
+			}
+			seen[rel] = true
+			files = append(files, codebaseExploreFileInfo(rel, info))
+			if len(files) >= limit {
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if err != nil && ctx.Err() == nil {
+			warnings = append(warnings, fmt.Sprintf("Scoped inventory for %q completed with partial results: %v.", relScope, err))
+		}
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	return files, warnings
+}
+
+// codebaseExploreFileInfo builds a file inventory record for a scoped path.
+func codebaseExploreFileInfo(rel string, info os.FileInfo) explorer.FileInfo {
+	rel = filepath.ToSlash(rel)
+	return explorer.FileInfo{Path: rel, Size: info.Size(), ModTime: info.ModTime(), Language: explorer.LanguageForPath(rel)}
+}
+
+// exploreFilePathSet returns normalized file paths present in an inventory slice.
+func exploreFilePathSet(files []explorer.FileInfo) map[string]bool {
+	set := map[string]bool{}
+	for _, file := range files {
+		set[filepath.ToSlash(file.Path)] = true
+	}
+	return set
+}
+
+// mergeExploreFileInfos returns the union of file inventory entries keyed by normalized path.
+func mergeExploreFileInfos(base []explorer.FileInfo, extra []explorer.FileInfo) []explorer.FileInfo {
+	if len(extra) == 0 {
+		return base
+	}
+	merged := append([]explorer.FileInfo(nil), base...)
+	seen := map[string]bool{}
+	for _, file := range merged {
+		seen[filepath.ToSlash(file.Path)] = true
+	}
+	for _, file := range extra {
+		rel := filepath.ToSlash(file.Path)
+		if seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		file.Path = rel
+		merged = append(merged, file)
+	}
+	sort.Slice(merged, func(i, j int) bool { return merged[i].Path < merged[j].Path })
+	return merged
+}
+
+// testsFromExploreFiles derives test evidence for scoped files added after the general inventory.
+func testsFromExploreFiles(files []explorer.FileInfo) []explorer.TestInfo {
+	var tests []explorer.TestInfo
+	for _, file := range files {
+		if strings.HasSuffix(filepath.ToSlash(file.Path), "_test.go") {
+			tests = append(tests, explorer.TestInfo{Path: filepath.ToSlash(file.Path), Kind: "go"})
+		}
+	}
+	return tests
+}
+
+// mergeExploreTestInfos returns the union of test inventory entries keyed by normalized path.
+func mergeExploreTestInfos(base []explorer.TestInfo, extra []explorer.TestInfo) []explorer.TestInfo {
+	if len(extra) == 0 {
+		return base
+	}
+	merged := append([]explorer.TestInfo(nil), base...)
+	seen := map[string]bool{}
+	for _, test := range merged {
+		seen[filepath.ToSlash(test.Path)] = true
+	}
+	for _, test := range extra {
+		rel := filepath.ToSlash(test.Path)
+		if seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		test.Path = rel
+		merged = append(merged, test)
+	}
+	sort.Slice(merged, func(i, j int) bool { return merged[i].Path < merged[j].Path })
+	return merged
 }
 
 // buildCodebaseExploreCoverage implements the build codebase explore coverage operation.

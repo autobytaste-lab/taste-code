@@ -21,11 +21,11 @@ import (
 )
 
 var builderActions = map[string]bool{
-	"plugin_mcp_analyze_repo":     true,
-	"plugin_mcp_generate_bundle":  true,
-	"plugin_mcp_acceptance":       true,
-	"plugin_mcp_build":            true,
-	"plugin_mcp_status":           true,
+	"plugin_mcp_analyze_repo":    true,
+	"plugin_mcp_generate_bundle": true,
+	"plugin_mcp_acceptance":      true,
+	"plugin_mcp_build":           true,
+	"plugin_mcp_status":          true,
 }
 
 type Builder struct {
@@ -85,9 +85,9 @@ func (b Builder) ensureDirs() error {
 func (b Builder) status() map[string]any {
 	_ = b.ensureDirs()
 	return map[string]any{
-		"state": "ready",
-		"root": b.root(),
-		"runs": b.recentRuns(),
+		"state":   "ready",
+		"root":    b.root(),
+		"runs":    b.recentRuns(),
 		"actions": []string{"plugin_mcp_analyze_repo", "plugin_mcp_generate_bundle", "plugin_mcp_acceptance", "plugin_mcp_build", "plugin_mcp_status"},
 	}
 }
@@ -312,13 +312,13 @@ func (b Builder) analyzeSourceTree(root string) map[string]any {
 		evidence = evidence[:20]
 	}
 	return map[string]any{
-		"strategy":                 strategy,
-		"confidence":               confidence,
-		"detected_runtime":         runtime,
-		"evidence":                 evidence,
-		"recommended_command":      command,
-		"required_secrets":         requiredSecrets,
-		"recommended_smoke_tests":  smoke,
+		"strategy":                strategy,
+		"confidence":              confidence,
+		"detected_runtime":        runtime,
+		"evidence":                evidence,
+		"recommended_command":     command,
+		"required_secrets":        requiredSecrets,
+		"recommended_smoke_tests": smoke,
 	}
 }
 
@@ -346,11 +346,11 @@ func (b Builder) generateBundleFromAnalysis(analysis map[string]any, outputDir s
 	}
 	driverName := strings.ReplaceAll(pluginName, "-", "_") + ".py"
 	manifest := map[string]any{
-		"name": pluginName,
-		"version": "0.1.0",
-		"description": fmt.Sprintf("Generated Plugin MCP setup/status wrapper for %s; MCP-provided tools come from declared mcpServers.", stringField(analysis, "repo_url")),
+		"name":           pluginName,
+		"version":        "0.1.0",
+		"description":    fmt.Sprintf("Generated Plugin MCP setup/status wrapper for %s; MCP-provided tools come from declared mcpServers.", stringField(analysis, "repo_url")),
 		"defaultEnabled": true,
-		"permissions": []string{"read", "write"},
+		"permissions":    []string{"read", "write"},
 		"tools": []map[string]any{{
 			"name":        pluginName,
 			"description": "Local setup/status helper; the external MCP server provides the actual MCP tools declared in mcpServers.",
@@ -447,10 +447,10 @@ func (b Builder) providerReportFromAnalysis(analysis map[string]any, live bool) 
 	serverName := mcpServerNameForAnalysis(analysis)
 	server := mcpServerConfigForAnalysis(analysis)
 	report := map[string]any{
-		"run_id": stringField(analysis, "run_id"),
-		"repo_url": stringField(analysis, "repo_url"),
+		"run_id":     stringField(analysis, "run_id"),
+		"repo_url":   stringField(analysis, "repo_url"),
 		"commit_sha": stringField(analysis, "commit_sha"),
-		"provider": map[string]any{"name": pluginNameFromAnalysis(analysis), "server_name": serverName, "strategy": stringField(analysis, "strategy"), "confidence": stringField(analysis, "confidence"), "discovery": discoverySnippets(analysis)},
+		"provider":   map[string]any{"name": pluginNameFromAnalysis(analysis), "server_name": serverName, "strategy": stringField(analysis, "strategy"), "confidence": stringField(analysis, "confidence"), "discovery": discoverySnippets(analysis)},
 		"mcp_server": server,
 	}
 	rawRecovery := []string{"Pass live=true after required dependencies and secrets are available."}
@@ -539,28 +539,52 @@ func (b Builder) rawMCPListTools(executable string, args []string, cwd string) e
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Dir = cwd
 	stdin, err := cmd.StdinPipe()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	stdout, err := cmd.StdoutPipe()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil { return err }
-	defer func(){ _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc":"2.0","id":1,"method":"initialize","params":map[string]any{}}); err != nil { return err }
-	if _, err := readMCPResponse(stdout); err != nil { return fmt.Errorf("initialize failed: %w stderr=%s", err, stderr.String()) }
-	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc":"2.0","method":"notifications/initialized","params":map[string]any{}}); err != nil { return err }
-	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc":"2.0","id":2,"method":"tools/list","params":map[string]any{}}); err != nil { return err }
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}}); err != nil {
+		return err
+	}
+	if _, err := readMCPResponse(stdout); err != nil {
+		return fmt.Errorf("initialize failed: %w stderr=%s", err, stderr.String())
+	}
+	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized", "params": map[string]any{}}); err != nil {
+		return err
+	}
+	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": map[string]any{}}); err != nil {
+		return err
+	}
 	resp, err := readMCPResponse(stdout)
-	if err != nil { return fmt.Errorf("tools/list failed: %w stderr=%s", err, stderr.String()) }
-	if _, ok := resp["error"]; ok { return fmt.Errorf("tools/list returned error: %v", resp["error"]) }
+	if err != nil {
+		return fmt.Errorf("tools/list failed: %w stderr=%s", err, stderr.String())
+	}
+	if _, ok := resp["error"]; ok {
+		return fmt.Errorf("tools/list returned error: %v", resp["error"])
+	}
 	return nil
 }
 
 func supportedRepoURL(raw string) bool {
 	parsed, err := url.Parse(raw)
-	if err != nil { return false }
-	if parsed.Scheme == "file" { return parsed.Path != "" }
-	if parsed.Scheme != "https" { return false }
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme == "file" {
+		return parsed.Path != ""
+	}
+	if parsed.Scheme != "https" {
+		return false
+	}
 	host := strings.ToLower(parsed.Host)
 	return (host == "github.com" || host == "www.github.com") && strings.Count(parsed.Path, "/") >= 2
 }
@@ -568,15 +592,21 @@ func supportedRepoURL(raw string) bool {
 func safeID(value string) string {
 	slug := regexp.MustCompile(`[^a-zA-Z0-9_.-]+`).ReplaceAllString(strings.ToLower(strings.TrimSpace(value)), "-")
 	slug = strings.Trim(slug, "-.")
-	if slug == "" { slug = "repo" }
-	if len(slug) > 48 { slug = slug[:48] }
+	if slug == "" {
+		slug = "repo"
+	}
+	if len(slug) > 48 {
+		slug = slug[:48]
+	}
 	return slug + "-" + shortHash(value, 12)
 }
 
 func shortHash(value string, n int) string {
 	sum := sha256.Sum256([]byte(value))
 	out := hex.EncodeToString(sum[:])
-	if n > len(out) { n = len(out) }
+	if n > len(out) {
+		n = len(out)
+	}
 	return out[:n]
 }
 
@@ -586,91 +616,169 @@ func runGit(cwd string, args ...string) error {
 }
 func runGitOutput(cwd string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
-	if cwd != "" { cmd.Dir = cwd }
+	if cwd != "" {
+		cmd.Dir = cwd
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil { return "", fmt.Errorf("%s", strings.TrimSpace(stderr.String())) }
+	if err != nil {
+		return "", fmt.Errorf("%s", strings.TrimSpace(stderr.String()))
+	}
 	return string(out), nil
 }
 
 func copyDir(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		rel, err := filepath.Rel(src, path)
-		if err != nil { return err }
-		if rel == "." { return os.MkdirAll(dst, 0o755) }
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return os.MkdirAll(dst, 0o755)
+		}
 		target := filepath.Join(dst, rel)
-		if d.IsDir() { return os.MkdirAll(target, 0o755) }
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
 		data, err := os.ReadFile(path)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		info, err := d.Info()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		return os.WriteFile(target, data, info.Mode())
 	})
 }
 
 func detectRuntime(root string) string {
-	if fileExists(filepath.Join(root, "package.json")) { return "node" }
-	if fileExists(filepath.Join(root, "pyproject.toml")) || len(glob(filepath.Join(root, "*.py"))) > 0 { return "python" }
-	if fileExists(filepath.Join(root, "go.mod")) { return "go" }
-	if fileExists(filepath.Join(root, "Cargo.toml")) { return "rust" }
+	if fileExists(filepath.Join(root, "package.json")) {
+		return "node"
+	}
+	if fileExists(filepath.Join(root, "pyproject.toml")) || len(glob(filepath.Join(root, "*.py"))) > 0 {
+		return "python"
+	}
+	if fileExists(filepath.Join(root, "go.mod")) {
+		return "go"
+	}
+	if fileExists(filepath.Join(root, "Cargo.toml")) {
+		return "rust"
+	}
 	return "unknown"
 }
 func glob(pattern string) []string { matches, _ := filepath.Glob(pattern); return matches }
-func fileExists(path string) bool { st, err := os.Stat(path); return err == nil && !st.IsDir() }
+func fileExists(path string) bool  { st, err := os.Stat(path); return err == nil && !st.IsDir() }
 
 func iterSourceFiles(root string) []string {
-	allowed := map[string]bool{".md":true,".txt":true,".json":true,".toml":true,".py":true,".js":true,".ts":true,".yaml":true,".yml":true,".env":true,".example":true}
-	special := map[string]bool{"package.json":true,"pyproject.toml":true,"go.mod":true,"Cargo.toml":true,"Dockerfile":true,"docker-compose.yml":true}
+	allowed := map[string]bool{".md": true, ".txt": true, ".json": true, ".toml": true, ".py": true, ".js": true, ".ts": true, ".yaml": true, ".yml": true, ".env": true, ".example": true}
+	special := map[string]bool{"package.json": true, "pyproject.toml": true, "go.mod": true, "Cargo.toml": true, "Dockerfile": true, "docker-compose.yml": true}
 	var files []string
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || len(files) >= 300 { return nil }
-		if d.IsDir() {
-			if d.Name() == ".git" { return filepath.SkipDir }
+		if err != nil || len(files) >= 300 {
 			return nil
 		}
-		if special[d.Name()] || allowed[filepath.Ext(path)] { files = append(files, path) }
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if special[d.Name()] || allowed[filepath.Ext(path)] {
+			files = append(files, path)
+		}
 		return nil
 	})
 	return files
 }
-func readLimited(path string, limit int) string { data, err := os.ReadFile(path); if err != nil { return "" }; if len(data)>limit { data=data[:limit] }; return string(data) }
-func containsAny(text string, tokens []string) bool { for _, token := range tokens { if strings.Contains(text, token) { return true } }; return false }
-func evidenceItem(root, path, kind, snippet string) map[string]string { rel,_ := filepath.Rel(root,path); if len(snippet)>240 { snippet=snippet[:240] }; return map[string]string{"kind":kind,"path":rel,"snippet":strings.TrimSpace(snippet)} }
+func readLimited(path string, limit int) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	if len(data) > limit {
+		data = data[:limit]
+	}
+	return string(data)
+}
+func containsAny(text string, tokens []string) bool {
+	for _, token := range tokens {
+		if strings.Contains(text, token) {
+			return true
+		}
+	}
+	return false
+}
+func evidenceItem(root, path, kind, snippet string) map[string]string {
+	rel, _ := filepath.Rel(root, path)
+	if len(snippet) > 240 {
+		snippet = snippet[:240]
+	}
+	return map[string]string{"kind": kind, "path": rel, "snippet": strings.TrimSpace(snippet)}
+}
 
 func recommendedCommand(root, runtime string, native bool) []string {
 	switch runtime {
 	case "node":
-		if native && fileExists(filepath.Join(root,"server.js")) { return []string{"node","server.js"} }
-		if strings.Contains(readLimited(filepath.Join(root,"package.json"),12000), `"start"`) { return []string{"npm","start"} }
-		if fileExists(filepath.Join(root,"server.js")) { return []string{"node","server.js"} }
-		return []string{"npm","run","start"}
+		if native && fileExists(filepath.Join(root, "server.js")) {
+			return []string{"node", "server.js"}
+		}
+		if strings.Contains(readLimited(filepath.Join(root, "package.json"), 12000), `"start"`) {
+			return []string{"npm", "start"}
+		}
+		if fileExists(filepath.Join(root, "server.js")) {
+			return []string{"node", "server.js"}
+		}
+		return []string{"npm", "run", "start"}
 	case "python":
-		if native { for _, c := range []string{"server.py","main.py","mcp_server.py"} { if fileExists(filepath.Join(root,c)) { return []string{"python3", c} } } }
-		return []string{"python3","-m","pip","install","-e","."}
-	case "go": return []string{"go","run","."}
+		if native {
+			for _, c := range []string{"server.py", "main.py", "mcp_server.py"} {
+				if fileExists(filepath.Join(root, c)) {
+					return []string{"python3", c}
+				}
+			}
+		}
+		return []string{"python3", "-m", "pip", "install", "-e", "."}
+	case "go":
+		return []string{"go", "run", "."}
 	}
 	return []string{}
 }
 
 func pluginNameFromAnalysis(analysis map[string]any) string {
-	name := filepath.Base(stringField(analysis,"clone_path"))
-	if parsed, err := url.Parse(stringField(analysis,"repo_url")); err == nil && parsed.Path != "" { name = strings.TrimSuffix(filepath.Base(parsed.Path), ".git") }
-	name = regexp.MustCompile(`[^a-z0-9-]+`).ReplaceAllString(strings.ReplaceAll(strings.ToLower(name),"_","-"), "-")
-	name = strings.Trim(name,"-")
-	if name == "" { return "plugin-mcp" }
+	name := filepath.Base(stringField(analysis, "clone_path"))
+	if parsed, err := url.Parse(stringField(analysis, "repo_url")); err == nil && parsed.Path != "" {
+		name = strings.TrimSuffix(filepath.Base(parsed.Path), ".git")
+	}
+	name = regexp.MustCompile(`[^a-z0-9-]+`).ReplaceAllString(strings.ReplaceAll(strings.ToLower(name), "_", "-"), "-")
+	name = strings.Trim(name, "-")
+	if name == "" {
+		return "plugin-mcp"
+	}
 	return name
 }
-func mcpServerNameForAnalysis(a map[string]any) string { return pluginNameFromAnalysis(a)+"-mcp" }
-func serverCommandForAnalysis(a map[string]any) (string, []string) { cmd := stringSlice(a["recommended_command"]); if len(cmd)==0 { return "", nil }; return cmd[0], cmd[1:] }
-func mcpServerConfigForAnalysis(a map[string]any) map[string]any {
-	cmd,args := serverCommandForAnalysis(a)
-	smoke := anySlice(a["recommended_smoke_tests"])
-	if len(smoke)==0 { smoke=[]any{map[string]any{"name":"list-tools","tool":"__list_tools","input":map[string]any{},"expect":map[string]any{"success":true,"nonEmpty":true}}} }
-	return map[string]any{"transport":"stdio","command":cmd,"args":args,"smokeTests":smoke}
+func mcpServerNameForAnalysis(a map[string]any) string { return pluginNameFromAnalysis(a) + "-mcp" }
+func serverCommandForAnalysis(a map[string]any) (string, []string) {
+	cmd := stringSlice(a["recommended_command"])
+	if len(cmd) == 0 {
+		return "", nil
+	}
+	return cmd[0], cmd[1:]
 }
-func setupDriverContent(pluginName string) string { return fmt.Sprintf(`#!/usr/bin/env python3
+func mcpServerConfigForAnalysis(a map[string]any) map[string]any {
+	cmd, args := serverCommandForAnalysis(a)
+	smoke := anySlice(a["recommended_smoke_tests"])
+	if len(smoke) == 0 {
+		smoke = []any{map[string]any{"name": "list-tools", "tool": "__list_tools", "input": map[string]any{}, "expect": map[string]any{"success": true, "nonEmpty": true}}}
+	}
+	return map[string]any{"transport": "stdio", "command": cmd, "args": args, "smokeTests": smoke}
+}
+func setupDriverContent(pluginName string) string {
+	return fmt.Sprintf(`#!/usr/bin/env python3
 from __future__ import annotations
 import json, sys
 PLUGIN_NAME = %q
@@ -682,28 +790,234 @@ if action in {"status", "mcp_setup", "verify"}:
 else:
     print(json.dumps({"ok": False, "error": f"unknown action: {action}"}, indent=2))
     sys.exit(1)
-`, pluginName) }
+`, pluginName)
+}
 
-func layer(state string, checks, errs, recovery []string) layerReport { if checks==nil { checks=[]string{} }; if errs==nil { errs=[]string{} }; if recovery==nil { recovery=[]string{} }; return layerReport{state,checks,errs,recovery} }
-func stateFromLayers(layers map[string]any) string { state:="ready"; for _, v := range layers { var s string; switch x:=v.(type){case layerReport: s=x.State; case map[string]any: s=stringField(x,"state")}; if s=="failed" { return "failed" }; if s=="blocked" { state="blocked" } else if (s=="degraded"||s=="skipped") && state=="ready" { state="degraded" } }; return state }
-func layerState(layers map[string]any, name string) string { if l,ok:=layers[name].(layerReport); ok { return l.State }; if m,ok:=layers[name].(map[string]any); ok { return stringField(m,"state") }; return "" }
+func layer(state string, checks, errs, recovery []string) layerReport {
+	if checks == nil {
+		checks = []string{}
+	}
+	if errs == nil {
+		errs = []string{}
+	}
+	if recovery == nil {
+		recovery = []string{}
+	}
+	return layerReport{state, checks, errs, recovery}
+}
+func stateFromLayers(layers map[string]any) string {
+	state := "ready"
+	for _, v := range layers {
+		var s string
+		switch x := v.(type) {
+		case layerReport:
+			s = x.State
+		case map[string]any:
+			s = stringField(x, "state")
+		}
+		if s == "failed" {
+			return "failed"
+		}
+		if s == "blocked" {
+			state = "blocked"
+		} else if (s == "degraded" || s == "skipped") && state == "ready" {
+			state = "degraded"
+		}
+	}
+	return state
+}
+func layerState(layers map[string]any, name string) string {
+	if l, ok := layers[name].(layerReport); ok {
+		return l.State
+	}
+	if m, ok := layers[name].(map[string]any); ok {
+		return stringField(m, "state")
+	}
+	return ""
+}
 
-func providerStaticAcceptance(report map[string]any) layerReport { server := mapField(report,"mcp_server"); checks:=[]string{}; errs:=[]string{}; if mapField(report,"provider")["strategy"]!="native_mcp" { errs=append(errs,"provider report is only valid for native_mcp strategy") } else { checks=append(checks,"provider strategy is native_mcp") }; if stringField(server,"transport")=="" { errs=append(errs,"mcp server transport is missing") } else { checks=append(checks,"mcp server transport is declared") }; if stringField(server,"command")=="" { errs=append(errs,"mcp server command is missing") } else { checks=append(checks,"mcp server command is declared") }; if len(anySlice(server["smokeTests"]))==0 { errs=append(errs,"mcp server smokeTests are missing") } else { checks=append(checks,"mcp server smokeTests are declared") }; checkEmbeddedSecrets(server,&errs); if len(errs)>0 { return layer("blocked",checks,errs,[]string{"Fix the provider report command, transport, smoke tests, or secret specs."})}; return layer("ready",checks,nil,nil) }
-func checkEmbeddedSecrets(server map[string]any, errs *[]string) { for _, scope := range []string{"env","headers"} { for key, specAny := range mapField(server,scope) { spec := mapField(map[string]any{"x":specAny},"x"); if truthy(spec["secret"]) && stringField(spec,"value")!="" { *errs=append(*errs,fmt.Sprintf("embedded secret value for %s.%s",scope,key)) } } } }
-func providerGuideContent(report map[string]any) string { provider:=mapField(report,"provider"); server:=mapField(report,"mcp_server"); cfg,_:=json.MarshalIndent(map[string]any{stringField(provider,"server_name"):server},"","  "); return fmt.Sprintf("# MCP Provider Report: %s\n\nThis repository already appears to expose a native MCP server. Treat the server as the tool provider.\n\n## Suggested MCP server configuration\n\n```json\n%s\n```\n\n## Acceptance\n\nState: `%s`\n", stringField(provider,"name"), string(cfg), stringField(report,"state")) }
-func discoverySnippets(a map[string]any) []string { var out []string; for _, e := range anySlice(a["evidence"]) { if m,ok:=e.(map[string]any); ok { out=append(out,stringField(m,"snippet")) } else if m,ok:=e.(map[string]string); ok { out=append(out,m["snippet"]) } }; return out }
+func providerStaticAcceptance(report map[string]any) layerReport {
+	server := mapField(report, "mcp_server")
+	checks := []string{}
+	errs := []string{}
+	if mapField(report, "provider")["strategy"] != "native_mcp" {
+		errs = append(errs, "provider report is only valid for native_mcp strategy")
+	} else {
+		checks = append(checks, "provider strategy is native_mcp")
+	}
+	if stringField(server, "transport") == "" {
+		errs = append(errs, "mcp server transport is missing")
+	} else {
+		checks = append(checks, "mcp server transport is declared")
+	}
+	if stringField(server, "command") == "" {
+		errs = append(errs, "mcp server command is missing")
+	} else {
+		checks = append(checks, "mcp server command is declared")
+	}
+	if len(anySlice(server["smokeTests"])) == 0 {
+		errs = append(errs, "mcp server smokeTests are missing")
+	} else {
+		checks = append(checks, "mcp server smokeTests are declared")
+	}
+	checkEmbeddedSecrets(server, &errs)
+	if len(errs) > 0 {
+		return layer("blocked", checks, errs, []string{"Fix the provider report command, transport, smoke tests, or secret specs."})
+	}
+	return layer("ready", checks, nil, nil)
+}
+func checkEmbeddedSecrets(server map[string]any, errs *[]string) {
+	for _, scope := range []string{"env", "headers"} {
+		for key, specAny := range mapField(server, scope) {
+			spec := mapField(map[string]any{"x": specAny}, "x")
+			if truthy(spec["secret"]) && stringField(spec, "value") != "" {
+				*errs = append(*errs, fmt.Sprintf("embedded secret value for %s.%s", scope, key))
+			}
+		}
+	}
+}
+func providerGuideContent(report map[string]any) string {
+	provider := mapField(report, "provider")
+	server := mapField(report, "mcp_server")
+	cfg, _ := json.MarshalIndent(map[string]any{stringField(provider, "server_name"): server}, "", "  ")
+	return fmt.Sprintf("# MCP Provider Report: %s\n\nThis repository already appears to expose a native MCP server. Treat the server as the tool provider.\n\n## Suggested MCP server configuration\n\n```json\n%s\n```\n\n## Acceptance\n\nState: `%s`\n", stringField(provider, "name"), string(cfg), stringField(report, "state"))
+}
+func discoverySnippets(a map[string]any) []string {
+	var out []string
+	for _, e := range anySlice(a["evidence"]) {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, stringField(m, "snippet"))
+		} else if m, ok := e.(map[string]string); ok {
+			out = append(out, m["snippet"])
+		}
+	}
+	return out
+}
 
-func redactAny(v any) any { switch x:=v.(type){case map[string]any: out:=map[string]any{}; for k,val:=range x { lk:=strings.ToLower(k); if lk=="value"||lk=="token"||lk=="secret"||lk=="authorization" { out[k]="[REDACTED]" } else { out[k]=redactAny(val) } }; return out; case []any: for i,val:=range x { x[i]=redactAny(val) }; return x; case string: return regexp.MustCompile(`(?:sk|ghp|pat|tok|key|secret)[-_][A-Za-z0-9_-]{8,}|[A-Za-z0-9_=-]{24,}`).ReplaceAllString(x,"[REDACTED]"); default: return v } }
+func redactAny(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, val := range x {
+			lk := strings.ToLower(k)
+			if lk == "value" || lk == "token" || lk == "secret" || lk == "authorization" {
+				out[k] = "[REDACTED]"
+			} else {
+				out[k] = redactAny(val)
+			}
+		}
+		return out
+	case []any:
+		for i, val := range x {
+			x[i] = redactAny(val)
+		}
+		return x
+	case string:
+		return regexp.MustCompile(`(?:sk|ghp|pat|tok|key|secret)[-_][A-Za-z0-9_-]{8,}|[A-Za-z0-9_=-]{24,}`).ReplaceAllString(x, "[REDACTED]")
+	default:
+		return v
+	}
+}
 
-func writeMCPRequest(w io.Writer, payload map[string]any) error { body,err:=json.Marshal(payload); if err!=nil {return err}; _,err=w.Write(append([]byte(fmt.Sprintf("Content-Length: %d\r\n\r\n",len(body))), body...)); return err }
-func readMCPResponse(r io.Reader) (map[string]any,error) { br:=bufio.NewReader(r); header,err:=br.ReadString('\n'); if err!=nil {return nil,err}; if !strings.HasPrefix(header,"Content-Length:") {return nil,fmt.Errorf("missing Content-Length response header: %s",strings.TrimSpace(header))}; lengthStr:=strings.TrimSpace(strings.TrimPrefix(header,"Content-Length:")); var n int; _,err=fmt.Sscanf(lengthStr,"%d",&n); if err!=nil {return nil,err}; _,_ = br.ReadString('\n'); body:=make([]byte,n); if _,err:=io.ReadFull(br,body); err!=nil {return nil,err}; var out map[string]any; err=json.Unmarshal(body,&out); return out,err }
+func writeMCPRequest(w io.Writer, payload map[string]any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append([]byte(fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body))), body...))
+	return err
+}
+func readMCPResponse(r io.Reader) (map[string]any, error) {
+	br := bufio.NewReader(r)
+	header, err := br.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(header, "Content-Length:") {
+		return nil, fmt.Errorf("missing Content-Length response header: %s", strings.TrimSpace(header))
+	}
+	lengthStr := strings.TrimSpace(strings.TrimPrefix(header, "Content-Length:"))
+	var n int
+	_, err = fmt.Sscanf(lengthStr, "%d", &n)
+	if err != nil {
+		return nil, err
+	}
+	_, _ = br.ReadString('\n')
+	body := make([]byte, n)
+	if _, err := io.ReadFull(br, body); err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	err = json.Unmarshal(body, &out)
+	return out, err
+}
 
-func readJSONMap(path string) (map[string]any,error) { data,err:=os.ReadFile(path); if err!=nil {return nil,err}; var out map[string]any; if err:=json.Unmarshal(data,&out); err!=nil {return nil,err}; return out,nil }
-func writeJSONFile(path string, payload any) error { if err:=os.MkdirAll(filepath.Dir(path),0o755); err!=nil {return err}; data,err:=json.MarshalIndent(payload,"","  "); if err!=nil {return err}; return os.WriteFile(path,append(data,'\n'),0o644) }
-func stringField(m map[string]any, key string) string { if v,ok:=m[key]; ok { switch x:=v.(type){case string: return x; case fmt.Stringer: return x.String()} }; return "" }
-func mapField(m map[string]any, key string) map[string]any { if v,ok:=m[key]; ok { if mm,ok:=v.(map[string]any); ok { return mm } }; return map[string]any{} }
-func anySlice(v any) []any { switch x:=v.(type){case []any: return x; case []map[string]any: out:=make([]any,len(x)); for i:=range x {out[i]=x[i]}; return out}; return nil }
-func stringSlice(v any) []string { switch x:=v.(type){case []string: return x; case []any: out:=[]string{}; for _, item:=range x { out=append(out,fmt.Sprint(item)) }; return out}; return nil }
-func truthy(v any) bool { b,ok:=v.(bool); return ok&&b }
+func readJSONMap(path string) (map[string]any, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+func writeJSONFile(path string, payload any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+func stringField(m map[string]any, key string) string {
+	if v, ok := m[key]; ok {
+		switch x := v.(type) {
+		case string:
+			return x
+		case fmt.Stringer:
+			return x.String()
+		}
+	}
+	return ""
+}
+func mapField(m map[string]any, key string) map[string]any {
+	if v, ok := m[key]; ok {
+		if mm, ok := v.(map[string]any); ok {
+			return mm
+		}
+	}
+	return map[string]any{}
+}
+func anySlice(v any) []any {
+	switch x := v.(type) {
+	case []any:
+		return x
+	case []map[string]any:
+		out := make([]any, len(x))
+		for i := range x {
+			out[i] = x[i]
+		}
+		return out
+	}
+	return nil
+}
+func stringSlice(v any) []string {
+	switch x := v.(type) {
+	case []string:
+		return x
+	case []any:
+		out := []string{}
+		for _, item := range x {
+			out = append(out, fmt.Sprint(item))
+		}
+		return out
+	}
+	return nil
+}
+func truthy(v any) bool { b, ok := v.(bool); return ok && b }
 
 var _ = errors.Is

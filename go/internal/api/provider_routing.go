@@ -18,6 +18,7 @@ const (
 	ProviderXAI
 	ProviderOpenAI
 	ProviderDeepSeek
+	ProviderZAI
 )
 
 // ProviderKind.String returns the string representation used for display and logging.
@@ -31,6 +32,8 @@ func (p ProviderKind) String() string {
 		return "openai"
 	case ProviderDeepSeek:
 		return "deepseek"
+	case ProviderZAI:
+		return "zai"
 	default:
 		return "unknown"
 	}
@@ -65,6 +68,8 @@ var modelAliasRegistry = map[string]struct {
 	"grok-2":      {"grok-2", ProviderXAI},
 	"kimi":        {"kimi-k2.5", ProviderOpenAI},
 	"deepseek":    {"deepseek-chat", ProviderDeepSeek},
+	"zai":         {"glm-4.5", ProviderZAI},
+	"glm":         {"glm-4.5", ProviderZAI},
 }
 
 // resolveModelAlias resolves a short model alias to its canonical name.
@@ -112,6 +117,16 @@ func MetadataForModel(model string) *ProviderMetadata {
 			AuthEnv:        "DEEPSEEK_API_KEY",
 			BaseURLEnv:     "DEEPSEEK_BASE_URL",
 			DefaultBaseURL: DeepSeekDefaultBaseURL,
+		}
+	}
+
+	// Z.ai/GLM models → Z.ai OpenAI-compatible endpoint.
+	if strings.HasPrefix(canonical, "zai/") || strings.HasPrefix(canonical, "z.ai/") || strings.HasPrefix(canonical, "glm-") {
+		return &ProviderMetadata{
+			Provider:       ProviderZAI,
+			AuthEnv:        "ZAI_API_KEY",
+			BaseURLEnv:     "ZAI_BASE_URL",
+			DefaultBaseURL: DefaultZAIBaseURL,
 		}
 	}
 
@@ -184,6 +199,11 @@ func DetectProviderKind(model string) ProviderKind {
 		return ProviderDeepSeek
 	}
 
+	// Then Z.ai
+	if hasAPIKey("ZAI_API_KEY") {
+		return ProviderZAI
+	}
+
 	// Last resort: OPENAI_BASE_URL without API key (local providers)
 	if os.Getenv("OPENAI_BASE_URL") != "" {
 		return ProviderOpenAI
@@ -236,6 +256,8 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 	case "kimi-k2.5", "kimi-k1.5":
 		return &ModelTokenLimit{MaxOutputTokens: 16384, ContextWindowTokens: 256000}
 	case "deepseek-chat", "deepseek-reasoner":
+		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 128000}
+	case "glm-4.5", "glm-4.5-air", "glm-4-plus":
 		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 128000}
 	case "qwopus3.6-27b-v1-preview":
 		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}

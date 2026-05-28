@@ -3234,6 +3234,7 @@ const _providerTypeOptions = [
   'xai',
   'dashscope',
   'deepseek',
+  'zai',
 ];
 
 const _defaultProviderTemplateIds = {
@@ -3245,6 +3246,7 @@ const _defaultProviderTemplateIds = {
   'xai',
   'dashscope',
   'deepseek',
+  'zai',
 };
 
 const _providerAuthOptions = [
@@ -3430,6 +3432,26 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     secretConfigured: false,
     secretSource: '',
   ));
+  addTemplate(_ProviderDraft(
+    id: 'zai',
+    label: 'Z.ai',
+    type: 'zai',
+    baseUrl: 'https://api.z.ai/api/paas/v4',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKeyEnv: 'ZAI_API_KEY',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 45,
+    secretConfigured: false,
+    secretSource: '',
+  ));
 
   for (final entry in providerMap.entries) {
     final id = entry.key.trim();
@@ -3571,7 +3593,8 @@ Map<String, dynamic> _mergeAgentModelRouting({
 
   if (availableModelIds.isNotEmpty) {
     final defaultProfile = _providerString(merged['defaultProfile']).trim();
-    if (defaultProfile.isNotEmpty && !availableModelIds.contains(defaultProfile)) {
+    if (defaultProfile.isNotEmpty &&
+        !availableModelIds.contains(defaultProfile)) {
       merged.remove('defaultProfile');
     }
   }
@@ -3693,6 +3716,8 @@ List<String> _defaultModelTemplates(String providerId) {
       return const ['qwen-plus', 'qwen-coder-plus'];
     case 'deepseek':
       return const ['deepseek-chat', 'deepseek-reasoner'];
+    case 'zai':
+      return const ['glm-4.5', 'glm-4.5-air'];
     default:
       return const ['model-name'];
   }
@@ -3712,6 +3737,8 @@ String _providerDisplayFamily(_ProviderDraft provider) {
       return 'Qwen';
     case 'deepseek':
       return 'DeepSeek';
+    case 'zai':
+      return 'GLM';
     case 'vmlx':
       return 'MLX';
     default:
@@ -3737,6 +3764,8 @@ Color _providerBrandColor(String providerId) {
       return const Color(0xff5b6cff);
     case 'deepseek':
       return const Color(0xff2563eb);
+    case 'zai':
+      return const Color(0xff7c3aed);
     case 'codex':
       return const Color(0xff10a37f);
     default:

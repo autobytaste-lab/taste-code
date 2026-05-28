@@ -3,7 +3,10 @@
   "version": "1.39.0-rc.4",
   "description": "Get Shit Done workflow assets and autonomous project workflow state exposed as a TasteCode plugin.",
   "defaultEnabled": true,
-  "permissions": ["read", "write"],
+  "permissions": [
+    "read",
+    "write"
+  ],
   "tools": [
     {
       "name": "gsd",
@@ -71,7 +74,12 @@
           },
           "type": {
             "type": "string",
-            "enum": ["command", "workflow", "agent", "reference"],
+            "enum": [
+              "command",
+              "workflow",
+              "agent",
+              "reference"
+            ],
             "description": "Asset type for load/search."
           },
           "name": {
@@ -206,8 +214,89 @@
           }
         }
       },
-      "command": "./tools/gsd.py",
+      "command": "./bin/gsd-tool",
       "requiredPermission": "workspace-write"
     }
-  ]
+  ],
+  "mcpServers": {
+    "gsd-mcp": {
+      "transport": "stdio",
+      "command": "./bin/tastecode-gsd-mcp",
+      "args": [],
+      "stdio_framing": "content-length",
+      "smokeTests": [
+        {
+          "name": "status",
+          "tool": "gsd_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "list",
+          "tool": "gsd_list",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "search",
+          "tool": "gsd_search",
+          "input": {
+            "query": "autonomous",
+            "max_results": 2
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "load",
+          "tool": "gsd_load",
+          "input": {
+            "name": "autonomous"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "run",
+          "tool": "gsd_run",
+          "input": {
+            "name": "autonomous",
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "assets",
+        "workflow"
+      ],
+      "toolsets": [
+        {
+          "name": "assets",
+          "description": "List, search, and load bundled GSD command, workflow, agent, and reference assets.",
+          "default": true
+        },
+        {
+          "name": "workflow",
+          "description": "Compose guidance from bundled GSD workflows for project planning and execution.",
+          "default": true
+        }
+      ]
+    }
+  }
 }

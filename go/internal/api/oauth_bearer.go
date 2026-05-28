@@ -61,6 +61,8 @@ func (c *Client) providerAPIKey() string {
 		envName = "DASHSCOPE_API_KEY"
 	case config.ProviderDeepSeek:
 		envName = "DEEPSEEK_API_KEY"
+	case config.ProviderZAI:
+		envName = "ZAI_API_KEY"
 	default:
 		return ""
 	}
@@ -165,10 +167,11 @@ func (c *Client) oauthTokenEnvCandidates() []string {
 	}
 	envs = append(envs,
 		"TASTECODE_OPENAI_OAUTH_TOKEN",
-		"OPENAI_AUTH_TOKEN",
-		"OPENAI_ACCESS_TOKEN",
+		"CODEX_AUTH_TOKEN",
 		"CODEX_OAUTH_TOKEN",
 		"CHATGPT_AUTH_TOKEN",
+		"OPENAI_AUTH_TOKEN",
+		"OPENAI_ACCESS_TOKEN",
 	)
 	return uniqueNonEmptyStrings(envs)
 }
@@ -271,7 +274,9 @@ func jwtExpiry(token string) (time.Time, bool) {
 func normalizedAuthMode(value string) string {
 	mode := strings.ToLower(strings.TrimSpace(value))
 	switch mode {
-	case "oauth2", "oauth_pkce", "openai", "chatgpt", "codex":
+	case "api_key", "api-key", "apikey", "bearer", "bearer_token", "bearer-token":
+		return "api_key"
+	case "oauth", "oauth2", "oauth_pkce", "oauth-pkce", "openai", "chatgpt", "codex":
 		return mode
 	default:
 		return mode

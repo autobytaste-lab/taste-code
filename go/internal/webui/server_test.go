@@ -7542,6 +7542,69 @@ func TestSettingsEndpointActiveRuntimeLiveApplyFailureReturnsWarning(t *testing.
 	}
 }
 
+// TestSettingsEndpointStructuredSaveStoresProviderAPIKeyInUserSettings verifies the behavior
+// covered by provider manager API key saves.
+func TestSettingsEndpointStructuredSaveStoresProviderAPIKeyInUserSettings(t *testing.T) {
+	dir := t.TempDir()
+	configHome := filepath.Join(dir, "user", ".tastecode")
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir, ConfigHome: configHome})
+
+	payload := `{"settings":{"teamAgent":{"laneCount":3,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"providers":{"deepseek":{"type":"deepseek","enabled":true,"baseURL":"https://api.deepseek.com/v1","auth":"api_key","apiKey":"sk-test-secret"}},"models":{}}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "sk-test-secret") {
+		t.Fatalf("response leaked provider API key: %s", rec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	state := body.Secrets["providers.deepseek.apiKey"]
+	if !state.Configured || state.Source != "user settings" {
+		t.Fatalf("provider key secret state missing from response: %+v", body.Secrets)
+	}
+	if provider, ok := body.Settings.Providers["deepseek"].(map[string]any); ok {
+		if _, exists := provider["apiKey"]; exists {
+			t.Fatalf("structured response should not include apiKey: %+v", provider)
+		}
+	} else {
+		t.Fatalf("deepseek provider missing from response: %+v", body.Settings.Providers)
+	}
+
+	workspaceRaw, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	if err != nil {
+		t.Fatalf("read workspace settings: %v", err)
+	}
+	if strings.Contains(string(workspaceRaw), "sk-test-secret") {
+		t.Fatalf("workspace settings should not contain provider API key: %s", workspaceRaw)
+	}
+	userRaw, err := os.ReadFile(filepath.Join(configHome, "settings.json"))
+	if err != nil {
+		t.Fatalf("read user settings: %v", err)
+	}
+	if !strings.Contains(string(userRaw), "sk-test-secret") {
+		t.Fatalf("user settings missing provider API key: %s", userRaw)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var getBody settingsResponse
+	if err := json.NewDecoder(getRec.Body).Decode(&getBody); err != nil {
+		t.Fatalf("decode get settings: %v", err)
+	}
+	if !getBody.Secrets["providers.deepseek.apiKey"].Configured {
+		t.Fatalf("GET response missing user provider key secret state: %+v", getBody.Secrets)
+	}
+}
+
 // TestSettingsEndpointStructuredSaveRejectsSecretPatch verifies the behavior covered by
 // settings endpoint structured save rejects secret patch.
 func TestSettingsEndpointStructuredSaveRejectsSecretPatch(t *testing.T) {

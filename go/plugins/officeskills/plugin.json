@@ -104,6 +104,7 @@
       "transport": "stdio",
       "command": "./bin/tastecode-office-skills-mcp",
       "args": [],
+      "stdio_framing": "content-length",
       "smokeTests": [
         {
           "name": "guide",

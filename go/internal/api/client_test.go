@@ -83,6 +83,7 @@ func TestDefaultBaseURL(t *testing.T) {
 		{config.ProviderXAI, "https://api.x.ai/v1"},
 		{config.ProviderDashScope, "https://dashscope.aliyuncs.com/compatible-mode/v1"},
 		{config.ProviderDeepSeek, "https://api.deepseek.com"},
+		{config.ProviderZAI, DefaultZAIBaseURL},
 	}
 
 	for _, tt := range tests {
@@ -126,6 +127,35 @@ func TestNewClientDeepSeekProvider(t *testing.T) {
 	}
 	if got := client.Capabilities().Provider; got != ProviderDeepSeek {
 		t.Fatalf("capabilities provider = %v, want %v", got, ProviderDeepSeek)
+	}
+}
+
+func TestNewClientZAIProvider(t *testing.T) {
+	t.Setenv("ZAI_BASE_URL", "")
+	provider := "zai"
+	model := "glm-4.5"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderZAI {
+		t.Fatalf("provider = %v, want %v", client.Provider(), config.ProviderZAI)
+	}
+	if client.BaseURL() != DefaultZAIBaseURL {
+		t.Fatalf("baseURL = %q, want %q", client.BaseURL(), DefaultZAIBaseURL)
+	}
+	if client.openAIAPI != "chat_completions" {
+		t.Fatalf("openAIAPI = %q, want chat_completions", client.openAIAPI)
+	}
+	if got := client.Capabilities().Provider; got != ProviderZAI {
+		t.Fatalf("capabilities provider = %v, want %v", got, ProviderZAI)
 	}
 }
 
@@ -286,6 +316,37 @@ func TestClientCheckHealthUsesProviderModelsEndpoint(t *testing.T) {
 	}
 	if gotAuth != "Bearer sk-test" {
 		t.Fatalf("Authorization = %q, want Bearer sk-test", gotAuth)
+	}
+}
+
+func TestFetchProviderModelsForEndpointAcceptsHyphenatedAPIKeyAuth(t *testing.T) {
+	var gotPath string
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"data":[{"id":"model-a"}]}`))
+	}))
+	defer server.Close()
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:    "openai-compatible",
+		BaseURL: server.URL,
+		Auth:    "api-key",
+		APIKey:  "sk-live-test",
+	}, time.Second)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if gotPath != "/models" {
+		t.Fatalf("path = %q, want /models", gotPath)
+	}
+	if gotAuth != "Bearer sk-live-test" {
+		t.Fatalf("Authorization = %q, want Bearer sk-live-test", gotAuth)
+	}
+	if len(models) != 1 || models[0] != "model-a" {
+		t.Fatalf("models = %#v, want [model-a]", models)
 	}
 }
 
@@ -3192,5 +3253,70 @@ func TestClientCodexNoResponseTimeoutDoesNotRetryAfterFirstByte(t *testing.T) {
 	}
 	if text.String() != "first" {
 		t.Fatalf("text = %q, want first", text.String())
+	}
+}
+
+func TestFetchProviderModelsForEndpointCodexUsesCodexBackendEvenWithOpenAIBaseURL(t *testing.T) {
+	oldBackend := openAICodexBackendBaseURL
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" {
+			t.Fatalf("path = %q, want /models", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("client_version"); got == "" {
+			t.Fatalf("client_version query is missing from Codex model request")
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer codex-token" {
+			t.Fatalf("Authorization = %q, want Codex bearer token", got)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5.1-codex"}]}`))
+	}))
+	defer server.Close()
+	openAICodexBackendBaseURL = server.URL
+	t.Cleanup(func() { openAICodexBackendBaseURL = oldBackend })
+	t.Setenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_AUTH_TOKEN", "")
+	t.Setenv("CODEX_AUTH_TOKEN", "codex-token")
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:          "codex",
+		BaseURL:       "https://api.openai.com/v1",
+		Auth:          "oauth",
+		OAuthProvider: "codex",
+	}, time.Second)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if len(models) != 1 || models[0] != "gpt-5.1-codex" {
+		t.Fatalf("models = %#v, want gpt-5.1-codex", models)
+	}
+}
+
+func TestFetchProviderModelsForEndpointCodexDefaultsBackendWithoutBaseURL(t *testing.T) {
+	oldBackend := openAICodexBackendBaseURL
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" {
+			t.Fatalf("path = %q, want /models", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5.1-codex"}]}`))
+	}))
+	defer server.Close()
+	openAICodexBackendBaseURL = server.URL
+	t.Cleanup(func() { openAICodexBackendBaseURL = oldBackend })
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_AUTH_TOKEN", "")
+	t.Setenv("CODEX_AUTH_TOKEN", "codex-token")
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type: "codex",
+		Auth: "oauth",
+	}, time.Second)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if len(models) != 1 || models[0] != "gpt-5.1-codex" {
+		t.Fatalf("models = %#v, want gpt-5.1-codex", models)
 	}
 }

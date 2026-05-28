@@ -77,7 +77,7 @@ func hasOfficeSkills(root string) bool {
 func (s Store) skillsDir() string { return filepath.Join(s.Root, "assets", "skills") }
 
 func (s Store) Guide() (string, error) {
-	return "Office Skills MCP exposes bundled document, spreadsheet, presentation, Gmail, and inbox-triage skills. Use list/search to discover skills, load to read one, and run to compose a task prompt with that skill.", nil
+	return "Office Skills MCP exposes bundled document, spreadsheet, presentation, Gmail, and inbox-triage skills. Use office_skill_tool for direct setup/status helpers, then list/search to discover skills, load to read one, and run to compose a task prompt with that skill.", nil
 }
 
 func (s Store) Status() (map[string]any, error) {
@@ -91,6 +91,8 @@ func (s Store) Status() (map[string]any, error) {
 		"plugin_root": s.Root,
 		"skills_dir":  s.skillsDir(),
 		"skill_count": len(skills),
+		"server":      ServerName,
+		"command":     ServerCommand,
 		"tools":       MCPToolNames,
 	}
 	if err != nil {
@@ -177,6 +179,7 @@ func (s Store) Run(name, args string) (map[string]any, error) {
 		"description":       skill.Description,
 		"workflow_guidance": skill.Content,
 		"args":              strings.TrimSpace(args),
+		"prompt":            "Task/context:\n" + strings.TrimSpace(args),
 		"message":           "Apply the bundled Office skill guidance to the requested task.",
 	}, nil
 }

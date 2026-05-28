@@ -278,6 +278,7 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 		resp.SchemaVersion = view.SchemaVersion
 		resp.ParseError = view.ParseError
 	}
+	s.mergeUserProviderAPIKeySecretStates(resp.Secrets)
 	if path, raw, err := config.ReadSettingsJSON(s.cfg.CWD); err == nil {
 		resp.ProjectSettingsPath = filepath.ToSlash(path)
 		redactedRaw := config.RedactWorkspaceSettingsJSON(raw)
@@ -294,6 +295,31 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 		resp.UserRawJSON = config.RedactWorkspaceSettingsJSON(raw)
 	}
 	return resp
+}
+
+func (s *Server) mergeUserProviderAPIKeySecretStates(secrets map[string]config.SecretState) {
+	if secrets == nil {
+		return
+	}
+	settingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
+	data, err := os.ReadFile(settingsPath)
+	if err != nil || strings.TrimSpace(string(data)) == "" {
+		return
+	}
+	settings := map[string]interface{}{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return
+	}
+	providers, _ := settings["providers"].(map[string]interface{})
+	for id, raw := range providers {
+		provider, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if secret, ok := provider["apiKey"].(string); ok && strings.TrimSpace(secret) != "" {
+			secrets["providers."+strings.TrimSpace(id)+".apiKey"] = config.SecretState{Configured: true, Source: "user settings"}
+		}
+	}
 }
 
 // activeRuntimeSettingsPresent reports whether a structured settings request is updating

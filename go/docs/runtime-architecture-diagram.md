@@ -1,6 +1,6 @@
 # TasteCode Go Runtime Architecture Diagram
 
-Last updated: 2026-05-15
+Last updated: 2026-05-28
 
 This diagram shows the runtime process boundaries and the main data paths used
 by the TasteCode Go runtime. For the full package narrative, see
@@ -57,9 +57,11 @@ files, shell, search, web, LSP"]
         MCP["MCP clients
 stdio, HTTP/SSE, WebSocket"]
         Plugins["Bundled plugins and skills
-superpower, voice, video, office, CAD"]
+superpower, GSD, voice, video, office, CAD
+local bin tools + MCP servers"]
         Agents["Workers, teams, automation
-parallel agent lanes"]
+parallel agent lanes
+monitor events + work ledger"]
         Gateway["Gateway and pairing
 project APIs, auth, tailnet"]
     end
@@ -152,7 +154,7 @@ flowchart TB
         Tools["internal/tools\nfiles, shell, web, LSP adapters"]
         LSP["internal/lsp\nlanguage servers"]
         MCP["internal/mcp\nstdio, HTTP/SSE, WebSocket MCP"]
-        Plugin["internal/plugin + plugins/*\nmanifest tools and skills"]
+        Plugin["internal/plugin + plugins/*\nmanifest tools, bin shims, MCP servers, skills"]
         KG["internal/knowledgegraph\nworkspace code index"]
         Agents["agents / workers / teams\nautonomous lanes"]
         RegistryState["internal/registry\nteam, task, cron state"]
@@ -448,3 +450,53 @@ sequenceDiagram
 - Pairing/runtime auth and gateway state are outside chat transcripts. Session
   JSONL stores conversation history, while gateway/auth, agent/team, graph, and
   diagnostics data use their own local stores.
+
+## Bundled Plugin Runtime Packaging Flow
+
+```mermaid
+flowchart LR
+    Manifest["go/plugins/*/plugin.json"] --> ToolCmd["local tools[].command
+./bin/*-tool"]
+    Manifest --> MCPServer["mcpServers[name]
+stdio ./bin/*-mcp"]
+    Assets["assets/
+skills, workflows, references"] --> ToolCmd
+    Assets --> MCPServer
+    ToolCmd --> Executor["PluginTool executor
+JSON stdin, plugin env, permission gate"]
+    MCPServer --> Manager["MCP manager
+content-length stdio framing"]
+    Manager --> Smoke["manifest smoke tests
+status/list/search/load/run"]
+    Executor --> ModelTools["model-facing plugin tool"]
+    Manager --> MCPTools["model-facing MCP tools"]
+```
+
+GSD and Voice now follow this packaging path with local `./bin/*-tool` commands plus plugin-declared stdio MCP servers. Superpower's local tool is also a `./bin/superpower-tool` binary and includes the Plugin MCP Builder flow for generating provider-wrapper plugin bundles. Office Skills declares content-length stdio framing for its MCP server and reports server/command metadata from status.
+
+## Team Orchestration Monitor Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Orch as team orchestrator
+    participant Reg as TeamRegistry
+    participant Ledger as work ledger
+    participant Pub as TeamMonitorPublisher
+    participant UI as CLI / Flutter monitor
+
+    Orch->>Reg: update orchestration status
+    alt unrecovered failed lanes
+        Orch->>Reg: mark skipped + warnings
+        Orch->>Ledger: team.orchestration.skipped
+        Orch->>Pub: TeamSummaryUpdated
+    else terminal failure
+        Orch->>Reg: mark failed + error
+        Orch->>Ledger: team.orchestration.failed
+        Orch->>Pub: TeamSummaryUpdated
+        Orch->>Pub: TeamFailed
+    end
+    Pub-->>UI: live team status refresh
+```
+
+This keeps durable team state, diagnostics, and live monitors synchronized when waiting, recovery, merge, or report-writing phases fail.

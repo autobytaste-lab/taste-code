@@ -18,6 +18,8 @@ func TestProviderString(t *testing.T) {
 		{ProviderOpenAI, "openai"},
 		{ProviderXAI, "xai"},
 		{ProviderDashScope, "dashscope"},
+		{ProviderDeepSeek, "deepseek"},
+		{ProviderZAI, "zai"},
 	}
 
 	for _, tt := range tests {
@@ -48,6 +50,11 @@ func TestParseProvider(t *testing.T) {
 		{"xai", ProviderXAI},
 		{"xAI", ProviderXAI},
 		{"dashscope", ProviderDashScope},
+		{"deepseek", ProviderDeepSeek},
+		{"zai", ProviderZAI},
+		{"z.ai", ProviderZAI},
+		{"bigmodel", ProviderZAI},
+		{"glm", ProviderZAI},
 	}
 
 	for _, tt := range tests {

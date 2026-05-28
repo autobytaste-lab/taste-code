@@ -202,7 +202,7 @@ func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry,
 	for i, phase := range workflow.Phases {
 		ids := append([]string(nil), phaseAgentIDs[phase.Index]...)
 		if len(ids) == 0 && len(phase.Launches) > 0 {
-			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("workflow phase %s launched no agents", phase.Name))
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("workflow phase %s launched no agents", phase.Name), opts.Publisher)
 			return
 		}
 		registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
@@ -219,25 +219,28 @@ func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry,
 		phaseTeam.AgentIDs = ids
 		agents, failed, err := waitForTeamAgentsTerminal(ctx, registry, phaseTeam)
 		if err != nil {
-			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("wait for workflow phase %s: %v", phase.Name, err))
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("wait for workflow phase %s: %v", phase.Name, err), opts.Publisher)
 			return
 		}
 		if len(failed) > 0 {
 			agents, failed, err = recoverFailedTeamLanes(ctx, registry, phaseTeam, opts, agents, failed)
 			if err != nil {
-				markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("recover workflow phase %s: %v", phase.Name, err))
+				markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("recover workflow phase %s: %v", phase.Name, err), opts.Publisher)
 				return
 			}
 			if len(failed) > 0 {
 				messages := failedTeamAgentMessages(failed)
-				registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
+				if updated, ok := registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
 					orchestration.Status = TeamOrchestrationSkipped
 					orchestration.CompletedAt = teamOrchestratorTimestamp()
 					orchestration.CurrentActivity = "skipped after unrecovered workflow phase failure"
 					orchestration.Error = fmt.Sprintf("workflow phase %s had unrecovered failed lanes", phase.Name)
 					orchestration.Warnings = append(orchestration.Warnings, messages...)
 					appendTeamOrchestrationEvent(orchestration, "workflow_phase_failed", orchestration.Error, map[string]any{"failed_lanes": messages})
-				})
+				}); ok {
+					recordTeamOrchestrationWorkLedgerEvent(updated, "team.orchestration.skipped", updated.Orchestration.Error)
+					publishTeamOrchestrationMonitorUpdate(opts.Publisher, TeamMonitorEventTeamSummaryUpdated, updated)
+				}
 				return
 			}
 		}
@@ -271,7 +274,7 @@ func runTeamWorkflowOrchestrator(parent context.Context, registry *TeamRegistry,
 			})
 		}
 		if len(nextIDs) == 0 && len(next.Launches) > 0 {
-			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("workflow phase %s launched no agents", next.Name))
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("workflow phase %s launched no agents", next.Name), opts.Publisher)
 			return
 		}
 		phaseAgentIDs[next.Index] = append([]string(nil), nextIDs...)
@@ -297,13 +300,13 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 	logger.Default().Debug("team orchestrator waiting", "team_id", team.TeamID, "agent_count", len(team.AgentIDs))
 	agents, failed, err := waitForTeamAgentsTerminal(ctx, registry, team)
 	if err != nil {
-		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("wait for agents: %v", err))
+		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("wait for agents: %v", err), opts.Publisher)
 		return
 	}
 	if len(failed) > 0 {
 		agents, failed, err = recoverFailedTeamLanes(ctx, registry, team, opts, agents, failed)
 		if err != nil {
-			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("recover failed lanes: %v", err))
+			markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("recover failed lanes: %v", err), opts.Publisher)
 			return
 		}
 		if updated, ok := registry.Get(team.TeamID); ok {
@@ -320,6 +323,7 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 				appendTeamOrchestrationEvent(orchestration, "skipped", orchestration.Error, map[string]any{"failed_lanes": messages})
 			}); ok {
 				recordTeamOrchestrationWorkLedgerEvent(updated, "team.orchestration.skipped", updated.Orchestration.Error)
+				publishTeamOrchestrationMonitorUpdate(opts.Publisher, TeamMonitorEventTeamSummaryUpdated, updated)
 			}
 			return
 		}
@@ -332,7 +336,7 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 	})
 	mergeResult, err := mergeTeamAgentWorktrees(ctx, opts.WorkspaceDir, agents)
 	if err != nil {
-		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("merge managed worktrees: %v", err))
+		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("merge managed worktrees: %v", err), opts.Publisher)
 		return
 	}
 	registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
@@ -377,7 +381,7 @@ func runTeamOrchestrator(parent context.Context, registry *TeamRegistry, team Te
 	})
 	resultFile, resultSummary, err := writeTeamOrchestrationReport(registry, team, agents, mergeResult, verification)
 	if err != nil {
-		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("write synthesis report: %v", err))
+		markTeamOrchestrationFailed(registry, team.TeamID, fmt.Sprintf("write synthesis report: %v", err), opts.Publisher)
 		return
 	}
 	if updated, ok := registry.UpdateOrchestration(team.TeamID, func(orchestration *TeamOrchestration) {
@@ -1510,7 +1514,7 @@ func runCommand(parent context.Context, dir, name string, args ...string) (comma
 }
 
 // markTeamOrchestrationFailed implements the mark team orchestration failed operation.
-func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string) {
+func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string, publishers ...TeamMonitorPublisher) {
 	if registry == nil {
 		return
 	}
@@ -1523,6 +1527,12 @@ func markTeamOrchestrationFailed(registry *TeamRegistry, teamID, msg string) {
 	})
 	if ok {
 		recordTeamOrchestrationWorkLedgerEvent(team, "team.orchestration.failed", strings.TrimSpace(msg))
+		var publisher TeamMonitorPublisher
+		if len(publishers) > 0 {
+			publisher = publishers[0]
+		}
+		publishTeamOrchestrationMonitorUpdate(publisher, TeamMonitorEventTeamSummaryUpdated, team)
+		publishTeamOrchestrationMonitorUpdate(publisher, TeamMonitorEventTeamFailed, team)
 	}
 }
 

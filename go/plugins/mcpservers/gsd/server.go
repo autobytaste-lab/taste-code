@@ -12,6 +12,13 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
+const (
+	ServerName    = "gsd-mcp"
+	ServerCommand = "./bin/tastecode-gsd-mcp"
+)
+
+var MCPToolNames = []string{"gsd_list", "gsd_search", "gsd_load", "gsd_run", "gsd_status"}
+
 func NewServer(root, version string) *server.MCPServer {
 	if version == "" {
 		version = "0.1.0"
@@ -19,28 +26,28 @@ func NewServer(root, version string) *server.MCPServer {
 	if root == "" {
 		root = discoverRoot("gsd")
 	}
-	s := server.NewMCPServer("gsd-mcp", version, server.WithToolCapabilities(false), server.WithRecovery())
-	store := assetStore{root: root}
+	s := server.NewMCPServer(ServerName, version, server.WithToolCapabilities(false), server.WithRecovery())
+	store := NewStore(root)
 	s.AddTool(mcp.NewTool("gsd_status", mcp.WithDescription("Inspect bundled GSD workflow assets.")), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		assets, _ := store.list("", 1000)
+		assets, _ := store.List("", 1000)
 		return result(map[string]any{"state": "ready", "plugin_root": root, "asset_count": len(assets), "tools": []string{"gsd_list", "gsd_search", "gsd_load", "gsd_run", "gsd_status"}})
 	})
 	s.AddTool(mcp.NewTool("gsd_list", mcp.WithDescription("List bundled GSD assets."), mcp.WithString("type"), mcp.WithNumber("max_results")), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		assets, err := store.list(req.GetString("type", ""), req.GetInt("max_results", 20))
+		assets, err := store.List(req.GetString("type", ""), req.GetInt("max_results", 20))
 		if err != nil {
 			return nil, err
 		}
 		return result(map[string]any{"assets": assets, "count": len(assets)})
 	})
 	s.AddTool(mcp.NewTool("gsd_search", mcp.WithDescription("Search bundled GSD assets."), mcp.WithString("query", mcp.Required()), mcp.WithNumber("max_results")), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		matches, err := store.search(req.GetString("query", ""), req.GetInt("max_results", 20))
+		matches, err := store.Search(req.GetString("query", ""), req.GetInt("max_results", 20))
 		if err != nil {
 			return nil, err
 		}
 		return result(map[string]any{"matches": matches, "count": len(matches)})
 	})
 	s.AddTool(mcp.NewTool("gsd_load", mcp.WithDescription("Load a bundled GSD asset."), mcp.WithString("name", mcp.Required()), mcp.WithString("type")), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		asset, err := store.load(req.GetString("name", ""), req.GetString("type", ""))
+		asset, err := store.Load(req.GetString("name", ""), req.GetString("type", ""))
 		if err != nil {
 			return nil, err
 		}
@@ -51,7 +58,7 @@ func NewServer(root, version string) *server.MCPServer {
 		if name == "" {
 			name = "autonomous"
 		}
-		asset, err := store.load(name, "")
+		asset, err := store.Load(name, "")
 		if err != nil {
 			return nil, err
 		}
@@ -64,17 +71,20 @@ func NewServer(root, version string) *server.MCPServer {
 	return s
 }
 
-type assetStore struct{ root string }
-type asset struct {
+type Store struct{ root string }
+
+func NewStore(root string) Store { return Store{root: root} }
+
+type Asset struct {
 	Name    string `json:"name"`
 	Type    string `json:"type"`
 	Path    string `json:"path"`
 	Content string `json:"content,omitempty"`
 }
 
-func (s assetStore) list(kind string, max int) ([]asset, error) {
+func (s Store) List(kind string, max int) ([]Asset, error) {
 	base := filepath.Join(s.root, "assets")
-	var out []asset
+	var out []Asset
 	err := filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || filepath.Ext(path) != ".md" {
 			return nil
@@ -89,7 +99,7 @@ func (s assetStore) list(kind string, max int) ([]asset, error) {
 			return nil
 		}
 		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		out = append(out, asset{Name: name, Type: typ, Path: path})
+		out = append(out, Asset{Name: name, Type: typ, Path: path})
 		return nil
 	})
 	if err != nil {
@@ -104,10 +114,10 @@ func (s assetStore) list(kind string, max int) ([]asset, error) {
 	}
 	return out, nil
 }
-func (s assetStore) search(query string, max int) ([]asset, error) {
+func (s Store) Search(query string, max int) ([]Asset, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
-	var matches []asset
-	all, err := s.list("", 1000)
+	var matches []Asset
+	all, err := s.List("", 1000)
 	if err != nil {
 		return nil, err
 	}
@@ -125,22 +135,22 @@ func (s assetStore) search(query string, max int) ([]asset, error) {
 	}
 	return matches, nil
 }
-func (s assetStore) load(name, kind string) (asset, error) {
-	all, err := s.list(kind, 1000)
+func (s Store) Load(name, kind string) (Asset, error) {
+	all, err := s.List(kind, 1000)
 	if err != nil {
-		return asset{}, err
+		return Asset{}, err
 	}
 	for _, a := range all {
 		if a.Name == name {
 			b, err := os.ReadFile(a.Path)
 			if err != nil {
-				return asset{}, err
+				return Asset{}, err
 			}
 			a.Content = string(b)
 			return a, nil
 		}
 	}
-	return asset{}, os.ErrNotExist
+	return Asset{}, os.ErrNotExist
 }
 func discoverRoot(plugin string) string {
 	wd, _ := os.Getwd()

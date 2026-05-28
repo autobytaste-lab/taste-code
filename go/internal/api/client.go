@@ -329,6 +329,8 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 		return config.ProviderDashScope, true
 	case "deepseek", "deep-seek", "deep_seek", "deepkseek", "deepk-seek", "deepk_seek":
 		return config.ProviderDeepSeek, true
+	case "zai", "z.ai", "z-ai", "z_ai", "bigmodel", "bigmodel.cn", "glm":
+		return config.ProviderZAI, true
 	default:
 		return config.ProviderOpenAI, false
 	}
@@ -680,6 +682,8 @@ func providerKindFromString(provider string) ProviderKind {
 		return ProviderXAI
 	case "deepseek", "deep-seek", "deep_seek":
 		return ProviderDeepSeek
+	case "zai", "z.ai", "z-ai", "z_ai", "bigmodel", "bigmodel.cn", "glm":
+		return ProviderZAI
 	case "openai", "dashscope", "openai-compatible", "openai_compatible", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio":
 		return ProviderOpenAI
 	default:
@@ -698,6 +702,8 @@ func providerKindFromConfig(provider config.Provider) ProviderKind {
 		return ProviderOpenAI
 	case config.ProviderDeepSeek:
 		return ProviderDeepSeek
+	case config.ProviderZAI:
+		return ProviderZAI
 	default:
 		return ProviderUnknown
 	}
@@ -3293,6 +3299,8 @@ func defaultBaseURL(p config.Provider) string {
 		return "https://dashscope.aliyuncs.com/compatible-mode/v1"
 	case config.ProviderDeepSeek:
 		return "https://api.deepseek.com"
+	case config.ProviderZAI:
+		return DefaultZAIBaseURL
 	default:
 		return "https://api.anthropic.com"
 	}
