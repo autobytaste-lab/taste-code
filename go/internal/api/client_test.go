@@ -350,6 +350,32 @@ func TestFetchProviderModelsForEndpointAcceptsHyphenatedAPIKeyAuth(t *testing.T)
 	}
 }
 
+func TestFetchProviderModelsForEndpointNormalizesChatCompletionsBaseURL(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"data":[{"id":"glm-4.5"}]}`))
+	}))
+	defer server.Close()
+
+	models, err := FetchProviderModelsForEndpoint(context.Background(), config.ProviderEndpointConfig{
+		Type:    "zai",
+		BaseURL: server.URL + "/api/paas/v4/chat/completions",
+		Auth:    "api-key",
+		APIKey:  "sk-live-test",
+	}, time.Second)
+	if err != nil {
+		t.Fatalf("FetchProviderModelsForEndpoint error: %v", err)
+	}
+	if gotPath != "/api/paas/v4/models" {
+		t.Fatalf("path = %q, want /api/paas/v4/models", gotPath)
+	}
+	if len(models) != 1 || models[0] != "glm-4.5" {
+		t.Fatalf("models = %#v, want [glm-4.5]", models)
+	}
+}
+
 // TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing verifies the behavior
 // covered by client check health uses codex chat gpto auth token when open ai key missing.
 func TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing(t *testing.T) {

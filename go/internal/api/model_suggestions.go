@@ -192,7 +192,7 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 // Client.providerModelsEndpoint implements the provider models endpoint operation for the
 // Client receiver.
 func (c *Client) providerModelsEndpoint() string {
-	base := strings.TrimRight(strings.TrimSpace(c.baseURL), "/")
+	base := providerModelListBaseURL(c.baseURL)
 	if c.usesLMStudioAPI() {
 		return lmStudioModelsEndpoint(base)
 	}
@@ -206,6 +206,17 @@ func (c *Client) providerModelsEndpoint() string {
 		return base + "/v1/models"
 	}
 	return base + "/models"
+}
+
+func providerModelListBaseURL(baseURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	lower := strings.ToLower(base)
+	for _, suffix := range []string{"/chat/completions", "/completions", "/responses"} {
+		if strings.HasSuffix(lower, suffix) {
+			return strings.TrimRight(base[:len(base)-len(suffix)], "/")
+		}
+	}
+	return base
 }
 
 // Client.usesVMLXAPI implements the uses vmlxapi operation for the Client receiver.

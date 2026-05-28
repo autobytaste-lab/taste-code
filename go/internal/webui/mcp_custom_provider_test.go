@@ -1,6 +1,10 @@
 package webui
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -67,5 +71,36 @@ func TestBuildCustomRemoteMCPProviderRejectsInvalidInputs(t *testing.T) {
 		if _, _, _, _, err := buildCustomRemoteMCPProvider(tt); err == nil {
 			t.Fatalf("expected error for request %+v", tt)
 		}
+	}
+}
+
+func TestMCPProviderActionUsesEscapedPathForProviderID(t *testing.T) {
+	workspace := t.TempDir()
+	providerID := "plugin/declared"
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    workspace,
+		RuntimeConfig: config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{
+			Mcp: config.McpConfigCollection{Servers: map[string]config.ScopedMcpServerConfig{
+				providerID: {Config: &config.McpRemoteServerConfig{Transport: "sse", URL: "https://example.com/mcp"}},
+			}},
+			MCPProviders: config.RuntimeMCPProviderConfig{
+				EnabledProviders: map[string]bool{providerID: true},
+			},
+		}},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/mcp/providers/"+url.PathEscape(providerID), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var response mcpProviderDetailResponse
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Provider.RuntimeName != providerID {
+		t.Fatalf("provider runtime name = %q, want %q (provider id %q)", response.Provider.RuntimeName, providerID, response.Provider.ID)
 	}
 }

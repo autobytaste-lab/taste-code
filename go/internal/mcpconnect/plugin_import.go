@@ -96,10 +96,8 @@ func pluginMCPEntryID(pluginID, declaredName string) string {
 
 func pluginMCPEntryIDPluginName(pluginID string) string {
 	pluginID = strings.TrimSpace(pluginID)
-	for _, suffix := range []string{"@bundled", "@external"} {
-		if strings.HasSuffix(pluginID, suffix) {
-			return strings.TrimSuffix(pluginID, suffix)
-		}
+	if strings.HasSuffix(pluginID, "@bundled") {
+		return strings.TrimSuffix(pluginID, "@bundled")
 	}
 	return pluginID
 }

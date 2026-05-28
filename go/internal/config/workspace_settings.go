@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -176,6 +177,7 @@ func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[s
 		recordTailscaleSecrets(view.Secrets, tailscale)
 	}
 	if providers, ok := doc["providers"].(map[string]any); ok {
+		recordProviderSecrets(view.Secrets, providers)
 		view.Settings.Providers = redactSecretFields(cloneMap(providers))
 	}
 	if models, ok := doc["models"].(map[string]any); ok {
@@ -343,6 +345,20 @@ func recordTailscaleSecrets(secrets map[string]SecretState, raw map[string]any) 
 	for _, key := range []string{"oauthClientSecret", "apiKey"} {
 		if s, ok := admin[key].(string); ok && strings.TrimSpace(s) != "" {
 			secrets["tailscale.adminAPI."+key] = SecretState{Configured: true, Source: "settings"}
+		}
+	}
+}
+
+// recordProviderSecrets records provider API keys that are persisted in settings so the UI can
+// show that a blank/redacted API key field is already configured.
+func recordProviderSecrets(secrets map[string]SecretState, providers map[string]any) {
+	for id, rawProvider := range providers {
+		provider, ok := rawProvider.(map[string]any)
+		if !ok {
+			continue
+		}
+		if s, ok := provider["apiKey"].(string); ok && strings.TrimSpace(s) != "" {
+			secrets["providers."+id+".apiKey"] = SecretState{Configured: true, Source: "settings"}
 		}
 	}
 }
@@ -895,14 +911,51 @@ func writeJSONAtomic(path string, doc map[string]any) error {
 // known secret fields blanked. Invalid JSON is returned unchanged so callers can
 // still surface parse errors and raw editor recovery state.
 func RedactWorkspaceSettingsJSON(raw string) string {
-	var doc map[string]any
+	var doc any
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 		return raw
 	}
-	redactSecretFields(doc)
-	data, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
+	return redactWorkspaceSettingsJSONFormatting(raw)
+}
+
+func redactWorkspaceSettingsJSONFormatting(raw string) string {
+	secretKeys := collectSecretStringKeys(raw)
+	if len(secretKeys) == 0 {
 		return raw
 	}
-	return string(append(data, '\n'))
+	redacted := []byte(raw)
+	for key := range secretKeys {
+		pattern := regexp.MustCompile(`(?s)("` + regexp.QuoteMeta(key) + `"\s*:\s*)"(?:\\.|[^"\\])*"`)
+		redacted = pattern.ReplaceAll(redacted, []byte(`${1}"********"`))
+	}
+	return string(redacted)
+}
+
+func collectSecretStringKeys(raw string) map[string]struct{} {
+	var doc any
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return nil
+	}
+	keys := map[string]struct{}{}
+	collectSecretStringKeysFromValue(doc, keys)
+	return keys
+}
+
+func collectSecretStringKeysFromValue(value any, keys map[string]struct{}) {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, nested := range typed {
+			if isSecretFieldName(key) {
+				if s, ok := nested.(string); ok && s != "" {
+					keys[key] = struct{}{}
+				}
+				continue
+			}
+			collectSecretStringKeysFromValue(nested, keys)
+		}
+	case []any:
+		for _, nested := range typed {
+			collectSecretStringKeysFromValue(nested, keys)
+		}
+	}
 }

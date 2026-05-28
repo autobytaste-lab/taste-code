@@ -535,7 +535,6 @@ void main() {
       'Notifications',
       'Security',
       'Agents',
-      'Providers',
       'Runtime',
       'Remote Access',
       'Advanced',
@@ -590,7 +589,6 @@ void main() {
       'Notifications',
       'Security',
       'Agents',
-      'Providers',
       'Runtime',
       'Remote Access',
       'Advanced',
@@ -706,24 +704,6 @@ void main() {
     expect(find.text('Lane count'), findsOneWidget);
 
     await tester
-        .ensureVisible(find.byKey(const ValueKey('settings-nav-Providers')));
-    await pumpUiTick(tester);
-    await tester.tapAt(tester
-            .getTopLeft(find.byKey(const ValueKey('settings-nav-Providers'))) +
-        const Offset(12, 12));
-    await pumpUiTick(tester);
-    expect(
-        find.byKey(const ValueKey('settings-hero-Providers')), findsOneWidget);
-    expect(find.text('Provider summary'), findsOneWidget);
-    expect(find.text('Advanced provider settings'), findsOneWidget);
-    expect(
-        find.byKey(const ValueKey('settings-providers-panel')), findsNothing);
-    await tester.tap(find.text('Advanced provider settings'));
-    await pumpUiTick(tester);
-    expect(
-        find.byKey(const ValueKey('settings-providers-panel')), findsOneWidget);
-
-    await tester
         .ensureVisible(find.byKey(const ValueKey('settings-nav-Runtime')));
     await pumpUiTick(tester);
     await tester.tapAt(
@@ -766,12 +746,11 @@ void main() {
     expect(
         find.byKey(const ValueKey('settings-hero-Advanced')), findsOneWidget);
     expect(find.text('Raw settings editor'), findsOneWidget);
-    expect(find.text('Advanced JSON'), findsOneWidget);
-    expect(find.text('Add setting'), findsOneWidget);
+    expect(find.text('Raw JSON'), findsOneWidget);
+    expect(find.text('Validate & save'), findsOneWidget);
   });
 
-  testWidgets(
-      'settings advanced disclosures preserve provider and remote access flows',
+  testWidgets('settings advanced disclosures preserve remote access flows',
       (tester) async {
     tester.view.physicalSize = const Size(2400, 2800);
     tester.view.devicePixelRatio = 1.0;
@@ -786,21 +765,6 @@ void main() {
 
     await tester.tap(find.text('Settings').first);
     await pumpUiTick(tester);
-
-    await tester
-        .ensureVisible(find.byKey(const ValueKey('settings-nav-Providers')));
-    await pumpUiTick(tester);
-    await tester.tapAt(tester
-            .getTopLeft(find.byKey(const ValueKey('settings-nav-Providers'))) +
-        const Offset(12, 12));
-    await pumpUiTick(tester);
-    expect(
-        find.byKey(const ValueKey('settings-providers-panel')), findsNothing);
-    await tester.tap(find.text('Advanced provider settings'));
-    await pumpUiTick(tester);
-    expect(
-        find.byKey(const ValueKey('settings-providers-panel')), findsOneWidget);
-    expect(find.text('API Key'), findsOneWidget);
 
     await tester.ensureVisible(
         find.byKey(const ValueKey('settings-nav-Remote Access')));
@@ -864,8 +828,8 @@ void main() {
             const Offset(12, 12));
     await pumpUiTick(tester);
 
-    expect(find.text('Advanced JSON'), findsOneWidget);
-    expect(find.text('Add setting'), findsOneWidget);
+    expect(find.text('Raw settings editor'), findsOneWidget);
+    expect(find.text('Raw JSON'), findsOneWidget);
     expect(find.textContaining('Settings JSON parse error'), findsOneWidget);
   });
 

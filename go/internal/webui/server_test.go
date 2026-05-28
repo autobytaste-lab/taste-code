@@ -1026,7 +1026,7 @@ func TestSettingsEndpointReturnsAndPersistsWebUISettings(t *testing.T) {
 	}
 
 	postBody := `{"webUI":{"host":"127.0.0.1","port":9091,"readHeaderTimeoutMs":23000,"fileTreeDefaultDepth":4,"fileTreeMaxDepth":2,"chatHistoryLimit":9}}`
-	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(postBody))
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings?scope=project", strings.NewReader(postBody))
 	postRec := httptest.NewRecorder()
 	handler.ServeHTTP(postRec, postReq)
 	if postRec.Code != http.StatusOK {
@@ -1078,7 +1078,7 @@ func TestSettingsEndpointPreservesAgentModelRoutingResponsibilities(t *testing.T
 			}
 		}
 	}`
-	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(postBody))
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings?scope=project", strings.NewReader(postBody))
 	postRec := httptest.NewRecorder()
 	handler.ServeHTTP(postRec, postReq)
 	if postRec.Code != http.StatusOK {
@@ -1150,7 +1150,7 @@ func TestSettingsEndpointPersistsRawSettingsJSON(t *testing.T) {
 	  },
 	  "knowledgeGraph": {"enabled": true}
 	}`
-	postReq := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"rawJson":`+strconv.Quote(raw)+`}`))
+	postReq := httptest.NewRequest(http.MethodPost, "/api/settings?scope=project", strings.NewReader(`{"rawJson":`+strconv.Quote(raw)+`}`))
 	postRec := httptest.NewRecorder()
 	handler.ServeHTTP(postRec, postReq)
 	if postRec.Code != http.StatusOK {
@@ -1423,7 +1423,7 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	if err := os.MkdirAll(configHome, 0755); err != nil {
 		t.Fatal(err)
 	}
-	settings := `{"providers":{"deepseek":{"type":"deepseek","apiKey":"sk-user-settings-deepseek","baseURL":"https://api.deepseek.com/v1"}}}`
+	settings := `{"providers":{"deepseek":{"type":"deepseek","apiKey":"sk-user-settings-deepseek","baseURL":"https://api.deepseek.com/v1"},"zai":{"type":"zai","apiKey":"sk-user-settings-zai","baseURL":"https://api.z.ai/api/paas/v4/chat/completions"}}}`
 	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(settings), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -1455,6 +1455,84 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	}
 	if deepSeekFetched.Error != "" || strings.Join(deepSeekFetched.Models, ",") != "deepseek-chat" {
 		t.Fatalf("deepseek fetched models = %+v, want deepseek-chat without error", deepSeekFetched)
+	}
+
+	t.Setenv("ZAI_API_KEY", "")
+	zaiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-user-settings-zai" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Authentication Fails"}}`)
+			return
+		}
+		if r.URL.Path != "/api/paas/v4/models" {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprintf(w, `{"error":{"message":"unexpected path %s"}}`, r.URL.Path)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"data": []map[string]string{{"id": "glm-4.5"}},
+		})
+	}))
+	defer zaiServer.Close()
+	zaiReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/providers/models",
+		strings.NewReader(`{"id":"zai","type":"zai","baseUrl":`+strconv.Quote(zaiServer.URL+"/api/paas/v4/chat/completions")+`,"auth":"api_key"}`),
+	)
+	zaiRec := httptest.NewRecorder()
+	deepSeekHandler.ServeHTTP(zaiRec, zaiReq)
+	if zaiRec.Code != http.StatusOK {
+		t.Fatalf("zai fetch status = %d, want 200: %s", zaiRec.Code, zaiRec.Body.String())
+	}
+	var zaiFetched providerModelsResponse
+	if err := json.NewDecoder(zaiRec.Body).Decode(&zaiFetched); err != nil {
+		t.Fatalf("decode zai fetched models: %v", err)
+	}
+	if zaiFetched.Error != "" || strings.Join(zaiFetched.Models, ",") != "glm-4.5" {
+		t.Fatalf("zai fetched models = %+v, want glm-4.5 without error", zaiFetched)
+	}
+
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+	fallbackSettingsDir := filepath.Join(homeDir, ".tastecode")
+	if err := os.MkdirAll(fallbackSettingsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fallbackSettingsDir, "settings.json"), []byte(`{"providers":{"zai":{"type":"zai","apiKey":"sk-home-settings-zai"}}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	zaiFallbackServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-home-settings-zai" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Authentication Fails"}}`)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"data": []map[string]string{{"id": "glm-home"}},
+		})
+	}))
+	defer zaiFallbackServer.Close()
+	workspaceConfigHome := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(workspaceConfigHome, 0755); err != nil {
+		t.Fatal(err)
+	}
+	zaiFallbackHandler := NewHandler(Config{Submit: noopSubmit, ConfigHome: workspaceConfigHome})
+	zaiFallbackReq := httptest.NewRequest(
+		http.MethodPost,
+		"/api/providers/models",
+		strings.NewReader(`{"id":"zai","type":"zai","baseUrl":`+strconv.Quote(zaiFallbackServer.URL+"/api/paas/v4/chat/completions")+`,"auth":"api_key"}`),
+	)
+	zaiFallbackRec := httptest.NewRecorder()
+	zaiFallbackHandler.ServeHTTP(zaiFallbackRec, zaiFallbackReq)
+	if zaiFallbackRec.Code != http.StatusOK {
+		t.Fatalf("zai fallback fetch status = %d, want 200: %s", zaiFallbackRec.Code, zaiFallbackRec.Body.String())
+	}
+	var zaiFallbackFetched providerModelsResponse
+	if err := json.NewDecoder(zaiFallbackRec.Body).Decode(&zaiFallbackFetched); err != nil {
+		t.Fatalf("decode zai fallback fetched models: %v", err)
+	}
+	if zaiFallbackFetched.Error != "" || strings.Join(zaiFallbackFetched.Models, ",") != "glm-home" {
+		t.Fatalf("zai fallback fetched models = %+v, want glm-home without error", zaiFallbackFetched)
 	}
 
 	postReq := httptest.NewRequest(http.MethodPost, "/api/providers/switch", strings.NewReader(`{"id":"codex"}`))
@@ -1541,7 +1619,7 @@ func TestSettingsEndpointMovesProviderAPIKeysToUserSettings(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, ConfigHome: configHome})
 
 	payload := `{"settings":{"teamAgent":{"laneCount":3,"isolateWorkspace":true,"privacy":"allow_cloud","timeoutSeconds":600},"providers":{"deepseek":{"type":"deepseek","enabled":true,"baseURL":"https://api.deepseek.com/v1","apiKey":"sk-deepseek-user-settings","auth":"api_key"}},"models":{},"agentModelRouting":{"enabled":false}}}`
-	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(payload))
+	req := httptest.NewRequest(http.MethodPost, "/api/settings?scope=project", strings.NewReader(payload))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -2324,7 +2402,7 @@ func TestMCPProvidersEndpointDoesNotBlockRequiredLiteralNonSecretEnv(t *testing.
 		t.Fatalf("providers len = %d: %+v", len(body.Providers), body)
 	}
 	provider := body.Providers[0]
-	if provider.ID != "tastecode-plugin-tiktok-tiktok" || provider.Status == mcpproviderpkg.StatusBlockedMissingSecret {
+	if provider.PluginID != "tiktok@bundled" || provider.DeclaredName != "tiktok" || provider.Status == mcpproviderpkg.StatusBlockedMissingSecret {
 		t.Fatalf("required literal non-secret env should not block provider: %+v", provider)
 	}
 	if len(provider.MissingSecrets) != 0 {
@@ -7746,8 +7824,8 @@ func TestSkillsAPIListCreateGetUpdateCopyDelete(t *testing.T) {
 // provider model profiles crud persists compact context window.
 func TestProviderModelProfilesCRUDPersistsCompactContextWindow(t *testing.T) {
 	workspace := t.TempDir()
-	settingsDir := filepath.Join(workspace, ".tastecode")
-	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+	configHome := filepath.Join(t.TempDir(), "home", ".tastecode")
+	if err := os.MkdirAll(configHome, 0755); err != nil {
 		t.Fatal(err)
 	}
 	initial := `{
@@ -7756,10 +7834,11 @@ func TestProviderModelProfilesCRUDPersistsCompactContextWindow(t *testing.T) {
     "existing": {"provider": "openai", "model": "gpt-4.1", "contextWindow": 128000}
   }
 }`
-	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(initial), 0644); err != nil {
+	userSettingsPath := filepath.Join(configHome, "settings.json")
+	if err := os.WriteFile(userSettingsPath, []byte(initial), 0644); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, ConfigHome: configHome})
 
 	body := strings.NewReader(`{
   "provider": "local",
@@ -7804,7 +7883,7 @@ func TestProviderModelProfilesCRUDPersistsCompactContextWindow(t *testing.T) {
 		t.Fatalf("contextWindow = %d, want 131072", found.ContextWindow)
 	}
 
-	data, err := os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	data, err := os.ReadFile(userSettingsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -7834,7 +7913,7 @@ func TestProviderModelProfilesCRUDPersistsCompactContextWindow(t *testing.T) {
 	if deleteRec.Code != http.StatusOK {
 		t.Fatalf("delete status = %d body=%s", deleteRec.Code, deleteRec.Body.String())
 	}
-	data, err = os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	data, err = os.ReadFile(userSettingsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -7910,5 +7989,94 @@ func TestIsCodexProviderModelRequestAliases(t *testing.T) {
 	}
 	if isCodexProviderModelRequest(providerModelsRequest{ID: "local", Type: "openai-compatible"}) {
 		t.Fatal("local openai-compatible request detected as Codex")
+	}
+}
+
+// TestProviderModelProfilesPersistInUserSettings verifies model profiles are saved outside the project settings scope.
+func TestProviderModelProfilesPersistInUserSettings(t *testing.T) {
+	workspace := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), "home", ".tastecode")
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, ConfigHome: configHome})
+	body := strings.NewReader(`{"provider":"zai","model":"glm-4.5","contextWindow":128000}`)
+	req := httptest.NewRequest(http.MethodPut, "/api/providers/model-profiles/zai-large", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	projectSettings := filepath.Join(workspace, ".tastecode", "settings.json")
+	if _, err := os.Stat(projectSettings); !os.IsNotExist(err) {
+		t.Fatalf("project settings should not be written for user provider profile, stat err=%v", err)
+	}
+	userSettingsPath := filepath.Join(configHome, "settings.json")
+	data, err := os.ReadFile(userSettingsPath)
+	if err != nil {
+		t.Fatalf("read user settings: %v", err)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("parse user settings: %v", err)
+	}
+	models, ok := settings["models"].(map[string]any)
+	if !ok {
+		t.Fatalf("models missing from user settings: %s", data)
+	}
+	profile, ok := models["zai-large"].(map[string]any)
+	if !ok || profile["provider"] != "zai" || profile["model"] != "glm-4.5" {
+		t.Fatalf("unexpected profile in user settings: %#v", profile)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/providers/model-profiles", nil)
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get status = %d body=%s", getRec.Code, getRec.Body.String())
+	}
+	if !strings.Contains(getRec.Body.String(), "zai-large") {
+		t.Fatalf("get profiles did not include user profile: %s", getRec.Body.String())
+	}
+}
+
+// TestSettingsResponsePrefersUserSettings verifies the settings editor defaults to the user settings scope.
+func TestSettingsResponsePrefersUserSettings(t *testing.T) {
+	workspace := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), "home", ".tastecode")
+	if err := os.MkdirAll(filepath.Join(workspace, ".tastecode"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".tastecode", "settings.json"), []byte(`{"defaultProvider":"project"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{"defaultProvider":"user","providers":{"zai":{"apiKey":"secret"}}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, ConfigHome: configHome})
+	req := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body settingsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode settings: %v", err)
+	}
+	if body.SettingsPath != filepath.ToSlash(filepath.Join(configHome, "settings.json")) {
+		t.Fatalf("SettingsPath = %q, want user settings", body.SettingsPath)
+	}
+	if !strings.Contains(body.RawJSON, `"defaultProvider":"user"`) {
+		t.Fatalf("RawJSON should use user settings: %s", body.RawJSON)
+	}
+	if strings.Contains(body.RawJSON, "secret") || !strings.Contains(body.RawJSON, "********") {
+		t.Fatalf("RawJSON should redact user API key: %s", body.RawJSON)
+	}
+	if body.ProjectSettingsPath != filepath.ToSlash(filepath.Join(workspace, ".tastecode", "settings.json")) {
+		t.Fatalf("ProjectSettingsPath = %q", body.ProjectSettingsPath)
+	}
+	if body.UserSettingsPath != filepath.ToSlash(filepath.Join(configHome, "settings.json")) {
+		t.Fatalf("UserSettingsPath = %q", body.UserSettingsPath)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	configpkg "github.com/autobytaste-lab/tastecode-go/internal/config"
 	skillspkg "github.com/autobytaste-lab/tastecode-go/internal/skills"
 )
 
@@ -46,7 +47,11 @@ description: Project skill
 		t.Fatal(err)
 	}
 
-	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+	runtimeConfig, err := configpkg.LoadFromDir(workspace)
+	if err != nil {
+		t.Fatalf("load runtime config: %v", err)
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, RuntimeConfig: *runtimeConfig})
 	req := httptest.NewRequest(http.MethodGet, "/api/server-manager/marketplaces", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

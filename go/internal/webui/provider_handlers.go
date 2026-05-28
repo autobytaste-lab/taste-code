@@ -31,8 +31,7 @@ func (s *Server) handleProviderModelProfiles(w http.ResponseWriter, r *http.Requ
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	workspaceRoot := s.requestWorkspaceRoot(r)
-	settings, err := loadProviderModelSettings(workspaceRoot)
+	settings, err := loadProviderModelSettings(s.userSettingsWorkspaceDir())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -93,8 +92,7 @@ func (s *Server) handleProviderModelProfilePut(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "compactContextWindow must be less than or equal to contextWindow"})
 		return
 	}
-	workspaceRoot := s.requestWorkspaceRoot(r)
-	settings, err := readWorkspaceSettingsMap(workspaceRoot)
+	settings, err := readSettingsMap(s.providerModelSettingsDir())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -105,7 +103,7 @@ func (s *Server) handleProviderModelProfilePut(w http.ResponseWriter, r *http.Re
 		settings["models"] = models
 	}
 	models[id] = providerModelProfileSettingsMap(req)
-	if err := writeWorkspaceSettingsMap(workspaceRoot, settings); err != nil {
+	if err := writeSettingsMap(s.providerModelSettingsDir(), settings); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
@@ -115,8 +113,7 @@ func (s *Server) handleProviderModelProfilePut(w http.ResponseWriter, r *http.Re
 // Server.handleProviderModelProfileDelete implements the handle provider model profile delete
 // operation for the Server receiver.
 func (s *Server) handleProviderModelProfileDelete(w http.ResponseWriter, r *http.Request, id string) {
-	workspaceRoot := s.requestWorkspaceRoot(r)
-	settings, err := readWorkspaceSettingsMap(workspaceRoot)
+	settings, err := readSettingsMap(s.providerModelSettingsDir())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -125,16 +122,37 @@ func (s *Server) handleProviderModelProfileDelete(w http.ResponseWriter, r *http
 	if models != nil {
 		delete(models, id)
 	}
-	if err := writeWorkspaceSettingsMap(workspaceRoot, settings); err != nil {
+	if err := writeSettingsMap(s.providerModelSettingsDir(), settings); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
+func workspaceSettingsDir(workspaceRoot string) string {
+	if filepath.Base(workspaceRoot) == ".tastecode" {
+		return workspaceRoot
+	}
+	return filepath.Join(workspaceRoot, ".tastecode")
+}
+
+func (s *Server) providerModelSettingsDir() string {
+	if strings.TrimSpace(s.cfg.ConfigHome) != "" {
+		return s.userSettingsDir()
+	}
+	return workspaceSettingsDir(strings.TrimSpace(s.cfg.CWD))
+}
+
+func (s *Server) providerModelSettingsWorkspaceDir() string {
+	if strings.TrimSpace(s.cfg.ConfigHome) != "" {
+		return s.userSettingsWorkspaceDir()
+	}
+	return strings.TrimSpace(s.cfg.CWD)
+}
+
 // loadProviderModelSettings implements the load provider model settings operation.
 func loadProviderModelSettings(workspaceRoot string) (map[string]interface{}, error) {
-	settings, err := readWorkspaceSettingsMap(workspaceRoot)
+	settings, err := readSettingsMap(workspaceSettingsDir(workspaceRoot))
 	if err != nil {
 		return nil, err
 	}
@@ -145,9 +163,8 @@ func loadProviderModelSettings(workspaceRoot string) (map[string]interface{}, er
 	return models, nil
 }
 
-// readWorkspaceSettingsMap implements the read workspace settings map operation.
-func readWorkspaceSettingsMap(workspaceRoot string) (map[string]interface{}, error) {
-	configDir := filepath.Join(workspaceRoot, ".tastecode")
+// readSettingsMap implements the read settings map operation.
+func readSettingsMap(configDir string) (map[string]interface{}, error) {
 	settingsPath := filepath.Join(configDir, "settings.json")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return nil, fmt.Errorf("create settings dir: %w", err)
@@ -169,9 +186,8 @@ func readWorkspaceSettingsMap(workspaceRoot string) (map[string]interface{}, err
 	return settings, nil
 }
 
-// writeWorkspaceSettingsMap implements the write workspace settings map operation.
-func writeWorkspaceSettingsMap(workspaceRoot string, settings map[string]interface{}) error {
-	configDir := filepath.Join(workspaceRoot, ".tastecode")
+// writeSettingsMap implements the write settings map operation.
+func writeSettingsMap(configDir string, settings map[string]interface{}) error {
 	settingsPath := filepath.Join(configDir, "settings.json")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return fmt.Errorf("create settings dir: %w", err)
@@ -433,7 +449,9 @@ func (s *Server) providerModelAPIKey(providerID string, endpoint config.Provider
 			return value, nil
 		}
 		if defaultProviderModelAPIKeyEnv(endpoint) != "" {
-			return "", fmt.Errorf("DeepSeek API key is not configured; save providers.deepseek.apiKey in %s", filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "settings.json"))
+			providerName := providerModelAPIKeyProviderName(endpoint)
+			providerID := strings.ToLower(strings.NewReplacer(".", "", "-", "", "_", "", " ", "").Replace(providerName))
+			return "", fmt.Errorf("%s API key is not configured; save providers.%s.apiKey in %s", providerName, providerID, filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "settings.json"))
 		}
 	}
 	return "", nil
@@ -459,49 +477,80 @@ func providerModelAPIKeyFromRuntimeConfig(providerID string, endpoint config.Pro
 }
 
 func providerModelAPIKeyFromUserSettings(providerID string, endpoint config.ProviderEndpointConfig, configHome string) string {
-	settings := readProviderModelUserSettings(configHome)
-	if len(settings) == 0 {
-		return ""
-	}
-	providers, _ := settings["providers"].(map[string]interface{})
-	for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
-		if provider, ok := providers[id].(map[string]interface{}); ok {
-			if key := settingsString(provider, "apiKey", "api_key"); key != "" {
-				return key
+	for _, settings := range readProviderModelUserSettingsCandidates(configHome) {
+		if len(settings) == 0 {
+			continue
+		}
+		providers, _ := settings["providers"].(map[string]interface{})
+		for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
+			if provider, ok := providers[id].(map[string]interface{}); ok {
+				if key := settingsString(provider, "apiKey", "api_key"); key != "" {
+					return key
+				}
 			}
 		}
-	}
-	if providers != nil {
-		for _, raw := range providers {
-			provider, _ := raw.(map[string]interface{})
-			if provider == nil || !providerSettingsMatchesEndpoint(provider, endpoint) {
-				continue
-			}
-			if key := settingsString(provider, "apiKey", "api_key"); key != "" {
-				return key
+		if providers != nil {
+			for _, raw := range providers {
+				provider, _ := raw.(map[string]interface{})
+				if provider == nil || !providerSettingsMatchesEndpoint(provider, endpoint) {
+					continue
+				}
+				if key := settingsString(provider, "apiKey", "api_key"); key != "" {
+					return key
+				}
 			}
 		}
-	}
-	defaultProvider := settingsString(settings, "defaultProvider")
-	for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
-		if strings.EqualFold(defaultProvider, id) {
-			return settingsString(settings, "apiKey", "api_key")
+		defaultProvider := settingsString(settings, "defaultProvider")
+		for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
+			if strings.EqualFold(defaultProvider, id) {
+				return settingsString(settings, "apiKey", "api_key")
+			}
 		}
 	}
 	return ""
 }
 
-func readProviderModelUserSettings(configHome string) map[string]interface{} {
-	settingsPath := filepath.Join(webUIConfigHome(configHome), "settings.json")
-	data, err := os.ReadFile(settingsPath)
-	if err != nil {
-		return nil
-	}
-	var settings map[string]interface{}
-	if err := json.Unmarshal(data, &settings); err != nil {
-		return nil
+func readProviderModelUserSettingsCandidates(configHome string) []map[string]interface{} {
+	paths := providerModelUserSettingsPaths(configHome)
+	settings := make([]map[string]interface{}, 0, len(paths))
+	for _, settingsPath := range paths {
+		data, err := os.ReadFile(settingsPath)
+		if err != nil {
+			continue
+		}
+		var doc map[string]interface{}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			continue
+		}
+		settings = append(settings, doc)
 	}
 	return settings
+}
+
+func providerModelUserSettingsPaths(configHome string) []string {
+	paths := []string{filepath.Join(webUIConfigHome(configHome), "settings.json")}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		homeSettingsPath := filepath.Join(home, ".tastecode", "settings.json")
+		seen := false
+		for _, path := range paths {
+			if filepath.Clean(path) == filepath.Clean(homeSettingsPath) {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			paths = append(paths, homeSettingsPath)
+		}
+	}
+	return paths
+}
+
+func readProviderModelUserSettings(configHome string) map[string]interface{} {
+	settings := readProviderModelUserSettingsCandidates(configHome)
+	if len(settings) == 0 {
+		return nil
+	}
+	return settings[0]
 }
 
 func providerModelSettingsCandidateIDs(providerID string, endpoint config.ProviderEndpointConfig) []string {
@@ -509,8 +558,11 @@ func providerModelSettingsCandidateIDs(providerID string, endpoint config.Provid
 		providerID,
 		endpoint.Type,
 	}
-	if defaultProviderModelAPIKeyEnv(endpoint) == "DEEPSEEK_API_KEY" {
+	switch defaultProviderModelAPIKeyEnv(endpoint) {
+	case "DEEPSEEK_API_KEY":
 		values = append(values, "deepseek")
+	case "ZAI_API_KEY":
+		values = append(values, "zai", "z.ai", "z-ai", "z_ai")
 	}
 	out := make([]string, 0, len(values))
 	seen := map[string]bool{}
@@ -584,8 +636,27 @@ func defaultProviderModelAPIKeyEnv(endpoint config.ProviderEndpointConfig) strin
 			strings.Contains(lower, "api.deepseek.com") {
 			return "DEEPSEEK_API_KEY"
 		}
+		if lower == "zai" ||
+			lower == "z.ai" ||
+			lower == "z-ai" ||
+			lower == "z_ai" ||
+			strings.Contains(lower, "api.z.ai") ||
+			strings.Contains(lower, "open.bigmodel.cn") {
+			return "ZAI_API_KEY"
+		}
 	}
 	return ""
+}
+
+func providerModelAPIKeyProviderName(endpoint config.ProviderEndpointConfig) string {
+	switch defaultProviderModelAPIKeyEnv(endpoint) {
+	case "DEEPSEEK_API_KEY":
+		return "DeepSeek"
+	case "ZAI_API_KEY":
+		return "Z.ai"
+	default:
+		return "Provider"
+	}
 }
 
 // Server.handleProviderSwitch implements the handle provider switch operation for the Server receiver.

@@ -2016,7 +2016,7 @@ func TestMcpServerConfigsFromRuntimeConfigAppendsOnlyEnabledPluginMCPServers(t *
 	if byName["base"].URL != "https://base.example.test/mcp" {
 		t.Fatalf("base MCP config missing or changed: %+v", byName)
 	}
-	pluginConfig, ok := byName["tastecode-plugin-demo-remote"]
+	pluginConfig, ok := byName["tastecode-plugin-demo-external-remote"]
 	if !ok {
 		t.Fatalf("enabled plugin MCP config missing: %+v", byName)
 	}

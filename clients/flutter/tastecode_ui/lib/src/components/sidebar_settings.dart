@@ -1660,7 +1660,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       _SettingsCategory.notifications,
       _SettingsCategory.security,
       _SettingsCategory.agents,
-      _SettingsCategory.providers,
       _SettingsCategory.runtime,
       _SettingsCategory.remoteAccess,
       _SettingsCategory.advanced,

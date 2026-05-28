@@ -27,16 +27,20 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
 			return
 		}
+		settingsScope := strings.TrimSpace(req.SettingsScope)
+		if settingsScope == "" {
+			settingsScope = strings.TrimSpace(r.URL.Query().Get("scope"))
+		}
 		if req.WebUI == nil && req.PermissionMode == nil && req.RawJSON == nil && req.Settings == nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "webUI settings, permissionMode, rawJson, or settings is required"})
 			return
 		}
 		if req.RawJSON != nil {
-			if err := s.saveRawSettings(*req.RawJSON, req.SettingsScope); err != nil {
+			if err := s.saveRawSettings(*req.RawJSON, settingsScope); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
-			writeJSON(w, http.StatusOK, s.settingsResponse())
+			writeJSON(w, http.StatusOK, s.settingsResponseForMutationScope(settingsScope))
 			return
 		}
 		if req.Settings != nil {
@@ -46,7 +50,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
-			view, err := config.SaveWorkspaceSettingsPatch(s.cfg.CWD, config.WorkspaceSettingsPatch{Settings: settings})
+			targetWorkspace, err := s.settingsWorkspaceForScope(settingsScope)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			view, err := config.SaveWorkspaceSettingsPatch(targetWorkspace, config.WorkspaceSettingsPatch{Settings: settings})
 			if err != nil {
 				if validation, ok := err.(*config.WorkspaceSettingsValidationError); ok {
 					writeJSON(w, http.StatusBadRequest, map[string]any{"error": validation.Error(), "fields": validation.Fields})
@@ -63,7 +72,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.WebUI != nil {
 			next := normalizeWebUISettings(*req.WebUI)
-			if err := config.SetWebUIInSettings(s.cfg.CWD, next); err != nil {
+			targetDir, err := s.settingsDirForScope(settingsScope)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if err := config.SetWebUIInSettings(targetDir, next); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
@@ -75,7 +89,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
-			if err := config.SetPermissionModeInSettings(s.cfg.CWD, next); err != nil {
+			targetDir, err := s.settingsDirForScope(settingsScope)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if err := config.SetPermissionModeInSettings(targetDir, next); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
@@ -87,7 +106,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			s.cfg.PermissionMode = next.String()
 		}
-		writeJSON(w, http.StatusOK, s.settingsResponse())
+		writeJSON(w, http.StatusOK, s.settingsResponseForMutationScope(settingsScope))
 	default:
 		methodNotAllowed(w, http.MethodGet+", "+http.MethodPost+", "+http.MethodPut)
 	}
@@ -156,7 +175,7 @@ func (s *Server) saveProviderAPIKeysToUserSettings(secrets map[string]string) er
 	if err != nil {
 		return err
 	}
-	_, _, err = config.WriteSettingsJSON(s.userSettingsDir(), string(data))
+	_, _, err = s.writeUserSettingsJSON(string(data))
 	return err
 }
 
@@ -255,10 +274,34 @@ func (s *Server) handleSettingsReset(w http.ResponseWriter, r *http.Request) {
 // Server.settingsResponse implements the settings response operation for the Server receiver.
 func (s *Server) settingsResponse() settingsResponse {
 	var view *config.WorkspaceSettingsView
-	if loaded, err := config.LoadWorkspaceSettingsView(s.cfg.CWD); err == nil {
+	userSettingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
+	if _, err := os.Stat(userSettingsPath); err == nil {
+		if loaded, loadErr := s.loadUserSettingsView(); loadErr == nil {
+			view = loaded
+		}
+	} else if loaded, loadErr := config.LoadWorkspaceSettingsView(s.cfg.CWD); loadErr == nil {
 		view = loaded
 	}
 	return s.settingsResponseFromWorkspaceView(view)
+}
+
+func (s *Server) settingsResponseForScope(scope string) settingsResponse {
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	if scope == "project" || scope == "workspace" {
+		var view *config.WorkspaceSettingsView
+		if loaded, err := config.LoadWorkspaceSettingsView(s.cfg.CWD); err == nil {
+			view = loaded
+		}
+		return s.settingsResponseFromWorkspaceView(view)
+	}
+	return s.settingsResponse()
+}
+
+func (s *Server) settingsResponseForMutationScope(scope string) settingsResponse {
+	if strings.TrimSpace(scope) == "" {
+		return s.settingsResponseForScope("project")
+	}
+	return s.settingsResponseForScope(scope)
 }
 
 // Server.settingsResponseFromWorkspaceView implements the settings response from workspace
@@ -279,20 +322,29 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 		resp.ParseError = view.ParseError
 	}
 	s.mergeUserProviderAPIKeySecretStates(resp.Secrets)
-	if path, raw, err := config.ReadSettingsJSON(s.cfg.CWD); err == nil {
-		resp.ProjectSettingsPath = filepath.ToSlash(path)
-		redactedRaw := config.RedactWorkspaceSettingsJSON(raw)
-		resp.ProjectRawJSON = redactedRaw
-		resp.SettingsPath = resp.ProjectSettingsPath
-		resp.RawJSON = redactedRaw
-		resp.ValidationErrors = config.ValidateSettingsJSON(raw)
-	} else if view != nil {
+	userSettingsExisted := false
+	userSettingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
+	if _, statErr := os.Stat(userSettingsPath); statErr == nil {
+		userSettingsExisted = true
+	}
+	if view != nil {
 		resp.SettingsPath = filepath.ToSlash(view.SettingsPath)
 		resp.RawJSON = config.RedactWorkspaceSettingsJSON(view.RawJSON)
+		resp.ValidationErrors = config.ValidateSettingsJSON(view.RawJSON)
 	}
-	if path, raw, err := config.ReadSettingsJSON(s.userSettingsDir()); err == nil {
+	if path, raw, err := s.readUserSettingsJSON(); err == nil {
 		resp.UserSettingsPath = filepath.ToSlash(path)
-		resp.UserRawJSON = config.RedactWorkspaceSettingsJSON(raw)
+		redactedRaw := config.RedactWorkspaceSettingsJSON(raw)
+		resp.UserRawJSON = redactedRaw
+		if userSettingsExisted || strings.TrimSpace(resp.RawJSON) == "" {
+			resp.SettingsPath = resp.UserSettingsPath
+			resp.RawJSON = redactedRaw
+			resp.ValidationErrors = config.ValidateSettingsJSON(raw)
+		}
+	}
+	if path, raw, err := config.ReadSettingsJSON(s.cfg.CWD); err == nil {
+		resp.ProjectSettingsPath = filepath.ToSlash(path)
+		resp.ProjectRawJSON = config.RedactWorkspaceSettingsJSON(raw)
 	}
 	return resp
 }
@@ -451,9 +503,83 @@ func (s *Server) settingsDirForScope(scope string) (string, error) {
 	}
 }
 
+func (s *Server) settingsWorkspaceForScope(scope string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(scope)) {
+	case "", "project", "workspace":
+		return strings.TrimSpace(s.cfg.CWD), nil
+	case "user", "global":
+		return s.userSettingsWorkspaceDir(), nil
+	default:
+		return "", fmt.Errorf("unknown settings scope: %s", scope)
+	}
+}
+
 // Server.userSettingsDir implements the user settings dir operation for the Server receiver.
 func (s *Server) userSettingsDir() string {
 	return webUIConfigHome(s.cfg.ConfigHome)
+}
+
+func (s *Server) userSettingsWorkspaceDir() string {
+	dir := s.userSettingsDir()
+	if filepath.Base(dir) == ".tastecode" {
+		return filepath.Dir(dir)
+	}
+	return dir
+}
+
+func (s *Server) loadUserSettingsView() (*config.WorkspaceSettingsView, error) {
+	return config.LoadWorkspaceSettingsView(s.userSettingsWorkspaceDir())
+}
+
+func (s *Server) readUserSettingsJSON() (string, string, error) {
+	settingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
+	if err := ensureDefaultSettingsFile(settingsPath); err != nil {
+		return "", "", err
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return "", "", fmt.Errorf("read settings: %w", err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		data = []byte("{}")
+	}
+	var formatted any
+	if err := json.Unmarshal(data, &formatted); err != nil {
+		return "", "", err
+	}
+	return settingsPath, string(data), nil
+}
+
+func (s *Server) writeUserSettingsJSON(raw string) (string, string, error) {
+	settingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+		return "", "", fmt.Errorf("create settings dir: %w", err)
+	}
+	var formatted any
+	if err := json.Unmarshal([]byte(raw), &formatted); err != nil {
+		return "", "", err
+	}
+	out, err := json.MarshalIndent(formatted, "", "  ")
+	if err != nil {
+		return "", "", err
+	}
+	out = append(out, '\n')
+	if err := os.WriteFile(settingsPath, out, 0644); err != nil {
+		return "", "", fmt.Errorf("write settings: %w", err)
+	}
+	return settingsPath, string(out), nil
+}
+
+func ensureDefaultSettingsFile(settingsPath string) error {
+	if _, err := os.Stat(settingsPath); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+		return fmt.Errorf("create settings dir: %w", err)
+	}
+	return os.WriteFile(settingsPath, []byte(config.DefaultSettingsJSON), 0644)
 }
 
 // Server.currentPermissionMode implements the current permission mode operation for the Server

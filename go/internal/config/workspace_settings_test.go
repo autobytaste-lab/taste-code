@@ -114,6 +114,9 @@ func TestLoadWorkspaceSettingsViewRedactsSecrets(t *testing.T) {
 			t.Fatalf("%s presence should be reported: %+v", key, view.Secrets)
 		}
 	}
+	if !view.Secrets["providers.openai.apiKey"].Configured || view.Secrets["providers.openai.apiKey"].Source != "settings" {
+		t.Fatalf("provider apiKey presence should be reported: %+v", view.Secrets)
+	}
 	openai := view.Settings.Providers["openai"].(map[string]any)
 	if openai["apiKey"] != "" {
 		t.Fatalf("provider apiKey should be redacted: %+v", openai)

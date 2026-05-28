@@ -17,8 +17,26 @@ const DefaultSettingsJSON = `{
   "model": "",
   "baseURL": "",
   "modelCapabilities": {},
-  "providers": {},
-  "models": {},
+  "providers": {
+    "zai": {
+      "type": "zai",
+      "label": "Z.ai",
+      "baseURL": "https://api.z.ai/api/paas/v4",
+      "apiKeyEnv": "ZAI_API_KEY",
+      "auth": "api_key",
+      "openAIAPI": "chat_completions",
+      "enabled": true
+    }
+  },
+  "models": {
+    "zai_glm_4_5": {
+      "provider": "zai",
+      "model": "glm-4.5",
+      "label": "GLM-4.5",
+      "enabled": true,
+      "contextWindow": 128000
+    }
+  },
   "agentModelRouting": {
     "enabled": false
   },
@@ -2748,7 +2766,7 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 // parseMCPProviderConfig implements the parse mcp provider config operation.
 func parseMCPProviderConfig(providers map[string]interface{}) RuntimeMCPProviderConfig {
 	var cfg RuntimeMCPProviderConfig
-	if enabledRaw, ok := providers["enabled"]; ok {
+	if enabledRaw, ok := firstMapValue(providers, "enabled", "state"); ok {
 		if ep, ok := enabledRaw.(map[string]interface{}); ok {
 			cfg.EnabledProviders = make(map[string]bool)
 			for k, v := range ep {

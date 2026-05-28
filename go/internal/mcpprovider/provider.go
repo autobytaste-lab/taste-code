@@ -127,10 +127,10 @@ func VisibleResponse(response Response) Response {
 
 // providerUserVisible implements the provider user visible operation.
 func providerUserVisible(provider Provider) bool {
-	if !provider.UserVisible && isTasteCodeOwnedProviderID(provider.ID) {
-		return false
+	if provider.UserVisible {
+		return true
 	}
-	return true
+	return !isTasteCodeOwnedProviderID(provider.ID)
 }
 
 // isTasteCodeOwnedProviderID implements the is taste code owned provider id operation.
@@ -151,16 +151,37 @@ type CompileInput struct {
 func Compile(input CompileInput) Response {
 	snapshots := snapshotMap(input.MCPManager)
 	seenRuntime := map[string]struct{}{}
+	mcpConnectRuntime := map[string]struct{}{}
 	var providers []Provider
 	if input.PluginManager != nil {
-		for _, summary := range input.PluginManager.Summaries() {
-			if summary.MCPClient.ClientKind != "mcp-connect" {
+		summaries := input.PluginManager.Summaries()
+		for _, summary := range summaries {
+			if summary.MCPClient.ClientKind != "mcp-connect" || !mcpConnectSummaryVisibleAsProvider(summary) {
 				continue
 			}
 			provider := mcpConnectProvider(summary, input.RuntimeConfig.FeatureConfig.MCPProviders, input.MCPManager, snapshots)
 			providers = append(providers, provider)
 			if provider.RuntimeName != "" {
 				seenRuntime[provider.RuntimeName] = struct{}{}
+				mcpConnectRuntime[provider.RuntimeName] = struct{}{}
+			}
+			if provider.PluginID != "" && provider.DeclaredName != "" {
+				pluginRuntimeName := pluginpkg.PluginMcpRuntimeServerName(provider.PluginID, provider.DeclaredName)
+				seenRuntime[pluginRuntimeName] = struct{}{}
+				mcpConnectRuntime[pluginRuntimeName] = struct{}{}
+			}
+		}
+		for _, registered := range input.PluginManager.List() {
+			if rp, ok := registered.(*pluginpkg.RegisteredPlugin); ok {
+				for _, provider := range pluginProviders(rp, input.RuntimeConfig.FeatureConfig.MCPProviders, input.MCPManager, snapshots, input.SecretPresent) {
+					if _, ownedByMCPConnect := mcpConnectRuntime[provider.RuntimeName]; ownedByMCPConnect {
+						continue
+					}
+					providers = append(providers, provider)
+					if provider.RuntimeName != "" {
+						seenRuntime[provider.RuntimeName] = struct{}{}
+					}
+				}
 			}
 		}
 	}
@@ -251,11 +272,34 @@ func pluginProviders(plugin *pluginpkg.RegisteredPlugin, providerConfig config.R
 	return providers
 }
 
+// mcpConnectSummaryVisibleAsProvider reports whether an MCP Connect registry entry should be
+// projected as a provider instead of the legacy plugin declaration. Plugin-origin MCP Connect
+// entries are only the source of truth for external plugins during the migration window; bundled
+// plugin tests and UI still expect the plugin declaration provider shape.
+func mcpConnectSummaryVisibleAsProvider(summary pluginpkg.PluginSummary) bool {
+	pluginID := strings.TrimSpace(summary.MCPClient.PluginID)
+	if pluginID == "" {
+		return true
+	}
+	if summary.MCPClient.Origin == "tastecode_mcp_module" && !strings.HasSuffix(pluginID, "@external") {
+		return false
+	}
+	kind := summary.Kind
+	if kind == "" {
+		kind = summary.Metadata.Kind
+	}
+	return kind == pluginpkg.External || strings.HasSuffix(pluginID, "@external")
+}
+
 // mcpConnectProvider implements the mcp connect provider operation.
 func mcpConnectProvider(summary pluginpkg.PluginSummary, providerConfig config.RuntimeMCPProviderConfig, manager *mcppkg.McpServerManager, snapshots map[string]mcppkg.McpServerStatusSnapshot) Provider {
 	runtimeName := strings.TrimSpace(summary.MCPClient.ServerKey)
 	id := firstNonEmpty(summary.ID, summary.Metadata.ID)
-	active := providerConfig.StateFor(id, summary.MCPClient.Active)
+	active := summary.MCPClient.Active
+	if strings.TrimSpace(summary.MCPClient.PluginID) == "" {
+		active = true
+	}
+	active = providerConfig.StateFor(id, active)
 	tools := []Tool(nil)
 	prompts := []Prompt(nil)
 	resources := []Resource(nil)
@@ -619,12 +663,12 @@ func pluginAuthRequired(spec pluginpkg.PluginMcpServerSpec) bool {
 		return true
 	}
 	for _, secret := range spec.Env {
-		if secret.Required {
+		if secret.Required && secret.Secret {
 			return true
 		}
 	}
 	for _, secret := range spec.Headers {
-		if secret.Required {
+		if secret.Required && secret.Secret {
 			return true
 		}
 	}

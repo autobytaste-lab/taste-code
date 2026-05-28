@@ -425,9 +425,9 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final summaryRow = Row(
       key: const ValueKey('turn-activity-summary-row'),
       children: [
-        if (hasExpandedDetails) ...[
+        if (hasExpandedDetails && _expanded) ...[
           Icon(
-            _expanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+            Icons.keyboard_arrow_down,
             size: 12,
             color: context.tcPalette.muted,
           ),

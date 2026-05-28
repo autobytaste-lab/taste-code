@@ -406,3 +406,71 @@ func sessionHasToolResult(sess *Session, id string) bool {
 	}
 	return false
 }
+
+func TestCompactSessionPreservesImportantContextLedger(t *testing.T) {
+	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("IMPORTANT: must not remove OAuth token support and do not edit generated files."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "Acknowledged the constraint."}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("TODO next: update go/internal/session/compaction.go and run go test ./internal/session."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "tool_use", ToolName: "bash", ToolInput: "go test ./internal/session"}}))
+	sess.Messages = append(sess.Messages, types.NewToolResult("tool-1", "bash", "--- FAIL: TestCompactSessionPreservesConstraints\nerror: expected constraint in summary\nexit code 1", true))
+	sess.Messages = append(sess.Messages, types.NewUserText("continue"))
+
+	result, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("CompactSession error: %v", err)
+	}
+	if result.RemovedMessageCount == 0 {
+		t.Fatal("expected compaction to remove messages")
+	}
+	if len(sess.Messages) == 0 || len(sess.Messages[0].Blocks) == 0 {
+		t.Fatal("expected compacted summary message")
+	}
+	summary := sess.Messages[0].Blocks[0].Text
+	for _, want := range []string{
+		"- Context ledger:",
+		"must not remove OAuth token support",
+		"do not edit generated files",
+		"TODO next: update go/internal/session/compaction.go",
+		"go/internal/session/compaction.go",
+		"go test ./internal/session",
+		"TestCompactSessionPreservesConstraints",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("compacted summary missing %q\nsummary:\n%s", want, summary)
+		}
+	}
+}
+
+func TestCompactSessionMergesContextLedgerAcrossCompactions(t *testing.T) {
+	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("IMPORTANT: never change the public API contract."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "I will preserve the public API contract."}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("first compact trigger"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "first response"}}))
+
+	if _, err := CompactSession(sess, cfg); err != nil {
+		t.Fatalf("first CompactSession error: %v", err)
+	}
+
+	sess.Messages = append(sess.Messages, types.NewUserText("TODO next: inspect go/internal/runtime/conversation.go before final."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "second response"}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("second compact trigger"))
+
+	if _, err := CompactSession(sess, cfg); err != nil {
+		t.Fatalf("second CompactSession error: %v", err)
+	}
+
+	summary := sess.Messages[0].Blocks[0].Text
+	for _, want := range []string{
+		"never change the public API contract",
+		"TODO next: inspect go/internal/runtime/conversation.go before final",
+		"go/internal/runtime/conversation.go",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("merged compacted summary missing %q\nsummary:\n%s", want, summary)
+		}
+	}
+}

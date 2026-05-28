@@ -418,7 +418,7 @@ func marketplaceActivationStatus(err error) string {
 // Server.handleMCPProviderAction implements the handle mcp provider action operation for the
 // Server receiver.
 func (s *Server) handleMCPProviderAction(w http.ResponseWriter, r *http.Request) {
-	trimmed := strings.TrimPrefix(r.URL.Path, "/api/mcp/providers/")
+	trimmed := strings.TrimPrefix(r.URL.EscapedPath(), "/api/mcp/providers/")
 	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
 	if len(parts) < 1 || len(parts) > 2 || parts[0] == "" {
 		http.NotFound(w, r)
@@ -1063,9 +1063,6 @@ func (s *Server) pluginsResponse() pluginsResponse {
 	manager, failures := s.pluginManager()
 	items := make([]pluginDTO, 0)
 	for _, summary := range manager.Summaries() {
-		if summary.MCPClient.ClientKind == "mcp-connect" {
-			continue
-		}
 		dto := pluginDTO{
 			ID:          summary.ID,
 			Name:        summary.Name,
