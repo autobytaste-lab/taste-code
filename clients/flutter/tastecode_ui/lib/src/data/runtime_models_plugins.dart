@@ -974,13 +974,33 @@ class ConversationStore {
     summaries[canonical] = summary.copyWith(chatId: canonical);
   }
 
+  ConversationSummary _summaryForHydratedChat(
+    ChatConversation chat, {
+    required bool active,
+    required bool hydrated,
+  }) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    final previous = summaries[chatId];
+    return ConversationSummary.fromChat(chat, active: active).copyWith(
+      chatId: chatId,
+      hydrated: hydrated,
+      // Hydrating/selecting a saved history item is a read action, not new chat
+      // activity. Keep the summary timestamps that came from the history index
+      // so sidebar ordering stays stable when the user clicks a chat.
+      createdAt: previous?.createdAt,
+      updatedAt: previous?.updatedAt,
+    );
+  }
+
   void activateHydrated(ChatConversation chat) {
     final chatId = canonicalChatHistoryId(chat.id);
     activeChatId = chatId;
     _details[chatId] = ConversationDetail(chat: chat);
-    final previousUpdatedAt = summaries[chatId]?.updatedAt;
-    summaries[chatId] = ConversationSummary.fromChat(chat, active: true)
-        .copyWith(chatId: chatId, hydrated: true, updatedAt: previousUpdatedAt);
+    summaries[chatId] = _summaryForHydratedChat(
+      chat,
+      active: true,
+      hydrated: true,
+    );
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
@@ -989,11 +1009,11 @@ class ConversationStore {
     final chatId = canonicalChatHistoryId(detail.chat.id);
     activeChatId = chatId;
     _details[chatId] = detail.markAccessed();
-    final previousUpdatedAt = summaries[chatId]?.updatedAt;
-    summaries[chatId] = ConversationSummary.fromChat(
+    summaries[chatId] = _summaryForHydratedChat(
       detail.chat,
       active: true,
-    ).copyWith(chatId: chatId, hydrated: true, updatedAt: previousUpdatedAt);
+      hydrated: true,
+    );
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }
@@ -1001,11 +1021,11 @@ class ConversationStore {
   void cacheHydratedDetail(ConversationDetail detail) {
     final chatId = canonicalChatHistoryId(detail.chat.id);
     _details[chatId] = detail.markAccessed();
-    final previousUpdatedAt = summaries[chatId]?.updatedAt;
-    summaries[chatId] = ConversationSummary.fromChat(
+    summaries[chatId] = _summaryForHydratedChat(
       detail.chat,
       active: chatId == canonicalChatHistoryId(activeChatId),
-    ).copyWith(chatId: chatId, hydrated: true, updatedAt: previousUpdatedAt);
+      hydrated: true,
+    );
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
   }

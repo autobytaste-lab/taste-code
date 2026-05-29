@@ -1110,12 +1110,12 @@ func TestSettingsEndpointPreservesAgentModelRoutingResponsibilities(t *testing.T
 	if !ok || len(custom) != 1 || custom[0] != "local-qwen" {
 		t.Fatalf("custom responsibilities = %#v", responsibilities["custom-role"])
 	}
-	data, err := os.ReadFile(filepath.Join(dir, ".tastecode", "settings.json"))
+	data, err := os.ReadFile(filepath.Join(configHome, "settings.json"))
 	if err != nil {
 		t.Fatalf("read saved settings: %v", err)
 	}
 	if !strings.Contains(string(data), `"agentModelRouting"`) || !strings.Contains(string(data), `"custom-role"`) {
-		t.Fatalf("settings.json missing routing content: %s", data)
+		t.Fatalf("user settings.json missing routing content: %s", data)
 	}
 }
 

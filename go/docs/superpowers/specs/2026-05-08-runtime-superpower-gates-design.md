@@ -26,7 +26,7 @@ Version 1 is intentionally scoped to bundled Superpowers only. It improves bundl
 
 ## Existing context
 
-The current `/superpower` command is registered in `internal/commands/slash_commands.go` and delegates to the bundled `superpower` plugin tool. The plugin tool at `plugins/superpower/tools/superpower.py` lists, searches, loads, and composes prompts from `plugins/superpower/assets/skills`. Current behavior is mostly prompt composition: the runtime does not own active Superpower state, does not persist gates, and does not expose a structured active workflow object to all frontends.
+The current `/superpower` command is registered in `internal/commands/slash_commands.go` and delegates to the bundled `superpower` plugin tool. The plugin's native Go direct tool and mcp-go stdio server list, search, load, and compose prompts from `plugins/superpower/assets/skills`. Current behavior is mostly prompt composition: the runtime does not own active Superpower state, does not persist gates, and does not expose a structured active workflow object to all frontends.
 
 ## Architecture
 

@@ -3283,6 +3283,7 @@ func TestHandleInitCommand_GoProject(t *testing.T) {
 
 func writeReplConfig(t *testing.T, dir string, baseURL string) {
 	t.Helper()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(dir, "user", ".tastecode"))
 	tasteDir := filepath.Join(dir, ".tastecode")
 	if err := os.MkdirAll(tasteDir, 0755); err != nil {
 		t.Fatal(err)

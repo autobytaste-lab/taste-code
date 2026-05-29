@@ -144,7 +144,7 @@
       "transport": "stdio",
       "command": "./bin/tastecode-superpower-skills-mcp",
       "args": [],
-      "stdio_framing": "content-length",
+      "stdio_framing": "line",
       "smokeTests": [
         {
           "name": "guide",
@@ -231,6 +231,15 @@
             "success": true,
             "nonEmpty": true
           }
+        },
+        {
+          "name": "plugin-mcp-status",
+          "tool": "superpower_plugin_mcp_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
         }
       ],
       "defaultToolsets": [
@@ -241,17 +250,17 @@
       "toolsets": [
         {
           "name": "skills",
-          "description": "List, search, load, and run bundled Superpowers skills.",
+          "description": "List, search, load, and run bundled Superpowers skills through the Go mcp-go stdio server.",
           "default": true
         },
         {
           "name": "workflow",
-          "description": "Guided Superpower workflows including bootstrap and Transformer mode.",
+          "description": "Guided Superpower workflows including bootstrap and Transformer mode through the Go mcp-go stdio server.",
           "default": true
         },
         {
           "name": "plugin-mcp-builder",
-          "description": "Analyze repositories, generate Plugin MCP bundles, run acceptance, and inspect builder status.",
+          "description": "Analyze repositories, generate Plugin MCP bundles, run acceptance, and inspect builder status through native Go MCP tools.",
           "default": true
         }
       ]

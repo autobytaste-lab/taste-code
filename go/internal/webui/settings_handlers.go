@@ -45,7 +45,15 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Settings != nil {
 			activeRuntimeUpdate := activeRuntimeSettingsPresent(req.Settings.ActiveRuntime)
-			settings, err := s.settingsWithProviderAPIKeysInUserSettings(*req.Settings)
+			if _, err := config.ValidateWorkspaceSettingsPatch(config.WorkspaceSettingsPatch{Settings: *req.Settings}); err != nil {
+				if validation, ok := err.(*config.WorkspaceSettingsValidationError); ok {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": validation.Error(), "fields": validation.Fields})
+					return
+				}
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			settings, llmSettingsSaved, err := s.settingsWithLLMConfigInUserSettings(*req.Settings)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
@@ -63,6 +71,11 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				}
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
+			}
+			if llmSettingsSaved {
+				if userView, loadErr := s.loadUserSettingsView(); loadErr == nil {
+					view = userView
+				}
 			}
 			if activeRuntimeUpdate {
 				s.applyActiveRuntimeSettings(view)
@@ -112,71 +125,115 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) settingsWithProviderAPIKeysInUserSettings(settings config.WorkspaceSettingsBody) (config.WorkspaceSettingsBody, error) {
-	if len(settings.Providers) == 0 {
-		return settings, nil
+func (s *Server) settingsWithLLMConfigInUserSettings(settings config.WorkspaceSettingsBody) (config.WorkspaceSettingsBody, bool, error) {
+	userPatch := map[string]interface{}{}
+	if activeRuntimeSettingsPresent(settings.ActiveRuntime) {
+		mergeActiveRuntimeSettingsForUser(userPatch, settings.ActiveRuntime, settings.Providers)
+		settings.ActiveRuntime = config.ActiveRuntimeSettingsView{}
 	}
-	sanitized := make(map[string]any, len(settings.Providers))
-	secrets := map[string]string{}
-	for id, raw := range settings.Providers {
-		provider, ok := raw.(map[string]any)
-		if !ok {
-			sanitized[id] = raw
-			continue
-		}
-		next := make(map[string]any, len(provider))
-		for key, value := range provider {
-			if key == "apiKey" || key == "api_key" {
-				if secret, ok := value.(string); ok && strings.TrimSpace(secret) != "" {
-					secrets[id] = strings.TrimSpace(secret)
-				}
+	if len(settings.AgentModelRouting) > 0 {
+		userPatch["agentModelRouting"] = cloneSettingsMap(settings.AgentModelRouting)
+		settings.AgentModelRouting = map[string]any{}
+	}
+	if len(settings.Models) > 0 {
+		userPatch["models"] = cloneSettingsMap(settings.Models)
+		settings.Models = map[string]any{}
+	}
+	if len(settings.Providers) > 0 {
+		userProviders := make(map[string]any, len(settings.Providers))
+		for id, raw := range settings.Providers {
+			provider, ok := raw.(map[string]any)
+			if !ok {
+				userProviders[id] = raw
 				continue
 			}
-			next[key] = value
+			userProviders[id] = cloneSettingsMap(provider)
 		}
-		sanitized[id] = next
+		userPatch["providers"] = userProviders
+		settings.Providers = map[string]any{}
 	}
-	settings.Providers = sanitized
-	if len(secrets) == 0 {
-		return settings, nil
+	if len(userPatch) == 0 {
+		return settings, false, nil
 	}
-	if err := s.saveProviderAPIKeysToUserSettings(secrets); err != nil {
-		return config.WorkspaceSettingsBody{}, err
+	if err := s.saveLLMConfigToUserSettings(userPatch); err != nil {
+		return config.WorkspaceSettingsBody{}, false, err
 	}
-	return settings, nil
+	return settings, true, nil
 }
 
-func (s *Server) saveProviderAPIKeysToUserSettings(secrets map[string]string) error {
+func mergeActiveRuntimeSettingsForUser(settings map[string]interface{}, active config.ActiveRuntimeSettingsView, providers map[string]any) {
+	provider, _ := providers[strings.TrimSpace(active.DefaultProvider)].(map[string]any)
+	setOrDeleteUserString(settings, "defaultProvider", active.DefaultProvider)
+	setOrDeleteUserString(settings, "model", active.Model)
+	setOrDeleteUserString(settings, "baseURL", firstUserSettingsString(provider, active.BaseURL, "baseURL", "baseUrl", "base_url"))
+	setOrDeleteUserString(settings, "openAIAPI", firstUserSettingsString(provider, active.OpenAIAPI, "openAIAPI", "openaiAPI", "openai_api", "api"))
+	setOrDeleteUserString(settings, "conversationDisplay", firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"))
+	setOrDeleteUserString(settings, "apiKeyEnv", firstUserSettingsString(provider, active.APIKeyEnv, "apiKeyEnv", "api_key_env"))
+	setOrDeleteUserString(settings, "auth", firstUserSettingsString(provider, active.Auth, "auth", "authMode", "auth_mode"))
+	setOrDeleteUserString(settings, "oauthProvider", firstUserSettingsString(provider, active.OAuthProvider, "oauthProvider", "oauth_provider"))
+	setOrDeleteUserString(settings, "oauthTokenEnv", firstUserSettingsString(provider, active.OAuthTokenEnv, "oauthTokenEnv", "oauth_token_env"))
+	setOrDeleteUserString(settings, "oauthTokenPath", firstUserSettingsString(provider, active.OAuthTokenPath, "oauthTokenPath", "oauth_token_path"))
+}
+
+func firstUserSettingsString(provider map[string]any, fallback string, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := provider[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return strings.TrimSpace(fallback)
+}
+
+func setOrDeleteUserString(settings map[string]interface{}, key string, value string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		delete(settings, key)
+		return
+	}
+	settings[key] = value
+}
+
+func (s *Server) saveLLMConfigToUserSettings(patch map[string]interface{}) error {
 	settingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
 	settings := map[string]interface{}{}
 	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
 		if err := json.Unmarshal(data, &settings); err != nil {
 			return fmt.Errorf("parse user settings: %w", err)
 		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read user settings: %w", err)
 	}
-	providers, _ := settings["providers"].(map[string]interface{})
-	if providers == nil {
-		providers = map[string]interface{}{}
-		settings["providers"] = providers
-	}
-	for id, secret := range secrets {
-		id = strings.TrimSpace(id)
-		if id == "" || secret == "" {
-			continue
-		}
-		provider, _ := providers[id].(map[string]interface{})
-		if provider == nil {
-			provider = map[string]interface{}{}
-			providers[id] = provider
-		}
-		provider["apiKey"] = secret
-	}
+	deepMergeSettings(settings, patch)
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return err
 	}
 	_, _, err = s.writeUserSettingsJSON(string(data))
 	return err
+}
+
+func cloneSettingsMap(input map[string]any) map[string]any {
+	out := make(map[string]any, len(input))
+	for key, value := range input {
+		if nested, ok := value.(map[string]any); ok {
+			out[key] = cloneSettingsMap(nested)
+			continue
+		}
+		out[key] = value
+	}
+	return out
+}
+
+func deepMergeSettings(target map[string]interface{}, source map[string]interface{}) {
+	for key, value := range source {
+		if targetMap, ok := target[key].(map[string]interface{}); ok {
+			if sourceMap, ok := value.(map[string]interface{}); ok {
+				deepMergeSettings(targetMap, sourceMap)
+				continue
+			}
+		}
+		target[key] = value
+	}
 }
 
 // Server.handleSessionPersistence implements the handle session persistence operation for the
@@ -315,6 +372,7 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 	}
 	if view != nil {
 		resp.Settings = view.Settings
+		stripProviderAPIKeys(resp.Settings.Providers)
 		resp.Secrets = view.Secrets
 		resp.RestartRequired = view.RestartRequired
 		resp.Warnings = append(resp.Warnings, view.Warnings...)
@@ -347,6 +405,17 @@ func (s *Server) settingsResponseFromWorkspaceView(view *config.WorkspaceSetting
 		resp.ProjectRawJSON = config.RedactWorkspaceSettingsJSON(raw)
 	}
 	return resp
+}
+
+func stripProviderAPIKeys(providers map[string]any) {
+	for _, raw := range providers {
+		provider, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		delete(provider, "apiKey")
+		delete(provider, "api_key")
+	}
 }
 
 func (s *Server) mergeUserProviderAPIKeySecretStates(secrets map[string]config.SecretState) {

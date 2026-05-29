@@ -26,7 +26,7 @@ go run ./cmd/tastecode -- "summarize this repo"
 go run ./cmd/tastecode --model claude-sonnet-4-20250514 -- "explain go/internal/runtime/conversation.go"
 
 # Use DeepSeek (OpenAI-compatible API)
-export DEEPSEEK_API_KEY=sk-...
+# Save providers.deepseek.apiKey in ~/.tastecode/settings.json first.
 go run ./cmd/tastecode --provider deepseek --model deepseek-chat -- "summarize this repo"
 
 # Run tests
@@ -37,12 +37,11 @@ go test ./...
 
 TasteCode supports Anthropic, OpenAI, xAI, Alibaba DashScope, DeepSeek, and custom OpenAI-compatible endpoints.
 
-DeepSeek uses the documented OpenAI-compatible API at `https://api.deepseek.com` with bearer-token authentication via `DEEPSEEK_API_KEY`. Supported documented model names include `deepseek-chat` and `deepseek-reasoner`.
+DeepSeek uses the documented OpenAI-compatible API at `https://api.deepseek.com` with bearer-token authentication, API URL, and model configuration saved under `providers`, `models`, and `agentModelRouting` in `~/.tastecode/settings.json`. Supported documented model names include `deepseek-chat` and `deepseek-reasoner`.
 
 ```sh
-export DEEPSEEK_API_KEY=sk-...
-# Optional override when using a proxy or compatible gateway:
-export DEEPSEEK_BASE_URL=https://api.deepseek.com
+# Save this first in ~/.tastecode/settings.json:
+# {"providers":{"deepseek":{"baseURL":"https://api.deepseek.com/v1","apiKey":"sk-..."}}}
 
 go run ./cmd/tastecode --provider deepseek --model deepseek-chat -- "hello"
 # `deepseek` is also a model alias for `deepseek-chat`.
@@ -472,10 +471,11 @@ Important files:
 
 Common config locations:
 
+- Non-LLM runtime defaults `go/config.json`
 - Workspace `.tastecode/settings.json`
 - Workspace `.tastecode.json`
-- User `~/.tastecode/settings.json`
-- Environment variables used by provider/API setup.
+- User UI customizations, LLM provider API keys, API URLs, model registry, and agent brain routing `~/.tastecode/settings.json`
+- Environment variables for process-local non-provider secrets or overrides.
 
 ### `internal/tools`
 

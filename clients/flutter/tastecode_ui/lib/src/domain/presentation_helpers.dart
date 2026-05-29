@@ -1789,7 +1789,7 @@ String terminalToolDisplayOutput(RuntimeTool tool) {
   if (stripped.trim().isNotEmpty) {
     return stripped.trimRight();
   }
-  return tool.output.trim().isNotEmpty ? tool.output : tool.input;
+  return tool.output.trim().isNotEmpty ? tool.output : '';
 }
 
 Map<String, dynamic> _terminalToolDisplayOutputMap(RuntimeTool tool) {

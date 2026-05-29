@@ -350,6 +350,62 @@ func TestChatHistoryAPILoadByRotatedIDReturnsCanonicalMergedConversation(t *test
 	}
 }
 
+func TestChatHistoryAPILoadSuppressesRotatedPartialAssistantChunk(t *testing.T) {
+	workspace := t.TempDir()
+	repo := mustWebUIJSONLRepository(t, workspace)
+	logicalID := "chat-load-partial-assistant"
+	handle := repo.Store().CreateHandle(logicalID)
+
+	rotated := sessionpkg.New().WithWorkspaceRoot(workspace)
+	rotated.SessionID = logicalID
+	rotated.CreatedAtMS = 1000
+	rotated.UpdatedAtMS = 2000
+	rotated.Messages = []types.ConversationMessage{
+		types.NewUserText("please explain the failure"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("The failure happens because")}),
+	}
+	saveWebUITestSession(t, rotated, rotatedWebUITestPath(handle.Path, 1778559248735))
+
+	canonical := sessionpkg.New().WithWorkspaceRoot(workspace)
+	canonical.SessionID = logicalID
+	canonical.CreatedAtMS = 1000
+	canonical.UpdatedAtMS = 3000
+	canonical.Messages = []types.ConversationMessage{
+		types.NewUserText("please explain the failure"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("The failure happens because the rotated snapshot kept an incomplete streamed assistant chunk.")}),
+	}
+	saveWebUITestSession(t, canonical, handle.Path)
+
+	history := getChatHistoryForWorkspace(t, workspace, Config{CWD: workspace})
+	item := findHistoryItem(t, history.History, logicalID)
+	if item.MessageCount != 2 || item.UserCount != 1 || item.AssistantCount != 1 {
+		t.Fatalf("history counts = messages:%d users:%d assistants:%d, want 2/1/1", item.MessageCount, item.UserCount, item.AssistantCount)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history/"+url.PathEscape(logicalID)+"?cwd="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("load status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatConversationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode load response: %v", err)
+	}
+	gotTexts := make([]string, 0, len(body.Messages))
+	for _, msg := range body.Messages {
+		gotTexts = append(gotTexts, msg.Text)
+	}
+	wantTexts := []string{
+		"please explain the failure",
+		"The failure happens because the rotated snapshot kept an incomplete streamed assistant chunk.",
+	}
+	if !reflect.DeepEqual(gotTexts, wantTexts) {
+		t.Fatalf("loaded message texts = %#v, want %#v", gotTexts, wantTexts)
+	}
+}
+
 func mustWebUIJSONLRepository(t *testing.T, workspace string) *jsonlrepo.Repository {
 	t.Helper()
 	repo, err := jsonlrepo.FromCwd(workspace)

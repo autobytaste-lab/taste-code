@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -47,6 +48,21 @@ ChatMessage _completedExpandableToolMessage() {
     id: 'tool-expandable',
     running: false,
     output: 'RAW_TOOL_RESULT can be viewed after expanding details',
+  ));
+  message.markTurnDone();
+  return message;
+}
+
+ChatMessage _completedExpandableEditToolMessage() {
+  final message = ChatMessage.assistant('', turnDone: false);
+  message.upsertTool(RuntimeTool(
+    id: 'tool-edit-file',
+    name: 'edit_file',
+    input:
+        '{"path":"lib/edited_file.dart","old_string":"old","new_string":"new"}',
+    output: '{"status":"success"}',
+    isError: false,
+    running: false,
   ));
   message.markTurnDone();
   return message;
@@ -205,6 +221,62 @@ void main() {
     expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
     expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
     expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
+  });
+
+  testWidgets('expanded empty bash tool hides implementation JSON arguments',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(RuntimeTool(
+      id: 'tool-empty-bash',
+      name: 'bash',
+      input: jsonEncode({
+        'allowedMounts': [],
+        'autoInstallMissingTools': true,
+        'command': 'python3 tools/smoke_test.py',
+        'dangerouslyDisableSandbox': false,
+        'filesystemMode': 'workspace-only',
+      }),
+      output: '',
+      isError: false,
+      running: false,
+    ));
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tool-row')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining(r'$ python3 tools/smoke_test.py'), findsOneWidget);
+    expect(find.textContaining('allowedMounts', findRichText: true), findsNothing);
+    expect(
+      find.textContaining('autoInstallMissingTools', findRichText: true),
+      findsNothing,
+    );
+    expect(find.textContaining('dangerouslyDisableSandbox'), findsNothing);
+    expect(find.textContaining('{"allowedMounts"'), findsNothing);
+  });
+
+  testWidgets('expanded edit tool row colors the edited file name',
+      (tester) async {
+    final message = _completedExpandableEditToolMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('edited '), findsOneWidget);
+    final fileTexts =
+        tester.widgetList<Text>(find.text('lib/edited_file.dart'));
+    expect(
+      fileTexts.any((text) => text.style?.color == tcChatAccentBlue),
+      isTrue,
+    );
   });
 
   testWidgets(

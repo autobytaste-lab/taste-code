@@ -2529,6 +2529,29 @@ Selected browser element context:
     expect(display, isNot(contains('{"stdout"')));
   });
 
+  test('terminalToolDisplayOutput hides raw input JSON when output is empty', () {
+    final tool = RuntimeTool(
+      id: 'call-empty-output',
+      name: 'bash',
+      input: jsonEncode({
+        'allowedMounts': [],
+        'autoInstallMissingTools': true,
+        'command': 'python3 tools/smoke_test.py',
+        'dangerouslyDisableSandbox': false,
+      }),
+      output: '',
+      isError: false,
+      running: false,
+    );
+
+    final display = terminalToolDisplayOutput(tool);
+
+    expect(display, isEmpty);
+    expect(display, isNot(contains('allowedMounts')));
+    expect(display, isNot(contains('autoInstallMissingTools')));
+    expect(display, isNot(contains('{')));
+  });
+
   test('terminalToolDisplayOutput strips wrapper when embedded JSON is absent',
       () {
     final tool = RuntimeTool(

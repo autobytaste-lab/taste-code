@@ -99,14 +99,16 @@ class _ToolRowState extends State<_ToolRow> {
                           ),
                         )
                       : changeArtifactLink != null
-                          ? _InlineArtifactFileLink(
+                          ? _ToolChangeTitle(
+                              title: summary.title,
                               link: changeArtifactLink,
+                              titleColor: titleColor,
+                              fileColor: tcChatAccentBlue,
+                              fontSize: responsiveToolCallFontSize(context),
                               onShowArtifactInReview:
                                   widget.onShowArtifactInReview,
                               onOpenBrowserTarget: widget.onOpenBrowserTarget,
                               onOpenArtifact: widget.onOpenArtifact,
-                              color: tcChatAccentBlue,
-                              fontSize: responsiveToolCallFontSize(context),
                             )
                           : Text(
                               summary.title,
@@ -197,6 +199,81 @@ class _ToolRowState extends State<_ToolRow> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ToolChangeTitle extends StatelessWidget {
+  const _ToolChangeTitle({
+    required this.title,
+    required this.link,
+    required this.titleColor,
+    required this.fileColor,
+    required this.fontSize,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final String title;
+  final ArtifactFileLink link;
+  final Color titleColor;
+  final Color fileColor;
+  final double fontSize;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final displayName = basenamePath(link.displayPath);
+    final trimmedTitle = title.trim();
+    final splitIndex = trimmedTitle.endsWith(displayName)
+        ? trimmedTitle.length - displayName.length
+        : -1;
+    final prefix = splitIndex <= 0 ? '' : trimmedTitle.substring(0, splitIndex);
+
+    if (prefix.isEmpty) {
+      return _InlineArtifactFileLink(
+        link: link,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
+        color: fileColor,
+        fontSize: fontSize,
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          flex: 0,
+          child: Text(
+            prefix,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: titleColor,
+              fontSize: fontSize,
+              fontWeight: tcAppFontWeight,
+              letterSpacing: 0,
+            ),
+          ),
+        ),
+        Flexible(
+          child: _InlineArtifactFileLink(
+            link: link,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+            color: fileColor,
+            fontSize: fontSize,
+          ),
+        ),
+      ],
     );
   }
 }

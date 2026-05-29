@@ -66,8 +66,8 @@ cd taste-code/go
 # Build the CLI
 go build ./cmd/tastecode
 
-# Configure at least one provider key, for example Anthropic
-export ANTHROPIC_API_KEY="sk-ant-..."
+# Configure at least one provider key in ~/.tastecode/settings.json, for example:
+# {"providers":{"anthropic":{"apiKey":"sk-ant-..."}}}
 
 # Run diagnostics
 ./tastecode doctor
@@ -206,16 +206,21 @@ for macOS setup. The standalone iOS app lives in
 
 ## Authentication and providers
 
-TasteCode reads provider credentials from environment variables or configured
-runtime settings.
+TasteCode reads provider credentials from user settings.
 
-| Provider | Env var(s) |
+Use `go/config.json` for persistent non-LLM runtime settings. Save LLM
+provider API keys, API URLs, model registry entries, active provider/model
+selection, agent brain routing, and TasteCode UI user customizations in
+`~/.tastecode/settings.json`. Keep `.env` only for process-local non-provider
+secrets or overrides.
+
+| Provider | User settings key |
 |---|---|
-| Anthropic | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` |
-| OpenAI-compatible | `OPENAI_API_KEY`, optionally `OPENAI_BASE_URL` |
-| vMLX | no key by default; optionally `VMLX_BASE_URL` |
-| xAI | `XAI_API_KEY` |
-| DashScope | `DASHSCOPE_API_KEY` |
+| Anthropic | `providers.anthropic.apiKey` |
+| OpenAI-compatible | `providers.openai.apiKey` |
+| vMLX | no key by default |
+| xAI | `providers.xai.apiKey` |
+| DashScope | `providers.dashscope.apiKey` |
 
 Model aliases and provider routing are implemented in the Go runtime. Any model
 name that is not an alias is passed through to the selected provider.

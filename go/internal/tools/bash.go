@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,11 @@ type BashAutoInstallResult struct {
 
 // maxOutputBytes is the maximum output bytes before truncation (16 KiB, matching upstream Rust).
 const maxOutputBytes = 16_384
+
+const (
+	bashToolMaxRuntimeEnvVar  = "TASTECODE_BASH_TOOL_TIMEOUT_SECONDS"
+	bashToolIdleTimeoutEnvVar = "TASTECODE_BASH_TOOL_IDLE_TIMEOUT_SECONDS"
+)
 
 // truncateOutput limits output to a reasonable size (16 KiB), appending a marker when trimmed.
 func truncateOutput(s string) string {
@@ -213,7 +219,11 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 
 // executeForegroundOnce implements the execute foreground once operation.
 func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
-	cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
+	execCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	interruptReason := &bashInterruptReason{}
+	policy := bashActivityTimeoutPolicy(input.Command)
+	cmd := buildCmdForExecution(execCtx, input.Command, cwd, &sandboxStatus)
 	attachCommandStdin(cmd, input.stdinText())
 
 	// Do not capture foreground output with os/exec pipes. Shell snippets often
@@ -232,7 +242,12 @@ func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxS
 	cmd.Stdout = stdoutFile
 	cmd.Stderr = stderrFile
 
-	err = cmd.Run()
+	err = cmd.Start()
+	if err == nil {
+		stopMonitor := startBashActivityTimeoutMonitor(execCtx, cancel, stdoutFile.Name(), stderrFile.Name(), policy, interruptReason)
+		err = cmd.Wait()
+		stopMonitor()
+	}
 	_ = stdoutFile.Close()
 	_ = stderrFile.Close()
 
@@ -249,14 +264,20 @@ func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxS
 	interrupted := false
 	var returnCodeInterp *string
 
-	if ctx.Err() != nil {
+	if execCtx.Err() != nil {
 		interrupted = true
-		reason := "cancelled"
+		reason := interruptReason.get()
+		if reason == "" {
+			reason = "cancelled"
+			if ctx.Err() == context.DeadlineExceeded {
+				reason = "timeout"
+			}
+		}
 		returnCodeInterp = &reason
 		if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
 			stderr += "\n"
 		}
-		stderr += "Command interrupted: cancelled"
+		stderr += "Command interrupted: " + reason
 	} else if err != nil {
 		if exitErr, isExit := err.(*exec.ExitError); isExit {
 			reason := fmt.Sprintf("exit_code:%d", exitErr.ExitCode())
@@ -280,6 +301,194 @@ func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxS
 		NoOutputExpected:          &noOutputExpected,
 		DangerouslyDisableSandbox: input.DangerouslyDisableSandbox,
 	}, nil
+}
+
+type bashTimeoutPolicy struct {
+	IdleTimeout time.Duration
+	MaxRuntime  time.Duration
+}
+
+type bashInterruptReason struct {
+	mu     sync.Mutex
+	reason string
+}
+
+// bashInterruptReason.set stores the first terminal reason.
+func (r *bashInterruptReason) set(reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.reason == "" {
+		r.reason = reason
+	}
+}
+
+// bashInterruptReason.get returns the stored terminal reason.
+func (r *bashInterruptReason) get() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reason
+}
+
+// bashActivityTimeoutPolicy chooses timeouts by command shape, then applies
+// explicit runtime overrides. Model-supplied timeout fields are ignored before
+// this point, so prompt content cannot silently shorten command execution.
+func bashActivityTimeoutPolicy(command string) bashTimeoutPolicy {
+	lower := strings.ToLower(command)
+	policy := bashTimeoutPolicy{
+		IdleTimeout: 90 * time.Second,
+		MaxRuntime:  20 * time.Minute,
+	}
+
+	switch {
+	case bashCommandLooksLikeForegroundServer(lower):
+		policy.IdleTimeout = 45 * time.Second
+		policy.MaxRuntime = 10 * time.Minute
+	case bashCommandLooksLikeInstallOrBuild(lower):
+		policy.IdleTimeout = 5 * time.Minute
+		policy.MaxRuntime = 45 * time.Minute
+	case bashCommandLooksLikeSmokeOrAcceptance(lower):
+		policy.IdleTimeout = 45 * time.Second
+		policy.MaxRuntime = 10 * time.Minute
+	case bashCommandLooksLikeTest(lower):
+		policy.IdleTimeout = 2 * time.Minute
+		policy.MaxRuntime = 30 * time.Minute
+	}
+
+	policy.MaxRuntime = durationOverrideSeconds(bashToolMaxRuntimeEnvVar, policy.MaxRuntime)
+	policy.IdleTimeout = durationOverrideSeconds(bashToolIdleTimeoutEnvVar, policy.IdleTimeout)
+	return policy
+}
+
+func bashCommandLooksLikeSmokeOrAcceptance(lower string) bool {
+	return strings.Contains(lower, "smoke") ||
+		strings.Contains(lower, "acceptance") ||
+		strings.Contains(lower, "mcp_server_test") ||
+		strings.Contains(lower, "server_test.py")
+}
+
+func bashCommandLooksLikeTest(lower string) bool {
+	for _, needle := range []string{
+		"go test", "pytest", "unittest", "python -m test", "python3 -m test",
+		"npm test", "npm run test", "pnpm test", "yarn test", "bun test",
+		"cargo test", "flutter test", "dart test", "swift test",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return strings.Contains(lower, "_test.py") || strings.Contains(lower, " test/")
+}
+
+func bashCommandLooksLikeInstallOrBuild(lower string) bool {
+	for _, needle := range []string{
+		"go build", "go install", "go mod download",
+		"npm install", "npm ci", "pnpm install", "yarn install", "bun install",
+		"pip install", "pip3 install", "uv sync", "poetry install",
+		"cargo build", "cargo install", "flutter build", "dart compile",
+		"brew install", "apt-get install", "apt install",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func bashCommandLooksLikeForegroundServer(lower string) bool {
+	for _, needle := range []string{
+		"npm run dev", "pnpm dev", "yarn dev", "vite", "next dev",
+		"rails server", "python -m http.server", "python3 -m http.server",
+		"uvicorn", "flask run", "tail -f", "watch ",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func durationOverrideSeconds(envName string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(envName))
+	if raw == "" {
+		return fallback
+	}
+	seconds, err := strconv.ParseFloat(raw, 64)
+	if err != nil || seconds < 0 {
+		return fallback
+	}
+	if seconds == 0 {
+		return 0
+	}
+	return time.Duration(seconds * float64(time.Second))
+}
+
+func startBashActivityTimeoutMonitor(ctx context.Context, cancel context.CancelFunc, stdoutPath string, stderrPath string, policy bashTimeoutPolicy, reason *bashInterruptReason) func() {
+	if policy.IdleTimeout <= 0 && policy.MaxRuntime <= 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	interval := bashActivityMonitorInterval(policy)
+	started := time.Now()
+	lastActivity := started
+	lastSize := bashCaptureFileSize(stdoutPath) + bashCaptureFileSize(stderrPath)
+
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case now := <-ticker.C:
+				if policy.MaxRuntime > 0 && now.Sub(started) >= policy.MaxRuntime {
+					reason.set("timeout")
+					cancel()
+					return
+				}
+				size := bashCaptureFileSize(stdoutPath) + bashCaptureFileSize(stderrPath)
+				if size != lastSize {
+					lastSize = size
+					lastActivity = now
+				}
+				if policy.IdleTimeout > 0 && now.Sub(lastActivity) >= policy.IdleTimeout {
+					reason.set("idle_timeout")
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+		})
+	}
+}
+
+func bashActivityMonitorInterval(policy bashTimeoutPolicy) time.Duration {
+	interval := time.Second
+	if policy.IdleTimeout > 0 && policy.IdleTimeout/4 < interval {
+		interval = policy.IdleTimeout / 4
+	}
+	if policy.MaxRuntime > 0 && policy.MaxRuntime/4 < interval {
+		interval = policy.MaxRuntime / 4
+	}
+	if interval < 10*time.Millisecond {
+		return 10 * time.Millisecond
+	}
+	return interval
+}
+
+func bashCaptureFileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
 }
 
 type boundedOutputBuffer struct {

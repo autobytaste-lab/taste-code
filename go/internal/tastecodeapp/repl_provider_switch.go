@@ -266,7 +266,7 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		endpoint := selectedEndpoint
 		endpointForSettings = &endpoint
 	}
-	if state, persistErr := config.SetProviderSelectionInSettings(findConfigDir(), config.ProviderSelectionSettings{
+	if state, persistErr := config.SetProviderSelectionInSettings(findUserConfigDir(), config.ProviderSelectionSettings{
 		ID:                  providerLabel,
 		Model:               client.Model(),
 		BaseURL:             client.BaseURL(),

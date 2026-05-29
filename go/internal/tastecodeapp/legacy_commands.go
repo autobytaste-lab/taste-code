@@ -176,6 +176,18 @@ func findConfigDir() string {
 	return cwd
 }
 
+// findUserConfigDir returns the per-user TasteCode config directory.
+func findUserConfigDir() string {
+	if configHome := os.Getenv("TASTECODE_CONFIG_HOME"); configHome != "" {
+		return configHome
+	}
+	home, _ := os.UserHomeDir()
+	if home != "" {
+		return filepath.Join(home, ".tastecode")
+	}
+	return findConfigDir()
+}
+
 // listSessions implements the list sessions operation.
 func listSessions(configDir string) {
 	sessionDir := filepath.Join(configDir, ".tastecode")

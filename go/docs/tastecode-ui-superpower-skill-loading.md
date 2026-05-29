@@ -15,11 +15,14 @@ The slash command still exists internally because the TasteCode runtime uses it 
 The Superpowers plugin is bundled under:
 
 - `go/plugins/superpower/plugin.json`
-- `go/plugins/superpower/tools/superpower.py`
+- `go/plugins/superpower/bin/superpower-tool`
+- `go/plugins/superpower/bin/tastecode-superpower-skills-mcp`
+- `go/plugins/superpower/superpowertool`
+- `go/plugins/mcpservers/superpower`
 - `go/plugins/superpower/assets/skills/*/SKILL.md`
 - `go/plugins/superpower/assets/docs/...`
 
-`plugin.json` registers the plugin tool named `superpower`. The Python tool loads skill files from `assets/skills`, parses each skill's frontmatter, and can list, search, load, bootstrap, or compose a run prompt for a skill.
+`plugin.json` registers the direct plugin tool named `superpower` and the plugin-owned `superpower-skills-mcp` stdio server. Both entrypoints are native Go; the MCP server is built with `github.com/mark3labs/mcp-go`. The Go implementation loads skill files from `assets/skills`, parses each skill's frontmatter, and can list, search, load, bootstrap, or compose a run prompt for a skill.
 
 The important skill entrypoint is:
 
@@ -107,7 +110,7 @@ Those adaptation rules tell the assistant to:
 
 ## Plugin Skill Loading
 
-`go/plugins/superpower/tools/superpower.py` is intentionally read-mostly. It does not install user-level skills. It reads the vendored skill library from:
+The Go Superpower implementation is intentionally read-mostly. It does not install user-level skills. It reads the vendored skill library from:
 
 ```text
 go/plugins/superpower/assets/skills
@@ -144,7 +147,7 @@ sequenceDiagram
     participant User
     participant UI as tastecode_ui
     participant Runtime as Go runtime
-    participant Plugin as superpower.py
+    participant Plugin as Go superpower plugin
     participant Skill as bundled SKILL.md
     participant Assistant
 

@@ -344,7 +344,7 @@ func (b Builder) generateBundleFromAnalysis(analysis map[string]any, outputDir s
 	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
 		return nil, err
 	}
-	driverName := strings.ReplaceAll(pluginName, "-", "_") + ".py"
+	driverName := strings.ReplaceAll(pluginName, "-", "_") + "-tool.sh"
 	manifest := map[string]any{
 		"name":           pluginName,
 		"version":        "0.1.0",
@@ -521,10 +521,17 @@ func (b Builder) rawProtocolAcceptance(pluginPath string, manifest map[string]an
 			executable = filepath.Join(pluginPath, strings.TrimPrefix(command, "./"))
 		}
 		args := stringSlice(server["args"])
-		if err := b.rawMCPListTools(executable, args, pluginPath); err != nil {
+		if err := b.rawMCPCheck(executable, args, pluginPath, stringField(server, "stdio_framing"), anySlice(server["smokeTests"])); err != nil {
 			errs = append(errs, err.Error())
 		} else {
 			checks = append(checks, "initialize succeeded", "tools/list returned tools")
+			for _, smoke := range anySlice(server["smokeTests"]) {
+				smokeMap, _ := smoke.(map[string]any)
+				tool := stringField(smokeMap, "tool")
+				if tool != "" && tool != "__list_tools" && tool != "list_tools" {
+					checks = append(checks, "smoke call succeeded: "+tool)
+				}
+			}
 		}
 	}
 	if len(errs) > 0 {
@@ -533,7 +540,7 @@ func (b Builder) rawProtocolAcceptance(pluginPath string, manifest map[string]an
 	return layer("ready", checks, nil, nil)
 }
 
-func (b Builder) rawMCPListTools(executable string, args []string, cwd string) error {
+func (b Builder) rawMCPCheck(executable string, args []string, cwd string, framing string, smokeTests []any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, executable, args...)
@@ -552,16 +559,16 @@ func (b Builder) rawMCPListTools(executable string, args []string, cwd string) e
 		return err
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}}); err != nil {
+	if err := writeMCPRequest(stdin, framing, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}}); err != nil {
 		return err
 	}
 	if _, err := readMCPResponse(stdout); err != nil {
 		return fmt.Errorf("initialize failed: %w stderr=%s", err, stderr.String())
 	}
-	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized", "params": map[string]any{}}); err != nil {
+	if err := writeMCPRequest(stdin, framing, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized", "params": map[string]any{}}); err != nil {
 		return err
 	}
-	if err := writeMCPRequest(stdin, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": map[string]any{}}); err != nil {
+	if err := writeMCPRequest(stdin, framing, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": map[string]any{}}); err != nil {
 		return err
 	}
 	resp, err := readMCPResponse(stdout)
@@ -570,6 +577,29 @@ func (b Builder) rawMCPListTools(executable string, args []string, cwd string) e
 	}
 	if _, ok := resp["error"]; ok {
 		return fmt.Errorf("tools/list returned error: %v", resp["error"])
+	}
+	nextID := 3
+	for _, smoke := range smokeTests {
+		smokeMap, _ := smoke.(map[string]any)
+		tool := stringField(smokeMap, "tool")
+		if tool == "" || tool == "__list_tools" || tool == "list_tools" {
+			continue
+		}
+		args, _ := smokeMap["input"].(map[string]any)
+		if args == nil {
+			args = map[string]any{}
+		}
+		if err := writeMCPRequest(stdin, framing, map[string]any{"jsonrpc": "2.0", "id": nextID, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}}); err != nil {
+			return err
+		}
+		nextID++
+		callResp, err := readMCPResponse(stdout)
+		if err != nil {
+			return fmt.Errorf("smoke call %s failed: %w stderr=%s", tool, err, stderr.String())
+		}
+		if _, ok := callResp["error"]; ok {
+			return fmt.Errorf("smoke call %s returned error: %v", tool, callResp["error"])
+		}
 	}
 	return nil
 }
@@ -778,19 +808,18 @@ func mcpServerConfigForAnalysis(a map[string]any) map[string]any {
 	return map[string]any{"transport": "stdio", "command": cmd, "args": args, "smokeTests": smoke}
 }
 func setupDriverContent(pluginName string) string {
-	return fmt.Sprintf(`#!/usr/bin/env python3
-from __future__ import annotations
-import json, sys
-PLUGIN_NAME = %q
-raw = sys.stdin.read().strip()
-data = json.loads(raw) if raw else {}
-action = str(data.get("action") or "status")
-if action in {"status", "mcp_setup", "verify"}:
-    print(json.dumps({"ok": True, "plugin": PLUGIN_NAME, "action": action, "message": "Generated Plugin MCP bundle. MCP-provided tools are exposed by declared mcpServers."}, indent=2))
-else:
-    print(json.dumps({"ok": False, "error": f"unknown action: {action}"}, indent=2))
-    sys.exit(1)
-`, pluginName)
+	quoted, _ := json.Marshal(pluginName)
+	return fmt.Sprintf(`#!/usr/bin/env sh
+set -eu
+
+cat <<'JSON'
+{
+  "ok": true,
+  "plugin": %s,
+  "message": "Generated Plugin MCP bundle. This local helper only reports setup/status; MCP-provided tools are exposed by the declared mcpServers."
+}
+JSON
+`, string(quoted))
 }
 
 func layer(state string, checks, errs, recovery []string) layerReport {
@@ -919,9 +948,13 @@ func redactAny(v any) any {
 	}
 }
 
-func writeMCPRequest(w io.Writer, payload map[string]any) error {
+func writeMCPRequest(w io.Writer, framing string, payload map[string]any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
+		return err
+	}
+	if framing == "line" {
+		_, err = w.Write(append(body, '\n'))
 		return err
 	}
 	_, err = w.Write(append([]byte(fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body))), body...))
@@ -934,7 +967,11 @@ func readMCPResponse(r io.Reader) (map[string]any, error) {
 		return nil, err
 	}
 	if !strings.HasPrefix(header, "Content-Length:") {
-		return nil, fmt.Errorf("missing Content-Length response header: %s", strings.TrimSpace(header))
+		var out map[string]any
+		if err := json.Unmarshal([]byte(header), &out); err != nil {
+			return nil, fmt.Errorf("missing Content-Length response header: %s", strings.TrimSpace(header))
+		}
+		return out, nil
 	}
 	lengthStr := strings.TrimSpace(strings.TrimPrefix(header, "Content-Length:"))
 	var n int

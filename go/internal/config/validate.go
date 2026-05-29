@@ -614,7 +614,7 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 func CheckUnsupportedFormat(filePath string) error {
 	ext := filepath.Ext(filePath)
 	if strings.EqualFold(ext, ".toml") {
-		return fmt.Errorf("%s: TOML config files are not supported. Use JSON (settings.json) instead", filePath)
+		return fmt.Errorf("%s: TOML config files are not supported. Use JSON (settings.json or go/config.json) instead", filePath)
 	}
 	return nil
 }

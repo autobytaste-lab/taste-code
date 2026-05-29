@@ -48,7 +48,7 @@ type replWebUIOptions struct {
 	SwitchProvider        func(webui.ProviderSwitchRequest) (webui.ProviderSwitchResult, error)
 	SetPermissionMode     func(config.PermissionMode) error
 	StartCloudflareTunnel func(context.Context, string, *os.File) (string, func(), error)
-	TeamMonitorBroker      *runtimepkg.TeamMonitorBroker
+	TeamMonitorBroker     *runtimepkg.TeamMonitorBroker
 }
 
 // runWebUI implements the run web ui operation.
@@ -110,7 +110,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		ContextMax:              options.UIConfig.ContextMax,
 		WorkforceStatus:         options.UIConfig.WorkforceStatus,
 		WorkforceTeamCompleted:  options.WebChatManager.PersistWorkforceTeamCompletion,
-		TeamMonitorBroker:      options.TeamMonitorBroker,
+		TeamMonitorBroker:       options.TeamMonitorBroker,
 		SuperpowerStatus:        options.SuperpowerStatus,
 		SetSuperpower:           options.SetSuperpower,
 		SuperpowerStatusForChat: options.WebChatManager.SuperpowerStatusForChat,
@@ -121,7 +121,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		OpenURL:           openURL,
 		Settings:          webSettings,
 		PluginConfig:      cfg.FeatureConfig.Plugins,
-		ConfigHome:        findConfigDir(),
+		ConfigHome:        findUserConfigDir(),
 		TodoStorePath:     options.WebChatManager.TodoStorePath,
 		LogSessionForChat: options.WebChatManager.LogSessionForChat,
 		RuntimeStore:      options.RuntimeStore,

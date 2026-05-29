@@ -12,7 +12,36 @@ import (
 	"strings"
 )
 
-const defaultSkillName = "tastecode-plugin-mcp-builder"
+var gatedSkills = map[string]string{
+	"brainstorming": "brainstorming_hard_gate",
+}
+
+var transformerSkills = []string{
+	"using-superpowers",
+	"brainstorming",
+	"writing-plans",
+	"test-driven-development",
+	"requesting-code-review",
+	"receiving-code-review",
+	"systematic-debugging",
+	"verification-before-completion",
+	"finishing-a-development-branch",
+}
+
+var guideSkills = []string{
+	"using-superpowers",
+	"brainstorming",
+	"using-git-worktrees",
+	"writing-plans",
+	"subagent-driven-development",
+	"executing-plans",
+	"test-driven-development",
+	"systematic-debugging",
+	"requesting-code-review",
+	"receiving-code-review",
+	"verification-before-completion",
+	"finishing-a-development-branch",
+}
 
 // Request is the JSON contract accepted by the Superpower plugin driver.
 // It intentionally stays permissive so existing Python-era callers can keep
@@ -23,6 +52,9 @@ type Request struct {
 	Skill        string         `json:"skill,omitempty"`
 	Name         string         `json:"name,omitempty"`
 	Query        string         `json:"query,omitempty"`
+	Args         string         `json:"args,omitempty"`
+	Objective    string         `json:"objective,omitempty"`
+	Requirement  string         `json:"requirement,omitempty"`
 	Prompt       string         `json:"prompt,omitempty"`
 	Instruction  string         `json:"instruction,omitempty"`
 	RepoURL      string         `json:"repo_url,omitempty"`
@@ -32,16 +64,22 @@ type Request struct {
 	PluginPath   string         `json:"plugin_path,omitempty"`
 	Live         bool           `json:"live,omitempty"`
 	Bundle       bool           `json:"bundle,omitempty"`
+	MaxResults   int            `json:"max_results,omitempty"`
 	Input        map[string]any `json:"input,omitempty"`
 }
 
 type response map[string]any
 
 type Skill struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Path        string `json:"path"`
-	Content     string `json:"content,omitempty"`
+	Type         string `json:"type"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Path         string `json:"path"`
+	SourceType   string `json:"source_type"`
+	RuntimeGated bool   `json:"runtime_gated"`
+	Gate         string `json:"gate"`
+	Preview      string `json:"preview,omitempty"`
+	Content      string `json:"content,omitempty"`
 }
 
 type Runner struct {
@@ -78,29 +116,28 @@ func RunCLI(stdin io.Reader, stdout io.Writer, stderr io.Writer, version string)
 func (r Runner) Handle(req Request) response {
 	action := strings.TrimSpace(req.Action)
 	if action == "" {
-		action = "status"
+		action = "guide"
 	}
 	switch action {
 	case "status":
 		return r.status()
 	case "list":
-		return r.list(false)
+		return r.list(false, req.maxResults())
 	case "load":
-		name := firstNonEmpty(req.Skill, req.Name, defaultSkillName)
+		name := firstNonEmpty(req.Skill, req.Name)
 		return r.load(name)
 	case "search":
-		return r.search(req.Query)
-	case "guide", "bootstrap", "transformer", "transform", "auto", "run":
-		return r.workflow(action, req)
+		return r.search(firstNonEmpty(req.Query, req.Args), req.maxResults())
+	case "guide":
+		return r.guide()
+	case "bootstrap":
+		return r.bootstrap(req)
+	case "transformer", "transform", "auto":
+		return r.transformer(req)
+	case "run":
+		return r.run(req)
 	case "plugin_mcp_status", "plugin_mcp_analyze_repo", "plugin_mcp_generate_bundle", "plugin_mcp_acceptance", "plugin_mcp_build":
-		return response{
-			"ok":    false,
-			"error": "action " + action + " is not yet ported to the Go Superpower driver",
-			"recovery": []string{
-				"Keep using the Python superpower.py driver until the Plugin MCP Builder workflow is ported.",
-				"This Go binary currently covers core Superpower mode actions only.",
-			},
-		}
+		return r.handleBuilder(action, req)
 	default:
 		return response{"ok": false, "error": "unknown Superpower action: " + action}
 	}
@@ -120,16 +157,20 @@ func (r Runner) status() response {
 		"cwd":             r.CWD,
 		"skills_dir":      r.skillsDir(),
 		"skill_count":     len(skills),
+		"status":          map[string]any{"source_type": "bundled", "skills_dir": r.skillsDir(), "gated_skills": gatedSkills},
 		"actions":         []string{"status", "list", "load", "search", "guide", "bootstrap", "transformer", "transform", "auto", "run"},
 		"builder_actions": []string{"plugin_mcp_status", "plugin_mcp_analyze_repo", "plugin_mcp_generate_bundle", "plugin_mcp_acceptance", "plugin_mcp_build"},
-		"builder_state":   "pending_go_port",
+		"builder_state":   "ready",
 	}
 }
 
-func (r Runner) list(includeContent bool) response {
+func (r Runner) list(includeContent bool, maxResults int) response {
 	skills, err := r.skills(includeContent)
 	if err != nil {
 		return response{"ok": false, "error": err.Error()}
+	}
+	if maxResults > 0 && len(skills) > maxResults {
+		skills = skills[:maxResults]
 	}
 	return response{"ok": true, "skills": skills, "count": len(skills)}
 }
@@ -142,50 +183,85 @@ func (r Runner) load(name string) response {
 	return response{"ok": true, "skill": skill, "content": skill.Content}
 }
 
-func (r Runner) search(query string) response {
+func (r Runner) search(query string, maxResults int) response {
 	query = strings.TrimSpace(strings.ToLower(query))
-	if query == "" {
-		return response{"ok": false, "error": "query is required for search"}
-	}
 	skills, err := r.skills(true)
 	if err != nil {
 		return response{"ok": false, "error": err.Error()}
 	}
 	matches := make([]Skill, 0)
+	terms := strings.Fields(query)
 	for _, skill := range skills {
 		haystack := strings.ToLower(skill.Name + "\n" + skill.Description + "\n" + skill.Content)
-		if strings.Contains(haystack, query) {
-			skill.Content = ""
-			matches = append(matches, skill)
+		if !containsAll(haystack, terms) {
+			continue
+		}
+		if len(terms) > 0 {
+			skill.Preview = previewForTerms(skill.Content, terms)
+		}
+		skill.Content = ""
+		matches = append(matches, skill)
+		if maxResults > 0 && len(matches) >= maxResults {
+			break
 		}
 	}
 	return response{"ok": true, "query": query, "matches": matches, "count": len(matches)}
 }
 
-func (r Runner) workflow(action string, req Request) response {
-	name := firstNonEmpty(req.Skill, req.Name, defaultSkillName)
-	skill, err := r.loadSkill(name)
+func (r Runner) guide() response {
+	bootstrap, err := r.loadSkill("using-superpowers")
 	if err != nil {
 		return response{"ok": false, "error": err.Error()}
 	}
-	prompt := strings.TrimSpace(firstNonEmpty(req.Prompt, req.Instruction))
+	return response{"ok": true, "guide": guideText(), "bootstrap_skill": bootstrap}
+}
+
+func (r Runner) bootstrap(req Request) response {
+	skill, err := r.runPrompt("using-superpowers", promptFromRequest(req))
+	if err != nil {
+		return response{"ok": false, "error": err.Error()}
+	}
+	return response{"ok": true, "guide": guideText(), "skill": skill}
+}
+
+func (r Runner) run(req Request) response {
+	name := firstNonEmpty(req.Skill, req.Name, "using-superpowers")
+	skill, err := r.runPrompt(name, promptFromRequest(req))
+	if err != nil {
+		return response{"ok": false, "error": err.Error()}
+	}
+	return response{"ok": true, "skill": skill}
+}
+
+func (r Runner) transformer(req Request) response {
+	return response{"ok": true, "workflow": transformerWorkflow(promptFromRequest(req))}
+}
+
+func (r Runner) runPrompt(name string, prompt string) (map[string]any, error) {
+	skill, err := r.loadSkill(name)
+	if err != nil {
+		return nil, err
+	}
+	task := strings.TrimSpace(prompt)
+	composed := fmt.Sprintf("Use the Superpowers skill `%s` for this work.\n\nSkill source: `%s`\n\n%s\n", skill.Name, skill.Path, strings.TrimSpace(skill.Content))
+	if task != "" {
+		composed += "\n\nTask/context:\n" + task + "\n"
+	}
+	data := skillMap(skill)
+	data["prompt"] = composed
+	return data, nil
+}
+
+func promptFromRequest(req Request) string {
+	prompt := strings.TrimSpace(firstNonEmpty(req.Prompt, req.Instruction, req.Requirement, req.Objective, req.Args))
 	if prompt == "" && req.Input != nil {
-		if value, ok := req.Input["prompt"].(string); ok {
-			prompt = strings.TrimSpace(value)
+		for _, key := range []string{"prompt", "requirement", "objective", "args"} {
+			if value, ok := req.Input[key].(string); ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value)
+			}
 		}
 	}
-	payload := map[string]any{
-		"mode":              action,
-		"skill":             skill.Name,
-		"description":       skill.Description,
-		"workflow_guidance": skill.Content,
-		"workspace":         r.Workspace,
-	}
-	if prompt != "" {
-		payload["prompt"] = prompt
-	}
-	message := "Live Superpower mode is active using `" + skill.Name + "`. Apply the bundled skill guidance to the current task."
-	return response{"ok": true, "action": action, "skill": skill.Name, "message": message, "workflow": payload}
+	return prompt
 }
 
 func (r Runner) skills(includeContent bool) ([]Skill, error) {
@@ -204,7 +280,7 @@ func (r Runner) skills(includeContent bool) ([]Skill, error) {
 		if err != nil {
 			continue
 		}
-		skill := parseSkill(entry.Name(), path, string(content))
+		skill := parseSkill(entry.Name(), r.skillOutputPath(path), string(content))
 		if !includeContent {
 			skill.Content = ""
 		}
@@ -227,15 +303,25 @@ func (r Runner) loadSkill(name string) (Skill, error) {
 		}
 		return Skill{}, fmt.Errorf("could not read skill %s: %w", clean, err)
 	}
-	return parseSkill(clean, path, string(content)), nil
+	return parseSkill(clean, r.skillOutputPath(path), string(content)), nil
 }
 
 func (r Runner) skillsDir() string {
 	return filepath.Join(r.PluginRoot, "assets", "skills")
 }
 
+func (r Runner) skillOutputPath(path string) string {
+	rel, err := filepath.Rel(r.PluginRoot, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return path
+	}
+	return filepath.ToSlash(rel)
+}
+
 func parseSkill(fallbackName string, path string, content string) Skill {
-	skill := Skill{Name: fallbackName, Path: path, Content: content}
+	name := fallbackName
+	gate := gatedSkills[name]
+	skill := Skill{Type: "skill", Name: name, Path: path, SourceType: "bundled", RuntimeGated: gate != "", Gate: gate, Content: content}
 	trimmed := strings.TrimLeft(content, "\ufeff\n\r\t ")
 	if !strings.HasPrefix(trimmed, "---") {
 		return skill
@@ -255,6 +341,10 @@ func parseSkill(fallbackName string, path string, content string) Skill {
 		case "name":
 			if value != "" {
 				skill.Name = value
+				if gate := gatedSkills[value]; gate != "" {
+					skill.RuntimeGated = true
+					skill.Gate = gate
+				}
 			}
 		case "description":
 			skill.Description = value
@@ -265,6 +355,8 @@ func parseSkill(fallbackName string, path string, content string) Skill {
 
 func safeSkillName(name string) (string, error) {
 	name = strings.TrimSpace(name)
+	name = strings.TrimPrefix(name, "superpowers:")
+	name = strings.TrimSuffix(name, ".md")
 	if name == "" {
 		return "", fmt.Errorf("skill name is required")
 	}
@@ -294,15 +386,20 @@ func envFirst(key string, fallback string) string {
 
 func inferPluginRoot() string {
 	wd := mustGetwd()
-	candidates := []string{
-		wd,
-		filepath.Dir(wd),
-		filepath.Dir(filepath.Dir(wd)),
-		filepath.Join(wd, "go", "plugins", "superpower"),
-	}
-	for _, candidate := range candidates {
-		if _, err := os.Stat(filepath.Join(candidate, "assets", "skills")); err == nil {
-			return candidate
+	for dir := wd; ; dir = filepath.Dir(dir) {
+		candidates := []string{
+			dir,
+			filepath.Join(dir, "plugins", "superpower"),
+			filepath.Join(dir, "go", "plugins", "superpower"),
+		}
+		for _, candidate := range candidates {
+			if _, err := os.Stat(filepath.Join(candidate, "assets", "skills")); err == nil {
+				return candidate
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
 		}
 	}
 	return wd
@@ -323,4 +420,90 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func (req Request) maxResults() int {
+	if req.MaxResults <= 0 {
+		return 20
+	}
+	if req.MaxResults > 50 {
+		return 50
+	}
+	return req.MaxResults
+}
+
+func containsAll(haystack string, terms []string) bool {
+	for _, term := range terms {
+		if !strings.Contains(haystack, term) {
+			return false
+		}
+	}
+	return true
+}
+
+func previewForTerms(content string, terms []string) string {
+	for _, line := range strings.Split(content, "\n") {
+		lower := strings.ToLower(line)
+		for _, term := range terms {
+			if strings.Contains(lower, term) {
+				return strings.TrimSpace(line)
+			}
+		}
+	}
+	return ""
+}
+
+func guideText() string {
+	lines := []string{"Superpower mode", "", "Use `/superpower run <skill> [task]` to load a workflow skill.", "Suggested full-development flow:"}
+	for i, name := range guideSkills {
+		lines = append(lines, fmt.Sprintf("%d. %s", i+1, name))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func transformerWorkflow(requirement string) map[string]any {
+	requirement = strings.Join(strings.Fields(requirement), " ")
+	displayRequirement := requirement
+	if displayRequirement == "" {
+		displayRequirement = "[missing requirement]"
+	}
+	prompt := strings.Join([]string{
+		"Start Superpower Transformer mode for this requirement.",
+		"",
+		"Requirement: " + displayRequirement,
+		"",
+		"Policy:",
+		"- Do not use GSD, ROADMAP.md, /gsd, /automation, or /autonomous for this workflow.",
+		"- Use bundled Superpower skills in sequence: spec, plan, TDD implementation, review, debug if needed, verification, finish.",
+		"- Ask the user only for clarification blockers, destructive actions, credentials, payments, deployment, or irreversible operations.",
+		"- After the spec is written, committed, and self-reviewed, Transformer mode auto-clears the final spec-review gate.",
+		"- Verification before completion is required.",
+	}, "\n")
+	return map[string]any{
+		"type":                 "superpower_transformer",
+		"requirement":          requirement,
+		"mode":                 "transformer",
+		"auto_clear_spec_gate": true,
+		"skills":               transformerSkills,
+		"policy": map[string]any{
+			"use_gsd":                        false,
+			"ask_user_for_final_spec_review": false,
+			"ask_user_for_blockers_only":     true,
+			"verification_required":          true,
+		},
+		"prompt": prompt,
+	}
+}
+
+func skillMap(skill Skill) map[string]any {
+	return map[string]any{
+		"type":          skill.Type,
+		"name":          skill.Name,
+		"path":          skill.Path,
+		"description":   skill.Description,
+		"content":       skill.Content,
+		"source_type":   skill.SourceType,
+		"runtime_gated": skill.RuntimeGated,
+		"gate":          skill.Gate,
+	}
 }

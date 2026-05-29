@@ -329,6 +329,27 @@ func TestKnowledgeGraphConfigMergesUserProjectAndLocalSettings(t *testing.T) {
 	}
 }
 
+// TestKnowledgeGraphConfigReadsGoConfigJSON verifies the standalone knowledge graph config
+// reader follows the runtime go/config.json location.
+func TestKnowledgeGraphConfigReadsGoConfigJSON(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "go", "config.json"), `{
+		"knowledgeGraph": {
+			"enabled": true,
+			"storageDir": ".tastecode/go-config-graph",
+			"maxContextFiles": 7,
+			"languages": ["go"]
+		}
+	}`)
+	cfg := ConfigForRoot(root)
+	if !cfg.Enabled || cfg.StorageDir != ".tastecode/go-config-graph" || cfg.MaxContextFiles != 7 {
+		t.Fatalf("unexpected go/config.json knowledge graph config: %+v", cfg)
+	}
+	if len(cfg.Languages) != 1 || cfg.Languages[0] != "go" {
+		t.Fatalf("languages = %+v", cfg.Languages)
+	}
+}
+
 // TestMultiRepoSearch verifies the behavior covered by multi repo search.
 func TestMultiRepoSearch(t *testing.T) {
 	rootA := t.TempDir()

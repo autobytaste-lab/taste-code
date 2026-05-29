@@ -822,6 +822,48 @@ void main() {}
       );
     });
 
+    test('activating hydrated history preserves sidebar ordering timestamps',
+        () {
+      final store = ConversationStore();
+      final oldCreatedAt = DateTime(2026, 1, 1);
+      final oldUpdatedAt = DateTime(2026, 1, 2);
+      final newerCreatedAt = DateTime(2026, 1, 3);
+      final newerUpdatedAt = DateTime(2026, 1, 4);
+      final oldSummary = ConversationSummary(
+        chatId: 'old-chat',
+        title: 'Old chat',
+        createdAt: oldCreatedAt,
+        updatedAt: oldUpdatedAt,
+        messageCount: 2,
+      );
+      final newerSummary = ConversationSummary(
+        chatId: 'newer-chat',
+        title: 'Newer chat',
+        createdAt: newerCreatedAt,
+        updatedAt: newerUpdatedAt,
+        messageCount: 2,
+      );
+
+      store.upsertSummary(oldSummary);
+      store.upsertSummary(newerSummary);
+      store.activateHydrated(
+        ChatConversation(
+          id: 'old-chat',
+          title: 'Old chat hydrated',
+          createdAt: DateTime(2026, 5, 1),
+        )..messages.add(ChatMessage.user('opened old chat')),
+      );
+
+      expect(store.summaryFor('old-chat')!.createdAt, oldCreatedAt);
+      expect(store.summaryFor('old-chat')!.updatedAt, oldUpdatedAt);
+      expect(
+        sortProjectChatHistoryByCreatedDesc(
+          store.summaries.values.map(ProjectChatHistoryItem.fromSummary),
+        ).map((item) => item.chatId),
+        ['newer-chat', 'old-chat'],
+      );
+    });
+
     test('reports cached summary and hydrated detail counts', () {
       final store = ConversationStore();
       final active = ChatConversation(id: 'active', title: 'Active');

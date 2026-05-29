@@ -515,6 +515,84 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 	}
 }
 
+func TestSetProviderSelectionInSettingsMovesAPIKeyToUserSettings(t *testing.T) {
+	projectConfigDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(projectConfigDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	userConfigDir := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", userConfigDir)
+	if err := os.WriteFile(filepath.Join(projectConfigDir, "settings.json"), []byte(`{"providers":{"deepseek":{"type":"deepseek"}}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := SetProviderSelectionInSettings(projectConfigDir, ProviderSelectionSettings{
+		ID:    "deepseek",
+		Model: "deepseek-chat",
+		Endpoint: &ProviderEndpointConfig{
+			Type:      "deepseek",
+			BaseURL:   "https://api.deepseek.com/v1",
+			APIKey:    "sk-user-provider-secret",
+			APIKeyEnv: "DEEPSEEK_API_KEY",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetProviderSelectionInSettings: %v", err)
+	}
+
+	projectData, err := os.ReadFile(filepath.Join(projectConfigDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(projectData), "sk-user-provider-secret") || strings.Contains(string(projectData), `"apiKey"`) {
+		t.Fatalf("project settings should not contain provider apiKey: %s", projectData)
+	}
+
+	userData, err := os.ReadFile(filepath.Join(userConfigDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userSettings map[string]interface{}
+	if err := json.Unmarshal(userData, &userSettings); err != nil {
+		t.Fatalf("user settings should remain JSON: %v\n%s", err, userData)
+	}
+	providers := userSettings["providers"].(map[string]interface{})
+	deepseek := providers["deepseek"].(map[string]interface{})
+	if deepseek["apiKey"] != "sk-user-provider-secret" {
+		t.Fatalf("provider apiKey should be saved in user settings: %+v", deepseek)
+	}
+}
+
+func TestSetProviderSelectionInSettingsKeepsAPIKeyWhenTargetIsUserSettings(t *testing.T) {
+	userConfigDir := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", userConfigDir)
+
+	_, err := SetProviderSelectionInSettings(userConfigDir, ProviderSelectionSettings{
+		ID: "openai",
+		Endpoint: &ProviderEndpointConfig{
+			Type:   "openai",
+			APIKey: "sk-user-settings-secret",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetProviderSelectionInSettings: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(userConfigDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("user settings should remain JSON: %v\n%s", err, data)
+	}
+	providers := settings["providers"].(map[string]interface{})
+	openai := providers["openai"].(map[string]interface{})
+	if openai["apiKey"] != "sk-user-settings-secret" {
+		t.Fatalf("provider apiKey should stay in user settings: %+v", openai)
+	}
+}
+
 // TestSetPlanModeInSettingsRestoresPreviousPermissionMode verifies the behavior covered by set
 // plan mode in settings restores previous permission mode.
 func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
@@ -1259,6 +1337,112 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 	if observabilityRemote.HeadersHelper == nil || !strings.Contains(*observabilityRemote.HeadersHelper, "CLOUDFLARE_API_TOKEN") {
 		t.Fatalf("cloudflare-observability headers helper = %#v, want CLOUDFLARE_API_TOKEN helper", observabilityRemote.HeadersHelper)
+	}
+}
+
+// TestLoadFromDirParsesGoConfigJSON verifies structured runtime config can live in go/config.json.
+func TestLoadFromDirParsesGoConfigJSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	goDir := filepath.Join(tmpDir, "go")
+	if err := os.MkdirAll(goDir, 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	settings := `{
+		"webUI": {"port": 9191},
+		"maxIterations": 42,
+		"knowledgeGraph": {"enabled": true}
+	}`
+	if err := os.WriteFile(filepath.Join(goDir, "config.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write go/config.json: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if cfg.FeatureConfig.WebUI.Port != 9191 {
+		t.Fatalf("webUI.port = %d", cfg.FeatureConfig.WebUI.Port)
+	}
+	if cfg.FeatureConfig.MaxIterations != 42 {
+		t.Fatalf("maxIterations = %v", cfg.FeatureConfig.MaxIterations)
+	}
+	if cfg.FeatureConfig.KnowledgeGraph.Enabled == nil || !*cfg.FeatureConfig.KnowledgeGraph.Enabled {
+		t.Fatalf("knowledgeGraph = %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+}
+
+func TestLoadFromDirLoadsLLMSettingsFromUserSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	if err := os.MkdirAll(filepath.Join(tmpDir, "go"), 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "go", "config.json"), []byte(`{
+		"defaultProvider": "project",
+		"model": "project-model",
+		"providers": {"project": {"type": "openai-compatible", "enabled": true}},
+		"models": {"project_model": {"provider": "project", "model": "project-model", "enabled": true}},
+		"agentModelRouting": {"enabled": false}
+	}`), 0644); err != nil {
+		t.Fatalf("write go/config.json: %v", err)
+	}
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir user config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "deepseek",
+		"model": "deepseek-chat",
+		"providers": {"deepseek": {"type": "deepseek", "enabled": true, "baseURL": "https://api.deepseek.com/v1", "apiKey": "sk-user"}},
+		"models": {"deepseek_chat": {"provider": "deepseek", "model": "deepseek-chat", "enabled": true}},
+		"agentModelRouting": {"enabled": true, "responsibilities": {"implement": ["deepseek_chat"]}}
+	}`), 0644); err != nil {
+		t.Fatalf("write user settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if cfg.FeatureConfig.DefaultProvider == nil || *cfg.FeatureConfig.DefaultProvider != "deepseek" {
+		t.Fatalf("default provider = %v", cfg.FeatureConfig.DefaultProvider)
+	}
+	if cfg.FeatureConfig.Model == nil || *cfg.FeatureConfig.Model != "deepseek-chat" {
+		t.Fatalf("model = %v", cfg.FeatureConfig.Model)
+	}
+	if _, ok := cfg.FeatureConfig.Providers["deepseek"]; !ok {
+		t.Fatalf("providers = %+v", cfg.FeatureConfig.Providers)
+	}
+	if _, ok := cfg.FeatureConfig.Providers["project"]; ok {
+		t.Fatalf("project provider should not override user LLM settings: %+v", cfg.FeatureConfig.Providers)
+	}
+	if _, ok := cfg.FeatureConfig.Models["deepseek_chat"]; !ok {
+		t.Fatalf("models = %+v", cfg.FeatureConfig.Models)
+	}
+	if !cfg.FeatureConfig.AgentModelRouting.Enabled {
+		t.Fatalf("agentModelRouting = %+v", cfg.FeatureConfig.AgentModelRouting)
+	}
+}
+
+// TestLoadFromDirProcessEnvOverridesFileConfig verifies real environment variables override config files.
+func TestLoadFromDirProcessEnvOverridesFileConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("TASTECODE_MAX_ITERATIONS", "77")
+	goDir := filepath.Join(tmpDir, "go")
+	if err := os.MkdirAll(goDir, 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(goDir, "config.json"), []byte(`{"maxIterations":42}`), 0644); err != nil {
+		t.Fatalf("write go/config.json: %v", err)
+	}
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if cfg.FeatureConfig.MaxIterations != 77 {
+		t.Fatalf("maxIterations = %v, want 77", cfg.FeatureConfig.MaxIterations)
 	}
 }
 

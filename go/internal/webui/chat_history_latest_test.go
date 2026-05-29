@@ -60,6 +60,23 @@ func TestChatHistoryDTOFromSessionUsesLatestUserMessagePreview(t *testing.T) {
 	}
 }
 
+func TestChatHistoryVisibleMessagesKeepsToolSeparatedAssistantMessages(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("inspect the workspace"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("I'll inspect")}),
+		types.NewToolResult("toolu-1", "ls", "ok", false),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("I'll inspect the workspace now.")}),
+	}
+
+	visible := chatHistoryVisibleMessages(messages)
+	if len(visible) != 3 {
+		t.Fatalf("visible messages = %d, want 3: %#v", len(visible), visible)
+	}
+	if visible[1].TextContent() != "I'll inspect" || visible[2].TextContent() != "I'll inspect the workspace now." {
+		t.Fatalf("assistant messages were collapsed unexpectedly: %#v", visible)
+	}
+}
+
 // TestChatHistoryDTOFromSummaryRejectsAssistantOnlyPreview verifies the behavior covered by chat
 // history dto from summary rejects assistant only preview.
 func TestChatHistoryDTOFromSummaryRejectsAssistantOnlyPreview(t *testing.T) {

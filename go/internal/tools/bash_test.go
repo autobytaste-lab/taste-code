@@ -278,6 +278,77 @@ func TestBashStopsWhenParentContextCancelled(t *testing.T) {
 	}
 }
 
+// TestBashReportsTimeoutWhenParentContextDeadlineExpires verifies deadline cancellation is
+// distinguishable from an explicit user cancellation.
+func TestBashReportsTimeoutWhenParentContextDeadlineExpires(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	input := BashCommandInput{
+		Command:                   "python3 -c 'import time; time.sleep(5)'",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(ctx, input)
+	if err != nil {
+		t.Fatalf("timed out command should return structured output: %v", err)
+	}
+	if !output.Interrupted {
+		t.Fatalf("expected interrupted output, got %+v", output)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "timeout" {
+		t.Fatalf("returnCodeInterpretation = %v; want timeout", output.ReturnCodeInterpretation)
+	}
+	if !strings.Contains(output.Stderr, "Command interrupted: timeout") {
+		t.Fatalf("stderr = %q; want timeout marker", output.Stderr)
+	}
+}
+
+// TestBashIdleTimeoutInterruptsSilentCommand verifies the activity-aware guard stops commands
+// that produce no output for the configured idle window.
+func TestBashIdleTimeoutInterruptsSilentCommand(t *testing.T) {
+	t.Setenv(bashToolIdleTimeoutEnvVar, "0.02")
+	t.Setenv(bashToolMaxRuntimeEnvVar, "1")
+	input := BashCommandInput{
+		Command:                   "python3 -c 'import time; time.sleep(5)'",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("idle timed out command should return structured output: %v", err)
+	}
+	if !output.Interrupted {
+		t.Fatalf("expected interrupted output, got %+v", output)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "idle_timeout" {
+		t.Fatalf("returnCodeInterpretation = %v; want idle_timeout", output.ReturnCodeInterpretation)
+	}
+	if !strings.Contains(output.Stderr, "Command interrupted: idle_timeout") {
+		t.Fatalf("stderr = %q; want idle timeout marker", output.Stderr)
+	}
+}
+
+// TestBashActivityPreventsIdleTimeout verifies output progress resets the idle timeout.
+func TestBashActivityPreventsIdleTimeout(t *testing.T) {
+	t.Setenv(bashToolIdleTimeoutEnvVar, "0.08")
+	t.Setenv(bashToolMaxRuntimeEnvVar, "2")
+	input := BashCommandInput{
+		Command:                   `python3 -c 'import time; [print(i, flush=True) or time.sleep(0.03) for i in range(4)]'`,
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("active command should not hit idle timeout: %v; output=%+v", err, output)
+	}
+	if output.Interrupted {
+		t.Fatalf("expected active command not interrupted, got %+v", output)
+	}
+	if !strings.Contains(output.Stdout, "0") || !strings.Contains(output.Stdout, "3") {
+		t.Fatalf("stdout = %q; want progress output", output.Stdout)
+	}
+}
+
 // TestBashSeparatesAndBoundsOutput verifies the behavior covered by bash separates and bounds output.
 func TestBashSeparatesAndBoundsOutput(t *testing.T) {
 	input := BashCommandInput{

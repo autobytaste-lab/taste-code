@@ -63,10 +63,18 @@ func configPathsForRoot(root string) []string {
 	}
 	paths = append(paths,
 		filepath.Join(root, ".tastecode.json"),
+		goRuntimeConfigPath(root),
 		filepath.Join(root, ".tastecode", "settings.json"),
 		filepath.Join(root, ".tastecode", "settings.local.json"),
 	)
 	return paths
+}
+
+func goRuntimeConfigPath(root string) string {
+	if filepath.Base(root) == "go" {
+		return filepath.Join(root, "config.json")
+	}
+	return filepath.Join(root, "go", "config.json")
 }
 
 // defaultConfigHome implements the default config home operation.

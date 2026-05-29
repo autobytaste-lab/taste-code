@@ -534,6 +534,33 @@ func TestToolExecutorBashIgnoresModelIdleTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashAppliesRuntimeTimeout verifies hung shell commands become
+// terminal tool results even though model-supplied timeout fields are ignored.
+func TestToolExecutorBashAppliesRuntimeTimeout(t *testing.T) {
+	t.Setenv("TASTECODE_BASH_TOOL_TIMEOUT_SECONDS", "0.02")
+	t.Setenv("TASTECODE_BASH_TOOL_IDLE_TIMEOUT_SECONDS", "1")
+	exec := NewToolExecutor(t.TempDir())
+
+	output, err := exec.Execute(context.Background(), "bash", `{"command":"python3 -c 'import time; time.sleep(5)'","timeout":100000}`)
+	if err == nil {
+		t.Fatalf("bash tool execution should report timeout; output=%s", output)
+	}
+
+	var parsed map[string]interface{}
+	if jsonErr := json.Unmarshal([]byte(output), &parsed); jsonErr != nil {
+		t.Fatalf("bash timeout output is not JSON: %v; output=%s", jsonErr, output)
+	}
+	if interrupted, _ := parsed["interrupted"].(bool); !interrupted {
+		t.Fatalf("bash timeout should mark interrupted: %s", output)
+	}
+	if reason, _ := parsed["returnCodeInterpretation"].(string); reason != "timeout" {
+		t.Fatalf("returnCodeInterpretation = %q; want timeout", reason)
+	}
+	if stderr, _ := parsed["stderr"].(string); !strings.Contains(stderr, "Command interrupted: timeout") {
+		t.Fatalf("stderr = %q; want timeout marker", stderr)
+	}
+}
+
 // TestToolExecutorBashIgnoresTimeoutForPipedRunResult verifies the behavior covered by tool
 // executor bash ignores timeout for piped run result.
 func TestToolExecutorBashIgnoresTimeoutForPipedRunResult(t *testing.T) {

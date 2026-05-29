@@ -716,7 +716,7 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 		}
 		createdAt = timestampMSRFC3339(sess.CreatedAtMS)
 		updatedAt = timestampMSRFC3339(sess.UpdatedAtMS)
-		for _, message := range sess.Messages {
+		for _, message := range chatHistoryVisibleMessages(sess.Messages) {
 			text := strings.TrimSpace(message.TextContent())
 			switch message.Role {
 			case types.MessageRoleUser:
@@ -930,7 +930,7 @@ func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 		return []chatMessageDTO{}
 	}
 	messages := make([]chatMessageDTO, 0, len(sess.Messages))
-	for _, message := range sess.Messages {
+	for _, message := range chatHistoryVisibleMessages(sess.Messages) {
 		role := string(message.Role)
 		if role != "user" && role != "assistant" {
 			continue
@@ -947,6 +947,53 @@ func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 		})
 	}
 	return messages
+}
+
+// chatHistoryVisibleMessages removes older assistant text chunks that can appear when the
+// JSONL repository merges rotated full-session snapshots for history loading.
+func chatHistoryVisibleMessages(messages []types.ConversationMessage) []types.ConversationMessage {
+	out := make([]types.ConversationMessage, 0, len(messages))
+	canSupersedeLast := false
+	for _, message := range messages {
+		if message.Role != types.MessageRoleUser && message.Role != types.MessageRoleAssistant {
+			canSupersedeLast = false
+			continue
+		}
+		if canSupersedeLast && len(out) > 0 && chatHistoryMessageSupersedes(out[len(out)-1], message) {
+			out[len(out)-1] = message
+			continue
+		}
+		out = append(out, message)
+		canSupersedeLast = true
+	}
+	return out
+}
+
+func chatHistoryMessageSupersedes(existing types.ConversationMessage, next types.ConversationMessage) bool {
+	if existing.Role != types.MessageRoleAssistant || next.Role != types.MessageRoleAssistant {
+		return false
+	}
+	if !chatHistoryTextOnlyMessage(existing) || !chatHistoryTextOnlyMessage(next) {
+		return false
+	}
+	existingText := strings.TrimSpace(existing.TextContent())
+	nextText := strings.TrimSpace(next.TextContent())
+	if existingText == "" || nextText == "" || existingText == nextText {
+		return false
+	}
+	return strings.HasPrefix(nextText, existingText)
+}
+
+func chatHistoryTextOnlyMessage(message types.ConversationMessage) bool {
+	if len(message.Blocks) == 0 {
+		return false
+	}
+	for _, block := range message.Blocks {
+		if block.Type != "text" {
+			return false
+		}
+	}
+	return true
 }
 
 // chatAttachmentsFromMessage implements the chat attachments from message operation.

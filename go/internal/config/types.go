@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -22,7 +23,6 @@ const DefaultSettingsJSON = `{
       "type": "zai",
       "label": "Z.ai",
       "baseURL": "https://api.z.ai/api/paas/v4",
-      "apiKeyEnv": "ZAI_API_KEY",
       "auth": "api_key",
       "openAIAPI": "chat_completions",
       "enabled": true
@@ -585,21 +585,9 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 	if id == "" {
 		return fmt.Errorf("plugin id is required")
 	}
-	if filepath.Base(configDir) != ".tastecode" {
-		configDir = filepath.Join(configDir, ".tastecode")
-	}
-	settingsPath := filepath.Join(configDir, "settings.json")
-	if err := os.MkdirAll(configDir, 0755); err != nil {
-		return fmt.Errorf("create config dir: %w", err)
-	}
-
-	settings := make(map[string]interface{})
-	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
-		if err := unmarshalJSON(data, &settings); err != nil {
-			return fmt.Errorf("parse settings: %w", err)
-		}
-	} else if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read settings: %w", err)
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
 	}
 
 	plugins, ok := settings["plugins"].(map[string]interface{})
@@ -614,15 +602,7 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 	}
 	enabledMap[id] = enabled
 
-	data, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal settings: %w", err)
-	}
-	data = append(data, '\n')
-	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
-		return fmt.Errorf("write settings: %w", err)
-	}
-	return nil
+	return writeSettingsMap(settingsPath, settings)
 }
 
 // SetMCPProviderStateInSettings persists provider enablement to settings.json
@@ -748,11 +728,24 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	if id == "" {
 		return nil, fmt.Errorf("provider id is required")
 	}
+	secretAPIKey := strings.TrimSpace(selection.APIKey)
+	endpointForSettings := selection.Endpoint
+	if selection.Endpoint != nil {
+		endpoint := *selection.Endpoint
+		if key := strings.TrimSpace(endpoint.APIKey); key != "" {
+			secretAPIKey = key
+		}
+		endpoint.APIKey = ""
+		endpointForSettings = &endpoint
+	}
+
 	settings, settingsPath, err := readSettingsMap(configDir)
 	if err != nil {
 		return nil, err
 	}
 	before, _ := json.Marshal(settings)
+	userSettingsPath := filepath.Join(defaultConfigHome(), "settings.json")
+	targetIsUserSettings := sameSettingsPath(settingsPath, userSettingsPath)
 
 	settings["defaultProvider"] = id
 	setOrDeleteStringSetting(settings, "model", selection.Model)
@@ -765,17 +758,28 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	setOrDeleteStringSetting(settings, "oauthTokenEnv", selection.OAuthTokenEnv)
 	setOrDeleteStringSetting(settings, "oauthTokenPath", selection.OAuthTokenPath)
 
-	if selection.Endpoint != nil {
+	if endpointForSettings != nil {
 		providers, _ := settings["providers"].(map[string]interface{})
 		if providers == nil {
 			providers = make(map[string]interface{})
 			settings["providers"] = providers
 		}
-		providers[id] = providerEndpointSettingsMap(*selection.Endpoint)
+		providerSettings := providerEndpointSettingsMap(*endpointForSettings)
+		if secretAPIKey != "" && targetIsUserSettings {
+			providerSettings["apiKey"] = secretAPIKey
+		}
+		providers[id] = providerSettings
+	} else if secretAPIKey != "" && targetIsUserSettings {
+		setProviderAPIKeyInSettings(settings, id, secretAPIKey)
 	}
 
 	if err := writeSettingsMap(settingsPath, settings); err != nil {
 		return nil, err
+	}
+	if secretAPIKey != "" && !targetIsUserSettings {
+		if err := saveProviderAPIKeyToUserSettings(id, secretAPIKey); err != nil {
+			return nil, err
+		}
 	}
 	after, _ := json.Marshal(settings)
 	return &ProviderSelectionSettingsState{
@@ -806,9 +810,6 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	if endpoint.OpenAIAPI != "" {
 		out["openAIAPI"] = endpoint.OpenAIAPI
 	}
-	if endpoint.APIKey != "" {
-		out["apiKey"] = endpoint.APIKey
-	}
 	if endpoint.ConversationDisplay != "" {
 		out["conversationDisplay"] = endpoint.ConversationDisplay
 	}
@@ -837,6 +838,56 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 		out["local"] = true
 	}
 	return out
+}
+
+// saveProviderAPIKeyToUserSettings stores provider secrets in the user settings file.
+func saveProviderAPIKeyToUserSettings(providerID string, apiKey string) error {
+	settingsPath := filepath.Join(defaultConfigHome(), "settings.json")
+	if err := ensureDefaultSettings(settingsPath); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return fmt.Errorf("read user settings: %w", err)
+	}
+	settings := make(map[string]interface{})
+	if strings.TrimSpace(string(data)) != "" {
+		if err := unmarshalJSON(data, &settings); err != nil {
+			return fmt.Errorf("parse user settings: %w", err)
+		}
+	}
+	setProviderAPIKeyInSettings(settings, providerID, apiKey)
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// setProviderAPIKeyInSettings updates providers.<id>.apiKey in a settings map.
+func setProviderAPIKeyInSettings(settings map[string]interface{}, providerID string, apiKey string) {
+	providerID = strings.TrimSpace(providerID)
+	apiKey = strings.TrimSpace(apiKey)
+	if providerID == "" || apiKey == "" {
+		return
+	}
+	providers, _ := settings["providers"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["providers"] = providers
+	}
+	provider, _ := providers[providerID].(map[string]interface{})
+	if provider == nil {
+		provider = make(map[string]interface{})
+		providers[providerID] = provider
+	}
+	provider["apiKey"] = apiKey
+}
+
+func sameSettingsPath(a string, b string) bool {
+	if abs, err := filepath.Abs(a); err == nil {
+		a = abs
+	}
+	if abs, err := filepath.Abs(b); err == nil {
+		b = abs
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // SetWebUIInSettings persists runtime API server settings to settings.json while preserving unrelated keys.
@@ -1541,6 +1592,7 @@ func (l *ConfigLoader) Discover() []ConfigEntry {
 		{Source: ConfigSourceUser, Path: filepath.Join(filepath.Dir(l.ConfigHome), ".tastecode.json")},
 		{Source: ConfigSourceUser, Path: filepath.Join(l.ConfigHome, "settings.json")},
 		{Source: ConfigSourceProject, Path: filepath.Join(l.Cwd, ".tastecode.json")},
+		{Source: ConfigSourceProject, Path: goRuntimeConfigPath(l.Cwd)},
 		{Source: ConfigSourceProject, Path: filepath.Join(l.Cwd, ".tastecode", "settings.json")},
 		{Source: ConfigSourceLocal, Path: filepath.Join(l.Cwd, ".tastecode", "settings.local.json")},
 	}
@@ -1600,6 +1652,16 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 
 		entries = append(entries, entry)
+	}
+
+	if err := applyUserLLMSettings(merged, filepath.Join(l.ConfigHome, "settings.json")); err != nil {
+		return nil, err
+	}
+
+	if envParsed, err := runtimeConfigFromProcessEnv(); err != nil {
+		return nil, err
+	} else {
+		deepMerge(merged, envParsed)
 	}
 
 	featureConfig := RuntimeFeatureConfig{
@@ -1988,6 +2050,56 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 }
 
 // --- Helper parsing functions ---
+
+func goRuntimeConfigPath(cwd string) string {
+	if filepath.Base(cwd) == "go" {
+		return filepath.Join(cwd, "config.json")
+	}
+	return filepath.Join(cwd, "go", "config.json")
+}
+
+func applyUserLLMSettings(merged map[string]interface{}, settingsPath string) error {
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read user LLM settings: %w", err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return nil
+	}
+	if strings.TrimSpace(string(data)) == strings.TrimSpace(DefaultSettingsJSON) {
+		return nil
+	}
+	userSettings := map[string]interface{}{}
+	if err := unmarshalJSON(data, &userSettings); err != nil {
+		return fmt.Errorf("parse user LLM settings: %w", err)
+	}
+	for _, key := range []string{"defaultProvider", "model", "baseURL", "openAIAPI", "conversationDisplay", "apiKey", "apiKeyEnv", "auth", "oauthProvider", "oauthTokenEnv", "oauthTokenPath"} {
+		if value, ok := userSettings[key].(string); ok && strings.TrimSpace(value) != "" {
+			merged[key] = strings.TrimSpace(value)
+		}
+	}
+	for _, key := range []string{"providers", "models", "agentModelRouting"} {
+		if section, ok := userSettings[key].(map[string]interface{}); ok && len(section) > 0 {
+			merged[key] = cloneInterfaceMap(section)
+		}
+	}
+	return nil
+}
+
+func cloneInterfaceMap(input map[string]interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(input))
+	for key, value := range input {
+		if nested, ok := value.(map[string]interface{}); ok {
+			out[key] = cloneInterfaceMap(nested)
+			continue
+		}
+		out[key] = value
+	}
+	return out
+}
 
 func parseMcpServerConfig(name string, val interface{}, path string) McpServerConfig {
 	obj, ok := val.(map[string]interface{})
@@ -2476,6 +2588,88 @@ func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingC
 		}
 	}
 	return cfg
+}
+
+// runtimeConfigFromProcessEnv maps process environment variables onto runtime config keys.
+func runtimeConfigFromProcessEnv() (map[string]interface{}, error) {
+	values := make(map[string]string)
+	for _, item := range os.Environ() {
+		parts := strings.SplitN(item, "=", 2)
+		if len(parts) == 2 {
+			values[parts[0]] = parts[1]
+		}
+	}
+	return runtimeConfigFromEnvMap(values)
+}
+
+// runtimeConfigFromEnvMap maps process variables to the JSON config schema.
+func runtimeConfigFromEnvMap(values map[string]string) (map[string]interface{}, error) {
+	out := make(map[string]interface{})
+	setStringEnv(out, values, "permissionMode", "TASTECODE_PERMISSION_MODE")
+	setIntEnv(out, values, "maxIterations", "TASTECODE_MAX_ITERATIONS")
+	setNestedStringEnv(out, values, []string{"webUI", "host"}, "TASTECODE_WEBUI_HOST")
+	setNestedIntEnv(out, values, []string{"webUI", "port"}, "TASTECODE_WEBUI_PORT")
+	setNestedBoolEnv(out, values, []string{"monitor", "enabled"}, "TASTECODE_MONITOR_ENABLED")
+	setNestedStringEnv(out, values, []string{"monitor", "coordinatorURL"}, "TASTECODE_MONITOR_COORDINATOR_URL")
+	setNestedStringEnv(out, values, []string{"monitor", "token"}, "TASTECODE_MONITOR_TOKEN")
+	setNestedBoolEnv(out, values, []string{"tailscale", "enabled"}, "TASTECODE_TAILSCALE_ENABLED")
+	setNestedStringEnv(out, values, []string{"tailscale", "authKey"}, "TASTECODE_TAILSCALE_AUTHKEY")
+	return out, nil
+}
+
+func setStringEnv(target map[string]interface{}, values map[string]string, key, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		target[key] = value
+	}
+}
+
+func setIntEnv(target map[string]interface{}, values map[string]string, key, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		if n, err := strconv.Atoi(value); err == nil {
+			target[key] = float64(n)
+		}
+	}
+}
+
+func setNestedStringEnv(target map[string]interface{}, values map[string]string, path []string, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		setNestedValue(target, path, value)
+	}
+}
+
+func setNestedIntEnv(target map[string]interface{}, values map[string]string, path []string, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		if n, err := strconv.Atoi(value); err == nil {
+			setNestedValue(target, path, float64(n))
+		}
+	}
+}
+
+func setNestedBoolEnv(target map[string]interface{}, values map[string]string, path []string, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		switch strings.ToLower(value) {
+		case "1", "true", "yes", "on":
+			setNestedValue(target, path, true)
+		case "0", "false", "no", "off":
+			setNestedValue(target, path, false)
+		}
+	}
+}
+
+func setNestedValue(target map[string]interface{}, path []string, value interface{}) {
+	if len(path) == 0 {
+		return
+	}
+	current := target
+	for _, part := range path[:len(path)-1] {
+		next, ok := current[part].(map[string]interface{})
+		if !ok {
+			next = make(map[string]interface{})
+			current[part] = next
+		}
+		current = next
+	}
+	current[path[len(path)-1]] = value
 }
 
 // parseTailscaleConfig implements the parse tailscale config operation.
