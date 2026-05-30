@@ -432,7 +432,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         _voiceTranscribing = false;
         _status = 'voice transcription failed';
         _messages.add(ChatMessage.assistant(
-          'Voice transcription failed. Start /Users/dev/autobytaste/taste-code/go/plugins/voice/services/whisper_mlx/run.sh and try again.\n\n$error',
+          'Voice transcription failed. Start a compatible Whisper transcription service, set TASTECODE_WHISPER_MLX_URL, and try again.\n\n$error',
         ));
       });
     }

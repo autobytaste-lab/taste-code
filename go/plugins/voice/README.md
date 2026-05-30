@@ -28,7 +28,7 @@ The `voice` plugin adds workflow-first voice and audio production capabilities t
 
 Use `/voice build` to generate a reviewable local production-runtime scaffold under `.planning/voice/build`:
 
-- `requirements-voice.txt` for the selected dependency profile.
+- `voice-dependencies.txt` for the selected dependency profile.
 - `install_voice_runtime.sh` to create a local Python virtual environment.
 - `voice_tool.sh` launcher bound to the bundled plugin.
 - `BUILD_MANIFEST.json` with dependency status, model notes, safety notes, and next steps.

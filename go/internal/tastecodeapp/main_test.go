@@ -112,6 +112,75 @@ func TestMainDispatchIncludesDoctorAction(t *testing.T) {
 	}
 }
 
+// TestLoadDotenvForProcessAppliesNearestValues verifies .env loading for built
+// binaries that are run directly instead of through server.sh.
+func TestLoadDotenvForProcessAppliesNearestValues(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "go")
+	if err := os.MkdirAll(child, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("TASTECODE_WEB_PORT=1111\nPARENT_ONLY=parent\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(child, ".env"), []byte("TASTECODE_WEB_PORT=2222\nCHILD_ONLY=child\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(child); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+	t.Setenv("TASTECODE_WEB_PORT", "")
+	t.Setenv("PARENT_ONLY", "")
+	t.Setenv("CHILD_ONLY", "")
+	_ = os.Unsetenv("TASTECODE_WEB_PORT")
+	_ = os.Unsetenv("PARENT_ONLY")
+	_ = os.Unsetenv("CHILD_ONLY")
+
+	loaded := loadDotenvForProcess()
+
+	if len(loaded) != 2 {
+		t.Fatalf("loaded = %v, want parent and child .env", loaded)
+	}
+	if got := os.Getenv("TASTECODE_WEB_PORT"); got != "2222" {
+		t.Fatalf("TASTECODE_WEB_PORT = %q, want child value", got)
+	}
+	if got := os.Getenv("PARENT_ONLY"); got != "parent" {
+		t.Fatalf("PARENT_ONLY = %q, want parent", got)
+	}
+	if got := os.Getenv("CHILD_ONLY"); got != "child" {
+		t.Fatalf("CHILD_ONLY = %q, want child", got)
+	}
+}
+
+// TestLoadDotenvForProcessKeepsExistingEnv verifies explicit process env wins
+// over values read from .env files.
+func TestLoadDotenvForProcessKeepsExistingEnv(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("TASTECODE_WEB_HOST=0.0.0.0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(root); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+	t.Setenv("TASTECODE_WEB_HOST", "127.0.0.1")
+
+	_ = loadDotenvForProcess()
+
+	if got := os.Getenv("TASTECODE_WEB_HOST"); got != "127.0.0.1" {
+		t.Fatalf("TASTECODE_WEB_HOST = %q, want existing process env", got)
+	}
+}
+
 // TestRunDiagnosticsPrintsGroupedIssues verifies the behavior covered by run diagnostics
 // prints grouped issues.
 func TestRunDiagnosticsPrintsGroupedIssues(t *testing.T) {

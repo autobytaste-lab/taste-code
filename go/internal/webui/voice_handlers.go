@@ -89,7 +89,7 @@ func (s *Server) handleVoiceTranscribe(w http.ResponseWriter, r *http.Request) {
 			Message:    "MLX Whisper service is unavailable.",
 			Detail:     err.Error(),
 			Retryable:  true,
-			Suggestion: "Start go/plugins/voice/services/whisper_mlx/run.sh or set TASTECODE_WHISPER_MLX_URL.",
+			Suggestion: "Start a compatible Whisper transcription service and set TASTECODE_WHISPER_MLX_URL.",
 		})
 		return
 	}

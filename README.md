@@ -206,21 +206,23 @@ for macOS setup. The standalone iOS app lives in
 
 ## Authentication and providers
 
-TasteCode reads provider credentials from user settings.
+TasteCode reads runtime-behavior overrides from environment variables. Put
+workspace-local runtime values in `.env`, and keep the shareable variable list
+in `.env.example`.
 
-Use `go/config.json` for persistent non-LLM runtime settings. Save LLM
-provider API keys, API URLs, model registry entries, active provider/model
-selection, agent brain routing, and TasteCode UI user customizations in
-`~/.tastecode/settings.json`. Keep `.env` only for process-local non-provider
-secrets or overrides.
+Keep LLM provider credentials, provider API URLs, provider definitions, model
+registry entries, active provider/model selection, and agent routing in
+`/Users/dev/.tastecode/settings.json`.
 
-| Provider | User settings key |
+| Provider | User settings keys |
 |---|---|
-| Anthropic | `providers.anthropic.apiKey` |
-| OpenAI-compatible | `providers.openai.apiKey` |
-| vMLX | no key by default |
-| xAI | `providers.xai.apiKey` |
-| DashScope | `providers.dashscope.apiKey` |
+| Anthropic | `providers.anthropic.apiKey`, `providers.anthropic.baseURL` |
+| OpenAI-compatible | `providers.openai.apiKey`, `providers.openai.baseURL` |
+| DeepSeek | `providers.deepseek.apiKey`, `providers.deepseek.baseURL` |
+| xAI | `providers.xai.apiKey`, `providers.xai.baseURL` |
+| DashScope | `providers.dashscope.apiKey`, `providers.dashscope.baseURL` |
+| Z.ai | `providers.zai.apiKey`, `providers.zai.baseURL` |
+| vMLX/local | `providers.vmlx.baseURL` or `providers.local.baseURL` |
 
 Model aliases and provider routing are implemented in the Go runtime. Any model
 name that is not an alias is passed through to the selected provider.

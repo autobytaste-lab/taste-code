@@ -15,6 +15,8 @@ import (
 
 // Main implements the main operation.
 func Main(args []string) {
+	loadDotenvForProcess()
+
 	monitor, logErr := logger.InitFromEnv()
 	if logErr != nil {
 		fmt.Fprintf(os.Stderr, "logger warning: %v\n", logErr)

@@ -1,7 +1,9 @@
 {
+  "manifestVersion": 2,
   "name": "gsd",
+  "displayName": "GSD",
   "version": "1.39.0-rc.4",
-  "description": "Get Shit Done workflow assets and autonomous project workflow state exposed as a TasteCode plugin.",
+  "description": "Get Shit Done workflow assets exposed through Go direct tools and a plugin-owned mcp-go stdio server.",
   "defaultEnabled": true,
   "permissions": [
     "read",
@@ -223,7 +225,7 @@
       "transport": "stdio",
       "command": "./bin/tastecode-gsd-mcp",
       "args": [],
-      "stdio_framing": "content-length",
+      "stdio_framing": "line",
       "smokeTests": [
         {
           "name": "status",

@@ -1,7 +1,9 @@
 {
+  "manifestVersion": 2,
   "name": "voice",
+  "displayName": "Voice",
   "version": "0.1.0",
-  "description": "Speech recognition, translation, TTS, voice cloning, dubbing, and audio workflow planning inspired by Voice-Pro.",
+  "description": "Speech recognition, translation, TTS, voice cloning, dubbing, and audio workflow planning through Go direct tools and a plugin-owned mcp-go stdio server.",
   "defaultEnabled": true,
   "permissions": [
     "read",
@@ -260,7 +262,7 @@
           },
           "install": {
             "type": "boolean",
-            "description": "For action=build, create the local voice Python virtualenv and install runtime dependencies."
+            "description": "For action=build, scaffold a local optional audio runtime environment."
           },
           "download_heavy_models": {
             "type": "boolean",
@@ -285,7 +287,7 @@
       "transport": "stdio",
       "command": "./bin/tastecode-voice-mcp",
       "args": [],
-      "stdio_framing": "content-length",
+      "stdio_framing": "line",
       "smokeTests": [
         {
           "name": "status",

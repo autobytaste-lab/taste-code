@@ -471,11 +471,11 @@ Important files:
 
 Common config locations:
 
+- Runtime-behavior environment variables `.env` and `.env.example`
 - Non-LLM runtime defaults `go/config.json`
 - Workspace `.tastecode/settings.json`
 - Workspace `.tastecode.json`
-- User UI customizations, LLM provider API keys, API URLs, model registry, and agent brain routing `~/.tastecode/settings.json`
-- Environment variables for process-local non-provider secrets or overrides.
+- User UI customizations, LLM provider API keys, provider API URLs, model registry, and agent brain routing `/Users/dev/.tastecode/settings.json`
 
 ### `internal/tools`
 

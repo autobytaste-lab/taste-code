@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"io"
 	"os"
 
@@ -54,17 +53,7 @@ func actions() map[string]plugintool.Handler {
 }
 
 func status(ctx plugintool.Context) (any, error) {
-	assets, err := voice.NewStore(ctx.PluginRoot).List(1000)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"state":       "ready",
-		"plugin_root": ctx.PluginRoot,
-		"asset_count": len(assets),
-		"tools":       []string{"voice", "voice-mcp"},
-		"mcp_server":  voice.ServerName,
-	}, nil
+	return voice.Handle(map[string]any(ctx.Input), ctx.PluginRoot)
 }
 
 func doctor(ctx plugintool.Context) (any, error) {
@@ -103,48 +92,19 @@ func mcpSetup(ctx plugintool.Context) (any, error) {
 }
 
 func list(ctx plugintool.Context) (any, error) {
-	assets, err := voice.NewStore(ctx.PluginRoot).List(ctx.Input.MaxResults(20))
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"assets": assets, "count": len(assets)}, nil
+	return voice.Handle(map[string]any(ctx.Input), ctx.PluginRoot)
 }
 
 func search(ctx plugintool.Context) (any, error) {
-	query := ctx.Input.StringAlias("query", "objective")
-	matches, err := voice.NewStore(ctx.PluginRoot).Search(query, ctx.Input.MaxResults(20))
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"matches": matches, "count": len(matches)}, nil
+	return voice.Handle(map[string]any(ctx.Input), ctx.PluginRoot)
 }
 
 func load(ctx plugintool.Context) (any, error) {
-	name := ctx.Input.String("name")
-	if name == "" {
-		return nil, errors.New("name is required")
-	}
-	asset, err := voice.NewStore(ctx.PluginRoot).Load(name)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"asset": asset}, nil
+	return voice.Handle(map[string]any(ctx.Input), ctx.PluginRoot)
 }
 
 func plan(ctx plugintool.Context) (any, error) {
-	objective := ctx.Input.StringAlias("objective", "prompt")
-	if objective == "" {
-		objective = ctx.Input.String("args")
-	}
-	return map[string]any{
-		"mode":        "plan",
-		"action":      ctx.Input.String("action"),
-		"objective":   objective,
-		"input_path":  ctx.Input.String("input_path"),
-		"output_path": ctx.Input.String("output_path"),
-		"engine":      ctx.Input.String("engine"),
-		"message":     "Use bundled Voice guidance to plan transcription, TTS, cloning, dubbing, separation, or extraction.",
-	}, nil
+	return voice.Handle(map[string]any(ctx.Input), ctx.PluginRoot)
 }
 
 func voiceMCPServerSpec() plugintool.MCPServerSpec {
