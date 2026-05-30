@@ -79,9 +79,6 @@ func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
 	if got := client.openAIAPI; got != "lmstudio" {
 		t.Fatalf("openAIAPI = %q, want lmstudio", got)
 	}
-	if got := client.apiKeyEnv; got != DefaultLMStudioAPIKeyEnv {
-		t.Fatalf("apiKeyEnv = %q, want %s", got, DefaultLMStudioAPIKeyEnv)
-	}
 
 	temp := 0.2
 	body, err := client.buildRequestWithStream([]types.ConversationMessage{

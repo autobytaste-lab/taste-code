@@ -189,26 +189,25 @@ func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 // models status and route.
 func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	workspace := t.TempDir()
-	settingsDir := filepath.Join(workspace, ".tastecode")
-	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	settings := `{
-		"defaultProvider": "openai",
-		"model": "gpt-4o",
-		"baseURL": "https://api.openai.com/v1",
-		"providers": {
-			"local-lmstudio": {"type":"openai-compatible","baseURL":"http://127.0.0.1:1234/v1","api":"responses","enabled":true,"local":true}
+	defaultProvider := "openai"
+	defaultModel := "gpt-4o"
+	defaultBaseURL := "https://api.openai.com/v1"
+	enabled := true
+	reg := NewCommandRegistry(&CommandContext{
+		CWD: workspace,
+		Config: &config.RuntimeFeatureConfig{
+			DefaultProvider: &defaultProvider,
+			Model:           &defaultModel,
+			BaseURL:         &defaultBaseURL,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"local-lmstudio": {Type: "openai-compatible", BaseURL: "http://127.0.0.1:1234/v1", OpenAIAPI: "responses", Enabled: &enabled, Local: true},
+			},
+			Models: map[string]config.ModelRegistryEntryConfig{
+				"local-qwopus": {Provider: "local-lmstudio", Model: "qwopus3.6-27b-v1-preview", Capabilities: []string{"tool_call", "reasoning"}, Responsibilities: []string{"implement"}, Enabled: &enabled},
+			},
+			AgentModelRouting: config.AgentModelRoutingConfig{Enabled: true, Responsibilities: map[string][]string{"implement": {"local-qwopus"}}},
 		},
-		"models": {
-			"local-qwopus": {"provider":"local-lmstudio","model":"qwopus3.6-27b-v1-preview","capabilities":["tool_call","reasoning"],"responsibilities":["implement"],"enabled":true}
-		},
-		"agentModelRouting": {"enabled": true, "responsibilities": {"implement":["local-qwopus"]}}
-	}`
-	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	})
 	status, err := reg.Execute("/models")
 	if err != nil {
 		t.Fatalf("execute /models: %v", err)

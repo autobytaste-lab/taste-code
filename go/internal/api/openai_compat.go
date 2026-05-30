@@ -42,7 +42,7 @@ const (
 // OpenAiCompatConfig holds configuration for an OpenAI-compatible provider.
 type OpenAiCompatConfig struct {
 	ProviderName        string
-	APIKeyEnv           string
+	APIKeyEnvironment   string
 	BaseURLEnv          string
 	DefaultBaseURL      string
 	MaxRequestBodyBytes int
@@ -52,7 +52,7 @@ type OpenAiCompatConfig struct {
 func (c *OpenAiCompatConfig) xai() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "xAI",
-		APIKeyEnv:           "XAI_API_KEY",
+		APIKeyEnvironment:   "XAI_API_KEY",
 		BaseURLEnv:          "XAI_BASE_URL",
 		DefaultBaseURL:      DefaultXAIBaseURL,
 		MaxRequestBodyBytes: XAIMaxRequestBodyBytes,
@@ -63,7 +63,7 @@ func (c *OpenAiCompatConfig) xai() OpenAiCompatConfig {
 func (c *OpenAiCompatConfig) openai() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
-		APIKeyEnv:           "OPENAI_API_KEY",
+		APIKeyEnvironment:   "OPENAI_API_KEY",
 		BaseURLEnv:          "OPENAI_BASE_URL",
 		DefaultBaseURL:      DefaultOpenAIBaseURL,
 		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
@@ -74,7 +74,7 @@ func (c *OpenAiCompatConfig) openai() OpenAiCompatConfig {
 func (c *OpenAiCompatConfig) dashscope() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "DashScope",
-		APIKeyEnv:           "DASHSCOPE_API_KEY",
+		APIKeyEnvironment:   "DASHSCOPE_API_KEY",
 		BaseURLEnv:          "DASHSCOPE_BASE_URL",
 		DefaultBaseURL:      DefaultDashScopeBaseURL,
 		MaxRequestBodyBytes: DashScopeMaxRequestBodyBytes,
@@ -85,7 +85,7 @@ func (c *OpenAiCompatConfig) dashscope() OpenAiCompatConfig {
 func (c *OpenAiCompatConfig) deepseek() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "DeepSeek",
-		APIKeyEnv:           "DEEPSEEK_API_KEY",
+		APIKeyEnvironment:   "DEEPSEEK_API_KEY",
 		BaseURLEnv:          "DEEPSEEK_BASE_URL",
 		DefaultBaseURL:      DefaultDeepSeekBaseURL,
 		MaxRequestBodyBytes: DeepSeekMaxRequestBodyBytes,
@@ -96,7 +96,7 @@ func (c *OpenAiCompatConfig) deepseek() OpenAiCompatConfig {
 func (c *OpenAiCompatConfig) zai() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "Z.ai",
-		APIKeyEnv:           "ZAI_API_KEY",
+		APIKeyEnvironment:   "ZAI_API_KEY",
 		BaseURLEnv:          "ZAI_BASE_URL",
 		DefaultBaseURL:      DefaultZAIBaseURL,
 		MaxRequestBodyBytes: ZAIMaxRequestBodyBytes,
@@ -129,13 +129,13 @@ func NewOpenAiCompatClient(apiKey string, config OpenAiCompatConfig) *OpenAiComp
 
 // NewOpenAiCompatClientFromEnv creates a client reading credentials from environment.
 func NewOpenAiCompatClientFromEnv(config OpenAiCompatConfig) (*OpenAiCompatClient, error) {
-	apiKey := os.Getenv(config.APIKeyEnv)
+	apiKey := os.Getenv(config.APIKeyEnvironment)
 	if apiKey == "" {
-		val, err := DotEnvValue(config.APIKeyEnv)
+		val, err := DotEnvValue(config.APIKeyEnvironment)
 		if err != nil || val == "" {
 			return nil, MissingCredentials(
 				config.ProviderName,
-				[]string{config.APIKeyEnv},
+				[]string{config.APIKeyEnvironment},
 			)
 		}
 		apiKey = val

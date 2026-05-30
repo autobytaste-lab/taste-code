@@ -149,6 +149,7 @@ func (s *Server) settingsWithLLMConfigInUserSettings(settings config.WorkspaceSe
 			}
 			userProviders[id] = cloneSettingsMap(provider)
 		}
+		preserveExistingProviderAPIKeys(userProviders, readUserSettingsProviders(filepath.Join(s.userSettingsDir(), "settings.json")))
 		userPatch["providers"] = userProviders
 		settings.Providers = map[string]any{}
 	}
@@ -168,7 +169,6 @@ func mergeActiveRuntimeSettingsForUser(settings map[string]interface{}, active c
 	setOrDeleteUserString(settings, "baseURL", firstUserSettingsString(provider, active.BaseURL, "baseURL", "baseUrl", "base_url"))
 	setOrDeleteUserString(settings, "openAIAPI", firstUserSettingsString(provider, active.OpenAIAPI, "openAIAPI", "openaiAPI", "openai_api", "api"))
 	setOrDeleteUserString(settings, "conversationDisplay", firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"))
-	setOrDeleteUserString(settings, "apiKeyEnv", firstUserSettingsString(provider, active.APIKeyEnv, "apiKeyEnv", "api_key_env"))
 	setOrDeleteUserString(settings, "auth", firstUserSettingsString(provider, active.Auth, "auth", "authMode", "auth_mode"))
 	setOrDeleteUserString(settings, "oauthProvider", firstUserSettingsString(provider, active.OAuthProvider, "oauthProvider", "oauth_provider"))
 	setOrDeleteUserString(settings, "oauthTokenEnv", firstUserSettingsString(provider, active.OAuthTokenEnv, "oauthTokenEnv", "oauth_token_env"))
@@ -222,6 +222,47 @@ func cloneSettingsMap(input map[string]any) map[string]any {
 		out[key] = value
 	}
 	return out
+}
+
+func preserveExistingProviderAPIKeys(nextProviders map[string]any, existingProviders map[string]any) {
+	for id, raw := range nextProviders {
+		next, ok := raw.(map[string]any)
+		if !ok || providerHasAPIKey(next) {
+			continue
+		}
+		existing, _ := existingProviders[id].(map[string]any)
+		if existing == nil {
+			continue
+		}
+		if key := settingsString(existing, "apiKey", "api_key"); key != "" {
+			next["apiKey"] = key
+		}
+	}
+}
+
+func providerHasAPIKey(provider map[string]any) bool {
+	for _, key := range []string{"apiKey", "api_key"} {
+		if _, ok := provider[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func readUserSettingsProviders(settingsPath string) map[string]any {
+	data, err := os.ReadFile(settingsPath)
+	if err != nil || strings.TrimSpace(string(data)) == "" {
+		return map[string]any{}
+	}
+	settings := map[string]any{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return map[string]any{}
+	}
+	providers, _ := settings["providers"].(map[string]any)
+	if providers == nil {
+		return map[string]any{}
+	}
+	return providers
 }
 
 func deepMergeSettings(target map[string]interface{}, source map[string]interface{}) {
@@ -451,11 +492,67 @@ func activeRuntimeSettingsPresent(active config.ActiveRuntimeSettingsView) bool 
 		strings.TrimSpace(active.BaseURL) != "" ||
 		strings.TrimSpace(active.OpenAIAPI) != "" ||
 		strings.TrimSpace(active.ConversationDisplay) != "" ||
-		strings.TrimSpace(active.APIKeyEnv) != "" ||
 		strings.TrimSpace(active.Auth) != "" ||
 		strings.TrimSpace(active.OAuthProvider) != "" ||
 		strings.TrimSpace(active.OAuthTokenEnv) != "" ||
 		strings.TrimSpace(active.OAuthTokenPath) != ""
+}
+
+func providerEndpointConfigFromSettings(active config.ActiveRuntimeSettingsView, providers map[string]any) *config.ProviderEndpointConfig {
+	id := strings.TrimSpace(active.DefaultProvider)
+	if id == "" {
+		return nil
+	}
+	provider, _ := providers[id].(map[string]any)
+	if len(provider) == 0 {
+		return nil
+	}
+	enabled := true
+	if rawEnabled, ok := provider["enabled"].(bool); ok {
+		enabled = rawEnabled
+	}
+	endpoint := config.ProviderEndpointConfig{
+		Type:                firstUserSettingsString(provider, "", "type", "provider"),
+		BaseURL:             firstUserSettingsString(provider, active.BaseURL, "baseURL", "baseUrl", "base_url"),
+		OpenAIAPI:           firstUserSettingsString(provider, active.OpenAIAPI, "openAIAPI", "openaiAPI", "openai_api", "api"),
+		APIKey:              firstUserSettingsString(provider, "", "apiKey", "api_key"),
+		ConversationDisplay: firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"),
+		Auth:                firstUserSettingsString(provider, active.Auth, "auth", "authMode", "auth_mode"),
+		OAuthProvider:       firstUserSettingsString(provider, active.OAuthProvider, "oauthProvider", "oauth_provider"),
+		OAuthTokenEnv:       firstUserSettingsString(provider, active.OAuthTokenEnv, "oauthTokenEnv", "oauth_token_env"),
+		OAuthTokenPath:      firstUserSettingsString(provider, active.OAuthTokenPath, "oauthTokenPath", "oauth_token_path"),
+		Enabled:             &enabled,
+	}
+	if endpoint.Type == "" && (endpoint.BaseURL != "" || endpoint.OpenAIAPI != "" || endpoint.APIKey != "") {
+		endpoint.Type = "openai-compatible"
+	}
+	if local, ok := provider["local"].(bool); ok {
+		endpoint.Local = local
+	}
+	if priority, ok := provider["priority"].(float64); ok {
+		endpoint.Priority = int(priority)
+	}
+	return &endpoint
+}
+
+func activeRuntimeWithProviderDefaults(active config.ActiveRuntimeSettingsView, providers map[string]any) config.ActiveRuntimeSettingsView {
+	providerID := strings.TrimSpace(active.DefaultProvider)
+	if providerID == "" || providers == nil {
+		return active
+	}
+	provider, _ := providers[providerID].(map[string]any)
+	if len(provider) == 0 {
+		return active
+	}
+	active.Model = firstUserSettingsString(provider, active.Model, "model")
+	active.BaseURL = firstUserSettingsString(provider, active.BaseURL, "baseURL", "baseUrl", "base_url")
+	active.OpenAIAPI = firstUserSettingsString(provider, active.OpenAIAPI, "openAIAPI", "openaiAPI", "openai_api", "api")
+	active.ConversationDisplay = firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
+	active.Auth = firstUserSettingsString(provider, active.Auth, "auth", "authMode", "auth_mode")
+	active.OAuthProvider = firstUserSettingsString(provider, active.OAuthProvider, "oauthProvider", "oauth_provider")
+	active.OAuthTokenEnv = firstUserSettingsString(provider, active.OAuthTokenEnv, "oauthTokenEnv", "oauth_token_env")
+	active.OAuthTokenPath = firstUserSettingsString(provider, active.OAuthTokenPath, "oauthTokenPath", "oauth_token_path")
+	return active
 }
 
 // Server.applyActiveRuntimeSettings attempts to switch the current runtime after the settings
@@ -464,7 +561,7 @@ func (s *Server) applyActiveRuntimeSettings(view *config.WorkspaceSettingsView) 
 	if view == nil {
 		return
 	}
-	active := view.Settings.ActiveRuntime
+	active := activeRuntimeWithProviderDefaults(view.Settings.ActiveRuntime, view.Settings.Providers)
 	if !activeRuntimeSettingsPresent(active) {
 		return
 	}
@@ -474,9 +571,10 @@ func (s *Server) applyActiveRuntimeSettings(view *config.WorkspaceSettingsView) 
 		return
 	}
 	result, err := s.cfg.SwitchProvider(ProviderSwitchRequest{
-		ID:      strings.TrimSpace(active.DefaultProvider),
-		Model:   strings.TrimSpace(active.Model),
-		BaseURL: strings.TrimSpace(active.BaseURL),
+		ID:       strings.TrimSpace(active.DefaultProvider),
+		Model:    strings.TrimSpace(active.Model),
+		BaseURL:  strings.TrimSpace(active.BaseURL),
+		Endpoint: providerEndpointConfigFromSettings(active, view.Settings.Providers),
 	})
 	if err != nil {
 		appendWorkspaceSettingsWarning(view, fmt.Sprintf("active runtime settings saved; restart may be required: %v", err))

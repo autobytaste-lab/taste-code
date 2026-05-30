@@ -33,7 +33,6 @@ type teamAgentSnapshot struct {
 	Provider          *string                      `json:"provider,omitempty"`
 	BaseURL           *string                      `json:"base_url,omitempty"`
 	OpenAIAPI         *string                      `json:"openAIAPI,omitempty"`
-	APIKeyEnv         *string                      `json:"apiKeyEnv,omitempty"`
 	Auth              *string                      `json:"auth,omitempty"`
 	OAuthProvider     *string                      `json:"oauthProvider,omitempty"`
 	OAuthTokenEnv     *string                      `json:"oauthTokenEnv,omitempty"`
@@ -256,7 +255,6 @@ func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOption
 			Provider:          agent.Provider,
 			BaseURL:           agent.BaseURL,
 			OpenAIAPI:         agent.OpenAIAPI,
-			APIKeyEnv:         agent.APIKeyEnv,
 			Auth:              agent.Auth,
 			OAuthProvider:     agent.OAuthProvider,
 			OAuthTokenEnv:     agent.OAuthTokenEnv,

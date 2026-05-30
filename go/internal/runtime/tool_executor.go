@@ -42,7 +42,6 @@ type toolExecutor struct {
 	defaultAgentModel          string
 	defaultAgentBaseURL        string
 	defaultAgentOpenAIAPI      string
-	defaultAgentAPIKeyEnv      string
 	defaultAgentAuth           string
 	defaultAgentOAuthProvider  string
 	defaultAgentOAuthTokenEnv  string
@@ -142,7 +141,6 @@ type AgentDefaultRoute struct {
 	Model          string
 	BaseURL        string
 	OpenAIAPI      string
-	APIKeyEnv      string
 	Auth           string
 	OAuthProvider  string
 	OAuthTokenEnv  string
@@ -185,7 +183,6 @@ func trimAgentDefaultRoute(route AgentDefaultRoute) AgentDefaultRoute {
 		Model:          strings.TrimSpace(route.Model),
 		BaseURL:        strings.TrimSpace(route.BaseURL),
 		OpenAIAPI:      strings.TrimSpace(route.OpenAIAPI),
-		APIKeyEnv:      strings.TrimSpace(route.APIKeyEnv),
 		Auth:           strings.TrimSpace(route.Auth),
 		OAuthProvider:  strings.TrimSpace(route.OAuthProvider),
 		OAuthTokenEnv:  strings.TrimSpace(route.OAuthTokenEnv),
@@ -194,7 +191,7 @@ func trimAgentDefaultRoute(route AgentDefaultRoute) AgentDefaultRoute {
 }
 
 func (route AgentDefaultRoute) empty() bool {
-	return route.Provider == "" && route.Model == "" && route.BaseURL == "" && route.OpenAIAPI == "" && route.APIKeyEnv == "" && route.Auth == "" && route.OAuthProvider == "" && route.OAuthTokenEnv == "" && route.OAuthTokenPath == ""
+	return route.Provider == "" && route.Model == "" && route.BaseURL == "" && route.OpenAIAPI == "" && route.Auth == "" && route.OAuthProvider == "" && route.OAuthTokenEnv == "" && route.OAuthTokenPath == ""
 }
 
 // NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults creates a tool
@@ -211,7 +208,6 @@ func NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(baseDir strin
 		defaultAgentModel:          strings.TrimSpace(defaults.Model),
 		defaultAgentBaseURL:        strings.TrimSpace(defaults.BaseURL),
 		defaultAgentOpenAIAPI:      strings.TrimSpace(defaults.OpenAIAPI),
-		defaultAgentAPIKeyEnv:      strings.TrimSpace(defaults.APIKeyEnv),
 		defaultAgentAuth:           strings.TrimSpace(defaults.Auth),
 		defaultAgentOAuthProvider:  strings.TrimSpace(defaults.OAuthProvider),
 		defaultAgentOAuthTokenEnv:  strings.TrimSpace(defaults.OAuthTokenEnv),
@@ -260,7 +256,6 @@ func (t *toolExecutor) handleTeamCreate(ctx context.Context, input string) (stri
 		Model:          t.defaultAgentModel,
 		BaseURL:        t.defaultAgentBaseURL,
 		OpenAIAPI:      t.defaultAgentOpenAIAPI,
-		APIKeyEnv:      t.defaultAgentAPIKeyEnv,
 		Auth:           t.defaultAgentAuth,
 		OAuthProvider:  t.defaultAgentOAuthProvider,
 		OAuthTokenEnv:  t.defaultAgentOAuthTokenEnv,

@@ -104,7 +104,6 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 		feature.BaseURL = &baseURL
 	}
 	feature.OpenAIAPI = strings.TrimSpace(provider.OpenAIAPI)
-	feature.APIKeyEnv = strings.TrimSpace(provider.APIKeyEnv)
 	feature.Auth = strings.TrimSpace(provider.Auth)
 	feature.OAuthProvider = strings.TrimSpace(provider.OAuthProvider)
 	feature.OAuthTokenEnv = strings.TrimSpace(provider.OAuthTokenEnv)
@@ -118,7 +117,6 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 				Type:           strings.TrimSpace(provider.Type),
 				BaseURL:        baseURL,
 				OpenAIAPI:      strings.TrimSpace(provider.OpenAIAPI),
-				APIKeyEnv:      strings.TrimSpace(provider.APIKeyEnv),
 				Auth:           strings.TrimSpace(provider.Auth),
 				OAuthProvider:  strings.TrimSpace(provider.OAuthProvider),
 				OAuthTokenEnv:  strings.TrimSpace(provider.OAuthTokenEnv),

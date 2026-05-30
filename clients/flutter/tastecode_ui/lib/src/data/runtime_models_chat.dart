@@ -1653,6 +1653,18 @@ String defaultProviderApiKeyEnv({
       host == 'api.deepseek.com') {
     return 'DEEPSEEK_API_KEY';
   }
+  if (values.any((value) =>
+          value == 'zai' ||
+          value == 'z.ai' ||
+          value == 'z-ai' ||
+          value == 'z_ai' ||
+          value == 'bigmodel' ||
+          value == 'bigmodel.cn' ||
+          value == 'glm') ||
+      host == 'api.z.ai' ||
+      host == 'open.bigmodel.cn') {
+    return 'ZAI_API_KEY';
+  }
   return '';
 }
 

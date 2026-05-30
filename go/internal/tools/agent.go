@@ -35,7 +35,6 @@ type AgentInput struct {
 	BaseURL               *string                `json:"base_url,omitempty"`
 	BaseURLCamel          *string                `json:"baseURL,omitempty"`
 	OpenAIAPI             *string                `json:"openAIAPI,omitempty"`
-	APIKeyEnv             *string                `json:"apiKeyEnv,omitempty"`
 	Auth                  *string                `json:"auth,omitempty"`
 	OAuthProvider         *string                `json:"oauthProvider,omitempty"`
 	OAuthTokenEnv         *string                `json:"oauthTokenEnv,omitempty"`
@@ -69,7 +68,6 @@ type AgentOutput struct {
 	Provider              *string                `json:"provider,omitempty"`
 	BaseURL               *string                `json:"base_url,omitempty"`
 	OpenAIAPI             *string                `json:"openAIAPI,omitempty"`
-	APIKeyEnv             *string                `json:"apiKeyEnv,omitempty"`
 	Auth                  *string                `json:"auth,omitempty"`
 	OAuthProvider         *string                `json:"oauthProvider,omitempty"`
 	OAuthTokenEnv         *string                `json:"oauthTokenEnv,omitempty"`
@@ -1414,7 +1412,6 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		Provider:              provider,
 		BaseURL:               baseURL,
 		OpenAIAPI:             normalizeOptionalString(input.OpenAIAPI),
-		APIKeyEnv:             normalizeOptionalString(input.APIKeyEnv),
 		Auth:                  normalizeOptionalString(input.Auth),
 		OAuthProvider:         normalizeOptionalString(input.OAuthProvider),
 		OAuthTokenEnv:         normalizeOptionalString(input.OAuthTokenEnv),

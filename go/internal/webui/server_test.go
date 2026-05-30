@@ -1442,7 +1442,7 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	deepSeekReq := httptest.NewRequest(
 		http.MethodPost,
 		"/api/providers/models",
-		strings.NewReader(`{"id":"deepseek","type":"deepseek","baseUrl":`+strconv.Quote(deepSeekServer.URL)+`,"auth":"api_key","apiKeyEnv":"DEEPSEEK_API_KEY"}`),
+		strings.NewReader(`{"id":"deepseek","type":"deepseek","baseUrl":`+strconv.Quote(deepSeekServer.URL)+`,"auth":"api_key"}`),
 	)
 	deepSeekRec := httptest.NewRecorder()
 	deepSeekHandler.ServeHTTP(deepSeekRec, deepSeekReq)

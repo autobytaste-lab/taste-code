@@ -450,7 +450,6 @@ class _FakeDesktopRuntime {
                   'model': 'deepseek-chat',
                   'baseUrl': 'https://api.deepseek.com',
                   'openAIAPI': 'chat_completions',
-                  'apiKeyEnv': 'DEEPSEEK_API_KEY',
                   'auth': 'api_key',
                   'enabled': true,
                   'available': true,

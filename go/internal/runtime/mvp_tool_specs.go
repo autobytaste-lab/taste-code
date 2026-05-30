@@ -1544,8 +1544,6 @@ func teamCreateLaneArraySchema(description string) map[string]interface{} {
 				"openaiAPI":     map[string]interface{}{"type": "string"},
 				"openai_api":    map[string]interface{}{"type": "string"},
 				"api":           map[string]interface{}{"type": "string"},
-				"apiKeyEnv":     map[string]interface{}{"type": "string"},
-				"api_key_env":   map[string]interface{}{"type": "string"},
 				"auth":          map[string]interface{}{"type": "string"},
 				"authMode":      map[string]interface{}{"type": "string"},
 				"auth_mode":     map[string]interface{}{"type": "string"},

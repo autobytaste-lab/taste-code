@@ -273,7 +273,6 @@ func TestSaveWorkspaceSettingsPatchActiveRuntimePersistsTopLevelFields(t *testin
 					"baseURL":   "https://api.deepseek.com/v1",
 					"auth":      "api_key",
 					"openAIAPI": "chat_completions",
-					"apiKeyEnv": "DEEPSEEK_API_KEY",
 				},
 			},
 			Models: map[string]any{
@@ -304,7 +303,6 @@ func TestSaveWorkspaceSettingsPatchActiveRuntimePersistsTopLevelFields(t *testin
 		"baseURL":         "https://api.deepseek.com/v1",
 		"auth":            "api_key",
 		"openAIAPI":       "chat_completions",
-		"apiKeyEnv":       "DEEPSEEK_API_KEY",
 	} {
 		if got, _ := saved[key].(string); got != want {
 			t.Fatalf("%s = %q, want %q in %s", key, got, want, data)

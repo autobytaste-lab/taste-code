@@ -109,7 +109,6 @@ func agentDefaultRouteFromClient(client interface {
 	Model() string
 	BaseURL() string
 	OpenAIAPI() string
-	APIKeyEnv() string
 	Auth() string
 	OAuthProvider() string
 	OAuthTokenEnv() string
@@ -123,7 +122,6 @@ func agentDefaultRouteFromClient(client interface {
 		Model:          client.Model(),
 		BaseURL:        client.BaseURL(),
 		OpenAIAPI:      client.OpenAIAPI(),
-		APIKeyEnv:      client.APIKeyEnv(),
 		Auth:           client.Auth(),
 		OAuthProvider:  client.OAuthProvider(),
 		OAuthTokenEnv:  client.OAuthTokenEnv(),
@@ -136,7 +134,6 @@ func agentDefaultRouteFromClientAndRoute(client interface {
 	Model() string
 	BaseURL() string
 	OpenAIAPI() string
-	APIKeyEnv() string
 	Auth() string
 	OAuthProvider() string
 	OAuthTokenEnv() string

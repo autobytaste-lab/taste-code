@@ -159,6 +159,38 @@ func TestNewClientZAIProvider(t *testing.T) {
 	}
 }
 
+func TestZAIModelFetchInfersProviderFromBaseURLAndIgnoresOAuth(t *testing.T) {
+	settings := clientAuthSettings{
+		authMode:       "oauth",
+		oauthProvider:  "codex",
+		oauthTokenPath: strings.Repeat("x", 9000),
+		apiKey:         "zai-key",
+	}
+	settings.normalizeForProvider(config.ProviderZAI)
+	client := &Client{
+		provider:       config.ProviderZAI,
+		baseURL:        "https://api.z.ai/api/paas/v4",
+		apiKey:         settings.apiKey,
+		authMode:       settings.authMode,
+		oauthProvider:  settings.oauthProvider,
+		oauthTokenPath: settings.oauthTokenPath,
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://api.z.ai/api/paas/v4/models", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	client.applyProviderModelListHeaders(req)
+	if got := req.Header.Get("Authorization"); got != "Bearer zai-key" {
+		t.Fatalf("Authorization = %q, want API key bearer", got)
+	}
+	if len(req.Header.Get("Authorization")) > 128 {
+		t.Fatalf("Authorization header too large: %d", len(req.Header.Get("Authorization")))
+	}
+	if inferred, ok := providerFromEndpointBaseURL("https://api.z.ai/api/paas/v4"); !ok || inferred != config.ProviderZAI {
+		t.Fatalf("providerFromEndpointBaseURL(z.ai) = %v, %v; want ZAI, true", inferred, ok)
+	}
+}
+
 // TestClientOfficialOpenAIDefaultsToResponsesAPI verifies the behavior covered by client
 // official open ai defaults to responses api.
 func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {

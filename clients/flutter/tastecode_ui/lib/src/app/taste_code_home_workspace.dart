@@ -165,8 +165,13 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     if (tool.running) {
       return false;
     }
-    if (extractChangedFileSummaries(tool).isNotEmpty ||
-        extractToolRawDiff(tool).trim().isNotEmpty) {
+    if (extractChangedFileSummaries(
+          tool,
+          workspacePath: _workspacePath,
+        ).isNotEmpty ||
+        extractToolRawDiff(tool, workspacePath: _workspacePath)
+            .trim()
+            .isNotEmpty) {
       return true;
     }
     final simple = simplifyToolName(tool.name);

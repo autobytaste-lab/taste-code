@@ -158,8 +158,6 @@ var topLevelFields = []FieldSpec{
 	{"conversation_display", FieldString},
 	{"chatDisplay", FieldString},
 	{"chat_display", FieldString},
-	{"apiKeyEnv", FieldString},
-	{"api_key_env", FieldString},
 	{"auth", FieldString},
 	{"authMode", FieldString},
 	{"auth_mode", FieldString},

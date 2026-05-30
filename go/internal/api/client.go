@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -59,8 +60,8 @@ type Client struct {
 	provider               config.Provider
 	baseURL                string
 	apiKey                 string
+	apiKeyEnvironment      string
 	openAIAPI              string
-	apiKeyEnv              string
 	authMode               string
 	oauthProvider          string
 	oauthTokenEnv          string
@@ -127,8 +128,8 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		provider:               provider,
 		baseURL:                baseURL,
 		apiKey:                 authSettings.apiKey,
+		apiKeyEnvironment:      authSettings.apiKeyEnvironment,
 		openAIAPI:              resolveOpenAIAPI(provider, baseURL, authSettings),
-		apiKeyEnv:              authSettings.apiKeyEnv,
 		authMode:               authSettings.authMode,
 		oauthProvider:          authSettings.oauthProvider,
 		oauthTokenEnv:          authSettings.oauthTokenEnv,
@@ -176,9 +177,6 @@ func (c *Client) BaseURL() string { return c.baseURL }
 
 // OpenAIAPI returns the OpenAI-compatible API mode for the configured provider.
 func (c *Client) OpenAIAPI() string { return c.openAIAPI }
-
-// APIKeyEnv returns the environment variable used for API-key auth.
-func (c *Client) APIKeyEnv() string { return c.apiKeyEnv }
 
 // Auth returns the configured auth mode.
 func (c *Client) Auth() string { return c.authMode }
@@ -286,7 +284,7 @@ func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCap
 type clientAuthSettings struct {
 	openAIAPI             string
 	apiKey                string
-	apiKeyEnv             string
+	apiKeyEnvironment     string
 	authMode              string
 	oauthProvider         string
 	oauthTokenEnv         string
@@ -336,13 +334,37 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 	}
 }
 
+func providerFromEndpointBaseURL(baseURL string) (config.Provider, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return config.ProviderOpenAI, false
+	}
+	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	switch host {
+	case "api.anthropic.com":
+		return config.ProviderAnthropic, true
+	case "api.openai.com":
+		return config.ProviderOpenAI, true
+	case "api.x.ai":
+		return config.ProviderXAI, true
+	case "dashscope.aliyuncs.com":
+		return config.ProviderDashScope, true
+	case "api.deepseek.com":
+		return config.ProviderDeepSeek, true
+	case "api.z.ai", "open.bigmodel.cn":
+		return config.ProviderZAI, true
+	default:
+		return config.ProviderOpenAI, false
+	}
+}
+
 // resolveClientAuthSettings implements the resolve client auth settings operation.
 func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provider, baseURL string, named *config.ProviderEndpointConfig) clientAuthSettings {
 	var settings clientAuthSettings
 	if cfg != nil {
 		settings.openAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
 		settings.apiKey = strings.TrimSpace(cfg.FeatureConfig.APIKey)
-		settings.apiKeyEnv = strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv)
+		settings.apiKeyEnvironment = defaultProviderAPIKeyEnvironment(provider, settings.openAIAPI)
 		settings.authMode = strings.TrimSpace(cfg.FeatureConfig.Auth)
 		settings.oauthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
 		settings.oauthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
@@ -365,6 +387,7 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		settings.inferLMStudioFromAlias(named.Type)
 		settings.inferVMLXFromAlias(named.Type)
 		settings.finalizeProviderDefaults()
+		settings.normalizeForProvider(provider)
 		return settings
 	}
 	if cfg == nil {
@@ -391,6 +414,7 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		break
 	}
 	settings.finalizeProviderDefaults()
+	settings.normalizeForProvider(provider)
 	return settings
 }
 
@@ -416,9 +440,6 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 		if strings.TrimSpace(endpoint.Auth) == "" && strings.TrimSpace(s.authMode) == "" {
 			s.authMode = "none"
 		}
-	}
-	if strings.TrimSpace(endpoint.APIKeyEnv) != "" {
-		s.apiKeyEnv = strings.TrimSpace(endpoint.APIKeyEnv)
 	}
 	if strings.TrimSpace(endpoint.APIKey) != "" {
 		s.apiKey = strings.TrimSpace(endpoint.APIKey)
@@ -471,9 +492,43 @@ func (s *clientAuthSettings) inferVMLXFromAlias(value string) {
 // clientAuthSettings.finalizeProviderDefaults implements the finalize provider defaults
 // operation for the clientAuthSettings receiver.
 func (s *clientAuthSettings) finalizeProviderDefaults() {
-	if normalizeOpenAIAPI(s.openAIAPI) == "lmstudio" && strings.TrimSpace(s.apiKeyEnv) == "" {
-		s.apiKeyEnv = DefaultLMStudioAPIKeyEnv
+	if normalizeOpenAIAPI(s.openAIAPI) == "lmstudio" {
+		s.apiKeyEnvironment = DefaultLMStudioAPIKeyEnv
 	}
+}
+
+func defaultProviderAPIKeyEnvironment(provider config.Provider, openAIAPI string) string {
+	if normalizeOpenAIAPI(openAIAPI) == "lmstudio" {
+		return DefaultLMStudioAPIKeyEnv
+	}
+	switch provider {
+	case config.ProviderAnthropic:
+		return "ANTHROPIC_API_KEY"
+	case config.ProviderOpenAI:
+		return "OPENAI_API_KEY"
+	case config.ProviderXAI:
+		return "XAI_API_KEY"
+	case config.ProviderDashScope:
+		return "DASHSCOPE_API_KEY"
+	case config.ProviderDeepSeek:
+		return "DEEPSEEK_API_KEY"
+	case config.ProviderZAI:
+		return "ZAI_API_KEY"
+	default:
+		return ""
+	}
+}
+
+func (s *clientAuthSettings) normalizeForProvider(provider config.Provider) {
+	if provider == config.ProviderOpenAI {
+		return
+	}
+	if strings.TrimSpace(s.authMode) == "oauth" || strings.TrimSpace(s.oauthProvider) != "" {
+		s.authMode = "api_key"
+	}
+	s.oauthProvider = ""
+	s.oauthTokenEnv = ""
+	s.oauthTokenPath = ""
 }
 
 // clientAuthSettings.inferOAuthFromAlias implements the infer o auth from alias operation for

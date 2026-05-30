@@ -157,13 +157,19 @@ func (c *Client) ProviderModels(ctx context.Context) ([]string, error) {
 // of applying process-level provider base URL overrides.
 func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.ProviderEndpointConfig, timeout time.Duration) ([]string, error) {
 	baseURL := strings.TrimSpace(endpoint.BaseURL)
-	provider, _ := providerFromEndpointType(endpoint.Type)
-	authSettings := clientAuthSettings{}
+	provider, explicitProvider := providerFromEndpointType(endpoint.Type)
+	if !explicitProvider {
+		if inferred, ok := providerFromEndpointBaseURL(baseURL); ok {
+			provider = inferred
+		}
+	}
+	authSettings := clientAuthSettings{apiKeyEnvironment: defaultProviderAPIKeyEnvironment(provider, endpoint.OpenAIAPI)}
 	authSettings.mergeProvider(endpoint)
 	authSettings.inferOAuthFromAlias(endpoint.Type)
 	authSettings.inferLMStudioFromAlias(endpoint.Type)
 	authSettings.inferVMLXFromAlias(endpoint.Type)
 	authSettings.finalizeProviderDefaults()
+	authSettings.normalizeForProvider(provider)
 	if shouldUseOpenAICodexBackend(provider, baseURL, authSettings, &endpoint, nil) {
 		baseURL = openAICodexBackendBaseURL
 	}
@@ -174,17 +180,17 @@ func FetchProviderModelsForEndpoint(ctx context.Context, endpoint config.Provide
 		timeout = 8 * time.Second
 	}
 	client := &Client{
-		httpClient:     newSharedHTTPClient(timeout),
-		provider:       provider,
-		baseURL:        baseURL,
-		openAIAPI:      resolveOpenAIAPI(provider, baseURL, authSettings),
-		apiKey:         authSettings.apiKey,
-		apiKeyEnv:      authSettings.apiKeyEnv,
-		authMode:       authSettings.authMode,
-		oauthProvider:  authSettings.oauthProvider,
-		oauthTokenEnv:  authSettings.oauthTokenEnv,
-		oauthTokenPath: authSettings.oauthTokenPath,
-		vmlxAPI:        authSettings.vmlxAPI,
+		httpClient:        newSharedHTTPClient(timeout),
+		provider:          provider,
+		baseURL:           baseURL,
+		openAIAPI:         resolveOpenAIAPI(provider, baseURL, authSettings),
+		apiKey:            authSettings.apiKey,
+		apiKeyEnvironment: authSettings.apiKeyEnvironment,
+		authMode:          authSettings.authMode,
+		oauthProvider:     authSettings.oauthProvider,
+		oauthTokenEnv:     authSettings.oauthTokenEnv,
+		oauthTokenPath:    authSettings.oauthTokenPath,
+		vmlxAPI:           authSettings.vmlxAPI,
 	}
 	return client.ProviderModels(ctx)
 }

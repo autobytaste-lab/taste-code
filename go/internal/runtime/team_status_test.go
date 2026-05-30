@@ -844,7 +844,6 @@ func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
 		Model:         "deepseek-chat",
 		BaseURL:       "https://api.deepseek.com",
 		OpenAIAPI:     "chat_completions",
-		APIKeyEnv:     "DEEPSEEK_API_KEY",
 		Auth:          "api_key",
 		OAuthProvider: "",
 	})
@@ -880,9 +879,6 @@ func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
 		}
 		if manifest.OpenAIAPI == nil || *manifest.OpenAIAPI != "chat_completions" {
 			t.Fatalf("manifest openAIAPI = %v, want chat_completions", manifest.OpenAIAPI)
-		}
-		if manifest.APIKeyEnv == nil || *manifest.APIKeyEnv != "DEEPSEEK_API_KEY" {
-			t.Fatalf("manifest apiKeyEnv = %v, want DEEPSEEK_API_KEY", manifest.APIKeyEnv)
 		}
 		if manifest.Auth == nil || *manifest.Auth != "api_key" {
 			t.Fatalf("manifest auth = %v, want api_key", manifest.Auth)
@@ -957,7 +953,6 @@ func TestTeamCreateGenericOpenAIChildLaneUsesChatComposerDefaultProvider(t *test
 		Model:     "deepseek-chat",
 		BaseURL:   "https://api.deepseek.com",
 		OpenAIAPI: "chat_completions",
-		APIKeyEnv: "DEEPSEEK_API_KEY",
 		Auth:      "api_key",
 	})
 	raw, err := exec.Execute(context.Background(), "team_create", fmt.Sprintf(`{
@@ -993,9 +988,6 @@ func TestTeamCreateGenericOpenAIChildLaneUsesChatComposerDefaultProvider(t *test
 		}
 		if manifest.OpenAIAPI == nil || *manifest.OpenAIAPI != "chat_completions" {
 			t.Fatalf("manifest openAIAPI = %v, want chat_completions", manifest.OpenAIAPI)
-		}
-		if manifest.APIKeyEnv == nil || *manifest.APIKeyEnv != "DEEPSEEK_API_KEY" {
-			t.Fatalf("manifest apiKeyEnv = %v, want DEEPSEEK_API_KEY", manifest.APIKeyEnv)
 		}
 		if manifest.Auth == nil || *manifest.Auth != "api_key" {
 			t.Fatalf("manifest auth = %v, want api_key", manifest.Auth)

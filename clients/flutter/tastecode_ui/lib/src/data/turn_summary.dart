@@ -28,6 +28,7 @@ TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
     return null;
   }
   for (final key in const [
+    'result',
     'turnSummary',
     'turn_summary',
     'turnDiff',
@@ -50,19 +51,27 @@ TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
   );
   final files = <String, DiffFileSummary>{};
 
-  void addFile(DiffFileSummary file) {
+  void addFile(DiffFileSummary file, {bool supplementOnly = false}) {
     final path = file.path.trim();
     if (path.isEmpty) {
       return;
     }
     final existing = files[path];
-    files[path] = existing == null
-        ? file
-        : DiffFileSummary(
-            path: existing.path,
-            added: existing.added + file.added,
-            removed: existing.removed + file.removed,
-          );
+    if (existing == null) {
+      files[path] = file;
+      return;
+    }
+    if (supplementOnly) {
+      if (existing.added == 0 && existing.removed == 0) {
+        files[path] = file;
+      }
+      return;
+    }
+    files[path] = DiffFileSummary(
+      path: existing.path,
+      added: existing.added + file.added,
+      removed: existing.removed + file.removed,
+    );
   }
 
   for (final key in const [
@@ -93,7 +102,7 @@ TurnToolSummary? parseTurnSummaryPayload(Object? payload) {
 
   if (rawDiff.trim().isNotEmpty) {
     for (final file in parseDiffFileSummaries(rawDiff)) {
-      addFile(file);
+      addFile(file, supplementOnly: true);
     }
   }
 

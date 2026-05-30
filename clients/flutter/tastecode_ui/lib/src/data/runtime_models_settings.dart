@@ -104,7 +104,6 @@ class ActiveRuntimeSettings {
     this.baseURL = '',
     this.openAIAPI = '',
     this.conversationDisplay = '',
-    this.apiKeyEnv = '',
     this.auth = '',
     this.oauthProvider = '',
     this.oauthTokenEnv = '',
@@ -128,7 +127,6 @@ class ActiveRuntimeSettings {
             json['chatDisplay'] ??
             json['chat_display'],
       ),
-      apiKeyEnv: _string(json['apiKeyEnv'] ?? json['api_key_env']),
       auth: _string(json['auth'] ?? json['authMode'] ?? json['auth_mode']),
       oauthProvider: _string(json['oauthProvider'] ?? json['oauth_provider']),
       oauthTokenEnv: _string(json['oauthTokenEnv'] ?? json['oauth_token_env']),
@@ -143,7 +141,6 @@ class ActiveRuntimeSettings {
   final String baseURL;
   final String openAIAPI;
   final String conversationDisplay;
-  final String apiKeyEnv;
   final String auth;
   final String oauthProvider;
   final String oauthTokenEnv;
@@ -156,7 +153,6 @@ class ActiveRuntimeSettings {
     String? baseURL,
     String? openAIAPI,
     String? conversationDisplay,
-    String? apiKeyEnv,
     String? auth,
     String? oauthProvider,
     String? oauthTokenEnv,
@@ -169,7 +165,6 @@ class ActiveRuntimeSettings {
       baseURL: baseURL ?? this.baseURL,
       openAIAPI: openAIAPI ?? this.openAIAPI,
       conversationDisplay: conversationDisplay ?? this.conversationDisplay,
-      apiKeyEnv: apiKeyEnv ?? this.apiKeyEnv,
       auth: auth ?? this.auth,
       oauthProvider: oauthProvider ?? this.oauthProvider,
       oauthTokenEnv: oauthTokenEnv ?? this.oauthTokenEnv,
@@ -184,7 +179,6 @@ class ActiveRuntimeSettings {
         'baseURL': baseURL,
         'openAIAPI': openAIAPI,
         'conversationDisplay': conversationDisplay,
-        'apiKeyEnv': apiKeyEnv,
         'auth': auth,
         'oauthProvider': oauthProvider,
         'oauthTokenEnv': oauthTokenEnv,

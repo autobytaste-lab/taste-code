@@ -55,6 +55,16 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 	nextFeature := cfg.FeatureConfig
 	nextFeature.Providers = cloneProviderEndpointConfigMap(nextFeature.Providers)
 	target := strings.ToLower(strings.TrimSpace(req.ID))
+	if req.Endpoint != nil && target != "" {
+		endpoint := *req.Endpoint
+		if endpoint.BaseURL == "" {
+			endpoint.BaseURL = strings.TrimSpace(req.BaseURL)
+		}
+		if endpoint.Enabled == nil {
+			endpoint.Enabled = boolPtr(true)
+		}
+		nextFeature.Providers[target] = endpoint
+	}
 	var selectedEndpoint config.ProviderEndpointConfig
 	selectedEndpointSet := false
 	switch target {
@@ -213,9 +223,6 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 			nextFeature.OpenAIAPI = endpoint.OpenAIAPI
 		}
 		nextFeature.ConversationDisplay = providerConversationDisplayForEndpoint(id, endpoint)
-		if endpoint.APIKeyEnv != "" {
-			nextFeature.APIKeyEnv = endpoint.APIKeyEnv
-		}
 		if endpoint.Auth != "" {
 			nextFeature.Auth = endpoint.Auth
 		}
@@ -272,7 +279,6 @@ func (s *replProviderSwitcher) Switch(req commandspkg.ProviderSwitchRequest) (co
 		BaseURL:             client.BaseURL(),
 		OpenAIAPI:           cfg.FeatureConfig.OpenAIAPI,
 		ConversationDisplay: cfg.FeatureConfig.ConversationDisplay,
-		APIKeyEnv:           cfg.FeatureConfig.APIKeyEnv,
 		Auth:                cfg.FeatureConfig.Auth,
 		OAuthProvider:       cfg.FeatureConfig.OAuthProvider,
 		OAuthTokenEnv:       cfg.FeatureConfig.OAuthTokenEnv,

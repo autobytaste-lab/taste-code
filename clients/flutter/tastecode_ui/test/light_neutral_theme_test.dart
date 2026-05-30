@@ -6,8 +6,8 @@ void main() {
   test('light palette uses neutral focused and secondary text colors', () {
     expect(tasteCodeLightPalette.brightness, Brightness.light);
     expect(tasteCodeLightPalette.appBackground, const Color(0xffffffff));
-    expect(tasteCodeLightPalette.conversationBackground,
-        const Color(0xffffffff));
+    expect(
+        tasteCodeLightPalette.conversationBackground, const Color(0xffffffff));
     expect(tasteCodeLightPalette.text, const Color(0xff111111));
     expect(tasteCodeLightPalette.conversationText, const Color(0xff111111));
     expect(tasteCodeLightPalette.muted, const Color(0xff4b5563));

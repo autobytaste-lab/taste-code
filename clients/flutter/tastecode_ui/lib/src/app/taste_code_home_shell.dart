@@ -273,7 +273,8 @@ class _DesktopSidebarHeader extends StatelessWidget {
             Flexible(
               child: _HeaderBrandButton(
                 controlHeight: 24,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 radius: 6,
                 fontSize: 11,
                 background: palette.headerBrandBackground,

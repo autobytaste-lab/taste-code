@@ -66,6 +66,7 @@ class RuntimeEvent {
     }
     return _workforceFromMonitorEvent(data);
   }
+
   RuntimeProvider? get provider => data['provider'] == null
       ? null
       : RuntimeProvider.fromJson(_jsonMap(data['provider']));
@@ -126,7 +127,8 @@ RuntimeWorkforce? _workforceFromMonitorEvent(Map<String, dynamic> data) {
           'orchestration': {
             'status': isActiveWorkforceStatus(status) ? 'waiting' : status,
             'activity': activity,
-            'summary': _string(payload['result_summary'] ?? payload['resultSummary']),
+            'summary':
+                _string(payload['result_summary'] ?? payload['resultSummary']),
             'error': _string(payload['error']),
           },
         },
@@ -151,12 +153,16 @@ RuntimeWorkforce? _workforceFromMonitorEvent(Map<String, dynamic> data) {
         'responsibility': _string(payload['responsibility']),
         'model': _string(payload['model']),
         'provider': _string(payload['provider']),
-        'workspace_mode': _string(payload['workspace_mode'] ?? payload['workspaceMode']),
+        'workspace_mode':
+            _string(payload['workspace_mode'] ?? payload['workspaceMode']),
         'error': _string(payload['error']),
         'blocker': payload['blocker'],
-        'derived_state': _string(payload['derived_state'] ?? payload['derivedState']),
-        'result_summary': _string(payload['result_summary'] ?? payload['resultSummary']),
-        'result_detail': _string(payload['result_detail'] ?? payload['resultDetail']),
+        'derived_state':
+            _string(payload['derived_state'] ?? payload['derivedState']),
+        'result_summary':
+            _string(payload['result_summary'] ?? payload['resultSummary']),
+        'result_detail':
+            _string(payload['result_detail'] ?? payload['resultDetail']),
         'lane_events': [
           {
             'name': type,

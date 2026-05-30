@@ -37,7 +37,10 @@ TurnToolSummary buildTurnToolSummary(
     for (final rawDiff in extractToolPatchesForApply(tool, workspacePath)) {
       addRawDiff(rawDiff);
     }
-    for (final file in extractChangedFileSummaries(tool)) {
+    for (final file in extractChangedFileSummaries(
+      tool,
+      workspacePath: workspacePath,
+    )) {
       final path = file.path.trim();
       if (path.isEmpty) {
         continue;
@@ -955,7 +958,10 @@ String toolLineSecondaryMeta(RuntimeTool tool, ToolLineSummary summary) {
   return meta;
 }
 
-List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
+List<DiffFileSummary> extractChangedFileSummaries(
+  RuntimeTool tool, {
+  String workspacePath = '',
+}) {
   final inputMap = _decodeToolMap(tool.input);
   final outputMap = _decodeToolMap(tool.output);
 
@@ -977,7 +983,8 @@ List<DiffFileSummary> extractChangedFileSummaries(RuntimeTool tool) {
     return outputDiffFiles;
   }
 
-  final synthesizedDiff = synthesizeToolChangeDiff(tool);
+  final synthesizedDiff =
+      synthesizeToolChangeDiff(tool, workspacePath: workspacePath);
   final synthesizedFiles = parseDiffFileSummaries(synthesizedDiff);
   if (synthesizedFiles.isNotEmpty) {
     return synthesizedFiles;

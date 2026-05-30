@@ -7,6 +7,35 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  test('done event exposes nested result turn summary', () {
+    final event = RuntimeEvent.fromJson({
+      'type': 'done',
+      'result': {
+        'output': 'Done',
+        'context': {'used': 1, 'max': 10},
+        'turnSummary': {
+          'changedFiles': [
+            {'path': 'lib/generated.dart', 'added': 12, 'removed': 3},
+          ],
+          'gitDiff': 'diff --git a/lib/generated.dart b/lib/generated.dart\n'
+              '--- a/lib/generated.dart\n'
+              '+++ b/lib/generated.dart\n'
+              '@@ -1 +1 @@\n'
+              '-old\n'
+              '+new\n',
+        },
+      },
+    });
+
+    final summary = event.turnSummary;
+    expect(summary, isNotNull);
+    expect(summary!.changedFiles.single.path, 'lib/generated.dart');
+    expect(summary.changedFiles.single.added, 12);
+    expect(summary.changedFiles.single.removed, 3);
+    expect(event.result?.turnSummary?.changedFiles.single.path,
+        'lib/generated.dart');
+  });
+
   group('team monitor workforce events', () {
     test('parses raw monitor SSE agent events as workforce deltas', () {
       final event = RuntimeEvent.fromSseFrame(
@@ -52,7 +81,6 @@ void main() {
         baseUrl: 'https://chatgpt.com/backend-api/codex',
         openAIAPI: 'responses',
         auth: 'oauth',
-        apiKeyEnv: '',
         oauthProvider: 'codex',
         oauthTokenEnv: 'CODEX_OAUTH_TOKEN',
         oauthTokenPath: '~/.codex/auth.json',
@@ -65,12 +93,34 @@ void main() {
         'baseUrl': 'https://chatgpt.com/backend-api/codex',
         'openAIAPI': 'responses',
         'auth': 'oauth',
-        'apiKeyEnv': '',
         'oauthProvider': 'codex',
         'oauthTokenEnv': 'CODEX_OAUTH_TOKEN',
         'oauthTokenPath': '~/.codex/auth.json',
         'model': 'gpt-5.5',
       });
+    });
+
+    test('resolves default API key env for Z.AI provider aliases', () {
+      expect(
+        defaultProviderApiKeyEnv(
+          id: 'zai',
+          label: 'Z.ai',
+          type: 'zai',
+          provider: 'zai',
+          baseUrl: 'https://api.z.ai/api/paas/v4',
+        ),
+        'ZAI_API_KEY',
+      );
+      expect(
+        defaultProviderApiKeyEnv(
+          id: 'custom-glm',
+          label: 'GLM',
+          type: 'openai-compatible',
+          provider: '',
+          baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        ),
+        'ZAI_API_KEY',
+      );
     });
 
     test('parses active runtime defaults from settings response', () {
@@ -2529,7 +2579,8 @@ Selected browser element context:
     expect(display, isNot(contains('{"stdout"')));
   });
 
-  test('terminalToolDisplayOutput hides raw input JSON when output is empty', () {
+  test('terminalToolDisplayOutput hides raw input JSON when output is empty',
+      () {
     final tool = RuntimeTool(
       id: 'call-empty-output',
       name: 'bash',
@@ -3915,6 +3966,7 @@ Selected browser element context:
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.featureManager),
         'Feature Manager');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.pluginMcp), 'Plugin MCP');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.plan), 'Plan');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.design), 'Design');
     expect(
       tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),
@@ -3938,6 +3990,10 @@ Selected browser element context:
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.pluginMcp),
+      TasteCodeUIMode.plan,
+    );
+    expect(
+      toggledTasteCodeUIMode(TasteCodeUIMode.plan),
       TasteCodeUIMode.design,
     );
     expect(
@@ -8298,7 +8354,6 @@ diff --git a/README.md b/README.md
       'auth': 'api_key',
       'available': true,
     });
-    expect(deepSeek.apiKeyEnv, 'DEEPSEEK_API_KEY');
     expect(
       RuntimeProviderModelFetchRequest(
         id: deepSeek.id,
@@ -8306,10 +8361,10 @@ diff --git a/README.md b/README.md
         baseUrl: deepSeek.baseUrl,
         openAIAPI: deepSeek.openAIAPI,
         auth: deepSeek.auth,
-        apiKeyEnv: deepSeek.apiKeyEnv,
+        apiKey: 'deepseek-secret',
         model: deepSeek.model,
-      ).toJson()['apiKeyEnv'],
-      'DEEPSEEK_API_KEY',
+      ).toJson()['apiKey'],
+      'deepseek-secret',
     );
 
     final local = RuntimeProviderChoice.fromJson({

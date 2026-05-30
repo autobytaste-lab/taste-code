@@ -798,6 +798,7 @@ func waitForRuntimeTeamOrchestrationTerminalByRegistry(registry *TeamRegistry, t
 // TestModelRegistryStatusHealthCheckUsesCache verifies the behavior covered by model registry
 // status health check uses cache.
 func TestModelRegistryStatusHealthCheckUsesCache(t *testing.T) {
+	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	requests := 0
@@ -853,6 +854,7 @@ func TestModelRegistryStatusHealthCheckUsesCache(t *testing.T) {
 // TestModelRegistryStatusHealthCheckPreservesNamedProviderConnectivity verifies the behavior
 // covered by model registry status health check preserves named provider connectivity.
 func TestModelRegistryStatusHealthCheckPreservesNamedProviderConnectivity(t *testing.T) {
+	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	var gotPath string

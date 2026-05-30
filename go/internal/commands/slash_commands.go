@@ -69,7 +69,6 @@ type ProviderChoice struct {
 	Model               string
 	BaseURL             string
 	OpenAIAPI           string
-	APIKeyEnv           string
 	Auth                string
 	Local               bool
 	ConversationDisplay string
@@ -81,9 +80,10 @@ type ProviderChoice struct {
 
 // ProviderSwitchRequest asks the host runtime to switch the active provider.
 type ProviderSwitchRequest struct {
-	ID      string
-	Model   string
-	BaseURL string
+	ID       string
+	Model    string
+	BaseURL  string
+	Endpoint *config.ProviderEndpointConfig
 }
 
 // ProviderSwitchResult reports the live provider after a successful switch.

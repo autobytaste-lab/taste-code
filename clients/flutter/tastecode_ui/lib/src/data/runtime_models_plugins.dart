@@ -9,7 +9,6 @@ class RuntimeProviderChoice {
     required this.model,
     required this.baseUrl,
     required this.openAIAPI,
-    required this.apiKeyEnv,
     required this.auth,
     required this.local,
     required this.conversationDisplay,
@@ -33,16 +32,6 @@ class RuntimeProviderChoice {
       model: _string(json['model']),
       baseUrl: baseUrl,
       openAIAPI: _string(json['openAIAPI'] ?? json['openaiAPI']),
-      apiKeyEnv: firstNonEmpty([
-        _string(json['apiKeyEnv'] ?? json['api_key_env']),
-        defaultProviderApiKeyEnv(
-          id: id,
-          label: label,
-          type: type,
-          provider: provider,
-          baseUrl: baseUrl,
-        ),
-      ]),
       auth: _string(json['auth']),
       local: _bool(json['local']),
       conversationDisplay: _string(
@@ -63,7 +52,6 @@ class RuntimeProviderChoice {
   final String model;
   final String baseUrl;
   final String openAIAPI;
-  final String apiKeyEnv;
   final String auth;
   final bool local;
   final String conversationDisplay;
@@ -105,7 +93,6 @@ class RuntimeProviderChoice {
       model: model,
       baseUrl: baseUrl,
       openAIAPI: openAIAPI,
-      apiKeyEnv: apiKeyEnv,
       auth: auth,
       local: local,
       conversationDisplay: conversationDisplay,
@@ -185,7 +172,6 @@ class RuntimeProviderModelFetchRequest {
     required this.baseUrl,
     this.openAIAPI = '',
     required this.auth,
-    required this.apiKeyEnv,
     this.apiKey = '',
     this.oauthProvider = '',
     this.oauthTokenEnv = '',
@@ -198,7 +184,6 @@ class RuntimeProviderModelFetchRequest {
   final String baseUrl;
   final String openAIAPI;
   final String auth;
-  final String apiKeyEnv;
   final String apiKey;
   final String oauthProvider;
   final String oauthTokenEnv;
@@ -211,7 +196,6 @@ class RuntimeProviderModelFetchRequest {
         'baseUrl': baseUrl.trim(),
         if (openAIAPI.trim().isNotEmpty) 'openAIAPI': openAIAPI.trim(),
         'auth': auth.trim(),
-        'apiKeyEnv': apiKeyEnv.trim(),
         if (apiKey.trim().isNotEmpty) 'apiKey': apiKey.trim(),
         if (oauthProvider.trim().isNotEmpty)
           'oauthProvider': oauthProvider.trim(),

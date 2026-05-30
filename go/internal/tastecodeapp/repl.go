@@ -363,9 +363,10 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				CodexOAuthLogin: codexOAuthLoginForWeb,
 				SwitchProvider: func(req webui.ProviderSwitchRequest) (webui.ProviderSwitchResult, error) {
 					result, err := switchProvider(commandspkg.ProviderSwitchRequest{
-						ID:      req.ID,
-						Model:   req.Model,
-						BaseURL: req.BaseURL,
+						ID:       req.ID,
+						Model:    req.Model,
+						BaseURL:  req.BaseURL,
+						Endpoint: req.Endpoint,
 					})
 					if err != nil {
 						return webui.ProviderSwitchResult{}, err

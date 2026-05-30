@@ -553,7 +553,6 @@ func spawnBackupTeamAgent(team Team, opts teamOrchestratorOptions, failure faile
 		Provider:              cloneStringPtr(agent.Provider),
 		BaseURL:               cloneStringPtr(agent.BaseURL),
 		OpenAIAPI:             cloneStringPtr(agent.OpenAIAPI),
-		APIKeyEnv:             cloneStringPtr(agent.APIKeyEnv),
 		Auth:                  cloneStringPtr(agent.Auth),
 		OAuthProvider:         cloneStringPtr(agent.OAuthProvider),
 		OAuthTokenEnv:         cloneStringPtr(agent.OAuthTokenEnv),

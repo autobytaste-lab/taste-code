@@ -250,8 +250,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tool-row')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining(r'$ python3 tools/smoke_test.py'), findsOneWidget);
-    expect(find.textContaining('allowedMounts', findRichText: true), findsNothing);
+    expect(
+        find.textContaining(r'$ python3 tools/smoke_test.py'), findsOneWidget);
+    expect(
+        find.textContaining('allowedMounts', findRichText: true), findsNothing);
     expect(
       find.textContaining('autoInstallMissingTools', findRichText: true),
       findsNothing,

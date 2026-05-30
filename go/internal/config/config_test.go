@@ -530,10 +530,9 @@ func TestSetProviderSelectionInSettingsMovesAPIKeyToUserSettings(t *testing.T) {
 		ID:    "deepseek",
 		Model: "deepseek-chat",
 		Endpoint: &ProviderEndpointConfig{
-			Type:      "deepseek",
-			BaseURL:   "https://api.deepseek.com/v1",
-			APIKey:    "sk-user-provider-secret",
-			APIKeyEnv: "DEEPSEEK_API_KEY",
+			Type:    "deepseek",
+			BaseURL: "https://api.deepseek.com/v1",
+			APIKey:  "sk-user-provider-secret",
 		},
 	})
 	if err != nil {
@@ -918,7 +917,6 @@ func TestLoadFromDir(t *testing.T) {
 					"type": "openai-compatible",
 					"baseURL": "http://127.0.0.1:1234/v1",
 					"api": "responses",
-					"apiKeyEnv": "",
 					"auth": "none",
 					"enabled": true,
 					"priority": 80,
@@ -928,7 +926,6 @@ func TestLoadFromDir(t *testing.T) {
 					"type": "openai",
 					"baseURL": "https://api.openai.com/v1",
 					"api": "responses",
-					"apiKeyEnv": "OPENAI_API_KEY",
 					"auth": "oauth",
 					"oauthProvider": "chatgpt",
 					"oauthTokenEnv": "OPENAI_AUTH_TOKEN",
@@ -1082,7 +1079,6 @@ func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.
 				"type": "openai-compatible",
 				"baseURL": "http://127.0.0.1:1234/v1",
 				"api": "responses",
-				"apiKeyEnv": "",
 				"enabled": true,
 				"priority": 80,
 				"local": true

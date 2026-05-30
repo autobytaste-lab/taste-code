@@ -209,7 +209,6 @@ type ProviderChoice struct {
 	Model               string `json:"model,omitempty"`
 	BaseURL             string `json:"baseUrl,omitempty"`
 	OpenAIAPI           string `json:"openAIAPI,omitempty"`
-	APIKeyEnv           string `json:"apiKeyEnv,omitempty"`
 	Auth                string `json:"auth,omitempty"`
 	Local               bool   `json:"local,omitempty"`
 	ConversationDisplay string `json:"conversationDisplay,omitempty"`
@@ -221,9 +220,10 @@ type ProviderChoice struct {
 
 // ProviderSwitchRequest asks the runtime to switch the active LLM provider.
 type ProviderSwitchRequest struct {
-	ID      string `json:"id"`
-	Model   string `json:"model,omitempty"`
-	BaseURL string `json:"baseUrl,omitempty"`
+	ID       string                         `json:"id"`
+	Model    string                         `json:"model,omitempty"`
+	BaseURL  string                         `json:"baseUrl,omitempty"`
+	Endpoint *config.ProviderEndpointConfig `json:"-"`
 }
 
 // ProviderSwitchResult reports the active LLM provider after a switch.
@@ -265,7 +265,6 @@ type providerModelsRequest struct {
 	Type           string `json:"type,omitempty"`
 	BaseURL        string `json:"baseUrl,omitempty"`
 	Auth           string `json:"auth,omitempty"`
-	APIKeyEnv      string `json:"apiKeyEnv,omitempty"`
 	APIKey         string `json:"apiKey,omitempty"`
 	OpenAIAPI      string `json:"openAIAPI,omitempty"`
 	OAuthProvider  string `json:"oauthProvider,omitempty"`

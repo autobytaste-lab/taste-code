@@ -598,7 +598,6 @@ type teamAgentLaunch struct {
 	Provider              string
 	BaseURL               string
 	OpenAIAPI             string
-	APIKeyEnv             string
 	Auth                  string
 	OAuthProvider         string
 	OAuthTokenEnv         string
@@ -1020,7 +1019,6 @@ func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, e
 		Provider:              stringValue(taskMap["provider"]),
 		BaseURL:               baseURL,
 		OpenAIAPI:             firstNonEmpty(stringValue(taskMap["openAIAPI"]), stringValue(taskMap["openaiAPI"]), stringValue(taskMap["openai_api"]), stringValue(taskMap["api"])),
-		APIKeyEnv:             firstNonEmpty(stringValue(taskMap["apiKeyEnv"]), stringValue(taskMap["api_key_env"])),
 		Auth:                  firstNonEmpty(stringValue(taskMap["auth"]), stringValue(taskMap["authMode"]), stringValue(taskMap["auth_mode"])),
 		OAuthProvider:         firstNonEmpty(stringValue(taskMap["oauthProvider"]), stringValue(taskMap["oauth_provider"])),
 		OAuthTokenEnv:         firstNonEmpty(stringValue(taskMap["oauthTokenEnv"]), stringValue(taskMap["oauth_token_env"])),
@@ -1109,9 +1107,6 @@ func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, tea
 	}
 	if strings.TrimSpace(launch.OpenAIAPI) != "" {
 		agentInput.OpenAIAPI = &launch.OpenAIAPI
-	}
-	if strings.TrimSpace(launch.APIKeyEnv) != "" {
-		agentInput.APIKeyEnv = &launch.APIKeyEnv
 	}
 	if strings.TrimSpace(launch.Auth) != "" {
 		agentInput.Auth = &launch.Auth
@@ -1664,7 +1659,6 @@ func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefa
 		}
 	}
 	launch.OpenAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
-	launch.APIKeyEnv = strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv)
 	launch.Auth = strings.TrimSpace(cfg.FeatureConfig.Auth)
 	launch.OAuthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
 	launch.OAuthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
@@ -1711,9 +1705,6 @@ func inheritTeamLaunchDefaultAuth(launch *teamAgentLaunch, defaults AgentDefault
 	}
 	if openAIAPI := strings.TrimSpace(defaults.OpenAIAPI); openAIAPI != "" && strings.TrimSpace(launch.OpenAIAPI) == "" {
 		launch.OpenAIAPI = openAIAPI
-	}
-	if apiKeyEnv := strings.TrimSpace(defaults.APIKeyEnv); apiKeyEnv != "" && strings.TrimSpace(launch.APIKeyEnv) == "" {
-		launch.APIKeyEnv = apiKeyEnv
 	}
 	if auth := strings.TrimSpace(defaults.Auth); auth != "" && strings.TrimSpace(launch.Auth) == "" {
 		launch.Auth = auth
@@ -1851,9 +1842,6 @@ func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.R
 	}
 	if openAIAPI := strings.TrimSpace(decision.OpenAIAPI); openAIAPI != "" {
 		input.OpenAIAPI = &openAIAPI
-	}
-	if apiKeyEnv := strings.TrimSpace(decision.APIKeyEnv); apiKeyEnv != "" {
-		input.APIKeyEnv = &apiKeyEnv
 	}
 	if auth := strings.TrimSpace(decision.Auth); auth != "" {
 		input.Auth = &auth

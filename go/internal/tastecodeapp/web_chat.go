@@ -1064,9 +1064,6 @@ func (m *webChatManager) clientForRoute(route webui.ChatModelRoute) (*api.Client
 		if endpoint.Auth != "" {
 			nextFeature.Auth = endpoint.Auth
 		}
-		if endpoint.APIKeyEnv != "" {
-			nextFeature.APIKeyEnv = endpoint.APIKeyEnv
-		}
 		if endpoint.OAuthProvider != "" {
 			nextFeature.OAuthProvider = endpoint.OAuthProvider
 		}

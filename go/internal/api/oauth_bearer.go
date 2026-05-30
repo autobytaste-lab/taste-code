@@ -46,27 +46,7 @@ func (c *Client) providerAPIKey() string {
 	if strings.TrimSpace(c.apiKey) != "" {
 		return strings.TrimSpace(c.apiKey)
 	}
-	if envName := strings.TrimSpace(c.apiKeyEnv); envName != "" {
-		return providerAPIKeyFromEnv(envName)
-	}
-	var envName string
-	switch c.provider {
-	case config.ProviderAnthropic:
-		envName = "ANTHROPIC_API_KEY"
-	case config.ProviderOpenAI:
-		envName = "OPENAI_API_KEY"
-	case config.ProviderXAI:
-		envName = "XAI_API_KEY"
-	case config.ProviderDashScope:
-		envName = "DASHSCOPE_API_KEY"
-	case config.ProviderDeepSeek:
-		envName = "DEEPSEEK_API_KEY"
-	case config.ProviderZAI:
-		envName = "ZAI_API_KEY"
-	default:
-		return ""
-	}
-	return providerAPIKeyFromEnv(envName)
+	return providerAPIKeyFromEnv(c.apiKeyEnvironment)
 }
 
 // providerAPIKeyFromEnv resolves an API key from the process environment or nearest .env file.

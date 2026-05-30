@@ -707,7 +707,6 @@ type ProviderSelectionSettings struct {
 	OpenAIAPI           string
 	APIKey              string
 	ConversationDisplay string
-	APIKeyEnv           string
 	Auth                string
 	OAuthProvider       string
 	OAuthTokenEnv       string
@@ -752,7 +751,6 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	setOrDeleteStringSetting(settings, "baseURL", selection.BaseURL)
 	setOrDeleteStringSetting(settings, "openAIAPI", selection.OpenAIAPI)
 	setOrDeleteStringSetting(settings, "conversationDisplay", selection.ConversationDisplay)
-	setOrDeleteStringSetting(settings, "apiKeyEnv", selection.APIKeyEnv)
 	setOrDeleteStringSetting(settings, "auth", selection.Auth)
 	setOrDeleteStringSetting(settings, "oauthProvider", selection.OAuthProvider)
 	setOrDeleteStringSetting(settings, "oauthTokenEnv", selection.OAuthTokenEnv)
@@ -812,9 +810,6 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	}
 	if endpoint.ConversationDisplay != "" {
 		out["conversationDisplay"] = endpoint.ConversationDisplay
-	}
-	if endpoint.APIKeyEnv != "" {
-		out["apiKeyEnv"] = endpoint.APIKeyEnv
 	}
 	if endpoint.Auth != "" {
 		out["auth"] = endpoint.Auth
@@ -1380,7 +1375,6 @@ type ProviderEndpointConfig struct {
 	OpenAIAPI           string
 	APIKey              string
 	ConversationDisplay string
-	APIKeyEnv           string
 	Auth                string
 	OAuthProvider       string
 	OAuthTokenEnv       string
@@ -1454,7 +1448,6 @@ type RuntimeFeatureConfig struct {
 	OpenAIAPI           string
 	APIKey              string
 	ConversationDisplay string
-	APIKeyEnv           string
 	Auth                string
 	AuthConfig          RuntimeAuthConfig `json:"auth,omitempty"`
 	OAuthProvider       string
@@ -1718,11 +1711,6 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	featureConfig.OpenAIAPI = firstStringValue(merged, "openAIAPI", "openaiAPI", "openai_api", "api")
 	featureConfig.APIKey = firstStringValue(merged, "apiKey", "api_key")
 	featureConfig.ConversationDisplay = firstStringValue(merged, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
-	if apiKeyEnv, ok := merged["apiKeyEnv"].(string); ok {
-		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-	} else if apiKeyEnv, ok := merged["api_key_env"].(string); ok {
-		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-	}
 	if auth, ok := merged["auth"].(string); ok {
 		featureConfig.Auth = strings.TrimSpace(auth)
 	} else if authConfig, ok := merged["auth"].(map[string]interface{}); ok {
@@ -2076,7 +2064,7 @@ func applyUserLLMSettings(merged map[string]interface{}, settingsPath string) er
 	if err := unmarshalJSON(data, &userSettings); err != nil {
 		return fmt.Errorf("parse user LLM settings: %w", err)
 	}
-	for _, key := range []string{"defaultProvider", "model", "baseURL", "openAIAPI", "conversationDisplay", "apiKey", "apiKeyEnv", "auth", "oauthProvider", "oauthTokenEnv", "oauthTokenPath"} {
+	for _, key := range []string{"defaultProvider", "model", "baseURL", "openAIAPI", "conversationDisplay", "apiKey", "auth", "oauthProvider", "oauthTokenEnv", "oauthTokenPath"} {
 		if value, ok := userSettings[key].(string); ok && strings.TrimSpace(value) != "" {
 			merged[key] = strings.TrimSpace(value)
 		}
@@ -2424,11 +2412,6 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
 		cfg.APIKey = firstStringValue(obj, "apiKey", "api_key")
 		cfg.ConversationDisplay = firstStringValue(obj, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
-		if apiKeyEnv, ok := obj["apiKeyEnv"].(string); ok {
-			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-		} else if apiKeyEnv, ok := obj["api_key_env"].(string); ok {
-			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-		}
 		if auth, ok := obj["auth"].(string); ok {
 			cfg.Auth = strings.TrimSpace(auth)
 		} else if auth, ok := obj["authMode"].(string); ok {

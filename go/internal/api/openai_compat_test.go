@@ -39,8 +39,8 @@ func TestOpenAiCompatConfig(t *testing.T) {
 
 	// Test xai config values
 	xai := cfg.xai()
-	if xai.APIKeyEnv != "XAI_API_KEY" {
-		t.Errorf("expected XAI_API_KEY, got %s", xai.APIKeyEnv)
+	if xai.APIKeyEnvironment != "XAI_API_KEY" {
+		t.Errorf("expected XAI_API_KEY, got %s", xai.APIKeyEnvironment)
 	}
 	if xai.DefaultBaseURL != DefaultXAIBaseURL {
 		t.Errorf("expected %s, got %s", DefaultXAIBaseURL, xai.DefaultBaseURL)
@@ -69,8 +69,8 @@ func TestOpenAiCompatConfig(t *testing.T) {
 	if deepseek.DefaultBaseURL != DefaultDeepSeekBaseURL {
 		t.Errorf("expected %s, got %s", DefaultDeepSeekBaseURL, deepseek.DefaultBaseURL)
 	}
-	if deepseek.APIKeyEnv != "DEEPSEEK_API_KEY" {
-		t.Errorf("expected DEEPSEEK_API_KEY, got %s", deepseek.APIKeyEnv)
+	if deepseek.APIKeyEnvironment != "DEEPSEEK_API_KEY" {
+		t.Errorf("expected DEEPSEEK_API_KEY, got %s", deepseek.APIKeyEnvironment)
 	}
 	if deepseek.BaseURLEnv != "DEEPSEEK_BASE_URL" {
 		t.Errorf("expected DEEPSEEK_BASE_URL, got %s", deepseek.BaseURLEnv)
@@ -83,8 +83,8 @@ func TestOpenAiCompatConfig(t *testing.T) {
 	if zai.DefaultBaseURL != DefaultZAIBaseURL {
 		t.Errorf("expected %s, got %s", DefaultZAIBaseURL, zai.DefaultBaseURL)
 	}
-	if zai.APIKeyEnv != "ZAI_API_KEY" {
-		t.Errorf("expected ZAI_API_KEY, got %s", zai.APIKeyEnv)
+	if zai.APIKeyEnvironment != "ZAI_API_KEY" {
+		t.Errorf("expected ZAI_API_KEY, got %s", zai.APIKeyEnvironment)
 	}
 	if zai.BaseURLEnv != "ZAI_BASE_URL" {
 		t.Errorf("expected ZAI_BASE_URL, got %s", zai.BaseURLEnv)
@@ -97,10 +97,10 @@ func TestOpenAiCompatConfig(t *testing.T) {
 // TestNewOpenAiCompatClient verifies the behavior covered by new open ai compat client.
 func TestNewOpenAiCompatClient(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName:   "test-provider",
-		DefaultBaseURL: "https://test.api.com/v1",
-		APIKeyEnv:      "TEST_API_KEY",
-		BaseURLEnv:     "TEST_BASE_URL",
+		ProviderName:      "test-provider",
+		APIKeyEnvironment: "TEST_API_KEY",
+		DefaultBaseURL:    "https://test.api.com/v1",
+		BaseURLEnv:        "TEST_BASE_URL",
 	}
 
 	client := NewOpenAiCompatClient("test-api-key", config)
@@ -131,10 +131,10 @@ func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	defer os.Unsetenv("TEST_API_KEY")
 
 	config := OpenAiCompatConfig{
-		ProviderName:   "test-provider",
-		DefaultBaseURL: "https://test.api.com/v1",
-		APIKeyEnv:      "TEST_API_KEY",
-		BaseURLEnv:     "TEST_BASE_URL",
+		ProviderName:      "test-provider",
+		APIKeyEnvironment: "TEST_API_KEY",
+		DefaultBaseURL:    "https://test.api.com/v1",
+		BaseURLEnv:        "TEST_BASE_URL",
 	}
 
 	client, err := NewOpenAiCompatClientFromEnv(config)
@@ -896,7 +896,6 @@ func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:        "test-provider",
 		DefaultBaseURL:      server.URL,
-		APIKeyEnv:           "TEST_API_KEY",
 		BaseURLEnv:          "TEST_BASE_URL",
 		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
 	}

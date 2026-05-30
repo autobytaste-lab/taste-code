@@ -926,7 +926,6 @@ type agentRunAttempt struct {
 	Model          string
 	BaseURL        string
 	OpenAIAPI      string
-	APIKeyEnv      string
 	Auth           string
 	OAuthProvider  string
 	OAuthTokenEnv  string
@@ -945,7 +944,6 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 		Model:          manifestModel,
 		BaseURL:        stringPtrTrim(manifest.BaseURL),
 		OpenAIAPI:      firstNonEmpty(stringPtrTrim(manifest.OpenAIAPI), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OpenAIAPI }))),
-		APIKeyEnv:      firstNonEmpty(stringPtrTrim(manifest.APIKeyEnv), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.APIKeyEnv }))),
 		Auth:           firstNonEmpty(stringPtrTrim(manifest.Auth), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.Auth }))),
 		OAuthProvider:  firstNonEmpty(stringPtrTrim(manifest.OAuthProvider), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthProvider }))),
 		OAuthTokenEnv:  firstNonEmpty(stringPtrTrim(manifest.OAuthTokenEnv), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthTokenEnv }))),
@@ -995,7 +993,6 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 			Model:          entry.Model,
 			BaseURL:        provider.BaseURL,
 			OpenAIAPI:      provider.OpenAIAPI,
-			APIKeyEnv:      provider.APIKeyEnv,
 			Auth:           provider.Auth,
 			OAuthProvider:  provider.OAuthProvider,
 			OAuthTokenEnv:  provider.OAuthTokenEnv,
@@ -1054,7 +1051,6 @@ func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.Age
 			Model:          entry.Model,
 			BaseURL:        provider.BaseURL,
 			OpenAIAPI:      provider.OpenAIAPI,
-			APIKeyEnv:      provider.APIKeyEnv,
 			Auth:           provider.Auth,
 			OAuthProvider:  provider.OAuthProvider,
 			OAuthTokenEnv:  provider.OAuthTokenEnv,
@@ -1176,7 +1172,6 @@ func applyProviderEndpointToAttempt(attempt agentRunAttempt, provider modelrouti
 	if attempt.BaseURL == "" {
 		attempt.BaseURL = provider.BaseURL
 	}
-	attempt.APIKeyEnv = provider.APIKeyEnv
 	attempt.OpenAIAPI = provider.OpenAIAPI
 	attempt.Auth = provider.Auth
 	attempt.OAuthProvider = provider.OAuthProvider
@@ -1209,7 +1204,6 @@ func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *c
 		baseURL := strings.TrimSpace(attempt.BaseURL)
 		copyFeature.BaseURL = &baseURL
 	}
-	copyFeature.APIKeyEnv = strings.TrimSpace(attempt.APIKeyEnv)
 	copyFeature.OpenAIAPI = strings.TrimSpace(attempt.OpenAIAPI)
 	copyFeature.Auth = strings.TrimSpace(attempt.Auth)
 	copyFeature.OAuthProvider = strings.TrimSpace(attempt.OAuthProvider)

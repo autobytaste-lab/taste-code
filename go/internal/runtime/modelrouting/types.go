@@ -56,7 +56,6 @@ type ProviderEndpoint struct {
 	Provider       config.Provider
 	BaseURL        string
 	OpenAIAPI      string
-	APIKeyEnv      string
 	Auth           string
 	OAuthProvider  string
 	OAuthTokenEnv  string
@@ -154,7 +153,6 @@ type RouteDecision struct {
 	Model                  string
 	BaseURL                string
 	OpenAIAPI              string
-	APIKeyEnv              string
 	Auth                   string
 	OAuthProvider          string
 	OAuthTokenEnv          string
@@ -201,7 +199,6 @@ func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *conf
 	if baseURL != "" {
 		copyFeature.BaseURL = &baseURL
 	}
-	copyFeature.APIKeyEnv = strings.TrimSpace(decision.APIKeyEnv)
 	copyFeature.OpenAIAPI = strings.TrimSpace(decision.OpenAIAPI)
 	copyFeature.Auth = strings.TrimSpace(decision.Auth)
 	copyFeature.OAuthProvider = strings.TrimSpace(decision.OAuthProvider)
@@ -380,6 +377,8 @@ func providerTypeToConfigProvider(value string) (config.Provider, string, bool) 
 		return config.ProviderDashScope, "dashscope", true
 	case "deepseek", "deep-seek":
 		return config.ProviderDeepSeek, "deepseek", true
+	case "zai", "z.ai", "z-ai", "bigmodel", "bigmodel.cn", "glm":
+		return config.ProviderZAI, "zai", true
 	default:
 		return config.ProviderOpenAI, normalized, false
 	}

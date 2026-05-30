@@ -478,16 +478,6 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         baseUrl: choice.baseUrl,
         openAIAPI: choice.openAIAPI,
         auth: choice.auth,
-        apiKeyEnv: firstNonEmpty([
-          choice.apiKeyEnv,
-          defaultProviderApiKeyEnv(
-            id: choice.id,
-            label: choice.label,
-            type: choice.type,
-            provider: choice.provider,
-            baseUrl: choice.baseUrl,
-          ),
-        ]),
         model: choice.model,
       ),
     );

@@ -360,7 +360,6 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 	req.Type = strings.TrimSpace(req.Type)
 	req.BaseURL = strings.TrimSpace(req.BaseURL)
 	req.Auth = strings.TrimSpace(req.Auth)
-	req.APIKeyEnv = strings.TrimSpace(req.APIKeyEnv)
 	req.APIKey = strings.TrimSpace(req.APIKey)
 	req.OpenAIAPI = strings.TrimSpace(req.OpenAIAPI)
 	req.OAuthProvider = strings.TrimSpace(req.OAuthProvider)
@@ -400,7 +399,6 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		Type:           req.Type,
 		BaseURL:        req.BaseURL,
 		Auth:           req.Auth,
-		APIKeyEnv:      req.APIKeyEnv,
 		APIKey:         req.APIKey,
 		OpenAIAPI:      req.OpenAIAPI,
 		OAuthProvider:  req.OAuthProvider,
@@ -408,11 +406,7 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		OAuthTokenPath: req.OAuthTokenPath,
 	}
 	if shouldResolveProviderModelAPIKey(endpoint) && strings.TrimSpace(endpoint.APIKey) == "" {
-		apiKeyEnv := firstNonEmpty(
-			endpoint.APIKeyEnv,
-			defaultProviderModelAPIKeyEnv(endpoint),
-		)
-		apiKey, err := s.providerModelAPIKey(req.ID, endpoint, apiKeyEnv)
+		apiKey, err := s.providerModelAPIKey(req.ID, endpoint)
 		if err != nil {
 			writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
 			return
@@ -437,22 +431,17 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
 }
 
-func (s *Server) providerModelAPIKey(providerID string, endpoint config.ProviderEndpointConfig, apiKeyEnv string) (string, error) {
+func (s *Server) providerModelAPIKey(providerID string, endpoint config.ProviderEndpointConfig) (string, error) {
 	if key := providerModelAPIKeyFromUserSettings(providerID, endpoint, s.cfg.ConfigHome); key != "" {
 		return key, nil
 	}
 	if key := providerModelAPIKeyFromRuntimeConfig(providerID, endpoint, s.cfg.RuntimeConfig); key != "" {
 		return key, nil
 	}
-	if apiKeyEnv != "" {
-		if value := strings.TrimSpace(os.Getenv(apiKeyEnv)); value != "" {
-			return value, nil
-		}
-		if defaultProviderModelAPIKeyEnv(endpoint) != "" {
-			providerName := providerModelAPIKeyProviderName(endpoint)
-			providerID := strings.ToLower(strings.NewReplacer(".", "", "-", "", "_", "", " ", "").Replace(providerName))
-			return "", fmt.Errorf("%s API key is not configured; save providers.%s.apiKey in %s", providerName, providerID, filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "settings.json"))
-		}
+	if defaultProviderModelAPIKeyEnv(endpoint) != "" {
+		providerName := providerModelAPIKeyProviderName(endpoint)
+		providerID := strings.ToLower(strings.NewReplacer(".", "", "-", "", "_", "", " ", "").Replace(providerName))
+		return "", fmt.Errorf("%s API key is not configured; save providers.%s.apiKey in %s", providerName, providerID, filepath.Join(webUIConfigHome(s.cfg.ConfigHome), "settings.json"))
 	}
 	return "", nil
 }
@@ -721,6 +710,7 @@ func (s *Server) providersResponse() providersResponse {
 		}
 	}
 	choices = s.providerChoicesWithWorkspaceSettings(choices)
+	choices = s.providerChoicesWithActiveRuntimeSettings(choices)
 	active := s.currentProviderResult(choices)
 	if len(choices) == 0 && (active.Model != "" || active.Provider != "") {
 		choices = append(choices, ProviderChoice{
@@ -749,7 +739,7 @@ func (s *Server) providersResponse() providersResponse {
 // the runtime provider list. This keeps the composer switcher in sync after a settings save,
 // even when the runtime's provider-choice callback still holds an older config snapshot.
 func (s *Server) providerChoicesWithWorkspaceSettings(choices []ProviderChoice) []ProviderChoice {
-	view, err := config.LoadWorkspaceSettingsView(s.cfg.CWD)
+	view, err := s.effectiveProviderSettingsView()
 	if err != nil || view == nil || len(view.Settings.Providers) == 0 {
 		return choices
 	}
@@ -785,6 +775,22 @@ func (s *Server) providerChoicesWithWorkspaceSettings(choices []ProviderChoice) 
 	return out
 }
 
+func (s *Server) effectiveProviderSettingsView() (*config.WorkspaceSettingsView, error) {
+	if strings.TrimSpace(s.cfg.ConfigHome) != "" {
+		userSettingsPath := filepath.Join(s.userSettingsDir(), "settings.json")
+		if _, err := os.Stat(userSettingsPath); err == nil {
+			if view, loadErr := s.loadUserSettingsView(); loadErr == nil {
+				return view, nil
+			} else {
+				return nil, loadErr
+			}
+		} else if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	return config.LoadWorkspaceSettingsView(s.cfg.CWD)
+}
+
 func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice) (ProviderChoice, bool) {
 	provider, ok := raw.(map[string]any)
 	if !ok {
@@ -808,7 +814,6 @@ func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice
 	choice.Model = firstNonEmpty(choice.Model, "configured")
 	choice.BaseURL = firstNonEmpty(providerSettingsString(provider, "baseURL", "baseUrl", "base_url"), choice.BaseURL)
 	choice.OpenAIAPI = firstNonEmpty(providerSettingsString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), choice.OpenAIAPI)
-	choice.APIKeyEnv = firstNonEmpty(providerSettingsString(provider, "apiKeyEnv", "api_key_env"), choice.APIKeyEnv)
 	choice.Auth = firstNonEmpty(providerSettingsString(provider, "auth", "authMode", "auth_mode"), choice.Auth)
 	choice.ConversationDisplay = firstNonEmpty(providerSettingsString(provider, "conversationDisplay", "conversation_display"), choice.ConversationDisplay)
 	choice.Local = choice.Local || providerSettingsBool(provider["local"])
@@ -848,6 +853,70 @@ func providerSettingsBool(value any) bool {
 	default:
 		return false
 	}
+}
+
+// providerChoicesWithActiveRuntimeSettings marks the provider saved in Brain settings as active
+// and overlays its selected model/API metadata. This keeps /api/providers consistent immediately
+// after settings are saved, even before the runtime callback has rebuilt provider choices.
+func (s *Server) providerChoicesWithActiveRuntimeSettings(choices []ProviderChoice) []ProviderChoice {
+	view, err := s.effectiveProviderSettingsView()
+	if err != nil || view == nil || !activeRuntimeSettingsPresent(view.Settings.ActiveRuntime) {
+		return choices
+	}
+	active := view.Settings.ActiveRuntime
+	activeID := strings.TrimSpace(active.DefaultProvider)
+	if activeID == "" {
+		return choices
+	}
+	out := make([]ProviderChoice, 0, len(choices)+1)
+	matched := false
+	for _, choice := range choices {
+		if providerChoiceMatchesActiveRuntime(choice, activeID) {
+			choice = providerChoiceWithActiveRuntime(choice, active)
+			matched = true
+		} else {
+			choice.Active = false
+		}
+		out = append(out, choice)
+	}
+	if !matched {
+		out = append(out, providerChoiceWithActiveRuntime(ProviderChoice{
+			ID:        activeID,
+			Label:     activeID,
+			Enabled:   true,
+			Available: true,
+		}, active))
+	}
+	return out
+}
+
+func providerChoiceMatchesActiveRuntime(choice ProviderChoice, activeID string) bool {
+	activeID = strings.ToLower(strings.TrimSpace(activeID))
+	if activeID == "" {
+		return false
+	}
+	for _, value := range []string{choice.ID, choice.Label, choice.Provider, choice.Type} {
+		if strings.ToLower(strings.TrimSpace(value)) == activeID {
+			return true
+		}
+	}
+	return false
+}
+
+func providerChoiceWithActiveRuntime(choice ProviderChoice, active config.ActiveRuntimeSettingsView) ProviderChoice {
+	choice.ID = firstNonEmpty(choice.ID, active.DefaultProvider)
+	choice.Label = firstNonEmpty(choice.Label, choice.ID)
+	choice.Type = firstNonEmpty(choice.Type, active.DefaultProvider)
+	choice.Provider = firstNonEmpty(choice.Provider, choice.Type, active.DefaultProvider)
+	choice.Model = firstNonEmpty(active.Model, choice.Model)
+	choice.BaseURL = firstNonEmpty(active.BaseURL, choice.BaseURL)
+	choice.OpenAIAPI = firstNonEmpty(active.OpenAIAPI, choice.OpenAIAPI)
+	choice.Auth = firstNonEmpty(active.Auth, choice.Auth)
+	choice.ConversationDisplay = firstNonEmpty(active.ConversationDisplay, choice.ConversationDisplay)
+	choice.Enabled = true
+	choice.Available = true
+	choice.Active = true
+	return choice
 }
 
 // Server.currentProviderResult implements the current provider result operation for the Server
@@ -894,6 +963,7 @@ func providerSwitchResultFromChoice(choice ProviderChoice, fallbackID, fallbackP
 	return ProviderSwitchResult{
 		ID:                  id,
 		Label:               firstNonEmpty(choice.Label, id),
+		Type:                choice.Type,
 		Provider:            provider,
 		Model:               model,
 		BaseURL:             choice.BaseURL,

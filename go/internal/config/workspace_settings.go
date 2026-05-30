@@ -41,7 +41,6 @@ type ActiveRuntimeSettingsView struct {
 	BaseURL             string   `json:"baseURL,omitempty"`
 	OpenAIAPI           string   `json:"openAIAPI,omitempty"`
 	ConversationDisplay string   `json:"conversationDisplay,omitempty"`
-	APIKeyEnv           string   `json:"apiKeyEnv,omitempty"`
 	Auth                string   `json:"auth,omitempty"`
 	OAuthProvider       string   `json:"oauthProvider,omitempty"`
 	OAuthTokenEnv       string   `json:"oauthTokenEnv,omitempty"`
@@ -198,7 +197,6 @@ func activeRuntimeSettingsFromDocument(doc map[string]any) ActiveRuntimeSettings
 		BaseURL:             firstWorkspaceStringValue(doc, "baseURL", "baseUrl", "base_url"),
 		OpenAIAPI:           firstWorkspaceStringValue(doc, "openAIAPI", "openaiAPI", "openai_api", "api"),
 		ConversationDisplay: firstWorkspaceStringValue(doc, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"),
-		APIKeyEnv:           firstWorkspaceStringValue(doc, "apiKeyEnv", "api_key_env"),
 		Auth:                firstWorkspaceStringValue(doc, "auth", "authMode", "auth_mode"),
 		OAuthProvider:       firstWorkspaceStringValue(doc, "oauthProvider", "oauth_provider"),
 		OAuthTokenEnv:       firstWorkspaceStringValue(doc, "oauthTokenEnv", "oauth_token_env"),
@@ -616,7 +614,6 @@ func activeRuntimePatchPresent(active ActiveRuntimeSettingsView) bool {
 		strings.TrimSpace(active.BaseURL) != "" ||
 		strings.TrimSpace(active.OpenAIAPI) != "" ||
 		strings.TrimSpace(active.ConversationDisplay) != "" ||
-		strings.TrimSpace(active.APIKeyEnv) != "" ||
 		strings.TrimSpace(active.Auth) != "" ||
 		strings.TrimSpace(active.OAuthProvider) != "" ||
 		strings.TrimSpace(active.OAuthTokenEnv) != "" ||
@@ -689,7 +686,6 @@ func mergeActiveRuntimeSettings(doc map[string]any, active ActiveRuntimeSettings
 	setOrDeleteRuntimeString(doc, "baseURL", firstNonEmptyString(workspaceProviderString(provider, "baseURL", "baseUrl", "base_url"), active.BaseURL))
 	setOrDeleteRuntimeString(doc, "openAIAPI", firstNonEmptyString(workspaceProviderString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), active.OpenAIAPI))
 	setOrDeleteRuntimeString(doc, "conversationDisplay", firstNonEmptyString(workspaceProviderString(provider, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"), active.ConversationDisplay))
-	setOrDeleteRuntimeString(doc, "apiKeyEnv", firstNonEmptyString(workspaceProviderString(provider, "apiKeyEnv", "api_key_env"), active.APIKeyEnv))
 	setOrDeleteRuntimeString(doc, "auth", firstNonEmptyString(workspaceProviderString(provider, "auth", "authMode", "auth_mode"), active.Auth))
 	setOrDeleteRuntimeString(doc, "oauthProvider", firstNonEmptyString(workspaceProviderString(provider, "oauthProvider", "oauth_provider"), active.OAuthProvider))
 	setOrDeleteRuntimeString(doc, "oauthTokenEnv", firstNonEmptyString(workspaceProviderString(provider, "oauthTokenEnv", "oauth_token_env"), active.OAuthTokenEnv))
