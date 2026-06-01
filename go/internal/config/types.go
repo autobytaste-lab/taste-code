@@ -37,9 +37,6 @@ const DefaultSettingsJSON = `{
       "contextWindow": 128000
     }
   },
-  "agentModelRouting": {
-    "enabled": false
-  },
   "teamAgent": {
     "laneCount": 3,
     "isolateWorkspace": true,
@@ -71,6 +68,7 @@ const DefaultSettingsJSON = `{
   "sessionPersistence": {
     "backend": "jsonl",
     "sqlitePath": ".tastecode/sessions.sqlite",
+    "badgerPath": "",
     "postgresDsnEnv": "TASTECODE_SESSION_DATABASE_URL"
   },
   "monitor": {
@@ -1204,6 +1202,7 @@ const (
 
 	DefaultSessionPersistenceBackend        = "jsonl"
 	DefaultSessionPersistenceSQLitePath     = ".tastecode/sessions.sqlite"
+	DefaultSessionPersistenceBadgerPath     = ""
 	DefaultSessionPersistencePostgresDsnEnv = "TASTECODE_SESSION_DATABASE_URL"
 
 	DefaultMonitorSnapshotIntervalMS = 5000
@@ -1239,6 +1238,7 @@ func DefaultWebUIConfig() WebUIConfig {
 type SessionPersistenceConfig struct {
 	Backend        string `json:"backend,omitempty"`
 	SQLitePath     string `json:"sqlitePath,omitempty"`
+	BadgerPath     string `json:"badgerPath,omitempty"`
 	PostgresDsnEnv string `json:"postgresDsnEnv,omitempty"`
 }
 
@@ -1247,6 +1247,7 @@ func DefaultSessionPersistenceConfig() SessionPersistenceConfig {
 	return SessionPersistenceConfig{
 		Backend:        DefaultSessionPersistenceBackend,
 		SQLitePath:     DefaultSessionPersistenceSQLitePath,
+		BadgerPath:     DefaultSessionPersistenceBadgerPath,
 		PostgresDsnEnv: DefaultSessionPersistencePostgresDsnEnv,
 	}
 }
@@ -1838,6 +1839,9 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			}
 			if path := firstStringValue(persistence, "sqlitePath", "sqlite_path"); path != "" {
 				cfg.SQLitePath = path
+			}
+			if path := firstStringValue(persistence, "badgerPath", "badger_path"); path != "" {
+				cfg.BadgerPath = path
 			}
 			if env := firstStringValue(persistence, "postgresDsnEnv", "postgresDSNEnv", "postgres_dsn_env"); env != "" {
 				cfg.PostgresDsnEnv = env
@@ -2592,6 +2596,17 @@ func runtimeConfigFromEnvMap(values map[string]string) (map[string]interface{}, 
 	setIntEnv(out, values, "maxIterations", "TASTECODE_MAX_ITERATIONS")
 	setNestedStringEnv(out, values, []string{"webUI", "host"}, "TASTECODE_WEBUI_HOST")
 	setNestedIntEnv(out, values, []string{"webUI", "port"}, "TASTECODE_WEBUI_PORT")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "backend"}, "TASTECODE_SESSION_PERSISTENCE_BACKEND")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "sqlitePath"}, "TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "badgerPath"}, "TASTECODE_SESSION_PERSISTENCE_BADGER_PATH")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "postgresDsnEnv"}, "TASTECODE_SESSION_PERSISTENCE_POSTGRES_DSN_ENV")
+	setNestedBoolEnv(out, values, []string{"agentModelRouting", "enabled"}, "TASTECODE_AGENT_MODEL_ROUTING_ENABLED")
+	setNestedStringEnv(out, values, []string{"agentModelRouting", "defaultProfile"}, "TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE")
+	setNestedBoolEnv(out, values, []string{"agentModelRouting", "localFirst"}, "TASTECODE_AGENT_MODEL_ROUTING_LOCAL_FIRST")
+	setNestedStringEnv(out, values, []string{"agentModelRouting", "fallbackPolicy"}, "TASTECODE_AGENT_MODEL_ROUTING_FALLBACK_POLICY")
+	setNestedIntEnv(out, values, []string{"agentModelRouting", "maxFallbacks"}, "TASTECODE_AGENT_MODEL_ROUTING_MAX_FALLBACKS")
+	setNestedIntEnv(out, values, []string{"agentModelRouting", "healthCacheTTLSeconds"}, "TASTECODE_AGENT_MODEL_ROUTING_HEALTH_CACHE_TTL_SECONDS")
+	setAgentModelRoutingResponsibilitiesEnv(out, values)
 	setNestedBoolEnv(out, values, []string{"monitor", "enabled"}, "TASTECODE_MONITOR_ENABLED")
 	setNestedStringEnv(out, values, []string{"monitor", "coordinatorURL"}, "TASTECODE_MONITOR_COORDINATOR_URL")
 	setNestedStringEnv(out, values, []string{"monitor", "token"}, "TASTECODE_MONITOR_TOKEN")
@@ -2653,6 +2668,50 @@ func setNestedValue(target map[string]interface{}, path []string, value interfac
 		current = next
 	}
 	current[path[len(path)-1]] = value
+}
+
+func setAgentModelRoutingResponsibilitiesEnv(target map[string]interface{}, values map[string]string) {
+	for envKey, raw := range values {
+		if !strings.HasPrefix(envKey, "TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_") {
+			continue
+		}
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		responsibility := strings.TrimPrefix(envKey, "TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_")
+		responsibility = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(responsibility), "_", "-"))
+		if responsibility == "" {
+			continue
+		}
+		models := splitEnvList(value)
+		if len(models) == 0 {
+			continue
+		}
+		path := []string{"agentModelRouting", "responsibilities", responsibility}
+		items := make([]interface{}, 0, len(models))
+		for _, model := range models {
+			items = append(items, model)
+		}
+		setNestedValue(target, path, items)
+	}
+}
+
+func splitEnvList(value string) []string {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' '
+	})
+	seen := map[string]bool{}
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		field = strings.TrimSpace(field)
+		if field == "" || seen[field] {
+			continue
+		}
+		seen[field] = true
+		out = append(out, field)
+	}
+	return out
 }
 
 // parseTailscaleConfig implements the parse tailscale config operation.

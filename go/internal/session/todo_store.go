@@ -17,10 +17,12 @@ const todoStoreFileName = "tastecode-todos.json"
 // to infer one from the session persistence path, then fall back to the legacy
 // workspace-level file for backwards compatibility.
 func TodoStorePath(workspaceRoot, sessionID, persistencePath string) (string, error) {
-	if configured := strings.TrimSpace(os.Getenv("TASTECODE_TODO_STORE")); configured != "" {
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	sessionID = strings.TrimSpace(sessionID)
+	persistencePath = strings.TrimSpace(persistencePath)
+	if configured := strings.TrimSpace(os.Getenv("TASTECODE_TODO_STORE")); configured != "" && workspaceRoot == "" && sessionID == "" && persistencePath == "" {
 		return configured, nil
 	}
-	workspaceRoot = strings.TrimSpace(workspaceRoot)
 	if workspaceRoot == "" {
 		cwd, err := os.Getwd()
 		if err != nil {

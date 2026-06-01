@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -66,7 +67,7 @@ func (s *Server) requiresPairingAuth(r *http.Request) bool {
 		return true
 	}
 	publicURL := strings.TrimSpace(firstNonEmpty(s.cfg.PublicBaseURL, os.Getenv("TASTECODE_PUBLIC_BASE_URL"), os.Getenv("TASTECODE_CLOUDFLARE_URL")))
-	if publicURL != "" && sameRequestHost(r, publicURL) {
+	if publicURL != "" && !isLoopbackURL(publicURL) && sameRequestHost(r, publicURL) {
 		return true
 	}
 	return isCloudflareForwardedRequest(r)
@@ -90,14 +91,22 @@ func (s *Server) validPairingToken(token string) bool {
 	s.pairingMu.Lock()
 	defer s.pairingMu.Unlock()
 	now := time.Now()
+	dirty := false
 	for existing, expires := range s.pairedTokens {
 		if now.After(expires) {
 			delete(s.pairedTokens, existing)
+			dirty = true
 			continue
 		}
 		if existing == token {
+			if dirty {
+				s.savePairedTokensLocked(now)
+			}
 			return true
 		}
+	}
+	if dirty {
+		s.savePairedTokensLocked(now)
 	}
 	return token == s.pairingToken && now.Before(s.pairingExpires)
 }
@@ -385,6 +394,7 @@ func (s *Server) handlePairingVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.pairedTokens[s.pairingToken] = now.Add(pairedRuntimeTokenTTL)
+	s.savePairedTokensLocked(now)
 	writeJSON(w, http.StatusOK, s.pairingResponseLocked(r, true))
 }
 
@@ -430,6 +440,89 @@ func (s *Server) rotatePairingLocked(now time.Time) {
 	s.pairingCode = randomDigits(6)
 	s.pairingToken = randomURLToken(24)
 	s.pairingExpires = now.Add(10 * time.Minute)
+}
+
+type pairedTokenRecord struct {
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+type pairedTokenStore struct {
+	Tokens []pairedTokenRecord `json:"tokens"`
+}
+
+// loadPairedTokens implements the load paired tokens operation.
+func loadPairedTokens(configHome string, now time.Time) map[string]time.Time {
+	tokens := make(map[string]time.Time)
+	path := pairedTokensPath(configHome)
+	if path == "" {
+		return tokens
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return tokens
+	}
+	var store pairedTokenStore
+	if err := json.Unmarshal(raw, &store); err != nil {
+		return tokens
+	}
+	for _, record := range store.Tokens {
+		token := strings.TrimSpace(record.Token)
+		if token == "" {
+			continue
+		}
+		expires, err := time.Parse(time.RFC3339, strings.TrimSpace(record.ExpiresAt))
+		if err != nil || now.After(expires) {
+			continue
+		}
+		tokens[token] = expires
+	}
+	return tokens
+}
+
+// Server.savePairedTokensLocked implements the save paired tokens locked operation.
+func (s *Server) savePairedTokensLocked(now time.Time) {
+	path := pairedTokensPath(s.cfg.ConfigHome)
+	if path == "" {
+		return
+	}
+	store := pairedTokenStore{Tokens: make([]pairedTokenRecord, 0, len(s.pairedTokens))}
+	for token, expires := range s.pairedTokens {
+		if strings.TrimSpace(token) == "" || now.After(expires) {
+			continue
+		}
+		store.Tokens = append(store.Tokens, pairedTokenRecord{
+			Token:     token,
+			ExpiresAt: expires.UTC().Format(time.RFC3339),
+		})
+	}
+	sort.Slice(store.Tokens, func(i, j int) bool {
+		return store.Tokens[i].ExpiresAt < store.Tokens[j].ExpiresAt
+	})
+	raw, err := json.MarshalIndent(store, "", "  ")
+	if err != nil {
+		return
+	}
+	raw = append(raw, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// pairedTokensPath implements the paired tokens path operation.
+func pairedTokensPath(configHome string) string {
+	configHome = strings.TrimSpace(configHome)
+	if configHome == "" {
+		return ""
+	}
+	return filepath.Join(configHome, "paired-runtime-tokens.json")
 }
 
 // requestBaseURL implements the request base url operation.
@@ -478,27 +571,74 @@ func sameRequestHost(r *http.Request, rawURL string) bool {
 	if err != nil {
 		return false
 	}
-	host := strings.ToLower(stripPort(firstNonEmpty(r.Host, r.URL.Host)))
-	target := strings.ToLower(stripPort(parsed.Host))
-	return host != "" && target != "" && host == target
+	requestHost, requestPort, requestExplicitPort := normalizedAuthority(firstNonEmpty(r.Host, r.URL.Host), requestScheme(r))
+	targetHost, targetPort, targetExplicitPort := normalizedAuthority(parsed.Host, parsed.Scheme)
+	if requestHost == "" || targetHost == "" || requestHost != targetHost {
+		return false
+	}
+	if !requestExplicitPort && !targetExplicitPort {
+		return true
+	}
+	return requestPort == targetPort
 }
 
-// stripPort implements the strip port operation.
-func stripPort(host string) string {
+// requestScheme implements the request scheme operation.
+func requestScheme(r *http.Request) string {
+	if forwardedProto := firstForwardedValue(r.Header.Get("X-Forwarded-Proto")); forwardedProto == "https" || forwardedProto == "http" {
+		return forwardedProto
+	}
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
+// normalizedAuthority implements the normalized authority operation.
+func normalizedAuthority(host, scheme string) (string, string, bool) {
 	host = strings.TrimSpace(host)
+	if host == "" {
+		return "", "", false
+	}
+	port := ""
+	explicitPort := false
 	if strings.HasPrefix(host, "[") {
-		if parsed, _, err := net.SplitHostPort(host); err == nil {
-			return strings.Trim(parsed, "[]")
+		if parsed, parsedPort, err := net.SplitHostPort(host); err == nil {
+			host, port = strings.Trim(parsed, "[]"), parsedPort
+			explicitPort = true
+		} else {
+			host = strings.Trim(host, "[]")
 		}
-		return strings.Trim(host, "[]")
+	} else if parsed, parsedPort, err := net.SplitHostPort(host); err == nil {
+		host, port = parsed, parsedPort
+		explicitPort = true
+	} else if idx := strings.LastIndex(host, ":"); idx > -1 && strings.Count(host, ":") == 1 {
+		host, port = host[:idx], host[idx+1:]
+		explicitPort = true
 	}
-	if parsed, _, err := net.SplitHostPort(host); err == nil {
-		return parsed
+
+	if port == "" {
+		switch strings.ToLower(strings.TrimSpace(scheme)) {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		}
 	}
-	if idx := strings.LastIndex(host, ":"); idx > -1 && strings.Count(host, ":") == 1 {
-		return host[:idx]
+	return strings.ToLower(strings.Trim(host, "[]")), port, explicitPort
+}
+
+// isLoopbackURL implements the is loopback url operation.
+func isLoopbackURL(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
 	}
-	return host
+	host, _, _ := normalizedAuthority(parsed.Host, parsed.Scheme)
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // isCloudflareForwardedRequest implements the is cloudflare forwarded request operation.

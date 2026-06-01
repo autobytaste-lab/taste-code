@@ -287,16 +287,16 @@ func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent
 // Server.currentWorkforceForWorkspace implements the current workforce for workspace operation
 // for the Server receiver.
 func (s *Server) currentWorkforceForWorkspace(workspaceRoot string) *tui.BubbleREPLWorkforceEvent {
+	if workforce := s.workforceFromLedgerRoot(workspaceRoot); workforce != nil {
+		if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
+			return workforce
+		}
+	}
 	if s.cfg.WorkforceStatus != nil {
 		if workforce := s.cfg.WorkforceStatus(); workforce != nil {
 			if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
 				return workforce
 			}
-		}
-	}
-	if workforce := s.workforceFromLedgerRoot(workspaceRoot); workforce != nil {
-		if len(workforce.Teams) > 0 || len(workforce.Agents) > 0 {
-			return workforce
 		}
 	}
 	if workforce := s.workforceFromTeamListRoot(workspaceRoot); workforce != nil {
@@ -645,10 +645,16 @@ func (s *Server) handleWorkforceEvents(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			writeSSEEvent(w, event.Type, event)
-		case _, ok := <-monitorEvents:
+		case monitorEvent, ok := <-monitorEvents:
 			if !ok {
 				monitorEvents = nil
 				continue
+			}
+			if event := workforceStreamEventFromTeamMonitorEvent(monitorEvent); event.Workforce != nil {
+				event.Workforce = filterWorkforceDTO(event.Workforce, scope)
+				if event.Workforce != nil && (len(event.Workforce.Teams) > 0 || len(event.Workforce.Agents) > 0) {
+					writeSSEEvent(w, event.Type, event)
+				}
 			}
 			s.workforceHub.Notify(workspaceRoot)
 		case <-r.Context().Done():
@@ -762,6 +768,81 @@ func (s *Server) handleWorkforceLedgerReplay(w http.ResponseWriter, r *http.Requ
 		"events":         events,
 		"snapshot":       snapshot,
 	})
+}
+
+// workforceStreamEventFromTeamMonitorEvent converts a live team-monitor lane event into the
+// same workforce SSE shape Flutter already consumes. This gives subscribed chats immediate
+// child-agent activity updates even before the durable team_status/team_list snapshot catches up.
+func workforceStreamEventFromTeamMonitorEvent(event runtimepkg.TeamMonitorEvent) streamEvent {
+	teamID := strings.TrimSpace(event.TeamID)
+	agentID := strings.TrimSpace(event.AgentID)
+	if teamID == "" && agentID == "" {
+		return streamEvent{}
+	}
+	payload := event.Payload
+	activity := strings.TrimSpace(stringFromAny(payload["activity"]))
+	message := strings.TrimSpace(stringFromAny(payload["message"]))
+	if activity == "" {
+		activity = message
+	}
+	status := strings.TrimSpace(stringFromAny(payload["status"]))
+	if status == "" {
+		switch event.Type {
+		case runtimepkg.TeamMonitorEventTeamCompleted, runtimepkg.TeamMonitorEventAgentCompleted:
+			status = "completed"
+		case runtimepkg.TeamMonitorEventTeamFailed, runtimepkg.TeamMonitorEventTeamCancelled, runtimepkg.TeamMonitorEventAgentFailed:
+			status = "failed"
+		case runtimepkg.TeamMonitorEventTeamStarted, runtimepkg.TeamMonitorEventTeamStatusChanged, runtimepkg.TeamMonitorEventTeamSummaryUpdated,
+			runtimepkg.TeamMonitorEventAgentStarted, runtimepkg.TeamMonitorEventAgentActivityChanged, runtimepkg.TeamMonitorEventAgentToolStarted:
+			status = "running"
+		}
+	}
+	laneEventName := strings.TrimSpace(stringFromAny(payload["event"]))
+	if laneEventName == "" {
+		laneEventName = strings.TrimSpace(event.Type)
+	}
+	laneEvent := tui.BubbleREPLLaneEvent{
+		Name:   laneEventName,
+		At:     event.Timestamp.UTC().Format(time.RFC3339),
+		Detail: firstNonEmpty(message, activity),
+	}
+	if event.Timestamp.IsZero() {
+		laneEvent.At = time.Now().UTC().Format(time.RFC3339)
+	}
+	team := tui.BubbleREPLTeamStatus{
+		TeamID:     teamID,
+		Name:       strings.TrimSpace(stringFromAny(payload["name"])),
+		Status:     firstNonEmpty(status, "running"),
+		Summary:    tui.BubbleREPLTeamSummary{Running: 1},
+		AgentCount: 0,
+	}
+	if agentID != "" {
+		agent := tui.BubbleREPLAgentStatus{
+			AgentID:  agentID,
+			TeamID:   teamID,
+			Name:     strings.TrimSpace(stringFromAny(payload["name"])),
+			Status:   status,
+			Activity: activity,
+			LaneEvents: []tui.BubbleREPLLaneEvent{
+				laneEvent,
+			},
+		}
+		team.Agents = []tui.BubbleREPLAgentStatus{agent}
+		team.AgentCount = 1
+	}
+	if status == "completed" {
+		team.Status = "completed"
+		team.Summary = tui.BubbleREPLTeamSummary{Completed: 1}
+	} else if status == "failed" {
+		team.Status = "failed"
+		team.Summary = tui.BubbleREPLTeamSummary{Failed: 1}
+	}
+	return streamEvent{Type: "workforce", Workforce: &workforceDTO{Source: "team-monitor", Teams: []tui.BubbleREPLTeamStatus{team}}}
+}
+
+func stringFromAny(value any) string {
+	s, _ := value.(string)
+	return s
 }
 
 // workforcePubSub.Subscribe implements the subscribe operation for the workforcePubSub receiver.

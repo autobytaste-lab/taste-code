@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	badgerrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/badger"
 	jsonlrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
 	postgresrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/postgres"
 	sqliterepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
@@ -37,6 +38,9 @@ func NewResolver(cfg config.SessionPersistenceConfig, defaultWorkspace string) *
 	}
 	if strings.TrimSpace(cfg.SQLitePath) == "" {
 		cfg.SQLitePath = defaults.SQLitePath
+	}
+	if strings.TrimSpace(cfg.BadgerPath) == "" {
+		cfg.BadgerPath = defaults.BadgerPath
 	}
 	if strings.TrimSpace(cfg.PostgresDsnEnv) == "" {
 		cfg.PostgresDsnEnv = defaults.PostgresDsnEnv
@@ -73,6 +77,25 @@ func (r *Resolver) SQLitePath(workspaceRoot string) string {
 	return filepath.Join(workspaceRoot, path)
 }
 
+// BadgerPath resolves the configured Badger path for workspaceRoot.
+func (r *Resolver) BadgerPath(workspaceRoot string) string {
+	if r == nil {
+		return ""
+	}
+	if strings.TrimSpace(r.cfg.BadgerPath) != "" {
+		path := strings.TrimSpace(r.cfg.BadgerPath)
+		if filepath.IsAbs(path) {
+			return filepath.Clean(path)
+		}
+		return filepath.Join(r.workspace(workspaceRoot), path)
+	}
+	path, err := badgerrepo.DefaultPath()
+	if err != nil {
+		return filepath.Join(r.workspace(workspaceRoot), ".tastecode", "badger-sessions")
+	}
+	return path
+}
+
 // Repository opens or returns the repository for workspaceRoot.
 func (r *Resolver) Repository(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
 	if r == nil {
@@ -86,6 +109,8 @@ func (r *Resolver) Repository(ctx context.Context, workspaceRoot string) (persis
 		return r.sqliteRepository(ctx, workspaceRoot)
 	case persist.BackendPostgres:
 		return r.postgresRepository(ctx, workspaceRoot)
+	case persist.BackendBadger:
+		return r.badgerRepository(ctx, workspaceRoot)
 	default:
 		return nil, fmt.Errorf("unsupported session persistence backend %q", r.cfg.Backend)
 	}
@@ -205,6 +230,37 @@ func (r *Resolver) postgresRepository(ctx context.Context, workspaceRoot string)
 	return repo, nil
 }
 
+// Resolver.badgerRepository implements the badger repository operation for the Resolver receiver.
+func (r *Resolver) badgerRepository(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
+	path := r.BadgerPath(workspaceRoot)
+	key := "badger\x00" + filepath.Clean(workspaceRoot) + "\x00" + path
+	r.mu.Lock()
+	if repo := r.repos[key]; repo != nil {
+		r.mu.Unlock()
+		return repo, nil
+	}
+	r.mu.Unlock()
+
+	repo, err := badgerrepo.Open(path, workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.importLegacyToBadger(ctx, workspaceRoot, repo, key); err != nil {
+		_ = repo.Close()
+		return nil, err
+	}
+	r.mu.Lock()
+	if existing := r.repos[key]; existing != nil {
+		r.mu.Unlock()
+		_ = repo.Close()
+		return existing, nil
+	}
+	r.repos[key] = repo
+	r.closers = append(r.closers, repo)
+	r.mu.Unlock()
+	return repo, nil
+}
+
 // Resolver.importJSONL implements the import jsonl operation for the Resolver receiver.
 func (r *Resolver) importJSONL(ctx context.Context, workspaceRoot string, sqliteRepo *sqliterepo.Repository, key string) error {
 	r.mu.Lock()
@@ -244,6 +300,48 @@ func (r *Resolver) importJSONLToPostgres(ctx context.Context, workspaceRoot stri
 	if _, err := postgresRepo.ImportFrom(ctx, jsonlRepo, workspaceRoot); err != nil {
 		return err
 	}
+	r.mu.Lock()
+	r.imported[key] = true
+	r.mu.Unlock()
+	return nil
+}
+
+// Resolver.importLegacyToBadger imports JSONL and existing SQLite history into Badger once per resolver key.
+func (r *Resolver) importLegacyToBadger(ctx context.Context, workspaceRoot string, badgerRepo *badgerrepo.Repository, key string) error {
+	r.mu.Lock()
+	if r.imported[key] {
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Unlock()
+
+	jsonlRepo, err := jsonlrepo.FromCwd(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	if _, err := badgerRepo.ImportFrom(ctx, jsonlRepo, workspaceRoot); err != nil {
+		return err
+	}
+
+	sqlitePath := r.SQLitePath(workspaceRoot)
+	if sqlitePath != "" {
+		if info, statErr := os.Stat(sqlitePath); statErr == nil && !info.IsDir() {
+			sqliteRepo, openErr := sqliterepo.Open(sqlitePath, workspaceRoot)
+			if openErr != nil {
+				return openErr
+			}
+			if _, importErr := badgerRepo.ImportFrom(ctx, sqliteRepo, workspaceRoot); importErr != nil {
+				_ = sqliteRepo.Close()
+				return importErr
+			}
+			if closeErr := sqliteRepo.Close(); closeErr != nil {
+				return closeErr
+			}
+		} else if statErr != nil && !os.IsNotExist(statErr) {
+			return statErr
+		}
+	}
+
 	r.mu.Lock()
 	r.imported[key] = true
 	r.mu.Unlock()

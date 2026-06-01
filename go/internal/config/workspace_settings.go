@@ -532,9 +532,7 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 		"defaultComplexity":     team.DefaultComplexity,
 		"postMergeCommands":     append([]string(nil), team.PostMergeCommands...),
 	}
-	if len(patch.Settings.AgentModelRouting) > 0 {
-		doc["agentModelRouting"] = cloneMap(patch.Settings.AgentModelRouting)
-	}
+	delete(doc, "agentModelRouting")
 	if len(patch.Settings.Providers) > 0 {
 		providers, _ := doc["providers"].(map[string]any)
 		if providers == nil {

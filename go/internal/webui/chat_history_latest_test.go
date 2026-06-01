@@ -28,6 +28,33 @@ func TestCanonicalChatHistoryIDStripsRotatedSuffixes(t *testing.T) {
 	}
 }
 
+func TestChatHistoryDTOFromSummaryRejectsEmptyAndAssistantOnlySummaries(t *testing.T) {
+	cases := []persist.SessionSummary{
+		{
+			ID:          "empty-badger-session",
+			Title:       "Empty title",
+			Preview:     "",
+			CreatedAtMS: 1000,
+			UpdatedAtMS: 1000,
+		},
+		{
+			ID:                    "assistant-only-badger-session",
+			Title:                 "assistant generated title",
+			Preview:               "assistant response should not appear as a prompt",
+			MessageCount:          1,
+			UserMessageCount:      0,
+			AssistantMessageCount: 1,
+			CreatedAtMS:           1000,
+			UpdatedAtMS:           2000,
+		},
+	}
+	for _, summary := range cases {
+		if dto, ok := chatHistoryDTOFromSummary(summary); ok {
+			t.Fatalf("summary %q produced dto %#v, want omitted", summary.ID, dto)
+		}
+	}
+}
+
 // TestChatHistoryDTOFromSessionUsesLatestUserMessagePreview verifies the behavior covered by
 // chat history dto from session uses latest user message preview.
 func TestChatHistoryDTOFromSessionUsesLatestUserMessagePreview(t *testing.T) {

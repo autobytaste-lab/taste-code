@@ -287,6 +287,8 @@ var sessionPersistenceFields = []fieldSpec{
 	{"backend", FieldTypeString},
 	{"sqlitePath", FieldTypeString},
 	{"sqlite_path", FieldTypeString},
+	{"badgerPath", FieldTypeString},
+	{"badger_path", FieldTypeString},
 	{"postgresDsnEnv", FieldTypeString},
 	{"postgresDSNEnv", FieldTypeString},
 	{"postgres_dsn_env", FieldTypeString},
@@ -842,9 +844,9 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 					add("sessionPersistence.backend", "must be a string")
 				} else {
 					switch strings.ToLower(strings.TrimSpace(backend)) {
-					case "", "jsonl", "sqlite", "postgres":
+					case "", "jsonl", "sqlite", "postgres", "badger":
 					default:
-						add("sessionPersistence.backend", "must be one of jsonl, sqlite, or postgres")
+						add("sessionPersistence.backend", "must be one of jsonl, sqlite, postgres, or badger")
 					}
 				}
 			}
@@ -854,6 +856,11 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 					add("sessionPersistence.sqlitePath", "must be a string")
 				} else if strings.TrimSpace(sqlitePath) == "" {
 					add("sessionPersistence.sqlitePath", "must not be empty")
+				}
+			}
+			if badgerPathRaw, ok := firstSettingsValue(persistence, "badgerPath", "badger_path"); ok {
+				if _, ok := badgerPathRaw.(string); !ok {
+					add("sessionPersistence.badgerPath", "must be a string")
 				}
 			}
 			if dsnEnvRaw, ok := firstSettingsValue(persistence, "postgresDsnEnv", "postgresDSNEnv", "postgres_dsn_env"); ok {

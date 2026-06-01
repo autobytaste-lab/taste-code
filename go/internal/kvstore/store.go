@@ -21,7 +21,21 @@ type Store struct {
 	db          *badger.DB
 	closed      bool
 	expirations map[string]time.Time
+	path        string
+	shared      *sharedDB
 }
+
+type sharedDB struct {
+	mu          sync.RWMutex
+	db          *badger.DB
+	expirations map[string]time.Time
+	refs        int
+}
+
+var sharedRegistry = struct {
+	sync.Mutex
+	stores map[string]*sharedDB
+}{stores: map[string]*sharedDB{}}
 
 // Entry is a decoded key-value record returned by List.
 type Entry struct {
@@ -54,16 +68,60 @@ func Open(path string) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("kvstore path is required")
 	}
-	if err := os.MkdirAll(path, 0o755); err != nil {
+	cleanPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve kvstore path: %w", err)
+	}
+	cleanPath = filepath.Clean(cleanPath)
+
+	sharedRegistry.Lock()
+	defer sharedRegistry.Unlock()
+	if shared := sharedRegistry.stores[cleanPath]; shared != nil && shared.db != nil {
+		shared.refs++
+		return &Store{db: shared.db, expirations: shared.expirations, path: cleanPath, shared: shared}, nil
+	}
+
+	if err := os.MkdirAll(cleanPath, 0o755); err != nil {
 		return nil, fmt.Errorf("create kvstore dir: %w", err)
 	}
-	opts := badger.DefaultOptions(path)
+	opts := badger.DefaultOptions(cleanPath)
 	opts.Logger = nil
 	db, err := badger.Open(opts)
 	if err != nil {
 		return nil, fmt.Errorf("open badger kvstore: %w", err)
 	}
-	return &Store{db: db, expirations: map[string]time.Time{}}, nil
+	expirations := map[string]time.Time{}
+	shared := &sharedDB{db: db, expirations: expirations, refs: 1}
+	sharedRegistry.stores[cleanPath] = shared
+	return &Store{db: db, expirations: expirations, path: cleanPath, shared: shared}, nil
+}
+
+// ProbeOpen verifies that a Badger store at path can be opened by a fresh
+// independent opener. It intentionally bypasses the in-process shared registry
+// so diagnostics can detect file locks held by another opener/process.
+func ProbeOpen(path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return fmt.Errorf("kvstore path is required")
+	}
+	cleanPath, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("resolve kvstore path: %w", err)
+	}
+	cleanPath = filepath.Clean(cleanPath)
+	if err := os.MkdirAll(cleanPath, 0o755); err != nil {
+		return fmt.Errorf("create kvstore dir: %w", err)
+	}
+	opts := badger.DefaultOptions(cleanPath)
+	opts.Logger = nil
+	db, err := badger.Open(opts)
+	if err != nil {
+		return fmt.Errorf("open badger kvstore probe: %w", err)
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("close badger kvstore probe: %w", err)
+	}
+	return nil
 }
 
 // Close releases the underlying Badger database. It is safe to call more than once.
@@ -72,15 +130,31 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed || s.db == nil {
 		s.closed = true
+		s.mu.Unlock()
 		return nil
 	}
-	err := s.db.Close()
+	db := s.db
+	path := s.path
 	s.closed = true
 	s.db = nil
-	if err != nil {
+	s.mu.Unlock()
+
+	sharedRegistry.Lock()
+	if path != "" {
+		if shared := sharedRegistry.stores[path]; shared != nil && shared.db == db {
+			shared.refs--
+			if shared.refs > 0 {
+				sharedRegistry.Unlock()
+				return nil
+			}
+			delete(sharedRegistry.stores, path)
+		}
+	}
+	sharedRegistry.Unlock()
+
+	if err := db.Close(); err != nil {
 		return fmt.Errorf("close badger kvstore: %w", err)
 	}
 	return nil
@@ -341,6 +415,19 @@ func (s *Store) database() (*badger.DB, error) {
 }
 
 func (s *Store) setExpiration(encoded []byte, expiresAt time.Time) {
+	if s == nil {
+		return
+	}
+	if s.shared != nil {
+		s.shared.mu.Lock()
+		defer s.shared.mu.Unlock()
+		if s.shared.expirations == nil {
+			s.shared.expirations = map[string]time.Time{}
+		}
+		s.shared.expirations[string(encoded)] = expiresAt
+		s.expirations = s.shared.expirations
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.expirations == nil {
@@ -353,6 +440,12 @@ func (s *Store) clearExpiration(encoded []byte) {
 	if s == nil {
 		return
 	}
+	if s.shared != nil {
+		s.shared.mu.Lock()
+		defer s.shared.mu.Unlock()
+		delete(s.shared.expirations, string(encoded))
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.expirations, string(encoded))
@@ -360,6 +453,16 @@ func (s *Store) clearExpiration(encoded []byte) {
 
 func (s *Store) clearExpirationsWithPrefix(prefix []byte) {
 	if s == nil {
+		return
+	}
+	if s.shared != nil {
+		s.shared.mu.Lock()
+		defer s.shared.mu.Unlock()
+		for key := range s.shared.expirations {
+			if strings.HasPrefix(key, string(prefix)) {
+				delete(s.shared.expirations, key)
+			}
+		}
 		return
 	}
 	s.mu.Lock()
@@ -374,6 +477,12 @@ func (s *Store) clearExpirationsWithPrefix(prefix []byte) {
 func (s *Store) isExpired(encoded []byte) bool {
 	if s == nil {
 		return false
+	}
+	if s.shared != nil {
+		s.shared.mu.RLock()
+		expiresAt, ok := s.shared.expirations[string(encoded)]
+		s.shared.mu.RUnlock()
+		return ok && !time.Now().Before(expiresAt)
 	}
 	s.mu.RLock()
 	expiresAt, ok := s.expirations[string(encoded)]

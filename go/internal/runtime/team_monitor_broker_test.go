@@ -248,3 +248,20 @@ func assertNumberField(t *testing.T, got map[string]any, key string, want float6
 		t.Fatalf("%s = %#v, want %v", key, got[key], want)
 	}
 }
+
+func TestTeamMonitorBrokerSubscribeAllReceivesUnfilteredEvents(t *testing.T) {
+	broker := NewTeamMonitorBroker(10)
+	events, unsubscribe := broker.SubscribeAll()
+	defer unsubscribe()
+
+	published := broker.Publish(TeamMonitorEvent{Type: TeamMonitorEventAgentActivityChanged, TeamID: "team-a", AgentID: "agent-a"})
+
+	select {
+	case got := <-events:
+		if got.ID != published.ID || got.Sequence != published.Sequence || got.TeamID != "team-a" || got.AgentID != "agent-a" {
+			t.Fatalf("unexpected listener event: %#v, published %#v", got, published)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for unfiltered monitor event")
+	}
+}

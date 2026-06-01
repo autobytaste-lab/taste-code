@@ -278,7 +278,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       chatId: _workforceQueryChatId(scope),
       teamId: scope.teamId,
       agentId: scope.agentId,
-      liveMonitor: false,
+      liveMonitor: true,
     )
         .listen(
       (event) {
@@ -466,9 +466,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
 
   bool _chatNeedsWorkforceSubscription(ChatConversation chat) {
     final workforce = trackedWorkforceForChat(chat);
-    return workforce != null &&
-        !workforce.isEmpty &&
-        (chat.busy || workforce.hasActiveAgents);
+    return workforce != null && !workforce.isEmpty;
   }
 
   void _appendWorkforceCompletionReportIfReady(

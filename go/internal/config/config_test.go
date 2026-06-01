@@ -8,6 +8,53 @@ import (
 	"testing"
 )
 
+func TestMain(m *testing.M) {
+	clearRuntimeConfigEnvOverrides()
+	os.Exit(m.Run())
+}
+
+func clearRuntimeConfigEnvOverrides() {
+	keys := []string{
+		"TASTECODE_PERMISSION_MODE",
+		"TASTECODE_MAX_ITERATIONS",
+		"TASTECODE_WEBUI_HOST",
+		"TASTECODE_WEBUI_PORT",
+		"TASTECODE_SESSION_PERSISTENCE_BACKEND",
+		"TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH",
+		"TASTECODE_SESSION_PERSISTENCE_BADGER_PATH",
+		"TASTECODE_SESSION_PERSISTENCE_POSTGRES_DSN_ENV",
+		"TASTECODE_AGENT_MODEL_ROUTING_ENABLED",
+		"TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE",
+		"TASTECODE_AGENT_MODEL_ROUTING_LOCAL_FIRST",
+		"TASTECODE_AGENT_MODEL_ROUTING_FALLBACK_POLICY",
+		"TASTECODE_AGENT_MODEL_ROUTING_MAX_FALLBACKS",
+		"TASTECODE_AGENT_MODEL_ROUTING_HEALTH_CACHE_TTL_SECONDS",
+		"TASTECODE_MONITOR_ENABLED",
+		"TASTECODE_MONITOR_COORDINATOR_URL",
+		"TASTECODE_MONITOR_TOKEN",
+		"TASTECODE_TAILSCALE_ENABLED",
+		"TASTECODE_TAILSCALE_AUTHKEY",
+		"TASTECODE_TAILSCALE_HOSTNAME",
+		"TASTECODE_TAILSCALE_STATE_DIR",
+		"TASTECODE_TAILSCALE_CLIENT_ID",
+		"TASTECODE_TAILSCALE_CLIENT_SECRET",
+		"TASTECODE_TAILSCALE_TAILNET",
+		"TASTECODE_TAILSCALE_OAUTH_CLIENT_ID",
+		"TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET",
+		"TASTECODE_TAILSCALE_API_KEY",
+		"TASTECODE_TAILSCALE_ALLOW_FUNNEL",
+	}
+	for _, item := range os.Environ() {
+		parts := strings.SplitN(item, "=", 2)
+		if len(parts) == 2 && strings.HasPrefix(parts[0], "TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_") {
+			keys = append(keys, parts[0])
+		}
+	}
+	for _, key := range keys {
+		_ = os.Unsetenv(key)
+	}
+}
+
 // TestProviderString verifies the behavior covered by provider string.
 func TestProviderString(t *testing.T) {
 	tests := []struct {
@@ -1531,6 +1578,7 @@ func TestLoadFromDirParsesSessionPersistenceSettings(t *testing.T) {
 		"sessionPersistence": {
 			"backend": "sqlite",
 			"sqlitePath": ".tastecode/custom-sessions.sqlite",
+			"badgerPath": ".tastecode/custom-badger-sessions",
 			"postgresDsnEnv": "CUSTOM_SESSION_DSN"
 		}
 	}`
@@ -1543,8 +1591,87 @@ func TestLoadFromDirParsesSessionPersistenceSettings(t *testing.T) {
 		t.Fatalf("LoadFromDir: %v", err)
 	}
 	persistence := cfg.FeatureConfig.SessionPersistence
-	if persistence.Backend != "sqlite" || persistence.SQLitePath != ".tastecode/custom-sessions.sqlite" || persistence.PostgresDsnEnv != "CUSTOM_SESSION_DSN" {
+	if persistence.Backend != "sqlite" || persistence.SQLitePath != ".tastecode/custom-sessions.sqlite" || persistence.BadgerPath != ".tastecode/custom-badger-sessions" || persistence.PostgresDsnEnv != "CUSTOM_SESSION_DSN" {
 		t.Fatalf("sessionPersistence = %+v", persistence)
+	}
+}
+
+// TestLoadFromDirSessionPersistenceProcessEnvOverridesFileConfig verifies process environment
+// variables override file-based session persistence config.
+func TestLoadFromDirSessionPersistenceProcessEnvOverridesFileConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BACKEND", "badger")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH", ".tastecode/env-sessions.sqlite")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH", ".tastecode/env-badger-sessions")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_POSTGRES_DSN_ENV", "ENV_SESSION_DSN")
+	if err := os.MkdirAll(filepath.Join(tmpDir, "go"), 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "go", "config.json"), []byte(`{
+		"sessionPersistence": {
+			"backend": "jsonl",
+			"sqlitePath": ".tastecode/file-sessions.sqlite",
+			"badgerPath": ".tastecode/file-badger-sessions",
+			"postgresDsnEnv": "FILE_SESSION_DSN"
+		}
+	}`), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	persistence := cfg.FeatureConfig.SessionPersistence
+	if persistence.Backend != "badger" || persistence.SQLitePath != ".tastecode/env-sessions.sqlite" || persistence.BadgerPath != ".tastecode/env-badger-sessions" || persistence.PostgresDsnEnv != "ENV_SESSION_DSN" {
+		t.Fatalf("sessionPersistence = %+v", persistence)
+	}
+}
+
+func TestLoadFromDirAgentModelRoutingProcessEnvOverridesFileConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE", "codex_gpt_5_5")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_LOCAL_FIRST", "true")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_FALLBACK_POLICY", "default_only")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_MAX_FALLBACKS", "2")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_HEALTH_CACHE_TTL_SECONDS", "30")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_IMPLEMENT", "codex_gpt_5_5, zai_glm_4_5")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_REVIEW", "codex_review")
+	if err := os.MkdirAll(filepath.Join(tmpDir, "go"), 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "go", "config.json"), []byte(`{
+		"agentModelRouting": {
+			"enabled": false,
+			"defaultProfile": "file_profile",
+			"localFirst": false,
+			"fallbackPolicy": "same_responsibility_then_default",
+			"maxFallbacks": 0,
+			"healthCacheTTLSeconds": 5,
+			"responsibilities": {
+				"implement": ["file_profile"]
+			}
+		}
+	}`), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	routing := cfg.FeatureConfig.AgentModelRouting
+	if !routing.Enabled || routing.DefaultProfile != "codex_gpt_5_5" || !routing.LocalFirst || routing.FallbackPolicy != "default_only" || routing.MaxFallbacks != 2 || routing.HealthCacheTTLSeconds != 30 {
+		t.Fatalf("agentModelRouting = %+v", routing)
+	}
+	if got := strings.Join(routing.Responsibilities["implement"], ","); got != "codex_gpt_5_5,zai_glm_4_5" {
+		t.Fatalf("implement responsibility = %q", got)
+	}
+	if got := strings.Join(routing.Responsibilities["review"], ","); got != "codex_review" {
+		t.Fatalf("review responsibility = %q", got)
 	}
 }
 
@@ -2467,6 +2594,7 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"sessionPersistence": {
 			"backend": "bad",
 			"sqlitePath": "",
+			"badgerPath": 12,
 			"postgresDsnEnv": "BAD ENV"
 		},
 		"knowledgeGraph": {
@@ -2494,6 +2622,7 @@ func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
 		"performance.toolReadParallelism",
 		"sessionPersistence.backend",
 		"sessionPersistence.sqlitePath",
+		"sessionPersistence.badgerPath",
 		"sessionPersistence.postgresDsnEnv",
 		"knowledgeGraph.maxImpactDepth",
 		"knowledgeGraph.embeddings.dimensions",

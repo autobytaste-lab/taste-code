@@ -64,6 +64,24 @@ load_env_file() {
 load_env_file "$ROOT_DIR/.env"
 load_env_file "$RUNTIME_DIR/.env"
 
+WEB_HOST="${TASTECODE_WEB_HOST:-$WEB_HOST}"
+WEB_PORT="${TASTECODE_WEB_PORT:-$WEB_PORT}"
+MONITOR_STORE="${TASTECODE_MONITOR_STORE:-$MONITOR_STORE}"
+# Default to an automatic public tunnel for iPhone/mobile pairing. If cloudflared
+# is not installed, the server still starts for localhost and LAN access.
+TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-$TUNNEL_MODE}"
+# Enable runtime monitoring by default so the local monitor/Grafana has data.
+MONITOR_MODE="${TASTECODE_MONITOR_MODE:-$MONITOR_MODE}"
+MONITOR_HOST="${TASTECODE_MONITOR_HOST:-$MONITOR_HOST}"
+MONITOR_PORT="${TASTECODE_MONITOR_PORT:-$MONITOR_PORT}"
+MONITOR_TOKEN="${TASTECODE_MONITOR_TOKEN:-$MONITOR_TOKEN}"
+MONITOR_RETENTION_DAYS="${TASTECODE_MONITOR_RETENTION_DAYS:-$MONITOR_RETENTION_DAYS}"
+MONITOR_RUNTIME_ID="${TASTECODE_MONITOR_RUNTIME_ID:-$MONITOR_RUNTIME_ID}"
+MONITOR_RUNTIME_NAME="${TASTECODE_MONITOR_RUNTIME_NAME:-$MONITOR_RUNTIME_NAME}"
+FIRECRAWL_MODE="${TASTECODE_FIRECRAWL_MODE:-$FIRECRAWL_MODE}"
+FIRECRAWL_API_URL="${FIRECRAWL_API_URL:-}"
+FIRECRAWL_API_KEY_FILE="${FIRECRAWL_API_KEY_FILE:-$FIRECRAWL_API_KEY_FILE}"
+
 usage() {
   cat >&2 <<'EOF'
 Usage: ./server.sh [--host HOST] [--port PORT] [--tunnel|--no-tunnel] [--monitor|--no-monitor] [--firecrawl|--no-firecrawl]
@@ -507,8 +525,8 @@ health_host="$WEB_HOST"
 case "$health_host" in
   ""|"0.0.0.0"|"::"|"[::]") health_host="127.0.0.1" ;;
 esac
-API_BASE="${TASTECODE_API_BASE:-http://${health_host}:${WEB_PORT}}"
-DISPLAY_BASE="http://${health_host}:${WEB_PORT}"
+SERVER_API_BASE="http://${health_host}:${WEB_PORT}"
+DISPLAY_BASE="$SERVER_API_BASE"
 
 if command -v python3 >/dev/null 2>&1; then
   if ! bind_error="$(python3 - "$WEB_HOST" "$WEB_PORT" 2>&1 <<'PY'
@@ -563,6 +581,8 @@ if [[ "$ENABLE_TUNNEL" == "1" ]]; then
   else
     runtime_args+=(--cloudflare-tunnel)
   fi
+else
+  runtime_args+=(--no-tunnel)
 fi
 
 echo "Starting TasteCode runtime on ${WEB_HOST}:${WEB_PORT}"
@@ -618,14 +638,14 @@ if command -v curl >/dev/null 2>&1; then
       tail -120 "$SERVER_LOG" >&2 || true
       exit 1
     fi
-    if curl -fsS "${API_BASE}/api/session" >/dev/null 2>&1; then
+    if curl -fsS "${SERVER_API_BASE}/api/health" >/dev/null 2>&1; then
       server_ready=1
       break
     fi
     sleep 0.5
   done
   if [[ "$server_ready" != "1" ]]; then
-    echo "server.sh: timed out waiting for TasteCode runtime at $API_BASE" >&2
+    echo "server.sh: timed out waiting for TasteCode runtime at $SERVER_API_BASE" >&2
     tail -120 "$SERVER_LOG" >&2 || true
     exit 1
   fi

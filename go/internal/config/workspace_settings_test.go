@@ -15,6 +15,9 @@ func TestDefaultSettingsJSONIncludesTeamAgentDefaults(t *testing.T) {
 	if err := json.Unmarshal([]byte(DefaultSettingsJSON), &settings); err != nil {
 		t.Fatalf("DefaultSettingsJSON should be valid JSON: %v", err)
 	}
+	if _, ok := settings["agentModelRouting"]; ok {
+		t.Fatalf("agentModelRouting should be configured from .env, not DefaultSettingsJSON")
+	}
 	team, ok := settings["teamAgent"].(map[string]any)
 	if !ok {
 		t.Fatalf("teamAgent defaults missing: %+v", settings)
@@ -135,6 +138,7 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
   "custom": true,
   "monitor": {"token":"keep-secret","name":"old"},
   "tailscale": {"authKey":"keep-auth-key","adminAPI":{"apiKey":"keep-api-key"}},
+  "agentModelRouting": {"enabled": true, "defaultProfile": "legacy_profile"},
   "providers": {"openai":{"apiKey":"keep-provider-secret","model":"old"}}
 }`
 	settingsPath := filepath.Join(settingsDir, "settings.json")
@@ -177,6 +181,9 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	}
 	if saved["custom"] != true {
 		t.Fatalf("custom key not preserved: %+v", saved)
+	}
+	if _, ok := saved["agentModelRouting"]; ok {
+		t.Fatalf("agentModelRouting should be removed from settings.json because it is env-driven: %+v", saved["agentModelRouting"])
 	}
 	team := saved["teamAgent"].(map[string]any)
 	if int(team["laneCount"].(float64)) != 4 || team["privacy"] != "local_only" {

@@ -364,9 +364,10 @@ func TestTeamCreateLaunchesDirectAgentDefinitions(t *testing.T) {
 		AgentCount int      `json:"agent_count"`
 		AgentIDs   []string `json:"agent_ids"`
 		Agents     []struct {
-			Name        string  `json:"name"`
-			Status      string  `json:"status"`
-			MergePolicy *string `json:"merge_policy"`
+			Name         string  `json:"name"`
+			Status       string  `json:"status"`
+			MergePolicy  *string `json:"merge_policy"`
+			ManifestFile string  `json:"manifest_file"`
 		} `json:"agents"`
 	}
 	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
@@ -382,6 +383,7 @@ func TestTeamCreateLaunchesDirectAgentDefinitions(t *testing.T) {
 		if agent.MergePolicy == nil || *agent.MergePolicy != "auto" {
 			t.Fatalf("direct agent should default merge policy to auto: %+v output=%s", agent, teamJSON)
 		}
+		waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
 	}
 }
 

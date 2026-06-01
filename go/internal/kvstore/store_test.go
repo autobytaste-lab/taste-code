@@ -46,6 +46,45 @@ func TestOpenCreatesDirectory(t *testing.T) {
 	}
 }
 
+func TestOpenSamePathSharesLiveDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "badger-kv")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open first store returned error: %v", err)
+	}
+	defer first.Close()
+	second, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open second store returned error: %v", err)
+	}
+	defer second.Close()
+
+	if err := first.PutString("shared", "key", "value"); err != nil {
+		t.Fatalf("first PutString returned error: %v", err)
+	}
+	got, found, err := second.GetString("shared", "key")
+	if err != nil {
+		t.Fatalf("second GetString returned error: %v", err)
+	}
+	if !found || got != "value" {
+		t.Fatalf("second store read %q found=%v, want value true", got, found)
+	}
+
+	if err := first.Close(); err != nil {
+		t.Fatalf("first Close returned error: %v", err)
+	}
+	if err := second.PutString("shared", "after-first-close", "still-open"); err != nil {
+		t.Fatalf("second PutString after first close returned error: %v", err)
+	}
+	got, found, err = second.GetString("shared", "after-first-close")
+	if err != nil {
+		t.Fatalf("second GetString after first close returned error: %v", err)
+	}
+	if !found || got != "still-open" {
+		t.Fatalf("second store after first close read %q found=%v, want still-open true", got, found)
+	}
+}
+
 func TestPutGetDeleteBytes(t *testing.T) {
 	store := openTestStore(t)
 	if err := store.Put("runtime-cache", "answer", []byte("forty-two")); err != nil {

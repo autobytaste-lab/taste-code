@@ -15,6 +15,8 @@ const (
 	BackendSQLite = "sqlite"
 	// BackendPostgres identifies the Postgres-backed repository.
 	BackendPostgres = "postgres"
+	// BackendBadger identifies the Badger-backed local repository.
+	BackendBadger = "badger"
 )
 
 // Repository persists logical conversation sessions behind interchangeable

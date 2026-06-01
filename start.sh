@@ -24,6 +24,7 @@ PORT="${TASTECODE_WEB_PORT:-8765}"
 CLIENT="${TASTECODE_START_CLIENT:-macos}"
 TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-off}"
 GRAFANA_MODE="${TASTECODE_GRAFANA_MODE:-auto}"
+REUSE_SERVER="${TASTECODE_REUSE_SERVER:-false}"
 COMPOSE_FILE="$ROOT_DIR/deploy/monitor/prometheus.compose.yml"
 GRAFANA_HOST="${TASTECODE_GRAFANA_HOST:-127.0.0.1}"
 GRAFANA_PORT="${TASTECODE_GRAFANA_PORT:-3000}"
@@ -33,6 +34,7 @@ SERVER_ARGS=()
 CLIENT_ARGS=()
 SERVER_PID=""
 SERVER_RUNTIME_PID=""
+SERVER_OWNED=0
 CLEANUP_DONE=0
 
 usage() {
@@ -50,6 +52,8 @@ Options:
   --no-tunnel          Disable server.sh tunnel mode. Default.
   --grafana            Start Grafana + Prometheus via Docker Compose.
   --no-grafana         Skip Grafana + Prometheus.
+  --reuse-server       Reuse an already-running API instead of rebuilding.
+  --rebuild-server     Stop a managed running API and rebuild it. Default.
   -h, --help           Show this help.
 
 Environment:
@@ -57,6 +61,7 @@ Environment:
   TASTECODE_WEB_PORT         Default port override.
   TASTECODE_START_CLIENT     macos or web.
   TASTECODE_GRAFANA_MODE     auto, on, or off for Grafana/Prometheus.
+  TASTECODE_REUSE_SERVER     true to reuse an already-running API.
   TASTECODE_GRAFANA_HOST     Grafana bind host. Default: 127.0.0.1
   TASTECODE_GRAFANA_PORT     Grafana bind port. Default: 3000
   TASTECODE_PROMETHEUS_HOST  Prometheus bind host. Default: 127.0.0.1
@@ -109,6 +114,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-grafana)
       GRAFANA_MODE="off"
+      shift
+      ;;
+    --reuse-server)
+      REUSE_SERVER="true"
+      shift
+      ;;
+    --rebuild-server|--no-reuse-server)
+      REUSE_SERVER="false"
       shift
       ;;
     --help|-h)
@@ -168,11 +181,47 @@ case "$(printf '%s' "$TUNNEL_MODE" | tr '[:upper:]' '[:lower:]')" in
     ;;
 esac
 
+case "$(printf '%s' "$REUSE_SERVER" | tr '[:upper:]' '[:lower:]')" in
+  on|1|true|yes|enabled)
+    REUSE_SERVER="1"
+    ;;
+  off|0|false|no|disabled|"")
+    REUSE_SERVER="0"
+    ;;
+  *)
+    echo "start.sh: invalid TASTECODE_REUSE_SERVER '$REUSE_SERVER'" >&2
+    exit 1
+    ;;
+esac
+
 API_HOST="$HOST"
 if [[ "$API_HOST" == "0.0.0.0" || "$API_HOST" == "::" || "$API_HOST" == "[::]" ]]; then
   API_HOST="127.0.0.1"
 fi
 API_BASE="${TASTECODE_API_BASE:-http://${API_HOST}:${PORT}}"
+
+stop_runtime_pid() {
+  local pid="$1"
+  local message="${2:-}"
+
+  if [[ -z "$pid" ]] || ! kill -0 "$pid" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  if [[ -n "$message" ]]; then
+    echo
+    echo "$message"
+  fi
+
+  kill "$pid" >/dev/null 2>&1 || true
+  for _ in {1..50}; do
+    if ! kill -0 "$pid" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  kill -KILL "$pid" >/dev/null 2>&1 || true
+}
 
 cleanup() {
   if [[ "$CLEANUP_DONE" == "1" ]]; then
@@ -181,23 +230,12 @@ cleanup() {
   CLEANUP_DONE=1
   trap - EXIT HUP INT TERM
 
-  if [[ -z "$SERVER_RUNTIME_PID" ]]; then
+  if [[ "$SERVER_OWNED" == "1" && -z "$SERVER_RUNTIME_PID" ]]; then
     SERVER_RUNTIME_PID="$(find_tastecode_web_pid || true)"
   fi
 
-  if [[ -n "$SERVER_RUNTIME_PID" ]] && kill -0 "$SERVER_RUNTIME_PID" >/dev/null 2>&1; then
-    echo
-    echo "Stopping TasteCode runtime..."
-    kill "$SERVER_RUNTIME_PID" >/dev/null 2>&1 || true
-    for _ in {1..50}; do
-      if ! kill -0 "$SERVER_RUNTIME_PID" >/dev/null 2>&1; then
-        break
-      fi
-      sleep 0.1
-    done
-    if kill -0 "$SERVER_RUNTIME_PID" >/dev/null 2>&1; then
-      kill -KILL "$SERVER_RUNTIME_PID" >/dev/null 2>&1 || true
-    fi
+  if [[ "$SERVER_OWNED" == "1" ]]; then
+    stop_runtime_pid "$SERVER_RUNTIME_PID" "Stopping TasteCode runtime..."
   fi
 
   if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" >/dev/null 2>&1; then
@@ -234,7 +272,7 @@ wait_for_api() {
   local start
   start="$(date +%s)"
   while true; do
-    if curl -fsS --max-time 2 "${API_BASE}/api/session" >/dev/null 2>&1; then
+    if curl -fsS --max-time 2 "${API_BASE}/api/health" >/dev/null 2>&1; then
       return 0
     fi
     if [[ -n "$SERVER_PID" ]] && ! kill -0 "$SERVER_PID" >/dev/null 2>&1; then
@@ -352,10 +390,24 @@ echo "Starting Grafana + Prometheus for monitoring..."
 start_grafana
 
 echo "Starting TasteCode server on ${HOST}:${PORT} ..."
-if curl -fsS --max-time 2 "${API_BASE}/api/session" >/dev/null 2>&1; then
-  echo "TasteCode server already running at ${API_BASE}; reusing it."
+START_SERVER=1
+if curl -fsS --max-time 2 "${API_BASE}/api/health" >/dev/null 2>&1; then
   SERVER_RUNTIME_PID="$(find_tastecode_web_pid || true)"
-else
+  if [[ "$REUSE_SERVER" == "1" ]]; then
+    echo "TasteCode server already running at ${API_BASE}; reusing it."
+    START_SERVER=0
+  elif [[ -n "$SERVER_RUNTIME_PID" ]]; then
+    stop_runtime_pid "$SERVER_RUNTIME_PID" "Stopping existing TasteCode runtime before rebuild..."
+    SERVER_RUNTIME_PID=""
+  else
+    echo "start.sh: API already responds at ${API_BASE}, but no managed TasteCode runtime process was found." >&2
+    echo "start.sh: stop the process using port ${PORT}, or rerun with --reuse-server to use it without rebuilding." >&2
+    exit 1
+  fi
+fi
+
+if [[ "$START_SERVER" == "1" ]]; then
+  SERVER_OWNED=1
   (
     cd "$ROOT_DIR"
     TASTECODE_WEB_HOST="$HOST" TASTECODE_WEB_PORT="$PORT" "$SERVER_SCRIPT" --host "$HOST" --port "$PORT" ${SERVER_ARGS[@]+"${SERVER_ARGS[@]}"}

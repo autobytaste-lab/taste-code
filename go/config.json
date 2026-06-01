@@ -17,11 +17,6 @@
     "fileTreeMaxDepth": 5,
     "chatHistoryLimit": 80
   },
-  "sessionPersistence": {
-    "backend": "jsonl",
-    "sqlitePath": ".tastecode/sessions.sqlite",
-    "postgresDsnEnv": "TASTECODE_SESSION_DATABASE_URL"
-  },
   "knowledgeGraph": {
     "enabled": true,
     "autoBuild": false,

@@ -13,6 +13,7 @@ type TeamMonitorBroker struct {
 	sequence   int64
 	buffer     []TeamMonitorEvent
 	subs       map[int64]teamMonitorSubscription
+	listeners  map[int64]chan TeamMonitorEvent
 	nextSubID  int64
 }
 
@@ -29,6 +30,7 @@ func NewTeamMonitorBroker(bufferSize int) *TeamMonitorBroker {
 		bufferSize: bufferSize,
 		buffer:     make([]TeamMonitorEvent, 0, bufferSize),
 		subs:       make(map[int64]teamMonitorSubscription),
+		listeners:  make(map[int64]chan TeamMonitorEvent),
 	}
 }
 
@@ -59,6 +61,10 @@ func (b *TeamMonitorBroker) Publish(event TeamMonitorEvent) TeamMonitorEvent {
 			subs = append(subs, sub)
 		}
 	}
+	listeners := make([]chan TeamMonitorEvent, 0, len(b.listeners))
+	for _, ch := range b.listeners {
+		listeners = append(listeners, ch)
+	}
 	b.mu.Unlock()
 
 	for _, sub := range subs {
@@ -67,7 +73,38 @@ func (b *TeamMonitorBroker) Publish(event TeamMonitorEvent) TeamMonitorEvent {
 		default:
 		}
 	}
+	for _, ch := range listeners {
+		select {
+		case ch <- event:
+		default:
+		}
+	}
 	return event
+}
+
+func (b *TeamMonitorBroker) SubscribeAll() (<-chan TeamMonitorEvent, func()) {
+	b.mu.Lock()
+	b.nextSubID++
+	id := b.nextSubID
+	ch := make(chan TeamMonitorEvent, 32)
+	if b.listeners == nil {
+		b.listeners = make(map[int64]chan TeamMonitorEvent)
+	}
+	b.listeners[id] = ch
+	b.mu.Unlock()
+
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			b.mu.Lock()
+			if ch, ok := b.listeners[id]; ok {
+				delete(b.listeners, id)
+				close(ch)
+			}
+			b.mu.Unlock()
+		})
+	}
+	return ch, unsubscribe
 }
 
 func (b *TeamMonitorBroker) Subscribe(filter TeamMonitorFilter) (<-chan TeamMonitorEvent, func()) {

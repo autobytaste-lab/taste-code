@@ -611,6 +611,9 @@ func chatSummaryCacheFingerprint(summary persist.SessionSummary) string {
 
 // chatHistoryDTOFromSummary implements the chat history dto from summary operation.
 func chatHistoryDTOFromSummary(summary persist.SessionSummary) (chatHistoryDTO, bool) {
+	if summary.MessageCount == 0 || summary.UserMessageCount == 0 {
+		return chatHistoryDTO{}, false
+	}
 	title := chatHistorySummaryTitle(summary.Title, summary.ID)
 	preview := strings.TrimSpace(summary.Preview)
 	if title == "" {

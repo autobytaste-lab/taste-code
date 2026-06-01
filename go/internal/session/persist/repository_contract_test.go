@@ -2,11 +2,14 @@ package persist_test
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	badgerrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/badger"
 	jsonlrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
 	sqliterepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -41,11 +44,76 @@ func TestRepositoryContract(t *testing.T) {
 				return repo, func() { _ = repo.Close() }
 			},
 		},
+		{
+			name: "badger",
+			open: func(t *testing.T, workspace string) (persist.Repository, func()) {
+				t.Helper()
+				repo, err := badgerrepo.Open(filepath.Join(t.TempDir(), "badger-sessions"), workspace)
+				if err != nil {
+					t.Fatalf("badger Open: %v", err)
+				}
+				return repo, func() { _ = repo.Close() }
+			},
+		},
 	}
 	for _, factory := range factories {
 		t.Run(factory.name, func(t *testing.T) {
 			runRepositoryContract(t, factory.open)
 		})
+	}
+}
+
+func TestBadgerRepositoryConcurrentSessionWrites(t *testing.T) {
+	ctx := context.Background()
+	workspace := t.TempDir()
+	repo, err := badgerrepo.Open(filepath.Join(t.TempDir(), "badger-sessions"), workspace)
+	if err != nil {
+		t.Fatalf("badger Open: %v", err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	const sessionCount = 8
+	const messagesPerSession = 25
+	handles := make([]persist.SessionHandle, sessionCount)
+	for i := 0; i < sessionCount; i++ {
+		created, err := repo.Create(ctx, persist.CreateSessionRequest{SessionID: fmt.Sprintf("concurrent-%02d", i), WorkspaceRoot: workspace})
+		if err != nil {
+			t.Fatalf("Create session %d: %v", i, err)
+		}
+		handles[i] = created.Handle
+	}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, sessionCount*messagesPerSession)
+	for i := 0; i < sessionCount; i++ {
+		handle := handles[i]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < messagesPerSession; j++ {
+				if err := repo.AppendMessage(ctx, handle, types.NewUserText(fmt.Sprintf("%s message %02d", handle.ID, j))); err != nil {
+					errCh <- err
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		if err != nil {
+			t.Fatalf("AppendMessage: %v", err)
+		}
+	}
+
+	for _, handle := range handles {
+		loaded, err := repo.Load(ctx, persist.SessionRef{ID: handle.ID})
+		if err != nil {
+			t.Fatalf("Load %s: %v", handle.ID, err)
+		}
+		if got := len(loaded.Session.Messages); got != messagesPerSession {
+			t.Fatalf("%s message count = %d, want %d", handle.ID, got, messagesPerSession)
+		}
 	}
 }
 

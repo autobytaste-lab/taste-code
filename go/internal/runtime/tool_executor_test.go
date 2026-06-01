@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -654,6 +655,7 @@ func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
 // tool executor todo write persists and returns previous state.
 func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	exec := NewToolExecutor(baseDir)
 
 	first, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Add tool","activeForm":"Adding tool","status":"in_progress"},{"content":"Run tests","activeForm":"Running tests","status":"pending"}]}`)
@@ -673,8 +675,8 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	}
 
 	storePath := filepath.Join(baseDir, ".tastecode-todos.json")
-	if _, err := os.Stat(storePath); err != nil {
-		t.Fatalf("expected persisted todo store at %s: %v", storePath, err)
+	if _, err := os.Stat(storePath); !os.IsNotExist(err) {
+		t.Fatalf("legacy todo store should not be written when Badger is available; stat err=%v", err)
 	}
 
 	second, err := exec.Execute(context.Background(), "TodoWrite", `{"todos":[{"content":"Add tool","activeForm":"Adding tool","status":"completed"},{"content":"Run tests","activeForm":"Running tests","status":"completed"},{"content":"Verify","activeForm":"Verifying","status":"completed"}]}`)
@@ -697,9 +699,14 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	}
 
 	var persisted []todoItem
-	data, err := os.ReadFile(storePath)
+	store, err := kvstore.Open(os.Getenv(runtimeBadgerPathEnv))
 	if err != nil {
-		t.Fatalf("read persisted todo store: %v", err)
+		t.Fatalf("open test kvstore: %v", err)
+	}
+	defer store.Close()
+	data, found, err := store.Get(kvstore.SessionTodosNamespace(baseDir), kvstore.SessionTodoKey(""))
+	if err != nil || !found {
+		t.Fatalf("read persisted todos from badger found=%v err=%v", found, err)
 	}
 	if err := json.Unmarshal(data, &persisted); err != nil {
 		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
@@ -713,6 +720,7 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 // todo write can be scoped to session.
 func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	first := NewToolExecutor(baseDir).(*toolExecutor)
 	second := NewToolExecutor(baseDir).(*toolExecutor)
 	first.BindTodoSession(baseDir, "session-a", "")
@@ -725,21 +733,18 @@ func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 		t.Fatalf("second todo_write failed: %v", err)
 	}
 
-	firstPath, err := sessionpkg.TodoStorePath(baseDir, "session-a", "")
+	store, err := kvstore.Open(os.Getenv(runtimeBadgerPathEnv))
 	if err != nil {
-		t.Fatalf("first path: %v", err)
+		t.Fatalf("open test kvstore: %v", err)
 	}
-	secondPath, err := sessionpkg.TodoStorePath(baseDir, "session-b", "")
-	if err != nil {
-		t.Fatalf("second path: %v", err)
+	defer store.Close()
+	firstData, found, err := store.Get(kvstore.SessionTodosNamespace(baseDir), kvstore.SessionTodoKey("session-a"))
+	if err != nil || !found {
+		t.Fatalf("read first session todos from badger found=%v err=%v", found, err)
 	}
-	firstData, err := os.ReadFile(firstPath)
-	if err != nil {
-		t.Fatalf("read first todo store: %v", err)
-	}
-	secondData, err := os.ReadFile(secondPath)
-	if err != nil {
-		t.Fatalf("read second todo store: %v", err)
+	secondData, found, err := store.Get(kvstore.SessionTodosNamespace(baseDir), kvstore.SessionTodoKey("session-b"))
+	if err != nil || !found {
+		t.Fatalf("read second session todos from badger found=%v err=%v", found, err)
 	}
 	if strings.Contains(string(firstData), "Second session task") {
 		t.Fatalf("first session store contains second session todo: %s", firstData)
@@ -776,6 +781,7 @@ func TestToolExecutorTodoBindingPrefersSessionIDOverPath(t *testing.T) {
 // executor todo write preserves old incomplete todos.
 func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	exec := NewToolExecutor(baseDir)
 
 	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Keep old","activeForm":"Keeping old","status":"in_progress"}]}`); err != nil {
@@ -817,6 +823,7 @@ func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 // executor todo write replaces existing todo status.
 func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	exec := NewToolExecutor(baseDir)
 
 	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Update status","activeForm":"Updating status","status":"pending"}]}`); err != nil {
@@ -849,6 +856,7 @@ func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 // executor todo write accepts snake case active form.
 func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	exec := NewToolExecutor(baseDir)
 
 	output, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Port todos","active_form":"Porting todos","status":"in-progress"}]}`)

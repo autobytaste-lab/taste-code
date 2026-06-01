@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
@@ -385,6 +386,20 @@ func (s *Server) handleTodos(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, todosResponse{Todos: []todoDTO{}, Error: err.Error()})
 		return
 	}
+	chatID := strings.TrimSpace(r.URL.Query().Get("chatId"))
+	workspaceRoot := firstNonEmpty(s.requestWorkspaceRoot(r), strings.TrimSpace(s.cfg.CWD))
+	if todos, updated, source, ok, badgerErr := readTodoStoreFromBadger(workspaceRoot, firstNonEmpty(chatID, strings.TrimSpace(s.cfg.SessionID))); ok || badgerErr != nil {
+		resp := todosResponse{
+			Todos:   todos,
+			Source:  source,
+			Updated: updated,
+		}
+		if badgerErr != nil {
+			resp.Error = badgerErr.Error()
+		}
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
 	todos, updated, err := readTodoStore(path)
 	resp := todosResponse{
 		Todos:   todos,
@@ -417,6 +432,45 @@ func (s *Server) todoStorePath(chatID string, workspaceRoot string) (string, err
 // todoStorePath implements the todo store path operation.
 func todoStorePath(baseDir, sessionID, persistencePath string) (string, error) {
 	return sessionpkg.TodoStorePath(baseDir, sessionID, persistencePath)
+}
+
+func readTodoStoreFromBadger(workspaceRoot, sessionID string) ([]todoDTO, string, string, bool, error) {
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	if webUIBadgerDisabled() || workspaceRoot == "" {
+		return nil, "", "", false, nil
+	}
+	kv, source, err := openWebUITodoBadgerStore(workspaceRoot)
+	if err != nil {
+		return []todoDTO{}, "", source, false, err
+	}
+	defer kv.Close()
+	data, found, err := kv.Get(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey(sessionID))
+	if err != nil {
+		return []todoDTO{}, "", source, false, err
+	}
+	if !found {
+		return nil, "", source, false, nil
+	}
+	todos, err := parseTodoStore(data)
+	if err != nil {
+		return []todoDTO{}, "", source, true, err
+	}
+	return todos, time.Now().UTC().Format(time.RFC3339), source, true, nil
+}
+
+func openWebUITodoBadgerStore(workspaceRoot string) (*kvstore.Store, string, error) {
+	if path := strings.TrimSpace(os.Getenv("TASTECODE_BADGER_KV_PATH")); path != "" {
+		kv, err := kvstore.Open(path)
+		return kv, filepath.ToSlash(path), err
+	}
+	path := kvstore.RuntimeBadgerPath(workspaceRoot)
+	kv, err := kvstore.Open(path)
+	return kv, filepath.ToSlash(path), err
+}
+
+func webUIBadgerDisabled() bool {
+	value := strings.TrimSpace(strings.ToLower(os.Getenv("TASTECODE_BADGER_KV_DISABLE")))
+	return value == "1" || value == "true" || value == "yes" || value == "on"
 }
 
 // readTodoStore implements the read todo store operation.

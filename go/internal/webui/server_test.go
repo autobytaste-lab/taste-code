@@ -24,6 +24,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	mcpconnectpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	mcpproviderpkg "github.com/autobytaste-lab/tastecode-go/internal/mcpprovider"
@@ -917,6 +918,44 @@ func TestCloudflareForwardedAPIRequiresPairingToken(t *testing.T) {
 	}
 }
 
+// TestPublicBaseURLDoesNotForcePairingAuthOnDifferentPort verifies public URL auth
+// matching does not treat every local runtime port as the same runtime.
+func TestPublicBaseURLDoesNotForcePairingAuthOnDifferentPort(t *testing.T) {
+	t.Setenv("TASTECODE_PUBLIC_BASE_URL", "http://127.0.0.1:8765")
+	handler := NewHandler(Config{
+		Submit:    noopSubmit,
+		CWD:       t.TempDir(),
+		SessionID: "session-local-alt-port",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	req.Host = "127.0.0.1:8955"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("session status = %d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+// TestLoopbackPublicBaseURLDoesNotForcePairingAuth verifies local advertised URLs
+// are not treated as public exposure.
+func TestLoopbackPublicBaseURLDoesNotForcePairingAuth(t *testing.T) {
+	t.Setenv("TASTECODE_PUBLIC_BASE_URL", "http://127.0.0.1:8765")
+	handler := NewHandler(Config{
+		Submit:    noopSubmit,
+		CWD:       t.TempDir(),
+		SessionID: "session-loopback-public-url",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	req.Host = "127.0.0.1:8765"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("session status = %d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
 // TestRequirePairingAuthForcesAPIAuthWithoutPublicURL verifies the behavior covered by require
 // pairing auth forces api auth without public url.
 func TestRequirePairingAuthForcesAPIAuthWithoutPublicURL(t *testing.T) {
@@ -961,6 +1000,57 @@ func TestRequirePairingAuthForcesAPIAuthWithoutPublicURL(t *testing.T) {
 	handler.ServeHTTP(authorizedRec, authorizedReq)
 	if authorizedRec.Code != http.StatusOK {
 		t.Fatalf("session with token status = %d body=%s", authorizedRec.Code, authorizedRec.Body.String())
+	}
+}
+
+// TestPairedRuntimeTokenSurvivesHandlerRestart verifies paired tokens persist for
+// the advertised 30-day token lifetime instead of disappearing on runtime restart.
+func TestPairedRuntimeTokenSurvivesHandlerRestart(t *testing.T) {
+	configHome := t.TempDir()
+	first := NewHandler(Config{
+		Submit:             noopSubmit,
+		CWD:                t.TempDir(),
+		ConfigHome:         configHome,
+		RequirePairingAuth: true,
+	})
+
+	pairReq := httptest.NewRequest(http.MethodGet, "/api/pairing", nil)
+	pairRec := httptest.NewRecorder()
+	first.ServeHTTP(pairRec, pairReq)
+	if pairRec.Code != http.StatusOK {
+		t.Fatalf("pairing status = %d body=%s", pairRec.Code, pairRec.Body.String())
+	}
+	var pair pairingResponse
+	if err := json.NewDecoder(pairRec.Body).Decode(&pair); err != nil {
+		t.Fatalf("decode pair: %v", err)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/pairing/verify", strings.NewReader(`{"code":"`+pair.Code+`"}`))
+	verifyRec := httptest.NewRecorder()
+	first.ServeHTTP(verifyRec, verifyReq)
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("verify status = %d body=%s", verifyRec.Code, verifyRec.Body.String())
+	}
+	var verified pairingResponse
+	if err := json.NewDecoder(verifyRec.Body).Decode(&verified); err != nil {
+		t.Fatalf("decode verify: %v", err)
+	}
+	if verified.Token == "" {
+		t.Fatal("verified pairing token is empty")
+	}
+
+	restarted := NewHandler(Config{
+		Submit:             noopSubmit,
+		CWD:                t.TempDir(),
+		ConfigHome:         configHome,
+		RequirePairingAuth: true,
+	})
+	sessionReq := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+	sessionReq.Header.Set("Authorization", "Bearer "+verified.Token)
+	sessionRec := httptest.NewRecorder()
+	restarted.ServeHTTP(sessionRec, sessionReq)
+	if sessionRec.Code != http.StatusOK {
+		t.Fatalf("session after restart status = %d body=%s, want 200", sessionRec.Code, sessionRec.Body.String())
 	}
 }
 
@@ -6478,7 +6568,7 @@ func TestWorkforceEventsEndpointStreamsTeamMonitorEvents(t *testing.T) {
 	go func() {
 		defer close(events)
 		scanErr <- scanSSE(res.Body, func(eventName string, data string) error {
-			if eventName == "ready" {
+			if eventName == "ready" || strings.TrimSpace(data) == "" {
 				return nil
 			}
 			var event runtimepkg.TeamMonitorEvent
@@ -8078,5 +8168,110 @@ func TestSettingsResponsePrefersUserSettings(t *testing.T) {
 	}
 	if body.UserSettingsPath != filepath.ToSlash(filepath.Join(configHome, "settings.json")) {
 		t.Fatalf("UserSettingsPath = %q", body.UserSettingsPath)
+	}
+}
+
+func TestWorkforceHubWakesOnTeamMonitorEvent(t *testing.T) {
+	oldInterval := workforcePubSubInterval
+	workforcePubSubInterval = time.Hour
+	t.Cleanup(func() { workforcePubSubInterval = oldInterval })
+
+	workspaceRoot := t.TempDir()
+	broker := runtimepkg.NewTeamMonitorBroker(10)
+	var status atomic.Value
+	status.Store(&tui.BubbleREPLWorkforceEvent{})
+	server := newServer(Config{
+		Submit:            noopSubmit,
+		CWD:               workspaceRoot,
+		TeamMonitorBroker: broker,
+		WorkforceStatus: func() *tui.BubbleREPLWorkforceEvent {
+			if workforce, ok := status.Load().(*tui.BubbleREPLWorkforceEvent); ok {
+				return workforce
+			}
+			return nil
+		},
+	})
+	updates, unsubscribe := server.workforceHub.Subscribe(workspaceRoot)
+	defer unsubscribe()
+
+	status.Store(&tui.BubbleREPLWorkforceEvent{Teams: []tui.BubbleREPLTeamStatus{{TeamID: "team-live", Status: "running"}}})
+	broker.Publish(runtimepkg.TeamMonitorEvent{
+		Type:   runtimepkg.TeamMonitorEventAgentActivityChanged,
+		TeamID: "team-live",
+		Payload: map[string]any{
+			"workspace_root": workspaceRoot,
+		},
+	})
+
+	select {
+	case got := <-updates:
+		if got.Type != "workforce" || got.Workforce == nil || len(got.Workforce.Teams) != 1 || got.Workforce.Teams[0].TeamID != "team-live" {
+			t.Fatalf("unexpected workforce event: %#v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for monitor-triggered workforce event")
+	}
+}
+
+func TestTodosEndpointReadsBadgerSessionTodosForChatID(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	badgerPath := filepath.Join(t.TempDir(), "badger")
+	t.Setenv("TASTECODE_BADGER_KV_PATH", badgerPath)
+	t.Setenv("TASTECODE_BADGER_KV_DISABLE", "")
+
+	store, err := kvstore.Open(badgerPath)
+	if err != nil {
+		t.Fatalf("open badger store: %v", err)
+	}
+	defer store.Close()
+
+	activeTodos := []byte(`[
+		{"content":"Patch todo status","activeForm":"Patching todo status","status":"completed"},
+		{"content":"Verify client refresh","activeForm":"Verifying client refresh","status":"in_progress"}
+	]`)
+	otherTodos := []byte(`[{"content":"Wrong chat todo","status":"pending"}]`)
+	if err := store.Put(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey("chat-active"), activeTodos); err != nil {
+		t.Fatalf("write active badger todos: %v", err)
+	}
+	if err := store.Put(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey("other-chat"), otherTodos); err != nil {
+		t.Fatalf("write other badger todos: %v", err)
+	}
+
+	legacyPath, err := sessionpkg.TodoStorePath(workspaceRoot, "chat-active", "")
+	if err != nil {
+		t.Fatalf("legacy todo path: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
+		t.Fatalf("mkdir legacy todo dir: %v", err)
+	}
+	if err := os.WriteFile(legacyPath, []byte(`[{"content":"Stale legacy todo","status":"pending"}]`), 0o644); err != nil {
+		t.Fatalf("write stale legacy todo: %v", err)
+	}
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspaceRoot, SessionID: "server-session"})
+	req := httptest.NewRequest(http.MethodGet, "/api/todos?chatId=chat-active", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var body todosResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode todos: %v", err)
+	}
+	if body.Error != "" {
+		t.Fatalf("unexpected error: %+v", body)
+	}
+	if len(body.Todos) != 2 {
+		t.Fatalf("todos len = %d, want 2: %+v", len(body.Todos), body)
+	}
+	if body.Todos[0].Content != "Patch todo status" || body.Todos[0].Status != "completed" {
+		t.Fatalf("expected badger active todo, got: %+v", body.Todos[0])
+	}
+	if body.Todos[1].Content != "Verify client refresh" || body.Todos[1].Status != "in_progress" {
+		t.Fatalf("expected badger progress todo, got: %+v", body.Todos[1])
+	}
+	if strings.Contains(body.Source, legacyPath) {
+		t.Fatalf("source should be badger, got legacy path %q", body.Source)
 	}
 }

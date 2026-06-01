@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
@@ -202,6 +203,139 @@ func TestWorkforceEventsStreamPublishesUpdatedChildAgentActivity(t *testing.T) {
 	agent := updated.Workforce.Teams[0].Agents[0]
 	if agent.Status != "running" || len(agent.LaneEvents) != 1 || agent.LaneEvents[0].Detail != "using tool: read_file" {
 		t.Fatalf("updated agent did not include live status/activity/lane event: %#v", agent)
+	}
+}
+
+// TestWorkforceEventsStreamPublishesMonitorBrokerUpdate verifies monitor updates are
+// published immediately to the Flutter-facing workforce SSE API rather than waiting for
+// the polling interval or leaving a lane stuck in queued state.
+func TestWorkforceEventsStreamPublishesMonitorBrokerUpdate(t *testing.T) {
+	workspace := t.TempDir()
+	previousInterval := workforcePubSubInterval
+	workforcePubSubInterval = time.Hour
+	t.Cleanup(func() { workforcePubSubInterval = previousInterval })
+
+	broker := runtime.NewTeamMonitorBroker(10)
+	var mu sync.Mutex
+	status := "queued"
+	activity := "queued"
+	provider := func() *tui.BubbleREPLWorkforceEvent {
+		mu.Lock()
+		defer mu.Unlock()
+		return &tui.BubbleREPLWorkforceEvent{
+			Source: "test-provider",
+			Teams: []tui.BubbleREPLTeamStatus{{
+				TeamID:     "team-live",
+				Name:       "Live Team",
+				Status:     "running",
+				TaskCount:  1,
+				AgentCount: 1,
+				Summary:    tui.BubbleREPLTeamSummary{Running: 1},
+				Agents: []tui.BubbleREPLAgentStatus{{
+					AgentID:        "agent-builder",
+					TeamID:         "team-live",
+					Name:           "Builder",
+					Status:         status,
+					Activity:       activity,
+					Responsibility: "implement",
+					Provider:       "openai",
+					Model:          "gpt-test",
+					LaneEvents: []tui.BubbleREPLLaneEvent{{
+						Name:   "activity",
+						At:     "2026-05-26T12:00:00Z",
+						Detail: activity,
+					}},
+				}},
+			}},
+		}
+	}
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, TeamMonitorBroker: broker, WorkforceStatus: provider})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/api/workforce/events?workspaceRoot="+workspace, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	updates := make(chan streamEvent, 4)
+	errs := make(chan error, 1)
+	go func() {
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if !strings.HasPrefix(line, "data: ") {
+				continue
+			}
+			var event streamEvent
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
+				errs <- err
+				return
+			}
+			updates <- event
+		}
+		if err := scanner.Err(); err != nil {
+			errs <- err
+		}
+	}()
+
+	waitForInitial := func() {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case event := <-updates:
+				if event.Type == "workforce" {
+					return
+				}
+			case err := <-errs:
+				t.Fatalf("stream read: %v", err)
+			case <-deadline:
+				t.Fatal("timed out waiting for initial workforce event")
+			}
+		}
+	}
+	waitForInitial()
+
+	mu.Lock()
+	status = "running"
+	activity = "using tool: rg"
+	mu.Unlock()
+	broker.Publish(runtime.TeamMonitorEvent{
+		Type:    runtime.TeamMonitorEventAgentActivityChanged,
+		TeamID:  "team-live",
+		AgentID: "agent-builder",
+		Payload: map[string]any{
+			"workspace_root": workspace,
+			"activity":       "using tool: rg",
+			"status":         "running",
+		},
+	})
+
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case event := <-updates:
+			if event.Type != "workforce" || event.Workforce == nil || len(event.Workforce.Teams) == 0 || len(event.Workforce.Teams[0].Agents) == 0 {
+				continue
+			}
+			agent := event.Workforce.Teams[0].Agents[0]
+			if agent.AgentID == "agent-builder" && agent.Status == "running" && agent.Activity == "using tool: rg" && len(agent.LaneEvents) == 1 && agent.LaneEvents[0].Detail == "using tool: rg" {
+				return
+			}
+		case err := <-errs:
+			t.Fatalf("stream read: %v", err)
+		case <-deadline:
+			t.Fatal("timed out waiting for monitor broker workforce update")
+		}
 	}
 }
 

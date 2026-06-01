@@ -314,7 +314,7 @@ func newServer(cfg Config) *Server {
 		asks:             make(map[string]pendingAsk),
 		activeTurns:      make(map[string]activeTurn),
 		terminals:        make(map[string]*terminalSession),
-		pairedTokens:     make(map[string]time.Time),
+		pairedTokens:     loadPairedTokens(cfg.ConfigHome, time.Now()),
 		pluginMCPSecrets: loadPluginMCPSecrets(cfg.ConfigHome),
 		runtimeStore:     cfg.RuntimeStore,
 		pushRelay:        noopPushRelay{},
@@ -323,9 +323,34 @@ func newServer(cfg Config) *Server {
 		chatSummaryCache: make(map[chatSummaryCacheKey]cachedChatSummary),
 	}
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace, cfg.WorkforceTeamCompleted)
+	server.bridgeTeamMonitorToWorkforceHub()
 	server.superpowerHub = newSuperpowerPubSub()
 	server.rotatePairingLocked(time.Now())
 	return server
+}
+
+func (s *Server) bridgeTeamMonitorToWorkforceHub() {
+	if s == nil || s.cfg.TeamMonitorBroker == nil || s.workforceHub == nil {
+		return
+	}
+	events, _ := s.cfg.TeamMonitorBroker.SubscribeAll()
+	go func() {
+		for event := range events {
+			workspaceRoot := ""
+			if event.Payload != nil {
+				workspaceRoot, _ = event.Payload["workspace_root"].(string)
+				if strings.TrimSpace(workspaceRoot) == "" {
+					workspaceRoot, _ = event.Payload["workspace_dir"].(string)
+				}
+			}
+			if strings.TrimSpace(workspaceRoot) == "" {
+				workspaceRoot = s.cfg.CWD
+			}
+			if strings.TrimSpace(workspaceRoot) != "" {
+				s.workforceHub.Notify(workspaceRoot)
+			}
+		}
+	}()
 }
 
 type Server struct {

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
@@ -1038,22 +1039,67 @@ func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, e
 	}
 }
 
+type teamAgentLaneLauncher func(teamAgentLaunch, AgentDefaultRoute, string, string, TeamMonitorPublisher) (*tools.AgentOutput, map[string]interface{}, []string, error)
+
+var launchTeamAgentLaneFunc teamAgentLaneLauncher = launchTeamAgentLane
+
+type teamAgentLaunchResult struct {
+	agent    *tools.AgentOutput
+	summary  map[string]interface{}
+	warnings []string
+	err      error
+}
+
 // launchTeamAgentBatch implements the launch team agent batch operation.
 func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute, teamID, teamWorkspaceRoot string, publisher TeamMonitorPublisher) ([]string, []map[string]interface{}, []string) {
 	agentIDs := make([]string, 0, len(launches))
 	agents := make([]map[string]interface{}, 0, len(launches))
 	warnings := []string{}
 	logger.Default().Debug("team_create launching agent batch", "launch_count", len(launches))
-	for _, launch := range launches {
-		agent, summary, launchWarnings, err := launchTeamAgentLane(launch, defaults, teamID, teamWorkspaceRoot, publisher)
-		warnings = append(warnings, launchWarnings...)
-		if err != nil {
-			logger.Default().Error("team_create agent launch failed", err, "task_id", launch.TaskID, "name", launch.Name)
-			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
+	if len(launches) == 0 {
+		return agentIDs, agents, warnings
+	}
+
+	parallelism := DetectParallelism().AgentLaneParallelism
+	if parallelism < 1 {
+		parallelism = 1
+	}
+	if parallelism > len(launches) {
+		parallelism = len(launches)
+	}
+	logger.Default().Debug("team_create agent batch parallelism selected", "launch_count", len(launches), "parallelism", parallelism)
+
+	results := make([]teamAgentLaunchResult, len(launches))
+	sem := make(chan struct{}, parallelism)
+	var wg sync.WaitGroup
+	for i, launch := range launches {
+		i, launch := i, launch
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			agent, summary, launchWarnings, err := launchTeamAgentLaneFunc(launch, defaults, teamID, teamWorkspaceRoot, publisher)
+			results[i] = teamAgentLaunchResult{agent: agent, summary: summary, warnings: launchWarnings, err: err}
+		}()
+	}
+	wg.Wait()
+
+	for i, result := range results {
+		launch := launches[i]
+		warnings = append(warnings, result.warnings...)
+		if result.err != nil {
+			logger.Default().Error("team_create agent launch failed", result.err, "task_id", launch.TaskID, "name", launch.Name)
+			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, result.err))
 			continue
 		}
-		agentIDs = append(agentIDs, agent.AgentID)
-		agents = append(agents, summary)
+		if result.agent == nil || result.summary == nil {
+			logger.Default().Error("team_create agent launch failed", fmt.Errorf("agent launcher returned empty result"), "task_id", launch.TaskID, "name", launch.Name)
+			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: empty launch result", launch.TaskID))
+			continue
+		}
+		agentIDs = append(agentIDs, result.agent.AgentID)
+		agents = append(agents, result.summary)
 	}
 	return agentIDs, agents, warnings
 }

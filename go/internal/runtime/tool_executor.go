@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -53,6 +54,7 @@ type toolExecutor struct {
 	mcpApprovalGrants          map[string]struct{}
 	browserManager             *browsertools.Manager
 	teamMonitorPublisher       TeamMonitorPublisher
+	todoKV                     *kvstore.Store
 }
 
 type searchPromptContextKey struct{}
@@ -291,6 +293,10 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleWebSearch(ctx, input)
 	case "todo_write":
 		return t.handleTodoWrite(input)
+	case "storage_status", "storage_migrate":
+		return handleRuntimeStorageStatusTool(t.baseDir, input)
+	case "storage_doctor":
+		return handleRuntimeStorageDoctorTool(t.baseDir, input)
 	case "skill":
 		return t.handleSkill(input)
 	case "tool_search":
@@ -1356,7 +1362,8 @@ func (t *toolExecutor) handleTodoWrite(input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return executeTodoWriteAtPath(storePath, input)
+	workspaceRoot, sessionID := t.todoPersistenceScope()
+	return t.executeTodoWrite(storePath, workspaceRoot, sessionID, input)
 }
 
 // executeTodoWrite implements the execute todo write operation.
@@ -1594,6 +1601,7 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 	}
 	if params.Tool == "__list_tools" || params.Tool == "list_tools" {
 		report := t.mcpManager.DiscoverToolsBestEffort(ctx)
+		publishManagedMcpDiscoveryToDefaultRegistry(report)
 		tools := make([]map[string]interface{}, 0, len(report.Tools))
 		for _, tool := range report.Tools {
 			if params.Server != "" && tool.ServerName != params.Server {
@@ -1626,6 +1634,48 @@ func (t *toolExecutor) handleMcpTool(ctx context.Context, input string) (string,
 		return "", err
 	}
 	return toJSON(result)
+}
+
+func publishManagedMcpDiscoveryToDefaultRegistry(report *mcppkg.McpToolDiscoveryReport) {
+	if report == nil {
+		return
+	}
+	byServer := make(map[string][]McpToolInfo)
+	for _, tool := range report.Tools {
+		serverName := strings.TrimSpace(tool.ServerName)
+		if serverName == "" {
+			continue
+		}
+		var schema json.RawMessage
+		if tool.Tool.InputSchema != nil {
+			if data, err := json.Marshal(tool.Tool.InputSchema); err == nil {
+				schema = json.RawMessage(data)
+			}
+		}
+		byServer[serverName] = append(byServer[serverName], McpToolInfo{
+			Name:        strings.TrimSpace(tool.RawName),
+			Description: stringPtrTrimEmpty(tool.Tool.Description),
+			InputSchema: schema,
+		})
+	}
+	for serverName, tools := range byServer {
+		defaultMcpRegistry.RegisterServer(serverName, McpConnected, tools, nil, nil)
+	}
+	for _, failure := range report.FailedServers {
+		serverName := strings.TrimSpace(failure.ServerName)
+		if serverName == "" {
+			continue
+		}
+		defaultMcpRegistry.RegisterServer(serverName, McpError, nil, nil, nil)
+	}
+}
+
+func stringPtrTrimEmpty(value string) *string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 // toolExecutor.resolveMcpServerName implements the resolve mcp server name operation for the
@@ -1714,6 +1764,43 @@ func todoStorePath(baseDir string) (string, error) {
 	return sessionpkg.TodoStorePath(baseDir, "", "")
 }
 
+func scopedTodoStorePath(workspaceRoot, sessionID, persistencePath string) (string, error) {
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	if workspaceRoot == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		workspaceRoot = cwd
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		sessionID = todoSessionIDFromPath(persistencePath)
+	}
+	if sessionID == "" {
+		return filepath.Join(workspaceRoot, ".tastecode-todos.json"), nil
+	}
+	return filepath.Join(workspaceRoot, ".tastecode", "todos", sanitizeTodoStoreSessionID(sessionID), "tastecode-todos.json"), nil
+}
+
+func sanitizeTodoStoreSessionID(sessionID string) string {
+	sessionID = strings.TrimSpace(sessionID)
+	var builder strings.Builder
+	for _, r := range sessionID {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			builder.WriteRune(r)
+		default:
+			builder.WriteByte('_')
+		}
+	}
+	safe := strings.TrimSpace(builder.String())
+	if safe == "" || safe == "." || safe == ".." {
+		return "session"
+	}
+	return safe
+}
+
 // toolExecutor.todoStorePath implements the todo store path operation for the toolExecutor receiver.
 func (t *toolExecutor) todoStorePath() (string, error) {
 	if t == nil {
@@ -1723,7 +1810,210 @@ func (t *toolExecutor) todoStorePath() (string, error) {
 	if baseDir == "" {
 		baseDir = t.baseDir
 	}
-	return sessionpkg.TodoStorePath(baseDir, t.todoSessionID, t.todoSessionPath)
+	return scopedTodoStorePath(baseDir, t.todoSessionID, t.todoSessionPath)
+}
+
+func (t *toolExecutor) todoPersistenceScope() (string, string) {
+	if t == nil {
+		return "", ""
+	}
+	workspaceRoot := strings.TrimSpace(t.todoBaseDir)
+	if workspaceRoot == "" {
+		workspaceRoot = strings.TrimSpace(t.baseDir)
+	}
+	if workspaceRoot == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			workspaceRoot = cwd
+		}
+	}
+	sessionID := strings.TrimSpace(t.todoSessionID)
+	if sessionID == "" {
+		sessionID = todoSessionIDFromPath(t.todoSessionPath)
+	}
+	return workspaceRoot, sessionID
+}
+
+func todoSessionIDFromPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	base := filepath.Base(path)
+	if ext := filepath.Ext(base); ext != "" {
+		base = strings.TrimSuffix(base, ext)
+	}
+	return strings.TrimSpace(base)
+}
+
+func (t *toolExecutor) executeTodoWrite(storePath, workspaceRoot, sessionID, input string) (string, error) {
+	if badgerDisabled() || strings.TrimSpace(workspaceRoot) == "" {
+		return executeTodoWriteAtPath(storePath, input)
+	}
+	if t != nil && t.todoKV != nil {
+		return executeTodoWriteWithStore(storePath, workspaceRoot, sessionID, input, t.todoKV)
+	}
+	kv, err := t.todoKVStoreForWorkspace(workspaceRoot)
+	if err != nil || kv == nil {
+		return executeTodoWriteAtPath(storePath, input)
+	}
+	defer kv.Close()
+	return executeTodoWriteWithStore(storePath, workspaceRoot, sessionID, input, kv)
+}
+
+func (t *toolExecutor) todoKVStore() (*kvstore.Store, error) {
+	workspaceRoot := ""
+	if t != nil {
+		workspaceRoot = strings.TrimSpace(t.todoBaseDir)
+		if workspaceRoot == "" {
+			workspaceRoot = strings.TrimSpace(t.baseDir)
+		}
+	}
+	return t.todoKVStoreForWorkspace(workspaceRoot)
+}
+
+func (t *toolExecutor) todoKVStoreForWorkspace(workspaceRoot string) (*kvstore.Store, error) {
+	if badgerDisabled() {
+		return nil, fmt.Errorf("badger kv disabled")
+	}
+	if t != nil && t.todoKV != nil {
+		return t.todoKV, nil
+	}
+	if path := strings.TrimSpace(os.Getenv(runtimeBadgerPathEnv)); path != "" {
+		return kvstore.Open(path)
+	}
+	workspaceRoot = strings.TrimSpace(workspaceRoot)
+	if workspaceRoot == "" {
+		return nil, fmt.Errorf("workspace root is required for todo badger store")
+	}
+	return kvstore.Open(kvstore.RuntimeBadgerPath(workspaceRoot))
+}
+
+// executeTodoWriteWithStore implements TodoWrite using Badger as canonical
+// storage, with lazy migration from the legacy JSON file.
+func executeTodoWriteWithStore(storePath, workspaceRoot, sessionID, input string, kv *kvstore.Store) (string, error) {
+	var params struct {
+		Todos []todoItem `json:"todos"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid TodoWrite input: %w", err)
+	}
+	if len(params.Todos) == 0 {
+		return "", fmt.Errorf("todos must not be empty")
+	}
+	for _, todo := range params.Todos {
+		if strings.TrimSpace(todo.Content) == "" {
+			return "", fmt.Errorf("todo content must not be empty")
+		}
+		if strings.TrimSpace(todo.ActiveForm) == "" {
+			return "", fmt.Errorf("todo activeForm must not be empty")
+		}
+	}
+
+	oldTodos := readPersistedTodosFromBadgerOrMigrate(storePath, workspaceRoot, sessionID, kv)
+	incomingContents := make(map[string]struct{})
+	for _, todo := range params.Todos {
+		incomingContents[todoMergeKey(todo.Content)] = struct{}{}
+	}
+
+	persisted := append([]todoItem{}, params.Todos...)
+	for _, oldTodo := range oldTodos {
+		if _, replaced := incomingContents[todoMergeKey(oldTodo.Content)]; !replaced {
+			persisted = append(persisted, oldTodo)
+		}
+	}
+
+	if err := writePersistedTodosToBadger(workspaceRoot, sessionID, kv, persisted); err != nil {
+		return "", err
+	}
+
+	output := todoWriteOutput{OldTodos: oldTodos, NewTodos: params.Todos}
+	applyTodoVerificationNudge(&output, params.Todos)
+	return toJSON(output)
+}
+
+func readPersistedTodosFromBadgerOrMigrate(storePath, workspaceRoot, sessionID string, kv *kvstore.Store) []todoItem {
+	if kv == nil {
+		return readPersistedTodos(storePath)
+	}
+	data, found, err := kv.Get(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey(sessionID))
+	if err == nil && found {
+		var todos []todoItem
+		if json.Unmarshal(data, &todos) == nil {
+			return todos
+		}
+	}
+	markerFound := false
+	if _, found, err := kv.Get(runtimeMigrationNamespace, kvstore.SessionTodosMigrationMarkerKey(workspaceRoot, sessionID)); err == nil {
+		markerFound = found
+	}
+	if markerFound {
+		return nil
+	}
+	legacyTodos := readPersistedTodos(storePath)
+	if len(legacyTodos) == 0 {
+		_ = writeSessionTodosMigrationMarker(storePath, workspaceRoot, sessionID, kv, 0)
+		return nil
+	}
+	if err := writePersistedTodosToBadger(workspaceRoot, sessionID, kv, legacyTodos); err != nil {
+		return legacyTodos
+	}
+	_ = writeSessionTodosMigrationMarker(storePath, workspaceRoot, sessionID, kv, len(legacyTodos))
+	return legacyTodos
+}
+
+func writePersistedTodosToBadger(workspaceRoot, sessionID string, kv *kvstore.Store, todos []todoItem) error {
+	data, err := json.MarshalIndent(todos, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := kv.Put(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey(sessionID), data); err != nil {
+		return fmt.Errorf("write session todos to badger: %w", err)
+	}
+	return nil
+}
+
+func writeSessionTodosMigrationMarker(storePath, workspaceRoot, sessionID string, kv *kvstore.Store, records int) error {
+	if kv == nil {
+		return nil
+	}
+	marker := runtimeMigrationMarker{
+		SourcePath: storePath,
+		Version:    runtimeMigrationVersion,
+		MigratedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Records:    records,
+	}
+	data, err := json.Marshal(marker)
+	if err != nil {
+		return err
+	}
+	return kv.Put(runtimeMigrationNamespace, kvstore.SessionTodosMigrationMarkerKey(workspaceRoot, sessionID), data)
+}
+
+func applyTodoVerificationNudge(output *todoWriteOutput, todos []todoItem) {
+	if output == nil {
+		return
+	}
+	allDone := true
+	for _, todo := range todos {
+		if todo.Status != "completed" {
+			allDone = false
+			break
+		}
+	}
+	if allDone && len(todos) >= 3 {
+		hasVerify := false
+		for _, todo := range todos {
+			if strings.Contains(strings.ToLower(todo.Content), "verif") {
+				hasVerify = true
+				break
+			}
+		}
+		if !hasVerify {
+			v := true
+			output.VerificationNudge = &v
+		}
+	}
 }
 
 // readPersistedTodos implements the read persisted todos operation.

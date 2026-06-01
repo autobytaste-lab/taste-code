@@ -1407,6 +1407,9 @@ func (r *ConversationRuntime) apiToolDefinitionsForSend() ([]api.ToolDef, error)
 		return nil, nil
 	}
 	if r.pluginToolProvider == nil {
+		if _, dynamicRuntimeTools := r.toolExecutor.(RuntimeToolDefinitionProvider); dynamicRuntimeTools {
+			return r.buildAPIToolDefinitionsForSend(r.pluginTools)
+		}
 		key := r.staticToolDefinitionCacheKey()
 		r.mu.Lock()
 		if key != "" && key == r.toolDefinitionCacheKey && r.toolDefinitionCache != nil {
@@ -1440,14 +1443,27 @@ func (r *ConversationRuntime) buildAPIToolDefinitionsForSend(pluginTools []Plugi
 		}
 		registry = withPlugins
 	}
-	allowedTools, err := registry.NormalizeAllowedTools(r.providerContextAllowedToolNames(pluginTools))
+	if provider, ok := r.toolExecutor.(RuntimeToolDefinitionProvider); ok {
+		runtimeTools, err := provider.RuntimeToolDefinitions(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		if len(runtimeTools) > 0 {
+			withRuntime, err := registry.WithRuntimeTools(runtimeTools)
+			if err != nil {
+				return nil, err
+			}
+			registry = withRuntime
+		}
+	}
+	allowedTools, err := registry.NormalizeAllowedTools(r.providerContextAllowedToolNames(pluginTools, registry.runtimeTools))
 	if err != nil {
 		return nil, err
 	}
 	return apiToolDefinitions(filterHostCompatibleToolDefinitions(registry.Definitions(allowedTools))), nil
 }
 
-func (r *ConversationRuntime) providerContextAllowedToolNames(pluginTools []PluginTool) []string {
+func (r *ConversationRuntime) providerContextAllowedToolNames(pluginTools []PluginTool, runtimeTools []RuntimeToolDefinition) []string {
 	if r == nil || len(r.allowedTools) > 0 {
 		return r.allowedTools
 	}
@@ -1456,6 +1472,11 @@ func (r *ConversationRuntime) providerContextAllowedToolNames(pluginTools []Plug
 		def := tool.Definition()
 		if strings.TrimSpace(def.Name) != "" {
 			names = append(names, def.Name)
+		}
+	}
+	for _, tool := range runtimeTools {
+		if strings.TrimSpace(tool.Name) != "" {
+			names = append(names, tool.Name)
 		}
 	}
 	return names

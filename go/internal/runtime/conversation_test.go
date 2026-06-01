@@ -17,6 +17,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -550,6 +551,7 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 // behavior covered by run turn auto continues progress only local chat after session auto
 // compaction.
 func TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction(t *testing.T) {
+	t.Setenv(llmContextCapsulesEnvVar, "0")
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		idx := requests.Add(1)
@@ -751,6 +753,7 @@ func TestCompactPersistedSessionHistoryMessagesIsIdempotent(t *testing.T) {
 // binding uses logical session id.
 func TestRuntimeTodoBindingUsesLogicalSessionID(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	sess := session.New().WithWorkspaceRoot(baseDir)
 	sess.WithPersistencePath(filepath.Join(baseDir, ".tastecode", "sessions", "hash", "path-derived.jsonl"))
 	exec := NewToolExecutor(baseDir).(*toolExecutor)
@@ -1032,6 +1035,52 @@ func TestRuntimeDefaultToolDefinitionsUseCompactCoreSet(t *testing.T) {
 	if len(tools) >= len(mvpToolSpecs()) {
 		t.Fatalf("default tool set size = %d, want smaller than all built-ins %d", len(tools), len(mvpToolSpecs()))
 	}
+}
+
+func TestRuntimeDefaultToolDefinitionsRefreshRuntimeTools(t *testing.T) {
+	desc := "dynamic MCP tool"
+	executor := &refreshingRuntimeDefinitionToolExecutor{
+		definitions: [][]RuntimeToolDefinition{
+			{{
+				Name:               "mcp_first_tool",
+				Description:        &desc,
+				InputSchema:        map[string]interface{}{"type": "object", "properties": map[string]interface{}{}},
+				RequiredPermission: PermissionReadOnly,
+			}},
+			{{
+				Name:               "mcp_second_tool",
+				Description:        &desc,
+				InputSchema:        map[string]interface{}{"type": "object", "properties": map[string]interface{}{}},
+				RequiredPermission: PermissionReadOnly,
+			}},
+		},
+	}
+	rt := New(session.New(), newConversationTestClient(t, "http://127.0.0.1"), WithToolExecutor(executor))
+
+	first, err := rt.apiToolDefinitionsForSend()
+	if err != nil {
+		t.Fatalf("first apiToolDefinitionsForSend: %v", err)
+	}
+	if !apiToolDefinitionsContain(first, "mcp_first_tool") {
+		t.Fatalf("first default tool set missing first runtime tool; tools=%v", first)
+	}
+
+	second, err := rt.apiToolDefinitionsForSend()
+	if err != nil {
+		t.Fatalf("second apiToolDefinitionsForSend: %v", err)
+	}
+	if !apiToolDefinitionsContain(second, "mcp_second_tool") {
+		t.Fatalf("second default tool set missing refreshed runtime tool; tools=%v", second)
+	}
+}
+
+func apiToolDefinitionsContain(tools []api.ToolDef, name string) bool {
+	for _, tool := range tools {
+		if tool.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // TestRunTurnFiltersHostIncompatibleTools verifies the behavior covered by run turn filters
@@ -1821,6 +1870,7 @@ func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
 	defer server.Close()
 
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	sess := session.New().WithWorkspaceRoot(baseDir)
 	rt := New(sess, newConversationTestClient(t, server.URL), WithToolExecutor(NewToolExecutor(baseDir)), WithMaxIterations(3))
 	var streamedToolResults []types.AssistantEvent
@@ -1840,13 +1890,14 @@ func TestRunTurnTodoWritePersistsInputFromContentBlockStart(t *testing.T) {
 		t.Fatalf("streamed todo result missing formatted output: %+v", streamedToolResults)
 	}
 
-	storePath, err := session.TodoStorePath(baseDir, sess.SessionID, sess.PersistencePath())
+	store, err := kvstore.Open(os.Getenv(runtimeBadgerPathEnv))
 	if err != nil {
-		t.Fatalf("todo store path: %v", err)
+		t.Fatalf("open test kvstore: %v", err)
 	}
-	data, err := os.ReadFile(storePath)
-	if err != nil {
-		t.Fatalf("expected persisted todo store: %v", err)
+	defer store.Close()
+	data, found, err := store.Get(kvstore.SessionTodosNamespace(baseDir), kvstore.SessionTodoKey(sess.SessionID))
+	if err != nil || !found {
+		t.Fatalf("expected persisted todo store in badger found=%v err=%v", found, err)
 	}
 	if !strings.Contains(string(data), "Display todos in TUI") || !strings.Contains(string(data), "Persist todo store") {
 		t.Fatalf("persisted todo store missing expected todos: %s", data)
@@ -2482,6 +2533,26 @@ type fakeToolExecutor struct {
 // fakeToolExecutor.Execute implements the execute operation for the fakeToolExecutor receiver.
 func (e fakeToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	return e.output, e.err
+}
+
+type refreshingRuntimeDefinitionToolExecutor struct {
+	fakeToolExecutor
+	definitions [][]RuntimeToolDefinition
+	index       atomic.Int32
+}
+
+func (e *refreshingRuntimeDefinitionToolExecutor) RuntimeToolDefinitions(ctx context.Context) ([]RuntimeToolDefinition, error) {
+	i := int(e.index.Add(1)) - 1
+	if i < 0 {
+		i = 0
+	}
+	if i >= len(e.definitions) {
+		i = len(e.definitions) - 1
+	}
+	if i < 0 {
+		return nil, nil
+	}
+	return e.definitions[i], nil
 }
 
 type sequenceToolExecutor struct {
