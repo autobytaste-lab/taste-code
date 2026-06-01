@@ -209,6 +209,43 @@ function Resolve-VSInstaller {
   return $null
 }
 
+function Resolve-VSWhere {
+  $Candidates = @(
+    "$env:ProgramFiles(x86)\Microsoft Visual Studio\Installer\vswhere.exe",
+    "$env:ProgramFiles\Microsoft Visual Studio\Installer\vswhere.exe"
+  )
+  foreach ($Candidate in $Candidates) {
+    if (-not [string]::IsNullOrWhiteSpace($Candidate) -and (Test-Path $Candidate)) {
+      return $Candidate
+    }
+  }
+  $Command = Get-Command vswhere.exe -ErrorAction SilentlyContinue
+  if ($Command) { return $Command.Source }
+  return $null
+}
+
+function Resolve-VSInstallPath {
+  $VSWhere = Resolve-VSWhere
+  if ($VSWhere) {
+    $Path = (& $VSWhere -latest -products * -property installationPath 2>$null | Select-Object -First 1)
+    if (-not [string]::IsNullOrWhiteSpace($Path) -and (Test-Path $Path)) { return $Path }
+  }
+
+  $Candidates = @(
+    "$env:ProgramFiles(x86)\Microsoft Visual Studio\2022\BuildTools",
+    "$env:ProgramFiles\Microsoft Visual Studio\2022\BuildTools",
+    "$env:ProgramFiles\Microsoft Visual Studio\2022\Community",
+    "$env:ProgramFiles\Microsoft Visual Studio\2022\Professional",
+    "$env:ProgramFiles\Microsoft Visual Studio\2022\Enterprise"
+  )
+  foreach ($Candidate in $Candidates) {
+    if (-not [string]::IsNullOrWhiteSpace($Candidate) -and (Test-Path $Candidate)) {
+      return $Candidate
+    }
+  }
+  return $null
+}
+
 function Install-VSBuildToolsCpp {
   $WingetExitCode = 0
   if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
