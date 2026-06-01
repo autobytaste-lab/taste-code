@@ -194,16 +194,52 @@ Alternative: run PowerShell as Administrator.
 '@
 }
 
+function Install-VSBuildToolsCpp {
+  if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+    throw 'Visual Studio C++ Build Tools are required and winget.exe is not available. Install "Desktop development with C++" from Visual Studio Installer, then open "Developer PowerShell for VS 2022" and rerun this script.'
+  }
+
+  Write-Host '==> Installing Visual Studio 2022 Build Tools with Desktop development with C++ workload'
+  winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --accept-package-agreements --accept-source-agreements --override '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+  if ($LASTEXITCODE -ne 0) {
+    throw "winget failed to install Visual Studio Build Tools with exit code $LASTEXITCODE. Install 'Desktop development with C++' from Visual Studio Installer, then open 'Developer PowerShell for VS 2022' and rerun this script."
+  }
+}
+
+function Require-MSVCCompiler {
+  if ($env:OS -ne 'Windows_NT') { return }
+  if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
+
+  if ($InstallMissingDeps) {
+    Install-VSBuildToolsCpp
+    if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
+    throw @'
+Visual Studio C++ Build Tools were installed, but this PowerShell session does not have cl.exe on PATH yet.
+
+Open a new "Developer PowerShell for VS 2022" or "x64 Native Tools Command Prompt for VS 2022", then rerun:
+  .\scripts\build_windows_desktop_release.ps1
+'@
+  }
+
+  throw @'
+Flutter Windows release builds require the Microsoft Visual C++ compiler, but cl.exe was not found on PATH.
+
+Install Visual Studio 2022 Build Tools with the "Desktop development with C++" workload:
+  winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --override "--wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+
+Then open one of these shells and rerun this script:
+  Developer PowerShell for VS 2022
+  x64 Native Tools Command Prompt for VS 2022
+
+Or let this script install the Build Tools workload:
+  .\scripts\build_windows_desktop_release.ps1 -InstallMissingDeps
+'@
+}
+
 $GoExe = Require-ResolvedCommand 'Go' ${function:Resolve-GoCommand} 'GoLang.Go' 'Install Go and ensure go.exe is on PATH.'
 $FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} @('Google.Flutter', 'Flutter.Flutter') 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
 Require-WindowsSymlinkSupport
-
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-  Write-Warning @'
-cl.exe is not on PATH. That is okay for the TasteCode Go runtime build because this script disables CGO, but Flutter still requires Visual Studio C++ Build Tools.
-If Flutter fails later, install "Desktop development with C++" from Visual Studio Installer and run this script from "Developer PowerShell for VS 2022" or "x64 Native Tools Command Prompt for VS 2022".
-'@
-}
+Require-MSVCCompiler
 
 $RuntimeDir = Join-Path $FlutterApp 'windows\runner\resources\tastecode-runtime'
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
