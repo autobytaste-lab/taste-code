@@ -154,3 +154,23 @@ type SearchHit struct {
 	Excerpt       string  `json:"excerpt,omitempty"`
 	Score         float64 `json:"score"`
 }
+
+type SearchOutput struct {
+	Query    string      `json:"query"`
+	Results  []SearchHit `json:"results"`
+	Count    int         `json:"count"`
+	Warnings []string    `json:"warnings,omitempty"`
+}
+
+type ArchitectureOutput struct {
+	Repos []RepoArchitecture `json:"repos"`
+}
+
+type RepoArchitecture struct {
+	RepoID        string         `json:"repo_id"`
+	RepoName      string         `json:"repo_name"`
+	Languages     map[string]int `json:"languages"`
+	FileCount     int            `json:"file_count"`
+	NodeCount     int            `json:"node_count"`
+	DocumentCount int            `json:"document_count"`
+}

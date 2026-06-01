@@ -196,13 +196,14 @@ func (s *Shard) Search(query string, opts SearchOptions) ([]SearchHit, error) {
 		limit = 20
 	}
 
+	ftsQuery := normalizeFTSQuery(query)
 	hits := make([]SearchHit, 0, limit)
 	nodeRows, err := s.db.Query(`
 SELECT kind, name, qualified_name, path, language, 0, 0, signature, bm25(nodes_fts) AS score
 FROM nodes_fts
 WHERE nodes_fts MATCH ?
 ORDER BY score
-LIMIT ?`, query, limit)
+LIMIT ?`, ftsQuery, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +227,7 @@ SELECT kind, title, qualified_name, path, '', 0, 0, text_excerpt, bm25(docs_fts)
 FROM docs_fts
 WHERE docs_fts MATCH ?
 ORDER BY score
-LIMIT ?`, query, limit-len(hits))
+LIMIT ?`, ftsQuery, limit-len(hits))
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +243,14 @@ LIMIT ?`, query, limit-len(hits))
 		return nil, err
 	}
 	return hits, nil
+}
+
+func normalizeFTSQuery(query string) string {
+	fields := strings.Fields(query)
+	if len(fields) == 1 && !strings.ContainsAny(fields[0], "*\"()") {
+		return fields[0] + "*"
+	}
+	return query
 }
 
 func boolInt(value bool) int {
