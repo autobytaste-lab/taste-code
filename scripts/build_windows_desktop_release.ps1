@@ -246,6 +246,31 @@ function Resolve-VSInstallPath {
   return $null
 }
 
+function Import-VSDevEnvironment {
+  if ($env:OS -ne 'Windows_NT') { return $false }
+
+  $VSInstallPath = Resolve-VSInstallPath
+  if ([string]::IsNullOrWhiteSpace($VSInstallPath)) { return $false }
+
+  $VSDevCmd = Join-Path $VSInstallPath 'Common7\Tools\VsDevCmd.bat'
+  if (-not (Test-Path $VSDevCmd)) { return $false }
+
+  $VSArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
+  Write-Host "==> Loading Visual Studio compiler environment from $VSDevCmd"
+  $EnvironmentLines = cmd.exe /s /c "`"$VSDevCmd`" -arch=$VSArch -host_arch=amd64 >nul && set"
+  if ($LASTEXITCODE -ne 0) { return $false }
+
+  foreach ($Line in $EnvironmentLines) {
+    $Separator = $Line.IndexOf('=')
+    if ($Separator -le 0) { continue }
+    $Name = $Line.Substring(0, $Separator)
+    $Value = $Line.Substring($Separator + 1)
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+  }
+
+  return [bool](Get-Command cl.exe -ErrorAction SilentlyContinue)
+}
+
 function Install-VSBuildToolsCpp {
   $WingetExitCode = 0
   if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
@@ -278,12 +303,14 @@ function Install-VSBuildToolsCpp {
 function Require-MSVCCompiler {
   if ($env:OS -ne 'Windows_NT') { return }
   if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
+  if (Import-VSDevEnvironment) { return }
 
   if ($InstallMissingDeps) {
     Install-VSBuildToolsCpp
     if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
+    if (Import-VSDevEnvironment) { return }
     throw @'
-Visual Studio C++ Build Tools were installed, but this PowerShell session does not have cl.exe on PATH yet.
+Visual Studio C++ Build Tools were installed or modified, but this PowerShell session still cannot find cl.exe.
 
 Open a new "Developer PowerShell for VS 2022" or "x64 Native Tools Command Prompt for VS 2022", then rerun:
   .\scripts\build_windows_desktop_release.ps1
