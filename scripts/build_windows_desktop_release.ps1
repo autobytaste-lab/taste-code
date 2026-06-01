@@ -2,7 +2,12 @@ Param(
   [ValidateSet('x64','arm64')]
   [string]$Arch = 'x64',
   [switch]$SkipInstaller,
-  [string]$OutputDir
+  [switch]$InstallMissingDeps,
+  [string]$InnoSetupPath,
+  [string]$OutputDir,
+  [string]$Publisher = 'TasteCode',
+  [string]$AppName = 'TasteCode',
+  [string]$AppExeName = 'tastecode_ui.exe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +24,7 @@ $GoArch = switch ($Arch) {
   'x64' { 'amd64' }
   'arm64' { 'arm64' }
 }
+$InnoPackageId = 'JRSoftware.InnoSetup'
 
 $VersionLine = Select-String -Path (Join-Path $FlutterApp 'pubspec.yaml') -Pattern '^version:\s*(\S+)' | Select-Object -First 1
 $Version = if ($VersionLine) { $VersionLine.Matches[0].Groups[1].Value.Split('+')[0] } else { 'dev' }
@@ -27,14 +33,137 @@ $InnoArch = switch ($Arch) {
   'arm64' { 'arm64' }
 }
 
-function Require-Command([string]$Name, [string]$InstallHint) {
-  if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
-    throw "$Name is required. $InstallHint"
+function Get-CommandPath([string]$Name) {
+  $Command = Get-Command $Name -ErrorAction SilentlyContinue
+  if ($Command) { return $Command.Source }
+  return $null
+}
+
+function Resolve-GoCommand {
+  $Command = Get-CommandPath 'go.exe'
+  if ($Command) { return $Command }
+
+  $Candidates = @(
+    "$env:ProgramFiles\Go\bin\go.exe",
+    "${env:ProgramFiles(x86)}\Go\bin\go.exe",
+    "$env:LocalAppData\Programs\Go\bin\go.exe"
+  )
+  foreach ($Candidate in $Candidates) {
+    if (-not [string]::IsNullOrWhiteSpace($Candidate) -and (Test-Path $Candidate)) {
+      return $Candidate
+    }
+  }
+
+  return $null
+}
+
+function Resolve-FlutterCommand {
+  $Command = Get-CommandPath 'flutter.bat'
+  if ($Command) { return $Command }
+  $Command = Get-CommandPath 'flutter.exe'
+  if ($Command) { return $Command }
+  $Command = Get-CommandPath 'flutter'
+  if ($Command) { return $Command }
+  return $null
+}
+
+function Install-WithWinget([string]$PackageId, [string]$Name) {
+  if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+    throw "$Name is required and winget.exe is not available. Install $Name manually, then open a new PowerShell window and rerun this script."
+  }
+
+  Write-Host "==> Installing $Name with winget ($PackageId)"
+  winget install --id $PackageId --exact --source winget --accept-package-agreements --accept-source-agreements
+  if ($LASTEXITCODE -ne 0) {
+    throw "winget failed to install $Name. Install it manually, then open a new PowerShell window and rerun this script."
   }
 }
 
-Require-Command go 'Install Go and ensure go.exe is on PATH.'
-Require-Command flutter 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
+function Require-ResolvedCommand([string]$Name, [scriptblock]$Resolver, [string]$WingetPackageId, [string]$InstallHint) {
+  $Resolved = & $Resolver
+  if ($Resolved) { return $Resolved }
+
+  if ($InstallMissingDeps) {
+    Install-WithWinget $WingetPackageId $Name
+    $Resolved = & $Resolver
+    if ($Resolved) { return $Resolved }
+    throw "$Name was installed, but this PowerShell session does not see it yet. Open a new PowerShell window and rerun this script."
+  }
+
+  throw @"
+$Name is required. $InstallHint
+
+Fast install option:
+  winget install --id $WingetPackageId --exact --source winget
+
+After installing, close and reopen PowerShell so PATH refreshes, then rerun:
+  .\scripts\build_windows_desktop_release.ps1
+
+Or rerun this script with:
+  .\scripts\build_windows_desktop_release.ps1 -InstallMissingDeps
+"@
+}
+
+function Escape-InnoString([string]$Value) {
+  return $Value.Replace('\', '\\').Replace('"', '""')
+}
+
+function Resolve-InnoSetupCompiler([string]$ExplicitPath) {
+  if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
+    if (Test-Path $ExplicitPath) { return (Resolve-Path $ExplicitPath).Path }
+    throw "Inno Setup compiler was not found at -InnoSetupPath '$ExplicitPath'."
+  }
+
+  $Command = Get-Command iscc.exe -ErrorAction SilentlyContinue
+  if ($Command) { return $Command.Source }
+
+  $Candidates = @(
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+  )
+  foreach ($Candidate in $Candidates) {
+    if (-not [string]::IsNullOrWhiteSpace($Candidate) -and (Test-Path $Candidate)) {
+      return $Candidate
+    }
+  }
+
+  return $null
+}
+
+function Require-InnoSetupCompiler([string]$ExplicitPath) {
+  $Resolved = Resolve-InnoSetupCompiler $ExplicitPath
+  if ($Resolved) { return $Resolved }
+
+  if ($InstallMissingDeps) {
+    Install-WithWinget $InnoPackageId 'Inno Setup'
+    $Resolved = Resolve-InnoSetupCompiler $ExplicitPath
+    if ($Resolved) { return $Resolved }
+    throw 'Inno Setup was installed, but this PowerShell session does not see ISCC.exe yet. Open a new PowerShell window and rerun this script.'
+  }
+
+  throw @"
+Inno Setup 6 is required to build the one-click Windows installer.
+
+Fast install option:
+  winget install --id $InnoPackageId --exact --source winget
+
+After installing, close and reopen PowerShell so PATH refreshes, then rerun:
+  .\scripts\build_windows_desktop_release.ps1
+
+Or build the portable zip only:
+  .\scripts\build_windows_desktop_release.ps1 -SkipInstaller
+"@
+}
+
+$GoExe = Require-ResolvedCommand 'Go' ${function:Resolve-GoCommand} 'GoLang.Go' 'Install Go and ensure go.exe is on PATH.'
+$FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} 'Flutter.Flutter' 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
+
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+  Write-Warning @'
+cl.exe is not on PATH. That is okay for the TasteCode Go runtime build because this script disables CGO, but Flutter still requires Visual Studio C++ Build Tools.
+If Flutter fails later, install "Desktop development with C++" from Visual Studio Installer and run this script from "Developer PowerShell for VS 2022" or "x64 Native Tools Command Prompt for VS 2022".
+'@
+}
 
 $RuntimeDir = Join-Path $FlutterApp 'windows\runner\resources\tastecode-runtime'
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
@@ -45,8 +174,10 @@ Push-Location $GoApp
 try {
   $env:GOOS = 'windows'
   $env:GOARCH = $GoArch
-  $env:CGO_ENABLED = '1'
-  go build -trimpath -ldflags='-s -w' -o $RuntimeExe .\cmd\tastecode
+  # Keep the runtime build independent from MSVC/cl.exe. The TasteCode Go
+  # runtime does not use cgo, so a pure-Go Windows executable is sufficient.
+  $env:CGO_ENABLED = '0'
+  & $GoExe build -trimpath -ldflags='-s -w' -o $RuntimeExe .\cmd\tastecode
 } finally {
   Pop-Location
   Remove-Item Env:\GOOS -ErrorAction SilentlyContinue
@@ -57,7 +188,7 @@ try {
 Write-Host '==> Building Flutter Windows release'
 Push-Location $FlutterApp
 try {
-  flutter build windows --release --target-platform "windows-$Arch" `
+  & $FlutterExe build windows --release --target-platform "windows-$Arch" `
     --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765 `
     --dart-define=TASTECODE_BUNDLED_RUNTIME_HOST=127.0.0.1 `
     --dart-define=TASTECODE_BUNDLED_RUNTIME_PORT=8765
@@ -94,38 +225,46 @@ if ($SkipInstaller) {
   exit 0
 }
 
-$ISCC = Get-Command iscc.exe -ErrorAction SilentlyContinue
-if (-not $ISCC) {
-  Write-Warning 'Inno Setup iscc.exe was not found on PATH; skipped .exe installer. Install Inno Setup 6 or rerun with -SkipInstaller for zip-only builds.'
-  exit 0
-}
+$ISCC = Require-InnoSetupCompiler $InnoSetupPath
 
+$AppNameEsc = Escape-InnoString $AppName
+$PublisherEsc = Escape-InnoString $Publisher
+$AppExeNameEsc = Escape-InnoString $AppExeName
 $IssPath = Join-Path $OutputDir 'TasteCodeInstaller.iss'
 $InstallerOutDir = Join-Path $OutputDir 'installer'
 New-Item -ItemType Directory -Force -Path $InstallerOutDir | Out-Null
-$SourceDirEsc = $BundleDir.Replace('\', '\\')
-$OutDirEsc = $InstallerOutDir.Replace('\', '\\')
+$SourceDirEsc = Escape-InnoString $BundleDir
+$OutDirEsc = Escape-InnoString $InstallerOutDir
+$AppIconPath = Join-Path $FlutterApp 'windows\runner\resources\app_icon.ico'
+$AppIconLine = if (Test-Path $AppIconPath) { 'SetupIconFile=' + (Escape-InnoString $AppIconPath) } else { '' }
 @"
-#define MyAppName "TasteCode"
+#define MyAppName "$AppNameEsc"
 #define MyAppVersion "$Version"
-#define MyAppPublisher "TasteCode"
-#define MyAppExeName "tastecode_ui.exe"
+#define MyAppPublisher "$PublisherEsc"
+#define MyAppExeName "$AppExeNameEsc"
 
 [Setup]
 AppId={{6A21AE89-0C9B-4F3F-92E3-037C84BFE755}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\TasteCode
-DefaultGroupName=TasteCode
+AppPublisherURL=https://tastecode.ai
+AppSupportURL=https://tastecode.ai
+AppUpdatesURL=https://tastecode.ai
+DefaultDirName={autopf}\{#MyAppName}
+DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=$OutDirEsc
 OutputBaseFilename=TasteCode-$Version-windows-$Arch-setup
-Compression=lzma
+Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=$InnoArch
 ArchitecturesInstallIn64BitMode=$InnoArch
+UninstallDisplayIcon={app}\{#MyAppExeName}
+$AppIconLine
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -137,13 +276,22 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "$SourceDirEsc\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\TasteCode"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\TasteCode"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch TasteCode"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\tastecode-runtime"
 "@ | Set-Content -Path $IssPath -Encoding UTF8
 
-Write-Host '==> Building Inno Setup installer'
-& $ISCC.Source $IssPath
-Write-Host "Installer output: $InstallerOutDir"
+Write-Host '==> Building one-click Inno Setup installer'
+& $ISCC $IssPath
+if ($LASTEXITCODE -ne 0) {
+  throw "Inno Setup failed with exit code $LASTEXITCODE."
+}
+
+$InstallerExe = Join-Path $InstallerOutDir "TasteCode-$Version-windows-$Arch-setup.exe"
+Write-Host "Installer output: $InstallerExe"
