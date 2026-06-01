@@ -194,16 +194,47 @@ Alternative: run PowerShell as Administrator.
 '@
 }
 
+function Resolve-VSInstaller {
+  $Candidates = @(
+    "$env:ProgramFiles(x86)\Microsoft Visual Studio\Installer\vs_installer.exe",
+    "$env:ProgramFiles\Microsoft Visual Studio\Installer\vs_installer.exe"
+  )
+  foreach ($Candidate in $Candidates) {
+    if (-not [string]::IsNullOrWhiteSpace($Candidate) -and (Test-Path $Candidate)) {
+      return $Candidate
+    }
+  }
+  $Command = Get-Command vs_installer.exe -ErrorAction SilentlyContinue
+  if ($Command) { return $Command.Source }
+  return $null
+}
+
 function Install-VSBuildToolsCpp {
-  if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-    throw 'Visual Studio C++ Build Tools are required and winget.exe is not available. Install "Desktop development with C++" from Visual Studio Installer, then open "Developer PowerShell for VS 2022" and rerun this script.'
+  $WingetExitCode = 0
+  if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+    Write-Host '==> Installing Visual Studio 2022 Build Tools with Desktop development with C++ workload'
+    winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --accept-package-agreements --accept-source-agreements --override '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+    $WingetExitCode = $LASTEXITCODE
+    if ($WingetExitCode -eq 0) { return }
+
+    # winget returns this when Build Tools is already installed and there is no
+    # package upgrade available. That does not mean the C++ workload is present,
+    # so continue below and ask the Visual Studio Installer to modify the
+    # existing installation.
+    Write-Warning "winget did not install/upgrade Visual Studio Build Tools (exit code $WingetExitCode). Trying Visual Studio Installer modify instead."
+  } else {
+    Write-Warning 'winget.exe is not available. Trying Visual Studio Installer modify instead.'
   }
 
-  Write-Host '==> Installing Visual Studio 2022 Build Tools with Desktop development with C++ workload'
-  winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --accept-package-agreements --accept-source-agreements --override '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
-  if ($LASTEXITCODE -ne 0) {
-    throw "winget failed to install Visual Studio Build Tools with exit code $LASTEXITCODE. Install 'Desktop development with C++' from Visual Studio Installer, then open 'Developer PowerShell for VS 2022' and rerun this script."
+  $VSInstaller = Resolve-VSInstaller
+  if ($VSInstaller) {
+    Write-Host '==> Adding Desktop development with C++ workload to existing Visual Studio Build Tools install'
+    & $VSInstaller modify --installPath "$env:ProgramFiles(x86)\Microsoft Visual Studio\2022\BuildTools" --quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
+    if ($LASTEXITCODE -eq 0) { return }
+    throw "Visual Studio Installer failed to add the C++ workload with exit code $LASTEXITCODE. Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++', install it, then open 'Developer PowerShell for VS 2022' and rerun this script."
   }
+
+  throw "Visual Studio C++ Build Tools are required. winget exit code was $WingetExitCode, and vs_installer.exe was not found. Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++', install it, then open 'Developer PowerShell for VS 2022' and rerun this script."
 }
 
 function Require-MSVCCompiler {

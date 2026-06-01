@@ -4556,6 +4556,7 @@ func TestSessionsEndpointUsesInjectedSessionRepository(t *testing.T) {
 // TestSessionPersistenceEndpointMigratesAndRestores verifies the behavior covered by session
 // persistence endpoint migrates and restores.
 func TestSessionPersistenceEndpointMigratesAndRestores(t *testing.T) {
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BACKEND", persist.BackendJSONL)
 	ctx := context.Background()
 	workspace := t.TempDir()
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, ConfigHome: t.TempDir()})

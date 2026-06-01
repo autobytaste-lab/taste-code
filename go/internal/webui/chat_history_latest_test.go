@@ -1,12 +1,18 @@
 package webui
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	badgerrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/badger"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -176,5 +182,51 @@ func TestProjectChatHistoryFromFileScansPastInitialMessages(t *testing.T) {
 	}
 	if dto.Updated != "1970-01-01T00:00:03Z" {
 		t.Fatalf("updated = %q, want latest metadata timestamp", dto.Updated)
+	}
+}
+
+func TestChatHistoryAPIListsBadgerBackedSessions(t *testing.T) {
+	workspace := t.TempDir()
+	badgerPath := filepath.Join(t.TempDir(), "badger-sessions")
+	repo, err := badgerrepo.Open(badgerPath, workspace)
+	if err != nil {
+		t.Fatalf("open badger repo: %v", err)
+	}
+	defer repo.Close()
+
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{
+		WorkspaceRoot: workspace,
+		SessionID:     "badger-sidebar-chat",
+	})
+	if err != nil {
+		t.Fatalf("create badger session: %v", err)
+	}
+	if err := repo.AppendMessage(context.Background(), created.Handle, types.NewUserText("badger prompt appears in sidebar")); err != nil {
+		t.Fatalf("append badger message: %v", err)
+	}
+
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    workspace,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/chat-history?cwd="+url.QueryEscape(workspace), nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body chatHistoryResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(body.History) != 1 {
+		t.Fatalf("history length = %d, want 1: %#v", len(body.History), body.History)
+	}
+	item := body.History[0]
+	if item.ChatID != "badger-sidebar-chat" || item.Title != "badger prompt appears in sidebar" || item.Preview != "badger prompt appears in sidebar" {
+		t.Fatalf("history item = %#v, want badger sidebar chat", item)
 	}
 }

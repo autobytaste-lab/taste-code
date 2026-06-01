@@ -11,6 +11,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	badgersession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/badger"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
 	jsonlsession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
 	sqlitesession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/sqlite"
@@ -793,10 +794,12 @@ func (s *Server) sessionPersistenceStatusForSQLitePath(ctx context.Context, work
 	if strings.TrimSpace(sqlitePath) == "" {
 		sqlitePath = resolver.SQLitePath(workspaceRoot)
 	}
+	badgerPath := resolver.BadgerPath(workspaceRoot)
 	resp := sessionPersistenceStatusResponse{
 		Backend:            cfg.NormalizedBackend(),
 		WorkspaceRoot:      filepath.ToSlash(workspaceRoot),
 		SQLitePath:         filepath.ToSlash(sqlitePath),
+		BadgerPath:         filepath.ToSlash(badgerPath),
 		PostgresDsnEnv:     strings.TrimSpace(cfg.PostgresDsnEnv),
 		PostgresConfigured: strings.TrimSpace(os.Getenv(strings.TrimSpace(cfg.PostgresDsnEnv))) != "",
 	}
@@ -817,6 +820,19 @@ func (s *Server) sessionPersistenceStatusForSQLitePath(ctx context.Context, work
 	} else if err != nil && !os.IsNotExist(err) {
 		resp.SQLiteError = err.Error()
 	}
+	if badgerPath == "" {
+		resp.BadgerError = "badger session path is unavailable"
+	} else if _, err := os.Stat(badgerPath); err == nil {
+		resp.BadgerSessions, resp.BadgerError = countSessionRepository(ctx, func() (persist.Repository, func(), error) {
+			repo, err := badgersession.Open(badgerPath, workspaceRoot)
+			if err != nil {
+				return nil, nil, err
+			}
+			return repo, func() { _ = repo.Close() }, nil
+		}, workspaceRoot)
+	} else if err != nil && !os.IsNotExist(err) {
+		resp.BadgerError = err.Error()
+	}
 	switch resp.Backend {
 	case persist.BackendJSONL:
 		resp.ActiveSessions = resp.JSONLSessions
@@ -824,6 +840,9 @@ func (s *Server) sessionPersistenceStatusForSQLitePath(ctx context.Context, work
 	case persist.BackendSQLite:
 		resp.ActiveSessions = resp.SQLiteSessions
 		resp.ActiveError = resp.SQLiteError
+	case persist.BackendBadger:
+		resp.ActiveSessions = resp.BadgerSessions
+		resp.ActiveError = resp.BadgerError
 	case persist.BackendPostgres:
 		if !resp.PostgresConfigured {
 			resp.ActiveError = fmt.Sprintf("%s is not set", resp.PostgresDsnEnv)

@@ -172,14 +172,17 @@ type sessionPersistenceStatusResponse struct {
 	Backend            string `json:"backend"`
 	WorkspaceRoot      string `json:"workspaceRoot"`
 	SQLitePath         string `json:"sqlitePath"`
+	BadgerPath         string `json:"badgerPath,omitempty"`
 	PostgresDsnEnv     string `json:"postgresDsnEnv"`
 	PostgresConfigured bool   `json:"postgresConfigured"`
 	ActiveSessions     int    `json:"activeSessions"`
 	JSONLSessions      int    `json:"jsonlSessions"`
 	SQLiteSessions     int    `json:"sqliteSessions"`
+	BadgerSessions     int    `json:"badgerSessions,omitempty"`
 	ActiveError        string `json:"activeError,omitempty"`
 	JSONLError         string `json:"jsonlError,omitempty"`
 	SQLiteError        string `json:"sqliteError,omitempty"`
+	BadgerError        string `json:"badgerError,omitempty"`
 }
 
 type sessionPersistenceActionRequest struct {
