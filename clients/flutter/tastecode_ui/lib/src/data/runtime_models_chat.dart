@@ -503,7 +503,7 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
   ];
   return sortProjectChatHistoryByCreatedDesc(
     dedupeProjectChatHistory([
-      ...visibleLocal,
+      ...dedupedLocal,
       ...savedWithoutLocalMirrors,
     ]),
   );

@@ -34,6 +34,31 @@ void main() {
       );
     }
 
+    test('dedupes duplicated local aliases before merging saved history', () {
+      final canonicalLocal = historyItem(
+        chatId: 'chat-local-family',
+        title: 'Canonical local row',
+        active: true,
+        updatedAt: DateTime(2026, 1, 3),
+      );
+      final rotatedLocal = historyItem(
+        chatId: 'chat-local-family.r0001.jsonl',
+        sessionGroupId: 'chat-local-family.r0001',
+        title: 'Rotated duplicate local row',
+        updatedAt: DateTime(2026, 1, 2),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [canonicalLocal, rotatedLocal],
+        saved: const [],
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.chatId, 'chat-local-family');
+      expect(merged.single.title, 'Canonical local row');
+      expect(merged.single.active, isTrue);
+    });
+
     test('dedupes saved history aliases of local chats', () {
       final local = historyItem(
         chatId: 'chat-123',

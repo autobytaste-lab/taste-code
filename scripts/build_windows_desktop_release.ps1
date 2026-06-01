@@ -67,34 +67,41 @@ function Resolve-FlutterCommand {
   return $null
 }
 
-function Install-WithWinget([string]$PackageId, [string]$Name) {
+function Install-WithWinget([string[]]$PackageIds, [string]$Name) {
   if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
     throw "$Name is required and winget.exe is not available. Install $Name manually, then open a new PowerShell window and rerun this script."
   }
 
-  Write-Host "==> Installing $Name with winget ($PackageId)"
-  winget install --id $PackageId --exact --source winget --accept-package-agreements --accept-source-agreements
-  if ($LASTEXITCODE -ne 0) {
-    throw "winget failed to install $Name. Install it manually, then open a new PowerShell window and rerun this script."
+  foreach ($PackageId in $PackageIds) {
+    Write-Host "==> Installing $Name with winget ($PackageId)"
+    winget install --id $PackageId --exact --source winget --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -eq 0) {
+      return
+    }
+    Write-Warning "winget failed to install $Name with package id '$PackageId' (exit code $LASTEXITCODE)."
   }
+
+  $PackageList = $PackageIds -join ', '
+  throw "winget failed to install $Name using package id(s): $PackageList. Install it manually, then open a new PowerShell window and rerun this script."
 }
 
-function Require-ResolvedCommand([string]$Name, [scriptblock]$Resolver, [string]$WingetPackageId, [string]$InstallHint) {
+function Require-ResolvedCommand([string]$Name, [scriptblock]$Resolver, [string[]]$WingetPackageIds, [string]$InstallHint) {
   $Resolved = & $Resolver
   if ($Resolved) { return $Resolved }
 
   if ($InstallMissingDeps) {
-    Install-WithWinget $WingetPackageId $Name
+    Install-WithWinget $WingetPackageIds $Name
     $Resolved = & $Resolver
     if ($Resolved) { return $Resolved }
     throw "$Name was installed, but this PowerShell session does not see it yet. Open a new PowerShell window and rerun this script."
   }
 
+  $FastInstallPackageId = $WingetPackageIds[0]
   throw @"
 $Name is required. $InstallHint
 
 Fast install option:
-  winget install --id $WingetPackageId --exact --source winget
+  winget install --id $FastInstallPackageId --exact --source winget
 
 After installing, close and reopen PowerShell so PATH refreshes, then rerun:
   .\scripts\build_windows_desktop_release.ps1
@@ -156,7 +163,7 @@ Or build the portable zip only:
 }
 
 $GoExe = Require-ResolvedCommand 'Go' ${function:Resolve-GoCommand} 'GoLang.Go' 'Install Go and ensure go.exe is on PATH.'
-$FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} 'Flutter.Flutter' 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
+$FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} @('Google.Flutter', 'Flutter.Flutter') 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
 
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
   Write-Warning @'
