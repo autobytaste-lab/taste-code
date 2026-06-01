@@ -14,7 +14,9 @@ const _bundledRuntimeDisabled = bool.fromEnvironment(
 );
 
 Future<String?> _startBundledRuntimeIfAvailable() async {
-  if (kIsWeb || _bundledRuntimeDisabled || !io.Platform.isMacOS) {
+  if (kIsWeb ||
+      _bundledRuntimeDisabled ||
+      !(io.Platform.isMacOS || io.Platform.isWindows)) {
     return null;
   }
 
@@ -62,12 +64,22 @@ Future<String?> _startBundledRuntimeIfAvailable() async {
 
 io.File? _bundledRuntimeExecutable() {
   final resolvedExecutable = io.File(io.Platform.resolvedExecutable);
-  final macOSDir = resolvedExecutable.parent;
-  final contentsDir = macOSDir.parent;
-  final candidates = [
-    io.File('${contentsDir.path}/Resources/tastecode-runtime/tastecode'),
-    io.File('${macOSDir.path}/tastecode'),
-  ];
+  final executableDir = resolvedExecutable.parent;
+  final candidates = <io.File>[];
+
+  if (io.Platform.isMacOS) {
+    final contentsDir = executableDir.parent;
+    candidates.addAll([
+      io.File('${contentsDir.path}/Resources/tastecode-runtime/tastecode'),
+      io.File('${executableDir.path}/tastecode'),
+    ]);
+  } else if (io.Platform.isWindows) {
+    candidates.addAll([
+      io.File('${executableDir.path}\\tastecode-runtime\\tastecode.exe'),
+      io.File('${executableDir.path}\\tastecode.exe'),
+    ]);
+  }
+
   for (final candidate in candidates) {
     if (candidate.existsSync()) {
       return candidate;
@@ -77,15 +89,32 @@ io.File? _bundledRuntimeExecutable() {
 }
 
 Future<io.Directory> _bundledRuntimeSupportDirectory() async {
-  final home = io.Platform.environment['HOME'];
-  final root = (home == null || home.trim().isEmpty)
-      ? io.Directory.systemTemp.path
-      : '$home/Library/Application Support/TasteCode';
+  final root = _bundledRuntimeSupportRoot();
   final directory = io.Directory(root);
   if (!await directory.exists()) {
     await directory.create(recursive: true);
   }
   return directory;
+}
+
+String _bundledRuntimeSupportRoot() {
+  if (io.Platform.isWindows) {
+    final appData = io.Platform.environment['APPDATA'];
+    if (appData != null && appData.trim().isNotEmpty) {
+      return '$appData\\TasteCode';
+    }
+    final userProfile = io.Platform.environment['USERPROFILE'];
+    if (userProfile != null && userProfile.trim().isNotEmpty) {
+      return '$userProfile\\AppData\\Roaming\\TasteCode';
+    }
+    return '${io.Directory.systemTemp.path}\\TasteCode';
+  }
+
+  final home = io.Platform.environment['HOME'];
+  if (home == null || home.trim().isEmpty) {
+    return '${io.Directory.systemTemp.path}/TasteCode';
+  }
+  return '$home/Library/Application Support/TasteCode';
 }
 
 Future<bool> _runtimeHealthCheck(String baseUrl) async {
