@@ -94,3 +94,18 @@ type ParsedFile struct {
 	Documents   []Document
 	Diagnostics []Diagnostic
 }
+
+type AddRepoInput struct {
+	Name          string `json:"name"`
+	Path          string `json:"path"`
+	RemoteURL     string `json:"remote_url,omitempty"`
+	DefaultBranch string `json:"default_branch,omitempty"`
+	Index         bool   `json:"index,omitempty"`
+}
+
+type StatusCounts struct {
+	RepoCount       int `json:"repo_count"`
+	StaleRepoCount  int `json:"stale_repo_count"`
+	FailedRepoCount int `json:"failed_repo_count"`
+	TotalFiles      int `json:"total_files"`
+}
