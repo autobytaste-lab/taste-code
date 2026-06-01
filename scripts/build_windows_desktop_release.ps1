@@ -195,10 +195,26 @@ try {
 Write-Host '==> Building Flutter Windows release'
 Push-Location $FlutterApp
 try {
-  & $FlutterExe build windows --release --target-platform "windows-$Arch" `
-    --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765 `
-    --dart-define=TASTECODE_BUNDLED_RUNTIME_HOST=127.0.0.1 `
-    --dart-define=TASTECODE_BUNDLED_RUNTIME_PORT=8765
+  $FlutterBuildArgs = @(
+    'build', 'windows', '--release',
+    '--dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765',
+    '--dart-define=TASTECODE_BUNDLED_RUNTIME_HOST=127.0.0.1',
+    '--dart-define=TASTECODE_BUNDLED_RUNTIME_PORT=8765'
+  )
+
+  # Flutter's Windows desktop builder defaults to x64. Some Flutter versions do
+  # not expose --target-platform for `flutter build windows`, so do not pass it
+  # for the normal x64 build. Only request arm64 when the installed Flutter SDK
+  # explicitly supports that option.
+  if ($Arch -eq 'arm64') {
+    $FlutterWindowsHelp = (& $FlutterExe build windows -h 2>&1) -join "`n"
+    if ($FlutterWindowsHelp -notmatch '--target-platform') {
+      throw 'This Flutter SDK does not support arm64 Windows desktop builds via `flutter build windows --target-platform`. Install a newer Flutter SDK or build with -Arch x64.'
+    }
+    $FlutterBuildArgs += @('--target-platform', 'windows-arm64')
+  }
+
+  & $FlutterExe @FlutterBuildArgs
 } finally {
   Pop-Location
 }
