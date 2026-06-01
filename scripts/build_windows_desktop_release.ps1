@@ -4,6 +4,7 @@ Param(
   [switch]$SkipInstaller,
   [switch]$InstallMissingDeps,
   [string]$InnoSetupPath,
+  [switch]$SkipTuiInstaller,
   [string]$OutputDir,
   [string]$Publisher = 'TasteCode',
   [string]$AppName = 'TasteCode',
@@ -113,6 +114,156 @@ Or rerun this script with:
 
 function Escape-InnoString([string]$Value) {
   return $Value.Replace('\', '\\').Replace('"', '""')
+}
+
+function New-WindowsTuiInstallerPackage([string]$SourceBundleDir, [string]$DestinationRoot, [string]$PackageVersion, [string]$PackageArch, [string]$PackageAppName, [string]$PackagePublisher, [string]$PackageExeName) {
+  $TuiRoot = Join-Path $DestinationRoot 'tui-installer'
+  $TuiPackageDir = Join-Path $TuiRoot "$PackageAppName-$PackageVersion-windows-$PackageArch-tui-installer"
+  $PayloadDir = Join-Path $TuiPackageDir 'payload'
+  $PayloadAppDir = Join-Path $PayloadDir $PackageAppName
+  Remove-Item -Recurse -Force $TuiPackageDir -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $PayloadDir | Out-Null
+  Copy-Item -Recurse -Force $SourceBundleDir $PayloadAppDir
+
+  $InstallPs1 = Join-Path $TuiPackageDir 'install.ps1'
+  $InstallTemplate = @'
+Param(
+  [string]$InstallDir,
+  [switch]$NoDesktopShortcut,
+  [switch]$NoStartMenuShortcut,
+  [switch]$Launch
+)
+
+$ErrorActionPreference = 'Stop'
+$AppName = '__APP_NAME__'
+$Publisher = '__PUBLISHER__'
+$AppExeName = '__APP_EXE_NAME__'
+$SourceDir = Join-Path $PSScriptRoot "payload\$AppName"
+
+function Write-Title {
+  Clear-Host
+  Write-Host '========================================' -ForegroundColor Cyan
+  Write-Host "  $AppName Windows TUI Installer" -ForegroundColor Cyan
+  Write-Host '========================================' -ForegroundColor Cyan
+  Write-Host ''
+}
+
+function Read-YesNo([string]$Prompt, [bool]$DefaultYes = $true) {
+  $Suffix = if ($DefaultYes) { '[Y/n]' } else { '[y/N]' }
+  while ($true) {
+    $Answer = Read-Host "$Prompt $Suffix"
+    if ([string]::IsNullOrWhiteSpace($Answer)) { return $DefaultYes }
+    switch ($Answer.Trim().ToLowerInvariant()) {
+      'y' { return $true }
+      'yes' { return $true }
+      'n' { return $false }
+      'no' { return $false }
+      default { Write-Host 'Please answer y or n.' -ForegroundColor Yellow }
+    }
+  }
+}
+
+function New-Shortcut([string]$ShortcutPath, [string]$TargetPath, [string]$WorkingDirectory) {
+  $Parent = Split-Path -Parent $ShortcutPath
+  New-Item -ItemType Directory -Force -Path $Parent | Out-Null
+  $Shell = New-Object -ComObject WScript.Shell
+  $Shortcut = $Shell.CreateShortcut($ShortcutPath)
+  $Shortcut.TargetPath = $TargetPath
+  $Shortcut.WorkingDirectory = $WorkingDirectory
+  $Shortcut.Description = $AppName
+  $Shortcut.Save()
+}
+
+Write-Title
+if (-not (Test-Path $SourceDir)) {
+  throw "Installer payload was not found: $SourceDir"
+}
+
+if ([string]::IsNullOrWhiteSpace($InstallDir)) {
+  $DefaultInstallDir = Join-Path $env:LocalAppData "Programs\$AppName"
+  $Answer = Read-Host "Install directory [$DefaultInstallDir]"
+  $InstallDir = if ([string]::IsNullOrWhiteSpace($Answer)) { $DefaultInstallDir } else { $Answer }
+}
+
+$InstallDir = [System.IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($InstallDir))
+$CreateDesktopShortcut = if ($NoDesktopShortcut) { $false } else { Read-YesNo 'Create a Desktop shortcut?' $true }
+$CreateStartMenuShortcut = if ($NoStartMenuShortcut) { $false } else { Read-YesNo 'Create a Start Menu shortcut?' $true }
+$LaunchAfterInstall = if ($Launch) { $true } else { Read-YesNo 'Launch after install?' $false }
+
+Write-Host ''
+Write-Host 'Ready to install:' -ForegroundColor Cyan
+Write-Host "  Publisher:      $Publisher"
+Write-Host "  Source:         $SourceDir"
+Write-Host "  Destination:    $InstallDir"
+Write-Host "  Desktop icon:   $CreateDesktopShortcut"
+Write-Host "  Start Menu:     $CreateStartMenuShortcut"
+Write-Host "  Launch:         $LaunchAfterInstall"
+Write-Host ''
+if (-not (Read-YesNo 'Continue?' $true)) {
+  Write-Host 'Installation cancelled.' -ForegroundColor Yellow
+  exit 0
+}
+
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+Write-Host "Copying files to $InstallDir ..."
+Copy-Item -Path (Join-Path $SourceDir '*') -Destination $InstallDir -Recurse -Force
+
+$AppExe = Join-Path $InstallDir $AppExeName
+if (-not (Test-Path $AppExe)) {
+  throw "Installed app executable was not found: $AppExe"
+}
+
+if ($CreateDesktopShortcut) {
+  $Desktop = [Environment]::GetFolderPath('DesktopDirectory')
+  New-Shortcut (Join-Path $Desktop "$AppName.lnk") $AppExe $InstallDir
+}
+
+if ($CreateStartMenuShortcut) {
+  $Programs = [Environment]::GetFolderPath('Programs')
+  $Group = Join-Path $Programs $AppName
+  New-Shortcut (Join-Path $Group "$AppName.lnk") $AppExe $InstallDir
+}
+
+Write-Host ''
+Write-Host "$AppName installed successfully." -ForegroundColor Green
+Write-Host "Installed to: $InstallDir"
+if ($LaunchAfterInstall) {
+  Start-Process -FilePath $AppExe -WorkingDirectory $InstallDir
+}
+'@
+  $InstallTemplate.Replace('__APP_NAME__', $PackageAppName).Replace('__PUBLISHER__', $PackagePublisher).Replace('__APP_EXE_NAME__', $PackageExeName) | Set-Content -Path $InstallPs1 -Encoding UTF8
+
+  $InstallCmd = Join-Path $TuiPackageDir 'install.cmd'
+  @'
+@echo off
+setlocal
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*
+exit /b %ERRORLEVEL%
+'@ | Set-Content -Path $InstallCmd -Encoding ASCII
+
+  $ReadmePath = Join-Path $TuiPackageDir 'README.txt'
+  @"
+$PackageAppName Windows TUI Installer
+
+Run install.cmd, or run this from PowerShell:
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+
+Silent/custom examples:
+  .\install.ps1 -InstallDir "`$env:LocalAppData\Programs\$PackageAppName" -NoDesktopShortcut -Launch
+  .\install.ps1 -InstallDir "D:\Apps\$PackageAppName" -NoStartMenuShortcut
+
+This installer copies the bundled app to the chosen folder and can create Desktop and Start Menu shortcuts. It does not require Inno Setup or administrator rights by default.
+"@ | Set-Content -Path $ReadmePath -Encoding UTF8
+
+  New-Item -ItemType Directory -Force -Path $TuiRoot | Out-Null
+  $TuiZipPath = Join-Path $TuiRoot "$PackageAppName-$PackageVersion-windows-$PackageArch-tui-installer.zip"
+  Remove-Item -Force $TuiZipPath -ErrorAction SilentlyContinue
+  Compress-Archive -Path (Join-Path $TuiPackageDir '*') -DestinationPath $TuiZipPath
+
+  return [PSCustomObject]@{
+    Directory = $TuiPackageDir
+    Zip = $TuiZipPath
+  }
 }
 
 function Resolve-InnoSetupCompiler([string]$ExplicitPath) {
@@ -311,50 +462,86 @@ function Resolve-VSATLIncludePath {
   return $null
 }
 
-function Add-VSATLIncludePathToEnvironment([string]$ATLIncludeDir) {
-  if ([string]::IsNullOrWhiteSpace($ATLIncludeDir)) { return }
+function Add-PathEntryToEnvironment([string]$VariableName, [string]$Directory, [string]$Description) {
+  if ([string]::IsNullOrWhiteSpace($Directory)) { return }
 
-  $IncludePath = [Environment]::GetEnvironmentVariable('INCLUDE', 'Process')
-  $IncludeDirs = @()
-  if (-not [string]::IsNullOrWhiteSpace($IncludePath)) {
-    $IncludeDirs = @($IncludePath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+  $CurrentValue = [Environment]::GetEnvironmentVariable($VariableName, 'Process')
+  $Entries = @()
+  if (-not [string]::IsNullOrWhiteSpace($CurrentValue)) {
+    $Entries = @($CurrentValue -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
   }
 
-  $AlreadyInInclude = $false
-  foreach ($IncludeDir in $IncludeDirs) {
-    if ([string]::Equals($IncludeDir.TrimEnd('\'), $ATLIncludeDir.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
-      $AlreadyInInclude = $true
+  $AlreadyPresent = $false
+  foreach ($Entry in $Entries) {
+    if ([string]::Equals($Entry.TrimEnd('\'), $Directory.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+      $AlreadyPresent = $true
       break
     }
   }
 
-  if (-not $AlreadyInInclude) {
-    Write-Host "==> Adding Visual Studio ATL include path for Flutter plugins: $ATLIncludeDir"
-    $UpdatedIncludePath = if ($IncludeDirs.Count -gt 0) { ($ATLIncludeDir + ';' + ($IncludeDirs -join ';')) } else { $ATLIncludeDir }
-    [Environment]::SetEnvironmentVariable('INCLUDE', $UpdatedIncludePath, 'Process')
+  if (-not $AlreadyPresent) {
+    Write-Host "==> Adding $Description to $($VariableName): $Directory"
+    $UpdatedValue = if ($Entries.Count -gt 0) { ($Directory + ';' + ($Entries -join ';')) } else { $Directory }
+    [Environment]::SetEnvironmentVariable($VariableName, $UpdatedValue, 'Process')
   }
+}
+
+function Add-VSATLPathsToEnvironment([string]$ATLIncludeDir, [string]$ATLLibDir) {
+  Add-PathEntryToEnvironment 'INCLUDE' $ATLIncludeDir 'Visual Studio ATL include path for Flutter plugins'
+  Add-PathEntryToEnvironment 'LIB' $ATLLibDir 'Visual Studio ATL library path for Flutter plugins'
+  Add-PathEntryToEnvironment 'LIBPATH' $ATLLibDir 'Visual Studio ATL library path for Flutter plugins'
 
   # Some generated Flutter/MSBuild plugin projects do not enable ATL, so make
-  # the header path explicit for cl.exe as well as the INCLUDE search path.
-  $QuotedATLIncludeDir = '"' + $ATLIncludeDir + '"'
-  $CLFlags = [Environment]::GetEnvironmentVariable('CL', 'Process')
-  if ([string]::IsNullOrWhiteSpace($CLFlags) -or ($CLFlags -notlike "*/I$QuotedATLIncludeDir*")) {
-    $UpdatedCLFlags = if ([string]::IsNullOrWhiteSpace($CLFlags)) { "/I$QuotedATLIncludeDir" } else { "/I$QuotedATLIncludeDir $CLFlags" }
-    [Environment]::SetEnvironmentVariable('CL', $UpdatedCLFlags, 'Process')
+  # the header and library paths explicit for cl.exe/link.exe as well as the
+  # INCLUDE/LIB/LIBPATH search paths.
+  if (-not [string]::IsNullOrWhiteSpace($ATLIncludeDir)) {
+    $QuotedATLIncludeDir = '"' + $ATLIncludeDir + '"'
+    $CLFlags = [Environment]::GetEnvironmentVariable('CL', 'Process')
+    if ([string]::IsNullOrWhiteSpace($CLFlags) -or ($CLFlags -notlike "*/I$QuotedATLIncludeDir*")) {
+      $UpdatedCLFlags = if ([string]::IsNullOrWhiteSpace($CLFlags)) { "/I$QuotedATLIncludeDir" } else { "/I$QuotedATLIncludeDir $CLFlags" }
+      [Environment]::SetEnvironmentVariable('CL', $UpdatedCLFlags, 'Process')
+    }
+  }
+
+  if (-not [string]::IsNullOrWhiteSpace($ATLLibDir)) {
+    $QuotedATLLibDir = '"' + $ATLLibDir + '"'
+    $LinkFlags = [Environment]::GetEnvironmentVariable('LINK', 'Process')
+    if ([string]::IsNullOrWhiteSpace($LinkFlags) -or ($LinkFlags -notlike "*/LIBPATH:$QuotedATLLibDir*")) {
+      $UpdatedLinkFlags = if ([string]::IsNullOrWhiteSpace($LinkFlags)) { "/LIBPATH:$QuotedATLLibDir" } else { "/LIBPATH:$QuotedATLLibDir $LinkFlags" }
+      [Environment]::SetEnvironmentVariable('LINK', $UpdatedLinkFlags, 'Process')
+    }
   }
 }
 
-function Test-VSATLHeaders {
-  if ($env:OS -ne 'Windows_NT') { return $true }
-  return -not [string]::IsNullOrWhiteSpace((Resolve-VSATLIncludePath))
+function Resolve-VSATLLibPath {
+  if ($env:OS -ne 'Windows_NT') { return $null }
+
+  $VSInstallPath = Resolve-VSInstallPath
+  $ATLTargetArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'x64' }
+  if (-not [string]::IsNullOrWhiteSpace($VSInstallPath)) {
+    $ATLLibPath = Join-Path $VSInstallPath "VC\Tools\MSVC\*\atlmfc\lib\$ATLTargetArch\atls.lib"
+    $ATLLib = Get-ChildItem -Path $ATLLibPath -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+    if ($ATLLib) { return $ATLLib.DirectoryName }
+  }
+
+  $LibPath = [Environment]::GetEnvironmentVariable('LIB', 'Process')
+  if (-not [string]::IsNullOrWhiteSpace($LibPath)) {
+    foreach ($LibDir in ($LibPath -split ';')) {
+      if ([string]::IsNullOrWhiteSpace($LibDir)) { continue }
+      if (Test-Path (Join-Path $LibDir 'atls.lib')) { return $LibDir }
+    }
+  }
+
+  return $null
 }
 
-function Require-VSATLHeaders {
+function Require-VSATLHeadersAndLibraries {
   if ($env:OS -ne 'Windows_NT') { return }
 
   $ATLIncludeDir = Resolve-VSATLIncludePath
-  if (-not [string]::IsNullOrWhiteSpace($ATLIncludeDir)) {
-    Add-VSATLIncludePathToEnvironment $ATLIncludeDir
+  $ATLLibDir = Resolve-VSATLLibPath
+  if ((-not [string]::IsNullOrWhiteSpace($ATLIncludeDir)) -and (-not [string]::IsNullOrWhiteSpace($ATLLibDir))) {
+    Add-VSATLPathsToEnvironment $ATLIncludeDir $ATLLibDir
     return
   }
 
@@ -362,21 +549,30 @@ function Require-VSATLHeaders {
     Install-VSBuildToolsCpp
     Import-VSDevEnvironment | Out-Null
     $ATLIncludeDir = Resolve-VSATLIncludePath
-    if (-not [string]::IsNullOrWhiteSpace($ATLIncludeDir)) {
-      Add-VSATLIncludePathToEnvironment $ATLIncludeDir
+    $ATLLibDir = Resolve-VSATLLibPath
+    if ((-not [string]::IsNullOrWhiteSpace($ATLIncludeDir)) -and (-not [string]::IsNullOrWhiteSpace($ATLLibDir))) {
+      Add-VSATLPathsToEnvironment $ATLIncludeDir $ATLLibDir
       return
     }
-    throw @'
-Visual Studio ATL headers were installed or modified, but atlstr.h is still not visible to this PowerShell session.
+    $MissingAfterInstall = @()
+    if ([string]::IsNullOrWhiteSpace($ATLIncludeDir)) { $MissingAfterInstall += 'atlstr.h' }
+    if ([string]::IsNullOrWhiteSpace($ATLLibDir)) { $MissingAfterInstall += 'atls.lib' }
+    $MissingAfterInstallText = $MissingAfterInstall -join ' and '
+    throw @"
+Visual Studio ATL/MFC components were installed or modified, but $MissingAfterInstallText is still not visible to this PowerShell session for $Arch builds.
 
 Open a new "Developer PowerShell for VS 2022" or "x64 Native Tools Command Prompt for VS 2022", then rerun:
-  .\scripts\build_windows_desktop_release.ps1
-'@
+  .\scripts\build_windows_desktop_release.ps1 -Arch $Arch
+"@
   }
 
+  $Missing = @()
+  if ([string]::IsNullOrWhiteSpace($ATLIncludeDir)) { $Missing += 'atlstr.h' }
+  if ([string]::IsNullOrWhiteSpace($ATLLibDir)) { $Missing += 'atls.lib' }
+  $MissingText = $Missing -join ' and '
   $ComponentList = ((Get-VSBuildToolsComponentIds) | ForEach-Object { "--add $_" }) -join ' '
   throw @"
-Flutter Windows plugin builds require Visual Studio ATL headers, but atlstr.h was not found.
+Flutter Windows plugin builds require Visual Studio ATL/MFC headers and libraries, but $MissingText was not found for $Arch builds.
 
 Install/modify Visual Studio 2022 Build Tools with Desktop development with C++ and ATL:
   winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --override "--wait $ComponentList --includeRecommended"
@@ -389,7 +585,7 @@ Or open Visual Studio Installer > Build Tools 2022 > Modify and select:
 Then open a new Developer PowerShell for VS 2022 and rerun this script.
 
 Or let this script install/modify the Build Tools components:
-  .\scripts\build_windows_desktop_release.ps1 -InstallMissingDeps
+  .\scripts\build_windows_desktop_release.ps1 -Arch $Arch -InstallMissingDeps
 "@
 }
 
@@ -465,7 +661,7 @@ $GoExe = Require-ResolvedCommand 'Go' ${function:Resolve-GoCommand} 'GoLang.Go' 
 $FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} @('Google.Flutter', 'Flutter.Flutter') 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
 Require-WindowsSymlinkSupport
 Require-MSVCCompiler
-Require-VSATLHeaders
+Require-VSATLHeadersAndLibraries
 
 $RuntimeDir = Join-Path $FlutterApp 'windows\runner\resources\tastecode-runtime'
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
@@ -541,6 +737,11 @@ Compress-Archive -Path (Join-Path $BundleDir '*') -DestinationPath $ZipPath
 
 Write-Host "Portable bundle: $BundleDir"
 Write-Host "Portable zip:    $ZipPath"
+
+if (-not $SkipTuiInstaller) {
+  $TuiInstaller = New-WindowsTuiInstallerPackage $BundleDir $OutputDir $Version $Arch $AppName $Publisher $AppExeName
+  Write-Host "TUI installer:   $($TuiInstaller.Zip)"
+}
 
 if ($SkipInstaller) {
   exit 0
