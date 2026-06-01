@@ -290,32 +290,82 @@ function Import-VSDevEnvironment {
   return [bool](Get-Command cl.exe -ErrorAction SilentlyContinue)
 }
 
-function Test-VSATLHeaders {
-  if ($env:OS -ne 'Windows_NT') { return $true }
+function Resolve-VSATLIncludePath {
+  if ($env:OS -ne 'Windows_NT') { return $null }
 
   $IncludePath = [Environment]::GetEnvironmentVariable('INCLUDE', 'Process')
   if (-not [string]::IsNullOrWhiteSpace($IncludePath)) {
     foreach ($IncludeDir in ($IncludePath -split ';')) {
       if ([string]::IsNullOrWhiteSpace($IncludeDir)) { continue }
-      if (Test-Path (Join-Path $IncludeDir 'atlstr.h')) { return $true }
+      if (Test-Path (Join-Path $IncludeDir 'atlstr.h')) { return $IncludeDir }
     }
   }
 
   $VSInstallPath = Resolve-VSInstallPath
-  if ([string]::IsNullOrWhiteSpace($VSInstallPath)) { return $false }
+  if ([string]::IsNullOrWhiteSpace($VSInstallPath)) { return $null }
 
   $ATLMFCPath = Join-Path $VSInstallPath 'VC\Tools\MSVC\*\atlmfc\include\atlstr.h'
-  return [bool](Get-ChildItem -Path $ATLMFCPath -ErrorAction SilentlyContinue | Select-Object -First 1)
+  $ATLHeader = Get-ChildItem -Path $ATLMFCPath -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+  if ($ATLHeader) { return $ATLHeader.DirectoryName }
+
+  return $null
+}
+
+function Add-VSATLIncludePathToEnvironment([string]$ATLIncludeDir) {
+  if ([string]::IsNullOrWhiteSpace($ATLIncludeDir)) { return }
+
+  $IncludePath = [Environment]::GetEnvironmentVariable('INCLUDE', 'Process')
+  $IncludeDirs = @()
+  if (-not [string]::IsNullOrWhiteSpace($IncludePath)) {
+    $IncludeDirs = @($IncludePath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+  }
+
+  $AlreadyInInclude = $false
+  foreach ($IncludeDir in $IncludeDirs) {
+    if ([string]::Equals($IncludeDir.TrimEnd('\'), $ATLIncludeDir.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+      $AlreadyInInclude = $true
+      break
+    }
+  }
+
+  if (-not $AlreadyInInclude) {
+    Write-Host "==> Adding Visual Studio ATL include path for Flutter plugins: $ATLIncludeDir"
+    $UpdatedIncludePath = if ($IncludeDirs.Count -gt 0) { ($ATLIncludeDir + ';' + ($IncludeDirs -join ';')) } else { $ATLIncludeDir }
+    [Environment]::SetEnvironmentVariable('INCLUDE', $UpdatedIncludePath, 'Process')
+  }
+
+  # Some generated Flutter/MSBuild plugin projects do not enable ATL, so make
+  # the header path explicit for cl.exe as well as the INCLUDE search path.
+  $QuotedATLIncludeDir = '"' + $ATLIncludeDir + '"'
+  $CLFlags = [Environment]::GetEnvironmentVariable('CL', 'Process')
+  if ([string]::IsNullOrWhiteSpace($CLFlags) -or ($CLFlags -notlike "*/I$QuotedATLIncludeDir*")) {
+    $UpdatedCLFlags = if ([string]::IsNullOrWhiteSpace($CLFlags)) { "/I$QuotedATLIncludeDir" } else { "/I$QuotedATLIncludeDir $CLFlags" }
+    [Environment]::SetEnvironmentVariable('CL', $UpdatedCLFlags, 'Process')
+  }
+}
+
+function Test-VSATLHeaders {
+  if ($env:OS -ne 'Windows_NT') { return $true }
+  return -not [string]::IsNullOrWhiteSpace((Resolve-VSATLIncludePath))
 }
 
 function Require-VSATLHeaders {
   if ($env:OS -ne 'Windows_NT') { return }
-  if (Test-VSATLHeaders) { return }
+
+  $ATLIncludeDir = Resolve-VSATLIncludePath
+  if (-not [string]::IsNullOrWhiteSpace($ATLIncludeDir)) {
+    Add-VSATLIncludePathToEnvironment $ATLIncludeDir
+    return
+  }
 
   if ($InstallMissingDeps) {
     Install-VSBuildToolsCpp
     Import-VSDevEnvironment | Out-Null
-    if (Test-VSATLHeaders) { return }
+    $ATLIncludeDir = Resolve-VSATLIncludePath
+    if (-not [string]::IsNullOrWhiteSpace($ATLIncludeDir)) {
+      Add-VSATLIncludePathToEnvironment $ATLIncludeDir
+      return
+    }
     throw @'
 Visual Studio ATL headers were installed or modified, but atlstr.h is still not visible to this PowerShell session.
 
