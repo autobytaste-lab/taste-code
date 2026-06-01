@@ -246,6 +246,25 @@ function Resolve-VSInstallPath {
   return $null
 }
 
+function Get-VSBuildToolsComponentIds {
+  $ComponentIds = @(
+    'Microsoft.VisualStudio.Workload.VCTools',
+    # flutter_secure_storage_windows includes atlstr.h, which is provided by
+    # the Visual C++ ATL component and is not always installed by the base C++
+    # workload/recommended set.
+    'Microsoft.VisualStudio.Component.VC.ATL'
+  )
+
+  if ($Arch -eq 'arm64') {
+    $ComponentIds += @(
+      'Microsoft.VisualStudio.Component.VC.Tools.ARM64',
+      'Microsoft.VisualStudio.Component.VC.ATL.ARM64'
+    )
+  }
+
+  return $ComponentIds
+}
+
 function Import-VSDevEnvironment {
   if ($env:OS -ne 'Windows_NT') { return $false }
 
@@ -271,11 +290,71 @@ function Import-VSDevEnvironment {
   return [bool](Get-Command cl.exe -ErrorAction SilentlyContinue)
 }
 
+function Test-VSATLHeaders {
+  if ($env:OS -ne 'Windows_NT') { return $true }
+
+  $IncludePath = [Environment]::GetEnvironmentVariable('INCLUDE', 'Process')
+  if (-not [string]::IsNullOrWhiteSpace($IncludePath)) {
+    foreach ($IncludeDir in ($IncludePath -split ';')) {
+      if ([string]::IsNullOrWhiteSpace($IncludeDir)) { continue }
+      if (Test-Path (Join-Path $IncludeDir 'atlstr.h')) { return $true }
+    }
+  }
+
+  $VSInstallPath = Resolve-VSInstallPath
+  if ([string]::IsNullOrWhiteSpace($VSInstallPath)) { return $false }
+
+  $ATLMFCPath = Join-Path $VSInstallPath 'VC\Tools\MSVC\*\atlmfc\include\atlstr.h'
+  return [bool](Get-ChildItem -Path $ATLMFCPath -ErrorAction SilentlyContinue | Select-Object -First 1)
+}
+
+function Require-VSATLHeaders {
+  if ($env:OS -ne 'Windows_NT') { return }
+  if (Test-VSATLHeaders) { return }
+
+  if ($InstallMissingDeps) {
+    Install-VSBuildToolsCpp
+    Import-VSDevEnvironment | Out-Null
+    if (Test-VSATLHeaders) { return }
+    throw @'
+Visual Studio ATL headers were installed or modified, but atlstr.h is still not visible to this PowerShell session.
+
+Open a new "Developer PowerShell for VS 2022" or "x64 Native Tools Command Prompt for VS 2022", then rerun:
+  .\scripts\build_windows_desktop_release.ps1
+'@
+  }
+
+  $ComponentList = ((Get-VSBuildToolsComponentIds) | ForEach-Object { "--add $_" }) -join ' '
+  throw @"
+Flutter Windows plugin builds require Visual Studio ATL headers, but atlstr.h was not found.
+
+Install/modify Visual Studio 2022 Build Tools with Desktop development with C++ and ATL:
+  winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --override "--wait $ComponentList --includeRecommended"
+
+Or open Visual Studio Installer > Build Tools 2022 > Modify and select:
+  Desktop development with C++
+  C++ ATL for latest v143 build tools
+  C++ ATL for latest v143 build tools (ARM64/ARM64EC) if building -Arch arm64
+
+Then open a new Developer PowerShell for VS 2022 and rerun this script.
+
+Or let this script install/modify the Build Tools components:
+  .\scripts\build_windows_desktop_release.ps1 -InstallMissingDeps
+"@
+}
+
 function Install-VSBuildToolsCpp {
   $WingetExitCode = 0
+  $ComponentIds = Get-VSBuildToolsComponentIds
+  $VSAddArgs = @()
+  foreach ($ComponentId in $ComponentIds) {
+    $VSAddArgs += @('--add', $ComponentId)
+  }
+  $VSOverride = "--wait --quiet $($VSAddArgs -join ' ') --includeRecommended"
+
   if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
-    Write-Host '==> Installing Visual Studio 2022 Build Tools with Desktop development with C++ workload'
-    winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --accept-package-agreements --accept-source-agreements --override '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+    Write-Host '==> Installing Visual Studio 2022 Build Tools with Desktop development with C++ workload and ATL headers'
+    winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --accept-package-agreements --accept-source-agreements --override $VSOverride
     $WingetExitCode = $LASTEXITCODE
     if ($WingetExitCode -eq 0) { return }
 
@@ -291,24 +370,24 @@ function Install-VSBuildToolsCpp {
   $VSInstaller = Resolve-VSInstaller
   $VSInstallPath = Resolve-VSInstallPath
   if ($VSInstaller -and $VSInstallPath) {
-    Write-Host "==> Adding Desktop development with C++ workload to existing Visual Studio install: $VSInstallPath"
-    & $VSInstaller modify --installPath $VSInstallPath --quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
+    Write-Host "==> Adding Desktop development with C++ workload and ATL headers to existing Visual Studio install: $VSInstallPath"
+    & $VSInstaller modify --installPath $VSInstallPath --quiet --wait --norestart @VSAddArgs --includeRecommended
     if ($LASTEXITCODE -eq 0) { return }
-    throw "Visual Studio Installer failed to add the C++ workload with exit code $LASTEXITCODE. Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++', install it, then open 'Developer PowerShell for VS 2022' and rerun this script."
+    throw "Visual Studio Installer failed to add the C++ workload and ATL headers with exit code $LASTEXITCODE. Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++' and 'C++ ATL for latest v143 build tools', then open 'Developer PowerShell for VS 2022' and rerun this script."
   }
 
-  throw "Visual Studio C++ Build Tools are required. winget exit code was $WingetExitCode, vs_installer.exe found: $([bool]$VSInstaller), Visual Studio install path found: $([bool]$VSInstallPath). Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++', install it, then open 'Developer PowerShell for VS 2022' and rerun this script."
+  throw "Visual Studio C++ Build Tools with ATL headers are required. winget exit code was $WingetExitCode, vs_installer.exe found: $([bool]$VSInstaller), Visual Studio install path found: $([bool]$VSInstallPath). Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++' and 'C++ ATL for latest v143 build tools', then open 'Developer PowerShell for VS 2022' and rerun this script."
 }
 
 function Require-MSVCCompiler {
   if ($env:OS -ne 'Windows_NT') { return }
-  if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
   if (Import-VSDevEnvironment) { return }
+  if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
 
   if ($InstallMissingDeps) {
     Install-VSBuildToolsCpp
-    if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
     if (Import-VSDevEnvironment) { return }
+    if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
     throw @'
 Visual Studio C++ Build Tools were installed or modified, but this PowerShell session still cannot find cl.exe.
 
@@ -336,6 +415,7 @@ $GoExe = Require-ResolvedCommand 'Go' ${function:Resolve-GoCommand} 'GoLang.Go' 
 $FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} @('Google.Flutter', 'Flutter.Flutter') 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
 Require-WindowsSymlinkSupport
 Require-MSVCCompiler
+Require-VSATLHeaders
 
 $RuntimeDir = Join-Path $FlutterApp 'windows\runner\resources\tastecode-runtime'
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
