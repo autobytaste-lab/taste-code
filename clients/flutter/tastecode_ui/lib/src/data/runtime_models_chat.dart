@@ -378,21 +378,28 @@ List<ProjectChatHistoryItem> filterArchivedChatHistory(
   Iterable<ProjectChatHistoryItem> history,
   Set<String> archivedIds,
 ) {
+  return dedupeProjectChatHistory(
+    _filterArchivedChatHistoryEntries(history, archivedIds),
+  );
+}
+
+Iterable<ProjectChatHistoryItem> _filterArchivedChatHistoryEntries(
+  Iterable<ProjectChatHistoryItem> history,
+  Set<String> archivedIds,
+) sync* {
   final archivedLogicalIds = {
     for (final id in archivedIds)
       if (canonicalChatHistoryId(id).isNotEmpty) canonicalChatHistoryId(id),
   };
-  return dedupeProjectChatHistory([
-    for (final item in history)
-      if (!archivedLogicalIds.contains(
-        canonicalProjectChatHistoryId(
-          item.sessionGroupId.trim().isNotEmpty
-              ? item.sessionGroupId
-              : item.chatId,
-        ),
-      ))
-        item,
-  ]);
+  for (final item in history) {
+    final chatId = canonicalProjectChatHistoryId(item.chatId);
+    final sessionGroupId = canonicalProjectChatHistoryId(item.sessionGroupId);
+    if (archivedLogicalIds.contains(chatId) ||
+        archivedLogicalIds.contains(sessionGroupId)) {
+      continue;
+    }
+    yield item;
+  }
 }
 
 List<ProjectChatHistoryItem> dedupeProjectChatHistory(
@@ -400,20 +407,34 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
 ) {
   final byId = <String, ProjectChatHistoryItem>{};
   final firstIndexById = <String, int>{};
+  final aliasToId = <String, String>{};
   var index = 0;
   for (final item in history) {
-    final id = canonicalProjectChatHistoryId(
-      item.sessionGroupId.trim().isNotEmpty ? item.sessionGroupId : item.chatId,
-    );
-    if (id.isEmpty) {
+    final chatId = canonicalProjectChatHistoryId(item.chatId);
+    final sessionGroupId = canonicalProjectChatHistoryId(item.sessionGroupId);
+    final primaryId = sessionGroupId.isNotEmpty ? sessionGroupId : chatId;
+    if (primaryId.isEmpty) {
       index++;
       continue;
     }
-    final normalized = item.copyWith(chatId: id);
+    final aliases = <String>{
+      primaryId,
+      if (chatId.isNotEmpty) chatId,
+      if (sessionGroupId.isNotEmpty) sessionGroupId,
+    };
+    final id = aliases
+            .map((alias) => aliasToId[alias])
+            .whereType<String>()
+            .firstOrNull ??
+        primaryId;
+    final normalized = item.copyWith(chatId: id, sessionGroupId: id);
     final existing = byId[id];
     firstIndexById.putIfAbsent(id, () => index);
     if (existing == null || _projectHistoryItemIsBetter(normalized, existing)) {
       byId[id] = normalized;
+    }
+    for (final alias in aliases) {
+      aliasToId[alias] = id;
     }
     index++;
   }
@@ -471,11 +492,14 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
   required Iterable<ProjectChatHistoryItem> saved,
   Set<String> archivedIds = const <String>{},
 }) {
-  final visibleLocal = filterArchivedChatHistory(local, archivedIds);
-  final visibleSaved = filterArchivedChatHistory(saved, archivedIds);
+  final visibleLocal =
+      _filterArchivedChatHistoryEntries(local, archivedIds).toList();
+  final dedupedLocal = dedupeProjectChatHistory(visibleLocal);
+  final visibleSaved =
+      _filterArchivedChatHistoryEntries(saved, archivedIds).toList();
   final savedWithoutLocalMirrors = <ProjectChatHistoryItem>[
     for (final item in visibleSaved)
-      if (!_savedHistoryMirrorsLiveLocalChat(item, visibleLocal)) item,
+      if (!_savedHistoryMirrorsLiveLocalChat(item, dedupedLocal)) item,
   ];
   return sortProjectChatHistoryByCreatedDesc(
     dedupeProjectChatHistory([
@@ -1261,6 +1285,7 @@ class QueuedChatInput {
     required this.attachments,
     this.turnEconomyMode = tcTurnEconomyModeOff,
     this.turnMode = '',
+    this.modelRoute = ChatModelRoute.empty,
   });
 
   final int id;
@@ -1269,6 +1294,7 @@ class QueuedChatInput {
   final List<ChatAttachment> attachments;
   final String turnEconomyMode;
   final String turnMode;
+  final ChatModelRoute modelRoute;
 
   String get preview {
     if (displayText.trim().isNotEmpty) {
@@ -1605,13 +1631,25 @@ List<RuntimeGitBranch> composerBranchChoices(RuntimeGitStatus? status) {
   return branches;
 }
 
-String composerProviderLabel(RuntimeSession? session, String fallback) {
+String composerProviderLabel(
+  RuntimeSession? session,
+  String fallback, {
+  ChatModelRoute? activeRoute,
+}) {
+  final routeProvider = firstNonEmpty([
+    activeRoute?.providerLabel ?? '',
+    activeRoute?.providerId ?? '',
+  ]);
   final provider = session?.provider.trim() ?? '';
-  return firstNonEmpty([provider, fallback, 'provider']);
+  return firstNonEmpty([routeProvider, provider, fallback, 'provider']);
 }
 
-String composerModelLabel(RuntimeSession? session) {
-  return firstNonEmpty([session?.model ?? '', 'model']);
+String composerModelLabel(
+  RuntimeSession? session, {
+  ChatModelRoute? activeRoute,
+}) {
+  return firstNonEmpty(
+      [activeRoute?.model ?? '', session?.model ?? '', 'model']);
 }
 
 ChatModelRoute chatModelRouteForProviderSelection({

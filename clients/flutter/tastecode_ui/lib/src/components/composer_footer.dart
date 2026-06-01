@@ -228,6 +228,7 @@ class _ComposerFooter extends StatelessWidget {
 class _ComposerMetaLine extends StatelessWidget {
   const _ComposerMetaLine({
     required this.session,
+    required this.activeModelRoute,
     required this.gitStatus,
     required this.providerChoices,
     required this.modelChoices,
@@ -243,6 +244,7 @@ class _ComposerMetaLine extends StatelessWidget {
   });
 
   final RuntimeSession? session;
+  final ChatModelRoute activeModelRoute;
   final RuntimeGitStatus? gitStatus;
   final List<RuntimeProviderChoice> providerChoices;
   final List<String> modelChoices;
@@ -274,6 +276,7 @@ class _ComposerMetaLine extends StatelessWidget {
                 const SizedBox(width: 6),
                 _ComposerProviderMenu(
                   session: session,
+                  activeModelRoute: activeModelRoute,
                   choices: providerChoices,
                   loading: providerLoading,
                   error: providerError,
@@ -283,6 +286,7 @@ class _ComposerMetaLine extends StatelessWidget {
                 const SizedBox(width: 6),
                 _ComposerModelMenu(
                   session: session,
+                  activeModelRoute: activeModelRoute,
                   choices: providerChoices,
                   modelChoices: modelChoices,
                   loading: providerLoading || modelLoading,

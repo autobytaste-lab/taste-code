@@ -18,6 +18,11 @@ func NewConfigFromEnv(version string) (Config, error) {
 		dataDir = filepath.Join(base, "codegraph-mcp")
 	}
 
+	reposDir := strings.TrimSpace(os.Getenv("CODEGRAPH_REPOS_DIR"))
+	if reposDir == "" {
+		reposDir = filepath.Join(dataDir, "repositories")
+	}
+
 	maxFileBytes := int64(1_000_000)
 	if raw := strings.TrimSpace(os.Getenv("CODEGRAPH_MAX_FILE_BYTES")); raw != "" {
 		parsed, err := strconv.ParseInt(raw, 10, 64)
@@ -52,10 +57,14 @@ func NewConfigFromEnv(version string) (Config, error) {
 		logLevel = "info"
 	}
 
+	allowedRoots := splitPathList(os.Getenv("CODEGRAPH_ALLOWED_ROOTS"))
+	allowedRoots = append(allowedRoots, reposDir)
+
 	return Config{
 		Version:          version,
 		DataDir:          dataDir,
-		AllowedRoots:     splitPathList(os.Getenv("CODEGRAPH_ALLOWED_ROOTS")),
+		ReposDir:         reposDir,
+		AllowedRoots:     allowedRoots,
 		MaxFileBytes:     maxFileBytes,
 		IndexConcurrency: concurrency,
 		QueryTimeout:     queryTimeout,

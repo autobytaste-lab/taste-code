@@ -44,6 +44,7 @@ class _Composer extends StatelessWidget {
     required this.focusNode,
     required this.busy,
     required this.session,
+    required this.activeModelRoute,
     required this.gitStatus,
     required this.permissionMode,
     required this.turnEconomyMode,
@@ -93,6 +94,7 @@ class _Composer extends StatelessWidget {
   final FocusNode focusNode;
   final bool busy;
   final RuntimeSession? session;
+  final ChatModelRoute activeModelRoute;
   final RuntimeGitStatus? gitStatus;
   final String permissionMode;
   final String turnEconomyMode;
@@ -281,6 +283,7 @@ class _Composer extends StatelessWidget {
               const SizedBox(height: 5),
               _ComposerMetaLine(
                 session: session,
+                activeModelRoute: activeModelRoute,
                 gitStatus: gitStatus,
                 providerChoices: providerChoices,
                 modelChoices: modelChoices,
@@ -534,6 +537,7 @@ class _Composer extends StatelessWidget {
             const SizedBox(height: 4),
             _ComposerMetaLine(
               session: session,
+              activeModelRoute: activeModelRoute,
               gitStatus: gitStatus,
               providerChoices: providerChoices,
               modelChoices: modelChoices,

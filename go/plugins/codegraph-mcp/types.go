@@ -10,6 +10,7 @@ const (
 type Config struct {
 	Version          string
 	DataDir          string
+	ReposDir         string
 	AllowedRoots     []string
 	MaxFileBytes     int64
 	IndexConcurrency int
@@ -21,6 +22,8 @@ type RepoRecord struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
 	RootPath      string `json:"root_path"`
+	Category      string `json:"category,omitempty"`
+	Managed       bool   `json:"managed,omitempty"`
 	RemoteURL     string `json:"remote_url,omitempty"`
 	DefaultBranch string `json:"default_branch,omitempty"`
 	ShardPath     string `json:"shard_path"`
@@ -98,6 +101,8 @@ type ParsedFile struct {
 type AddRepoInput struct {
 	Name          string `json:"name"`
 	Path          string `json:"path"`
+	Category      string `json:"category,omitempty"`
+	Managed       bool   `json:"managed,omitempty"`
 	RemoteURL     string `json:"remote_url,omitempty"`
 	DefaultBranch string `json:"default_branch,omitempty"`
 	Index         bool   `json:"index,omitempty"`

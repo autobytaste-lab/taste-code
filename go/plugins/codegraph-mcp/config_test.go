@@ -25,6 +25,12 @@ func TestNewConfigFromEnvDefaults(t *testing.T) {
 	if cfg.DataDir == "" {
 		t.Fatalf("DataDir is empty")
 	}
+	if cfg.ReposDir == "" || filepath.Base(cfg.ReposDir) != "repositories" {
+		t.Fatalf("ReposDir = %q, want default repositories folder", cfg.ReposDir)
+	}
+	if len(cfg.AllowedRoots) != 1 || cfg.AllowedRoots[0] != cfg.ReposDir {
+		t.Fatalf("AllowedRoots = %+v, want default ReposDir allowed", cfg.AllowedRoots)
+	}
 	if cfg.MaxFileBytes != 1_000_000 {
 		t.Fatalf("MaxFileBytes = %d, want 1000000", cfg.MaxFileBytes)
 	}
@@ -64,8 +70,11 @@ func TestNewConfigFromEnvCustomValues(t *testing.T) {
 	if cfg.DataDir != dataDir {
 		t.Fatalf("DataDir = %q, want %q", cfg.DataDir, dataDir)
 	}
-	if len(cfg.AllowedRoots) != 2 {
-		t.Fatalf("AllowedRoots len = %d, want 2", len(cfg.AllowedRoots))
+	if len(cfg.AllowedRoots) != 3 {
+		t.Fatalf("AllowedRoots len = %d, want 3 including repos dir", len(cfg.AllowedRoots))
+	}
+	if cfg.AllowedRoots[2] != cfg.ReposDir {
+		t.Fatalf("AllowedRoots = %+v, want repos dir appended", cfg.AllowedRoots)
 	}
 	if cfg.MaxFileBytes != 2048 || cfg.IndexConcurrency != 4 || cfg.QueryTimeout != 3*time.Second || cfg.LogLevel != "debug" {
 		t.Fatalf("unexpected config: %+v", cfg)

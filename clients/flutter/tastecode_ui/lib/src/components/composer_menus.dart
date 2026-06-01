@@ -766,6 +766,7 @@ class _ComposerMetaPill extends StatelessWidget {
 class _ComposerProviderMenu extends StatelessWidget {
   const _ComposerProviderMenu({
     required this.session,
+    required this.activeModelRoute,
     required this.choices,
     required this.loading,
     required this.error,
@@ -774,6 +775,7 @@ class _ComposerProviderMenu extends StatelessWidget {
   });
 
   final RuntimeSession? session;
+  final ChatModelRoute activeModelRoute;
   final List<RuntimeProviderChoice> choices;
   final bool loading;
   final String error;
@@ -784,9 +786,18 @@ class _ComposerProviderMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final menuChoices = enabledProviderChoices(choices);
     final activeChoice = activeProviderChoice(menuChoices, session);
+    final activeProviderKey = firstNonEmpty([
+      activeModelRoute.providerId,
+      activeModelRoute.providerLabel,
+      activeChoice?.id ?? '',
+    ]).trim().toLowerCase();
     final label = menuChoices.isEmpty
         ? 'No enabled LLM providers'
-        : composerProviderLabel(session, activeChoice?.displayName ?? fallback);
+        : composerProviderLabel(
+            session,
+            activeChoice?.displayName ?? fallback,
+            activeRoute: activeModelRoute,
+          );
     final tooltip = error.trim().isEmpty
         ? (menuChoices.isEmpty
             ? 'No enabled LLM providers. Enable a provider in Settings.'
@@ -824,9 +835,13 @@ class _ComposerProviderMenu extends StatelessWidget {
             child: Row(
               children: [
                 Icon(
-                  choice.active ? Icons.radio_button_checked : Icons.circle,
-                  size: choice.active ? 17 : 8,
-                  color: choice.active
+                  _providerChoiceMatchesKey(choice, activeProviderKey)
+                      ? Icons.radio_button_checked
+                      : Icons.circle,
+                  size: _providerChoiceMatchesKey(choice, activeProviderKey)
+                      ? 17
+                      : 8,
+                  color: _providerChoiceMatchesKey(choice, activeProviderKey)
                       ? context.tcPalette.text
                       : (choice.available || choice.canReauthorizeOAuth
                           ? context.tcPalette.muted
@@ -875,9 +890,23 @@ class _ComposerProviderMenu extends StatelessWidget {
   }
 }
 
+bool _providerChoiceMatchesKey(RuntimeProviderChoice choice, String key) {
+  if (key.trim().isEmpty) {
+    return choice.active;
+  }
+  return [
+    choice.id,
+    choice.label,
+    choice.provider,
+  ]
+      .map((value) => value.trim().toLowerCase())
+      .contains(key.trim().toLowerCase());
+}
+
 class _ComposerModelMenu extends StatelessWidget {
   const _ComposerModelMenu({
     required this.session,
+    required this.activeModelRoute,
     required this.choices,
     required this.modelChoices,
     required this.loading,
@@ -886,6 +915,7 @@ class _ComposerModelMenu extends StatelessWidget {
   });
 
   final RuntimeSession? session;
+  final ChatModelRoute activeModelRoute;
   final List<RuntimeProviderChoice> choices;
   final List<String> modelChoices;
   final bool loading;
@@ -894,8 +924,12 @@ class _ComposerModelMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = composerModelLabel(session);
+    final label = composerModelLabel(session, activeRoute: activeModelRoute);
     final models = composerModelChoices(session, choices, modelChoices);
+    final selectedModel = firstNonEmpty([
+      activeModelRoute.model,
+      session?.model ?? '',
+    ]);
     final tooltip =
         error.trim().isEmpty ? 'Switch model' : 'Model list failed: $error';
     final child = _ComposerMetaPill(
@@ -930,11 +964,11 @@ class _ComposerModelMenu extends StatelessWidget {
             child: Row(
               children: [
                 Icon(
-                  model.trim() == (session?.model.trim() ?? '')
+                  model.trim() == selectedModel
                       ? Icons.radio_button_checked
                       : Icons.circle,
-                  size: model.trim() == (session?.model.trim() ?? '') ? 17 : 8,
-                  color: model.trim() == (session?.model.trim() ?? '')
+                  size: model.trim() == selectedModel ? 17 : 8,
+                  color: model.trim() == selectedModel
                       ? context.tcPalette.text
                       : context.tcPalette.muted,
                 ),

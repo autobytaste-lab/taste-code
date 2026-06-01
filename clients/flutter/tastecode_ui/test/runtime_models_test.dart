@@ -7,6 +7,58 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  group('project chat history sidebar merge', () {
+    ProjectChatHistoryItem historyItem({
+      required String chatId,
+      String? sessionGroupId,
+      required String title,
+      bool active = false,
+      bool running = false,
+      DateTime? createdAt,
+      DateTime? updatedAt,
+    }) {
+      return ProjectChatHistoryItem(
+        chatId: chatId,
+        sessionGroupId: sessionGroupId,
+        title: title,
+        preview: title,
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: active,
+        running: running,
+        status: running ? 'running' : 'ready',
+        createdAt: createdAt ?? DateTime(2026, 1, 1),
+        updatedAt: updatedAt ?? createdAt ?? DateTime(2026, 1, 1),
+      );
+    }
+
+    test('dedupes saved history aliases of local chats', () {
+      final local = historyItem(
+        chatId: 'chat-123',
+        title: 'Fix sidebar duplicate chat history',
+        active: true,
+        updatedAt: DateTime(2026, 1, 2),
+      );
+      final savedAlias = historyItem(
+        chatId: 'chat-123.jsonl',
+        sessionGroupId: 'session-group-123',
+        title: 'Fix sidebar duplicate chat history',
+        updatedAt: DateTime(2026, 1, 3),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [local],
+        saved: [savedAlias],
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.chatId, 'chat-123');
+      expect(merged.single.active, isTrue);
+    });
+  });
+
   test('done event exposes nested result turn summary', () {
     final event = RuntimeEvent.fromJson({
       'type': 'done',

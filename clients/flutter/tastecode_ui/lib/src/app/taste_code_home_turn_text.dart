@@ -207,6 +207,17 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         }
       }
     }
+    // When not busy and no active assistant, look for an existing completed
+    // assistant message at the end of the list instead of always creating a
+    // new one. This prevents duplicate empty assistant messages from appearing
+    // when background events (e.g., workforce updates) arrive after a turn ends.
+    if (chat.messages.isNotEmpty) {
+      final last = chat.messages.last;
+      if (last.role == MessageRole.assistant && last.turnDone) {
+        return last;
+      }
+    }
+
     final assistant = ChatMessage.assistant(
       '',
       turnDone: !chat.busy,

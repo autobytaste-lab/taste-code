@@ -413,6 +413,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       focusNode: _focusNode,
       busy: _busy,
       session: _session,
+      activeModelRoute: _activeChat.modelRoute,
       gitStatus: _gitStatus,
       permissionMode: _activePermissionMode,
       turnEconomyMode: _turnEconomyMode,

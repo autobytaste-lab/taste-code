@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS repos (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   root_path TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT '',
+  managed INTEGER NOT NULL DEFAULT 0,
   remote_url TEXT NOT NULL DEFAULT '',
   default_branch TEXT NOT NULL DEFAULT '',
   shard_path TEXT NOT NULL,
@@ -63,6 +65,41 @@ CREATE TABLE IF NOT EXISTS repos (
 CREATE INDEX IF NOT EXISTS idx_repos_name ON repos(name);
 CREATE INDEX IF NOT EXISTS idx_repos_status ON repos(status);
 `)
+	if err != nil {
+		return err
+	}
+	if err := r.ensureColumn("repos", "category", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := r.ensureColumn("repos", "managed", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r *Registry) ensureColumn(table, name, definition string) error {
+	rows, err := r.db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var colName, colType string
+		var notNull int
+		var defaultValue any
+		var pk int
+		if err := rows.Scan(&cid, &colName, &colType, &notNull, &defaultValue, &pk); err != nil {
+			return err
+		}
+		if colName == name {
+			return rows.Err()
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = r.db.Exec("ALTER TABLE " + table + " ADD COLUMN " + name + " " + definition)
 	return err
 }
 
@@ -88,8 +125,12 @@ func (r *Registry) AddRepo(input AddRepoInput) (RepoRecord, error) {
 	}
 	shardPath := filepath.Join(r.dataDir, "repos", id, "graph.db")
 	now := time.Now().UTC().Format(time.RFC3339)
-	repo := RepoRecord{ID: id, Name: name, RootPath: root, RemoteURL: strings.TrimSpace(input.RemoteURL), DefaultBranch: strings.TrimSpace(input.DefaultBranch), ShardPath: shardPath, Status: "new", CreatedAt: now, UpdatedAt: now}
-	_, err = r.db.Exec(`INSERT INTO repos (id, name, root_path, remote_url, default_branch, shard_path, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, repo.ID, repo.Name, repo.RootPath, repo.RemoteURL, repo.DefaultBranch, repo.ShardPath, repo.Status, repo.CreatedAt, repo.UpdatedAt)
+	repo := RepoRecord{ID: id, Name: name, RootPath: root, Category: strings.TrimSpace(input.Category), Managed: input.Managed, RemoteURL: strings.TrimSpace(input.RemoteURL), DefaultBranch: strings.TrimSpace(input.DefaultBranch), ShardPath: shardPath, Status: "new", CreatedAt: now, UpdatedAt: now}
+	managed := 0
+	if repo.Managed {
+		managed = 1
+	}
+	_, err = r.db.Exec(`INSERT INTO repos (id, name, root_path, category, managed, remote_url, default_branch, shard_path, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, repo.ID, repo.Name, repo.RootPath, repo.Category, managed, repo.RemoteURL, repo.DefaultBranch, repo.ShardPath, repo.Status, repo.CreatedAt, repo.UpdatedAt)
 	if err != nil {
 		return RepoRecord{}, err
 	}
@@ -97,7 +138,7 @@ func (r *Registry) AddRepo(input AddRepoInput) (RepoRecord, error) {
 }
 
 func (r *Registry) ListRepos() ([]RepoRecord, error) {
-	rows, err := r.db.Query(`SELECT id, name, root_path, remote_url, default_branch, shard_path, status, last_indexed_at, last_commit, last_error, file_count, node_count, edge_count, document_count, section_count, created_at, updated_at FROM repos ORDER BY name`)
+	rows, err := r.db.Query(`SELECT id, name, root_path, category, managed, remote_url, default_branch, shard_path, status, last_indexed_at, last_commit, last_error, file_count, node_count, edge_count, document_count, section_count, created_at, updated_at FROM repos ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +155,7 @@ func (r *Registry) ListRepos() ([]RepoRecord, error) {
 }
 
 func (r *Registry) FindRepo(idOrName string) (RepoRecord, error) {
-	row := r.db.QueryRow(`SELECT id, name, root_path, remote_url, default_branch, shard_path, status, last_indexed_at, last_commit, last_error, file_count, node_count, edge_count, document_count, section_count, created_at, updated_at FROM repos WHERE id = ? OR name = ? LIMIT 1`, idOrName, idOrName)
+	row := r.db.QueryRow(`SELECT id, name, root_path, category, managed, remote_url, default_branch, shard_path, status, last_indexed_at, last_commit, last_error, file_count, node_count, edge_count, document_count, section_count, created_at, updated_at FROM repos WHERE id = ? OR name = ? LIMIT 1`, idOrName, idOrName)
 	repo, err := scanRepo(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -123,6 +164,35 @@ func (r *Registry) FindRepo(idOrName string) (RepoRecord, error) {
 		return RepoRecord{}, err
 	}
 	return repo, nil
+}
+
+func (r *Registry) UpsertManagedRepo(input AddRepoInput) (RepoRecord, bool, error) {
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return RepoRecord{}, false, errors.New("name is required")
+	}
+	existing, err := r.FindRepo(name)
+	if err == nil {
+		root, err := filepath.Abs(strings.TrimSpace(input.Path))
+		if err != nil {
+			return RepoRecord{}, false, err
+		}
+		managed := 0
+		if input.Managed {
+			managed = 1
+		}
+		_, err = r.db.Exec(`UPDATE repos SET root_path = ?, category = ?, managed = ?, updated_at = ? WHERE id = ?`, root, strings.TrimSpace(input.Category), managed, time.Now().UTC().Format(time.RFC3339), existing.ID)
+		if err != nil {
+			return RepoRecord{}, false, err
+		}
+		repo, err := r.FindRepo(existing.ID)
+		return repo, false, err
+	}
+	if !strings.Contains(err.Error(), "repo_not_found") {
+		return RepoRecord{}, false, err
+	}
+	repo, err := r.AddRepo(input)
+	return repo, true, err
 }
 
 func (r *Registry) RemoveRepo(idOrName string, deleteShard bool) (RepoRecord, error) {
@@ -149,7 +219,9 @@ type repoScanner interface{ Scan(dest ...any) error }
 
 func scanRepo(row repoScanner) (RepoRecord, error) {
 	var repo RepoRecord
-	err := row.Scan(&repo.ID, &repo.Name, &repo.RootPath, &repo.RemoteURL, &repo.DefaultBranch, &repo.ShardPath, &repo.Status, &repo.LastIndexedAt, &repo.LastCommit, &repo.LastError, &repo.FileCount, &repo.NodeCount, &repo.EdgeCount, &repo.DocumentCount, &repo.SectionCount, &repo.CreatedAt, &repo.UpdatedAt)
+	var managed int
+	err := row.Scan(&repo.ID, &repo.Name, &repo.RootPath, &repo.Category, &managed, &repo.RemoteURL, &repo.DefaultBranch, &repo.ShardPath, &repo.Status, &repo.LastIndexedAt, &repo.LastCommit, &repo.LastError, &repo.FileCount, &repo.NodeCount, &repo.EdgeCount, &repo.DocumentCount, &repo.SectionCount, &repo.CreatedAt, &repo.UpdatedAt)
+	repo.Managed = managed != 0
 	return repo, err
 }
 

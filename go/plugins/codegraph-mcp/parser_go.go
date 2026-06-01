@@ -81,23 +81,33 @@ func (goParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate) 
 			result.Edges = append(result.Edges, Edge{Kind: "CONTAINS", SourceQualified: parent, TargetQualified: qualified, Path: file.RelPath, Line: lineForPos(fset, d.Pos()), Confidence: 1, SourceParser: "go"})
 		}
 	}
-	ast.Inspect(parsed, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
+	for _, decl := range parsed.Decls {
+		d, ok := decl.(*ast.FuncDecl)
+		if !ok || d.Body == nil {
+			continue
+		}
+		source := localNames[d.Name.Name]
+		if source == "" {
+			source = fileQ
+		}
+		ast.Inspect(d.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			var callee string
+			switch fun := call.Fun.(type) {
+			case *ast.Ident:
+				callee = fun.Name
+			case *ast.SelectorExpr:
+				callee = fun.Sel.Name
+			}
+			if target := localNames[callee]; target != "" {
+				result.Edges = append(result.Edges, Edge{Kind: "CALLS", SourceQualified: source, TargetQualified: target, Path: file.RelPath, Line: lineForPos(fset, call.Pos()), Confidence: 0.6, SourceParser: "go", Evidence: callee})
+			}
 			return true
-		}
-		var callee string
-		switch fun := call.Fun.(type) {
-		case *ast.Ident:
-			callee = fun.Name
-		case *ast.SelectorExpr:
-			callee = fun.Sel.Name
-		}
-		if target := localNames[callee]; target != "" {
-			result.Edges = append(result.Edges, Edge{Kind: "CALLS", SourceQualified: fileQ, TargetQualified: target, Path: file.RelPath, Line: lineForPos(fset, call.Pos()), Confidence: 0.6, SourceParser: "go", Evidence: callee})
-		}
-		return true
-	})
+		})
+	}
 	return result, nil
 }
 

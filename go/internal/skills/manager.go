@@ -129,6 +129,7 @@ func (m Manager) Roots() []Root {
 			pushRoot(&roots, filepath.Join(ancestor, prefix, "skills"), origin, "skill", project)
 			pushRoot(&roots, filepath.Join(ancestor, prefix, "commands"), origin, "legacy", project)
 		}
+		pushPluginSkillRoots(&roots, filepath.Join(ancestor, "go", "plugins"))
 	}
 	if value := os.Getenv("TASTECODE_CONFIG_HOME"); value != "" {
 		pushPrefixedRoots(&roots, value, "TASTECODE_CONFIG_HOME", false)
@@ -550,6 +551,12 @@ func listRoot(root Root) ([]Skill, error) {
 	switch root.Format {
 	case "legacy":
 		return listLegacyRoot(root)
+	case "plugin":
+		info, err := skillFromPath(root.Path, root)
+		if err != nil {
+			return nil, err
+		}
+		return []Skill{info}, nil
 	default:
 		return listSkillRoot(root)
 	}
@@ -607,7 +614,11 @@ func skillFromPath(path string, root Root) (Skill, error) {
 		return Skill{}, err
 	}
 	if stat.IsDir() {
-		path = filepath.Join(path, "SKILL.md")
+		skillPath, err := skillFileInDir(path)
+		if err != nil {
+			return Skill{}, err
+		}
+		path = skillPath
 		stat, err = os.Stat(path)
 		if err != nil || stat.IsDir() {
 			return Skill{}, fmt.Errorf("%s does not contain SKILL.md", filepath.Dir(path))
@@ -622,7 +633,7 @@ func skillFromPath(path string, root Root) (Skill, error) {
 	}
 	name := parseFrontmatterValue(string(data), "name")
 	slug := ""
-	if filepath.Base(path) == "SKILL.md" {
+	if isSkillFileName(filepath.Base(path)) {
 		slug = filepath.Base(filepath.Dir(path))
 	} else {
 		slug = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
@@ -652,6 +663,63 @@ func skillMatches(info Skill, requested string) bool {
 	return strings.EqualFold(info.Name, requested) ||
 		strings.EqualFold(info.Slug, requested) ||
 		strings.EqualFold(strings.TrimPrefix(requested, "/"), info.Slug)
+}
+
+// pushPluginSkillRoots adds TasteCode plugin directories that contain a skill
+// definition. This lets bundled plugins expose skills in the same discovery UI
+// as project/user skills without copying them into .tastecode/skills.
+func pushPluginSkillRoots(roots *[]Root, pluginsDir string) {
+	info, err := os.Stat(pluginsDir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	entries, err := os.ReadDir(pluginsDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		pluginDir := filepath.Join(pluginsDir, entry.Name())
+		if _, err := skillFileInDir(pluginDir); err != nil {
+			continue
+		}
+		pushRoot(roots, pluginDir, "plugin go/plugins", "plugin", true)
+	}
+}
+
+// skillFileInDir resolves a directory skill file using Claude's canonical
+// SKILL.md name while accepting TasteCode plugin skill.md files.
+func skillFileInDir(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, candidate := range []string{"SKILL.md", "skill.md"} {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			if entry.Name() == candidate {
+				return filepath.Join(dir, entry.Name()), nil
+			}
+		}
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if isSkillFileName(entry.Name()) {
+			return filepath.Join(dir, entry.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("%s does not contain SKILL.md", dir)
+}
+
+// isSkillFileName reports whether name is a canonical skill file name.
+func isSkillFileName(name string) bool {
+	return strings.EqualFold(name, "SKILL.md")
 }
 
 // pushPrefixedRoots implements the push prefixed roots operation.

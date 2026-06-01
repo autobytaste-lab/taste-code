@@ -42,6 +42,41 @@ func TestManagerListResolveAndLoadProjectSkill(t *testing.T) {
 	}
 }
 
+// TestManagerListResolveAndLoadPluginSkill verifies plugin skill definitions under
+// go/plugins are visible in the same catalog as project/user skills.
+func TestManagerListResolveAndLoadPluginSkill(t *testing.T) {
+	workspace := isolatedSkillWorkspace(t)
+	writeSkill(t, filepath.Join(workspace, "go", "plugins", "codegraph-mcp", "skill.md"), "CodeGraph MCP", "Queries indexed repositories", "Use codegraph tools")
+
+	manager := NewManager(workspace)
+	items, err := manager.List()
+	if err != nil {
+		t.Fatalf("list skills: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("skills = %#v, want one plugin skill", items)
+	}
+	if items[0].Name != "CodeGraph MCP" || items[0].Slug != "codegraph-mcp" || !items[0].Project || items[0].Format != "plugin" || items[0].Origin != "plugin go/plugins" {
+		t.Fatalf("unexpected plugin skill metadata: %#v", items[0])
+	}
+
+	info, err := manager.Resolve("codegraph-mcp")
+	if err != nil {
+		t.Fatalf("resolve plugin skill by slug: %v", err)
+	}
+	if filepath.Base(info.Path) != "skill.md" {
+		t.Fatalf("resolved plugin skill path = %q", info.Path)
+	}
+
+	loaded, err := manager.Load(LoadInput{Skill: "CodeGraph MCP", Args: "repo query"})
+	if err != nil {
+		t.Fatalf("load plugin skill by frontmatter name: %v", err)
+	}
+	if loaded.Skill != "CodeGraph MCP" || loaded.Description != "Queries indexed repositories" || loaded.Args != "repo query" || !strings.Contains(loaded.Prompt, "Use codegraph tools") {
+		t.Fatalf("unexpected plugin skill load output: %#v", loaded)
+	}
+}
+
 // TestManagerInstallMarkdownAndRemoveProjectSkill verifies the behavior covered by manager
 // install markdown and remove project skill.
 func TestManagerInstallMarkdownAndRemoveProjectSkill(t *testing.T) {

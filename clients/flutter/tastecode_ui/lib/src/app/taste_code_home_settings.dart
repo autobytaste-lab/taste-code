@@ -310,6 +310,82 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
+  ChatModelRoute _modelRouteForProviderChoice(
+    RuntimeProviderChoice choice, {
+    String? model,
+  }) {
+    return chatModelRouteForProviderSelection(
+      session: _session,
+      choice: choice,
+    ).copyWith(
+      model: firstNonEmpty([
+        model ?? '',
+        choice.model,
+        _session?.model ?? '',
+      ]),
+    );
+  }
+
+  Future<void> _setActiveChatModelRoute(
+    RuntimeProviderChoice choice, {
+    String? model,
+  }) async {
+    if (!choice.available) {
+      if (model == null && choice.canReauthorizeOAuth) {
+        await _reauthorizeCodexProvider(choice);
+        return;
+      }
+      _setHomeState(() {
+        _status = choice.detail.trim().isEmpty
+            ? '${choice.label} unavailable'
+            : choice.detail;
+      });
+      return;
+    }
+    final route = _modelRouteForProviderChoice(choice, model: model);
+    _setHomeState(() {
+      final chat = _activeChat;
+      chat.modelRoute = route;
+      if (chat.isReusableEmptyChat) {
+        _syncChatModelRoutesForCurrentProvider(route, includeOpenChats: false);
+      }
+      _providerChoices = markActiveProviderChoice(_providerChoices, choice.id);
+      _status = model == null ? 'provider selected' : 'model selected';
+    });
+    if (model == null) {
+      unawaited(_refreshModelsForProviderChoice(choice));
+    }
+  }
+
+  Future<void> _refreshModelsForProviderChoice(
+    RuntimeProviderChoice choice,
+  ) async {
+    _setHomeState(() {
+      _modelLoading = true;
+      _modelError = '';
+    });
+    try {
+      final models = await _fetchModelsForProviderChoice(choice);
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _modelChoices = models;
+        _modelLoading = false;
+        _modelError = '';
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _modelChoices = const [];
+        _modelLoading = false;
+        _modelError = error.toString();
+      });
+    }
+  }
+
   String get _activePermissionMode {
     final settingsMode = _settings?.permissionMode.trim() ?? '';
     if (settingsMode.isNotEmpty) {
@@ -488,85 +564,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     String? model,
     bool refreshProviders = true,
   }) async {
-    if (!choice.available) {
-      if (model == null && choice.canReauthorizeOAuth) {
-        await _reauthorizeCodexProvider(choice);
-        return;
-      }
-      _setHomeState(() {
-        _status = choice.detail.trim().isEmpty
-            ? '${choice.label} unavailable'
-            : choice.detail;
-      });
-      return;
-    }
-    _setHomeState(() {
-      _providerLoading = true;
-      _modelLoading = true;
-      _providerError = '';
-      _modelError = '';
-      _status = model == null ? 'switching provider' : 'switching model';
-    });
-    try {
-      final provider = await _api.switchProvider(
-        choice.id,
-        model: model,
-      );
-      String modelError = '';
-      var models = _modelChoices;
-      try {
-        models = await _fetchModelsForProviderChoice(choice);
-      } catch (error) {
-        models = const [];
-        modelError = error.toString();
-      }
-      if (!mounted) {
-        return;
-      }
-      _setHomeState(() {
-        final session = _session;
-        if (session != null) {
-          _session = session.copyWith(
-            model: provider.model.isEmpty ? null : provider.model,
-            provider: provider.provider.isEmpty
-                ? (provider.id.isEmpty ? null : provider.id)
-                : provider.provider,
-            contextMax: provider.contextMax == 0 ? null : provider.contextMax,
-          );
-        }
-        _providerChoices = markActiveProviderChoice(
-          _providerChoices,
-          provider.id.isEmpty ? choice.id : provider.id,
-        );
-        _syncChatModelRoutesForCurrentProvider(
-          _currentGlobalModelRoute(),
-          includeOpenChats: true,
-        );
-        _modelChoices = models;
-        _providerLoading = false;
-        _modelLoading = false;
-        _modelError = modelError;
-        _status = model == null ? 'provider switched' : 'model switched';
-      });
-      if (refreshProviders) {
-        unawaited(_loadProviders(refreshModels: false));
-      }
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      _setHomeState(() {
-        _providerLoading = false;
-        _modelLoading = false;
-        _providerError = error.toString();
-        _status = model == null ? 'provider switch failed' : 'model failed';
-        _messages.add(
-          ChatMessage.assistant(model == null
-              ? 'Provider switch failed: $error'
-              : 'Model switch failed: $error'),
-        );
-      });
-    }
+    await _setActiveChatModelRoute(choice, model: model);
   }
 
   Future<void> _reauthorizeCodexProvider(RuntimeProviderChoice choice) async {
@@ -622,7 +620,27 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     if (trimmed.isEmpty) {
       return;
     }
-    final choice = activeProviderChoice(_providerChoices, _session);
+    final activeRoute = _activeChat.modelRoute;
+    final routeProviderKey = firstNonEmpty([
+      activeRoute.providerId,
+      activeRoute.providerLabel,
+    ]).trim().toLowerCase();
+    RuntimeProviderChoice? choice;
+    if (routeProviderKey.isNotEmpty) {
+      for (final candidate in _providerChoices) {
+        final keys = [
+          candidate.id,
+          candidate.label,
+          candidate.provider,
+          candidate.displayName,
+        ].map((value) => value.trim().toLowerCase());
+        if (keys.contains(routeProviderKey)) {
+          choice = candidate;
+          break;
+        }
+      }
+    }
+    choice ??= activeProviderChoice(_providerChoices, _session);
     if (choice == null) {
       _setHomeState(() {
         _status = 'provider missing';
