@@ -162,8 +162,41 @@ Or build the portable zip only:
 "@
 }
 
+function Test-SymlinkSupport {
+  $ProbeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tastecode-symlink-probe-{0}" -f ([System.Guid]::NewGuid().ToString('N')))
+  try {
+    New-Item -ItemType Directory -Force -Path $ProbeRoot | Out-Null
+    $Target = Join-Path $ProbeRoot 'target.txt'
+    $Link = Join-Path $ProbeRoot 'link.txt'
+    'probe' | Set-Content -Path $Target -Encoding ASCII
+    New-Item -ItemType SymbolicLink -Path $Link -Target $Target -ErrorAction Stop | Out-Null
+    return (Test-Path $Link)
+  } catch {
+    return $false
+  } finally {
+    Remove-Item -Recurse -Force $ProbeRoot -ErrorAction SilentlyContinue
+  }
+}
+
+function Require-WindowsSymlinkSupport {
+  if (($env:OS -ne 'Windows_NT') -or (Test-SymlinkSupport)) { return }
+
+  throw @'
+Flutter Windows plugin builds require symlink support, but this PowerShell session cannot create symbolic links.
+
+Enable Developer Mode, then open a new PowerShell window and rerun this script:
+  start ms-settings:developers
+
+In Settings, turn on:
+  System > For developers > Developer Mode
+
+Alternative: run PowerShell as Administrator.
+'@
+}
+
 $GoExe = Require-ResolvedCommand 'Go' ${function:Resolve-GoCommand} 'GoLang.Go' 'Install Go and ensure go.exe is on PATH.'
 $FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} @('Google.Flutter', 'Flutter.Flutter') 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
+Require-WindowsSymlinkSupport
 
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
   Write-Warning @'
@@ -215,6 +248,9 @@ try {
   }
 
   & $FlutterExe @FlutterBuildArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "Flutter Windows release build failed with exit code $LASTEXITCODE."
+  }
 } finally {
   Pop-Location
 }
