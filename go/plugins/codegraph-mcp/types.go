@@ -109,3 +109,48 @@ type StatusCounts struct {
 	FailedRepoCount int `json:"failed_repo_count"`
 	TotalFiles      int `json:"total_files"`
 }
+
+type FileRecord struct {
+	Path     string `json:"path"`
+	Language string `json:"language"`
+	Hash     string `json:"hash"`
+	Size     int64  `json:"size"`
+	IsTest   bool   `json:"is_test,omitempty"`
+}
+
+type GraphData struct {
+	Files       []FileRecord `json:"files"`
+	Nodes       []Node       `json:"nodes"`
+	Edges       []Edge       `json:"edges"`
+	Documents   []Document   `json:"documents"`
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+}
+
+type ShardStats struct {
+	FileCount     int `json:"file_count"`
+	NodeCount     int `json:"node_count"`
+	EdgeCount     int `json:"edge_count"`
+	DocumentCount int `json:"document_count"`
+	SectionCount  int `json:"section_count"`
+}
+
+type SearchOptions struct {
+	Repos      []string `json:"repos,omitempty"`
+	Kinds      []string `json:"kinds,omitempty"`
+	Languages  []string `json:"languages,omitempty"`
+	MaxResults int      `json:"max_results,omitempty"`
+}
+
+type SearchHit struct {
+	RepoID        string  `json:"repo_id,omitempty"`
+	RepoName      string  `json:"repo_name,omitempty"`
+	Kind          string  `json:"kind"`
+	Name          string  `json:"name"`
+	QualifiedName string  `json:"qualified_name"`
+	Path          string  `json:"path"`
+	Language      string  `json:"language,omitempty"`
+	LineStart     int     `json:"line_start,omitempty"`
+	LineEnd       int     `json:"line_end,omitempty"`
+	Excerpt       string  `json:"excerpt,omitempty"`
+	Score         float64 `json:"score"`
+}
