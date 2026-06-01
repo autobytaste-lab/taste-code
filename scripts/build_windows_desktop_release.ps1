@@ -264,14 +264,15 @@ function Install-VSBuildToolsCpp {
   }
 
   $VSInstaller = Resolve-VSInstaller
-  if ($VSInstaller) {
-    Write-Host '==> Adding Desktop development with C++ workload to existing Visual Studio Build Tools install'
-    & $VSInstaller modify --installPath "$env:ProgramFiles(x86)\Microsoft Visual Studio\2022\BuildTools" --quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
+  $VSInstallPath = Resolve-VSInstallPath
+  if ($VSInstaller -and $VSInstallPath) {
+    Write-Host "==> Adding Desktop development with C++ workload to existing Visual Studio install: $VSInstallPath"
+    & $VSInstaller modify --installPath $VSInstallPath --quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended
     if ($LASTEXITCODE -eq 0) { return }
     throw "Visual Studio Installer failed to add the C++ workload with exit code $LASTEXITCODE. Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++', install it, then open 'Developer PowerShell for VS 2022' and rerun this script."
   }
 
-  throw "Visual Studio C++ Build Tools are required. winget exit code was $WingetExitCode, and vs_installer.exe was not found. Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++', install it, then open 'Developer PowerShell for VS 2022' and rerun this script."
+  throw "Visual Studio C++ Build Tools are required. winget exit code was $WingetExitCode, vs_installer.exe found: $([bool]$VSInstaller), Visual Studio install path found: $([bool]$VSInstallPath). Open Visual Studio Installer manually, choose Build Tools 2022 > Modify, select 'Desktop development with C++', install it, then open 'Developer PowerShell for VS 2022' and rerun this script."
 }
 
 function Require-MSVCCompiler {
