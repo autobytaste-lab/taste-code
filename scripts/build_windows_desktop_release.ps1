@@ -462,6 +462,75 @@ function Resolve-VSATLIncludePath {
   return $null
 }
 
+
+function Test-VSATLLibPathMatchesTargetArch([string]$LibDir) {
+  if ([string]::IsNullOrWhiteSpace($LibDir)) { return $false }
+  if (-not (Test-Path (Join-Path $LibDir 'atls.lib'))) { return $false }
+
+  $NormalizedLibDir = $LibDir.Replace('/', '\').TrimEnd('\')
+  $ATLTargetArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'x64' }
+  return ($NormalizedLibDir -match "(?i)\\atlmfc\\lib\\$([regex]::Escape($ATLTargetArch))$")
+}
+
+function Remove-ConflictingVSATLLibPathsFromPathVariable([string]$VariableName, [string]$TargetLibDir) {
+  $CurrentValue = [Environment]::GetEnvironmentVariable($VariableName, 'Process')
+  if ([string]::IsNullOrWhiteSpace($CurrentValue)) { return }
+
+  $UpdatedEntries = @()
+  $Changed = $false
+  foreach ($Entry in ($CurrentValue -split ';')) {
+    if ([string]::IsNullOrWhiteSpace($Entry)) { continue }
+    $TrimmedEntry = $Entry.Trim()
+    $NormalizedEntry = $TrimmedEntry.Replace('/', '\').TrimEnd('\')
+    $IsATLMFCLibDir = ($NormalizedEntry -match '(?i)\\atlmfc\\lib\\(x64|arm64)$')
+    $IsTargetDir = [string]::Equals($NormalizedEntry, $TargetLibDir.Replace('/', '\').TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)
+    if ($IsATLMFCLibDir -and -not $IsTargetDir) {
+      Write-Host "==> Removing conflicting Visual Studio ATL library path from $($VariableName): $TrimmedEntry"
+      $Changed = $true
+      continue
+    }
+    $UpdatedEntries += $TrimmedEntry
+  }
+
+  if ($Changed) {
+    [Environment]::SetEnvironmentVariable($VariableName, ($UpdatedEntries -join ';'), 'Process')
+  }
+}
+
+function Remove-ConflictingVSATLLibPathsFromLinkFlags([string]$TargetLibDir) {
+  $LinkFlags = [Environment]::GetEnvironmentVariable('LINK', 'Process')
+  if ([string]::IsNullOrWhiteSpace($LinkFlags)) { return }
+
+  $TargetNormalized = $TargetLibDir.Replace('/', '\').TrimEnd('\')
+  $Pattern = '(?i)(?:^|\s)/LIBPATH:(?:"(?<path>[^"]+)"|(?<path>\S+))'
+  $script:VSATLLinkFlagsChanged = $false
+  $UpdatedLinkFlags = [regex]::Replace($LinkFlags, $Pattern, {
+    param($Match)
+    $PathValue = $Match.Groups['path'].Value
+    $NormalizedPathValue = $PathValue.Replace('/', '\').TrimEnd('\')
+    $IsATLMFCLibDir = ($NormalizedPathValue -match '(?i)\\atlmfc\\lib\\(x64|arm64)$')
+    $IsTargetDir = [string]::Equals($NormalizedPathValue, $TargetNormalized, [System.StringComparison]::OrdinalIgnoreCase)
+    if ($IsATLMFCLibDir -and -not $IsTargetDir) {
+      Write-Host "==> Removing conflicting Visual Studio ATL library path from LINK: $PathValue"
+      $script:VSATLLinkFlagsChanged = $true
+      return ''
+    }
+    return $Match.Value
+  }).Trim()
+
+  if ($script:VSATLLinkFlagsChanged) {
+    [Environment]::SetEnvironmentVariable('LINK', $UpdatedLinkFlags, 'Process')
+  }
+  Remove-Variable -Name VSATLLinkFlagsChanged -Scope Script -ErrorAction SilentlyContinue
+}
+
+function Remove-ConflictingVSATLLibPathsFromEnvironment([string]$TargetLibDir) {
+  if ([string]::IsNullOrWhiteSpace($TargetLibDir)) { return }
+  Remove-ConflictingVSATLLibPathsFromPathVariable 'LIB' $TargetLibDir
+  Remove-ConflictingVSATLLibPathsFromPathVariable 'LIBPATH' $TargetLibDir
+  Remove-ConflictingVSATLLibPathsFromLinkFlags $TargetLibDir
+}
+
 function Add-PathEntryToEnvironment([string]$VariableName, [string]$Directory, [string]$Description) {
   if ([string]::IsNullOrWhiteSpace($Directory)) { return }
 
@@ -487,6 +556,7 @@ function Add-PathEntryToEnvironment([string]$VariableName, [string]$Directory, [
 }
 
 function Add-VSATLPathsToEnvironment([string]$ATLIncludeDir, [string]$ATLLibDir) {
+  Remove-ConflictingVSATLLibPathsFromEnvironment $ATLLibDir
   Add-PathEntryToEnvironment 'INCLUDE' $ATLIncludeDir 'Visual Studio ATL include path for Flutter plugins'
   Add-PathEntryToEnvironment 'LIB' $ATLLibDir 'Visual Studio ATL library path for Flutter plugins'
   Add-PathEntryToEnvironment 'LIBPATH' $ATLLibDir 'Visual Studio ATL library path for Flutter plugins'
@@ -527,8 +597,7 @@ function Resolve-VSATLLibPath {
   $LibPath = [Environment]::GetEnvironmentVariable('LIB', 'Process')
   if (-not [string]::IsNullOrWhiteSpace($LibPath)) {
     foreach ($LibDir in ($LibPath -split ';')) {
-      if ([string]::IsNullOrWhiteSpace($LibDir)) { continue }
-      if (Test-Path (Join-Path $LibDir 'atls.lib')) { return $LibDir }
+      if (Test-VSATLLibPathMatchesTargetArch $LibDir) { return $LibDir }
     }
   }
 
