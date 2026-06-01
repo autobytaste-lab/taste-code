@@ -1,0 +1,65 @@
+{
+  "manifestVersion": 2,
+  "name": "codegraph-mcp",
+  "displayName": "Codegraph MCP",
+  "version": "0.1.0",
+  "description": "Plugin-owned Go stdio MCP server for local multi-repo code and documentation knowledge graphs.",
+  "permissions": ["read", "write", "execute"],
+  "defaultEnabled": false,
+  "mcpServers": {
+    "codegraph": {
+      "transport": "stdio",
+      "command": "./bin/codegraph-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "env": {
+        "CODEGRAPH_DATA_DIR": {
+          "secret": false,
+          "required": false,
+          "value": "${HOME}/.config/codegraph-mcp",
+          "prompt": "Directory used for the registry database and per-repo graph shards."
+        },
+        "CODEGRAPH_ALLOWED_ROOTS": {
+          "secret": false,
+          "required": false,
+          "value": "",
+          "prompt": "Optional path-list allowlist for repository roots. Empty allows any readable local path."
+        },
+        "CODEGRAPH_MAX_FILE_BYTES": {
+          "secret": false,
+          "required": false,
+          "value": "1000000",
+          "prompt": "Maximum source or documentation file size to index."
+        },
+        "CODEGRAPH_INDEX_CONCURRENCY": {
+          "secret": false,
+          "required": false,
+          "value": "2",
+          "prompt": "Maximum number of repos to index concurrently."
+        },
+        "CODEGRAPH_QUERY_TIMEOUT": {
+          "secret": false,
+          "required": false,
+          "value": "10s",
+          "prompt": "Per-query timeout."
+        }
+      },
+      "smokeTests": [
+        {
+          "name": "status",
+          "tool": "codegraph_status",
+          "input": {},
+          "expect": {"success": true, "nonEmpty": true}
+        }
+      ],
+      "defaultToolsets": ["repos", "index", "query", "architecture", "export"],
+      "toolsets": [
+        {"name": "repos", "description": "Add, list, inspect, and remove local repository registrations.", "default": true},
+        {"name": "index", "description": "Index registered repositories and inspect indexing status.", "default": true},
+        {"name": "query", "description": "Search and query repo graph shards.", "default": true},
+        {"name": "architecture", "description": "Summarize repository architecture and maps.", "default": true},
+        {"name": "export", "description": "Export graph or registry data.", "default": true}
+      ]
+    }
+  }
+}
