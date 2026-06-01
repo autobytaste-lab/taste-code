@@ -117,6 +117,14 @@ RuntimeWorkforce? _workforceFromMonitorEvent(Map<String, dynamic> data) {
     type,
   ]);
   if (type.startsWith('team.')) {
+    final resultSummary = firstNonEmpty([
+      _string(payload['result_summary']),
+      _string(payload['resultSummary']),
+      if (isCompletedWorkforceStatus(status)) _string(payload['summary']),
+      if (isCompletedWorkforceStatus(status)) _string(payload['message']),
+      _string(payload['user_report']),
+      _string(payload['userReport']),
+    ]);
     return RuntimeWorkforce.fromJson({
       'source': 'team-monitor',
       'teams': [
@@ -127,8 +135,7 @@ RuntimeWorkforce? _workforceFromMonitorEvent(Map<String, dynamic> data) {
           'orchestration': {
             'status': isActiveWorkforceStatus(status) ? 'waiting' : status,
             'activity': activity,
-            'summary':
-                _string(payload['result_summary'] ?? payload['resultSummary']),
+            'summary': resultSummary,
             'error': _string(payload['error']),
           },
         },

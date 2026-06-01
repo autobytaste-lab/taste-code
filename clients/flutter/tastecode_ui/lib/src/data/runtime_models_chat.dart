@@ -1356,7 +1356,8 @@ RuntimeWorkforce scopedWorkforceForChatUpdate({
       isDirectWorkforceEvent(workforce)) {
     return workforce;
   }
-  final scoped = workforce.filterToTracked(tracked);
+  final scoped =
+      workforce.filterToTracked(tracked).mergeMissingTrackedAgents(tracked);
   final replacement = workforce.activeReplacementForFailedTracked(tracked);
   if (!replacement.isEmpty &&
       (scoped.isEmpty || !scoped.hasActiveAgents && scoped.hasFailedState)) {

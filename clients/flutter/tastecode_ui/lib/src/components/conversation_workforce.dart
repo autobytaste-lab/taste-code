@@ -137,6 +137,14 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (_workforceCoordinationProgressText(workforce).isNotEmpty) ...[
+              const SizedBox(height: 7),
+              _WorkforceCoordinationProgressLine(
+                text: _workforceCoordinationProgressText(workforce),
+                active: active,
+                attention: summary.hasAttention,
+              ),
+            ],
             if (showAgentChips && summary.agents.isNotEmpty) ...[
               const SizedBox(height: 7),
               Wrap(
@@ -203,6 +211,60 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _WorkforceCoordinationProgressLine extends StatelessWidget {
+  const _WorkforceCoordinationProgressLine({
+    required this.text,
+    required this.active,
+    required this.attention,
+  });
+
+  final String text;
+  final bool active;
+  final bool attention;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = attention
+        ? tcRed
+        : active
+            ? tcBlue
+            : tcGreen;
+    return Container(
+      key: const ValueKey('conversation-workforce-coordination-progress'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.12), width: 0.6),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            active ? Icons.sync_rounded : Icons.fact_check_outlined,
+            size: 13,
+            color: color,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: responsiveToolCallFontSize(context) - 1,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2165,6 +2227,32 @@ List<_WorkforceAgentLine> _workforceAgentLines(RuntimeWorkforce workforce) {
     for (final agent in workforce.agents)
       _WorkforceAgentLine(agent: agent, teamName: ''),
   ];
+}
+
+String _workforceCoordinationProgressText(RuntimeWorkforce workforce) {
+  for (final team in workforce.teams) {
+    final orchestration = team.orchestration;
+    if (orchestration.isEmpty) {
+      continue;
+    }
+    final detail = firstNonEmpty([
+      orchestration.resultSummary,
+      orchestration.error,
+      orchestration.activity,
+      orchestration.verificationStatus,
+      orchestration.status,
+    ]).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (detail.isEmpty) {
+      continue;
+    }
+    final prefix = orchestration.isActive
+        ? 'Coordinator running'
+        : orchestration.isFailed
+            ? 'Coordinator needs attention'
+            : 'Coordinator finished';
+    return '$prefix: ${previewText(detail, max: 180)}';
+  }
+  return '';
 }
 
 _FriendlyWorkforceSummary _friendlyWorkforceSummary(

@@ -474,7 +474,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     ChatMessage assistant,
     RuntimeWorkforce workforce,
   ) {
-    if (workforce.isEmpty || workforce.hasActiveAgents) {
+    if (workforce.isEmpty) {
       return;
     }
     final report = workforceCompletionReport(workforce);

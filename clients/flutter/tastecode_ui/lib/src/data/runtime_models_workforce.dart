@@ -276,6 +276,122 @@ class RuntimeWorkforce {
     );
   }
 
+  RuntimeWorkforce mergeMissingTrackedAgents(RuntimeWorkforce tracked) {
+    if (tracked.isEmpty || isEmpty) {
+      return this;
+    }
+
+    final trackedTeamsById = <String, RuntimeWorkforceTeam>{};
+    for (final team in tracked.teams) {
+      final teamId = team.teamId.trim();
+      if (teamId.isNotEmpty) {
+        trackedTeamsById[teamId] = team;
+      }
+    }
+
+    final mergedTeams = <RuntimeWorkforceTeam>[];
+    final mergedTeamIds = <String>{};
+    final includedAgentIds = <String>{};
+
+    RuntimeWorkforceTeam mergeTrackedAgentsIntoTeam(
+      RuntimeWorkforceTeam team,
+      RuntimeWorkforceTeam? trackedTeam,
+    ) {
+      final agentsById = <String, RuntimeWorkforceAgent>{};
+      for (final agent in team.agents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          agentsById[agentId] = agent;
+          includedAgentIds.add(agentId);
+        }
+      }
+      if (trackedTeam != null) {
+        for (final agent in trackedTeam.agents) {
+          final agentId = agent.agentId.trim();
+          if (agentId.isNotEmpty && !agentsById.containsKey(agentId)) {
+            agentsById[agentId] = agent;
+            includedAgentIds.add(agentId);
+          }
+        }
+      }
+      final mergedAgents = agentsById.values.toList(growable: false);
+      return team.copyWith(
+        agentCount: math.max(team.agentCount, mergedAgents.length),
+        summary: RuntimeWorkforceSummary.fromAgents(mergedAgents),
+        agents: mergedAgents,
+      );
+    }
+
+    for (final team in teams) {
+      final teamId = team.teamId.trim();
+      final trackedTeam = teamId.isEmpty ? null : trackedTeamsById[teamId];
+      if (teamId.isNotEmpty) {
+        mergedTeamIds.add(teamId);
+      }
+      mergedTeams.add(mergeTrackedAgentsIntoTeam(team, trackedTeam));
+    }
+
+    final standaloneById = <String, RuntimeWorkforceAgent>{};
+    for (final agent in agents) {
+      final agentId = agent.agentId.trim();
+      if (agentId.isNotEmpty && !includedAgentIds.contains(agentId)) {
+        standaloneById[agentId] = agent;
+      }
+    }
+
+    // Team monitor child-agent deltas often arrive as a standalone agent with
+    // only teamId + agentId. Keep the parent team card and all previously
+    // tracked child cards visible by folding those deltas back into the
+    // tracked team instead of replacing the team with a single standalone row.
+    for (final trackedTeam in trackedTeamsById.values) {
+      final teamId = trackedTeam.teamId.trim();
+      if (teamId.isEmpty || mergedTeamIds.contains(teamId)) {
+        continue;
+      }
+      final agentsById = <String, RuntimeWorkforceAgent>{};
+      for (final agent in trackedTeam.agents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          agentsById[agentId] = agent;
+        }
+      }
+      for (final entry in standaloneById.entries.toList()) {
+        final agent = entry.value;
+        if (agent.teamId.trim() == teamId) {
+          agentsById[entry.key] = agent;
+          standaloneById.remove(entry.key);
+        }
+      }
+      final mergedAgents = agentsById.values.toList(growable: false);
+      for (final agent in mergedAgents) {
+        final agentId = agent.agentId.trim();
+        if (agentId.isNotEmpty) {
+          includedAgentIds.add(agentId);
+        }
+      }
+      mergedTeams.add(trackedTeam.copyWith(
+        agentCount: math.max(trackedTeam.agentCount, mergedAgents.length),
+        summary: RuntimeWorkforceSummary.fromAgents(mergedAgents),
+        agents: mergedAgents,
+      ));
+    }
+
+    for (final agent in tracked.agents) {
+      final agentId = agent.agentId.trim();
+      if (agentId.isNotEmpty &&
+          !includedAgentIds.contains(agentId) &&
+          !standaloneById.containsKey(agentId)) {
+        standaloneById[agentId] = agent;
+      }
+    }
+
+    return RuntimeWorkforce(
+      source: source,
+      teams: mergedTeams,
+      agents: standaloneById.values.toList(growable: false),
+    );
+  }
+
   RuntimeWorkforce activeReplacementForFailedTracked(RuntimeWorkforce tracked) {
     if (!tracked.hasFailedState ||
         tracked.hasActiveAgents ||
@@ -1105,23 +1221,51 @@ String workforceCompletionReport(RuntimeWorkforce workforce) {
     for (final team in workforce.teams) ...team.agents,
     ...workforce.agents,
   ];
-  if (agents.isEmpty || workforce.hasActiveAgents) {
+  final teamsWithReportableOutcome = workforce.teams.where((team) {
+    final status = normalizeWorkforceStatus(team.status);
+    final orchestration = team.orchestration;
+    return isCompletedWorkforceStatus(status) ||
+        isFailedWorkforceStatus(status) ||
+        orchestration.resultSummary.trim().isNotEmpty ||
+        orchestration.error.trim().isNotEmpty ||
+        orchestration.verificationStatus.trim().isNotEmpty;
+  }).toList(growable: false);
+  if (workforce.hasActiveAgents && teamsWithReportableOutcome.isEmpty) {
     return '';
   }
+  if (agents.isEmpty && teamsWithReportableOutcome.isEmpty) {
+    return '';
+  }
+  final hasCoordinationSummary = workforce.teams
+      .any((team) => team.orchestration.resultSummary.trim().isNotEmpty);
+  final useAgentOutcome = agents.isNotEmpty && !hasCoordinationSummary;
   final failed = agents
       .where((agent) => isFailedWorkforceStatus(agent.status))
       .toList(growable: false);
   final completed = agents
       .where((agent) => !isFailedWorkforceStatus(agent.status))
       .toList(growable: false);
+  final reportCount =
+      useAgentOutcome ? agents.length : teamsWithReportableOutcome.length;
+  final failedTeams = teamsWithReportableOutcome
+      .where((team) =>
+          isFailedWorkforceStatus(team.status) || team.orchestration.isFailed)
+      .toList(growable: false);
+  final completedCount = useAgentOutcome
+      ? completed.length
+      : math.max(0, teamsWithReportableOutcome.length - failedTeams.length);
   final buffer = StringBuffer()
     ..writeln()
     ..writeln('## Team agent report')
     ..writeln()
     ..writeln(
-      failed.isEmpty
-          ? 'All ${agents.length} team agent${agents.length == 1 ? '' : 's'} completed.'
-          : '${completed.length}/${agents.length} team agents completed; ${failed.length} failed.',
+      useAgentOutcome
+          ? (failed.isEmpty
+              ? 'All ${agents.length} team agent${agents.length == 1 ? '' : 's'} completed.'
+              : '${completed.length}/${agents.length} team agents completed; ${failed.length} failed.')
+          : (failedTeams.isEmpty
+              ? 'All $reportCount team${reportCount == 1 ? '' : 's'} completed.'
+              : '$completedCount/$reportCount teams completed; ${failedTeams.length} failed.'),
     );
   for (final team in workforce.teams) {
     final name = team.displayName.trim();
@@ -1150,8 +1294,6 @@ String workforceCompletionReport(RuntimeWorkforce workforce) {
       }
     }
   }
-  final hasCoordinationSummary = workforce.teams
-      .any((team) => team.orchestration.resultSummary.trim().isNotEmpty);
   if (!hasCoordinationSummary) {
     for (final agent in agents) {
       final label =

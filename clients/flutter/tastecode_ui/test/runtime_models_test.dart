@@ -57,6 +57,61 @@ void main() {
           'agent.activity_changed');
     });
 
+    test('child agent status delta keeps sibling child cards visible', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..busy = true
+        ..activeAssistant = (ChatMessage.assistant('')
+          ..workforce = RuntimeWorkforce.fromJson({
+            'source': 'team_create',
+            'teams': [
+              {
+                'teamId': 'team-1',
+                'name': 'Team 1',
+                'status': 'running',
+                'agents': [
+                  {
+                    'agentId': 'agent-1',
+                    'teamId': 'team-1',
+                    'name': 'Builder',
+                    'status': 'queued',
+                  },
+                  {
+                    'agentId': 'agent-2',
+                    'teamId': 'team-1',
+                    'name': 'Reviewer',
+                    'status': 'queued',
+                  },
+                ],
+              },
+            ],
+          }));
+
+      final delta = RuntimeWorkforce.fromJson({
+        'source': 'team-monitor',
+        'agents': [
+          {
+            'agentId': 'agent-1',
+            'teamId': 'team-1',
+            'name': 'Builder',
+            'status': 'running',
+            'activity': 'editing files',
+          },
+        ],
+      });
+
+      final scoped = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: delta,
+      );
+
+      expect(scoped.teams, hasLength(1));
+      expect(scoped.agents, isEmpty);
+      expect(scoped.teams.single.agents.map((agent) => agent.agentId),
+          ['agent-1', 'agent-2']);
+      expect(scoped.teams.single.agents.first.status, 'running');
+      expect(scoped.teams.single.agents.last.status, 'queued');
+    });
+
     test('parses raw monitor SSE team events as workforce deltas', () {
       final event = RuntimeEvent.fromSseFrame(
         'event: team.completed\n'
@@ -70,6 +125,63 @@ void main() {
       expect(workforce.teams.single.status, 'completed');
       expect(workforce.teams.single.orchestration.displayText,
           'merged 2 branches');
+
+      final report = workforceCompletionReport(workforce);
+      expect(report, contains('## Team agent report'));
+      expect(report, contains('All 1 team completed.'));
+      expect(report, contains('merged 2 branches'));
+    });
+
+    test('team completed monitor summary becomes coordinator result report',
+        () {
+      final event = RuntimeEvent.fromSseFrame(
+        'event: team.completed\n'
+        'data: {"type":"team.completed","team_id":"team-1","timestamp":"2026-05-26T12:00:00Z","payload":{"summary":"## Summary\\nMerged all implementation branches."}}\n',
+      );
+
+      final workforce = event.workforce;
+      expect(workforce, isNotNull);
+      expect(workforce!.teams.single.status, 'completed');
+      expect(workforce.teams.single.orchestration.resultSummary,
+          '## Summary\nMerged all implementation branches.');
+
+      final report = workforceCompletionReport(workforce);
+      expect(report, contains('All 1 team completed.'));
+      expect(report, contains('Merged all implementation branches.'));
+    });
+
+    test(
+        'coordinator final report is emitted despite stale running child cards',
+        () {
+      final workforce = RuntimeWorkforce.fromJson({
+        'source': 'team-monitor',
+        'teams': [
+          {
+            'teamId': 'team-1',
+            'name': 'Team 1',
+            'status': 'completed',
+            'orchestration': {
+              'status': 'completed',
+              'summary': 'Coordinator merged 2 branches and verified tests.',
+            },
+            'agents': [
+              {
+                'agentId': 'agent-1',
+                'teamId': 'team-1',
+                'name': 'Builder',
+                'status': 'running',
+                'activity': 'old activity',
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(workforce.hasActiveAgents, isTrue);
+      final report = workforceCompletionReport(workforce);
+      expect(report, contains('All 1 team completed.'));
+      expect(report, contains('Coordinator merged 2 branches'));
+      expect(report, isNot(contains('Builder: running')));
     });
   });
 
@@ -330,6 +442,55 @@ void main() {
         shouldApplyWorkforceUpdateToChat(chat: chat, workforce: scoped),
         isTrue,
       );
+    });
+
+    test(
+        'snapshot updates keep previously tracked child agents omitted by sparse poll',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat 1')
+        ..activeAssistant = ChatMessage.assistant('');
+      chat.activeAssistant!.workforce = RuntimeWorkforce.fromJson({
+        'source': 'team_create',
+        'teams': [
+          {
+            'teamId': 'team-1',
+            'name': 'Tracked Team',
+            'status': 'running',
+            'agents': [
+              {'agentId': 'agent-1', 'status': 'running'},
+              {'agentId': 'agent-2', 'status': 'running'},
+            ],
+          },
+        ],
+      });
+
+      final scoped = scopedWorkforceForChatUpdate(
+        chat: chat,
+        workforce: RuntimeWorkforce.fromJson({
+          'source': 'snapshot',
+          'teams': [
+            {
+              'teamId': 'team-1',
+              'name': 'Tracked Team',
+              'status': 'running',
+              'agents': [
+                {
+                  'agentId': 'agent-1',
+                  'status': 'running',
+                  'activity': 'writing tests',
+                },
+              ],
+            },
+          ],
+        }),
+      );
+
+      final team = scoped.teams.single;
+      expect(team.agents.map((agent) => agent.agentId), ['agent-1', 'agent-2']);
+      expect(team.agents.first.displayActivity, 'writing tests');
+      expect(team.agentCount, 2);
+      expect(scoped.totalAgents, 2);
+      expect(scoped.hasActiveAgents, isTrue);
     });
 
     test('failed tracked team reselects active recreated team from snapshot',
