@@ -38,6 +38,24 @@ Outputs:
 
 The generated setup executable is what most end users download and double-click to install TasteCode Desktop. The TUI installer zip is useful for terminals, locked-down systems, or environments where you do not want to install Inno Setup; unzip it and run `install.cmd`.
 
+## Build only the TUI installer package
+
+Use the dedicated wrapper when you only want the terminal-style Windows installer zip and do not want to build the Inno Setup `.exe`:
+
+```powershell
+.\scripts\build_windows_tui_installer.ps1
+```
+
+From Command Prompt, you can run:
+
+```cmd
+scripts\build_windows_tui_installer.cmd
+```
+
+Output:
+
+- TUI installer zip: `dist\windows\tui-installer\TasteCode-<version>-windows-x64-tui-installer.zip`
+
 ## Use the TUI installer
 
 After building, copy the TUI installer zip to the Windows machine, unzip it, then run:
