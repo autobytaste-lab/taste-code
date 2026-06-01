@@ -15,20 +15,20 @@ if (-not (Test-Path $ReleaseScript)) {
   throw "Expected release build script was not found: $ReleaseScript"
 }
 
-$ArgsForRelease = @(
-  '-Arch', $Arch,
-  '-SkipInstaller',
-  '-Publisher', $Publisher,
-  '-AppName', $AppName,
-  '-AppExeName', $AppExeName
-)
+$ArgsForRelease = @{
+  Arch = $Arch
+  SkipInstaller = $true
+  Publisher = $Publisher
+  AppName = $AppName
+  AppExeName = $AppExeName
+}
 
 if ($InstallMissingDeps) {
-  $ArgsForRelease += '-InstallMissingDeps'
+  $ArgsForRelease.InstallMissingDeps = $true
 }
 
 if (-not [string]::IsNullOrWhiteSpace($OutputDir)) {
-  $ArgsForRelease += @('-OutputDir', $OutputDir)
+  $ArgsForRelease.OutputDir = $OutputDir
 }
 
 Write-Host '==> Building TasteCode Windows TUI installer package'
