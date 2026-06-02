@@ -6,6 +6,7 @@ Param(
   [string]$InnoSetupPath,
   [switch]$SkipTuiInstaller,
   [string]$OutputDir,
+  [string]$Version,
   [string]$Publisher = 'TasteCode',
   [string]$AppName = 'TasteCode',
   [string]$AppExeName = 'tastecode_ui.exe'
@@ -27,8 +28,10 @@ $GoArch = switch ($Arch) {
 }
 $InnoPackageId = 'JRSoftware.InnoSetup'
 
-$VersionLine = Select-String -Path (Join-Path $FlutterApp 'pubspec.yaml') -Pattern '^version:\s*(\S+)' | Select-Object -First 1
-$Version = if ($VersionLine) { $VersionLine.Matches[0].Groups[1].Value.Split('+')[0] } else { 'dev' }
+if ([string]::IsNullOrWhiteSpace($Version)) {
+  $VersionLine = Select-String -Path (Join-Path $FlutterApp 'pubspec.yaml') -Pattern '^version:\s*(\S+)' | Select-Object -First 1
+  $Version = if ($VersionLine) { $VersionLine.Matches[0].Groups[1].Value.Split('+')[0] } else { 'dev' }
+}
 $InnoArch = switch ($Arch) {
   'x64' { 'x64compatible' }
   'arm64' { 'arm64' }
