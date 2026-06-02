@@ -204,7 +204,30 @@ When adding default MCP presets, update config defaults, docs, doctor/status beh
 
 ### Bundled Plugin-Owned Go MCP Server Pattern
 
-Use the `go/plugins/tiktok-mcp` implementation as the reference shape when TasteCode should ship and own a local MCP server binary instead of wrapping an external `npx`, Docker, or remote HTTP provider. This is appropriate when the integration needs a curated, versioned tool surface, local token storage, OAuth helpers, mockable API clients, or Go tests in the TasteCode repo.
+Use the `go/plugins/tiktok-mcp` implementation as the canonical reference shape when TasteCode should ship and own a local MCP server binary instead of wrapping an external `npx`, Docker, or remote HTTP provider. This is appropriate when the integration needs a curated, versioned tool surface, local token storage, OAuth helpers, mockable API clients, or Go tests in the TasteCode repo.
+
+For this shape, inspect the TikTok implementation before writing a design or implementation plan. Treat the pattern as a required contract, not optional advice: the manifest, Go server, README, companion guide skill, focused tests, and bundled binary must describe the same server names, env vars, tools, scopes/toolsets, smoke tests, auth behavior, side effects, and safety rules.
+
+When working in workflow mode, create or update the companion MCP guide skill/reference for the bundled server as part of the same implementation. The guide is the model-facing operational reference that tells agents how to use the finished MCP provider through the generic `mcp` tool. Treat `go/plugins/tiktok-mcp/assets/skills/tiktok-mcp/SKILL.md` as the canonical example: it documents the exact runtime server name, first auth/status check, granted/required scopes, safe tool-call examples, output redaction rules, and troubleshooting sequence derived from the real Go implementation.
+
+For a new bundled MCP plugin, add an analogous guide under:
+
+```text
+go/plugins/<name>-mcp/assets/skills/<name>-mcp/SKILL.md
+```
+
+The guide must reference the implementation, not an imagined API surface:
+
+- use the manifest-derived runtime server name such as `tastecode-plugin-<name>-mcp-<server>` when known;
+- list only tools actually registered in `server.go` and present in the manifest toolsets;
+- make the first check a safe status/introspection tool, for example `<name>_token_status`;
+- document auth, scopes, permissions, and recovery using `config.go`, `token_store.go`, and README defaults;
+- include copy-pasteable `mcp` JSON calls for safe read/status tools and clearly gate write/posting/research/destructive tools behind the required scopes or user confirmation;
+- tell agents to discover with `mcp` `__list_tools` before guessing server or tool names;
+- include output guidance that redacts tokens, OAuth codes, auth URLs with live codes, private IDs when not needed, full auth headers, and signed media URLs;
+- include troubleshooting steps for missing/disabled plugin state, MCP discovery failures, OAuth callback/state failures, missing scopes, and stale tokens.
+
+Do not mark the workflow complete until the manifest, Go server implementation, README, companion guide, tests, and bundled binary when applicable agree on server names, env vars, registered tools, scopes/toolsets, smoke tests, auth behavior, side effects, redaction rules, and safe-use gates.
 
 Required repository shape:
 
@@ -212,13 +235,14 @@ Required repository shape:
 go/plugins/<name>-mcp/
   plugin.json          # manifestVersion 2, plugin-owned mcpServers declaration
   main.go              # creates runtime from env and serves stdio MCP
-  server.go            # registers MCP tools/toolsets and handlers
+  server.go            # registers MCP tools/toolsets and handlers; source of truth for tool names
   config.go            # reads env, defaults, URLs, timeouts, token dir
-  client.go            # external API client; injectable HTTP client for tests
-  token_store.go       # local credential/token persistence with safe permissions
+  client.go            # external API client; injectable HTTP client for tests when an API is used
+  token_store.go       # local credential/token persistence with safe permissions when OAuth/tokens are used
   response.go          # structured ok/error MCP response helpers
   server_test.go       # mock server/client tests; no live credentials
   README.md            # build, env, optional live verification
+  assets/skills/<name>-mcp/SKILL.md  # model-facing guide derived from the implementation
   bin/<name>-mcp       # built binary when bundling a runnable local server
 ```
 
