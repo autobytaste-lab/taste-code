@@ -1,15 +1,18 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: check check-scripts check-go check-flutter check-landing test build build-go build-flutter-macos build-flutter-ios build-flutter-macos-dmg monitor-stack-up monitor-stack-down monitor-infra-restart monitor-grafana-restart monitor-prometheus-up monitor-prometheus-down
+.PHONY: check check-scripts check-release-scripts check-go check-flutter check-landing test build build-go build-flutter-macos build-flutter-ios build-flutter-macos-dmg monitor-stack-up monitor-stack-down monitor-infra-restart monitor-grafana-restart monitor-prometheus-up monitor-prometheus-down
 
-check: check-scripts check-go check-flutter check-landing
+check: check-scripts check-release-scripts check-go check-flutter check-landing
 
 test: check
 
 build: build-go build-flutter-macos build-flutter-ios
 
 check-scripts:
-	bash -n server.sh client.sh simulator.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh
+	bash -n server.sh client.sh simulator.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh scripts/build_release.sh scripts/build_macos_desktop_release.sh scripts/build_windows_desktop_release.sh scripts/build_ubuntu_desktop_release.sh
+
+check-release-scripts:
+	python3 scripts/test_build_release.py
 
 check-go:
 	cd go && go test ./... && go vet ./...
