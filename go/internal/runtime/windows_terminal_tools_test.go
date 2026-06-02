@@ -67,3 +67,54 @@ func TestWindowsTerminalBackendInterfaceShapes(t *testing.T) {
 		t.Fatalf("result JSON should use snake_case fields, got %s", data)
 	}
 }
+
+func TestToolExecutorRoutesWindowsTerminalSendCommand(t *testing.T) {
+	backend := &fakeWindowsTerminalBackend{}
+	executor := NewToolExecutor("/tmp").(*toolExecutor)
+	executor.hostGOOS = "windows"
+	executor.SetWindowsTerminalBackend(backend)
+
+	input := `{"session_id":"wt-1","command":"echo ok","wait":{"mode":"text","text":"ok","timeout_seconds":5}}`
+	out, err := executor.Execute(context.Background(), "windows_terminal.send_command", input)
+	if err != nil {
+		t.Fatalf("Execute error: %v", err)
+	}
+	if !strings.Contains(out, "command sent") || !strings.Contains(out, "ok") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+	if len(backend.calls) != 1 || backend.calls[0] != "send_command:wt-1:echo ok:text" {
+		t.Fatalf("calls = %#v", backend.calls)
+	}
+}
+
+func TestToolExecutorRejectsWindowsTerminalWithoutBackend(t *testing.T) {
+	executor := NewToolExecutor("/tmp").(*toolExecutor)
+	executor.hostGOOS = "windows"
+	_, err := executor.Execute(context.Background(), "windows_terminal.snapshot", `{"session_id":"wt-1"}`)
+	if err == nil {
+		t.Fatal("expected missing backend error")
+	}
+	if !strings.Contains(err.Error(), "Windows terminal provider is not configured") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestWindowsTerminalShortcutAllowlist(t *testing.T) {
+	backend := &fakeWindowsTerminalBackend{}
+	executor := NewToolExecutor("/tmp").(*toolExecutor)
+	executor.hostGOOS = "windows"
+	executor.SetWindowsTerminalBackend(backend)
+
+	_, err := executor.Execute(context.Background(), "windows_terminal.shortcut", `{"session_id":"wt-1","keys":["ctrl","l"]}`)
+	if err != nil {
+		t.Fatalf("allowlisted shortcut error: %v", err)
+	}
+
+	_, err = executor.Execute(context.Background(), "windows_terminal.shortcut", `{"session_id":"wt-1","keys":["alt","f4"]}`)
+	if err == nil {
+		t.Fatal("expected non-allowlisted shortcut error")
+	}
+	if !strings.Contains(err.Error(), "not allowlisted") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -49,12 +50,14 @@ type toolExecutor struct {
 	defaultAgentOAuthTokenPath string
 	askUserQuestion            AskUserQuestionHandler
 	mcpManager                 *mcppkg.McpServerManager
+	windowsTerminalBackend     WindowsTerminalBackend
 	mcpApprovalPrompter        PermissionPrompter
 	mcpApprovalMu              sync.Mutex
 	mcpApprovalGrants          map[string]struct{}
 	browserManager             *browsertools.Manager
 	teamMonitorPublisher       TeamMonitorPublisher
 	todoKV                     *kvstore.Store
+	hostGOOS                   string
 }
 
 type searchPromptContextKey struct{}
@@ -80,6 +83,13 @@ func NewToolExecutor(baseDir string) ToolExecutor {
 		baseDir: baseDir,
 		fileOps: tools.NewFileOps(baseDir),
 	}
+}
+
+func (t *toolExecutor) SetWindowsTerminalBackend(backend WindowsTerminalBackend) {
+	if t == nil {
+		return
+	}
+	t.windowsTerminalBackend = backend
 }
 
 // AskUserQuestionHandler handles ask_user_question without directly reading process stdin.
@@ -272,6 +282,13 @@ func (t *toolExecutor) handleTeamCreate(ctx context.Context, input string) (stri
 // toolExecutor.Execute implements the execute operation for the toolExecutor receiver.
 func (t *toolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	canonicalName := canonicalExecutorToolName(toolName)
+	hostGOOS := goruntime.GOOS
+	if t != nil && strings.TrimSpace(t.hostGOOS) != "" {
+		hostGOOS = strings.TrimSpace(t.hostGOOS)
+	}
+	if isMVPToolName(canonicalName) && !isHostCompatibleToolNameForGOOS(canonicalName, hostGOOS) {
+		return "", fmt.Errorf("tool %s is not available on %s (%s); %s", canonicalName, hostOSDisplayName(hostGOOS), hostGOOS, hostToolSelectionGuidance(hostGOOS))
+	}
 	switch canonicalName {
 	case "read_file":
 		return t.handleReadFile(input)
@@ -347,6 +364,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return handleMacOSVMServiceScreenshot(ctx, input, t.baseDir)
 	case "browser_start", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type", "browser_press", "browser_close":
 		return t.handleBrowser(ctx, canonicalName, input)
+	case "windows_terminal.open", "windows_terminal.focus", "windows_terminal.snapshot", "windows_terminal.send_text", "windows_terminal.send_command", "windows_terminal.shortcut", "windows_terminal.close":
+		return t.handleWindowsTerminalTool(ctx, canonicalName, input)
 	case "agent":
 		return t.handleAgent(input)
 	case "autonomous":
