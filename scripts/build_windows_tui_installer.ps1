@@ -91,15 +91,15 @@ Or rerun this script with:
 }
 
 function Get-TasteCodeVersion {
-  $VersionFiles = @(
-    (Join-Path $Root 'clients\flutter\tastecode_ui\pubspec.yaml'),
-    (Join-Path $Root 'go\go.mod')
-  )
+  $VersionFile = Join-Path $Root 'VERSION'
+  if (Test-Path $VersionFile) {
+    $VersionText = (Get-Content -Path $VersionFile -TotalCount 1).Trim()
+    if (-not [string]::IsNullOrWhiteSpace($VersionText)) { return $VersionText }
+  }
 
-  foreach ($VersionFile in $VersionFiles) {
-    if (-not (Test-Path $VersionFile)) { continue }
-    $VersionLine = Select-String -Path $VersionFile -Pattern '^version:\s*(\S+)' | Select-Object -First 1
-    if ($VersionLine) { return $VersionLine.Matches[0].Groups[1].Value.Split('+')[0] }
+  $GitVersion = git -C $Root describe --tags --always --dirty 2>$null
+  if (($LASTEXITCODE -eq 0) -and -not [string]::IsNullOrWhiteSpace($GitVersion)) {
+    return ($GitVersion.TrimStart('v'))
   }
 
   return 'dev'

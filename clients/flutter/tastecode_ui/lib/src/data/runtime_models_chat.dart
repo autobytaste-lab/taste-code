@@ -1863,15 +1863,14 @@ bool _providerBaseUrlLooksLocal(String value) {
 List<String> composerModelChoices(
   RuntimeSession? session,
   List<RuntimeProviderChoice> choices,
-  List<String> providerModels,
-) {
-  final active = activeProviderChoice(choices, session);
+  List<String> providerModels, {
+  ChatModelRoute? activeRoute,
+}) {
+  final active = activeProviderChoiceForRoute(choices, session, activeRoute);
   final values = <String>[
-    session?.model ?? '',
+    activeRoute?.model ?? '',
     ...providerModels,
     active?.model ?? '',
-    for (final choice in choices)
-      if (choice.active) choice.model,
   ];
   final seen = <String>{};
   final models = <String>[];
@@ -1886,6 +1885,41 @@ List<String> composerModelChoices(
     }
   }
   return models;
+}
+
+RuntimeProviderChoice? activeProviderChoiceForRoute(
+  List<RuntimeProviderChoice> choices,
+  RuntimeSession? session,
+  ChatModelRoute? activeRoute,
+) {
+  final routeKeys = [
+    activeRoute?.providerId ?? '',
+    activeRoute?.providerLabel ?? '',
+    activeRoute?.baseUrl ?? '',
+  ]
+      .map((value) => value.trim().toLowerCase())
+      .where((value) => value.isNotEmpty)
+      .toSet();
+  if (routeKeys.isNotEmpty) {
+    for (final choice in choices) {
+      if (!choice.enabled) {
+        continue;
+      }
+      final choiceKeys = [
+        choice.id,
+        choice.label,
+        choice.provider,
+        choice.displayName,
+        choice.baseUrl,
+      ]
+          .map((value) => value.trim().toLowerCase())
+          .where((value) => value.isNotEmpty);
+      if (choiceKeys.any(routeKeys.contains)) {
+        return choice;
+      }
+    }
+  }
+  return activeProviderChoice(choices, session);
 }
 
 List<RuntimeProviderChoice> markActiveProviderChoice(

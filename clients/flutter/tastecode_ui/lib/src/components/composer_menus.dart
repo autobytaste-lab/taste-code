@@ -925,7 +925,12 @@ class _ComposerModelMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = composerModelLabel(session, activeRoute: activeModelRoute);
-    final models = composerModelChoices(session, choices, modelChoices);
+    final models = composerModelChoices(
+      session,
+      choices,
+      modelChoices,
+      activeRoute: activeModelRoute,
+    );
     final selectedModel = firstNonEmpty([
       activeModelRoute.model,
       session?.model ?? '',

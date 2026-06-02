@@ -321,7 +321,6 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       model: firstNonEmpty([
         model ?? '',
         choice.model,
-        _session?.model ?? '',
       ]),
     );
   }
@@ -361,12 +360,13 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     RuntimeProviderChoice choice,
   ) async {
     _setHomeState(() {
+      _modelChoices = const [];
       _modelLoading = true;
       _modelError = '';
     });
     try {
       final models = await _fetchModelsForProviderChoice(choice);
-      if (!mounted) {
+      if (!mounted || !_activeChatRouteUsesProviderChoice(choice)) {
         return;
       }
       _setHomeState(() {
@@ -375,7 +375,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         _modelError = '';
       });
     } catch (error) {
-      if (!mounted) {
+      if (!mounted || !_activeChatRouteUsesProviderChoice(choice)) {
         return;
       }
       _setHomeState(() {
@@ -539,6 +539,31 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       return;
     }
     await _switchProvider(preferred, refreshProviders: false);
+  }
+
+  bool _activeChatRouteUsesProviderChoice(RuntimeProviderChoice choice) {
+    final route = _activeChat.modelRoute;
+    final routeKeys = [
+      route.providerId,
+      route.providerLabel,
+      route.baseUrl,
+    ]
+        .map((value) => value.trim().toLowerCase())
+        .where((value) => value.isNotEmpty)
+        .toSet();
+    if (routeKeys.isEmpty) {
+      return false;
+    }
+    final choiceKeys = [
+      choice.id,
+      choice.label,
+      choice.provider,
+      choice.displayName,
+      choice.baseUrl,
+    ]
+        .map((value) => value.trim().toLowerCase())
+        .where((value) => value.isNotEmpty);
+    return choiceKeys.any(routeKeys.contains);
   }
 
   Future<List<String>> _fetchModelsForProviderChoice(
