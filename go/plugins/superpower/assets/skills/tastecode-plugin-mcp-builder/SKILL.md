@@ -38,6 +38,8 @@ Use both when a TasteCode workflow needs a curated UX around an external system.
 
 Avoid duplicating existing built-in tools. Prefer existing runtime APIs over shelling out unless the external project only exposes a CLI.
 
+When the user asks for a future MCP plugin similar to `go/plugins/tiktok-mcp`, classify the work as a bundled plugin-owned Go MCP server by default. Do this unless the user explicitly asks for an external package wrapper, a remote HTTP MCP preset, or prompt-only workflow guidance. Inspect `go/plugins/tiktok-mcp` before designing or implementing that shape.
+
 Before editing, classify the target explicitly:
 
 | User asks for | Build shape | Required visible outcome |
