@@ -43,7 +43,7 @@ func hostEnvironmentPromptSection() string {
 	if shell == "" {
 		shell = "unknown"
 	}
-	return fmt.Sprintf("## Host Environment\n- Operating system: %s (%s)\n- Default shell: %s\n- Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.", hostOSDisplayName(goruntime.GOOS), goruntime.GOOS, shell)
+	return fmt.Sprintf("## Host Environment\n- Operating system: %s (%s)\n- Default shell: %s\n- Tool selection: %s", hostOSDisplayName(goruntime.GOOS), goruntime.GOOS, shell, hostToolSelectionGuidance(goruntime.GOOS))
 }
 
 // hostOSDisplayName implements the host os display name operation.
@@ -60,6 +60,22 @@ func hostOSDisplayName(goos string) string {
 			return "unknown"
 		}
 		return goos
+	}
+}
+
+// hostToolSelectionGuidance returns platform-specific tool selection guidance for the current
+// binary target. The Go runtime uses runtime.GOOS, so desktop builds naturally
+// advertise guidance for the OS they were built to run on.
+func hostToolSelectionGuidance(goos string) string {
+	switch goos {
+	case "windows":
+		return "use powershell for shell commands on Windows; do not use bash unless the user explicitly provides a Unix-like shell environment."
+	case "darwin":
+		return "use bash/shell tools on macOS; do not use powershell."
+	case "linux":
+		return "use bash/shell tools on Linux; do not use powershell."
+	default:
+		return "use only shell tools that are available on this operating system."
 	}
 }
 
@@ -94,11 +110,19 @@ func filterHostCompatibleToolNames(names []string) []string {
 
 // isHostCompatibleToolName implements the is host compatible tool name operation.
 func isHostCompatibleToolName(name string) bool {
+	return isHostCompatibleToolNameForGOOS(name, goruntime.GOOS)
+}
+
+func isHostCompatibleToolNameForGOOS(name, goos string) bool {
 	switch NormalizeToolName(name) {
+	case "bash":
+		return goos != "windows"
 	case "powershell":
-		return goruntime.GOOS == "windows"
+		return goos == "windows"
 	case "macos_system_profiler", "macos_spotlight_search", "macos_app_list", "macos_open", "macos_screen_record", "macos_vm_service_screenshot":
-		return goruntime.GOOS == "darwin"
+		return goos == "darwin"
+	case "windows_terminal.open", "windows_terminal.focus", "windows_terminal.snapshot", "windows_terminal.send_text", "windows_terminal.send_command", "windows_terminal.shortcut", "windows_terminal.close":
+		return goos == "windows"
 	default:
 		return true
 	}

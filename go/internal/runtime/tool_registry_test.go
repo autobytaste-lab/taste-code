@@ -425,3 +425,84 @@ func (f *fakePluginTool) Execute(_ string) (string, error) { return "", nil }
 // fakePluginTool.RequiredPermission implements the required permission operation for the
 // fakePluginTool receiver.
 func (f *fakePluginTool) RequiredPermission() string { return "read-only" }
+
+func TestHostCompatibleToolNameForGOOSSelectsShellTools(t *testing.T) {
+	cases := []struct {
+		goos       string
+		name       string
+		compatible bool
+	}{
+		{goos: "windows", name: "powershell", compatible: true},
+		{goos: "windows", name: "bash", compatible: false},
+		{goos: "darwin", name: "bash", compatible: true},
+		{goos: "darwin", name: "powershell", compatible: false},
+		{goos: "linux", name: "bash", compatible: true},
+		{goos: "linux", name: "powershell", compatible: false},
+		{goos: "darwin", name: "macos_open", compatible: true},
+		{goos: "linux", name: "macos_open", compatible: false},
+		{goos: "windows", name: "read_file", compatible: true},
+	}
+	for _, tc := range cases {
+		if got := isHostCompatibleToolNameForGOOS(tc.name, tc.goos); got != tc.compatible {
+			t.Fatalf("isHostCompatibleToolNameForGOOS(%q, %q) = %v; want %v", tc.name, tc.goos, got, tc.compatible)
+		}
+	}
+}
+
+func TestHostToolSelectionGuidanceMentionsPlatformShell(t *testing.T) {
+	if got := hostToolSelectionGuidance("windows"); !strings.Contains(got, "powershell") || strings.Contains(got, "use bash/shell tools") {
+		t.Fatalf("windows guidance = %q; want powershell-specific guidance", got)
+	}
+	if got := hostToolSelectionGuidance("linux"); !strings.Contains(got, "bash/shell") || !strings.Contains(got, "do not use powershell") {
+		t.Fatalf("linux guidance = %q; want bash-specific guidance", got)
+	}
+	if got := hostToolSelectionGuidance("darwin"); !strings.Contains(got, "macOS") || !strings.Contains(got, "bash/shell") {
+		t.Fatalf("darwin guidance = %q; want macOS bash guidance", got)
+	}
+}
+
+func TestWindowsTerminalToolsAreBuiltinSpecs(t *testing.T) {
+	reg := NewGlobalToolRegistry()
+	defs := reg.Definitions(nil)
+	nameSet := make(map[string]struct{}, len(defs))
+	for _, def := range defs {
+		nameSet[def.Name] = struct{}{}
+	}
+	for _, expected := range []string{
+		"windows_terminal.open",
+		"windows_terminal.focus",
+		"windows_terminal.snapshot",
+		"windows_terminal.send_text",
+		"windows_terminal.send_command",
+		"windows_terminal.shortcut",
+		"windows_terminal.close",
+	} {
+		if _, ok := nameSet[expected]; !ok {
+			t.Fatalf("missing expected Windows terminal tool spec %q", expected)
+		}
+	}
+}
+
+func TestWindowsTerminalHostCompatibility(t *testing.T) {
+	if !isHostCompatibleToolNameForGOOS("windows_terminal.snapshot", "windows") {
+		t.Fatal("windows terminal tools should be compatible on Windows")
+	}
+	if isHostCompatibleToolNameForGOOS("windows_terminal.snapshot", "darwin") {
+		t.Fatal("windows terminal tools should not be host-compatible on macOS without provider override")
+	}
+	if isHostCompatibleToolNameForGOOS("windows_terminal.snapshot", "linux") {
+		t.Fatal("windows terminal tools should not be host-compatible on Linux without provider override")
+	}
+}
+
+func TestWindowsTerminalPermissionRequirements(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)
+	if got := policy.RequiredModeFor("windows_terminal.snapshot"); got != PermissionReadOnly {
+		t.Fatalf("snapshot permission = %s; want readonly", got)
+	}
+	for _, name := range []string{"windows_terminal.send_text", "windows_terminal.send_command", "windows_terminal.shortcut", "windows_terminal.close"} {
+		if got := policy.RequiredModeFor(name); got != PermissionDangerFull {
+			t.Fatalf("%s permission = %s; want danger_full_access", name, got)
+		}
+	}
+}

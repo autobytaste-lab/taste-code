@@ -17,7 +17,7 @@ func mvpToolSpecs() []ToolSpec {
 	return []ToolSpec{
 		{
 			Name:               "bash",
-			Description:        "Execute a shell command in the current workspace. Use absolute paths for workspace files and directories inside the command; join repo-relative paths with the absolute workspace/git root before calling find, rg, cat, sed, dart, flutter, go, or python.",
+			Description:        "Execute a Unix shell command in the current workspace. Available on macOS/Linux builds; on Windows use powershell instead. Use absolute paths for workspace files and directories inside the command; join repo-relative paths with the absolute workspace/git root before calling find, rg, cat, sed, dart, flutter, go, or python.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
@@ -33,6 +33,114 @@ func mvpToolSpecs() []ToolSpec {
 					"filesystemMode":            map[string]interface{}{"type": "string", "enum": []string{"off", "workspace-only", "allow-list"}},
 					"allowedMounts":             map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
 					"autoInstallMissingTools":   map[string]interface{}{"type": "boolean", "description": "Set false to skip the automatic install-and-retry path when a shell command exits because an executable is missing."},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.open",
+			Description:        "Open or locate a Windows terminal session through a configured Windows-MCP computer-use provider. Available on Windows when the provider is healthy.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"shell":   map[string]interface{}{"type": "string", "enum": []string{"powershell", "cmd", "pwsh", "wsl", "default"}},
+					"cwd":     map[string]interface{}{"type": "string"},
+					"command": map[string]interface{}{"type": "string"},
+					"title":   map[string]interface{}{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.focus",
+			Description:        "Focus a known Windows terminal session through the configured Windows-MCP provider.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.snapshot",
+			Description:        "Return terminal-focused observation data from a Windows terminal session using UI Automation snapshots, with optional screenshot/raw UI tree details.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id"},
+				"properties": map[string]interface{}{
+					"session_id":          map[string]interface{}{"type": "string"},
+					"include_screenshot":  map[string]interface{}{"type": "boolean"},
+					"include_raw_ui_tree": map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.send_text",
+			Description:        "Type text into a focused Windows terminal session without pressing Enter.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id", "text"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"text":       map[string]interface{}{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.send_command",
+			Description:        "Type a command into a Windows terminal session, press Enter, and optionally wait for prompt/text/timeout observation.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id", "command"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"command":    map[string]interface{}{"type": "string"},
+					"wait": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"mode":            map[string]interface{}{"type": "string", "enum": []string{"none", "prompt", "text", "timeout"}},
+							"text":            map[string]interface{}{"type": "string"},
+							"timeout_seconds": map[string]interface{}{"type": "integer", "minimum": 0},
+						},
+						"additionalProperties": false,
+					},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.shortcut",
+			Description:        "Send an allowlisted terminal-scoped keyboard shortcut such as Ctrl+C or Ctrl+L to a Windows terminal session.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id", "keys"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"keys":       map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.close",
+			Description:        "Close or force-kill a Windows terminal session. Force kill requires dangerous tool permission.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"force":      map[string]interface{}{"type": "boolean"},
 				},
 				"additionalProperties": false,
 			},
@@ -813,7 +921,7 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "powershell",
-			Description:        "Execute a PowerShell command and wait until it exits.",
+			Description:        "Execute a PowerShell command and wait until it exits. Available on Windows builds; on macOS/Linux use bash instead.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
