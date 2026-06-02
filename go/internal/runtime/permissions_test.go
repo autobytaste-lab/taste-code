@@ -660,3 +660,22 @@ func (m *mockPrompter) ShouldAsk() bool {
 func (m *mockPrompter) Prompt(message string) bool {
 	return m.shouldAllow
 }
+
+func TestWindowsTerminalInputDeniedInReadOnlyMode(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)
+	allowed, reason := policy.Check("windows_terminal.send_command")
+	if allowed {
+		t.Fatal("send_command should be denied in read-only mode")
+	}
+	if reason == "" {
+		t.Fatal("expected denial reason")
+	}
+}
+
+func TestWindowsTerminalSnapshotAllowedInReadOnlyMode(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)
+	allowed, reason := policy.Check("windows_terminal.snapshot")
+	if !allowed {
+		t.Fatalf("snapshot should be allowed in read-only mode: %s", reason)
+	}
+}
