@@ -118,3 +118,14 @@ func TestWindowsTerminalShortcutAllowlist(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestMCPWindowsTerminalBackendStatusWithoutManager(t *testing.T) {
+	backend := NewMCPWindowsTerminalBackend(nil, WindowsComputerUseProviderConfig{Enabled: true})
+	status := backend.Status(context.Background())
+	if status.Healthy {
+		t.Fatal("backend without MCP manager should be unhealthy")
+	}
+	if !strings.Contains(status.Error, "MCP manager") {
+		t.Fatalf("unexpected status error: %#v", status)
+	}
+}
