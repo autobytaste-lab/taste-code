@@ -14,9 +14,10 @@ import (
 )
 
 type replAssistantTurnOptions struct {
-	SystemPrompt func() string
-	Model        func() string
-	ActivateEmit func(tui.BubbleREPLEmit) func()
+	SystemPrompt      func() string
+	Model             func() string
+	ActivateEmit      func(tui.BubbleREPLEmit) func()
+	AgentDefaultRoute func() runtimepkg.AgentDefaultRoute
 }
 
 // runAssistantTurnFor implements the run assistant turn for operation.
@@ -28,6 +29,9 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 	model := ""
 	if options.Model != nil {
 		model = options.Model()
+	}
+	if options.AgentDefaultRoute != nil {
+		ctx = runtimepkg.ContextWithAgentDefaultRoute(ctx, options.AgentDefaultRoute())
 	}
 	if options.ActivateEmit != nil {
 		cleanup := options.ActivateEmit(emit)

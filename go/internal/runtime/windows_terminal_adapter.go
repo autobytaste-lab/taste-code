@@ -18,6 +18,12 @@ type WindowsTerminalBackend interface {
 	SendCommand(ctx context.Context, req WindowsTerminalSendCommandRequest) (WindowsTerminalToolResult, error)
 	Shortcut(ctx context.Context, req WindowsTerminalShortcutRequest) (WindowsTerminalToolResult, error)
 	Close(ctx context.Context, req WindowsTerminalCloseRequest) (WindowsTerminalToolResult, error)
+	Use(ctx context.Context, req WindowsComputerUseRequest) (WindowsTerminalToolResult, error)
+}
+
+type WindowsComputerUseRequest struct {
+	Tool      string                 `json:"tool"`
+	Arguments map[string]interface{} `json:"arguments,omitempty"`
 }
 
 type WindowsTerminalOpenRequest struct {
@@ -180,6 +186,21 @@ func (b *MCPWindowsTerminalBackend) Close(ctx context.Context, req WindowsTermin
 		return WindowsTerminalToolResult{}, err
 	}
 	return WindowsTerminalToolResult{SessionID: req.SessionID, Summary: "closed Windows terminal session"}, nil
+}
+
+func (b *MCPWindowsTerminalBackend) Use(ctx context.Context, req WindowsComputerUseRequest) (WindowsTerminalToolResult, error) {
+	if err := b.ensureHealthy(ctx); err != nil {
+		return WindowsTerminalToolResult{}, err
+	}
+	tool := normalizeWindowsComputerUseProviderTool(req.Tool)
+	if tool == "" {
+		return WindowsTerminalToolResult{}, fmt.Errorf("tool is required")
+	}
+	raw, err := b.callMCPTool(ctx, tool, req.Arguments)
+	if err != nil {
+		return WindowsTerminalToolResult{}, err
+	}
+	return WindowsTerminalToolResult{Summary: "called Windows MCP " + tool, Raw: map[string]interface{}{"provider_result": raw}}, nil
 }
 
 func (b *MCPWindowsTerminalBackend) ensureHealthy(ctx context.Context) error {

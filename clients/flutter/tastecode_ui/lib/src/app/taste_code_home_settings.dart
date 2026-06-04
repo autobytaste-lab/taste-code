@@ -345,6 +345,14 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     _setHomeState(() {
       final chat = _activeChat;
       chat.modelRoute = route;
+      _session = _session?.copyWith(
+        provider: firstNonEmpty([
+          route.providerId,
+          choice.id,
+          choice.provider,
+        ]),
+        model: route.model,
+      );
       if (chat.isReusableEmptyChat) {
         _syncChatModelRoutesForCurrentProvider(route, includeOpenChats: false);
       }

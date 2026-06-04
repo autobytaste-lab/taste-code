@@ -572,14 +572,18 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		}
 	}
 
-	// Skip pushing a new user message when the session already ends with a
-	// non-assistant message (e.g. a preserved user message or tool results from
-	// a prior turn that failed mid-stream). In that case the session still has
-	// all the context and we just need to retry the assistant call.
+	// Skip pushing a new user message only when replaying genuinely pending
+	// provider work from a prior failed turn. A fresh non-empty prompt must
+	// always be appended, even if a prior compaction preserved an older user
+	// message at the tail; otherwise local chat-template providers can receive
+	// only a continuation summary/old tail and fail with "No user query found in
+	// messages" for the user's next prompt.
 	sessionHasPendingWork := false
-	if lastMsg := r.session.LastMessage(); lastMsg != nil {
-		sessionHasPendingWork = lastMsg.Role == types.MessageRoleTool ||
-			(lastMsg.Role == types.MessageRoleUser && lastRoleBeforeRepair == types.MessageRoleUser)
+	if strings.TrimSpace(userInput) == "" {
+		if lastMsg := r.session.LastMessage(); lastMsg != nil {
+			sessionHasPendingWork = lastMsg.Role == types.MessageRoleTool ||
+				(lastMsg.Role == types.MessageRoleUser && lastRoleBeforeRepair == types.MessageRoleUser)
+		}
 	}
 
 	if !sessionHasPendingWork {

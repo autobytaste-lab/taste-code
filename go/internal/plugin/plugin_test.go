@@ -1487,6 +1487,94 @@ func TestBundledTikTokMCPPluginDiscoveryImportAndRuntimeConfig(t *testing.T) {
 	}
 }
 
+func TestBundledWindowsMCPPluginDiscoveryImportAndRuntimeConfig(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	bundledRoot := filepath.Join(repoRoot, "plugins")
+	pluginRoot := filepath.Join(bundledRoot, "windows-mcp")
+	if _, err := os.Stat(filepath.Join(pluginRoot, "plugin.json")); err != nil {
+		t.Fatalf("expected bundled Windows MCP plugin fixture: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pluginRoot, "install.sh")); err != nil {
+		t.Fatalf("expected Windows MCP install script: %v", err)
+	}
+
+	pm := NewPluginManagerWithConfig(&ManagerConfig{
+		BundledRoot:    bundledRoot,
+		EnabledPlugins: map[string]bool{"windows-mcp@bundled": true},
+	})
+	plugins, failures := pm.DiscoverConfigured()
+	for _, failure := range failures {
+		if strings.Contains(failure.PluginRoot, string(filepath.Separator)+"windows-mcp") {
+			t.Fatalf("Windows MCP plugin failed to load: %v", failure.Err)
+		}
+	}
+
+	var windows *RegisteredPlugin
+	for _, plugin := range plugins {
+		if plugin.Metadata.ID == "windows-mcp@bundled" {
+			windows = plugin
+			break
+		}
+	}
+	if windows == nil {
+		t.Fatalf("Windows MCP plugin not discovered in %#v", plugins)
+	}
+	if windows.Metadata.Name != "Windows MCP" || windows.Metadata.Root != pluginRoot || !windows.Active {
+		t.Fatalf("unexpected plugin metadata: %+v active=%v", windows.Metadata, windows.Active)
+	}
+	server, ok := windows.McpServers["windows-mcp"]
+	if !ok {
+		t.Fatalf("expected mcpServers.windows-mcp declaration: %#v", windows.McpServers)
+	}
+	if server.Transport != "stdio" || server.Command != "./bin/windows-mcp" || server.StdioFraming != "line" {
+		t.Fatalf("unexpected Windows MCP server declaration: %+v", server)
+	}
+	if len(server.SmokeTests) < 2 || server.SmokeTests[0].Tool != "Snapshot" || server.SmokeTests[1].Tool != "Screenshot" {
+		t.Fatalf("unexpected Windows MCP smoke tests: %+v", server.SmokeTests)
+	}
+	manifestBytes, err := os.ReadFile(filepath.Join(pluginRoot, "plugin.json"))
+	if err != nil {
+		t.Fatalf("read Windows MCP manifest: %v", err)
+	}
+	manifestText := string(manifestBytes)
+	for _, tool := range []string{"App", "PowerShell", "Screenshot", "Snapshot", "Click", "Type", "Scroll", "Move", "Shortcut", "Wait", "WaitFor", "MultiSelect", "MultiEdit", "Clipboard", "Process", "Notification", "FileSystem", "Registry", "Scrape"} {
+		if !strings.Contains(manifestText, `"`+tool+`"`) {
+			t.Fatalf("Windows MCP manifest missing CursorTouch tool %q", tool)
+		}
+	}
+
+	imports := pm.MCPDescriptorImports()
+	registry := mcpconnect.NewRegistry(filepath.Join(t.TempDir(), "clients.json"))
+	entries, err := mcpconnect.ImportPluginMCPServers(registry, pluginTestMCPImports(imports))
+	if err != nil {
+		t.Fatalf("ImportPluginMCPServers: %v", err)
+	}
+	var entry *mcpconnect.ClientEntry
+	for i := range entries {
+		if entries[i].ID == "tastecode-plugin-windows-mcp-windows-mcp" {
+			entry = &entries[i]
+			break
+		}
+	}
+	if entry == nil {
+		t.Fatalf("Windows MCP Connect entry not found in %+v", entries)
+	}
+	if entry.PluginID != "windows-mcp@bundled" || entry.PluginName != "Windows MCP" || entry.DeclaredName != "windows-mcp" {
+		t.Fatalf("unexpected MCP Connect plugin metadata: %+v", entry)
+	}
+	configs := mcpconnect.ActiveServerConfigs([]mcpconnect.ClientEntry{*entry})
+	if len(configs) != 1 {
+		t.Fatalf("len(active configs) = %d", len(configs))
+	}
+	expectedCommand := filepath.Join(pluginRoot, "bin", "windows-mcp")
+	if configs[0].Name != "tastecode-plugin-windows-mcp-windows-mcp" || configs[0].Command != expectedCommand || configs[0].Transport != "stdio" {
+		t.Fatalf("runtime config = %+v, want command %q over stdio", configs[0], expectedCommand)
+	}
+}
+
 func pluginTestMCPImports(imports []MCPDescriptorImport) []mcpconnect.PluginMCPImport {
 	converted := make([]mcpconnect.PluginMCPImport, 0, len(imports))
 	for _, in := range imports {

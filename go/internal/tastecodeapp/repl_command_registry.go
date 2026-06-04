@@ -108,6 +108,14 @@ func newRootCommandRegistry(options rootCommandRegistryOptions) *commandspkg.Com
 			return replProviderChoices(options.Config, options.currentClient(), options.InitialLocalBaseURL, options.InitialLocalModel)
 		},
 		SwitchProvider: options.SwitchProvider,
+		SetTurnEconomyMode: func(mode string) error {
+			mode = normalizeTurnEconomyModeForREPL(mode)
+			options.Config.FeatureConfig.Performance.TurnEconomy.Mode = mode
+			if rt := options.currentRuntime(); rt != nil {
+				rt.SetTurnEconomyConfig(config.TurnEconomyConfig{Mode: mode})
+			}
+			return nil
+		},
 	})
 }
 
@@ -268,4 +276,14 @@ func (o rootCommandRegistryOptions) refreshTelemetry(sess *session.Session, moni
 		return nil
 	}
 	return o.RefreshTelemetry(sess, monitor, o.CWD)
+}
+
+// normalizeTurnEconomyModeForREPL normalizes live REPL turn-economy mode values.
+func normalizeTurnEconomyModeForREPL(mode string) string {
+	switch mode {
+	case "off", "conservative", "balanced", "aggressive":
+		return mode
+	default:
+		return "balanced"
+	}
 }

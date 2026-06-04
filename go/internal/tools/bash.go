@@ -224,6 +224,7 @@ func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxS
 	interruptReason := &bashInterruptReason{}
 	policy := bashActivityTimeoutPolicy(input.Command)
 	cmd := buildCmdForExecution(execCtx, input.Command, cwd, &sandboxStatus)
+	configureCommandCancellation(cmd)
 	attachCommandStdin(cmd, input.stdinText())
 
 	// Do not capture foreground output with os/exec pipes. Shell snippets often

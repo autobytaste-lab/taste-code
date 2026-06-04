@@ -18,7 +18,43 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
+
+// TestToolExecutorDirectAgentUsesContextDefaultRoute verifies that direct Agent tool calls
+// inherit the active per-turn chat route when the lane did not explicitly choose a provider.
+func TestToolExecutorDirectAgentUsesContextDefaultRoute(t *testing.T) {
+	input := tools.AgentInput{Prompt: "inspect route"}
+	defaults := AgentDefaultRoute{
+		Provider: "codex",
+		Model:    "gpt-5.5",
+		BaseURL:  "https://chatgpt.com/backend-api/codex",
+	}
+	applyAgentDefaultRouteToAgentInput(&input, defaults)
+
+	if stringPtrValue(input.Provider) != "codex" {
+		t.Fatalf("provider = %q, want codex", stringPtrValue(input.Provider))
+	}
+	if stringPtrValue(input.Model) != "gpt-5.5" {
+		t.Fatalf("model = %q, want gpt-5.5", stringPtrValue(input.Model))
+	}
+	if stringPtrValue(input.BaseURL) != "https://chatgpt.com/backend-api/codex" {
+		t.Fatalf("baseURL = %q, want codex backend", stringPtrValue(input.BaseURL))
+	}
+	if stringPtrValue(input.BaseURLCamel) != "https://chatgpt.com/backend-api/codex" {
+		t.Fatalf("baseURL camel = %q, want codex backend", stringPtrValue(input.BaseURLCamel))
+	}
+
+	explicitProvider := "local"
+	explicit := tools.AgentInput{Prompt: "inspect route", Provider: &explicitProvider}
+	applyAgentDefaultRouteToAgentInput(&explicit, defaults)
+	if stringPtrValue(explicit.Provider) != "local" {
+		t.Fatalf("explicit provider was overwritten: %+v", explicit)
+	}
+	if stringPtrValue(explicit.Model) != "" || stringPtrValue(explicit.BaseURL) != "" {
+		t.Fatalf("explicit provider lanes should not receive default model/baseURL: %+v", explicit)
+	}
+}
 
 // TestStaticToolExecutor verifies the behavior covered by static tool executor.
 func TestStaticToolExecutor(t *testing.T) {

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 )
 
 type fakeWindowsTerminalBackend struct {
@@ -48,6 +50,11 @@ func (f *fakeWindowsTerminalBackend) Shortcut(ctx context.Context, req WindowsTe
 func (f *fakeWindowsTerminalBackend) Close(ctx context.Context, req WindowsTerminalCloseRequest) (WindowsTerminalToolResult, error) {
 	f.calls = append(f.calls, "close:"+req.SessionID)
 	return WindowsTerminalToolResult{SessionID: req.SessionID, Summary: "closed terminal"}, nil
+}
+
+func (f *fakeWindowsTerminalBackend) Use(ctx context.Context, req WindowsComputerUseRequest) (WindowsTerminalToolResult, error) {
+	f.calls = append(f.calls, "use:"+req.Tool)
+	return WindowsTerminalToolResult{Summary: "called " + req.Tool, Raw: map[string]interface{}{"arguments": req.Arguments}}, nil
 }
 
 func TestWindowsTerminalBackendInterfaceShapes(t *testing.T) {
@@ -127,5 +134,78 @@ func TestMCPWindowsTerminalBackendStatusWithoutManager(t *testing.T) {
 	}
 	if !strings.Contains(status.Error, "MCP manager") {
 		t.Fatalf("unexpected status error: %#v", status)
+	}
+}
+
+func TestConfigureWindowsTerminalBackendFromMCPPluginsRequiresPluginServer(t *testing.T) {
+	manager := mcppkg.NewMcpServerManager(nil, 0, 0)
+	executor := NewToolExecutor("/tmp")
+	if ConfigureWindowsTerminalBackendFromMCPPlugins(executor, manager) {
+		t.Fatal("backend should not be configured without an independent Windows MCP plugin server")
+	}
+}
+
+func TestConfigureWindowsTerminalBackendFromMCPPluginsUsesPluginServer(t *testing.T) {
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{Name: "windows-mcp", Transport: "stdio", Command: "./bin/windows-mcp"}}, 0, 0)
+	executor := NewToolExecutor("/tmp")
+	if !ConfigureWindowsTerminalBackendFromMCPPlugins(executor, manager) {
+		t.Fatal("expected backend to be configured from windows-mcp plugin server")
+	}
+	te := executor.(*toolExecutor)
+	if te.windowsTerminalBackend == nil {
+		t.Fatal("expected executor Windows terminal backend to be set")
+	}
+	status := te.windowsTerminalBackend.Status(context.Background())
+	if status.ProviderID != "windows-mcp" || !status.Configured {
+		t.Fatalf("unexpected plugin-backed status: %#v", status)
+	}
+}
+
+func TestWindowsComputerUseGenericToolDispatchesToProvider(t *testing.T) {
+	executor := NewToolExecutor("/tmp").(*toolExecutor)
+	fake := &fakeWindowsTerminalBackend{}
+	executor.SetWindowsTerminalBackend(fake)
+	out, err := executor.handleWindowsComputerUseTool(context.Background(), "windows_computer.use", `{"tool":"click","arguments":{"loc":[10,20],"button":"left"}}`)
+	if err != nil {
+		t.Fatalf("handleWindowsComputerUseTool: %v", err)
+	}
+	if !strings.Contains(out, "Click") || len(fake.calls) != 1 || fake.calls[0] != "use:Click" {
+		t.Fatalf("out=%s calls=%v", out, fake.calls)
+	}
+}
+
+func TestWindowsComputerUseAliasToolDispatchesToProvider(t *testing.T) {
+	executor := NewToolExecutor("/tmp").(*toolExecutor)
+	fake := &fakeWindowsTerminalBackend{}
+	executor.SetWindowsTerminalBackend(fake)
+	out, err := executor.handleWindowsComputerUseTool(context.Background(), "windows_computer.move", `{"loc":[100,200],"drag":true}`)
+	if err != nil {
+		t.Fatalf("handleWindowsComputerUseTool: %v", err)
+	}
+	if !strings.Contains(out, "Move") || len(fake.calls) != 1 || fake.calls[0] != "use:Move" {
+		t.Fatalf("out=%s calls=%v", out, fake.calls)
+	}
+}
+
+func TestWindowsComputerUseToolsRegisteredWithExpectedPermissions(t *testing.T) {
+	specs := mvpToolSpecsByName()
+	for _, name := range windowsComputerUseToolNames() {
+		spec, ok := specs[name]
+		if !ok {
+			t.Fatalf("missing Windows computer-use builtin tool %q", name)
+		}
+		if name == "windows_computer.snapshot" || name == "windows_computer.screenshot" || name == "windows_computer.wait" || name == "windows_computer.wait_for" || name == "windows_computer.process" {
+			if spec.RequiredPermission != PermissionReadOnly {
+				t.Fatalf("%s permission = %q, want read-only", name, spec.RequiredPermission)
+			}
+		} else if spec.RequiredPermission != PermissionDangerFull {
+			t.Fatalf("%s permission = %q, want danger-full-access", name, spec.RequiredPermission)
+		}
+		if isHostCompatibleToolNameForGOOS(name, "darwin") {
+			t.Fatalf("%s should be Windows-only", name)
+		}
+		if !isHostCompatibleToolNameForGOOS(name, "windows") {
+			t.Fatalf("%s should be available on Windows", name)
+		}
 	}
 }

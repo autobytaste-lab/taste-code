@@ -70,7 +70,8 @@ class _WorkforceSubscriptionScope {
   int get hashCode => key.hashCode;
 }
 
-class _TasteCodeHomeState extends State<TasteCodeHome> {
+class _TasteCodeHomeState extends State<TasteCodeHome>
+    with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _inputController = TextEditingController();
   final _sidebarSearchController = TextEditingController();
@@ -156,6 +157,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
   Timer? _autoDiffRefreshTimer;
+  Timer? _gitStatusRefreshTimer;
+  Timer? _gitStatusRefreshDebounceTimer;
+  bool _gitStatusRefreshInFlight = false;
+  DateTime? _lastGitStatusRefreshAt;
   Timer? _serverStatusTimer;
   Timer? _workforceSnapshotTimer;
   final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
@@ -189,6 +194,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _api = widget.api;
     _conversationStore = ConversationStore(
       cachePolicy: !kIsWeb && io.Platform.isIOS
@@ -200,6 +206,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     unawaited(_loadPersistedSidebarProjects());
     _loadSession();
     _startServerStatusPolling();
+    _startGitStatusRefreshPolling();
     _startDeepLinkBridge();
   }
 
@@ -278,6 +285,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      _scheduleGitStatusRefresh(force: true);
+    }
+  }
+
+  @override
   void dispose() {
     for (final chatId in _pendingAssistantText.keys.toList()) {
       final chat = _chatByIdAnyScope(chatId);
@@ -298,6 +313,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _turnElapsedTimer?.cancel();
     _streamTextFlushTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
+    _gitStatusRefreshTimer?.cancel();
+    _gitStatusRefreshDebounceTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _serverStatusTimer?.cancel();
     _workforceSnapshotTimer?.cancel();
     _superpowerSubscription?.cancel();

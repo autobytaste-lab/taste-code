@@ -57,6 +57,45 @@ func TestCommandRegistryStatusUsesActiveSession(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryEconomySetsTurnEconomyMode verifies /economy updates live config.
+func TestCommandRegistryEconomySetsTurnEconomyMode(t *testing.T) {
+	cfg := &config.RuntimeFeatureConfig{}
+	var setMode string
+	reg := NewCommandRegistry(&CommandContext{
+		Config: cfg,
+		SetTurnEconomyMode: func(mode string) error {
+			setMode = mode
+			return nil
+		},
+	})
+	out, err := reg.Execute("/economy status")
+	if err != nil {
+		t.Fatalf("/economy status: %v", err)
+	}
+	if !strings.Contains(out, "Turn economy mode: off") {
+		t.Fatalf("default economy status = %q, want off", out)
+	}
+
+	out, err = reg.Execute("/economy aggressive")
+	if err != nil {
+		t.Fatalf("/economy aggressive: %v", err)
+	}
+	if !strings.Contains(out, "Turn economy mode set to: aggressive") {
+		t.Fatalf("unexpected /economy output: %s", out)
+	}
+	if cfg.Performance.TurnEconomy.Mode != "aggressive" || setMode != "aggressive" {
+		t.Fatalf("mode not updated: cfg=%q setter=%q", cfg.Performance.TurnEconomy.Mode, setMode)
+	}
+
+	out, err = reg.Execute("/turn-economy nope")
+	if err != nil {
+		t.Fatalf("/turn-economy invalid: %v", err)
+	}
+	if !strings.Contains(out, "Invalid turn economy mode") {
+		t.Fatalf("invalid mode output = %q", out)
+	}
+}
+
 // TestCommandRegistryContextUsesProviderProjectedTokens verifies /context reports the
 // provider-facing projected estimate, not the full stored transcript.
 func TestCommandRegistryContextUsesProviderProjectedTokens(t *testing.T) {

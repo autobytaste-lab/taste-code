@@ -124,6 +124,9 @@ func isHostCompatibleToolNameForGOOS(name, goos string) bool {
 	case "windows_terminal.open", "windows_terminal.focus", "windows_terminal.snapshot", "windows_terminal.send_text", "windows_terminal.send_command", "windows_terminal.shortcut", "windows_terminal.close":
 		return goos == "windows"
 	default:
+		if isWindowsComputerUseToolName(name) {
+			return goos == "windows"
+		}
 		return true
 	}
 }

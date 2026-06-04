@@ -58,6 +58,7 @@ type CommandContext struct {
 	ForkSession         func(branchName string) (*session.Session, string, error)
 	ListProviders       func() []ProviderChoice
 	SwitchProvider      func(ProviderSwitchRequest) (ProviderSwitchResult, error)
+	SetTurnEconomyMode  func(mode string) error
 }
 
 // ProviderChoice describes one selectable model provider profile in the TUI.
@@ -129,6 +130,9 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "provider", Description: "List or switch active provider", Handler: reg.handleProvider})
 	reg.Register(&SlashCommand{Name: "providers", Description: "List or switch active provider", Handler: reg.handleProvider})
 	reg.Register(&SlashCommand{Name: "permissions", Description: "Show or switch permission mode", Handler: reg.handlePermissions})
+	reg.Register(&SlashCommand{Name: "economy", Description: "Show or switch turn economy mode", Handler: reg.handleEconomy})
+	reg.Register(&SlashCommand{Name: "turn-economy", Description: "Show or switch turn economy mode", Handler: reg.handleEconomy})
+	reg.Register(&SlashCommand{Name: "turneconomy", Description: "Show or switch turn economy mode", Handler: reg.handleEconomy})
 	reg.Register(&SlashCommand{Name: "clear", Description: "Start a fresh local session", Handler: reg.handleClear})
 	reg.Register(&SlashCommand{Name: "cost", Description: "Show cumulative token usage for this session", Handler: reg.handleCost})
 	reg.Register(&SlashCommand{Name: "resume", Description: "Load a saved session into the REPL", Handler: reg.handleResume})
@@ -1876,6 +1880,50 @@ func (r *CommandRegistry) handlePermissions(args string, ctx *CommandContext) (s
 		return fmt.Sprintf("Invalid mode: %s. Choose from: readonly, workspace_write, danger_full_access", args), nil
 	}
 	return fmt.Sprintf("Permission mode set to: %s", ctx.PermissionMode), nil
+}
+
+// CommandRegistry.handleEconomy implements the handle economy operation for the CommandRegistry receiver.
+func (r *CommandRegistry) handleEconomy(args string, ctx *CommandContext) (string, error) {
+	current := "off"
+	if ctx != nil && ctx.Config != nil {
+		if mode := strings.TrimSpace(ctx.Config.Performance.TurnEconomy.Mode); mode != "" {
+			current = normalizeEconomyModeForCommand(mode)
+		}
+	}
+	if strings.TrimSpace(args) == "" || strings.EqualFold(strings.TrimSpace(args), "status") {
+		return fmt.Sprintf("Turn economy mode: %s\nModes: off, conservative, balanced, aggressive\nUsage: /economy [off|conservative|balanced|aggressive]", current), nil
+	}
+	mode := normalizeEconomyModeForCommand(args)
+	if mode == "" {
+		return fmt.Sprintf("Invalid turn economy mode: %s. Choose from: off, conservative, balanced, aggressive", args), nil
+	}
+	if ctx != nil && ctx.Config != nil {
+		ctx.Config.Performance.TurnEconomy.Mode = mode
+	}
+	if ctx != nil && ctx.SetTurnEconomyMode != nil {
+		if err := ctx.SetTurnEconomyMode(mode); err != nil {
+			return fmt.Sprintf("Failed to set turn economy mode: %v", err), nil
+		}
+	} else if rt := activeRuntime(ctx); rt != nil {
+		rt.SetTurnEconomyConfig(config.TurnEconomyConfig{Mode: mode})
+	}
+	return fmt.Sprintf("Turn economy mode set to: %s", mode), nil
+}
+
+// normalizeEconomyModeForCommand normalizes user-facing /economy arguments.
+func normalizeEconomyModeForCommand(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "off", "disable", "disabled", "none", "false", "0":
+		return "off"
+	case "conservative", "safe", "light":
+		return "conservative"
+	case "", "balanced", "on", "enable", "enabled", "true", "1":
+		return "balanced"
+	case "aggressive", "fast", "max":
+		return "aggressive"
+	default:
+		return ""
+	}
 }
 
 // CommandRegistry.handleClear implements the handle clear operation for the CommandRegistry receiver.

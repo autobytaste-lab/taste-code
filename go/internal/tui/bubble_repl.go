@@ -1867,7 +1867,7 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 		return nil
 	}
 	if strings.Contains(strings.TrimPrefix(input, "/"), " ") {
-		argSuggestions := commandspkg.SuggestSlashCommandArguments(input, 6)
+		argSuggestions := commandspkg.SuggestSlashCommandArguments(input, 9)
 		suggestions := make([]slashSuggestion, 0, len(argSuggestions))
 		for _, item := range argSuggestions {
 			suggestions = append(suggestions, slashSuggestion{Command: item.Command, Summary: item.Summary, Hint: item.Hint})
@@ -1877,9 +1877,9 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 	var commands []string
 	query := strings.TrimPrefix(strings.TrimSpace(input), "/")
 	if query == "" {
-		commands = commandspkg.DefaultSlashCommandSuggestions(6)
+		commands = commandspkg.DefaultSlashCommandSuggestions(9)
 	} else {
-		commands = commandspkg.SuggestSlashCommands(input, 6)
+		commands = commandspkg.SuggestSlashCommands(input, 9)
 	}
 	suggestions := make([]slashSuggestion, 0, len(commands))
 	for _, command := range commands {

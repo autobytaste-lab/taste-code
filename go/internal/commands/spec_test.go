@@ -440,7 +440,7 @@ func TestRenderSlashCommandHelpFiltered(t *testing.T) {
 // default slash command suggestions include workflow guides.
 func TestDefaultSlashCommandSuggestionsIncludeWorkflowGuides(t *testing.T) {
 	suggestions := DefaultSlashCommandSuggestions(6)
-	for _, want := range []string{"/help", "/status", "/gsd", "/video"} {
+	for _, want := range []string{"/help", "/status", "/gsd", "/video", "/economy"} {
 		found := false
 		for _, got := range suggestions {
 			if got == want {

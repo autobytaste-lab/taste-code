@@ -181,7 +181,7 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 	innerWidth := max(20, width-2)
 	lines := []string{renderToolLoopAggregateRow(entries, innerWidth, frame)}
 	if !showOutput {
-		lines = append(lines, renderCollapsedTodoToolRows(entries, innerWidth, frame)...)
+		lines = append(lines, renderCollapsedToolPreviewRows(entries, innerWidth, frame)...)
 		lines = append(lines, "")
 		return lines
 	}
@@ -217,6 +217,148 @@ func renderCollapsedTodoToolRows(entries []bubbleEntry, width int, frame int) []
 		}
 	}
 	return lines
+}
+
+// renderCollapsedToolPreviewRows renders compact inline per-tool summaries under the aggregate
+// row. The collapsed view should still communicate what each tool did, a short result preview,
+// and any file-difference line totals without requiring ctrl+o.
+func renderCollapsedToolPreviewRows(entries []bubbleEntry, width int, frame int) []string {
+	var lines []string
+	for idx, entry := range entries {
+		var block []string
+		if isTodoToolName(entry.ToolName) {
+			block = trimTrailingBlankLines(renderToolBlockRowWithFrame(entry, max(20, width-2), false, frame, idx+1, len(entries)))
+		} else {
+			block = trimTrailingBlankLines(renderCollapsedToolPreviewRow(entry, max(20, width-2), frame, idx+1, len(entries)))
+		}
+		for _, line := range block {
+			lines = append(lines, "  "+line)
+		}
+	}
+	return lines
+}
+
+// renderCollapsedToolPreviewRow implements a compact one-tool preview row.
+func renderCollapsedToolPreviewRow(entry bubbleEntry, width int, frame int, index int, total int) []string {
+	rawName := defaultString(entry.ToolName, "tool")
+	name := displayToolName(rawName)
+	glyph := "◇"
+	status := collapsedToolStatus(entry)
+	header := glyph + " " + name
+	if detail := toolHeaderDetail(rawName, entry); detail != "" {
+		header += " " + detail
+	}
+	if status != "" {
+		header += "  ·  " + status
+	}
+	if meta := toolHeaderMeta(entry, index, total); meta != "" {
+		header += "  ·  " + meta
+	}
+	if diff := collapsedToolDifferenceSummary(entry); diff != "" {
+		header += "  ·  " + diff
+	}
+	if preview := collapsedToolPreviewText(entry, frame, max(12, width-utf8Runes(header)-5)); preview != "" {
+		header += "  → " + preview
+	}
+	if entry.Running && !entry.IsError {
+		header = runningToolCallRevealText(header, frame)
+	} else if entry.IsError {
+		header = toolErrorHeaderStyle.Render(header)
+	} else {
+		header = toolDoneDetailStyle.Render(header)
+	}
+	return []string{fitLine(header, max(1, width))}
+}
+
+// collapsedToolStatus implements the collapsed tool status operation.
+func collapsedToolStatus(entry bubbleEntry) string {
+	if entry.IsError {
+		return "error"
+	}
+	if entry.Running {
+		return "running"
+	}
+	return "done"
+}
+
+// collapsedToolPreviewText returns a concise, single-line output preview for the collapsed tool
+// row. It avoids duplicating the header detail and keeps screenshots/read/search/team outputs
+// discoverable while preserving the detailed ctrl+o view.
+func collapsedToolPreviewText(entry bubbleEntry, frame int, width int) string {
+	if isBashToolName(entry.ToolName) && !entry.Running {
+		if _, ok := parseJSONMap(entry.Content); !ok {
+			return ""
+		}
+	}
+	lines := toolOutputDisplayLines(entry, false, frame)
+	if isSearchPreviewPreferredTool(entry.ToolName) && !entry.Running {
+		if preferred := toolOutputDisplayLines(entry, true, frame); len(preferred) > 0 {
+			lines = preferred
+		}
+	}
+	if len(lines) == 0 && !entry.Running {
+		lines = toolOutputDisplayLines(entry, true, frame)
+	}
+	for _, line := range lines {
+		line = compactWhitespace(stripANSIForToolPreview(line))
+		if line == "" || strings.HasPrefix(line, "Code changes") || strings.HasPrefix(line, "@@ ") || strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-") {
+			continue
+		}
+		return fitLine(line, max(1, width))
+	}
+	if entry.Running && strings.TrimSpace(entry.ToolInput) != "" {
+		return fitLine(summarizeToolInput(entry.ToolInput), max(1, width))
+	}
+	return ""
+}
+
+// isSearchPreviewPreferredTool returns true when the expanded formatter has better compact
+// count wording than generic JSON field rendering.
+func isSearchPreviewPreferredTool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "grep_search", "grep", "glob_search", "glob":
+		return true
+	default:
+		return false
+	}
+}
+
+// collapsedToolDifferenceSummary returns a compact difference line for file-changing tools.
+func collapsedToolDifferenceSummary(entry bubbleEntry) string {
+	stats := changedFileSummariesFromToolEntry(entry)
+	if len(stats) == 0 {
+		return ""
+	}
+	files := len(stats)
+	added := 0
+	removed := 0
+	for _, stat := range stats {
+		added += max(0, stat.Added)
+		removed += max(0, stat.Removed)
+	}
+	parts := []string{countLabel(files, "file", "files")}
+	if added > 0 || removed > 0 {
+		parts = append(parts, fmt.Sprintf("+%d -%d", added, removed))
+	}
+	return strings.Join(parts, " ")
+}
+
+// stripANSIForToolPreview removes terminal escape sequences before measuring or compacting
+// inline preview text.
+func stripANSIForToolPreview(value string) string {
+	var b strings.Builder
+	runes := []rune(value)
+	for i := 0; i < len(runes); i++ {
+		if runes[i] == '\x1b' && i+1 < len(runes) && runes[i+1] == '[' {
+			i += 2
+			for i < len(runes) && (runes[i] < '@' || runes[i] > '~') {
+				i++
+			}
+			continue
+		}
+		b.WriteRune(runes[i])
+	}
+	return b.String()
 }
 
 type toolEntryGroup struct {

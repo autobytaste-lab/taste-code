@@ -25,14 +25,14 @@ func NewTurnEconomyPolicy(cfg config.TurnEconomyConfig) TurnEconomyPolicy {
 
 func normalizeTurnEconomyMode(mode string) TurnEconomyMode {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "off":
+	case "", "off":
 		return TurnEconomyOff
 	case "conservative":
 		return TurnEconomyConservative
+	case "balanced":
+		return TurnEconomyBalanced
 	case "aggressive":
 		return TurnEconomyAggressive
-	case "", "balanced":
-		return TurnEconomyBalanced
 	default:
 		return TurnEconomyBalanced
 	}

@@ -893,6 +893,43 @@ func TestBubbleREPLRendersCodeReviewDiffBlock(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLCollapsedToolSectionShowsSummaryPreviewAndDiffStats verifies the behavior
+// covered by bubble repl collapsed tool section shows summary preview and diff stats.
+func TestBubbleREPLCollapsedToolSectionShowsSummaryPreviewAndDiffStats(t *testing.T) {
+	entries := []bubbleEntry{
+		{
+			Role:      "tool",
+			ToolName:  "grep_search",
+			ToolInput: `{"pattern":"renderTool"}`,
+			Content:   `{"numMatches":4,"numFiles":2,"numLines":4}`,
+		},
+		{
+			Role:      "tool",
+			ToolName:  "write_file",
+			ToolInput: `{"path":"docs/tool-ui.md","content":"one\ntwo\n"}`,
+			Content:   `{"path":"docs/tool-ui.md","message":"wrote file"}`,
+		},
+	}
+
+	view := stripANSI(strings.Join(renderToolSectionWithFrame(entries, 120, false, 0), "\n"))
+	for _, want := range []string{
+		"◆ Tools done",
+		"2 tools",
+		"◇ grep renderTool",
+		"4 matches in 2 files",
+		"◇ write tool-ui.md",
+		"1 file +2 -0",
+		"docs/tool-ui.md wrote 2 lines",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("collapsed tool section should include %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "ctrl+o details") {
+		t.Fatalf("collapsed preview rows should be informative without a generic details-only hint:\n%s", view)
+	}
+}
+
 // TestBubbleREPLDisplaysFileChangeDiffForWriteFile verifies the behavior covered by bubble
 // repl displays file change diff for write file.
 func TestBubbleREPLDisplaysFileChangeDiffForWriteFile(t *testing.T) {

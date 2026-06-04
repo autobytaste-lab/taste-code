@@ -366,8 +366,10 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleBrowser(ctx, canonicalName, input)
 	case "windows_terminal.open", "windows_terminal.focus", "windows_terminal.snapshot", "windows_terminal.send_text", "windows_terminal.send_command", "windows_terminal.shortcut", "windows_terminal.close":
 		return t.handleWindowsTerminalTool(ctx, canonicalName, input)
+	case "windows_computer.use", "windows_computer.app", "windows_computer.powershell", "windows_computer.screenshot", "windows_computer.snapshot", "windows_computer.click", "windows_computer.type", "windows_computer.scroll", "windows_computer.move", "windows_computer.shortcut", "windows_computer.wait", "windows_computer.wait_for", "windows_computer.multi_select", "windows_computer.multi_edit", "windows_computer.clipboard", "windows_computer.process", "windows_computer.notification", "windows_computer.filesystem", "windows_computer.registry", "windows_computer.scrape":
+		return t.handleWindowsComputerUseTool(ctx, canonicalName, input)
 	case "agent":
-		return t.handleAgent(input)
+		return t.handleAgent(ctx, input)
 	case "autonomous":
 		return handleAutonomousBuiltinWithContext(ctx, input)
 	case "automation":
@@ -2619,10 +2621,13 @@ func shellOutputFailure(output tools.BashCommandOutput, label string) error {
 }
 
 // handleAgent dispatches an Agent tool call.
-func (t *toolExecutor) handleAgent(input string) (string, error) {
+func (t *toolExecutor) handleAgent(ctx context.Context, input string) (string, error) {
 	var params tools.AgentInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
 		return "", fmt.Errorf("invalid Agent input: %w", err)
+	}
+	if defaults, ok := AgentDefaultRouteFromContext(ctx); ok {
+		applyAgentDefaultRouteToAgentInput(&params, defaults)
 	}
 	_ = routeAgentInputForWorkspace(&params, t.baseDir)
 
@@ -2632,6 +2637,26 @@ func (t *toolExecutor) handleAgent(input string) (string, error) {
 	}
 
 	return toJSON(output)
+}
+
+func applyAgentDefaultRouteToAgentInput(input *tools.AgentInput, defaults AgentDefaultRoute) {
+	if input == nil {
+		return
+	}
+	defaults = trimAgentDefaultRoute(defaults)
+	if defaults.empty() || ptrValue(input.Provider) != "" {
+		return
+	}
+	if defaults.Provider != "" {
+		input.Provider = &defaults.Provider
+	}
+	if defaults.Model != "" && ptrValue(input.Model) == "" {
+		input.Model = &defaults.Model
+	}
+	if defaults.BaseURL != "" && ptrValue(input.BaseURL) == "" && ptrValue(input.BaseURLCamel) == "" {
+		input.BaseURL = &defaults.BaseURL
+		input.BaseURLCamel = &defaults.BaseURL
+	}
 }
 
 // handleWorkerTool dispatches Worker* tool calls.

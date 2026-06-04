@@ -576,7 +576,6 @@ func (m *webChatManager) refreshChatRoute(state *webChatRuntime, route webui.Cha
 		return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
 	}
 	chatRuntimeOptions := replRuntimeOptions(workspaceRoot, agentDefaultRouteFromClientAndRoute(client, normalizedRoute), m.currentMode(), m.AllowedTools, chatMonitor, m.ReasoningEffort, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), m.Config.FeatureConfig.Performance.TurnEconomy, chatAskHandler, chatPermissionPrompter, m.MCPManager, webPluginTools, webPluginToolProvider, m.HookConfigs)
-	chatRuntimeOptions = append(chatRuntimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceRoot, chatAskHandler, m.MCPManager, chatPermissionPrompter, agentDefaultRouteFromClientAndRoute(client, normalizedRoute))))
 	chatRuntimeOptions = append(chatRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(m.TeamMonitorBroker))
 	chatRuntimeOptions = append(chatRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, chatMonitor))
 	chatRuntimeOptions = append(chatRuntimeOptions, state.telemetry.Options()...)
@@ -618,7 +617,6 @@ func (m *webChatManager) RefreshProviderForChats(result commandspkg.ProviderSwit
 		chatAskHandler := m.askHandlerForState(state)
 		chatPermissionPrompter := m.prompterForState(state)
 		switchedRuntimeOptions := replRuntimeOptions(workspaceRoot, agentDefaultRouteFromClientAndRoute(client, state.modelRoute), m.currentMode(), m.AllowedTools, chatMonitor, m.ReasoningEffort, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), m.Config.FeatureConfig.Performance.TurnEconomy, chatAskHandler, chatPermissionPrompter, m.MCPManager, m.rootPluginTools(), m.rootPluginToolProvider(), m.HookConfigs)
-		switchedRuntimeOptions = append(switchedRuntimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceRoot, chatAskHandler, m.MCPManager, chatPermissionPrompter, agentDefaultRouteFromClientAndRoute(client, state.modelRoute))))
 		switchedRuntimeOptions = append(switchedRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(m.TeamMonitorBroker))
 		switchedRuntimeOptions = append(switchedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, chatMonitor))
 		switchedRuntimeOptions = append(switchedRuntimeOptions, state.telemetry.Options()...)
@@ -754,7 +752,6 @@ func (m *webChatManager) newRuntime(chatID string, workspaceRoot string, chatSto
 	}
 	state.telemetry = newRuntimeTelemetryHandle(chatSession, chatMonitor, m.MonitorAgent, workspaceRoot)
 	chatRuntimeOptions := replRuntimeOptions(workspaceRoot, agentDefaultRouteFromClientAndRoute(client, normalizedRoute), m.currentMode(), m.AllowedTools, chatMonitor, m.ReasoningEffort, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), m.Config.FeatureConfig.Performance.TurnEconomy, chatAskHandler, chatPermissionPrompter, m.MCPManager, webPluginTools, webPluginToolProvider, m.HookConfigs)
-	chatRuntimeOptions = append(chatRuntimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceRoot, chatAskHandler, m.MCPManager, chatPermissionPrompter, agentDefaultRouteFromClientAndRoute(client, normalizedRoute))))
 	chatRuntimeOptions = append(chatRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(m.TeamMonitorBroker))
 	chatRuntimeOptions = append(chatRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, chatSession, chatMonitor))
 	chatRuntimeOptions = append(chatRuntimeOptions, state.telemetry.Options()...)
@@ -863,7 +860,6 @@ func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot
 			loadedRuntimeOptions := replRuntimeOptions(workspaceRoot, agentDefaultRouteFromClientAndRoute(client, state.modelRoute), m.currentMode(), m.AllowedTools, nextMonitor, m.ReasoningEffort, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), m.Config.FeatureConfig.Performance.TurnEconomy, chatAskHandler, chatPermissionPrompter, m.MCPManager, webPluginTools, func() []runtimepkg.PluginTool {
 				return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
 			}, m.HookConfigs)
-			loadedRuntimeOptions = append(loadedRuntimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceRoot, chatAskHandler, m.MCPManager, chatPermissionPrompter, agentDefaultRouteFromClientAndRoute(client, state.modelRoute))))
 			loadedRuntimeOptions = append(loadedRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(m.TeamMonitorBroker))
 			loadedRuntimeOptions = append(loadedRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, nextMonitor))
 			loadedRuntimeOptions = append(loadedRuntimeOptions, state.telemetry.Options()...)
@@ -916,7 +912,6 @@ func (m *webChatManager) newCommandRegistry(state *webChatRuntime, workspaceRoot
 			forkRuntimeOptions := replRuntimeOptions(workspaceRoot, agentDefaultRouteFromClientAndRoute(client, state.modelRoute), m.currentMode(), m.AllowedTools, nextMonitor, m.ReasoningEffort, runtimeMaxIterations(&m.Config.FeatureConfig), runtimeAutoCompactionThreshold(&m.Config.FeatureConfig), runtimeParallelismConfig(&m.Config.FeatureConfig), m.Config.FeatureConfig.Performance.TurnEconomy, chatAskHandler, chatPermissionPrompter, m.MCPManager, webPluginTools, func() []runtimepkg.PluginTool {
 				return runtimepkg.PluginToolsFromManifestsForWorkspace(enabledPluginTools(m.PluginManager), workspaceRoot)
 			}, m.HookConfigs)
-			forkRuntimeOptions = append(forkRuntimeOptions, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(workspaceRoot, chatAskHandler, m.MCPManager, chatPermissionPrompter, agentDefaultRouteFromClientAndRoute(client, state.modelRoute))))
 			forkRuntimeOptions = append(forkRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(m.TeamMonitorBroker))
 			forkRuntimeOptions = append(forkRuntimeOptions, toolErrorDiagnosticsRuntimeOption(workspaceRoot, state.session, nextMonitor))
 			forkRuntimeOptions = append(forkRuntimeOptions, state.telemetry.Options()...)

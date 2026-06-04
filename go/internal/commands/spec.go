@@ -71,6 +71,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "models", Summary: "Inspect model routing and preview model assignment", ArgumentHint: strPtr("[status|health|route <responsibility> [task]]"), ResumeSupported: true},
 	{Name: "provider", Aliases: []string{"providers"}, Summary: "List or switch the active provider", ArgumentHint: strPtr("[list|use <codex|local|openai|configured-id>] [model]")},
 	{Name: "permissions", Summary: "Show or switch the active permission mode", ArgumentHint: strPtr("[read-only|workspace-write|danger-full-access]")},
+	{Name: "economy", Aliases: []string{"turn-economy", "turneconomy"}, Summary: "Show or switch turn economy mode", ArgumentHint: strPtr("[off|conservative|balanced|aggressive]"), ResumeSupported: true},
 	{Name: "clear", Summary: "Start a fresh local session", ArgumentHint: strPtr("[--confirm]"), ResumeSupported: true},
 	{Name: "cost", Summary: "Show cumulative token usage for this session", ResumeSupported: true},
 	{Name: "resume", Summary: "Load a saved session into the REPL", ArgumentHint: strPtr("<session-path>")},
@@ -276,7 +277,7 @@ func slashCommandCategory(name string) string {
 		"tag", "thinkback", "copy", "share", "feedback", "rewind", "pin", "unpin",
 		"bookmarks", "context", "files", "focus", "unfocus", "retry", "stop", "undo":
 		return "Session"
-	case "model", "models", "permissions", "config", "memory", "theme", "vim", "voice", "color",
+	case "model", "models", "permissions", "economy", "turn-economy", "turneconomy", "config", "memory", "theme", "vim", "voice", "color",
 		"effort", "fast", "brief", "output-style", "keybindings", "privacy-settings",
 		"stickers", "language", "profile", "max-tokens", "temperature", "system-prompt",
 		"api-key", "terminal-setup", "notifications", "telemetry", "providers", "env",
@@ -410,7 +411,7 @@ func RenderSlashCommandHelp() string {
 	return strings.Join(lines, "\n")
 }
 
-var defaultSlashCommandGuide = []string{"help", "status", "gsd", "superpower", "video", "voice", "provider", "models"}
+var defaultSlashCommandGuide = []string{"help", "status", "gsd", "video", "economy", "superpower", "voice", "provider", "models"}
 
 // DefaultSlashCommandSuggestions returns the curated command guide shown for an
 // empty slash prompt in the TUI.
@@ -569,9 +570,37 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 		return suggestModelsArguments(remainder, limit)
 	case "provider", "providers":
 		return suggestProviderArguments(remainder, limit)
+	case "economy", "turn-economy", "turneconomy":
+		return suggestEconomyArguments(remainder, limit)
 	default:
 		return nil
 	}
+}
+
+// suggestEconomyArguments implements argument suggestions for /economy mode selection.
+func suggestEconomyArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/economy off", Summary: "Disable turn-economy guidance and nudges"},
+		{Command: "/economy conservative", Summary: "Prefer quality while lightly reducing extra model turns"},
+		{Command: "/economy balanced", Summary: "Batch safe evidence and nudge after useful read rounds"},
+		{Command: "/economy aggressive", Summary: "Strongly minimize extra read/model turns when evidence is sufficient"},
+		{Command: "/economy status", Summary: "Show the active turn economy mode"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/economy ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
 }
 
 // suggestSuperpowerArguments implements the suggest superpower arguments operation.

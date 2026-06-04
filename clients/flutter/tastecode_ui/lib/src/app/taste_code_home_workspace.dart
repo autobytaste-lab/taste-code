@@ -116,6 +116,64 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     _chatHistoryLoadingWorkspaces.remove(workspace);
   }
 
+  Future<void> _refreshGitStatus({bool force = false}) async {
+    if (_gitStatusRefreshInFlight) {
+      return;
+    }
+    final now = DateTime.now();
+    final lastRefresh = _lastGitStatusRefreshAt;
+    if (!force &&
+        lastRefresh != null &&
+        now.difference(lastRefresh) < const Duration(seconds: 3)) {
+      return;
+    }
+    final workspacePath = _workspacePath;
+    if (workspacePath.trim().isEmpty) {
+      return;
+    }
+    _gitStatusRefreshInFlight = true;
+    try {
+      final status = await _api.fetchGitStatus(
+        fallbackCwd: workspacePath,
+        cwd: workspacePath,
+      );
+      if (!mounted || !sameWorkspacePath(workspacePath, _workspacePath)) {
+        return;
+      }
+      _setHomeState(() {
+        _gitStatus = status;
+        _lastGitStatusRefreshAt = DateTime.now();
+      });
+    } catch (_) {
+      // Git status is best-effort; keep the last visible branch instead of
+      // flashing an error while the runtime or workspace is temporarily busy.
+    } finally {
+      _gitStatusRefreshInFlight = false;
+    }
+  }
+
+  void _scheduleGitStatusRefresh({bool force = false}) {
+    _gitStatusRefreshDebounceTimer?.cancel();
+    _gitStatusRefreshDebounceTimer = Timer(
+      const Duration(milliseconds: 250),
+      () {
+        _gitStatusRefreshDebounceTimer = null;
+        if (!mounted) {
+          return;
+        }
+        unawaited(_refreshGitStatus(force: force));
+      },
+    );
+  }
+
+  void _startGitStatusRefreshPolling() {
+    _gitStatusRefreshTimer?.cancel();
+    _gitStatusRefreshTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _scheduleGitStatusRefresh(),
+    );
+  }
+
   Future<void> _refreshDiff() async {
     try {
       final diff = await _api.fetchDiff(cwd: _workspacePath);

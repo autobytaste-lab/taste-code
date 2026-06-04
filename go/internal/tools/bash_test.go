@@ -303,6 +303,34 @@ func TestBashReportsTimeoutWhenParentContextDeadlineExpires(t *testing.T) {
 	}
 }
 
+// TestBashCancellationKillsNestedChildProcess verifies timeout/cancellation kills the whole
+// shell process group. This catches a hang where cmd.Wait waited for a nested child that kept
+// running after only the top-level shell was cancelled.
+func TestBashCancellationKillsNestedChildProcess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	input := BashCommandInput{
+		Command:                   "python3 -c 'import time; time.sleep(5)'",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	start := time.Now()
+	output, err := ExecuteBash(ctx, input)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("timed out nested command should return structured output: %v", err)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("bash cancellation waited for nested child to exit: elapsed=%s output=%+v", elapsed, output)
+	}
+	if !output.Interrupted {
+		t.Fatalf("expected interrupted output, got %+v", output)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "timeout" {
+		t.Fatalf("returnCodeInterpretation = %v; want timeout", output.ReturnCodeInterpretation)
+	}
+}
+
 // TestBashIdleTimeoutInterruptsSilentCommand verifies the activity-aware guard stops commands
 // that produce no output for the configured idle window.
 func TestBashIdleTimeoutInterruptsSilentCommand(t *testing.T) {

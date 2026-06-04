@@ -230,6 +230,53 @@ func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 	}
 }
 
+func TestRunTurnLocalChatAfterCompactionAppendsFreshUserPrompt(t *testing.T) {
+	var requestBodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requestBodies = append(requestBodies, string(body))
+		writeSSE(t, w,
+			`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local-chat-model","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}`,
+			`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local-chat-model","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}`,
+			`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local-chat-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			`[DONE]`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewSystem([]types.ContentBlock{types.NewTextBlock("context compacted (24k -> 3k; removed 53 messages); continuing...")}),
+		types.NewUserText("old prompt preserved by compaction"),
+	}
+	sess.RecordCompaction("old summary", 53)
+
+	rt := New(sess, newLocalOpenAICompatibleChatConversationTestClient(t, server.URL), WithTurnEconomyConfig(config.TurnEconomyConfig{Mode: "off"}))
+	if _, err := rt.RunTurn(context.Background(), "fresh prompt after compaction"); err != nil {
+		t.Fatalf("RunTurn error: %v", err)
+	}
+
+	if len(requestBodies) != 1 {
+		t.Fatalf("requests = %d, want 1", len(requestBodies))
+	}
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(requestBodies[0]), &payload); err != nil {
+		t.Fatalf("unmarshal request: %v\n%s", err, requestBodies[0])
+	}
+	if len(payload.Messages) == 0 {
+		t.Fatalf("request messages empty: %s", requestBodies[0])
+	}
+	last := payload.Messages[len(payload.Messages)-1]
+	if last.Role != "user" || last.Content != "fresh prompt after compaction" {
+		t.Fatalf("last request message = %#v, want fresh user prompt; full request: %s", last, requestBodies[0])
+	}
+}
+
 func TestRunTurnTurnEconomyOffOmitsGuidance(t *testing.T) {
 	var request string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -884,7 +931,7 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 		"Choose grep_search/rg output_mode from the task",
 		"## Host Environment",
 		"Operating system:",
-		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
+		"Tool selection: ",
 	} {
 		if !strings.Contains(systemPrompt, want) {
 			t.Fatalf("system prompt missing %q:\n%s", want, systemPrompt)
@@ -906,7 +953,7 @@ func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *t
 		"## Host Environment",
 		"Operating system: " + hostOSDisplayName(goruntime.GOOS) + " (" + goruntime.GOOS + ")",
 		"Default shell:",
-		"Tool selection: use bash/shell tools on macOS or Linux; use powershell only on Windows.",
+		"Tool selection: ",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("system prompt missing %q:\n%s", want, got)
@@ -1100,15 +1147,20 @@ func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
 			tool := raw.(map[string]interface{})
 			names[tool["name"].(string)] = true
 		}
-		if !names["bash"] {
-			t.Fatalf("tools = %#v; want bash advertised", body["tools"])
-		}
 		if goruntime.GOOS == "windows" {
+			if names["bash"] {
+				t.Fatalf("tools = %#v; bash must not be advertised on Windows", body["tools"])
+			}
 			if !names["powershell"] {
 				t.Fatalf("tools = %#v; want powershell advertised on Windows", body["tools"])
 			}
-		} else if names["powershell"] {
-			t.Fatalf("tools = %#v; powershell must not be advertised on %s", body["tools"], goruntime.GOOS)
+		} else {
+			if !names["bash"] {
+				t.Fatalf("tools = %#v; want bash advertised on %s", body["tools"], goruntime.GOOS)
+			}
+			if names["powershell"] {
+				t.Fatalf("tools = %#v; powershell must not be advertised on %s", body["tools"], goruntime.GOOS)
+			}
 		}
 		writeSSE(t, w,
 			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,

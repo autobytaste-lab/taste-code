@@ -219,13 +219,14 @@ go/plugins/<name>-mcp/assets/skills/<name>-mcp/SKILL.md
 The guide must reference the implementation, not an imagined API surface:
 
 - use the manifest-derived runtime server name such as `tastecode-plugin-<name>-mcp-<server>` when known;
+- tell agents to discover with the generic `mcp` tool and `__list_tools` before guessing server or tool names;
 - list only tools actually registered in `server.go` and present in the manifest toolsets;
 - make the first check a safe status/introspection tool, for example `<name>_token_status`;
-- document auth, scopes, permissions, and recovery using `config.go`, `token_store.go`, and README defaults;
-- include copy-pasteable `mcp` JSON calls for safe read/status tools and clearly gate write/posting/research/destructive tools behind the required scopes or user confirmation;
-- tell agents to discover with `mcp` `__list_tools` before guessing server or tool names;
-- include output guidance that redacts tokens, OAuth codes, auth URLs with live codes, private IDs when not needed, full auth headers, and signed media URLs;
-- include troubleshooting steps for missing/disabled plugin state, MCP discovery failures, OAuth callback/state failures, missing scopes, and stale tokens.
+- document auth, scopes, permissions, side effects, and recovery using `config.go`, token storage code, README defaults, and manifest env descriptors;
+- include copy-pasteable `mcp` JSON calls for safe read/status tools;
+- clearly gate write, posting, research, destructive, or privileged tools behind the required scopes, permissions, and explicit user confirmation where appropriate;
+- include output guidance that redacts tokens, OAuth codes, auth URLs with live codes, private IDs when not needed, full auth headers, signed media URLs, and generated secrets;
+- include troubleshooting steps for missing/disabled plugin state, missing credentials, missing bundled binary, unresolved relative commands, MCP discovery failures, stdio framing mismatches, OAuth callback/state/PKCE failures, missing scopes, stale tokens, raw protocol failures, and TasteCode runtime discovery failures.
 
 Do not mark the workflow complete until the manifest, Go server implementation, README, companion guide, tests, and bundled binary when applicable agree on server names, env vars, registered tools, scopes/toolsets, smoke tests, auth behavior, side effects, redaction rules, and safe-use gates.
 

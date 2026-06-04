@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+set -eu
+cmd=${TASTECODE_WINDOWS_MCP_COMMAND:-uvx}
+args=${TASTECODE_WINDOWS_MCP_ARGS:-windows-mcp serve}
+# shellcheck disable=SC2086
+exec "$cmd" $args

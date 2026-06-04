@@ -9,9 +9,9 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 )
 
-func TestNormalizeTurnEconomyModeDefaultsToBalanced(t *testing.T) {
-	if got := normalizeTurnEconomyMode(""); got != TurnEconomyBalanced {
-		t.Fatalf("normalizeTurnEconomyMode(empty) = %q, want %q", got, TurnEconomyBalanced)
+func TestNormalizeTurnEconomyModeDefaultsToOff(t *testing.T) {
+	if got := normalizeTurnEconomyMode(""); got != TurnEconomyOff {
+		t.Fatalf("normalizeTurnEconomyMode(empty) = %q, want %q", got, TurnEconomyOff)
 	}
 }
 

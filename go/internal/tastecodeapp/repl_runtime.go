@@ -95,9 +95,13 @@ func replRuntimeOptions(
 	}
 	switch {
 	case askHandler != nil:
-		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(cwd, askHandler, mcpManager, permissionPrompter, agentDefaults)))
+		executor := runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(cwd, askHandler, mcpManager, permissionPrompter, agentDefaults)
+		runtimepkg.ConfigureWindowsTerminalBackendFromMCPPlugins(executor, mcpManager)
+		options = append(options, runtimepkg.WithToolExecutor(executor))
 	case mcpManager != nil:
-		options = append(options, runtimepkg.WithToolExecutor(runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(cwd, nil, mcpManager, permissionPrompter, agentDefaults)))
+		executor := runtimepkg.NewToolExecutorWithAskUserQuestionMCPApprovalAndAgentDefaults(cwd, nil, mcpManager, permissionPrompter, agentDefaults)
+		runtimepkg.ConfigureWindowsTerminalBackendFromMCPPlugins(executor, mcpManager)
+		options = append(options, runtimepkg.WithToolExecutor(executor))
 	}
 	return options
 }

@@ -1,0 +1,130 @@
+{
+  "manifestVersion": 2,
+  "name": "windows-mcp",
+  "displayName": "Windows MCP",
+  "version": "0.1.0",
+  "description": "Independent CursorTouch Windows-MCP computer-use plugin for full Windows desktop, terminal, UI Automation, input, clipboard, process, filesystem, registry, and scraping workflows.",
+  "homepage": "https://github.com/CursorTouch/Windows-MCP",
+  "repository": "https://github.com/CursorTouch/Windows-MCP",
+  "permissions": [
+    "read",
+    "write",
+    "execute"
+  ],
+  "defaultEnabled": false,
+  "mcpServers": {
+    "windows-mcp": {
+      "transport": "stdio",
+      "command": "./bin/windows-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "env": {
+        "TASTECODE_WINDOWS_MCP_COMMAND": {
+          "secret": false,
+          "required": false,
+          "value": "uvx",
+          "prompt": "Command used by the bundled wrapper to launch Windows MCP."
+        },
+        "TASTECODE_WINDOWS_MCP_ARGS": {
+          "secret": false,
+          "required": false,
+          "value": "windows-mcp serve",
+          "prompt": "Arguments passed to the Windows MCP command."
+        }
+      },
+      "smokeTests": [
+        {
+          "name": "snapshot",
+          "tool": "Snapshot",
+          "input": {
+            "include_screenshot": false
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "screenshot",
+          "tool": "Screenshot",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "observe",
+        "input",
+        "apps",
+        "terminal",
+        "system",
+        "data"
+      ],
+      "toolsets": [
+        {
+          "name": "observe",
+          "description": "Observe the Windows desktop with Snapshot, Screenshot, Wait, and WaitFor.",
+          "default": true,
+          "tools": [
+            "Snapshot",
+            "Screenshot",
+            "Wait",
+            "WaitFor"
+          ]
+        },
+        {
+          "name": "input",
+          "description": "Mouse, keyboard, cursor, drag/drop, scrolling, typing, shortcuts, and multi-edit interactions.",
+          "default": true,
+          "tools": [
+            "Click",
+            "Type",
+            "Scroll",
+            "Move",
+            "Shortcut",
+            "MultiSelect",
+            "MultiEdit"
+          ]
+        },
+        {
+          "name": "apps",
+          "description": "Launch, focus, switch, and resize Windows applications and windows.",
+          "default": true,
+          "tools": [
+            "App"
+          ]
+        },
+        {
+          "name": "terminal",
+          "description": "PowerShell and Windows Terminal command/session automation.",
+          "default": true,
+          "tools": [
+            "PowerShell"
+          ]
+        },
+        {
+          "name": "system",
+          "description": "Clipboard, process, notification, registry, and filesystem operations.",
+          "default": false,
+          "tools": [
+            "Clipboard",
+            "Process",
+            "Notification",
+            "FileSystem",
+            "Registry"
+          ]
+        },
+        {
+          "name": "data",
+          "description": "Desktop/app/web content scraping exposed by CursorTouch Windows-MCP.",
+          "default": false,
+          "tools": [
+            "Scrape"
+          ]
+        }
+      ]
+    }
+  }
+}
