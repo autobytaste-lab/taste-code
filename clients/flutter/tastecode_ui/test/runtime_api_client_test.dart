@@ -40,6 +40,7 @@ void main() {
       expect(api, isA<RuntimeApiClient>());
       expect(api, isA<RuntimeChatApiClient>());
       expect(api, isA<RuntimeBrainConfigApiClient>());
+      expect(api, isA<RuntimeTurnApiClient>());
 
       api.dispose();
     });
@@ -48,6 +49,7 @@ void main() {
       final api = TasteCodeGrpcApi(endpoint: '127.0.0.1:8766');
 
       expect(api, isA<RuntimeApiClient>());
+      expect(api, isA<RuntimeTurnApiClient>());
     });
 
     test('factory selects gRPC chat client for gRPC transport', () {
@@ -74,6 +76,19 @@ void main() {
 
       api.dispose();
       unawaited((brainConfigApi as TasteCodeGrpcApi).dispose());
+    });
+
+    test('factory selects gRPC turn client for gRPC transport', () {
+      final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8765');
+      final turnApi = runtimeTurnApiClientFor(
+        api,
+        transport: RuntimeApiTransport.grpc,
+      );
+
+      expect(turnApi, isA<TasteCodeGrpcApi>());
+
+      api.dispose();
+      unawaited((turnApi as TasteCodeGrpcApi).dispose());
     });
   });
 }

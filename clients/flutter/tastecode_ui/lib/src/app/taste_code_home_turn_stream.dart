@@ -16,7 +16,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       chat.status = 'stopping';
     });
     try {
-      await _api.stopTurn(
+      await _turnApi.stopTurn(
         chatId: chat.id,
         workspaceRoot: chat.workspacePath,
       );
@@ -322,7 +322,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       try {
         final promptForRuntime =
             await _promptForRuntimeTurn(chat, queued.input);
-        await for (final event in _api.streamTurn(
+        await for (final event in _turnApi.streamTurn(
           promptForRuntime,
           chatId: chat.id,
           workspaceRoot: chat.workspacePath,

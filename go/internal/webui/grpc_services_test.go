@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	uiv1 "github.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1"
+	"github.com/autobytaste-lab/tastecode-go/internal/tui"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -180,5 +182,138 @@ func TestGRPCBrainConfigServiceReturnsSettingsAndProviders(t *testing.T) {
 		!provider.GetEnabled() ||
 		!provider.GetAvailable() {
 		t.Fatalf("unexpected provider: %+v", provider)
+	}
+}
+
+func TestGRPCTurnServiceStreamsTypedEvents(t *testing.T) {
+	workspace := t.TempDir()
+	listener := bufconn.Listen(1024 * 1024)
+	grpcServer := newRuntimeGRPCServer(newServer(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if input != "hello" {
+				t.Fatalf("input = %q, want hello", input)
+			}
+			if chatID != "chat-1" {
+				t.Fatalf("chatID = %q, want chat-1", chatID)
+			}
+			if workspaceRoot != workspace {
+				t.Fatalf("workspaceRoot = %q, want %q", workspaceRoot, workspace)
+			}
+			if route.ProviderID != "local" || route.Model != "qwen3" {
+				t.Fatalf("route = %+v, want provider local model qwen3", route)
+			}
+			if len(attachments) != 1 || attachments[0].Path != "README.md" {
+				t.Fatalf("attachments = %+v, want README.md", attachments)
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: "hi"})
+			emit(tui.BubbleREPLStreamEvent{ContextWindow: &tui.BubbleREPLContextWindow{Used: 10, Max: 100}})
+			return tui.BubbleREPLSubmitResult{Output: "hi"}, nil
+		},
+		CWD: workspace,
+	}))
+	go func() {
+		_ = grpcServer.Serve(listener)
+	}()
+	t.Cleanup(grpcServer.Stop)
+
+	ctx := context.Background()
+	conn, err := grpc.DialContext(ctx, "bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+			return listener.Dial()
+		}),
+		grpc.WithInsecure(),
+	)
+	if err != nil {
+		t.Fatalf("dial bufconn: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	client := uiv1.NewTurnServiceClient(conn)
+	stream, err := client.SubmitTurn(ctx, &uiv1.SubmitTurnRequest{
+		Input:         "hello",
+		ChatId:        "chat-1",
+		WorkspaceRoot: workspace,
+		ModelRoute: &uiv1.ChatModelRoute{
+			ProviderId: "local",
+			Model:      "qwen3",
+		},
+		Attachments: []*uiv1.TurnAttachment{{
+			Type: "file",
+			Path: "README.md",
+			Name: "README.md",
+		}},
+		DangerouslyDisableSandbox: true,
+	})
+	if err != nil {
+		t.Fatalf("submit turn: %v", err)
+	}
+	seen := map[string]*uiv1.SubmitTurnResponse{}
+	for {
+		event, err := stream.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("recv turn event: %v", err)
+		}
+		seen[event.GetType()] = event
+		if event.GetType() == "done" {
+			break
+		}
+	}
+	if seen["start"] == nil {
+		t.Fatalf("start event not received: %+v", seen)
+	}
+	if text := seen["text"]; text == nil || text.GetText() != "hi" {
+		t.Fatalf("text event = %+v, want hi", text)
+	}
+	if context := seen["context"]; context == nil ||
+		context.GetContext().GetUsed() != 10 ||
+		context.GetContext().GetMax() != 100 {
+		t.Fatalf("context event = %+v, want used 10 max 100", context)
+	}
+	if done := seen["done"]; done == nil || done.GetResultJson() == "" {
+		t.Fatalf("done event = %+v, want result JSON", done)
+	}
+}
+
+func TestGRPCTurnServiceRequiresPairingAuthWhenEnabled(t *testing.T) {
+	workspace := t.TempDir()
+	listener := bufconn.Listen(1024 * 1024)
+	grpcServer := newRuntimeGRPCServer(newServer(Config{
+		SubmitChat: func(context.Context, string, string, string, ChatModelRoute, []ChatAttachment, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+		CWD:                workspace,
+		RequirePairingAuth: true,
+	}))
+	go func() {
+		_ = grpcServer.Serve(listener)
+	}()
+	t.Cleanup(grpcServer.Stop)
+
+	ctx := context.Background()
+	conn, err := grpc.DialContext(ctx, "bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+			return listener.Dial()
+		}),
+		grpc.WithInsecure(),
+	)
+	if err != nil {
+		t.Fatalf("dial bufconn: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	client := uiv1.NewTurnServiceClient(conn)
+	stream, err := client.SubmitTurn(ctx, &uiv1.SubmitTurnRequest{
+		Input:  "hello",
+		ChatId: "chat-1",
+	})
+	if err != nil {
+		t.Fatalf("submit turn should create stream before auth error: %v", err)
+	}
+	_, err = stream.Recv()
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("status = %v, want Unauthenticated (err=%v)", status.Code(err), err)
 	}
 }

@@ -77,6 +77,24 @@ RuntimeBrainConfigApiClient runtimeBrainConfigApiClientFor(
   return api;
 }
 
+RuntimeTurnApiClient runtimeTurnApiClientFor(
+  TasteCodeApi api, {
+  RuntimeApiTransport? transport,
+  String grpcEndpoint = '',
+}) {
+  final resolvedTransport = transport ?? runtimeApiTransportFromEnvironment();
+  if (resolvedTransport == RuntimeApiTransport.grpc) {
+    return TasteCodeGrpcApi(
+      endpoint: grpcEndpoint.trim().isEmpty
+          ? runtimeGrpcEndpointFromEnvironment(httpBaseUrl: api.baseUrl)
+          : grpcEndpoint.trim(),
+      pairingToken: api.pairingToken,
+      runtimeAuthToken: api.runtimeAuthToken,
+    );
+  }
+  return api;
+}
+
 abstract interface class RuntimeChatApiClient {
   Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory({String? cwd});
 
@@ -117,8 +135,30 @@ abstract interface class RuntimeBrainConfigApiClient {
   });
 }
 
+abstract interface class RuntimeTurnApiClient {
+  Stream<RuntimeEvent> streamTurn(
+    String input, {
+    String? chatId,
+    String? workspaceRoot,
+    ChatModelRoute modelRoute = ChatModelRoute.empty,
+    List<ChatAttachment> attachments = const [],
+    String turnEconomyMode = '',
+    String turnMode = '',
+    bool resume = false,
+    int afterSeq = 0,
+  });
+
+  Future<void> stopTurn({
+    String? chatId,
+    String? workspaceRoot,
+  });
+}
+
 abstract interface class RuntimeApiClient
-    implements RuntimeChatApiClient, RuntimeBrainConfigApiClient {}
+    implements
+        RuntimeChatApiClient,
+        RuntimeBrainConfigApiClient,
+        RuntimeTurnApiClient {}
 
 class TasteCodeGrpcApi implements RuntimeApiClient {
   TasteCodeGrpcApi({
@@ -130,6 +170,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
         _ownsChannel = channel == null {
     _chatClient = chatpb.ChatServiceClient(_channel);
     _brainConfigClient = brainpb.BrainConfigServiceClient(_channel);
+    _turnClient = turnpb.TurnServiceClient(_channel);
   }
 
   final String endpoint;
@@ -139,6 +180,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
   final bool _ownsChannel;
   late final chatpb.ChatServiceClient _chatClient;
   late final brainpb.BrainConfigServiceClient _brainConfigClient;
+  late final turnpb.TurnServiceClient _turnClient;
 
   static grpc.ClientChannel _createChannel(String endpoint) {
     final target = _parseEndpoint(endpoint);
@@ -307,6 +349,50 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
     return _runtimeSettingsFromProto(response.config);
   }
 
+  @override
+  Stream<RuntimeEvent> streamTurn(
+    String input, {
+    String? chatId,
+    String? workspaceRoot,
+    ChatModelRoute modelRoute = ChatModelRoute.empty,
+    List<ChatAttachment> attachments = const [],
+    String turnEconomyMode = '',
+    String turnMode = '',
+    bool resume = false,
+    int afterSeq = 0,
+  }) async* {
+    final request = turnpb.SubmitTurnRequest(
+      input: input,
+      chatId: chatId?.trim() ?? '',
+      workspaceRoot: workspaceRoot?.trim() ?? '',
+      modelRoute: _modelRouteToProto(modelRoute),
+      turnEconomyMode: normalizeTurnEconomyMode(turnEconomyMode),
+      turnMode: turnMode.trim(),
+      dangerouslyDisableSandbox: true,
+      resume: resume,
+      afterSeq: fixnum.Int64(afterSeq),
+    );
+    request.attachments.addAll(attachments.map(_attachmentToProto));
+    await for (final event
+        in _turnClient.submitTurn(request, options: _callOptions())) {
+      yield RuntimeEvent.fromJson(_turnEventToJson(event));
+    }
+  }
+
+  @override
+  Future<void> stopTurn({
+    String? chatId,
+    String? workspaceRoot,
+  }) async {
+    await _turnClient.stopTurn(
+      turnpb.StopTurnRequest(
+        chatId: chatId?.trim() ?? '',
+        workspaceRoot: workspaceRoot?.trim() ?? '',
+      ),
+      options: _callOptions(),
+    );
+  }
+
   grpc.CallOptions _callOptions() {
     final token = runtimeAuthToken.trim().isNotEmpty
         ? runtimeAuthToken.trim()
@@ -367,6 +453,147 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       baseUrl: route.baseUrl,
       modelProfileId: route.modelProfileId,
     );
+  }
+
+  static chatpb.ChatModelRoute _modelRouteToProto(ChatModelRoute route) {
+    return chatpb.ChatModelRoute(
+      providerId: route.providerId.trim(),
+      providerLabel: route.providerLabel.trim(),
+      model: route.model.trim(),
+      baseUrl: route.baseUrl.trim(),
+      modelProfileId: route.modelProfileId.trim(),
+    );
+  }
+
+  static turnpb.TurnAttachment _attachmentToProto(ChatAttachment attachment) {
+    return turnpb.TurnAttachment(
+      type: attachment.kind,
+      path: attachment.path.trim(),
+      name: attachment.displayName,
+      isImage: attachment.isImage,
+      temporary: attachment.temporary,
+      id: attachment.pluginId.trim(),
+      version: attachment.version.trim(),
+      kind: attachment.pluginKind.trim(),
+      description: attachment.description.trim(),
+      icon: attachment.icon.trim(),
+      enabled: attachment.enabled,
+    );
+  }
+
+  static Map<String, dynamic> _turnEventToJson(
+    turnpb.SubmitTurnResponse event,
+  ) {
+    final data = <String, dynamic>{
+      if (event.seq.toInt() > 0) 'seq': event.seq.toInt(),
+      'type': event.type,
+      if (event.text.trim().isNotEmpty) 'text': event.text,
+      if (event.reasoning.trim().isNotEmpty) 'reasoning': event.reasoning,
+      if (event.status.trim().isNotEmpty) 'status': event.status,
+      if (event.finishReason.trim().isNotEmpty)
+        'finishReason': event.finishReason,
+      if (event.hasTool()) 'tool': _turnToolToJson(event.tool),
+      if (event.hasAsk()) 'ask': _turnAskToJson(event.ask),
+      if (event.hasContext()) 'context': _turnContextToJson(event.context),
+      if (event.hasTokenSpeed())
+        'tokenSpeed': _turnTokenSpeedToJson(event.tokenSpeed),
+      if (event.hasCompaction())
+        'compaction': _turnCompactionToJson(event.compaction),
+      if (event.hasProvider()) 'provider': _turnProviderToJson(event.provider),
+      if (event.error.trim().isNotEmpty) 'error': event.error,
+      if (event.durationMs.toInt() > 0)
+        'durationMs': event.durationMs.toInt(),
+    };
+    _addDecodedJson(data, 'result', event.resultJson);
+    _addDecodedJson(data, 'workforce', event.workforceJson);
+    _addDecodedJson(data, 'superpower', event.superpowerJson);
+    _addDecodedJson(data, 'uiErrors', event.uiErrorsJson);
+    return data;
+  }
+
+  static Map<String, dynamic> _turnToolToJson(turnpb.TurnTool tool) => {
+        if (tool.id.trim().isNotEmpty) 'id': tool.id,
+        'name': tool.name,
+        if (tool.input.trim().isNotEmpty) 'input': tool.input,
+        if (tool.output.trim().isNotEmpty) 'output': tool.output,
+        if (tool.imagePaths.isNotEmpty) 'imagePaths': tool.imagePaths.toList(),
+        if (tool.imageUrls.isNotEmpty) 'imageUrls': tool.imageUrls.toList(),
+        if (tool.isError) 'isError': true,
+        if (tool.running) 'running': true,
+      };
+
+  static Map<String, dynamic> _turnAskToJson(turnpb.TurnAsk ask) => {
+        'id': ask.id,
+        'question': ask.question,
+        if (ask.options.isNotEmpty) 'options': ask.options.toList(),
+        if (ask.multiple) 'multiple': true,
+      };
+
+  static Map<String, dynamic> _turnContextToJson(turnpb.TurnContext context) =>
+      {
+        'used': context.used,
+        'max': context.max,
+        if (context.rawUsed > 0) 'rawUsed': context.rawUsed,
+        if (context.overLimit) 'overLimit': true,
+      };
+
+  static Map<String, dynamic> _turnTokenSpeedToJson(
+    turnpb.TurnTokenSpeed speed,
+  ) =>
+      {
+        'outputTokens': speed.outputTokens,
+        'tokensPerSecond': speed.tokensPerSecond,
+        if (speed.promptProcessingMs.toInt() > 0)
+          'promptProcessingMs': speed.promptProcessingMs.toInt(),
+        if (speed.timeToFirstTokenMs.toInt() > 0)
+          'timeToFirstTokenMs': speed.timeToFirstTokenMs.toInt(),
+        if (speed.decodeMs.toInt() > 0)
+          'decodeMs': speed.decodeMs.toInt(),
+      };
+
+  static Map<String, dynamic> _turnCompactionToJson(
+    turnpb.TurnCompaction compaction,
+  ) =>
+      {
+        if (compaction.reason.trim().isNotEmpty) 'reason': compaction.reason,
+        if (compaction.taskKind.trim().isNotEmpty)
+          'taskKind': compaction.taskKind,
+        if (compaction.backupId.trim().isNotEmpty)
+          'backupId': compaction.backupId,
+        if (compaction.removedMessageCount > 0)
+          'removedMessageCount': compaction.removedMessageCount,
+        if (compaction.beforeTokens > 0)
+          'beforeTokens': compaction.beforeTokens,
+        if (compaction.afterTokens > 0) 'afterTokens': compaction.afterTokens,
+      };
+
+  static Map<String, dynamic> _turnProviderToJson(
+    turnpb.TurnProvider provider,
+  ) =>
+      {
+        if (provider.model.trim().isNotEmpty) 'model': provider.model,
+        if (provider.provider.trim().isNotEmpty) 'provider': provider.provider,
+        if (provider.providerHealth.trim().isNotEmpty)
+          'providerHealth': provider.providerHealth,
+        if (provider.providerError.trim().isNotEmpty)
+          'providerError': provider.providerError,
+        if (provider.contextMax > 0) 'contextMax': provider.contextMax,
+      };
+
+  static void _addDecodedJson(
+    Map<String, dynamic> data,
+    String key,
+    String payload,
+  ) {
+    final trimmed = payload.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    try {
+      data[key] = jsonDecode(trimmed);
+    } catch (_) {
+      data[key] = trimmed;
+    }
   }
 
   static ChatHistoryMutationResult _mutationResultFromProto(

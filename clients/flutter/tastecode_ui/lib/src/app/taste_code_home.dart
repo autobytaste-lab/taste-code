@@ -83,6 +83,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   late TasteCodeApi _api;
   late RuntimeChatApiClient _chatApi;
   late RuntimeBrainConfigApiClient _brainConfigApi;
+  late RuntimeTurnApiClient _turnApi;
   late final ConversationStore _conversationStore;
   final _conversationSummariesRevision = ValueNotifier<int>(0);
   final _activeConversationRevision = ValueNotifier<int>(0);
@@ -200,6 +201,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _api = widget.api;
     _chatApi = runtimeChatApiClientFor(widget.api);
     _brainConfigApi = runtimeBrainConfigApiClientFor(widget.api);
+    _turnApi = runtimeTurnApiClientFor(widget.api);
     _conversationStore = ConversationStore(
       cachePolicy: !kIsWeb && io.Platform.isIOS
           ? ConversationDetailCachePolicy.forMobile()
@@ -349,9 +351,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       unawaited(
           uploadRoot.delete(recursive: true).catchError((_) => uploadRoot));
     }
-    final chatApi = _chatApi;
-    if (chatApi is TasteCodeGrpcApi) {
-      unawaited(chatApi.dispose());
+    final grpcClients = <TasteCodeGrpcApi>{};
+    for (final client in [_chatApi, _brainConfigApi, _turnApi]) {
+      if (client is TasteCodeGrpcApi) {
+        grpcClients.add(client);
+      }
+    }
+    for (final client in grpcClients) {
+      unawaited(client.dispose());
     }
     _api.dispose();
     super.dispose();

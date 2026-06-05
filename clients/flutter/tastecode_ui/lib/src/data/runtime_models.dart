@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:fixnum/fixnum.dart' as fixnum;
 import 'package:grpc/grpc.dart' as grpc;
 import 'package:http/http.dart' as http;
 import 'package:xterm/xterm.dart';
@@ -20,6 +21,7 @@ import 'runtime_pairing.dart';
 import 'todo_models.dart';
 import '../generated/proto/tastecode/ui/v1/chat.pbgrpc.dart' as chatpb;
 import '../generated/proto/tastecode/ui/v1/brain_config.pbgrpc.dart' as brainpb;
+import '../generated/proto/tastecode/ui/v1/turn.pbgrpc.dart' as turnpb;
 
 import 'turn_summary.dart';
 

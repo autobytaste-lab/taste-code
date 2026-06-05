@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -22,14 +23,19 @@ import (
 type runtimeGRPCServer struct {
 	uiv1.UnimplementedChatServiceServer
 	uiv1.UnimplementedBrainConfigServiceServer
+	uiv1.UnimplementedTurnServiceServer
 	server *Server
 }
 
 func newRuntimeGRPCServer(server *Server) *grpc.Server {
-	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(server.grpcPairingAuthInterceptor))
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(server.grpcPairingAuthInterceptor),
+		grpc.StreamInterceptor(server.grpcPairingAuthStreamInterceptor),
+	)
 	runtimeServer := &runtimeGRPCServer{server: server}
 	uiv1.RegisterChatServiceServer(grpcServer, runtimeServer)
 	uiv1.RegisterBrainConfigServiceServer(grpcServer, runtimeServer)
+	uiv1.RegisterTurnServiceServer(grpcServer, runtimeServer)
 	return grpcServer
 }
 
@@ -43,6 +49,18 @@ func (s *Server) grpcPairingAuthInterceptor(ctx context.Context, req any, info *
 		return handler(ctx, req)
 	}
 	return nil, status.Error(codes.Unauthenticated, "runtime pairing token or signed-in session required")
+}
+
+func (s *Server) grpcPairingAuthStreamInterceptor(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	_, _ = srv, info
+	if !s.requiresGRPCPairingAuth() {
+		return handler(srv, stream)
+	}
+	token := grpcBearerToken(stream.Context())
+	if s.validPairingToken(token) || s.validRuntimeAuthBearerToken(stream.Context(), token) {
+		return handler(srv, stream)
+	}
+	return status.Error(codes.Unauthenticated, "runtime pairing token or signed-in session required")
 }
 
 func (s *Server) requiresGRPCPairingAuth() bool {
@@ -237,6 +255,55 @@ func (s *runtimeGRPCServer) SwitchProvider(ctx context.Context, req *uiv1.Switch
 	return providerSwitchResultToProto(result), nil
 }
 
+func (s *runtimeGRPCServer) SubmitTurn(req *uiv1.SubmitTurnRequest, stream uiv1.TurnService_SubmitTurnServer) error {
+	if s.server.cfg.SubmitChat == nil {
+		return status.Error(codes.Internal, "chat submit handler is not configured")
+	}
+	turnReq := turnRequestFromProto(req)
+	if strings.TrimSpace(turnReq.Input) == "" && !turnReq.Resume {
+		return status.Error(codes.InvalidArgument, "input is required")
+	}
+	chatID := strings.TrimSpace(turnReq.ChatID)
+	if chatID == "" {
+		chatID = "default"
+	}
+	start := time.Now()
+	workspaceRoot := firstNonEmpty(strings.TrimSpace(turnReq.WorkspaceRoot), strings.TrimSpace(s.server.cfg.CWD))
+	hub, started := s.server.chatTurnHub(chatID, turnReq, workspaceRoot, start)
+	if hub == nil {
+		return status.Error(codes.NotFound, "chat turn is not available to resume; retry without resume to start a new turn")
+	}
+	if turnReq.Resume && !started {
+		if err := stream.Send(turnEventToProto(streamEvent{Type: "heartbeat", DurationMS: time.Since(start).Milliseconds()})); err != nil {
+			return grpcStreamSendError(err)
+		}
+	}
+	events, unsubscribe := hub.Subscribe(turnReq.AfterSeq)
+	defer unsubscribe()
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				return nil
+			}
+			if err := stream.Send(turnEventToProto(event)); err != nil {
+				return grpcStreamSendError(err)
+			}
+		case <-stream.Context().Done():
+			return grpcStreamSendError(stream.Context().Err())
+		}
+	}
+}
+
+func (s *runtimeGRPCServer) StopTurn(ctx context.Context, req *uiv1.StopTurnRequest) (*uiv1.StopTurnResponse, error) {
+	_ = ctx
+	chatID := strings.TrimSpace(req.GetChatId())
+	if chatID == "" {
+		chatID = "default"
+	}
+	return &uiv1.StopTurnResponse{Stopped: s.server.cancelTurn(chatID)}, nil
+}
+
 func (s *Server) grpcChatHistoryWorkspaceRoot(root string) (string, bool) {
 	root = firstNonEmpty(root, strings.TrimSpace(s.cfg.CWD))
 	if abs, err := filepath.Abs(root); err == nil {
@@ -308,6 +375,184 @@ func chatModelRouteToProto(route ChatModelRoute) *uiv1.ChatModelRoute {
 		BaseUrl:        route.BaseURL,
 		ModelProfileId: route.ModelProfileID,
 	}
+}
+
+func chatModelRouteFromProto(route *uiv1.ChatModelRoute) ChatModelRoute {
+	if route == nil {
+		return ChatModelRoute{}
+	}
+	return ChatModelRoute{
+		ProviderID:     route.GetProviderId(),
+		ProviderLabel:  route.GetProviderLabel(),
+		Model:          route.GetModel(),
+		BaseURL:        route.GetBaseUrl(),
+		ModelProfileID: route.GetModelProfileId(),
+	}
+}
+
+func turnRequestFromProto(req *uiv1.SubmitTurnRequest) turnRequest {
+	if req == nil {
+		return turnRequest{}
+	}
+	attachments := make([]ChatAttachment, 0, len(req.GetAttachments()))
+	for _, attachment := range req.GetAttachments() {
+		attachments = append(attachments, turnAttachmentFromProto(attachment))
+	}
+	return turnRequest{
+		Input:                     req.GetInput(),
+		ChatID:                    req.GetChatId(),
+		WorkspaceRoot:             req.GetWorkspaceRoot(),
+		ModelRoute:                chatModelRouteFromProto(req.GetModelRoute()),
+		Attachments:               attachments,
+		TurnEconomyMode:           req.GetTurnEconomyMode(),
+		TurnMode:                  req.GetTurnMode(),
+		DangerouslyDisableSandbox: req.GetDangerouslyDisableSandbox(),
+		Resume:                    req.GetResume(),
+		AfterSeq:                  req.GetAfterSeq(),
+	}
+}
+
+func turnAttachmentFromProto(attachment *uiv1.TurnAttachment) ChatAttachment {
+	if attachment == nil {
+		return ChatAttachment{}
+	}
+	return ChatAttachment{
+		Type:        attachment.GetType(),
+		Path:        attachment.GetPath(),
+		Name:        attachment.GetName(),
+		IsImage:     attachment.GetIsImage(),
+		Temporary:   attachment.GetTemporary(),
+		ID:          attachment.GetId(),
+		Version:     attachment.GetVersion(),
+		Kind:        attachment.GetKind(),
+		Description: attachment.GetDescription(),
+		Icon:        attachment.GetIcon(),
+		Enabled:     attachment.GetEnabled(),
+	}
+}
+
+func turnEventToProto(event streamEvent) *uiv1.SubmitTurnResponse {
+	return &uiv1.SubmitTurnResponse{
+		Seq:            event.Seq,
+		Type:           event.Type,
+		Text:           event.Text,
+		Reasoning:      event.Reasoning,
+		Status:         event.Status,
+		FinishReason:   event.FinishReason,
+		Tool:           toolDTOToProto(event.Tool),
+		Ask:            askDTOToProto(event.Ask),
+		Context:        contextDTOToProto(event.Context),
+		TokenSpeed:     tokenSpeedDTOToProto(event.TokenSpeed),
+		Compaction:     compactionDTOToProto(event.Compaction),
+		Provider:       providerDTOToProto(event.Provider),
+		ResultJson:     jsonPayload(event.Result),
+		WorkforceJson:  jsonPayload(event.Workforce),
+		SuperpowerJson: jsonPayload(event.Superpower),
+		UiErrorsJson:   jsonPayload(event.UIErrors),
+		Error:          event.Error,
+		DurationMs:     event.DurationMS,
+	}
+}
+
+func toolDTOToProto(tool *toolDTO) *uiv1.TurnTool {
+	if tool == nil {
+		return nil
+	}
+	return &uiv1.TurnTool{
+		Id:         tool.ID,
+		Name:       tool.Name,
+		Input:      tool.Input,
+		Output:     tool.Output,
+		ImagePaths: append([]string(nil), tool.ImagePaths...),
+		ImageUrls:  append([]string(nil), tool.ImageURLs...),
+		IsError:    tool.IsError,
+		Running:    tool.Running,
+	}
+}
+
+func askDTOToProto(ask *askDTO) *uiv1.TurnAsk {
+	if ask == nil {
+		return nil
+	}
+	return &uiv1.TurnAsk{
+		Id:       ask.ID,
+		Question: ask.Question,
+		Options:  append([]string(nil), ask.Options...),
+		Multiple: ask.Multiple,
+	}
+}
+
+func contextDTOToProto(context *contextDTO) *uiv1.TurnContext {
+	if context == nil {
+		return nil
+	}
+	return &uiv1.TurnContext{
+		Used:      context.Used,
+		Max:       context.Max,
+		RawUsed:   context.RawUsed,
+		OverLimit: context.OverLimit,
+	}
+}
+
+func tokenSpeedDTOToProto(speed *tokenSpeedDTO) *uiv1.TurnTokenSpeed {
+	if speed == nil {
+		return nil
+	}
+	return &uiv1.TurnTokenSpeed{
+		OutputTokens:       speed.OutputTokens,
+		TokensPerSecond:    speed.TokensPerSecond,
+		PromptProcessingMs: speed.PromptProcessingMS,
+		TimeToFirstTokenMs: speed.TimeToFirstTokenMS,
+		DecodeMs:           speed.DecodeMS,
+	}
+}
+
+func compactionDTOToProto(compaction *compactionDTO) *uiv1.TurnCompaction {
+	if compaction == nil {
+		return nil
+	}
+	return &uiv1.TurnCompaction{
+		Reason:              compaction.Reason,
+		TaskKind:            compaction.TaskKind,
+		BackupId:            compaction.BackupID,
+		RemovedMessageCount: int32(compaction.RemovedMessageCount),
+		BeforeTokens:        int32(compaction.BeforeTokens),
+		AfterTokens:         int32(compaction.AfterTokens),
+	}
+}
+
+func providerDTOToProto(provider *providerDTO) *uiv1.TurnProvider {
+	if provider == nil {
+		return nil
+	}
+	return &uiv1.TurnProvider{
+		Model:          provider.Model,
+		Provider:       provider.Provider,
+		ProviderHealth: provider.ProviderHealth,
+		ProviderError:  provider.ProviderError,
+		ContextMax:     provider.ContextMax,
+	}
+}
+
+func jsonPayload(value any) string {
+	if value == nil {
+		return ""
+	}
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return string(payload)
+}
+
+func grpcStreamSendError(err error) error {
+	if err == nil || errors.Is(err, io.EOF) {
+		return nil
+	}
+	if errors.Is(err, context.Canceled) {
+		return status.Error(codes.Canceled, "turn stream canceled")
+	}
+	return err
 }
 
 func brainConfigViewToProto(view BrainConfigView) (*uiv1.BrainConfigView, error) {
