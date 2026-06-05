@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:grpc/grpc.dart' as grpc;
 import 'package:http/http.dart' as http;
 import 'package:xterm/xterm.dart';
 
@@ -17,10 +18,13 @@ import 'file_entry.dart';
 import 'mobile_runtime_models.dart';
 import 'runtime_pairing.dart';
 import 'todo_models.dart';
+import '../generated/proto/tastecode/ui/v1/chat.pbgrpc.dart' as chatpb;
+import '../generated/proto/tastecode/ui/v1/brain_config.pbgrpc.dart' as brainpb;
 
 import 'turn_summary.dart';
 
 part 'runtime_models_chat.dart';
+part 'runtime_api_client.dart';
 part 'runtime_models_api.dart';
 part 'runtime_models_settings.dart';
 part 'runtime_models_plugins.dart';

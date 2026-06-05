@@ -543,7 +543,6 @@ bool _savedHistoryMirrorsLiveLocalChat(
     final candidateId = candidate.chatId.trim();
     if (!candidateId.startsWith('local-') ||
         candidateId == savedId ||
-        (!candidate.active && !candidate.running) ||
         candidate.userCount <= 0 ||
         saved.userCount <= 0) {
       continue;
@@ -563,12 +562,39 @@ bool _savedHistoryMirrorsLiveLocalChat(
     if (candidate.running || candidate.active || saved.running) {
       return true;
     }
-    if (saved.assistantCount <= candidate.assistantCount &&
-        saved.messageCount <= candidate.messageCount) {
+    if (_savedHistoryMirrorsCompletedLocalChat(saved, candidate)) {
       return true;
     }
   }
   return false;
+}
+
+bool _savedHistoryMirrorsCompletedLocalChat(
+  ProjectChatHistoryItem saved,
+  ProjectChatHistoryItem local,
+) {
+  if (!_historyTimesLookPaired(saved.createdAt, local.createdAt)) {
+    return false;
+  }
+  if (saved.messageCount == 0 || local.messageCount == 0) {
+    return false;
+  }
+  if (saved.messageCount < local.messageCount) {
+    return false;
+  }
+  if (saved.assistantCount < local.assistantCount) {
+    return false;
+  }
+  return true;
+}
+
+bool _historyTimesLookPaired(DateTime saved, DateTime local) {
+  final savedMs = saved.millisecondsSinceEpoch;
+  final localMs = local.millisecondsSinceEpoch;
+  if (savedMs <= 0 || localMs <= 0) {
+    return false;
+  }
+  return saved.difference(local).abs() <= const Duration(minutes: 10);
 }
 
 String _normalizedHistoryText(String value) {

@@ -42,24 +42,24 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		archived, err := s.archiveProjectChatHistory(workspaceRoot)
+		result, err := s.archiveAllChatHistoryView(workspaceRoot)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		s.invalidateChatSummaryCache(workspaceRoot, "")
-		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: archived, Removed: archived})
+		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	history, err := s.chatHistorySummaries(r.Context(), workspaceRoot)
+	view, err := s.listChatHistoryView(
+		r.Context(),
+		workspaceRoot,
+		normalizeWebUISettings(s.cfg.Settings).ChatHistoryLimit,
+	)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	if limit := normalizeWebUISettings(s.cfg.Settings).ChatHistoryLimit; limit > 0 && len(history) > limit {
-		history = history[:limit]
-	}
-	writeJSON(w, http.StatusOK, chatHistoryResponse{History: history})
+	writeJSON(w, http.StatusOK, chatHistoryResponse{History: view.History})
 }
 
 // Server.handleChatHistoryItem implements the handle chat history item operation for the
@@ -85,25 +85,16 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		conversation, ok, err := s.loadChatHistoryConversation(chatID, workspaceRoot)
+		view, err := s.chatHistoryConversationView(chatID, workspaceRoot)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		if !ok {
+		if !view.Found {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
 			return
 		}
-		writeJSON(w, http.StatusOK, conversation)
-		return
-	}
-	handle, ok, err := s.resolveChatHistoryHandle(r.Context(), chatID, workspaceRoot)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
+		writeJSON(w, http.StatusOK, view.Conversation)
 		return
 	}
 	if r.Method == http.MethodDelete || r.Method == http.MethodPost {
@@ -118,17 +109,16 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		repo, err := s.chatHistoryRepository(r.Context(), workspaceRoot)
+		result, ok, err := s.archiveChatHistoryView(r.Context(), chatID, workspaceRoot)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		if err := repo.Archive(r.Context(), handle); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
 			return
 		}
-		s.invalidateChatSummaryCache(workspaceRoot, handle.ID)
-		writeJSON(w, http.StatusOK, chatHistoryMutationResponse{Archived: 1, Removed: 1})
+		writeJSON(w, http.StatusOK, result)
 		return
 	}
 }

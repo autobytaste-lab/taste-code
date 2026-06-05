@@ -81,5 +81,39 @@ void main() {
       expect(decision.notifySummaries, isFalse);
       expect(decision.scrollAction, ChatPerformanceScrollAction.coalesce);
     });
+
+    test('high-pressure active context uses active turn update scope', () {
+      const governor = ChatPerformanceGovernor();
+      const snapshot = ChatPerformanceSnapshot(
+        activeChatId: 'chat-active-context',
+        messageCount: 72,
+        userMessageCount: 36,
+        assistantMessageCount: 36,
+        totalRetainedTextChars: 180000,
+        activeAssistantTextChars: 48000,
+        queuedInputCount: 0,
+        busy: true,
+        pendingStreamTextChars: 0,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 2,
+        visibleMessageCountEstimate: 40,
+        markdownBlockCountEstimate: 36,
+      );
+
+      final decision = governor.evaluate(
+        snapshot,
+        eventKind: chatPerformanceEventKindForRuntimeType('context'),
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(decision.policy.pressure,
+          ChatPerformancePressure.streamingHighPressure);
+      expect(decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.notifyActiveTurn, isTrue);
+      expect(decision.notifySummaries, isFalse);
+    });
   });
 }

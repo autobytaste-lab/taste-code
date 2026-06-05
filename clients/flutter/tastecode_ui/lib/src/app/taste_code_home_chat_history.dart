@@ -267,7 +267,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _workspaceTodos = const [];
     });
     try {
-      final conversation = await _api.fetchProjectChatConversation(
+      final conversation = await _chatApi.fetchProjectChatConversation(
         chatId,
         cwd: _workspacePath,
       );
@@ -382,7 +382,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     try {
       var archived = 0;
       if (!chatId.startsWith('local-')) {
-        final result = await _api.archiveProjectChatHistory(
+        final result = await _chatApi.archiveProjectChatHistory(
           chatId,
           cwd: _workspacePath,
         );
@@ -450,7 +450,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     });
     try {
       final result =
-          await _api.archiveAllProjectChatHistory(cwd: _workspacePath);
+          await _chatApi.archiveAllProjectChatHistory(cwd: _workspacePath);
       _finishProjectChatHistoryArchiveAll(result.archived, archivedIds);
     } catch (error) {
       if (isArchiveFallbackError(error)) {

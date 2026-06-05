@@ -14,6 +14,8 @@ require (
 	github.com/mark3labs/mcp-go v0.54.0
 	github.com/muesli/termenv v0.16.0
 	github.com/tailscale/hujson v0.0.0-20260302212456-ecc657c15afd
+	google.golang.org/grpc v1.78.0
+	google.golang.org/protobuf v1.36.11
 	modernc.org/sqlite v1.45.0
 	tailscale.com v1.98.1
 	tailscale.com/client/tailscale/v2 v2.9.0
@@ -95,7 +97,7 @@ require (
 	golang.org/x/time v0.12.0 // indirect
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	golang.zx2c4.com/wireguard/windows v0.5.3 // indirect
-	google.golang.org/protobuf v1.36.11 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20251222181119-0a764e51fe1b // indirect
 	gvisor.dev/gvisor v0.0.0-20260224225140-573d5e7127a8 // indirect
 	modernc.org/libc v1.67.6 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

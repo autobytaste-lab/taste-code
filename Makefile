@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: check check-scripts check-release-scripts check-go check-flutter check-landing test build build-go build-flutter-macos build-flutter-ios build-flutter-macos-dmg monitor-stack-up monitor-stack-down monitor-infra-restart monitor-grafana-restart monitor-prometheus-up monitor-prometheus-down
+.PHONY: check check-scripts check-release-scripts check-go check-flutter check-landing test build build-go build-flutter-macos build-flutter-ios build-flutter-macos-dmg proto-tools proto-generate monitor-stack-up monitor-stack-down monitor-infra-restart monitor-grafana-restart monitor-prometheus-up monitor-prometheus-down
 
 check: check-scripts check-release-scripts check-go check-flutter check-landing
 
@@ -9,7 +9,7 @@ test: check
 build: build-go build-flutter-macos build-flutter-ios
 
 check-scripts:
-	bash -n server.sh client.sh simulator.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh scripts/build_release.sh scripts/build_macos_desktop_release.sh scripts/build_windows_desktop_release.sh scripts/build_ubuntu_desktop_release.sh
+	bash -n server.sh client.sh simulator.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh scripts/build_release.sh scripts/build_macos_desktop_release.sh scripts/build_windows_desktop_release.sh scripts/build_ubuntu_desktop_release.sh scripts/proto_codegen.sh
 
 check-release-scripts:
 	python3 scripts/test_build_release.py
@@ -33,6 +33,11 @@ build-flutter-macos:
 build-flutter-ios:
 	cd clients/flutter/tastecode_ios && flutter build ios --no-codesign
 
+proto-tools:
+	scripts/proto_codegen.sh --tools-only
+
+proto-generate:
+	scripts/proto_codegen.sh
 
 build-flutter-macos-dmg:
 	scripts/build_flutter_macos_dmg.sh

@@ -23,6 +23,7 @@ import (
 )
 
 const DefaultAddr = config.DefaultWebUIHost + ":8765"
+const DefaultGRPCAddr = config.DefaultWebUIHost + ":8766"
 const maxTerminalBacklogBytes = 256 * 1024
 const pairedRuntimeTokenTTL = 30 * 24 * time.Hour
 
@@ -85,6 +86,7 @@ type Config struct {
 	SuperpowerStatusForChat func(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus
 	SetSuperpowerForChat    func(chatID string, workspaceRoot string, state runtimepkg.SuperpowerState)
 	Addr                    string
+	GRPCAddr                string
 	Stdout                  io.Writer
 	OpenURL                 func(string) error
 	Settings                config.WebUIConfig
@@ -165,11 +167,14 @@ func Serve(ctx context.Context, cfg Config) error {
 	if out == nil {
 		out = io.Discard
 	}
+	writeOut := func(format string, args ...any) {
+		fmt.Fprintf(out, format, args...)
+	}
 	healthURL := strings.TrimRight(url, "/") + "/api/health"
-	fmt.Fprintf(out, "TasteCode runtime API\n  Base URL %s\n  Health %s\n  Session %s\n", url, healthURL, cfg.SessionID)
+	writeOut("TasteCode runtime API\n  Base URL %s\n  Health %s\n  Session %s\n", url, healthURL, cfg.SessionID)
 	if cfg.OpenURL != nil {
 		if err := cfg.OpenURL(healthURL); err != nil {
-			fmt.Fprintf(out, "  Browser open failed: %v\n", err)
+			writeOut("  Browser open failed: %v\n", err)
 		}
 	}
 
@@ -177,6 +182,7 @@ func Serve(ctx context.Context, cfg Config) error {
 	go func() {
 		done <- server.Serve(listener)
 	}()
+	grpcShutdown := startGRPCRuntimeAPIServer(ctx, cfg, writeOut)
 	tailnetShutdown := startTailnetRuntimeAPIServer(ctx, cfg, settings, out)
 
 	select {
@@ -185,6 +191,9 @@ func Serve(ctx context.Context, cfg Config) error {
 		defer cancel()
 		if tailnetShutdown != nil {
 			_ = tailnetShutdown(shutdownCtx)
+		}
+		if grpcShutdown != nil {
+			_ = grpcShutdown(shutdownCtx)
 		}
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			return err

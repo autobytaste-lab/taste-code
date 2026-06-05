@@ -57,7 +57,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       parseError: _settings?.parseError.trim() ?? '',
       saving: _providerManagerSaving,
       onSave: _saveProviderManagerSettings,
-      onFetchModels: _api.fetchProviderModelsForConfig,
+      onFetchModels: _brainConfigApi.fetchProviderModelsForConfig,
     );
   }
 
@@ -183,7 +183,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onValidateRawSettings: _validateRawSettingsJSON,
       onSaveRawSettings: _saveRawSettingsJSON,
       onSaveWorkspaceSettings: _saveWorkspaceSettings,
-      onFetchProviderModelsForConfig: _api.fetchProviderModelsForConfig,
+      onFetchProviderModelsForConfig:
+          _brainConfigApi.fetchProviderModelsForConfig,
       onShowProviderAndModelChanged: _setShowProviderAndModel,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,

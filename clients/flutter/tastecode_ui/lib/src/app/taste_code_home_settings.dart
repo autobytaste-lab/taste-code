@@ -10,7 +10,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
 
   Future<RuntimeSettings?> _fetchAndApplySettings() async {
     try {
-      final settings = await _api.fetchSettings();
+      final settings = await _brainConfigApi.fetchSettings();
       if (!mounted) {
         return settings;
       }
@@ -225,7 +225,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       _status = 'saving runtime settings';
     });
     try {
-      final settings = await _api.updateWorkspaceSettings(patch);
+      final settings = await _brainConfigApi.updateWorkspaceSettings(patch);
       if (!mounted) {
         return;
       }
@@ -474,10 +474,10 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     List<String> models = _modelChoices;
     String modelError = _modelError;
     try {
-      final providers = await _api.fetchProviders();
+      final providers = await _brainConfigApi.fetchProviders();
       if (refreshModels) {
         try {
-          final fetchedModels = await _api.fetchProviderModels();
+          final fetchedModels = await _brainConfigApi.fetchProviderModels();
           models = fetchedModels;
           modelError = '';
         } catch (error) {
@@ -578,9 +578,9 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     RuntimeProviderChoice choice,
   ) async {
     if (choice.baseUrl.trim().isEmpty) {
-      return _api.fetchProviderModels();
+      return _brainConfigApi.fetchProviderModels();
     }
-    return _api.fetchProviderModelsForConfig(
+    return _brainConfigApi.fetchProviderModelsForConfig(
       RuntimeProviderModelFetchRequest(
         id: choice.id,
         type: choice.type.trim().isEmpty ? 'openai-compatible' : choice.type,

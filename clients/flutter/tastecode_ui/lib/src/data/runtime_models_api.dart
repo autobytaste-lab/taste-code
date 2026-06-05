@@ -267,7 +267,7 @@ class VoiceTranscription {
   final String model;
 }
 
-class TasteCodeApi {
+class TasteCodeApi implements RuntimeApiClient {
   TasteCodeApi({
     required String baseUrl,
     String? pairingToken,
@@ -522,6 +522,7 @@ class TasteCodeApi {
     return MobilePushStatus.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  @override
   Future<List<RuntimeProviderChoice>> fetchProviders() async {
     final response = await _client.get(_uri('/api/providers'));
     if (response.statusCode != 200) {
@@ -533,6 +534,7 @@ class TasteCodeApi {
         .toList();
   }
 
+  @override
   Future<List<String>> fetchProviderModels() async {
     final response = await _client.get(_uri('/api/providers/models'));
     if (response.statusCode != 200) {
@@ -549,6 +551,7 @@ class TasteCodeApi {
         .toList();
   }
 
+  @override
   Future<List<String>> fetchProviderModelsForConfig(
     RuntimeProviderModelFetchRequest request,
   ) async {
@@ -573,6 +576,7 @@ class TasteCodeApi {
         .toList();
   }
 
+  @override
   Future<RuntimeProviderState> switchProvider(
     String id, {
     String? model,
@@ -657,6 +661,7 @@ class TasteCodeApi {
     return message.isEmpty ? 'Opened file' : message;
   }
 
+  @override
   Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory(
       {String? cwd}) async {
     final response =
@@ -671,6 +676,7 @@ class TasteCodeApi {
     );
   }
 
+  @override
   Future<ProjectChatConversation> fetchProjectChatConversation(
     String chatId, {
     String? cwd,
@@ -688,6 +694,7 @@ class TasteCodeApi {
         _jsonMap(jsonDecode(response.body)));
   }
 
+  @override
   Future<ChatHistoryMutationResult> archiveProjectChatHistory(
     String chatId, {
     String? cwd,
@@ -713,6 +720,7 @@ class TasteCodeApi {
         _jsonMap(jsonDecode(response.body)));
   }
 
+  @override
   Future<ChatHistoryMutationResult> archiveAllProjectChatHistory({
     String? cwd,
   }) async {
@@ -1979,6 +1987,7 @@ class TasteCodeApi {
     }
   }
 
+  @override
   Future<RuntimeSettings> fetchSettings() async {
     final response = await _client.get(_uri('/api/settings'));
     if (response.statusCode != 200) {
@@ -2088,6 +2097,7 @@ class TasteCodeApi {
     return RuntimeSettings.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  @override
   Future<RuntimeSettings> updateWorkspaceSettings(
       WorkspaceSettingsPatch patch) async {
     final response = await _client.post(

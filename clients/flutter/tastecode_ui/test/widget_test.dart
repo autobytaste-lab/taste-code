@@ -939,6 +939,48 @@ void main() {
         responsibilities['research'], ['anthropic-claude-sonnet-4-20250514']);
   });
 
+  testWidgets('provider manager reads legacy agent role provider model routing',
+      (tester) async {
+    final client = _ProviderManagerSettingsClient(agentModelRouting: {
+      'enabled': true,
+      'roles': {
+        'implement': {
+          'provider': 'openai',
+          'model': 'gpt-4.1',
+          'responsibility': 'implement',
+        },
+      },
+    });
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await tester.tap(find.text('Brain').first);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Agent Brains').first);
+    await pumpUiTick(tester);
+
+    final removeLegacy = find.byKey(
+      const ValueKey('agent-role-remove-implement-openai-gpt-4-1'),
+    );
+    await tester.ensureVisible(removeLegacy.first);
+    await pumpUiTick(tester);
+    expect(removeLegacy, findsOneWidget);
+    await tester.tap(removeLegacy);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Save providers').first);
+    await pumpUiTick(tester);
+
+    final body = client.lastSettingsPost;
+    expect(body, isNotNull);
+    final settings = body!['settings'] as Map<String, dynamic>;
+    final routing = settings['agentModelRouting'] as Map<String, dynamic>;
+    expect(routing.containsKey('responsibilities'), isFalse);
+  });
+
   testWidgets('provider manager saves compact context window in model payload',
       (tester) async {
     final client = _ProviderManagerSettingsClient();

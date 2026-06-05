@@ -137,34 +137,6 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
   }
 
-  void _applyActiveAssistantTextToSummary(ChatConversation chat, String text) {
-    if (text.isEmpty) {
-      return;
-    }
-    final current = _conversationStore.summaryFor(chat.id);
-    if (current == null) {
-      _upsertSummaryForChat(chat);
-      return;
-    }
-    final assistantText = chat.activeAssistant?.text ?? '';
-    var preview = current.preview;
-    if (assistantText.trim().isNotEmpty &&
-        (assistantText.length <= 560 || !preview.endsWith('...'))) {
-      preview = previewText(assistantText, max: 140);
-    }
-    _conversationStore.upsertSummary(
-      current.copyWith(
-        preview: preview,
-        running: chat.hasLiveWork,
-        waiting: chat.status == 'waiting',
-        status: chat.status,
-        active: _chatIsActive(chat),
-        hydrated: _conversationStore.detailFor(chat.id) != null,
-        updatedAt: DateTime.now(),
-      ),
-    );
-  }
-
   void _appendInactiveAssistantText(ChatConversation chat, String text) {
     final hadSummary = _conversationStore.summaryFor(chat.id) != null;
     final retainText = _shouldRetainInactiveAssistantDetail(chat);
@@ -626,6 +598,18 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           return true;
         }
         return false;
+      case 'context':
+        final context = event.context;
+        if (context == null) {
+          return false;
+        }
+        chat.context = context;
+        final notice = _appendContextOverLimitNoticeToChat(chat, context);
+        if (notice.isNotEmpty) {
+          chat.status = 'context window over limit';
+          _ensureAssistantForChat(chat).setActivity(chat.status);
+        }
+        return true;
       case 'heartbeat':
         final status = chat.status.trim();
         if (status.isEmpty || status.startsWith('reconnecting')) {
@@ -668,6 +652,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       _applyInactiveEventToSummary(chat, event);
       return;
     }
+    if (event.type == 'context') {
+      final context = event.context;
+      if (context == null || !_contextEventShouldApply(chat, context)) {
+        return;
+      }
+    }
     final decision = _chatPerformanceGovernor.evaluate(
       _chatPerformanceSnapshotFor(chat),
       eventKind: chatPerformanceEventKindForRuntimeType(event.type),
@@ -707,12 +697,6 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (decision.scrollAction != ChatPerformanceScrollAction.none) {
           _scrollToBottomIfActive(chat);
         }
-        return;
-      }
-    }
-    if (event.type == 'context') {
-      final context = event.context;
-      if (context == null || !_contextEventShouldApply(chat, context)) {
         return;
       }
     }

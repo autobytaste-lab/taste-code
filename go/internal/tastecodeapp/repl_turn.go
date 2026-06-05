@@ -50,6 +50,14 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 		}
 	}
 	liveGeneratedChars := 0
+	liveContext := newLiveContextWindowEstimator(uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokensForInput(input)))
+	addLiveGeneratedChars := func(chars int) {
+		if chars <= 0 {
+			return
+		}
+		liveGeneratedChars += chars
+		liveContext.AddGeneratedChars(chars)
+	}
 	var llmRequestStarted time.Time
 	var promptProcessingSeen bool
 	var promptProcessingStartedAt time.Time
@@ -188,9 +196,7 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 		emitLLMMetrics(true)
 	}
 	liveContextUsed := func() uint32 {
-		base := uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokens())
-		generated := uint32FromNonNegativeInt(estimateTextTokens(liveGeneratedChars))
-		return saturatingAddUint32(base, generated)
+		return liveContext.Current()
 	}
 	streamedAutoCompaction := false
 	emitAutoCompactionEvent := func(event *types.AutoCompactionEvent) {
@@ -201,6 +207,10 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 			return
 		}
 		streamedAutoCompaction = true
+		if liveContext.ResetAfterCompaction(event.AfterTokens) {
+			liveGeneratedChars = 0
+			emitContextWindow(liveContext.Current(), true)
+		}
 		emit(tui.BubbleREPLStreamEvent{Compaction: &tui.BubbleREPLCompactionEvent{
 			Reason:              event.Reason,
 			TaskKind:            event.TaskKind,
@@ -216,10 +226,7 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 		}
 		emitAutoCompactionEvent(summary.AutoCompaction)
 	}
-	emitContextWindow(
-		uint32FromNonNegativeInt(turnRT.ProviderContextEstimatedTokensForInput(input)),
-		true,
-	)
+	emitContextWindow(liveContext.Current(), true)
 	promptProviderNoContentRecovery := func(ctx context.Context, req runtimepkg.ProviderNoContentRecoveryRequest) (bool, error) {
 		reply := make(chan string, 1)
 		emit(tui.BubbleREPLStreamEvent{Status: "provider stream stalled"})
@@ -261,19 +268,19 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 			}
 			if event.IsText() && event.TextDelta != "" {
 				streamedAssistantText.WriteString(event.TextDelta)
-				liveGeneratedChars += len(event.TextDelta)
+				addLiveGeneratedChars(len(event.TextDelta))
 				markDecodeProgress(len(event.TextDelta))
 				emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
 				emitContextWindow(liveContextUsed(), false)
 			}
 			if event.Type == types.EventReasoningDelta && event.TextDelta != "" {
-				liveGeneratedChars += len(event.TextDelta)
+				addLiveGeneratedChars(len(event.TextDelta))
 				markDecodeProgress(len(event.TextDelta))
 				emit(tui.BubbleREPLStreamEvent{Reasoning: event.TextDelta})
 				emitContextWindow(liveContextUsed(), false)
 			}
 			if event.Type == types.EventToolUse {
-				liveGeneratedChars += len(event.ToolInput)
+				addLiveGeneratedChars(len(event.ToolInput))
 				markDecodeProgress(len(event.ToolName) + len(event.ToolInput))
 				emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
 					ToolUseID: event.ToolUseID,
@@ -285,7 +292,7 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 			}
 			if event.Type == types.EventToolResult {
 				streamedToolResults = true
-				liveGeneratedChars += len(event.ToolOutput)
+				addLiveGeneratedChars(len(event.ToolOutput))
 				emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
 					ToolUseID:  event.ToolUseID,
 					Name:       event.ToolName,
@@ -337,4 +344,37 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 	flushStreamedAssistantText()
 	result.Output = unstreamedAssistantOutput(assistantSummaryTexts(summary), streamedAssistantTexts)
 	return result, nil
+}
+
+type liveContextWindowEstimator struct {
+	baseUsed       uint32
+	generatedChars int
+}
+
+func newLiveContextWindowEstimator(baseUsed uint32) *liveContextWindowEstimator {
+	return &liveContextWindowEstimator{baseUsed: baseUsed}
+}
+
+func (e *liveContextWindowEstimator) AddGeneratedChars(chars int) {
+	if e == nil || chars <= 0 {
+		return
+	}
+	e.generatedChars += chars
+}
+
+func (e *liveContextWindowEstimator) Current() uint32 {
+	if e == nil {
+		return 0
+	}
+	generated := uint32FromNonNegativeInt(estimateTextTokens(e.generatedChars))
+	return saturatingAddUint32(e.baseUsed, generated)
+}
+
+func (e *liveContextWindowEstimator) ResetAfterCompaction(afterTokens int) bool {
+	if e == nil || afterTokens <= 0 {
+		return false
+	}
+	e.baseUsed = uint32FromNonNegativeInt(afterTokens)
+	e.generatedChars = 0
+	return true
 }

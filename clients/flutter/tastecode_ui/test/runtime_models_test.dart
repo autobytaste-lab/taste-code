@@ -6534,6 +6534,7 @@ Selected browser element context:
 
   test('project chat history merge keeps completed saved chats with same title',
       () {
+    final localCreated = DateTime.utc(2026, 5, 11, 12);
     final local = ProjectChatHistoryItem.fromJson({
       'chatId': 'local-20260511120000-1',
       'title': 'Build dashboard',
@@ -6545,6 +6546,7 @@ Selected browser element context:
       'active': false,
       'running': false,
       'status': 'ready',
+      'createdAt': localCreated.toIso8601String(),
     });
     final saved = ProjectChatHistoryItem.fromJson({
       'chatId': 'session-generated',
@@ -6557,6 +6559,7 @@ Selected browser element context:
       'active': false,
       'running': false,
       'status': 'saved',
+      'createdAt': localCreated.add(const Duration(hours: 2)).toIso8601String(),
     });
 
     final merged = mergeProjectChatHistory(
@@ -6565,8 +6568,51 @@ Selected browser element context:
     );
 
     expect(merged.map((item) => item.chatId), [
-      'local-20260511120000-1',
       'session-generated',
+      'local-20260511120000-1',
+    ]);
+  });
+
+  test(
+      'project chat history merge hides completed saved backing row near local',
+      () {
+    final created = DateTime.utc(2026, 5, 11, 12);
+    final local = ProjectChatHistoryItem(
+      chatId: 'local-20260511120000-1',
+      title: 'Build dashboard',
+      preview: 'Done',
+      turnCount: 1,
+      userCount: 1,
+      assistantCount: 1,
+      messageCount: 2,
+      active: false,
+      running: false,
+      status: 'ready',
+      createdAt: created,
+      updatedAt: created.add(const Duration(minutes: 1)),
+    );
+    final savedBackingSession = ProjectChatHistoryItem(
+      chatId: 'session-generated',
+      title: 'Build dashboard',
+      preview: 'Done',
+      turnCount: 1,
+      userCount: 1,
+      assistantCount: 1,
+      messageCount: 2,
+      active: false,
+      running: false,
+      status: 'saved',
+      createdAt: created.add(const Duration(seconds: 20)),
+      updatedAt: created.add(const Duration(minutes: 2)),
+    );
+
+    final merged = mergeProjectChatHistory(
+      local: [local],
+      saved: [savedBackingSession],
+    );
+
+    expect(merged.map((item) => item.chatId), [
+      'local-20260511120000-1',
     ]);
   });
 

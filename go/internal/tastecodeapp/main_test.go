@@ -1550,6 +1550,27 @@ func TestEstimatedTUIContextWindowIncludesSlashOutput(t *testing.T) {
 	}
 }
 
+func TestLiveContextWindowEstimatorUsesCachedBase(t *testing.T) {
+	estimator := newLiveContextWindowEstimator(200_000)
+	estimator.AddGeneratedChars(400)
+	want := saturatingAddUint32(200_000, uint32FromNonNegativeInt(estimateTextTokens(400)))
+	if got := estimator.Current(); got != want {
+		t.Fatalf("current = %d, want %d", got, want)
+	}
+
+	if !estimator.ResetAfterCompaction(64_000) {
+		t.Fatalf("ResetAfterCompaction returned false")
+	}
+	if got := estimator.Current(); got != 64_000 {
+		t.Fatalf("current after compaction = %d, want 64000", got)
+	}
+	estimator.AddGeneratedChars(80)
+	want = saturatingAddUint32(64_000, uint32FromNonNegativeInt(estimateTextTokens(80)))
+	if got := estimator.Current(); got != want {
+		t.Fatalf("current after new output = %d, want %d", got, want)
+	}
+}
+
 // TestParseAskUserQuestionInput verifies the behavior covered by parse ask user question input.
 func TestParseAskUserQuestionInput(t *testing.T) {
 	params, err := parseAskUserQuestionInput(`{"question":"Pick one","options":["a","b"]}`)

@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -336,16 +337,7 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		s.handleProviderModelsForConfig(w, r)
 		return
 	}
-	if s.cfg.ProviderModels == nil {
-		writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: "provider model listing is not configured"})
-		return
-	}
-	models, err := s.cfg.ProviderModels(r.Context())
-	if err != nil {
-		writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
+	writeJSON(w, http.StatusOK, s.providerModels(r.Context()))
 }
 
 // Server.handleProviderModelsForConfig implements the handle provider models for config
@@ -356,6 +348,21 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusBadRequest, providerModelsResponse{Models: []string{}, Error: fmt.Sprintf("invalid JSON: %v", err)})
 		return
 	}
+	writeJSON(w, http.StatusOK, s.providerModelsForConfig(r.Context(), req))
+}
+
+func (s *Server) providerModels(ctx context.Context) providerModelsResponse {
+	if s.cfg.ProviderModels == nil {
+		return providerModelsResponse{Models: []string{}, Error: "provider model listing is not configured"}
+	}
+	models, err := s.cfg.ProviderModels(ctx)
+	if err != nil {
+		return providerModelsResponse{Models: []string{}, Error: err.Error()}
+	}
+	return providerModelsResponse{Models: uniqueSortedStrings(models)}
+}
+
+func (s *Server) providerModelsForConfig(ctx context.Context, req providerModelsRequest) providerModelsResponse {
 	req.ID = strings.TrimSpace(req.ID)
 	req.Type = strings.TrimSpace(req.Type)
 	req.BaseURL = strings.TrimSpace(req.BaseURL)
@@ -381,16 +388,14 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		}
 		status := apipkg.CodexOAuthStatus(req.OAuthTokenPath)
 		if !status.Valid {
-			writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: fmt.Sprintf("Codex OAuth is not ready; run `tastecode auth login --token-path %s`", apipkg.CodexOAuthDefaultTokenPath())})
-			return
+			return providerModelsResponse{Models: []string{}, Error: fmt.Sprintf("Codex OAuth is not ready; run `tastecode auth login --token-path %s`", apipkg.CodexOAuthDefaultTokenPath())}
 		}
 		if req.OAuthTokenPath == "" {
 			req.OAuthTokenPath = status.Path
 		}
 	}
 	if req.BaseURL == "" {
-		writeJSON(w, http.StatusBadRequest, providerModelsResponse{Models: []string{}, Error: "provider baseUrl is required"})
-		return
+		return providerModelsResponse{Models: []string{}, Error: "provider baseUrl is required"}
 	}
 	if req.Type == "" {
 		req.Type = "openai-compatible"
@@ -408,8 +413,7 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 	if shouldResolveProviderModelAPIKey(endpoint) && strings.TrimSpace(endpoint.APIKey) == "" {
 		apiKey, err := s.providerModelAPIKey(req.ID, endpoint)
 		if err != nil {
-			writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
-			return
+			return providerModelsResponse{Models: []string{}, Error: err.Error()}
 		}
 		if apiKey != "" {
 			endpoint.APIKey = apiKey
@@ -420,15 +424,14 @@ func (s *Server) handleProviderModelsForConfig(w http.ResponseWriter, r *http.Re
 		timeoutMS = 8000
 	}
 	models, err := apipkg.FetchProviderModelsForEndpoint(
-		r.Context(),
+		ctx,
 		endpoint,
 		time.Duration(timeoutMS)*time.Millisecond,
 	)
 	if err != nil {
-		writeJSON(w, http.StatusOK, providerModelsResponse{Models: []string{}, Error: err.Error()})
-		return
+		return providerModelsResponse{Models: []string{}, Error: err.Error()}
 	}
-	writeJSON(w, http.StatusOK, providerModelsResponse{Models: uniqueSortedStrings(models)})
+	return providerModelsResponse{Models: uniqueSortedStrings(models)}
 }
 
 func (s *Server) providerModelAPIKey(providerID string, endpoint config.ProviderEndpointConfig) (string, error) {

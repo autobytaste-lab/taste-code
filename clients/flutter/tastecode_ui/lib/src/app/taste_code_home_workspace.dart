@@ -71,7 +71,7 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
   Future<List<ProjectChatHistoryItem>> _fetchVisibleProjectChatHistory(
     String workspacePath,
   ) async {
-    final history = await _api.fetchProjectChatHistory(cwd: workspacePath);
+    final history = await _chatApi.fetchProjectChatHistory(cwd: workspacePath);
     return _visibleSavedChatHistoryForWorkspace(workspacePath, history);
   }
 

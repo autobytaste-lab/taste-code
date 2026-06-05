@@ -73,6 +73,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		port = webSettings.Port
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	grpcAddr := net.JoinHostPort(host, strconv.Itoa(port+1))
 	var openURL func(string) error
 	if options.WebOptions.Open {
 		openURL = openBrowserURL
@@ -117,6 +118,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		SetSuperpowerForChat:    options.WebChatManager.SetSuperpowerForChat,
 
 		Addr:              addr,
+		GRPCAddr:          grpcAddr,
 		Stdout:            os.Stdout,
 		OpenURL:           openURL,
 		Settings:          webSettings,

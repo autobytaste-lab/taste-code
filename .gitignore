@@ -55,3 +55,4 @@ go/.superpowers/
 !.env.sample
 !**/.env.sample
 .worktrees
+.tools/

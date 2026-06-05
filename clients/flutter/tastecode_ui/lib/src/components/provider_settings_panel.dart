@@ -158,8 +158,10 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final parsed = _providerDraftsFromSettings(widget.settings, widget.secrets);
     _providers = parsed.providers;
     _models = parsed.models;
-    _roleDrafts =
-        _agentRoleDraftsFromRouting(widget.settings.agentModelRouting);
+    _roleDrafts = _agentRoleDraftsFromRouting(
+      widget.settings.agentModelRouting,
+      models: _models,
+    );
     if (selectPreferred || _selectedProviderId.isEmpty) {
       _selectedProviderId = _providers
           .firstWhere(
@@ -281,7 +283,6 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       _mergeAgentModelRouting(
         existing: widget.settings.agentModelRouting,
         drafts: _roleDrafts,
-        knownModelIds: _models.map((model) => model.id).toSet(),
       ),
       activeRuntime,
     );
@@ -1785,53 +1786,11 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 28,
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                key: ValueKey('agent-role-add-${draft.role}'),
-                dropdownColor: context.tcPalette.surface,
-                isExpanded: true,
-                value: null,
-                hint: Text(
-                  available.isEmpty
-                      ? 'All models added'
-                      : '+ Add fallback brain',
-                  style: TextStyle(
-                    color: context.tcPalette.muted,
-                    fontSize: 11,
-                  ),
-                ),
-                icon: Icon(
-                  Icons.chevron_right_rounded,
-                  color: context.tcPalette.muted,
-                  size: 15,
-                ),
-                style: TextStyle(color: context.tcPalette.text, fontSize: 11),
-                items: [
-                  for (final option in available)
-                    DropdownMenuItem<String>(
-                      value: option.id,
-                      child: Text(
-                        option.label,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: option.enabled
-                              ? context.tcPalette.text
-                              : context.tcPalette.muted,
-                        ),
-                      ),
-                    ),
-                ],
-                onChanged: disabled || available.isEmpty
-                    ? null
-                    : (modelId) {
-                        if (modelId != null) {
-                          _addModelToRole(draft.role, modelId);
-                        }
-                      },
-              ),
-            ),
+          _AgentBrainFallbackPicker(
+            key: ValueKey('agent-role-add-${draft.role}'),
+            options: available,
+            disabled: disabled,
+            onSelected: (modelId) => _addModelToRole(draft.role, modelId),
           ),
           const SizedBox(height: 8),
           if (draft.modelEntryIds.isEmpty)
@@ -2418,6 +2377,83 @@ class _AgentBrainCountBadge extends StatelessWidget {
                 count == 0 ? context.tcPalette.muted : context.tcPalette.text,
             fontSize: 10,
             fontWeight: context.tcPalette.strongFontWeight,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AgentBrainFallbackPicker extends StatelessWidget {
+  const _AgentBrainFallbackPicker({
+    super.key,
+    required this.options,
+    required this.disabled,
+    required this.onSelected,
+  });
+
+  final List<_AgentRoleModelOption> options;
+  final bool disabled;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !disabled && options.isNotEmpty;
+    return SizedBox(
+      height: 28,
+      child: PopupMenuButton<String>(
+        enabled: enabled,
+        tooltip: enabled ? 'Add fallback brain' : 'No fallback brain available',
+        color: context.tcPalette.surface,
+        position: PopupMenuPosition.under,
+        onSelected: onSelected,
+        itemBuilder: (context) => [
+          for (final option in options)
+            PopupMenuItem<String>(
+              value: option.id,
+              child: Text(
+                option.label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: option.enabled
+                      ? context.tcPalette.text
+                      : context.tcPalette.muted,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+        ],
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(
+            color: context.tcPalette.softGrey.withValues(alpha: 0.74),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: enabled
+                  ? context.tcPalette.line.withValues(alpha: 0.54)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  options.isEmpty ? 'All models added' : '+ Add fallback brain',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: context.tcPalette.muted,
+                size: 15,
+              ),
+            ],
           ),
         ),
       ),
@@ -3519,36 +3555,72 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
 }
 
 List<_AgentRoleDraft> _agentRoleDraftsFromRouting(
-    Map<String, dynamic> routing) {
+  Map<String, dynamic> routing, {
+  List<_ProviderModelDraft> models = const [],
+}) {
   final responsibilities = _providerJsonMap(routing['responsibilities']);
+  final legacyRoles = _providerJsonMap(routing['roles']);
   return _curatedAgentRoles
       .map(
         (role) => _AgentRoleDraft(
           role: role,
-          modelEntryIds: _providerStringList(responsibilities[role]),
+          modelEntryIds: _agentRoleModelEntryIdsForRoutingRole(
+            role: role,
+            responsibilities: responsibilities,
+            legacyRoles: legacyRoles,
+            models: models,
+          ),
         ),
       )
       .toList();
 }
 
+List<String> _agentRoleModelEntryIdsForRoutingRole({
+  required String role,
+  required Map<String, dynamic> responsibilities,
+  required Map<String, dynamic> legacyRoles,
+  required List<_ProviderModelDraft> models,
+}) {
+  final values = _providerStringList(responsibilities[role]);
+  if (values.isNotEmpty) {
+    return values;
+  }
+  final legacy = _providerJsonMap(legacyRoles[role]);
+  if (legacy.isEmpty) {
+    return const [];
+  }
+  final providerId = _providerString(legacy['provider']);
+  final modelName = _providerString(legacy['model']);
+  if (providerId.isEmpty || modelName.isEmpty) {
+    return const [];
+  }
+  final model = _modelEntryForProviderModel(models, providerId, modelName);
+  return [model?.id ?? _stableModelEntryId(providerId, modelName)];
+}
+
+_ProviderModelDraft? _modelEntryForProviderModel(
+  List<_ProviderModelDraft> models,
+  String providerId,
+  String modelName,
+) {
+  final provider = providerId.trim();
+  final model = modelName.trim();
+  for (final entry in models) {
+    if (entry.providerId == provider && entry.model == model) {
+      return entry;
+    }
+  }
+  return null;
+}
+
 Map<String, dynamic> _mergeAgentModelRouting({
   required Map<String, dynamic> existing,
   required List<_AgentRoleDraft> drafts,
-  Set<String>? knownModelIds,
 }) {
   final merged = Map<String, dynamic>.from(existing);
   final existingResponsibilities =
       _providerJsonMap(existing['responsibilities']);
   final responsibilities = <String, dynamic>{};
-  final availableModelIds = knownModelIds ?? <String>{};
-
-  if (availableModelIds.isNotEmpty) {
-    final defaultProfile = _providerString(merged['defaultProfile']).trim();
-    if (defaultProfile.isNotEmpty &&
-        !availableModelIds.contains(defaultProfile)) {
-      merged.remove('defaultProfile');
-    }
-  }
 
   for (final entry in existingResponsibilities.entries) {
     if (!_curatedAgentRoles.contains(entry.key)) {
