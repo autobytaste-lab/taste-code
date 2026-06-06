@@ -426,7 +426,7 @@ func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit Bubble
 
 // bubbleREPLModel.Init implements the init operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) Init() tea.Cmd {
-	return bubbleAnimationTickCmd()
+	return tea.Batch(tea.EnableBracketedPaste, bubbleAnimationTickCmd())
 }
 
 // bubbleREPLModel.Update updates update for the bubbleREPLModel receiver.
@@ -762,7 +762,11 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyRunes:
 			m.resetPromptHistoryNavigation()
-			m.insertRunes(msg.Runes)
+			runes := msg.Runes
+			if msg.Paste {
+				runes = normalizeBubblePastedRunes(runes)
+			}
+			m.insertRunes(runes)
 			m.clampSlashSelection()
 			return m, nil
 		case tea.KeySpace:
@@ -871,6 +875,28 @@ func (m *bubbleREPLModel) rememberPrompt(prompt string) {
 func (m *bubbleREPLModel) resetPromptHistoryNavigation() {
 	m.promptHistoryPos = -1
 	m.promptHistoryDraft = ""
+}
+
+// normalizeBubblePastedRunes normalizes terminal paste newlines before inserting
+// them into the prompt buffer. Bracketed paste delivers the entire pasted block
+// as one KeyRunes message, so these newlines are content, not submit keys.
+func normalizeBubblePastedRunes(runes []rune) []rune {
+	if len(runes) == 0 {
+		return runes
+	}
+	next := make([]rune, 0, len(runes))
+	for i := 0; i < len(runes); i++ {
+		switch runes[i] {
+		case '\r':
+			if i+1 < len(runes) && runes[i+1] == '\n' {
+				continue
+			}
+			next = append(next, '\n')
+		default:
+			next = append(next, runes[i])
+		}
+	}
+	return next
 }
 
 // bubbleREPLModel.insertRunes implements the insert runes operation for the bubbleREPLModel receiver.
@@ -3046,7 +3072,7 @@ func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 	if idx < 0 {
 		return
 	}
-	output = strings.TrimRight(output, "\n")
+	output = strings.TrimRight(output, "\r\n")
 	if strings.TrimSpace(output) == "" {
 		return
 	}
@@ -3063,7 +3089,7 @@ func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 // appending that final text makes the TUI show the same assistant answer twice.
 func mergeAssistantStreamAndFinalOutput(current, output string) string {
 	current = strings.TrimRight(current, "\n")
-	output = strings.TrimRight(output, "\n")
+	output = strings.TrimRight(output, "\r\n")
 	if strings.TrimSpace(current) == "" {
 		return output
 	}
@@ -3073,7 +3099,13 @@ func mergeAssistantStreamAndFinalOutput(current, output string) string {
 	if current == output || strings.Contains(current, output) {
 		return current
 	}
+	if assistantTextEquivalentForMerge(current, output) || assistantFinalOutputOnlyRepeatsCurrent(current, output) {
+		return current
+	}
 	if strings.HasPrefix(output, current) || strings.Contains(output, current) {
+		return output
+	}
+	if assistantTextContainsForMerge(output, current) {
 		return output
 	}
 	if strings.TrimSpace(current) == strings.TrimSpace(output) {
@@ -3114,6 +3146,49 @@ func assistantTextOverlapMeaningful(n int, a, b string) bool {
 		return true
 	}
 	return strings.ContainsAny(overlap, "\n.!?;:")
+}
+
+// assistantTextEquivalentForMerge compares assistant text after normalizing carriage returns
+// and whitespace. Local providers can return final text with terminal CR artifacts even when the
+// streamed content already contains the same answer.
+func assistantTextEquivalentForMerge(a, b string) bool {
+	return assistantTextMergeKey(a) == assistantTextMergeKey(b)
+}
+
+// assistantTextContainsForMerge is a whitespace/CR-tolerant containment check used only to
+// reconcile streamed assistant text with a provider's final output payload.
+func assistantTextContainsForMerge(haystack, needle string) bool {
+	haystackKey := assistantTextMergeKey(haystack)
+	needleKey := assistantTextMergeKey(needle)
+	return needleKey != "" && strings.Contains(haystackKey, needleKey)
+}
+
+// assistantFinalOutputOnlyRepeatsCurrent returns true when the final provider output is only one
+// or more copies of the already streamed assistant text. This avoids rendering local-provider
+// final payload echoes as duplicate assistant paragraphs.
+func assistantFinalOutputOnlyRepeatsCurrent(current, output string) bool {
+	currentKey := assistantTextMergeKey(current)
+	outputKey := assistantTextMergeKey(output)
+	if currentKey == "" || outputKey == "" || outputKey == currentKey {
+		return outputKey == currentKey
+	}
+	if !strings.HasPrefix(outputKey, currentKey) {
+		return false
+	}
+	rest := strings.TrimSpace(outputKey)
+	for rest != "" {
+		if !strings.HasPrefix(rest, currentKey) {
+			return false
+		}
+		rest = strings.TrimSpace(rest[len(currentKey):])
+	}
+	return true
+}
+
+func assistantTextMergeKey(value string) string {
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	value = strings.ReplaceAll(value, "\r", "\n")
+	return strings.Join(strings.Fields(value), " ")
 }
 
 // bubbleREPLModel.updateTokenSpeed implements the update token speed operation for the

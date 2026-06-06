@@ -251,9 +251,6 @@ func renderCollapsedToolPreviewRow(entry bubbleEntry, width int, frame int, inde
 	if status != "" {
 		header += "  ·  " + status
 	}
-	if meta := toolHeaderMeta(entry, index, total); meta != "" {
-		header += "  ·  " + meta
-	}
 	if diff := collapsedToolDifferenceSummary(entry); diff != "" {
 		header += "  ·  " + diff
 	}
@@ -278,7 +275,7 @@ func collapsedToolStatus(entry bubbleEntry) string {
 	if entry.Running {
 		return "running"
 	}
-	return "done"
+	return ""
 }
 
 // collapsedToolPreviewText returns a concise, single-line output preview for the collapsed tool
@@ -936,6 +933,9 @@ func todoToolLineStyle(line string) lipgloss.Style {
 
 // toolHeaderMeta implements the tool header meta operation.
 func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
+	if !entry.Running && !entry.IsError {
+		return ""
+	}
 	var parts []string
 	if index > 0 && total > 1 {
 		parts = append(parts, fmt.Sprintf("%d/%d", index, total))
@@ -949,9 +949,6 @@ func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
 				parts = append(parts, status)
 			}
 		}
-	}
-	if entry.Duration > 0 && !entry.Running {
-		parts = append(parts, formatCookedDuration(entry.Duration))
 	}
 	return strings.Join(parts, "  ·  ")
 }

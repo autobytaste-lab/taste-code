@@ -68,6 +68,40 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 	}
 }
 
+// TestBubbleREPLBracketedPastePromptBlockSubmitsOnce verifies pasted multiline
+// prompt blocks remain one prompt instead of each pasted newline acting like Enter.
+func TestBubbleREPLBracketedPastePromptBlockSubmitsOnce(t *testing.T) {
+	var submitted []string
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		submitted = append(submitted, input)
+		return BubbleREPLSubmitResult{Output: "ok"}, nil
+	})
+
+	pasted := "fix this issue:\r\n- keep paste as one prompt\r- submit after paste only"
+	prompt := "fix this issue:\n- keep paste as one prompt\n- submit after paste only"
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(pasted), Paste: true})
+	model = next.(bubbleREPLModel)
+	if cmd != nil {
+		t.Fatal("pasting a prompt block should not submit")
+	}
+	if got := string(model.input); got != prompt {
+		t.Fatalf("input after paste = %q, want %q", got, prompt)
+	}
+
+	next, cmd = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter after paste should submit one command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+	if len(submitted) != 1 {
+		t.Fatalf("submitted count = %d, want 1: %#v", len(submitted), submitted)
+	}
+	if submitted[0] != prompt {
+		t.Fatalf("submitted prompt = %q, want %q", submitted[0], prompt)
+	}
+}
+
 // TestBubbleREPLHidesArtifactTurnSummaryAfterCompletedTurn verifies final chat turns do not
 // append the extra file-artifact summary card after assistant/tool output.
 func TestBubbleREPLHidesArtifactTurnSummaryAfterCompletedTurn(t *testing.T) {
@@ -284,6 +318,26 @@ func TestMergeAssistantStreamAndFinalOutputHandlesOverlap(t *testing.T) {
 			current: "Plan:\n- inspect files\n- patch",
 			final:   "- patch tests\n- run go test",
 			want:    "Plan:\n- inspect files\n- patch tests\n- run go test",
+		},
+		{
+			name:    "same final text with carriage returns",
+			current: "Compilation succeeded with no errors. Let me verify the executable was created:",
+			final:   "Compilation succeeded with no errors. Let me verify the executable was created:\r\r\r\r",
+			want:    "Compilation succeeded with no errors. Let me verify the executable was created:",
+		},
+		{
+			name:    "final repeats streamed text multiple times with carriage returns",
+			current: "Compilation succeeded with no errors. Let me verify the executable was created:",
+			final: "Compilation succeeded with no errors. Let me verify the executable was created:\r\r\r\r\n" +
+				"Compilation succeeded with no errors. Let me verify the executable was created:\r\r\n" +
+				"Compilation succeeded with no errors. Let me verify the executable was created:",
+			want: "Compilation succeeded with no errors. Let me verify the executable was created:",
+		},
+		{
+			name:    "final completes streamed prefix despite whitespace normalization",
+			current: "Compilation succeeded with no errors.",
+			final:   "Compilation succeeded with no errors. Let me verify the executable was created:\r\n",
+			want:    "Compilation succeeded with no errors. Let me verify the executable was created:",
 		},
 		{
 			name:    "unrelated final output remains visible",
@@ -1033,8 +1087,10 @@ func TestBubbleREPLCollapsedToolSectionShowsSummaryPreviewAndDiffStats(t *testin
 			t.Fatalf("collapsed tool section should include %q:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, "ctrl+o details") {
-		t.Fatalf("collapsed preview rows should be informative without a generic details-only hint:\n%s", view)
+	for _, unwanted := range []string{"ctrl+o details", "◇ grep renderTool  ·  done", "◇ write tool-ui.md  ·  done", "1/2", "2/2"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("collapsed preview rows should not include artifact metadata %q:\n%s", unwanted, view)
+		}
 	}
 }
 
