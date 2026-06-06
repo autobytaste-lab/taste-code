@@ -269,6 +269,12 @@ func TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay(t *testing.T
 	}
 
 	view := stripANSI(model.View())
+	if !strings.Contains(view, "Reading go/internal/tui/bubble_repl.go") {
+		t.Fatalf("view should show human-readable live tool action:\n%s", view)
+	}
+	if strings.Contains(view, `{"path":"go/internal/tui/bubble_repl.go"}`) || strings.Contains(view, "running with") {
+		t.Fatalf("view should not expose raw JSON live tool input:\n%s", view)
+	}
 	firstAssistant := strings.Index(view, "I will inspect the files and")
 	tools := strings.Index(view, "Tools running")
 	secondAssistant := strings.Index(view, "summarize the issue.")

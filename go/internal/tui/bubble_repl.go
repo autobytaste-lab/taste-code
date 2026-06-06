@@ -2395,10 +2395,14 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 	content := strings.TrimRight(tool.Output, "\n")
 	running := tool.Running
 	if strings.TrimSpace(content) == "" {
-		if strings.TrimSpace(tool.Input) != "" {
-			content = "running with " + summarizeToolInput(tool.Input)
-		} else if running {
-			content = "running"
+		if running {
+			if summary := FormatLiveToolAction(tool); summary.Known && strings.TrimSpace(summary.Action) != "" {
+				content = summary.Action
+			} else if strings.TrimSpace(tool.Input) != "" {
+				content = "running with " + summarizeToolInput(tool.Input)
+			} else {
+				content = "running"
+			}
 		} else {
 			content = ""
 		}
