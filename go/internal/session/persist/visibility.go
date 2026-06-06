@@ -12,7 +12,14 @@ const compactContinuationNoticePrefix = "This session is being continued from a 
 // session context that is intended only for the model/provider and must not be
 // presented as user-visible chat history title/preview content.
 func IsCompactionContinuationMessage(msg types.ConversationMessage) bool {
-	text := strings.TrimSpace(msg.TextContent())
+	return IsCompactionContinuationText(msg.TextContent())
+}
+
+// IsCompactionContinuationText reports whether text is internal compacted
+// session context persisted for provider continuity rather than user-visible
+// chat history.
+func IsCompactionContinuationText(text string) bool {
+	text = strings.TrimSpace(text)
 	return strings.HasPrefix(text, compactContinuationNoticePrefix)
 }
 
