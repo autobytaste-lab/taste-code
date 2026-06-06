@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -432,7 +433,7 @@ func TestBubbleREPLErrorRendersInHistoryNotFooter(t *testing.T) {
 	model.height = 24
 	errText := "provider exploded"
 
-	next, _ := model.Update(bubbleSubmitDoneMsg{Err: fmt.Errorf(errText), Duration: time.Second})
+	next, _ := model.Update(bubbleSubmitDoneMsg{Err: errors.New(errText), Duration: time.Second})
 	model = next.(bubbleREPLModel)
 
 	footer := stripANSI(model.footer())
@@ -1645,12 +1646,12 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	}
 
 	view := model.View()
-	for _, want := range []string{"prompt 1.2s", "12 out"} {
+	for _, want := range []string{"prompt 1.2s"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should display live token metric %q:\n%s", want, view)
 		}
 	}
-	for _, removed := range []string{"ttft", "decode", "tok/s"} {
+	for _, removed := range []string{"12 out", "ttft", "decode", "tok/s"} {
 		if strings.Contains(view, removed) {
 			t.Fatalf("view should not display removed token metric %q:\n%s", removed, view)
 		}
@@ -1662,12 +1663,12 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	for _, want := range []string{"Cooked for 2.0s", "prompt 1.2s", "12 out"} {
+	for _, want := range []string{"Cooked for 2.0s", "prompt 1.2s"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("completed assistant entry should preserve token metric %q:\n%s", want, view)
 		}
 	}
-	for _, removed := range []string{"ttft", "decode", "tok/s"} {
+	for _, removed := range []string{"12 out", "ttft", "decode", "tok/s"} {
 		if strings.Contains(view, removed) {
 			t.Fatalf("completed assistant entry should not display removed token metric %q:\n%s", removed, view)
 		}

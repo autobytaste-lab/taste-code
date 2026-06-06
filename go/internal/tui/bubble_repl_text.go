@@ -37,9 +37,6 @@ func formatLLMDecodeMetrics(promptTime, ttft, decodeTime time.Duration, tokensPe
 	if promptTime > 0 {
 		parts = append(parts, "prompt "+formatCookedDuration(promptTime))
 	}
-	if outputTokens > 0 {
-		parts = append(parts, fmt.Sprintf("%d out", outputTokens))
-	}
 	return strings.Join(parts, " · ")
 }
 
