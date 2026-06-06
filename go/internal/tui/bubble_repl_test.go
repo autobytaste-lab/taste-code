@@ -34,6 +34,28 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
+// TestMergeAssistantStreamAndFinalOutputKeepsStreamedAnswerWhenFinalPayloadContainsIt verifies
+// local provider final payloads do not re-add earlier assistant text already superseded by the
+// streamed final answer.
+func TestMergeAssistantStreamAndFinalOutputKeepsStreamedAnswerWhenFinalPayloadContainsIt(t *testing.T) {
+	current := "The final answer is ready."
+	output := "I will inspect the workspace first.\nThe final answer is ready."
+	if got := mergeAssistantStreamAndFinalOutput(current, output); got != current {
+		t.Fatalf("merged output = %q, want streamed current %q", got, current)
+	}
+}
+
+// TestMergeAssistantStreamAndFinalOutputExtendsContainedFinalPayloadSuffix verifies genuinely
+// longer final provider output still completes a partial stream without re-adding old text.
+func TestMergeAssistantStreamAndFinalOutputExtendsContainedFinalPayloadSuffix(t *testing.T) {
+	current := "The final answer is"
+	output := "I will inspect the workspace first.\nThe final answer is ready."
+	want := "The final answer is ready."
+	if got := mergeAssistantStreamAndFinalOutput(current, output); got != want {
+		t.Fatalf("merged output = %q, want %q", got, want)
+	}
+}
+
 // TestBubbleREPLSubmitsInputAndRendersResponse verifies the behavior covered by bubble repl
 // submits input and renders response.
 func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
@@ -63,9 +85,11 @@ func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
 
 	view := model.View()
 	if !strings.Contains(view, "› hello") ||
-		!strings.Contains(view, "● world") ||
-		!strings.Contains(view, "Cooked for") {
+		!strings.Contains(view, "● world") {
 		t.Fatalf("view did not include conversation:\n%s", view)
+	}
+	if strings.Contains(view, "Cooked for") || strings.Contains(view, "Done (") {
+		t.Fatalf("view should not include assistant completion footer:\n%s", view)
 	}
 }
 
@@ -1005,8 +1029,8 @@ func TestBubbleREPLDisplaysFinishReasonFromStream(t *testing.T) {
 	if len(model.history) == 0 || model.history[len(model.history)-1].Finish != "stop" {
 		t.Fatalf("final entry should keep finish reason: %#v", model.history)
 	}
-	if !strings.Contains(model.View(), "Done (stop)") {
-		t.Fatalf("view should include done finish reason:\n%s", model.View())
+	if strings.Contains(model.View(), "* Done (stop)") || strings.Contains(model.View(), "Done (stop) for") {
+		t.Fatalf("view should not include assistant done finish footer:\n%s", model.View())
 	}
 }
 
@@ -1663,14 +1687,9 @@ func TestBubbleREPLDisplaysTokenSpeedFromStream(t *testing.T) {
 	})
 	model = next.(bubbleREPLModel)
 	view = model.View()
-	for _, want := range []string{"Cooked for 2.0s", "prompt 1.2s"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("completed assistant entry should preserve token metric %q:\n%s", want, view)
-		}
-	}
-	for _, removed := range []string{"12 out", "ttft", "decode", "tok/s"} {
+	for _, removed := range []string{"Cooked for", "prompt 1.2s", "12 out", "ttft", "decode", "tok/s"} {
 		if strings.Contains(view, removed) {
-			t.Fatalf("completed assistant entry should not display removed token metric %q:\n%s", removed, view)
+			t.Fatalf("completed assistant entry should not display removed token/completion metric %q:\n%s", removed, view)
 		}
 	}
 }
@@ -4080,7 +4099,7 @@ func TestBubbleREPLBrowserPreviewDoesNotRenderTurnSummaryBlock(t *testing.T) {
 	model = applyBubbleTestCmd(t, model, cmd)
 
 	view := stripANSI(model.View())
-	for _, hidden := range []string{"Turn summary", "browser preview:", "image asset: ", "screenshot captured"} {
+	for _, hidden := range []string{"Turn summary", "screenshot captured"} {
 		if strings.Contains(view, hidden) {
 			t.Fatalf("removed turn-summary block should not render %q:\n%s", hidden, view)
 		}

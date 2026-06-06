@@ -447,6 +447,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   collapsedLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  showPulsingStar: true,
                   style: TextStyle(
                     fontSize: responsiveToolCallFontSize(context),
                     fontWeight: tcAppFontWeight,
@@ -695,12 +696,14 @@ class _RunningToolRevealText extends StatefulWidget {
     required this.style,
     this.maxLines,
     this.overflow,
+    this.showPulsingStar = false,
   });
 
   final String text;
   final TextStyle style;
   final int? maxLines;
   final TextOverflow? overflow;
+  final bool showPulsingStar;
 
   @override
   State<_RunningToolRevealText> createState() => _RunningToolRevealTextState();
@@ -732,6 +735,49 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
       fontWeight: widget.style.fontWeight ?? tcAppFontWeight,
       letterSpacing: widget.style.letterSpacing ?? 0,
     );
+    final text = Text(
+      widget.text,
+      maxLines: widget.maxLines,
+      softWrap: widget.maxLines == 1 ? false : null,
+      overflow: widget.overflow,
+      style: effectiveStyle,
+    );
+    final starScale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.72, end: 1.22),
+        weight: 50,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.22, end: 0.72),
+        weight: 50,
+      ),
+    ]).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.easeInOutSine,
+      ),
+    );
+    final textChild = widget.showPulsingStar
+        ? Text.rich(
+            TextSpan(
+              style: effectiveStyle,
+              children: [
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: ScaleTransition(
+                    scale: starScale,
+                    child: Text('*', style: effectiveStyle),
+                  ),
+                ),
+                const TextSpan(text: ' '),
+                TextSpan(text: widget.text),
+              ],
+            ),
+            maxLines: widget.maxLines,
+            softWrap: widget.maxLines == 1 ? false : null,
+            overflow: widget.overflow,
+          )
+        : text;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
@@ -761,13 +807,7 @@ class _RunningToolRevealTextState extends State<_RunningToolRevealText>
           child: child,
         );
       },
-      child: Text(
-        widget.text,
-        maxLines: widget.maxLines,
-        softWrap: widget.maxLines == 1 ? false : null,
-        overflow: widget.overflow,
-        style: effectiveStyle,
-      ),
+      child: textChild,
     );
   }
 }

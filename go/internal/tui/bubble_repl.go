@@ -3102,11 +3102,18 @@ func mergeAssistantStreamAndFinalOutput(current, output string) string {
 	if assistantTextEquivalentForMerge(current, output) || assistantFinalOutputOnlyRepeatsCurrent(current, output) {
 		return current
 	}
-	if strings.HasPrefix(output, current) || strings.Contains(output, current) {
+	if strings.HasPrefix(output, current) {
 		return output
 	}
+	if strings.Contains(output, current) {
+		suffix := output[strings.Index(output, current)+len(current):]
+		if strings.TrimSpace(suffix) == "" {
+			return current
+		}
+		return current + suffix
+	}
 	if assistantTextContainsForMerge(output, current) {
-		return output
+		return current
 	}
 	if strings.TrimSpace(current) == strings.TrimSpace(output) {
 		return current

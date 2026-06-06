@@ -399,6 +399,7 @@ class _AssistantStreamingPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     return const _RunningToolRevealText(
       'Thinking',
+      showPulsingStar: true,
       style: TextStyle(
         fontWeight: tcConversationFontWeight,
         height: 1.55,

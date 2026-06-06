@@ -1136,7 +1136,25 @@ String finalAssistantOutputToInsert(
   }
   if (output.startsWith(existing)) {
     final suffix = output.substring(existing.length);
-    return assistant.usesLMStudioConversationDisplay ? suffix.trim() : suffix;
+    if (!assistant.usesLMStudioConversationDisplay) {
+      return suffix;
+    }
+    final dedupedSuffix = dedupeLMStudioRepeatedAssistantText(
+      suffix,
+      lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
+    ).trim();
+    if (dedupedSuffix.isEmpty) {
+      return '';
+    }
+    final suffixCompareKey = _lmStudioAssistantTextCompareKey(dedupedSuffix);
+    final visibleBlocks =
+        visibleLMStudioAssistantTextBlocks(assistant.displayElements);
+    if (visibleBlocks.any(
+      (block) => _lmStudioAssistantTextCompareKey(block) == suffixCompareKey,
+    )) {
+      return '';
+    }
+    return dedupedSuffix;
   }
   if (!assistant.usesLMStudioConversationDisplay) {
     return '';

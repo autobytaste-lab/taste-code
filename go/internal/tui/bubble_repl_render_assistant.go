@@ -155,15 +155,6 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		lines = append(lines, renderAssistantDisplayLineWithPrefix("  ", line))
 	}
 	lines = append(lines, "")
-	if entry.Streaming {
-		if entry.Finish != "" {
-			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
-		}
-	} else if entry.Finish != "" {
-		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	} else {
-		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	}
 	lines = append(lines, renderTurnPreviewImages(entry.PreviewImages, width)...)
 	lines = append(lines, "")
 	return lines

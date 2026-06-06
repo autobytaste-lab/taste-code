@@ -31,6 +31,51 @@ Finder _compactReasoningPreview(String text) {
 }
 
 void main() {
+  test('LM Studio final output does not duplicate already visible suffix', () {
+    const planningText = 'I will inspect the workspace first.';
+    const finalText = 'The final answer is ready.';
+    final message = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    message.appendText(planningText);
+    message.upsertTool(_tool(id: 'tool-1', name: 'settings_json'));
+    message.appendText(finalText);
+
+    final outputToInsert = finalAssistantOutputToInsert(
+      message,
+      '$planningText\n$finalText',
+    );
+
+    expect(outputToInsert, isEmpty);
+    expect(
+      visibleLMStudioAssistantTextBlocks(message.displayElements),
+      contains(finalText),
+    );
+  });
+
+  test('LM Studio final output appends genuinely missing suffix', () {
+    const planningText = 'I will inspect the workspace first.';
+    const streamedFinalText = 'The final answer is ready.';
+    const missingFinalText = 'One more concluding sentence.';
+    final message = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.lmstudio,
+    );
+    message.appendText(planningText);
+    message.upsertTool(_tool(id: 'tool-1', name: 'settings_json'));
+    message.appendText(streamedFinalText);
+
+    final outputToInsert = finalAssistantOutputToInsert(
+      message,
+      '$planningText\n$streamedFinalText\n$missingFinalText',
+    );
+
+    expect(outputToInsert, missingFinalText);
+  });
+
   testWidgets('LM Studio renderer hides assistant text before inline tools',
       (tester) async {
     const intro = 'I will inspect the workspace before making changes.';

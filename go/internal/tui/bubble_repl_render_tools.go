@@ -37,15 +37,6 @@ func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int)
 		lines = append(lines, renderCodeReviewDiffLine(raw, max(1, width-2)))
 	}
 	lines = append(lines, "")
-	if entry.Streaming {
-		if entry.Finish != "" {
-			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
-		}
-	} else if entry.Finish != "" {
-		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	} else {
-		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	}
 	lines = append(lines, renderChangedFilesSummary(entry.ChangedFiles, entry.ChangedStats, width)...)
 	lines = append(lines, "")
 	return lines
