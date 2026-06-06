@@ -233,6 +233,7 @@ type bubbleREPLModel struct {
 	queuedInputs       []bubbleQueuedInput
 	nextQueueID        int
 	history            []bubbleEntry
+	historyVersion     int
 	status             string
 	busy               bool
 	frame              int
@@ -260,12 +261,23 @@ type bubbleREPLModel struct {
 	scroll             int
 	followTail         bool
 	showToolOutput     bool
+	historyRenderCache bubbleHistoryRenderCache
 	askPrompt          *BubbleREPLAskPrompt
 	askSelected        int
 	askMultiSelected   map[int]bool
 	slashSelected      int
 	errText            string
 	quitting           bool
+}
+
+type bubbleHistoryRenderCache struct {
+	Valid          bool
+	Width          int
+	Frame          int
+	ShowToolOutput bool
+	Busy           bool
+	HistoryVersion int
+	Lines          []string
 }
 
 type bubbleRightPanelTab int
@@ -621,6 +633,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case tea.KeyCtrlO:
 			m.showToolOutput = !m.showToolOutput
+			m.invalidateHistoryRenderCache()
 			m.clampScroll()
 			return m, nil
 		case tea.KeyCtrlR:
@@ -1227,64 +1240,99 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 			started := time.Now()
 			startRef, _ := gitpkg.HeadRef(ctx, cwd)
 			preTurnWorkingTree, _ := gitpkg.WorkingTreeSummary(ctx, cwd)
+			emitter := newBubbleStreamEmitter(ctx, streamCh, started)
 			output, err := submit(ctx, input, func(event BubbleREPLStreamEvent) {
-				if event.Text != "" {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamDeltaMsg{Text: event.Text}) {
-						return
-					}
-				}
-				if event.FinishReason != "" {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamFinishMsg{Reason: event.FinishReason}) {
-						return
-					}
-				}
-				if event.Tool != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamToolMsg{Tool: *event.Tool, Duration: time.Since(started)}) {
-						return
-					}
-				}
-				if event.Ask != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleAskPromptMsg{Prompt: *event.Ask}) {
-						return
-					}
-				}
-				if event.ContextWindow != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleContextWindowMsg{ContextWindow: *event.ContextWindow}) {
-						return
-					}
-				}
-				if event.TokenSpeed != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleTokenSpeedMsg{TokenSpeed: *event.TokenSpeed}) {
-						return
-					}
-				}
-				if event.Compaction != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleCompactionMsg{Compaction: *event.Compaction}) {
-						return
-					}
-				}
-				if event.Workforce != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleWorkforceMsg{Workforce: *event.Workforce}) {
-						return
-					}
-				}
-				if event.Provider != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleProviderMsg{Provider: *event.Provider}) {
-						return
-					}
-				}
-				if event.Superpower != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleSuperpowerMsg{Superpower: *event.Superpower}) {
-						return
-					}
-				}
+				emitter.Emit(event)
 			})
+			emitter.FlushText()
 			turnDiff := collectTurnDiff(ctx, cwd, startRef, preTurnWorkingTree)
 			_ = sendBubbleStreamMsg(ctx, streamCh, bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started), TurnDiff: turnDiff})
 			close(streamCh)
 		}()
 		return nil
 	}
+}
+
+type bubbleStreamEmitter struct {
+	ctx       context.Context
+	streamCh  chan<- tea.Msg
+	started   time.Time
+	textBuf   strings.Builder
+	lastFlush time.Time
+	closed    bool
+	textSent  bool
+}
+
+func newBubbleStreamEmitter(ctx context.Context, streamCh chan<- tea.Msg, started time.Time) *bubbleStreamEmitter {
+	return &bubbleStreamEmitter{ctx: ctx, streamCh: streamCh, started: started, lastFlush: time.Now()}
+}
+
+func (e *bubbleStreamEmitter) Emit(event BubbleREPLStreamEvent) {
+	if e == nil || e.closed {
+		return
+	}
+	if event.Text != "" {
+		e.textBuf.WriteString(event.Text)
+		if !e.textSent || e.textBuf.Len() >= 256 || time.Since(e.lastFlush) >= 30*time.Millisecond {
+			e.FlushText()
+		}
+	}
+	if event.FinishReason != "" {
+		e.FlushText()
+		e.send(bubbleStreamFinishMsg{Reason: event.FinishReason})
+	}
+	if event.Tool != nil {
+		e.FlushText()
+		e.send(bubbleStreamToolMsg{Tool: *event.Tool, Duration: time.Since(e.started)})
+	}
+	if event.Ask != nil {
+		e.FlushText()
+		e.send(bubbleAskPromptMsg{Prompt: *event.Ask})
+	}
+	if event.ContextWindow != nil {
+		e.FlushText()
+		e.send(bubbleContextWindowMsg{ContextWindow: *event.ContextWindow})
+	}
+	if event.TokenSpeed != nil {
+		e.send(bubbleTokenSpeedMsg{TokenSpeed: *event.TokenSpeed})
+	}
+	if event.Compaction != nil {
+		e.FlushText()
+		e.send(bubbleCompactionMsg{Compaction: *event.Compaction})
+	}
+	if event.Workforce != nil {
+		e.FlushText()
+		e.send(bubbleWorkforceMsg{Workforce: *event.Workforce})
+	}
+	if event.Provider != nil {
+		e.send(bubbleProviderMsg{Provider: *event.Provider})
+	}
+	if event.Superpower != nil {
+		e.send(bubbleSuperpowerMsg{Superpower: *event.Superpower})
+	}
+}
+
+func (e *bubbleStreamEmitter) FlushText() {
+	if e == nil || e.closed || e.textBuf.Len() == 0 {
+		return
+	}
+	text := e.textBuf.String()
+	e.textBuf.Reset()
+	e.lastFlush = time.Now()
+	if e.send(bubbleStreamDeltaMsg{Text: text}) {
+		e.textSent = true
+	}
+}
+
+func (e *bubbleStreamEmitter) send(msg tea.Msg) bool {
+	if e == nil || e.closed {
+		return false
+	}
+	if !sendBubbleStreamMsg(e.ctx, e.streamCh, msg) {
+		e.closed = true
+		return false
+	}
+	return true
 }
 
 // sendBubbleStreamMsg implements the send bubble stream msg operation.
@@ -1346,7 +1394,7 @@ func (m bubbleREPLModel) View() string {
 
 // bubbleREPLModel.mainColumnView implements the main column view operation for the
 // bubbleREPLModel receiver.
-func (m bubbleREPLModel) mainColumnView(panelActive bool) string {
+func (m *bubbleREPLModel) mainColumnView(panelActive bool) string {
 	var b strings.Builder
 	b.WriteString(appStyle.Render(m.header()))
 	b.WriteString("\n")
@@ -1545,7 +1593,7 @@ func pixelRobotTigerLogo() string {
 }
 
 // bubbleREPLModel.historyView implements the history view operation for the bubbleREPLModel receiver.
-func (m bubbleREPLModel) historyView() string {
+func (m *bubbleREPLModel) historyView() string {
 	lines := m.historyLines()
 	visible := m.visibleHistoryLines()
 	if visible < 1 {
@@ -1565,9 +1613,44 @@ func (m bubbleREPLModel) historyView() string {
 	return strings.Join(lines[scroll:scroll+visible], "\n")
 }
 
+// bubbleREPLModel.historyLineCount returns the rendered conversation height, reusing the same
+// cache as historyView so scroll math does not render the transcript a second time.
+func (m *bubbleREPLModel) historyLineCount() int {
+	return len(m.historyLines())
+}
+
+// bubbleREPLModel.invalidateHistoryRenderCache marks cached rendered history stale.
+func (m *bubbleREPLModel) invalidateHistoryRenderCache() {
+	m.historyVersion++
+	m.historyRenderCache.Valid = false
+}
+
 // bubbleREPLModel.historyLines implements the history lines operation for the bubbleREPLModel
 // receiver.
-func (m bubbleREPLModel) historyLines() []string {
+func (m *bubbleREPLModel) historyLines() []string {
+	if m.historyRenderCache.Valid &&
+		m.historyRenderCache.Width == m.width &&
+		m.historyRenderCache.Frame == m.frame &&
+		m.historyRenderCache.ShowToolOutput == m.showToolOutput &&
+		m.historyRenderCache.Busy == m.busy &&
+		m.historyRenderCache.HistoryVersion == m.historyVersion {
+		return m.historyRenderCache.Lines
+	}
+	lines := m.renderHistoryLines()
+	m.historyRenderCache = bubbleHistoryRenderCache{
+		Valid:          true,
+		Width:          m.width,
+		Frame:          m.frame,
+		ShowToolOutput: m.showToolOutput,
+		Busy:           m.busy,
+		HistoryVersion: m.historyVersion,
+		Lines:          lines,
+	}
+	return lines
+}
+
+// bubbleREPLModel.renderHistoryLines renders the full conversation transcript.
+func (m bubbleREPLModel) renderHistoryLines() []string {
 	var lines []string
 	for i := 0; i < len(m.history); i++ {
 		entry := m.history[i]
@@ -1608,10 +1691,69 @@ func (m bubbleREPLModel) historyLines() []string {
 // bubbleREPLModel.turnSummaryAfterHistoryEntry renders optional completed-turn summary
 // content after the final history entry that belongs to the summarized turn.
 func (m bubbleREPLModel) turnSummaryAfterHistoryEntry(start, end int) string {
-	// File-artifact summary cards duplicate the final assistant/tool transcript and make the
-	// conversation's last turn noisy. Keep the final turn display focused on the assistant text,
-	// tool blocks, and explicit changed-file summaries attached to the assistant entry.
-	return ""
+	if m.busy || start < 0 || end < start || end >= len(m.history) {
+		return ""
+	}
+	if m.turnEndIndex(start) != end {
+		return ""
+	}
+	summaryStart := m.turnStartIndex(start)
+	if summaryStart < 0 || summaryStart > end {
+		return ""
+	}
+	hasTurnArtifact := false
+	for i := summaryStart; i <= end; i++ {
+		entry := m.history[i]
+		if len(entry.ChangedFiles) > 0 || len(entry.ChangedStats) > 0 || len(entry.PreviewImages) > 0 {
+			hasTurnArtifact = true
+			break
+		}
+		if entry.Role == "tool" && IsWriteTool(entry.ToolName) {
+			if path := ExtractFilePath(entry.ToolInput); path != nil {
+				hasTurnArtifact = true
+				break
+			}
+		}
+	}
+	if !hasTurnArtifact {
+		return ""
+	}
+	var summary MessageTurnSummary
+	for i := summaryStart; i <= end; i++ {
+		entry := m.history[i]
+		switch entry.Role {
+		case "assistant":
+			if entry.Streaming && entry.Finish == "" {
+				return ""
+			}
+			var blocks []ContentBlock
+			if text := strings.TrimSpace(entry.Content); text != "" {
+				blocks = append(blocks, ContentBlock{BlockType: "text", Text: text})
+			}
+			if len(blocks) > 0 {
+				summary.AssistantMessages = append(summary.AssistantMessages, AssistantMessage{Blocks: blocks})
+			}
+			summary.ChangedFiles = append(summary.ChangedFiles, entry.ChangedFiles...)
+		case "tool":
+			if entry.Running {
+				return ""
+			}
+			summary.AssistantMessages = append(summary.AssistantMessages, AssistantMessage{Blocks: []ContentBlock{{
+				BlockType: "tool_use",
+				Name:      entry.ToolName,
+				Input:     entry.ToolInput,
+			}}})
+		}
+	}
+	rendered := RenderTurnSummary(&summary)
+	var stats []changedFileSummary
+	for i := summaryStart; i <= end; i++ {
+		stats = mergeChangedFileSummaries(stats, m.history[i].ChangedStats...)
+	}
+	if len(stats) > 0 {
+		rendered = strings.TrimRight(rendered, "\n") + "\n" + strings.Join(renderChangedFilesSummary(changedFilePathsFromSummaries(stats), stats, max(20, m.width-4)), "\n") + "\n"
+	}
+	return rendered
 }
 
 // bubbleREPLModel.turnStartIndex returns the first assistant/tool entry after the user prompt
@@ -2176,9 +2318,12 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1
 	}
-	start := len([]rune(m.history[idx].Content))
+	start := m.history[idx].RevealEnd
+	if start == 0 && m.history[idx].Content != "" {
+		start = utf8.RuneCountInString(m.history[idx].Content)
+	}
 	m.history[idx].Content += delta
-	end := len([]rune(m.history[idx].Content))
+	end := start + utf8.RuneCountInString(delta)
 	m.history[idx].RevealStart = start
 	m.history[idx].RevealEnd = end
 	m.history[idx].RevealFrame = m.frame
@@ -3153,6 +3298,7 @@ func (m *bubbleREPLModel) scrollBy(delta int) {
 // bubbleREPLModel.scrollAfterHistoryChange implements the scroll after history change
 // operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollAfterHistoryChange() {
+	m.invalidateHistoryRenderCache()
 	if m.followTail {
 		m.scrollToBottom()
 		return
@@ -3163,7 +3309,7 @@ func (m *bubbleREPLModel) scrollAfterHistoryChange() {
 // bubbleREPLModel.scrollToBottom implements the scroll to bottom operation for the
 // bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollToBottom() {
-	lines := len(m.historyLines())
+	lines := m.historyLineCount()
 	visible := m.visibleHistoryLines()
 	m.scroll = lines - visible
 	if m.scroll < 0 {
@@ -3174,7 +3320,7 @@ func (m *bubbleREPLModel) scrollToBottom() {
 
 // bubbleREPLModel.clampScroll implements the clamp scroll operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) clampScroll() {
-	lines := len(m.historyLines())
+	lines := m.historyLineCount()
 	visible := m.visibleHistoryLines()
 	maxScroll := lines - visible
 	if maxScroll < 0 {
@@ -3190,8 +3336,8 @@ func (m *bubbleREPLModel) clampScroll() {
 
 // bubbleREPLModel.isScrolledToBottom implements the is scrolled to bottom operation for the
 // bubbleREPLModel receiver.
-func (m bubbleREPLModel) isScrolledToBottom() bool {
-	lines := len(m.historyLines())
+func (m *bubbleREPLModel) isScrolledToBottom() bool {
+	lines := m.historyLineCount()
 	visible := m.visibleHistoryLines()
 	maxScroll := lines - visible
 	if maxScroll < 0 {

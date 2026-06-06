@@ -165,7 +165,6 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
 	}
 	lines = append(lines, renderTurnPreviewImages(entry.PreviewImages, width)...)
-	lines = append(lines, renderChangedFilesSummary(entry.ChangedFiles, entry.ChangedStats, width)...)
 	lines = append(lines, "")
 	return lines
 }

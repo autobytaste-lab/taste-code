@@ -52,7 +52,7 @@ class _RunToolShellDetail extends StatelessWidget {
                   Text(
                     exitText,
                     style: TextStyle(
-                      color: failed ? tcRed : tcGreen,
+                      color: failed ? tcMuted : tcGreen,
                       fontSize: responsiveToolCallFontSize(context) - 1,
                       fontFamily: 'monospace',
                     ),
@@ -240,7 +240,7 @@ class _CompactToolDetail extends StatelessWidget {
             _ShortDetailLine(
               label: detail.label,
               value: detail.value,
-              color: detail.isError ? tcRed : tcMuted,
+              color: tcMuted,
             ),
           if (showArtifactLink)
             Align(

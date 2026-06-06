@@ -45,17 +45,15 @@ class _ToolRowState extends State<_ToolRow> {
     final statusColor = neutralToolDisplay
         ? palette.toolDoneText
         : failed
-            ? tcRed
+            ? tcToolDoneText
             : tool.running
                 ? tcToolRunningText
                 : tcGreen;
     final titleColor = neutralToolDisplay
         ? (tool.running ? palette.toolRunningText : palette.toolDoneText)
-        : failed
-            ? tcRed
-            : tool.running
-                ? tcToolRunningText
-                : tcToolDoneText;
+        : tool.running
+            ? tcToolRunningText
+            : tcToolDoneText;
     final success = toolLineSucceeded(tool);
     final hasDetails =
         tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;

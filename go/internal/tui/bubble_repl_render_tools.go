@@ -480,20 +480,17 @@ func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) str
 	glyphStyle := toolDoneHeaderStyle
 	nameStyle := toolDoneHeaderStyle
 	metaStyle := toolDoneMetaStyle
-	detailStyle := toolDoneDetailStyle
 	label := defaultString(summary.Phase, "Tools")
 	status := " " + summary.Status
 	if summary.Status == "running" {
 		glyphStyle = toolHeaderStyle
 		nameStyle = toolHeaderStyle
 		metaStyle = mutedStyle
-		detailStyle = toolHeaderDetailStyle
 		label = animatedToolName(label, frame, true)
 	} else if summary.Status == "error" {
 		glyphStyle = toolErrorHeaderStyle
 		nameStyle = toolErrorHeaderStyle
 		metaStyle = toolErrorHeaderStyle
-		detailStyle = toolErrorHeaderStyle
 	}
 	parts := []string{toolCountLabel(summary.Total)}
 	if summary.Running > 0 {
@@ -508,17 +505,11 @@ func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) str
 		if len(parts) > 0 {
 			line += "  ·  " + strings.Join(parts, "  ·  ")
 		}
-		if summary.Detail != "" {
-			line += "  ·  " + summary.Detail
-		}
 		return fitLine(runningToolCallRevealText(line, frame), max(1, width))
 	}
 	line = glyphStyle.Render(glyph) + " " + nameStyle.Render(label) + metaStyle.Render(status)
 	if len(parts) > 0 {
 		line += metaStyle.Render("  ·  " + strings.Join(parts, "  ·  "))
-	}
-	if summary.Detail != "" {
-		line += detailStyle.Render("  ·  " + summary.Detail)
 	}
 	return fitLine(line, max(1, width))
 }

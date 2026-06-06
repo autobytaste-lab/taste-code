@@ -526,11 +526,7 @@ class ProjectChatHistoryItem {
 }
 
 func TestGrepSearchImplementationModeDefaultsToFullResult(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "tcgrep-full-")
-	if err != nil {
-		t.Fatalf("create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := t.TempDir()
 	fops := NewFileOps(dir)
 
 	var content strings.Builder

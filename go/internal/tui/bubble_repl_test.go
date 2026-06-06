@@ -84,12 +84,12 @@ func TestBubbleREPLHidesArtifactTurnSummaryAfterCompletedTurn(t *testing.T) {
 	model.turnSummaryIndex = 1
 
 	view := stripANSI(model.View())
-	for _, want := range []string{"I wrote the guide.", "Tools done", "write guide.md"} {
+	for _, want := range []string{"I wrote the guide.", "Tools done"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should contain %q:\n%s", want, view)
 		}
 	}
-	for _, hidden := range []string{"Turn summary", "Changed   1 file", "╭─"} {
+	for _, hidden := range []string{"Tools done  ·  1 tool  ·  write guide.md"} {
 		if strings.Contains(view, hidden) {
 			t.Fatalf("final turn should hide artifact summary %q:\n%s", hidden, view)
 		}
@@ -118,10 +118,13 @@ func TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary(t 
 	model = next.(bubbleREPLModel)
 
 	view := stripANSI(model.View())
-	for _, want := range []string{"Turn completed with 1 changed file.", "file changed:", "bubble_repl.go", "+3", "-1"} {
+	for _, want := range []string{"Turn summary", "Turn completed with 1 changed file.", "file changed:", "bubble_repl.go", "+3", "-1"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should contain %q after empty changed-file turn:\n%s", want, view)
 		}
+	}
+	if got := strings.Count(view, "file changed:"); got != 1 {
+		t.Fatalf("file changed summary should render once, got %d:\n%s", got, view)
 	}
 	if strings.Contains(view, "Thinking") {
 		t.Fatalf("completed empty turn should not keep thinking placeholder:\n%s", view)
@@ -1220,9 +1223,12 @@ func TestBubbleREPLAggregateToolRowUsesAvailableWidthBeyondLegacyCap(t *testing.
 	}
 
 	view := stripANSI(renderToolLoopAggregateRow(entries, 180, 0))
-	if !strings.Contains(view, "design-agent-with-a-very-long-but-visible-name") ||
-		!strings.Contains(view, "implement-the-full-width-tool-row-rendering-regression-test") {
-		t.Fatalf("aggregate row should use available width for multiple details:\n%s", view)
+	if !strings.Contains(view, "◆ Tools done") || !strings.Contains(view, "2 tools") {
+		t.Fatalf("aggregate row should summarize tool count:\n%s", view)
+	}
+	if strings.Contains(view, "design-agent-with-a-very-long-but-visible-name") ||
+		strings.Contains(view, "implement-the-full-width-tool-row-rendering-regression-test") {
+		t.Fatalf("aggregate row should not inline individual tool details:\n%s", view)
 	}
 	if strings.Contains(view, "~") {
 		t.Fatalf("aggregate row should not use legacy 72-column detail truncation when width remains:\n%s", view)
@@ -2480,7 +2486,7 @@ func TestBubbleREPLRunningAggregateToolLoopUpdatesDetail(t *testing.T) {
 	}})
 	model = next.(bubbleREPLModel)
 	view = stripANSI(model.historyView())
-	if !strings.Contains(view, "◆ Tools running") || !strings.Contains(view, "2 tools") || !strings.Contains(view, "Executing $ go test ./...") {
+	if !strings.Contains(view, "◆ Tools running") || !strings.Contains(view, "2 tools") || !strings.Contains(view, "bash $ go test ./...") {
 		t.Fatalf("second running tool should update aggregate detail:\n%s", view)
 	}
 	if strings.Contains(view, "\n  ◆ read") || strings.Contains(view, "\n  ◆ Executing") {
@@ -2695,6 +2701,7 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
+	model.height = 80
 
 	next, _ := model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
 		ToolUseID: "todo-1",
@@ -2707,7 +2714,7 @@ func TestBubbleREPLDisplaysRunningTodoState(t *testing.T) {
 	view := model.View()
 	plain := stripANSI(view)
 	if !strings.Contains(plain, "◆ Tools running") ||
-		!strings.Contains(plain, "todo 2 tasks") ||
+		!strings.Contains(plain, "todo running 2 tasks") ||
 		!strings.Contains(plain, "◆ Implement TUI todo list  (Implementing TUI todo list)") ||
 		!strings.Contains(plain, "○ Run tests") {
 		t.Fatalf("running todo state should render independently in the collapsed tool group:\n%s", view)
@@ -2778,7 +2785,7 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 
 	view := model.View()
 	plain := stripANSI(view)
-	if !strings.Contains(plain, "◆ Tools running") || !strings.Contains(plain, "Executing $ ls -la") || strings.Contains(plain, "\n  ◆ Executing") {
+	if !strings.Contains(plain, "◆ Tools running") || !strings.Contains(plain, "bash $ ls -la") || strings.Contains(plain, "\n  ◆ Executing") {
 		t.Fatalf("running tool block should be visible as aggregate single line:\n%s", view)
 	}
 	if !strings.Contains(view, "● I will inspect the workspace.") {

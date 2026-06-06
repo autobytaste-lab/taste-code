@@ -530,7 +530,7 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 	// Build glob filter if specified
 	var globFilter glob.Glob
 	if input.Glob != nil && *input.Glob != "" {
-		gf, err2 := glob.Compile(*input.Glob)
+		gf, err2 := glob.Compile(filepath.ToSlash(filepath.Clean(*input.Glob)))
 		if err2 != nil {
 			return nil, fmt.Errorf("invalid glob pattern: %w", err2)
 		}
@@ -793,31 +793,32 @@ func (f *FileOps) isBinaryFile(path string) bool {
 
 // resolvePath resolves a relative path against the base directory with safety checks.
 func (f *FileOps) resolvePath(path string) (string, error) {
+	base := filepath.Clean(f.baseDir)
 	if filepath.IsAbs(path) {
 		abs := canonicalizePathForBoundary(filepath.Clean(path))
-		if !strings.HasPrefix(abs, f.baseDir+"/") && abs != f.baseDir {
+		if !pathWithinBase(abs, base) {
 			return "", fmt.Errorf("path outside workspace: %s", path)
 		}
 		return abs, nil
 	}
 
-	rel := filepath.Clean(filepath.Join(f.baseDir, path))
+	rel := filepath.Clean(filepath.Join(base, path))
 	if strings.Contains(path, "..") {
 		return "", fmt.Errorf("path traversal not allowed: %s", path)
 	}
 
-	if !strings.HasPrefix(rel, f.baseDir+"/") && rel != f.baseDir {
+	if !pathWithinBase(rel, base) {
 		return "", fmt.Errorf("path outside workspace: %s", path)
 	}
 
-	// Canonicalize to resolve symlinks and verify the resolved path stays in workspace
+	// Canonicalize to resolve symlinks and verify the resolved path stays in workspace.
 	canonical, err := filepath.EvalSymlinks(rel)
 	if err != nil {
-		// If canonicalization fails (e.g., file doesn't exist), use the clean relative path
+		// If canonicalization fails (e.g., file does not exist), use the clean relative path.
 		return rel, nil
 	}
 
-	if !strings.HasPrefix(canonical, f.baseDir+"/") && canonical != f.baseDir {
+	if !pathWithinBase(canonical, base) {
 		return "", fmt.Errorf("path outside workspace: %s", path)
 	}
 
@@ -901,6 +902,10 @@ func resolveMissingPathWithinBase(path, base string) (string, error) {
 func pathWithinBase(path, base string) bool {
 	cleanPath := filepath.Clean(path)
 	cleanBase := filepath.Clean(base)
+	if runtime.GOOS == "windows" {
+		cleanPath = strings.ToLower(cleanPath)
+		cleanBase = strings.ToLower(cleanBase)
+	}
 	if cleanPath == cleanBase {
 		return true
 	}
@@ -1549,7 +1554,7 @@ func renderLineRanges(path string, lines []string, ranges []lineRange, lineNumbe
 
 // globSinglePattern matches a single glob pattern against the base directory.
 func (f *FileOps) globSinglePattern(baseDir, pattern string) ([]string, error) {
-	relPattern := strings.TrimPrefix(filepath.Clean(pattern), "/")
+	relPattern := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(pattern)), "/")
 
 	matches, err := doublestar.Glob(os.DirFS(baseDir), relPattern)
 	if err != nil {
