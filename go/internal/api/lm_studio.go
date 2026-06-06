@@ -63,15 +63,16 @@ func lmStudioBaseURLEnvValue() string {
 // the Client receiver.
 func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, opts SendOptions, model string, maxTokens int, stream bool) ([]byte, error) {
 	wireModel := stripRoutingPrefix(model)
+	input := lmStudioChatInput(messages)
 	payload := map[string]interface{}{
 		"model":             wireModel,
-		"input":             lmStudioChatInput(messages),
+		"input":             input,
 		"stream":            stream,
 		"store":             false,
 		"max_output_tokens": maxTokens,
 	}
-	if strings.TrimSpace(opts.SystemPrompt) != "" {
-		payload["system_prompt"] = opts.SystemPrompt
+	if strings.TrimSpace(opts.SystemPrompt) != "" || lmStudioInputIsLatestUserQuery(messages, input) {
+		payload["system_prompt"] = lmStudioSystemPromptWithPriorTranscript(opts.SystemPrompt, messages, input)
 	}
 	if opts.Temperature != nil {
 		payload["temperature"] = *opts.Temperature
@@ -111,7 +112,7 @@ func normalizeLMStudioReasoning(value string) string {
 
 // lmStudioChatInput implements the lm studio chat input operation.
 func lmStudioChatInput(messages []types.ConversationMessage) interface{} {
-	if text, ok := lmStudioSingleUserTextInput(messages); ok {
+	if text, ok := lmStudioLatestUserTextInput(messages); ok {
 		return text
 	}
 	items := make([]map[string]interface{}, 0, len(messages)+1)
@@ -128,17 +129,63 @@ func lmStudioChatInput(messages []types.ConversationMessage) interface{} {
 	return items
 }
 
-// lmStudioSingleUserTextInput implements the lm studio single user text input operation.
-func lmStudioSingleUserTextInput(messages []types.ConversationMessage) (string, bool) {
-	if len(messages) != 1 || messages[0].Role != types.MessageRoleUser || blocksHaveAttachments(messages[0].Blocks) {
+// lmStudioLatestUserTextInput returns the latest user text as the provider's
+// actual input. Native LM Studio prompt templates commonly derive the current
+// query from the top-level input. Sending the whole transcript as input after a
+// completed turn can make those templates fail with "No user query found in
+// messages", even though the transcript contains User: lines.
+func lmStudioLatestUserTextInput(messages []types.ConversationMessage) (string, bool) {
+	if len(messages) == 0 {
 		return "", false
 	}
-	for _, block := range messages[0].Blocks {
+	last := messages[len(messages)-1]
+	if last.Role != types.MessageRoleUser || blocksHaveAttachments(last.Blocks) {
+		return "", false
+	}
+	for _, block := range last.Blocks {
 		if block.Type != "text" {
 			return "", false
 		}
 	}
-	return textFromBlocks(messages[0].Blocks), true
+	text := strings.TrimSpace(textFromBlocks(last.Blocks))
+	if text == "" {
+		return "", false
+	}
+	return textFromBlocks(last.Blocks), true
+}
+
+func lmStudioInputIsLatestUserQuery(messages []types.ConversationMessage, input interface{}) bool {
+	if len(messages) <= 1 {
+		return false
+	}
+	text, ok := input.(string)
+	if !ok || strings.TrimSpace(text) == "" {
+		return false
+	}
+	latest, ok := lmStudioLatestUserTextInput(messages)
+	return ok && text == latest
+}
+
+func lmStudioSystemPromptWithPriorTranscript(systemPrompt string, messages []types.ConversationMessage, input interface{}) string {
+	parts := make([]string, 0, 2)
+	if trimmed := strings.TrimSpace(systemPrompt); trimmed != "" {
+		parts = append(parts, trimmed)
+	}
+	if lmStudioInputIsLatestUserQuery(messages, input) {
+		prior := lmStudioTranscript(messages[:len(messages)-1])
+		if strings.TrimSpace(prior) != "" {
+			parts = append(parts, "Prior conversation context:\n"+prior)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// lmStudioSingleUserTextInput implements the lm studio single user text input operation.
+func lmStudioSingleUserTextInput(messages []types.ConversationMessage) (string, bool) {
+	if len(messages) != 1 {
+		return "", false
+	}
+	return lmStudioLatestUserTextInput(messages)
 }
 
 // lmStudioTranscript implements the lm studio transcript operation.

@@ -516,10 +516,10 @@ func TestBubbleREPLRunningRevealPalette(t *testing.T) {
 // ansi sequences as zero width.
 func TestFitLineCountsANSISequencesAsZeroWidth(t *testing.T) {
 	styledThinking := animatedPhaseLabel("Thinking", 3)
-	if visible := stripANSI(fitLine("  "+styledThinking, 10)); visible != "  Thinking" {
+	if visible := stripANSI(fitLine("  "+styledThinking, 12)); visible != "  * Thinking" {
 		t.Fatalf("fitLine should preserve full visible thinking label, got %q", visible)
 	}
-	if visible := stripANSI(fitLine("  "+styledThinking+" extra", 12)); visible != "  Thinking ~" {
+	if visible := stripANSI(fitLine("  "+styledThinking+" extra", 14)); visible != "  * Thinking ~" {
 		t.Fatalf("fitLine should truncate by visible width after full label, got %q", visible)
 	}
 }

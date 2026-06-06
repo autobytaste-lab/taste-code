@@ -120,6 +120,36 @@ func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
 	}
 }
 
+func TestClientBuildsNativeLMStudioChatRequestKeepsLatestUserAsInput(t *testing.T) {
+	client := newNativeLMStudioTestClient(t, "http://localhost:1234")
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{
+		types.NewUserText("first question"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first answer")}),
+		types.NewUserText("next question"),
+	}, SendOptions{SystemPrompt: "You are helpful", MaxTokens: 32}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if req["input"] != "next question" {
+		t.Fatalf("input = %#v, want latest user query; body=%s", req["input"], body)
+	}
+	systemPrompt, _ := req["system_prompt"].(string)
+	if !strings.Contains(systemPrompt, "You are helpful") || !strings.Contains(systemPrompt, "Prior conversation context:") {
+		t.Fatalf("system_prompt missing base prompt or prior context: %#v", systemPrompt)
+	}
+	if !strings.Contains(systemPrompt, "User: first question") || !strings.Contains(systemPrompt, "Assistant: first answer") {
+		t.Fatalf("system_prompt missing prior transcript: %#v", systemPrompt)
+	}
+	if strings.Contains(systemPrompt, "next question") {
+		t.Fatalf("system_prompt should not duplicate current query: %#v", systemPrompt)
+	}
+}
+
 // TestClientBuildsNativeLMStudioChatRequestWithTools verifies the behavior covered by client
 // builds native lm studio chat request with tools.
 func TestClientBuildsNativeLMStudioChatRequestWithTools(t *testing.T) {

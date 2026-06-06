@@ -1369,7 +1369,11 @@ func animatedPhaseLabel(phase string, frame int) string {
 	if phase == "" {
 		phase = "Thinking"
 	}
-	return revealText(phase, frame, runningRevealPalette())
+	label := revealText(phase, frame, runningRevealPalette())
+	if strings.EqualFold(phase, "Thinking") {
+		return revealText("*", frame, runningRevealPalette()) + " " + label
+	}
+	return label
 }
 
 // toolPhaseLabel implements the tool phase label operation.
