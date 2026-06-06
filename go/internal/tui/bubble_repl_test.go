@@ -118,7 +118,7 @@ func TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary(t 
 	model = next.(bubbleREPLModel)
 
 	view := stripANSI(model.View())
-	for _, want := range []string{"Turn summary", "Turn completed with 1 changed file.", "file changed:", "bubble_repl.go", "+3", "-1"} {
+	for _, want := range []string{"Turn completed with 1 changed file.", "file changed:", "bubble_repl.go", "+3", "-1"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should contain %q after empty changed-file turn:\n%s", want, view)
 		}
@@ -3959,9 +3959,9 @@ func TestFitViewportDefaultsInvalidSize(t *testing.T) {
 	}
 }
 
-// TestBubbleREPLBrowserPreviewRendersOnceInTurnSummaryNotToolRow verifies the behavior covered
-// by bubble repl browser preview renders once in turn summary not tool row.
-func TestBubbleREPLBrowserPreviewRendersOnceInTurnSummaryNotToolRow(t *testing.T) {
+// TestBubbleREPLBrowserPreviewDoesNotRenderTurnSummaryBlock verifies browser screenshots do not
+// reintroduce the removed turn-summary preview block.
+func TestBubbleREPLBrowserPreviewDoesNotRenderTurnSummaryBlock(t *testing.T) {
 	pngPath := filepath.Join(t.TempDir(), "browser-preview.png")
 	if err := os.WriteFile(pngPath, []byte{
 		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -4001,13 +4001,9 @@ func TestBubbleREPLBrowserPreviewRendersOnceInTurnSummaryNotToolRow(t *testing.T
 	model = applyBubbleTestCmd(t, model, cmd)
 
 	view := stripANSI(model.View())
-	if got := strings.Count(view, "browser preview:"); got != 1 {
-		t.Fatalf("browser preview should render once in turn summary, got %d:\n%s", got, view)
-	}
-	if got := strings.Count(view, "image asset: "); got != 1 {
-		t.Fatalf("image asset should render once in turn summary, got %d:\n%s", got, view)
-	}
-	if strings.Contains(view, "screenshot captured") {
-		t.Fatalf("browser screenshot preview should not render in tool result row:\n%s", view)
+	for _, hidden := range []string{"Turn summary", "browser preview:", "image asset: ", "screenshot captured"} {
+		if strings.Contains(view, hidden) {
+			t.Fatalf("removed turn-summary block should not render %q:\n%s", hidden, view)
+		}
 	}
 }

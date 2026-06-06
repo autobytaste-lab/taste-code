@@ -1718,42 +1718,14 @@ func (m bubbleREPLModel) turnSummaryAfterHistoryEntry(start, end int) string {
 	if !hasTurnArtifact {
 		return ""
 	}
-	var summary MessageTurnSummary
-	for i := summaryStart; i <= end; i++ {
-		entry := m.history[i]
-		switch entry.Role {
-		case "assistant":
-			if entry.Streaming && entry.Finish == "" {
-				return ""
-			}
-			var blocks []ContentBlock
-			if text := strings.TrimSpace(entry.Content); text != "" {
-				blocks = append(blocks, ContentBlock{BlockType: "text", Text: text})
-			}
-			if len(blocks) > 0 {
-				summary.AssistantMessages = append(summary.AssistantMessages, AssistantMessage{Blocks: blocks})
-			}
-			summary.ChangedFiles = append(summary.ChangedFiles, entry.ChangedFiles...)
-		case "tool":
-			if entry.Running {
-				return ""
-			}
-			summary.AssistantMessages = append(summary.AssistantMessages, AssistantMessage{Blocks: []ContentBlock{{
-				BlockType: "tool_use",
-				Name:      entry.ToolName,
-				Input:     entry.ToolInput,
-			}}})
-		}
-	}
-	rendered := RenderTurnSummary(&summary)
 	var stats []changedFileSummary
 	for i := summaryStart; i <= end; i++ {
 		stats = mergeChangedFileSummaries(stats, m.history[i].ChangedStats...)
 	}
-	if len(stats) > 0 {
-		rendered = strings.TrimRight(rendered, "\n") + "\n" + strings.Join(renderChangedFilesSummary(changedFilePathsFromSummaries(stats), stats, max(20, m.width-4)), "\n") + "\n"
+	if len(stats) == 0 {
+		return ""
 	}
-	return rendered
+	return strings.Join(renderChangedFilesSummary(changedFilePathsFromSummaries(stats), stats, max(20, m.width-4)), "\n") + "\n"
 }
 
 // bubbleREPLModel.turnStartIndex returns the first assistant/tool entry after the user prompt
