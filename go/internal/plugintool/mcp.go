@@ -3,6 +3,8 @@ package plugintool
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/plugin"
 )
 
 type MCPServerSpec struct {
@@ -58,6 +60,7 @@ func MCPSetupPayload(root string, spec MCPServerSpec) MCPSetup {
 }
 
 func commandPath(root, command string) string {
+	command = plugin.ExpandPluginCommandPlaceholders(command)
 	if filepath.IsAbs(command) {
 		return command
 	}

@@ -135,14 +135,14 @@
           }
         }
       },
-      "command": "./bin/superpower-tool",
+      "command": "./bin/${platform}/superpower-tool",
       "requiredPermission": "workspace-write"
     }
   ],
   "mcpServers": {
     "superpower-skills-mcp": {
       "transport": "stdio",
-      "command": "./bin/tastecode-superpower-skills-mcp",
+      "command": "./bin/${platform}/tastecode-superpower-skills-mcp",
       "args": [],
       "stdio_framing": "line",
       "smokeTests": [

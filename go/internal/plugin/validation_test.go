@@ -8,6 +8,53 @@ import (
 	"testing"
 )
 
+func TestValidateBundleExpandsPlatformCommandPlaceholders(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin", PluginCommandPlatform())
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "demo-tool"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"manifestVersion":2,"name":"platform-demo","version":"1.0.0","description":"demo plugin","permissions":["execute"],"tools":[{"name":"demo","description":"demo","inputSchema":{"type":"object"},"command":"./bin/${platform}/demo-tool"}]}`
+	if err := os.WriteFile(filepath.Join(root, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result := ValidateBundle(root)
+	if result.HasErrors() {
+		t.Fatalf("expected platform placeholder command to validate, got %#v", result.Diagnostics)
+	}
+}
+
+func TestPluginManagerResolvesPlatformCommandPlaceholders(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin", PluginCommandPlatform())
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	toolPath := filepath.Join(binDir, "demo-tool")
+	if err := os.WriteFile(toolPath, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"manifestVersion":2,"name":"platform-demo","version":"1.0.0","description":"demo plugin","permissions":["execute"],"defaultEnabled":true,"tools":[{"name":"demo","description":"demo","inputSchema":{"type":"object"},"command":"./bin/${platform}/demo-tool"}]}`
+	if err := os.WriteFile(filepath.Join(root, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+	pm := NewPluginManagerWithConfig(&ManagerConfig{})
+	registered, failure := pm.loadPluginDirectoryLocked(root, Bundled)
+	if failure != nil {
+		t.Fatalf("load plugin: %v", failure.Err)
+	}
+	if len(registered.Tools) != 1 {
+		t.Fatalf("tool count = %d", len(registered.Tools))
+	}
+	wantCommand := "./bin/" + PluginCommandPlatform() + "/demo-tool"
+	if registered.Tools[0].Command != wantCommand {
+		t.Fatalf("command = %q, want %q", registered.Tools[0].Command, wantCommand)
+	}
+}
+
 func TestPluginManifestMissingManifestVersionIsV1(t *testing.T) {
 	var manifest PluginManifest
 	if err := json.Unmarshal([]byte(`{"name":"legacy","version":"1.0.0","description":"legacy plugin"}`), &manifest); err != nil {

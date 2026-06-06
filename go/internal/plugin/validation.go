@@ -264,7 +264,7 @@ func diagnosticCodeForCommandError(err error) string {
 }
 
 func validateCommandPath(root, command string, allowLiteral bool) error {
-	command = strings.TrimSpace(command)
+	command = ExpandPluginCommandPlaceholders(strings.TrimSpace(command))
 	if command == "" {
 		return commandPathError{code: "command_required", msg: "command is required"}
 	}
