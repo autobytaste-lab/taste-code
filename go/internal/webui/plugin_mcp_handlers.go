@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -993,27 +994,71 @@ func (s *Server) handleMcpOAuthCallback(w http.ResponseWriter, r *http.Request) 
 // Server.handleTikTokMCPOAuthCallback displays the authorization code/state for
 // the TikTok plugin-owned OAuth flow. The plugin handles code exchange through
 // tiktok_exchange_code after the user returns to the desktop setup dialog.
+var tiktokMCPOAuthCallbacks = struct {
+	sync.Mutex
+	byState map[string]tiktokMCPOAuthCallbackResponse
+}{byState: map[string]tiktokMCPOAuthCallbackResponse{}}
+
 func (s *Server) handleTikTokMCPOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
 	query := r.URL.Query()
+	state := strings.TrimSpace(query.Get("state"))
 	if oauthError := strings.TrimSpace(query.Get("error")); oauthError != "" {
 		description := strings.TrimSpace(query.Get("error_description"))
 		if description == "" {
 			description = oauthError
 		}
+		if state != "" {
+			storeTikTokMCPOAuthCallback(tiktokMCPOAuthCallbackResponse{Received: true, State: state, Error: oauthError, Message: description})
+		}
 		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "TikTok login failed", description)
 		return
 	}
 	code := strings.TrimSpace(query.Get("code"))
-	state := strings.TrimSpace(query.Get("state"))
 	if code == "" || state == "" {
 		writeMcpOAuthCallbackHTML(w, http.StatusBadRequest, "TikTok login failed", "The TikTok redirect did not include both code and state.")
 		return
 	}
-	writeMcpOAuthCallbackHTML(w, http.StatusOK, "TikTok login code received", "Return to TasteCode. Paste this browser URL into the TikTok login dialog.")
+	storeTikTokMCPOAuthCallback(tiktokMCPOAuthCallbackResponse{Received: true, Code: code, State: state})
+	writeMcpOAuthCallbackHTML(w, http.StatusOK, "TikTok login complete", "TasteCode received the TikTok authorization code. You can return to TasteCode; login will finish automatically.")
+}
+
+func (s *Server) handleTikTokMCPOAuthCallbackPending(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	state := strings.TrimSpace(r.URL.Query().Get("state"))
+	if state == "" {
+		writeAPIError(w, http.StatusBadRequest, APIError{Code: "missing_state", Message: "OAuth state is required."})
+		return
+	}
+	tiktokMCPOAuthCallbacks.Lock()
+	callback, ok := tiktokMCPOAuthCallbacks.byState[state]
+	if ok && strings.TrimSpace(r.URL.Query().Get("consume")) != "false" {
+		delete(tiktokMCPOAuthCallbacks.byState, state)
+	}
+	tiktokMCPOAuthCallbacks.Unlock()
+	if !ok {
+		writeJSON(w, http.StatusOK, tiktokMCPOAuthCallbackResponse{Received: false, State: state})
+		return
+	}
+	writeJSON(w, http.StatusOK, callback)
+}
+
+func storeTikTokMCPOAuthCallback(callback tiktokMCPOAuthCallbackResponse) {
+	state := strings.TrimSpace(callback.State)
+	if state == "" {
+		return
+	}
+	callback.Received = true
+	callback.State = state
+	tiktokMCPOAuthCallbacks.Lock()
+	tiktokMCPOAuthCallbacks.byState[state] = callback
+	tiktokMCPOAuthCallbacks.Unlock()
 }
 
 // Server.reconnectMcpServerAfterOAuth implements the reconnect mcp server after o auth

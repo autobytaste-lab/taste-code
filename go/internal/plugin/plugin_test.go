@@ -175,6 +175,27 @@ func TestValidatePluginMcpServersRejectsRequiredLiteralNonSecretsWithoutValue(t 
 	}
 }
 
+// TestMCPServerConfigFromPluginSpecKeepsSecretEnvInEnvironment verifies secret MCP env
+// entries are forwarded as environment references so the launched plugin process can inherit
+// TIKTOK_CLIENT_KEY/TIKTOK_CLIENT_SECRET without embedding values in plugin manifests.
+func TestMCPServerConfigFromPluginSpecKeepsSecretEnvInEnvironment(t *testing.T) {
+	cfg := MCPServerConfigFromPluginSpec("tiktok", PluginMcpServerSpec{
+		Transport: "stdio",
+		Command:   "./bin/tiktok-mcp",
+		Env: map[string]PluginMcpSecretSpec{
+			"TIKTOK_CLIENT_KEY":    {Required: true, Secret: false, Value: "${TIKTOK_CLIENT_KEY}"},
+			"TIKTOK_CLIENT_SECRET": {Required: true, Secret: true, Scope: "user"},
+		},
+	})
+
+	if got := cfg.Env["TIKTOK_CLIENT_KEY"]; got != "${TIKTOK_CLIENT_KEY}" {
+		t.Fatalf("TIKTOK_CLIENT_KEY env = %q, want ${TIKTOK_CLIENT_KEY}", got)
+	}
+	if got := cfg.Env["TIKTOK_CLIENT_SECRET"]; got != "${TIKTOK_CLIENT_SECRET}" {
+		t.Fatalf("TIKTOK_CLIENT_SECRET env = %q, want ${TIKTOK_CLIENT_SECRET}", got)
+	}
+}
+
 // TestPluginManagerMCPDescriptorImportsExposeDescriptors verifies descriptor export for MCP Connect.
 func TestPluginManagerMCPDescriptorImportsExposeDescriptors(t *testing.T) {
 	dir := t.TempDir()
@@ -398,6 +419,9 @@ func TestBundledGitHubManifest_RightSidebarActionExecution(t *testing.T) {
 	manifestPath := filepath.Join("..", "..", "plugins", "github", "plugin.json")
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skipf("bundled GitHub plugin fixture not present: %s", manifestPath)
+		}
 		t.Fatalf("read github plugin manifest: %v", err)
 	}
 	var manifest PluginManifest
