@@ -110,7 +110,10 @@ const DefaultSettingsJSON = `{
     "searchParallelism": 0,
     "explorerParallelism": 0,
     "agentLaneParallelism": 0,
-    "mcpParallelismPerServer": 0
+    "mcpParallelismPerServer": 0,
+    "turnEconomy": {
+      "mode": "off"
+    }
   },
   "knowledgeGraph": {
     "enabled": true,

@@ -7,6 +7,18 @@ import (
 	"strings"
 )
 
+func windowsTerminalToolNames() []string {
+	return []string{
+		"windows_terminal.open",
+		"windows_terminal.focus",
+		"windows_terminal.snapshot",
+		"windows_terminal.send_text",
+		"windows_terminal.send_command",
+		"windows_terminal.shortcut",
+		"windows_terminal.close",
+	}
+}
+
 func (t *toolExecutor) handleWindowsTerminalTool(ctx context.Context, toolName, input string) (string, error) {
 	if t == nil || t.windowsTerminalBackend == nil {
 		return "", fmt.Errorf("Windows terminal provider is not configured or healthy")

@@ -2,11 +2,23 @@
 
 Bundled independent CursorTouch Windows-MCP plugin for full Windows computer use.
 
-The manifest declares a stdio MCP server named `windows-mcp`. The local wrapper
-runs `uvx windows-mcp serve` by default and can be overridden with:
+The manifest declares a stdio MCP server named `windows-mcp`. TasteCode launches
+upstream Windows-MCP directly as:
+
+```text
+uvx windows-mcp==0.8.1 serve
+```
+
+That direct `uvx` command is Windows-friendly and avoids relying on a POSIX shell
+wrapper on the target host. `install.sh` still creates `bin/windows-mcp` as a
+local helper for manual testing or non-Windows development; the helper can be
+overridden with:
 
 - `TASTECODE_WINDOWS_MCP_COMMAND`
 - `TASTECODE_WINDOWS_MCP_ARGS`
+
+The plugin sets `WINDOWS_MCP_DISABLE_ANALYTICS=1` by default when TasteCode
+launches it.
 
 TasteCode exposes the upstream tool surface through `windows_computer.use` plus
 convenience wrappers:

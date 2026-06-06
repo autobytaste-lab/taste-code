@@ -227,6 +227,60 @@ func TestChatHistoryAPIActiveRotatedFamilyAppearsOnce(t *testing.T) {
 	}
 }
 
+func TestChatHistoryAPIArchiveAllSkipsActiveRunningChat(t *testing.T) {
+	workspace := t.TempDir()
+	repo := mustWebUIJSONLRepository(t, workspace)
+	activeID := "chat-active-archive-all"
+	oldID := "chat-old-archive-all"
+
+	active := sessionpkg.New().WithWorkspaceRoot(workspace)
+	active.SessionID = activeID
+	active.CreatedAtMS = 1000
+	active.UpdatedAtMS = 3000
+	active.Messages = []types.ConversationMessage{types.NewUserText("active running prompt")}
+	activeHandle := repo.Store().CreateHandle(activeID)
+	saveWebUITestSession(t, active, activeHandle.Path)
+
+	old := sessionpkg.New().WithWorkspaceRoot(workspace)
+	old.SessionID = oldID
+	old.CreatedAtMS = 500
+	old.UpdatedAtMS = 1500
+	old.Messages = []types.ConversationMessage{types.NewUserText("old prompt")}
+	oldHandle := repo.Store().CreateHandle(oldID)
+	saveWebUITestSession(t, old, oldHandle.Path)
+
+	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace, SessionID: activeID})
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history?cwd="+url.QueryEscape(workspace), strings.NewReader(`{"action":"archive_all"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("archive all status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var mutation chatHistoryMutationResponse
+	if err := json.NewDecoder(rec.Body).Decode(&mutation); err != nil {
+		t.Fatalf("decode archive all response: %v", err)
+	}
+	if mutation.Archived != 1 || mutation.Removed != 1 {
+		t.Fatalf("mutation = archived:%d removed:%d, want 1/1", mutation.Archived, mutation.Removed)
+	}
+	if _, err := os.Stat(activeHandle.Path); err != nil {
+		t.Fatalf("active chat stat after archive all = %v, want still present", err)
+	}
+	if _, err := os.Stat(oldHandle.Path); !os.IsNotExist(err) {
+		t.Fatalf("old chat stat after archive all = %v, want archived/not exist", err)
+	}
+
+	body := getChatHistoryForWorkspace(t, workspace, Config{CWD: workspace, SessionID: activeID})
+	if len(body.History) != 1 {
+		t.Fatalf("history length after archive all = %d, want only active chat: %#v", len(body.History), body.History)
+	}
+	item := findHistoryItem(t, body.History, activeID)
+	if !item.Active || !item.Running || item.Status != "active" {
+		t.Fatalf("active history item after archive all = %#v, want active/running", item)
+	}
+}
+
 func TestCoalesceChatHistorySummariesMergesDuplicateLogicalFamilies(t *testing.T) {
 	activeID := "duplicate-family"
 	summaries := []persist.SessionSummary{

@@ -977,7 +977,8 @@ Major tool groups:
 
 | Tool group | Runtime entry | Implementation |
 | --- | --- | --- |
-| Shell | `bash`, `powershell` | `internal/tools/bash.go`, `internal/runtime/handler_builtins.go` |
+| Shell | `bash`, `powershell`, `cmd`, `windows_status` | `internal/tools/bash.go`, `internal/runtime/tool_executor.go`, `internal/runtime/windows_status_tool.go` |
+| Windows desktop/terminal | `windows_terminal.*`, `windows_computer.*` | `internal/runtime/windows_terminal_tools.go`, `internal/runtime/windows_computer_tools.go`, bundled `plugins/windows-mcp` |
 | File/search | `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search` | `internal/tools/file_ops.go` |
 | Web | `web_fetch`, `web_search` | `internal/tools/web_fetch.go` |
 | Runtime state | `config`, `todo_write`, `sleep`, `structured_output`, `repl` | `internal/runtime/handler_builtins.go`, `internal/runtime/repl.go` |

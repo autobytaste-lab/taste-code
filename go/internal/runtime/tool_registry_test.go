@@ -18,7 +18,7 @@ func TestGlobalToolRegistryBuiltinNames(t *testing.T) {
 	for _, d := range defs {
 		nameSet[d.Name] = struct{}{}
 	}
-	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "rg", "video", "codebase_explore"} {
+	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "rg", "video", "codebase_explore", "cmd", "windows_status"} {
 		if _, ok := nameSet[expected]; !ok {
 			t.Errorf("missing expected tool: %s", expected)
 		}
@@ -433,11 +433,14 @@ func TestHostCompatibleToolNameForGOOSSelectsShellTools(t *testing.T) {
 		compatible bool
 	}{
 		{goos: "windows", name: "powershell", compatible: true},
+		{goos: "windows", name: "cmd", compatible: true},
 		{goos: "windows", name: "bash", compatible: false},
 		{goos: "darwin", name: "bash", compatible: true},
 		{goos: "darwin", name: "powershell", compatible: false},
+		{goos: "darwin", name: "cmd", compatible: false},
 		{goos: "linux", name: "bash", compatible: true},
 		{goos: "linux", name: "powershell", compatible: false},
+		{goos: "linux", name: "cmd", compatible: false},
 		{goos: "darwin", name: "macos_open", compatible: true},
 		{goos: "linux", name: "macos_open", compatible: false},
 		{goos: "windows", name: "read_file", compatible: true},
@@ -504,5 +507,8 @@ func TestWindowsTerminalPermissionRequirements(t *testing.T) {
 		if got := policy.RequiredModeFor(name); got != PermissionDangerFull {
 			t.Fatalf("%s permission = %s; want danger_full_access", name, got)
 		}
+	}
+	if got := policy.RequiredModeFor("windows_status"); got != PermissionReadOnly {
+		t.Fatalf("windows_status permission = %s; want readonly", got)
 	}
 }

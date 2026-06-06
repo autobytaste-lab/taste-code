@@ -566,6 +566,10 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleReplBuiltin(input)
 	case "powershell":
 		return handlePowershellBuiltin(input)
+	case "cmd":
+		return handleCmdBuiltin(input)
+	case "windows_status":
+		return handleWindowsStatusBuiltin(input)
 	case "macos_system_profiler":
 		return handleMacOSSystemProfilerBuiltin(input)
 	case "macos_spotlight_search":

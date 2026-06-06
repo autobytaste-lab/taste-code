@@ -1280,6 +1280,9 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 0 {
 		t.Errorf("default httpClient.timeoutMs = %d, want 0", cfg.FeatureConfig.HTTPClient.TimeoutMS)
 	}
+	if cfg.FeatureConfig.Performance.TurnEconomy.Mode != "off" {
+		t.Errorf("default performance.turnEconomy.mode = %q, want off", cfg.FeatureConfig.Performance.TurnEconomy.Mode)
+	}
 	if cfg.FeatureConfig.PermissionMode == nil || *cfg.FeatureConfig.PermissionMode != PermissionDangerFullAccess {
 		t.Fatalf("default permissionMode = %v, want danger-full-access", cfg.FeatureConfig.PermissionMode)
 	}

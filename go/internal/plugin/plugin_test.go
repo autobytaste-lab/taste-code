@@ -1529,8 +1529,11 @@ func TestBundledWindowsMCPPluginDiscoveryImportAndRuntimeConfig(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected mcpServers.windows-mcp declaration: %#v", windows.McpServers)
 	}
-	if server.Transport != "stdio" || server.Command != "./bin/windows-mcp" || server.StdioFraming != "line" {
+	if server.Transport != "stdio" || server.Command != "uvx" || server.StdioFraming != "line" {
 		t.Fatalf("unexpected Windows MCP server declaration: %+v", server)
+	}
+	if len(server.Args) != 2 || server.Args[0] != "windows-mcp==0.8.1" || server.Args[1] != "serve" {
+		t.Fatalf("unexpected Windows MCP server args: %+v", server.Args)
 	}
 	if len(server.SmokeTests) < 2 || server.SmokeTests[0].Tool != "Snapshot" || server.SmokeTests[1].Tool != "Screenshot" {
 		t.Fatalf("unexpected Windows MCP smoke tests: %+v", server.SmokeTests)
@@ -1569,9 +1572,61 @@ func TestBundledWindowsMCPPluginDiscoveryImportAndRuntimeConfig(t *testing.T) {
 	if len(configs) != 1 {
 		t.Fatalf("len(active configs) = %d", len(configs))
 	}
-	expectedCommand := filepath.Join(pluginRoot, "bin", "windows-mcp")
-	if configs[0].Name != "tastecode-plugin-windows-mcp-windows-mcp" || configs[0].Command != expectedCommand || configs[0].Transport != "stdio" {
-		t.Fatalf("runtime config = %+v, want command %q over stdio", configs[0], expectedCommand)
+	if configs[0].Name != "tastecode-plugin-windows-mcp-windows-mcp" || configs[0].Command != "uvx" || configs[0].Transport != "stdio" {
+		t.Fatalf("runtime config = %+v, want uvx over stdio", configs[0])
+	}
+	if len(configs[0].Args) != 2 || configs[0].Args[0] != "windows-mcp==0.8.1" || configs[0].Args[1] != "serve" {
+		t.Fatalf("runtime config args = %+v, want [windows-mcp==0.8.1 serve]", configs[0].Args)
+	}
+}
+
+func TestBundledSSHOpenSSHPluginDiscovery(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	bundledRoot := filepath.Join(repoRoot, "plugins")
+	pluginRoot := filepath.Join(bundledRoot, "ssh-openssh")
+	if _, err := os.Stat(filepath.Join(pluginRoot, "plugin.json")); err != nil {
+		t.Fatalf("expected bundled SSH OpenSSH plugin fixture: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(pluginRoot, "install.sh")); err != nil {
+		t.Fatalf("expected SSH OpenSSH install script: %v", err)
+	}
+
+	pm := NewPluginManagerWithConfig(&ManagerConfig{
+		BundledRoot:    bundledRoot,
+		EnabledPlugins: map[string]bool{"ssh-openssh@bundled": true},
+	})
+	plugins, failures := pm.DiscoverConfigured()
+	for _, failure := range failures {
+		if strings.Contains(failure.PluginRoot, string(filepath.Separator)+"ssh-openssh") {
+			t.Fatalf("SSH OpenSSH plugin failed to load: %v", failure.Err)
+		}
+	}
+
+	var sshPlugin *RegisteredPlugin
+	for _, plugin := range plugins {
+		if plugin.Metadata.ID == "ssh-openssh@bundled" {
+			sshPlugin = plugin
+			break
+		}
+	}
+	if sshPlugin == nil {
+		t.Fatalf("SSH OpenSSH plugin not discovered in %#v", plugins)
+	}
+	if sshPlugin.Metadata.Name != "SSH OpenSSH" || sshPlugin.Metadata.Root != pluginRoot || !sshPlugin.Active {
+		t.Fatalf("unexpected plugin metadata: %+v active=%v", sshPlugin.Metadata, sshPlugin.Active)
+	}
+	if len(sshPlugin.Tools) != 1 {
+		t.Fatalf("plugin tools = %#v; want one direct tool", sshPlugin.Tools)
+	}
+	tool := sshPlugin.Tools[0]
+	if tool.Name != "ssh_openssh" || tool.Command != "./bin/ssh-openssh-tool" || tool.Root != pluginRoot {
+		t.Fatalf("unexpected SSH OpenSSH tool: %+v", tool)
+	}
+	if tool.Permission != DangerFullAccess {
+		t.Fatalf("ssh_openssh permission = %s; want danger-full-access", tool.Permission)
 	}
 }
 
@@ -1590,4 +1645,50 @@ func pluginTestMCPImports(imports []MCPDescriptorImport) []mcpconnect.PluginMCPI
 		})
 	}
 	return converted
+}
+
+func TestBundledWindowsMCPManifestDirectUVXLaunch(t *testing.T) {
+	manifestPath := filepath.Clean(filepath.Join("..", "..", "plugins", "windows-mcp", "plugin.json"))
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read Windows MCP plugin manifest: %v", err)
+	}
+	var manifest PluginManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("unmarshal Windows MCP plugin manifest: %v", err)
+	}
+	if manifest.Name != "windows-mcp" {
+		t.Fatalf("Name = %q; want windows-mcp", manifest.Name)
+	}
+	if manifest.Version != "0.8.1" {
+		t.Fatalf("Version = %q; want upstream package version 0.8.1", manifest.Version)
+	}
+	server, ok := manifest.McpServers["windows-mcp"]
+	if !ok {
+		t.Fatal("manifest missing windows-mcp server")
+	}
+	if server.Transport != "stdio" {
+		t.Fatalf("Transport = %q; want stdio", server.Transport)
+	}
+	if server.Command != "uvx" {
+		t.Fatalf("Command = %q; want uvx direct launch for Windows hosts", server.Command)
+	}
+	if len(server.Args) != 2 || server.Args[0] != "windows-mcp==0.8.1" || server.Args[1] != "serve" {
+		t.Fatalf("Args = %#v; want [windows-mcp==0.8.1 serve]", server.Args)
+	}
+	if env := server.Env["WINDOWS_MCP_DISABLE_ANALYTICS"]; env.Value != "1" || env.Required || env.Secret {
+		t.Fatalf("WINDOWS_MCP_DISABLE_ANALYTICS env = %#v; want non-secret optional value 1", env)
+	}
+
+	toolsetTools := map[string]bool{}
+	for _, set := range server.Toolsets {
+		for _, tool := range set.Tools {
+			toolsetTools[tool] = true
+		}
+	}
+	for _, want := range []string{"App", "PowerShell", "Screenshot", "Snapshot", "Click", "Type", "Scroll", "Move", "Shortcut", "Wait", "WaitFor", "MultiSelect", "MultiEdit", "Clipboard", "Process", "Notification", "FileSystem", "Registry", "Scrape"} {
+		if !toolsetTools[want] {
+			t.Fatalf("Windows MCP manifest toolsets missing %s", want)
+		}
+	}
 }

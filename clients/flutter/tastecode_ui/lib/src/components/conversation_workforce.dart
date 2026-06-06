@@ -62,7 +62,7 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
   });
 
   final RuntimeWorkforce workforce;
-  final VoidCallback? onStopTeam;
+  final ValueChanged<String>? onStopTeam;
   final bool showActivityRows;
   final bool showAgentChips;
 
@@ -192,7 +192,8 @@ class _FriendlyWorkforceSummaryCard extends StatelessWidget {
                 if (active && onStopTeam != null)
                   TextButton.icon(
                     key: const ValueKey('conversation-workforce-stop-button'),
-                    onPressed: onStopTeam,
+                    onPressed: () =>
+                        onStopTeam?.call(_activeWorkforceTeamId(workforce)),
                     icon: const Icon(Icons.stop_circle_outlined, size: 13),
                     label: const Text('Stop team'),
                     style: TextButton.styleFrom(
@@ -2960,14 +2961,28 @@ class _WorkforceMonitorHeader extends StatelessWidget {
   }
 }
 
+String _activeWorkforceTeamId(RuntimeWorkforce workforce) {
+  final activeTeams = workforce.teams
+      .where((team) => isActiveWorkforceStatus(team.status))
+      .toList(growable: false);
+  final teams = activeTeams.isNotEmpty ? activeTeams : workforce.teams;
+  for (final team in teams) {
+    final id = team.teamId.trim();
+    if (id.isNotEmpty) {
+      return id;
+    }
+  }
+  return '';
+}
+
 class _WorkforceMonitorView extends StatelessWidget {
   const _WorkforceMonitorView({
     required this.workforce,
-    required this.onStopTurn,
+    required this.onStopTeam,
   });
 
   final RuntimeWorkforce? workforce;
-  final VoidCallback onStopTurn;
+  final ValueChanged<String> onStopTeam;
 
   @override
   Widget build(BuildContext context) {
@@ -3017,7 +3032,7 @@ class _WorkforceMonitorView extends StatelessWidget {
       children: [
         _FriendlyWorkforceSummaryCard(
           workforce: current,
-          onStopTeam: onStopTurn,
+          onStopTeam: onStopTeam,
           showActivityRows: false,
           showAgentChips: false,
         ),

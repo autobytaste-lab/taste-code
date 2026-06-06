@@ -1154,12 +1154,18 @@ func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
 			if !names["powershell"] {
 				t.Fatalf("tools = %#v; want powershell advertised on Windows", body["tools"])
 			}
+			if !names["cmd"] {
+				t.Fatalf("tools = %#v; want cmd advertised on Windows", body["tools"])
+			}
 		} else {
 			if !names["bash"] {
 				t.Fatalf("tools = %#v; want bash advertised on %s", body["tools"], goruntime.GOOS)
 			}
 			if names["powershell"] {
 				t.Fatalf("tools = %#v; powershell must not be advertised on %s", body["tools"], goruntime.GOOS)
+			}
+			if names["cmd"] {
+				t.Fatalf("tools = %#v; cmd must not be advertised on %s", body["tools"], goruntime.GOOS)
 			}
 		}
 		writeSSE(t, w,
@@ -1170,7 +1176,7 @@ func TestRunTurnFiltersHostIncompatibleTools(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := New(session.New(), newConversationTestClient(t, server.URL), WithAllowedTools([]string{"bash", "powershell"}))
+	rt := New(session.New(), newConversationTestClient(t, server.URL), WithAllowedTools([]string{"bash", "powershell", "cmd"}))
 	if _, err := rt.RunTurn(context.Background(), "run the right shell"); err != nil {
 		t.Fatalf("RunTurn: %v", err)
 	}

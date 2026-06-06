@@ -117,7 +117,7 @@ func isHostCompatibleToolNameForGOOS(name, goos string) bool {
 	switch NormalizeToolName(name) {
 	case "bash":
 		return goos != "windows"
-	case "powershell":
+	case "powershell", "cmd":
 		return goos == "windows"
 	case "macos_system_profiler", "macos_spotlight_search", "macos_app_list", "macos_open", "macos_screen_record", "macos_vm_service_screenshot":
 		return goos == "darwin"

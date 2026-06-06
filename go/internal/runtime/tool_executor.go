@@ -345,6 +345,10 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 		return t.handleREPL(ctx, input)
 	case "powershell":
 		return t.handlePowerShell(ctx, input)
+	case "cmd":
+		return t.handleCmd(ctx, input)
+	case "windows_status":
+		return t.handleWindowsStatus(ctx, input)
 	case "ask_user_question":
 		if t.askUserQuestion != nil {
 			return t.askUserQuestion(ctx, input)
@@ -2604,6 +2608,93 @@ func (t *toolExecutor) handlePowerShell(ctx context.Context, input string) (stri
 		return "", jsonErr
 	}
 	if err := shellOutputFailure(output, "PowerShell command"); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+// handleCmd dispatches a Windows cmd.exe tool call.
+func (t *toolExecutor) handleCmd(ctx context.Context, input string) (string, error) {
+	var params struct {
+		Command         string `json:"command"`
+		Timeout         uint64 `json:"timeout,omitempty"`
+		Description     string `json:"description,omitempty"`
+		RunInBackground bool   `json:"run_in_background,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid cmd input: %w", err)
+	}
+
+	if strings.TrimSpace(params.Command) == "" {
+		return "", fmt.Errorf("command must not be empty")
+	}
+
+	program := detectFirstCommand([]string{"cmd.exe", "cmd"})
+	if program == "" {
+		return "", fmt.Errorf("cmd runtime not found (cmd.exe)")
+	}
+
+	if params.RunInBackground {
+		cmd := exec.CommandContext(ctx, program, "/D", "/S", "/C", params.Command)
+		if err := cmd.Start(); err != nil {
+			return "", fmt.Errorf("start cmd process: %w", err)
+		}
+		backgroundedByUser := true
+		assistantAutoBackgrounded := false
+		noOutputExpected := true
+		return toJSON(tools.BashCommandOutput{
+			BackgroundTaskID:          stringPtr(fmt.Sprintf("%d", cmd.Process.Pid)),
+			BackgroundedByUser:        &backgroundedByUser,
+			AssistantAutoBackgrounded: &assistantAutoBackgrounded,
+			NoOutputExpected:          &noOutputExpected,
+		})
+	}
+
+	cmd := exec.CommandContext(ctx, program, "/D", "/S", "/C", params.Command)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", fmt.Errorf("create stdout pipe: %w", err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return "", fmt.Errorf("create stderr pipe: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("start cmd process: %w", err)
+	}
+
+	stdoutBytes, _ := io.ReadAll(stdout)
+	stderrBytes, _ := io.ReadAll(stderr)
+	err = cmd.Wait()
+
+	exitCode := 1
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		}
+	} else {
+		exitCode = 0
+	}
+
+	var returnCodeInterpretation *string
+	if exitCode != 0 {
+		value := fmt.Sprintf("exit_code:%d", exitCode)
+		returnCodeInterpretation = &value
+	}
+	noOutputExpected := len(stdoutBytes) == 0 && len(stderrBytes) == 0
+	output := tools.BashCommandOutput{
+		Stdout:                   string(stdoutBytes),
+		Stderr:                   string(stderrBytes),
+		Interrupted:              false,
+		ReturnCodeInterpretation: returnCodeInterpretation,
+		NoOutputExpected:         &noOutputExpected,
+	}
+	result, jsonErr := toJSON(output)
+	if jsonErr != nil {
+		return "", jsonErr
+	}
+	if err := shellOutputFailure(output, "cmd command"); err != nil {
 		return result, err
 	}
 	return result, nil

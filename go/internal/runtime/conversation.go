@@ -46,6 +46,8 @@ var defaultProviderContextToolNames = []string{
 	"tool_search",
 	"codebase_explore",
 	"powershell",
+	"cmd",
+	"windows_status",
 	"autonomous",
 	"team_create",
 	"team_get",
@@ -1472,6 +1474,10 @@ func (r *ConversationRuntime) providerContextAllowedToolNames(pluginTools []Plug
 		return r.allowedTools
 	}
 	names := append([]string(nil), defaultProviderContextToolNames...)
+	if r.windowsComputerUseProviderHealthy() {
+		names = append(names, windowsTerminalToolNames()...)
+		names = append(names, windowsComputerUseToolNames()...)
+	}
 	for _, tool := range pluginTools {
 		def := tool.Definition()
 		if strings.TrimSpace(def.Name) != "" {
@@ -1484,6 +1490,18 @@ func (r *ConversationRuntime) providerContextAllowedToolNames(pluginTools []Plug
 		}
 	}
 	return names
+}
+
+func (r *ConversationRuntime) windowsComputerUseProviderHealthy() bool {
+	if r == nil || r.toolExecutor == nil {
+		return false
+	}
+	exec, ok := r.toolExecutor.(*toolExecutor)
+	if !ok || exec.windowsTerminalBackend == nil {
+		return false
+	}
+	status := exec.windowsTerminalBackend.Status(context.Background())
+	return status.Healthy
 }
 
 // ConversationRuntime.staticToolDefinitionCacheKey implements the static tool definition cache
@@ -2323,7 +2341,7 @@ func (r *ConversationRuntime) invalidatePromptContextIfMutating(toolName string)
 // toolMayMutateWorkspace implements the tool may mutate workspace operation.
 func toolMayMutateWorkspace(toolName string) bool {
 	switch NormalizeToolName(toolName) {
-	case "bash", "powershell", "write_file", "edit_file", "notebook_edit", "config", "knowledge_graph_build", "knowledge_graph_update", "knowledge_graph_embed":
+	case "bash", "powershell", "cmd", "write_file", "edit_file", "notebook_edit", "config", "knowledge_graph_build", "knowledge_graph_update", "knowledge_graph_embed":
 		return true
 	default:
 		return false

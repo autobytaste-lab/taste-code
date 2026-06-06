@@ -4017,7 +4017,7 @@ List<SidebarProject> mergeSidebarProjects({
       runtime: true,
     ),
   ];
-  final seen = <String>{normalizeWorkspacePath(runtimePath)};
+  final seen = <String>{normalizeWorkspacePath(runtimePath).toLowerCase()};
   for (final project in savedProjects) {
     final path = normalizeWorkspacePath(project.path);
     if (path.isEmpty || sameWorkspacePath(path, runtimePath)) {

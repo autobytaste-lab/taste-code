@@ -404,12 +404,14 @@ write_local_monitor_settings() {
   monitor_connect_host="$(local_check_host "$MONITOR_HOST")"
   local coordinator_url="ws://${monitor_connect_host}:${MONITOR_PORT}/admin/monitor/v1/runtime-stream"
 
-  python3 - "$LOCAL_SETTINGS" "$coordinator_url" "$MONITOR_TOKEN" "$MONITOR_RUNTIME_ID" "$MONITOR_RUNTIME_NAME" "$WEB_HOST" "$WEB_PORT" <<'PY'
+  local session_badger_path="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$ROOT_DIR/.tastecode/badger-sessions-web}"
+
+  python3 - "$LOCAL_SETTINGS" "$coordinator_url" "$MONITOR_TOKEN" "$MONITOR_RUNTIME_ID" "$MONITOR_RUNTIME_NAME" "$WEB_HOST" "$WEB_PORT" "$session_badger_path" <<'PY'
 import json
 import os
 import sys
 
-path, coordinator_url, token, runtime_id, runtime_name, web_host, web_port = sys.argv[1:8]
+path, coordinator_url, token, runtime_id, runtime_name, web_host, web_port, session_badger_path = sys.argv[1:9]
 data = {}
 if os.path.exists(path) and os.path.getsize(path) > 0:
     with open(path, "r", encoding="utf-8") as handle:
@@ -437,6 +439,14 @@ if not isinstance(web_ui, dict):
 web_ui["host"] = web_host
 web_ui["port"] = int(web_port)
 data["webUI"] = web_ui
+
+session_persistence = data.get("sessionPersistence", {})
+if not isinstance(session_persistence, dict):
+    session_persistence = {}
+if not session_persistence.get("backend"):
+    session_persistence["backend"] = "badger"
+session_persistence["badgerPath"] = session_badger_path
+data["sessionPersistence"] = session_persistence
 
 tmp_path = f"{path}.tmp"
 with open(tmp_path, "w", encoding="utf-8") as handle:
@@ -570,6 +580,7 @@ echo "Building TasteCode runtime"
 start_monitor_if_enabled
 start_firecrawl_if_enabled
 
+export TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="$ROOT_DIR/.tastecode/badger-sessions-web"
 runtime_args=(web --host "$WEB_HOST" --port "$WEB_PORT")
 if [[ "$MONITOR_MODE" != "off" ]]; then
   monitor_display_host="$(local_check_host "$MONITOR_HOST")"

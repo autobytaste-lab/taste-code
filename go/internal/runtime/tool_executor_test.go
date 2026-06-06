@@ -508,6 +508,55 @@ func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	}
 }
 
+// TestToolExecutorCmdRunsViaCmdExe verifies the Windows cmd built-in dispatches to cmd.exe.
+func TestToolExecutorCmdRunsViaCmdExe(t *testing.T) {
+	dir := t.TempDir()
+	fakeCmd := filepath.Join(dir, "cmd.exe")
+	if err := os.WriteFile(fakeCmd, []byte("#!/bin/sh\necho cmd:$*\n"), 0755); err != nil {
+		t.Fatalf("write fake cmd.exe: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	executor := NewToolExecutor(dir).(*toolExecutor)
+	executor.hostGOOS = "windows"
+	out, err := executor.Execute(context.Background(), "cmd", `{"command":"echo ok"}`)
+	if err != nil {
+		t.Fatalf("cmd Execute error: %v", err)
+	}
+	if !strings.Contains(out, "cmd:/D /S /C echo ok") {
+		t.Fatalf("cmd output = %s", out)
+	}
+}
+
+func TestToolExecutorWindowsStatusReportsShellReadiness(t *testing.T) {
+	executor := NewToolExecutor(t.TempDir()).(*toolExecutor)
+	executor.hostGOOS = "windows"
+	executor.SetWindowsTerminalBackend(&fakeWindowsTerminalBackend{})
+
+	out, err := executor.Execute(context.Background(), "windows_status", `{}`)
+	if err != nil {
+		t.Fatalf("windows_status Execute error: %v", err)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("windows_status output is not JSON: %v; output=%s", err, out)
+	}
+	if parsed["host_os"] != "windows" {
+		t.Fatalf("host_os = %#v; want windows", parsed["host_os"])
+	}
+	commands, ok := parsed["commands"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("commands = %#v; want object", parsed["commands"])
+	}
+	if _, ok := commands["cmd"]; !ok {
+		t.Fatalf("commands missing cmd: %#v", commands)
+	}
+	provider, ok := parsed["windows_computer_use_provider"].(map[string]interface{})
+	if !ok || provider["healthy"] != true {
+		t.Fatalf("windows_computer_use_provider = %#v; want healthy provider", parsed["windows_computer_use_provider"])
+	}
+}
+
 // TestToolExecutorBashIgnoresModelTimeout verifies the behavior covered by tool executor bash
 // ignores model timeout.
 func TestToolExecutorBashIgnoresModelTimeout(t *testing.T) {
@@ -1583,6 +1632,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "powershell":
 		return `{}`
+	case "cmd":
+		return `{}`
 	case "ask_user_question":
 		return `{}`
 	case "task_create":
@@ -1699,6 +1750,7 @@ func rustToolNameAliases() map[string]string {
 		"StructuredOutput":             "structured_output",
 		"REPL":                         "repl",
 		"PowerShell":                   "powershell",
+		"CMD":                          "cmd",
 		"AskUserQuestion":              "ask_user_question",
 		"TaskCreate":                   "task_create",
 		"RunTaskPacket":                "run_task_packet",

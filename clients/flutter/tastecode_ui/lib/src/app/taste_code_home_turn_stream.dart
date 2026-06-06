@@ -37,6 +37,145 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     }
   }
 
+  Future<void> _stopWorkforceTeam(String teamId) async {
+    final normalizedTeamId = teamId.trim();
+    if (normalizedTeamId.isEmpty) {
+      return;
+    }
+    _setHomeState(() {
+      _status = 'stopping team';
+      for (final chat in _chats) {
+        _markWorkforceTeamStopping(chat, normalizedTeamId);
+      }
+    });
+    try {
+      await _api.stopWorkforceTeam(normalizedTeamId);
+    } catch (_) {
+      // Keep the UI responsive even if an older runtime does not expose team
+      // deletion yet; the turn-level stop path may still be available.
+    }
+    final keys = _workforceSubscriptions.keys
+        .where((key) => key.contains('|team:$normalizedTeamId'))
+        .toList(growable: false);
+    for (final key in keys) {
+      unawaited(_workforceSubscriptions.remove(key)?.cancel());
+      _workforceReconnectTimers.remove(key)?.cancel();
+    }
+    _setHomeState(() {
+      for (final chat in _chats) {
+        _markWorkforceTeamStopped(chat, normalizedTeamId);
+      }
+      if (_activeChat.status == 'stopping team') {
+        _activeChat.status = 'team stopped';
+      }
+    });
+    _notifyConversationSummariesChanged();
+    _syncWorkforceSubscriptions();
+  }
+
+  void _markWorkforceTeamStopping(
+    ChatConversation chat,
+    String teamId,
+  ) {
+    _updateTrackedWorkforceForChat(
+      chat,
+      (workforce) => _workforceWithTeamStatus(
+        workforce,
+        teamId,
+        status: 'stopping',
+        activity: 'Stopping team…',
+      ),
+    );
+    _upsertSummaryForChat(chat);
+  }
+
+  void _markWorkforceTeamStopped(
+    ChatConversation chat,
+    String teamId,
+  ) {
+    _updateTrackedWorkforceForChat(
+      chat,
+      (workforce) => _workforceWithTeamStatus(
+        workforce,
+        teamId,
+        status: 'cancelled',
+        activity: 'Team stopped',
+      ),
+    );
+    final workforce = trackedWorkforceForChat(chat);
+    if (workforce != null && !workforce.hasActiveAgents && chat.busy) {
+      chat.busy = false;
+      chat.activeAssistant?.markTurnDone(DateTime.now());
+      chat.status = 'team stopped';
+    }
+    _upsertSummaryForChat(chat);
+  }
+
+  void _updateTrackedWorkforceForChat(
+    ChatConversation chat,
+    RuntimeWorkforce Function(RuntimeWorkforce workforce) update,
+  ) {
+    final assistant = trackedWorkforceMessageForChat(chat);
+    final workforce = assistant?.workforce;
+    if (assistant == null || workforce == null || workforce.isEmpty) {
+      return;
+    }
+    assistant.workforce = update(workforce);
+  }
+
+  RuntimeWorkforce _workforceWithTeamStatus(
+    RuntimeWorkforce workforce,
+    String teamId, {
+    required String status,
+    required String activity,
+  }) {
+    final normalizedTeamId = teamId.trim();
+    RuntimeWorkforceAgent updateAgent(RuntimeWorkforceAgent agent) {
+      final belongsToTeam = agent.teamId.trim() == normalizedTeamId;
+      if (!belongsToTeam || agent.isTerminal) {
+        return agent;
+      }
+      return RuntimeWorkforceAgent(
+        agentId: agent.agentId,
+        teamId: agent.teamId,
+        name: agent.name,
+        status: status,
+        activity: activity,
+        responsibility: agent.responsibility,
+        model: agent.model,
+        provider: agent.provider,
+        workspaceMode: agent.workspaceMode,
+        error: agent.error,
+        blocker: agent.blocker,
+        derivedState: agent.derivedState,
+        resultSummary: agent.resultSummary,
+        resultDetail: agent.resultDetail,
+        conversation: agent.conversation,
+        fullConversation: agent.fullConversation,
+        laneEvents: agent.laneEvents,
+        usage: agent.usage,
+        outputFile: agent.outputFile,
+        manifestFile: agent.manifestFile,
+      );
+    }
+
+    return RuntimeWorkforce(
+      source: workforce.source,
+      teams: workforce.teams.map((team) {
+        if (team.teamId.trim() != normalizedTeamId) {
+          return team;
+        }
+        final agents = team.agents.map(updateAgent).toList(growable: false);
+        return team.copyWith(
+          status: status,
+          agents: agents,
+          summary: RuntimeWorkforceSummary.fromAgents(agents),
+        );
+      }).toList(growable: false),
+      agents: workforce.agents.map(updateAgent).toList(growable: false),
+    );
+  }
+
   Future<void> _sendCurrentInput() async {
     final chat = _activeChat;
     final typedInput = _inputController.text.trim();

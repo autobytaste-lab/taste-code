@@ -8554,8 +8554,10 @@ diff --git a/README.md b/README.md
       activeWorkspacePath: '/repo/other',
       savedProjects: const [
         SidebarProject(name: 'Runtime duplicate', path: '/repo/runtime/'),
+        SidebarProject(name: 'Runtime case duplicate', path: '/REPO/RUNTIME'),
         SidebarProject(name: 'Other', path: '/repo/other/'),
         SidebarProject(name: 'Other duplicate', path: '/repo/other'),
+        SidebarProject(name: 'Other case duplicate', path: '/REPO/OTHER'),
       ],
     );
 

@@ -83,7 +83,7 @@ func AllowedToolsForSubagent(subagentType string) []string {
 			"bash", "read_file", "glob_search", "grep_search", "rg",
 			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"todo_write", "structured_output",
-			"send_user_message", "powershell",
+			"send_user_message", "powershell", "cmd", "windows_status",
 		}
 	case "claw-guide":
 		return []string{
@@ -103,7 +103,7 @@ func AllowedToolsForSubagent(subagentType string) []string {
 			"web_fetch", "web_search",
 			"todo_write", "skill", "tool_search", "codebase_explore",
 			"notebook_edit", "sleep", "send_user_message",
-			"config", "structured_output", "repl", "powershell",
+			"config", "structured_output", "repl", "powershell", "cmd", "windows_status",
 		}
 	}
 }

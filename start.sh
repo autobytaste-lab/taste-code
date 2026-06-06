@@ -21,6 +21,8 @@ WEB_CLIENT_SCRIPT="$ROOT_DIR/web.sh"
 
 HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 PORT="${TASTECODE_WEB_PORT:-8765}"
+HOST_EXPLICIT=0
+PORT_EXPLICIT=0
 CLIENT="${TASTECODE_START_CLIENT:-macos}"
 TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-off}"
 GRAFANA_MODE="${TASTECODE_GRAFANA_MODE:-auto}"
@@ -76,19 +78,23 @@ while [[ $# -gt 0 ]]; do
     --host)
       [[ $# -ge 2 ]] || { echo "start.sh: --host requires a value" >&2; exit 1; }
       HOST="$2"
+      HOST_EXPLICIT=1
       shift 2
       ;;
     --host=*)
       HOST="${1#--host=}"
+      HOST_EXPLICIT=1
       shift
       ;;
     --port)
       [[ $# -ge 2 ]] || { echo "start.sh: --port requires a value" >&2; exit 1; }
       PORT="$2"
+      PORT_EXPLICIT=1
       shift 2
       ;;
     --port=*)
       PORT="${1#--port=}"
+      PORT_EXPLICIT=1
       shift
       ;;
     --client)
@@ -198,7 +204,11 @@ API_HOST="$HOST"
 if [[ "$API_HOST" == "0.0.0.0" || "$API_HOST" == "::" || "$API_HOST" == "[::]" ]]; then
   API_HOST="127.0.0.1"
 fi
-API_BASE="${TASTECODE_API_BASE:-http://${API_HOST}:${PORT}}"
+if [[ "$HOST_EXPLICIT" == "1" || "$PORT_EXPLICIT" == "1" ]]; then
+  API_BASE="http://${API_HOST}:${PORT}"
+else
+  API_BASE="${TASTECODE_API_BASE:-http://${API_HOST}:${PORT}}"
+fi
 
 stop_runtime_pid() {
   local pid="$1"
@@ -410,7 +420,10 @@ if [[ "$START_SERVER" == "1" ]]; then
   SERVER_OWNED=1
   (
     cd "$ROOT_DIR"
-    TASTECODE_WEB_HOST="$HOST" TASTECODE_WEB_PORT="$PORT" "$SERVER_SCRIPT" --host "$HOST" --port "$PORT" ${SERVER_ARGS[@]+"${SERVER_ARGS[@]}"}
+    TASTECODE_WEB_HOST="$HOST" \
+    TASTECODE_WEB_PORT="$PORT" \
+    TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="$ROOT_DIR/.tastecode/badger-sessions-web" \
+    "$SERVER_SCRIPT" --host "$HOST" --port "$PORT" ${SERVER_ARGS[@]+"${SERVER_ARGS[@]}"}
   ) &
   SERVER_PID="$!"
 

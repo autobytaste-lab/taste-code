@@ -94,6 +94,33 @@ func TestToolExecutorRoutesWindowsTerminalSendCommand(t *testing.T) {
 	}
 }
 
+func TestDefaultProviderContextIncludesWindowsComputerUseToolsWhenHealthy(t *testing.T) {
+	executor := NewToolExecutor("/tmp").(*toolExecutor)
+	executor.SetWindowsTerminalBackend(&fakeWindowsTerminalBackend{})
+	rt := &ConversationRuntime{toolExecutor: executor}
+
+	names := rt.providerContextAllowedToolNames(nil, nil)
+	for _, want := range []string{"cmd", "windows_status", "windows_terminal.snapshot", "windows_computer.snapshot"} {
+		if !windowsToolNamesContain(names, want) {
+			t.Fatalf("default provider context missing %s in %v", want, names)
+		}
+	}
+}
+
+func TestDefaultProviderContextSkipsWindowsComputerUseToolsWithoutBackend(t *testing.T) {
+	rt := &ConversationRuntime{toolExecutor: NewToolExecutor("/tmp")}
+	names := rt.providerContextAllowedToolNames(nil, nil)
+	if !windowsToolNamesContain(names, "cmd") || !windowsToolNamesContain(names, "windows_status") {
+		t.Fatalf("default provider context should include cmd and windows_status: %v", names)
+	}
+	if windowsToolNamesContain(names, "windows_terminal.snapshot") {
+		t.Fatalf("default provider context should not include Windows terminal tools without backend: %v", names)
+	}
+	if windowsToolNamesContain(names, "windows_computer.snapshot") {
+		t.Fatalf("default provider context should not include Windows computer-use tools without backend: %v", names)
+	}
+}
+
 func TestToolExecutorRejectsWindowsTerminalWithoutBackend(t *testing.T) {
 	executor := NewToolExecutor("/tmp").(*toolExecutor)
 	executor.hostGOOS = "windows"
@@ -185,6 +212,15 @@ func TestWindowsComputerUseAliasToolDispatchesToProvider(t *testing.T) {
 	if !strings.Contains(out, "Move") || len(fake.calls) != 1 || fake.calls[0] != "use:Move" {
 		t.Fatalf("out=%s calls=%v", out, fake.calls)
 	}
+}
+
+func windowsToolNamesContain(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestWindowsComputerUseToolsRegisteredWithExpectedPermissions(t *testing.T) {

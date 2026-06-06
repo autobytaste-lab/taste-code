@@ -22,7 +22,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.filesTabOpen,
     required this.workforce,
     required this.workforceTabOpen,
-    required this.onStopTurn,
+    required this.onStopTeam,
     required this.settingsTabOpen,
     required this.tailscaleTabOpen,
     required this.gsdTabAvailable,
@@ -102,7 +102,7 @@ class _ReviewPanel extends StatelessWidget {
   final bool filesTabOpen;
   final RuntimeWorkforce? workforce;
   final bool workforceTabOpen;
-  final VoidCallback onStopTurn;
+  final ValueChanged<String> onStopTeam;
   final bool settingsTabOpen;
   final bool tailscaleTabOpen;
   final bool gsdTabAvailable;
@@ -713,7 +713,7 @@ class _ReviewPanel extends StatelessWidget {
                                 : effectiveMode == ReviewPanelMode.workforce
                                     ? _WorkforceMonitorView(
                                         workforce: workforce,
-                                        onStopTurn: onStopTurn,
+                                        onStopTeam: onStopTeam,
                                       )
                                     : effectiveMode == ReviewPanelMode.gsd
                                         ? SingleChildScrollView(

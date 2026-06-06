@@ -215,6 +215,89 @@ func TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay(t *testing.T
 	}
 }
 
+// TestBubbleREPLStreamingFinalOutputDoesNotDuplicateLocalModelResponse verifies final output
+// from a local model that repeats already-streamed text replaces/merges the active stream
+// instead of rendering the assistant answer twice.
+func TestBubbleREPLStreamingFinalOutputDoesNotDuplicateLocalModelResponse(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 40
+	model.busy = true
+	model.history = append(model.history,
+		bubbleEntry{Role: "user", Content: "hello"},
+		bubbleEntry{Role: "assistant", Content: "Hello from a local model.", Streaming: true},
+	)
+	model.turnSummaryIndex = 1
+
+	next, _ := model.Update(bubbleSubmitDoneMsg{
+		Result:   BubbleREPLSubmitResult{Output: "Hello from a local model.\n"},
+		Duration: time.Second,
+	})
+	model = next.(bubbleREPLModel)
+
+	var assistants []bubbleEntry
+	for _, entry := range model.history {
+		if entry.Role == "assistant" {
+			assistants = append(assistants, entry)
+		}
+	}
+	if len(assistants) != 1 {
+		t.Fatalf("assistant entries = %d, want 1: %#v", len(assistants), model.history)
+	}
+	if got := assistants[0].Content; got != "Hello from a local model." {
+		t.Fatalf("assistant content = %q", got)
+	}
+	view := stripANSI(model.View())
+	if count := strings.Count(view, "Hello from a local model."); count != 1 {
+		t.Fatalf("assistant response rendered %d times, want once:\n%s", count, view)
+	}
+}
+
+// TestMergeAssistantStreamAndFinalOutputHandlesOverlap verifies overlap-based merging for
+// local providers that return a final complete/partially-overlapping message after deltas.
+func TestMergeAssistantStreamAndFinalOutputHandlesOverlap(t *testing.T) {
+	tests := []struct {
+		name    string
+		current string
+		final   string
+		want    string
+	}{
+		{
+			name:    "same final text",
+			current: "Hello from a local model.",
+			final:   "Hello from a local model.\n",
+			want:    "Hello from a local model.",
+		},
+		{
+			name:    "final completes streamed prefix",
+			current: "Hello from a local",
+			final:   "Hello from a local model.",
+			want:    "Hello from a local model.",
+		},
+		{
+			name:    "overlapping final suffix",
+			current: "Plan:\n- inspect files\n- patch",
+			final:   "- patch tests\n- run go test",
+			want:    "Plan:\n- inspect files\n- patch tests\n- run go test",
+		},
+		{
+			name:    "unrelated final output remains visible",
+			current: "First answer",
+			final:   "Second answer",
+			want:    "First answer\nSecond answer",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := mergeAssistantStreamAndFinalOutput(tt.current, tt.final); got != tt.want {
+				t.Fatalf("merge = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestBubbleREPLQueuesInputWhileBusyAndStartsNextTurn verifies the behavior covered by bubble
 // repl queues input while busy and starts next turn.
 func TestBubbleREPLQueuesInputWhileBusyAndStartsNextTurn(t *testing.T) {

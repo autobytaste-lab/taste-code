@@ -369,7 +369,7 @@ func (s SuperpowerState) CheckToolAllowed(toolName, input string, activeModes ..
 // isImplementationTool implements the is implementation tool operation.
 func isImplementationTool(name string) bool {
 	switch name {
-	case "write_file", "edit_file", "notebook_edit", "bash", "agent", "team_create", "autonomous", "automation", "task_create", "run_task_packet", "worker_create":
+	case "write_file", "edit_file", "notebook_edit", "bash", "powershell", "cmd", "agent", "team_create", "autonomous", "automation", "task_create", "run_task_packet", "worker_create":
 		return true
 	default:
 		return false

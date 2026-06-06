@@ -279,6 +279,42 @@ func (s *Server) handleWorkforce(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, filterWorkforceDTOByRequest(workforceFromTUI(*workforce), r))
 }
 
+func (s *Server) handleWorkforceTeamStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var req workforceTeamStopRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+		return
+	}
+	teamID := strings.TrimSpace(firstNonEmpty(req.TeamID, req.TeamId))
+	if teamID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "team_id is required"})
+		return
+	}
+	args, err := json.Marshal(map[string]interface{}{
+		"team_id":            teamID,
+		"delete_agent_files": req.DeleteAgentFiles,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to encode team stop request: %v", err)})
+		return
+	}
+	raw, err := runtimepkg.DeleteTeam(string(args))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	var body map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		writeJSON(w, http.StatusOK, map[string]string{"result": raw})
+		return
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
 // Server.currentWorkforce implements the current workforce operation for the Server receiver.
 func (s *Server) currentWorkforce(r *http.Request) *tui.BubbleREPLWorkforceEvent {
 	return s.currentWorkforceForWorkspace(s.requestWorkspaceRoot(r))

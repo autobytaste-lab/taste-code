@@ -462,7 +462,7 @@ func compactMessageForProviderContext(msg types.ConversationMessage) (types.Conv
 
 func toolInputContextBudgetTokens(toolName string) int {
 	switch canonicalExecutorToolName(toolName) {
-	case "write_file", "edit_file", "bash", "powershell":
+	case "write_file", "edit_file", "bash", "powershell", "cmd":
 		return writeToolInputContextBudgetTokens
 	default:
 		return defaultToolInputContextBudgetTokens
@@ -554,7 +554,7 @@ func compactToolInputJSONString(toolName, key, value string, maxChars int, marke
 		shouldCompact = true
 	default:
 		switch canonicalExecutorToolName(toolName) {
-		case "write_file", "edit_file", "bash", "powershell":
+		case "write_file", "edit_file", "bash", "powershell", "cmd":
 			shouldCompact = utf8.RuneCountInString(value) > maxChars/2
 		}
 	}

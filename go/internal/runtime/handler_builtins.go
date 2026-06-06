@@ -2111,6 +2111,11 @@ func handleTeamListBuiltin() (string, error) {
 	return result, nil
 }
 
+// DeleteTeam cancels and deletes a team using the same implementation as the team_delete tool.
+func DeleteTeam(input string) (string, error) {
+	return handleTeamDeleteBuiltin(input)
+}
+
 // handleTeamDeleteBuiltin handles team deletion.
 func handleTeamDeleteBuiltin(input string) (string, error) {
 	var params struct {
@@ -2653,6 +2658,11 @@ func handlePowershellBuiltin(input string) (string, error) {
 	cmd := fmt.Sprintf("pwsh -Command %q", params.Command)
 	bashInput := fmt.Sprintf(`{"command":%q}`, cmd)
 	return handleBashBuiltin(bashInput)
+}
+
+func handleCmdBuiltin(input string) (string, error) {
+	exec := NewToolExecutor(".").(*toolExecutor)
+	return exec.handleCmd(context.Background(), input)
 }
 
 // handleAskUserQuestionBuiltin renders a question with numbered options to stdout and reads user input.

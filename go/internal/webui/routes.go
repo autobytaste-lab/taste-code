@@ -162,6 +162,7 @@ func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/workforce", s.handleWorkforce)
 	mux.HandleFunc("/api/workforce/snapshot", s.handleWorkforceSnapshot)
 	mux.HandleFunc("/api/workforce/events", s.handleWorkforceEvents)
+	mux.HandleFunc("/api/workforce/team/stop", s.handleWorkforceTeamStop)
 	mux.HandleFunc("/api/workforce/ledger/prune", s.handleWorkforceLedgerPrune)
 	mux.HandleFunc("/api/ask/", s.handleAsk)
 }

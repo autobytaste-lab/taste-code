@@ -162,7 +162,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       filesTabOpen: _filesTabOpen,
       workforce: trackedWorkforceForChat(_activeChat),
       workforceTabOpen: _workforceTabOpen,
-      onStopTurn: _stopActiveChatTurn,
+      onStopTeam: _stopWorkforceTeam,
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       gsdTabAvailable: _gsdTabAvailable,

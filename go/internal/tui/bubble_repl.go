@@ -2938,18 +2938,69 @@ func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 		return
 	}
 	current := strings.TrimRight(m.history[idx].Content, "\n")
+	merged := mergeAssistantStreamAndFinalOutput(current, output)
+	if merged != current {
+		m.history[idx].Content = merged
+	}
+}
+
+// mergeAssistantStreamAndFinalOutput reconciles a live stream buffer with the
+// final turn output returned by the submit handler. Some local providers return
+// the complete assistant text at turn completion after already streaming deltas;
+// appending that final text makes the TUI show the same assistant answer twice.
+func mergeAssistantStreamAndFinalOutput(current, output string) string {
+	current = strings.TrimRight(current, "\n")
+	output = strings.TrimRight(output, "\n")
 	if strings.TrimSpace(current) == "" {
-		m.history[idx].Content = output
-		return
+		return output
+	}
+	if strings.TrimSpace(output) == "" {
+		return current
 	}
 	if current == output || strings.Contains(current, output) {
-		return
+		return current
 	}
 	if strings.HasPrefix(output, current) || strings.Contains(output, current) {
-		m.history[idx].Content = output
-		return
+		return output
 	}
-	m.history[idx].Content = current + "\n" + output
+	if strings.TrimSpace(current) == strings.TrimSpace(output) {
+		return current
+	}
+	if overlap := assistantTextOverlapSuffixPrefix(current, output); overlap > 0 {
+		return current + output[overlap:]
+	}
+	if overlap := assistantTextOverlapSuffixPrefix(output, current); overlap > 0 {
+		return output + current[overlap:]
+	}
+	return current + "\n" + output
+}
+
+// assistantTextOverlapSuffixPrefix returns the largest byte length where a suffix of a
+// equals a prefix of b. It only reports non-trivial overlaps so unrelated repeated short
+// words do not hide real final output.
+func assistantTextOverlapSuffixPrefix(a, b string) int {
+	maxOverlap := min(len(a), len(b))
+	for n := maxOverlap; n > 0; n-- {
+		if a[len(a)-n:] == b[:n] && assistantTextOverlapMeaningful(n, a, b) {
+			return n
+		}
+	}
+	return 0
+}
+
+// assistantTextOverlapMeaningful implements the assistant text overlap meaningful operation.
+func assistantTextOverlapMeaningful(n int, a, b string) bool {
+	if n >= min(len(a), len(b)) {
+		return true
+	}
+	if n >= 32 {
+		return true
+	}
+	overlap := a[len(a)-n:]
+	if strings.HasPrefix(overlap, "- ") || strings.HasPrefix(overlap, "* ") {
+		return true
+	}
+	return strings.ContainsAny(overlap, "\n.!?;:")
 }
 
 // bubbleREPLModel.updateTokenSpeed implements the update token speed operation for the

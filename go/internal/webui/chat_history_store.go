@@ -827,12 +827,30 @@ func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	summaries, err := repo.List(context.Background(), persist.ListSessionsQuery{WorkspaceRoot: workspaceRoot})
+	activeSessionID := canonicalChatHistoryID(s.activeChatHistorySessionID(workspaceRoot))
+	summaries, err := repo.List(context.Background(), persist.ListSessionsQuery{
+		WorkspaceRoot:   workspaceRoot,
+		ActiveSessionID: activeSessionID,
+	})
 	if err != nil {
 		return 0, err
 	}
+	protectedLogicalIDs := make(map[string]struct{})
+	for _, summary := range summaries {
+		logicalID := canonicalChatHistoryID(summary.ID)
+		if logicalID == "" {
+			continue
+		}
+		if chatHistorySummaryIsRunning(summary) || (activeSessionID != "" && logicalID == activeSessionID) {
+			protectedLogicalIDs[logicalID] = struct{}{}
+		}
+	}
 	archived := 0
 	for _, summary := range summaries {
+		logicalID := canonicalChatHistoryID(summary.ID)
+		if _, protected := protectedLogicalIDs[logicalID]; protected {
+			continue
+		}
 		handle := persist.SessionHandle{ID: summary.ID, WorkspaceRoot: workspaceRoot, Backend: strings.TrimSpace(s.cfg.SessionBackend)}
 		if archiveErr := repo.Archive(context.Background(), handle); archiveErr != nil {
 			return archived, archiveErr
@@ -841,6 +859,18 @@ func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 		archived++
 	}
 	return archived, nil
+}
+
+func chatHistorySummaryIsRunning(summary persist.SessionSummary) bool {
+	if summary.Active {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(summary.Status)) {
+	case "active", "running", "in_progress", "in-progress", "streaming", "pending", "queued":
+		return true
+	default:
+		return false
+	}
 }
 
 // Server.archiveChatHistoryPath implements the archive chat history path operation for the

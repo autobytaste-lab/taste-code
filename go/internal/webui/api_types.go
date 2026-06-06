@@ -111,6 +111,12 @@ type turnStopRequest struct {
 	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
 }
 
+type workforceTeamStopRequest struct {
+	TeamID           string `json:"team_id,omitempty"`
+	TeamId           string `json:"teamId,omitempty"`
+	DeleteAgentFiles bool   `json:"delete_agent_files,omitempty"`
+}
+
 type uiErrorRequest struct {
 	Kind      string `json:"kind,omitempty"`
 	Message   string `json:"message"`

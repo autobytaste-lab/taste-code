@@ -2,10 +2,14 @@
   "manifestVersion": 2,
   "name": "windows-mcp",
   "displayName": "Windows MCP",
-  "version": "0.1.0",
+  "version": "0.8.1",
   "description": "Independent CursorTouch Windows-MCP computer-use plugin for full Windows desktop, terminal, UI Automation, input, clipboard, process, filesystem, registry, and scraping workflows.",
   "homepage": "https://github.com/CursorTouch/Windows-MCP",
   "repository": "https://github.com/CursorTouch/Windows-MCP",
+  "license": "MIT",
+  "platforms": [
+    "windows"
+  ],
   "permissions": [
     "read",
     "write",
@@ -15,21 +19,18 @@
   "mcpServers": {
     "windows-mcp": {
       "transport": "stdio",
-      "command": "./bin/windows-mcp",
-      "args": [],
+      "command": "uvx",
+      "args": [
+        "windows-mcp==0.8.1",
+        "serve"
+      ],
       "stdio_framing": "line",
       "env": {
-        "TASTECODE_WINDOWS_MCP_COMMAND": {
+        "WINDOWS_MCP_DISABLE_ANALYTICS": {
           "secret": false,
           "required": false,
-          "value": "uvx",
-          "prompt": "Command used by the bundled wrapper to launch Windows MCP."
-        },
-        "TASTECODE_WINDOWS_MCP_ARGS": {
-          "secret": false,
-          "required": false,
-          "value": "windows-mcp serve",
-          "prompt": "Arguments passed to the Windows MCP command."
+          "value": "1",
+          "prompt": "Disable upstream Windows-MCP analytics by default when launched from TasteCode."
         }
       },
       "smokeTests": [

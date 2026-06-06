@@ -1063,6 +1063,31 @@ func mvpToolSpecs() []ToolSpec {
 			},
 		},
 		{
+			Name:               "cmd",
+			Description:        "Execute a Windows cmd.exe command and wait until it exits. Available on Windows builds for batch-file and legacy command workflows; prefer powershell for modern Windows shell work.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"command"},
+				"properties": map[string]interface{}{
+					"command":           map[string]interface{}{"type": "string"},
+					"description":       map[string]interface{}{"type": "string"},
+					"run_in_background": map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_status",
+			Description:        "Inspect Windows-oriented runtime readiness, including current host OS, PowerShell/cmd availability, Windows Terminal helper commands, uvx, Go, MSVC cl, and Windows-MCP provider health when configured.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":                 "object",
+				"properties":           map[string]interface{}{},
+				"additionalProperties": false,
+			},
+		},
+		{
 			Name:               "macos_system_profiler",
 			Description:        "Run macOS system_profiler for selected data types and return JSON output.",
 			RequiredPermission: PermissionReadOnly,

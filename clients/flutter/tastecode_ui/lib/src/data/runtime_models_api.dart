@@ -1674,6 +1674,7 @@ class TasteCodeApi implements RuntimeApiClient {
     return TerminalEvent.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  @override
   Stream<RuntimeEvent> streamTurn(
     String input, {
     String? chatId,
@@ -1884,6 +1885,24 @@ class TasteCodeApi implements RuntimeApiClient {
     return RuntimeWorkforce.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
+  Future<Map<String, dynamic>> stopWorkforceTeam(
+    String teamId, {
+    bool deleteAgentFiles = false,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/workforce/team/stop'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'team_id': teamId.trim(),
+        'delete_agent_files': deleteAgentFiles,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return _jsonMap(jsonDecode(response.body));
+  }
+
   Future<WorkforceLedgerPruneResponse> pruneWorkforceLedger(
     WorkforceLedgerPruneRequest request, {
     int snapshotLimit = 500,
@@ -1964,6 +1983,7 @@ class TasteCodeApi implements RuntimeApiClient {
     });
   }
 
+  @override
   Future<void> stopTurn({
     String? chatId,
     String? workspaceRoot,

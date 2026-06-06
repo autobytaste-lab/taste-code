@@ -211,13 +211,14 @@ type PluginMcpSmokeTestSpec struct {
 }
 
 type PluginMcpToolsetSpec struct {
-	Name         string `json:"name"`
-	Description  string `json:"description,omitempty"`
-	Availability string `json:"availability,omitempty"`
-	URL          string `json:"url,omitempty"`
-	ReadOnlyURL  string `json:"readOnlyUrl,omitempty"`
-	Default      bool   `json:"default,omitempty"`
-	Special      bool   `json:"special,omitempty"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
+	Availability string   `json:"availability,omitempty"`
+	URL          string   `json:"url,omitempty"`
+	ReadOnlyURL  string   `json:"readOnlyUrl,omitempty"`
+	Default      bool     `json:"default,omitempty"`
+	Special      bool     `json:"special,omitempty"`
+	Tools        []string `json:"tools,omitempty"`
 }
 
 type PluginMcpServerSpec struct {
