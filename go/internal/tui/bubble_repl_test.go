@@ -370,6 +370,28 @@ func TestBubbleREPLRemovesLatestQueuedInput(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLErrorRendersInHistoryNotFooter(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{SessionID: "session-err"}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 24
+	errText := "provider exploded"
+
+	next, _ := model.Update(bubbleSubmitDoneMsg{Err: fmt.Errorf(errText), Duration: time.Second})
+	model = next.(bubbleREPLModel)
+
+	footer := stripANSI(model.footer())
+	if strings.Contains(footer, errText) || strings.Contains(footer, ">> error:") {
+		t.Fatalf("footer should not render submit errors:\n%s", footer)
+	}
+
+	view := stripANSI(model.View())
+	if !strings.Contains(view, errText) {
+		t.Fatalf("view should still render submit error in history:\n%s", view)
+	}
+}
+
 // TestBubbleREPLActivePhaseRendersAboveFooter verifies the behavior covered by bubble repl
 // active phase renders above footer.
 func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {

@@ -101,19 +101,19 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 	} else if preferVMLX {
 		baseURL = DefaultVMLXBaseURL
 	}
-	if cfg.FeatureConfig.BaseURL != nil && strings.TrimSpace(*cfg.FeatureConfig.BaseURL) != "" {
-		baseURL = strings.TrimSpace(*cfg.FeatureConfig.BaseURL)
+	if cfg.FeatureConfig.BaseURL != nil && sanitizeBaseURL(*cfg.FeatureConfig.BaseURL) != "" {
+		baseURL = sanitizeBaseURL(*cfg.FeatureConfig.BaseURL)
 		configHasExplicitBaseURL = true
 	}
-	if namedProvider != nil && strings.TrimSpace(namedProvider.BaseURL) != "" {
-		baseURL = strings.TrimSpace(namedProvider.BaseURL)
+	if namedProvider != nil && sanitizeBaseURL(namedProvider.BaseURL) != "" {
+		baseURL = sanitizeBaseURL(namedProvider.BaseURL)
 		configHasExplicitBaseURL = true
 	}
-	if envBaseURL := lmStudioBaseURLEnvValue(); preferLMStudioNative && envBaseURL != "" && !configHasExplicitBaseURL {
+	if envBaseURL := sanitizeBaseURL(lmStudioBaseURLEnvValue()); preferLMStudioNative && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
-	} else if envBaseURL := vmlxBaseURLEnvValue(); preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
+	} else if envBaseURL := sanitizeBaseURL(vmlxBaseURLEnvValue()); preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
-	} else if envBaseURL := config.ProviderBaseURLEnvValue(provider); !preferLMStudioNative && !preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
+	} else if envBaseURL := sanitizeBaseURL(config.ProviderBaseURLEnvValue(provider)); !preferLMStudioNative && !preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
 	}
 	authSettings := resolveClientAuthSettings(cfg, provider, baseURL, namedProvider)
@@ -762,6 +762,16 @@ func providerKindFromConfig(provider config.Provider) ProviderKind {
 	default:
 		return ProviderUnknown
 	}
+}
+
+func sanitizeBaseURL(raw string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, raw)
+	return strings.TrimSpace(cleaned)
 }
 
 // CheckHealth verifies that the configured provider endpoint is reachable.

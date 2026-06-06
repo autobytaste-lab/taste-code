@@ -145,7 +145,7 @@ func NewOpenAiCompatClientFromEnv(config OpenAiCompatConfig) (*OpenAiCompatClien
 
 // WithBaseURL sets a custom base URL.
 func (c *OpenAiCompatClient) WithBaseURL(baseURL string) *OpenAiCompatClient {
-	c.baseURL = baseURL
+	c.baseURL = sanitizeBaseURL(baseURL)
 	return c
 }
 
@@ -384,7 +384,7 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 
 // chatCompletionsEndpoint implements the chat completions endpoint operation.
 func chatCompletionsEndpoint(baseURL string) string {
-	trimmed := strings.TrimRight(baseURL, "/")
+	trimmed := strings.TrimRight(sanitizeBaseURL(baseURL), "/")
 	if strings.HasSuffix(trimmed, "/chat/completions") {
 		return trimmed
 	}
@@ -393,7 +393,7 @@ func chatCompletionsEndpoint(baseURL string) string {
 
 // openAIResponsesEndpoint implements the open ai responses endpoint operation.
 func openAIResponsesEndpoint(baseURL string) string {
-	trimmed := strings.TrimRight(baseURL, "/")
+	trimmed := strings.TrimRight(sanitizeBaseURL(baseURL), "/")
 	if strings.HasSuffix(trimmed, "/responses") {
 		return trimmed
 	}
@@ -580,10 +580,10 @@ func stripRoutingPrefix(model string) string {
 
 // readBaseURLOrDefault reads the base URL from env or returns the default.
 func readBaseURLOrDefault(config OpenAiCompatConfig) string {
-	if url := os.Getenv(config.BaseURLEnv); url != "" {
+	if url := sanitizeBaseURL(os.Getenv(config.BaseURLEnv)); url != "" {
 		return url
 	}
-	return config.DefaultBaseURL
+	return sanitizeBaseURL(config.DefaultBaseURL)
 }
 
 // --- SSE Streaming Parser ---

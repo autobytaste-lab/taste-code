@@ -1867,10 +1867,6 @@ func (m bubbleREPLModel) footer() string {
 	}
 	session := sessionFooterStyle.Render("session " + defaultString(m.cfg.SessionID, "new"))
 	help := ""
-	if m.errText != "" {
-		session = errorStyle.Render(">> error: " + m.errText)
-		help = mutedStyle.Render(" (" + permissionFooterText(m.cfg.PermissionMode) + ")")
-	}
 	lines := []string{
 		rule,
 	}

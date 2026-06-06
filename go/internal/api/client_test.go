@@ -101,6 +101,66 @@ func TestDefaultBaseURL(t *testing.T) {
 	}
 }
 
+func TestSanitizeBaseURLRemovesControlCharacters(t *testing.T) {
+	input := "\x00http://192.168.100.214:1234/v1\r\n"
+	want := "http://192.168.100.214:1234/v1"
+	if got := sanitizeBaseURL(input); got != want {
+		t.Fatalf("sanitizeBaseURL(%q) = %q, want %q", input, got, want)
+	}
+}
+
+func TestOpenAIResponsesEndpointSanitizesBaseURL(t *testing.T) {
+	endpoint := openAIResponsesEndpoint("\x00http://192.168.100.214:1234/v1\r")
+	want := "http://192.168.100.214:1234/v1/responses"
+	if endpoint != want {
+		t.Fatalf("openAIResponsesEndpoint sanitized endpoint = %q, want %q", endpoint, want)
+	}
+	if _, err := http.NewRequest("POST", endpoint, nil); err != nil {
+		t.Fatalf("sanitized responses endpoint should be accepted by net/http: %v", err)
+	}
+}
+
+func TestNewClientSanitizesConfiguredBaseURL(t *testing.T) {
+	baseURL := "\x00http://192.168.100.214:1234/v1\r\n"
+	provider := "openai"
+	model := "qwen3.6-35b-a3b-uncensored-hauhaucs-aggressive"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			BaseURL:         &baseURL,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if got, want := client.BaseURL(), "http://192.168.100.214:1234/v1"; got != want {
+		t.Fatalf("client.BaseURL() = %q, want %q", got, want)
+	}
+}
+
+func TestNewClientSanitizesEnvBaseURL(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "\x00http://192.168.100.214:1234/v1\r\n")
+	provider := "openai"
+	model := "qwen3.6-35b-a3b-uncensored-hauhaucs-aggressive"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if got, want := client.BaseURL(), "http://192.168.100.214:1234/v1"; got != want {
+		t.Fatalf("client.BaseURL() = %q, want %q", got, want)
+	}
+}
+
 func TestNewClientDeepSeekProvider(t *testing.T) {
 	t.Setenv("DEEPSEEK_BASE_URL", "")
 	provider := "deepseek"
