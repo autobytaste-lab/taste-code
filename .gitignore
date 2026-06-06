@@ -1,3 +1,4 @@
+dist/
 .tastecode-todos.json
 .sandbox-home/.cargo/.global-cache
 .tastecode/

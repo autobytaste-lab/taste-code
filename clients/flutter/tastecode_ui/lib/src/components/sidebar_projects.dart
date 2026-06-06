@@ -126,6 +126,27 @@ class _ProjectRowState extends State<_ProjectRow> {
   }
 }
 
+bool _isAbsoluteProjectFolderPath(String path) {
+  final trimmed = path.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  if (trimmed.startsWith('/')) {
+    return true;
+  }
+  if (RegExp(r'^[A-Za-z]:[/\\]').hasMatch(trimmed)) {
+    return true;
+  }
+  return trimmed.startsWith(r'\\') || trimmed.startsWith('//');
+}
+
+String _projectFolderPathHint() {
+  if (!kIsWeb && io.Platform.isWindows) {
+    return r'C:\Users\dev\workspace\my-project';
+  }
+  return '/Users/dev/workspace/my-project';
+}
+
 class _AddProjectDialog extends StatefulWidget {
   const _AddProjectDialog({this.validateLocalPath = true});
 
@@ -151,7 +172,7 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
   Future<void> _submit() async {
     final path = _pathController.text.trim();
     var name = _nameController.text.trim();
-    if (path.isEmpty || !path.startsWith('/')) {
+    if (!_isAbsoluteProjectFolderPath(path)) {
       setState(() {
         _error = 'Enter an absolute project folder path.';
       });
@@ -240,7 +261,7 @@ class _AddProjectDialogState extends State<_AddProjectDialog> {
               style: TextStyle(color: context.tcPalette.text),
               decoration: InputDecoration(
                 labelText: 'Folder path',
-                hintText: '/Users/dev/workspace/my-project',
+                hintText: _projectFolderPathHint(),
                 labelStyle: TextStyle(color: context.tcPalette.muted),
                 enabledBorder: OutlineInputBorder(
                     borderSide: BorderSide(color: context.tcPalette.line)),

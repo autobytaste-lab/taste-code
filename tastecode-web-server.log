@@ -1,0 +1,6 @@
+cloudflared not found; continuing with localhost + LAN only. Install it with: brew install cloudflared
+TasteCode runtime API
+  Base URL http://127.0.0.1:8765
+  Health http://127.0.0.1:8765/api/health
+  Session session-1780718619345-0
+  gRPC 127.0.0.1:8766

@@ -1364,6 +1364,10 @@ String normalizeWorkspacePath(String path) {
   if (normalized.isEmpty && trimmed.startsWith('/')) {
     return '/';
   }
+  if (RegExp(r'^[A-Za-z]:$').hasMatch(normalized) &&
+      RegExp(r'^[A-Za-z]:[/\\]+$').hasMatch(trimmed)) {
+    return '$normalized${trimmed.contains('\\') ? r'\' : '/'}';
+  }
   return normalized;
 }
 

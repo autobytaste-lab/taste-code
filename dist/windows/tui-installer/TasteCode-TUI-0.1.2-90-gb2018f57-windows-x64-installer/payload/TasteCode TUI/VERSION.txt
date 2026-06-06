@@ -1,0 +1,4 @@
+﻿TasteCode terminal UI
+Version: 0.1.2-90-gb2018f57
+Architecture: windows/x64
+Executable: tastecode.exe
