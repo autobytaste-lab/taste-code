@@ -1,0 +1,114 @@
+{
+  "agentId": "agent-implicit-fallback",
+  "name": "",
+  "description": "",
+  "model": "bad-model",
+  "provider": "openai",
+  "base_url": "http://127.0.0.1:1",
+  "responsibility": "implement",
+  "selected_by": "model_router",
+  "required_capabilities": [
+    "tool_call"
+  ],
+  "capabilities": [
+    "tool_call"
+  ],
+  "fallback_attempts": [
+    {
+      "provider": "openai",
+      "model": "bad-model",
+      "base_url": "http://127.0.0.1:1",
+      "reason": "send stream message: stream error: HTTP 401: {\"detail\":\"Could not parse your authentication token. Please try signing in again.\"}",
+      "at": "2026-06-06T02:10:28Z"
+    }
+  ],
+  "status": "",
+  "outputFile": "/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/agents/agent-implicit-fallback.md",
+  "manifestFile": "/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/agents/agent-implicit-fallback.json",
+  "createdAt": "",
+  "usage": {
+    "input_tokens": 7086,
+    "output_tokens": 690,
+    "cache_read_input_tokens": 3072,
+    "total_tokens": 10848
+  },
+  "current_activity": "thinking",
+  "lane_events": [
+    {
+      "name": "tool_use",
+      "at": "2026-06-06T02:10:33Z",
+      "detail": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/go/MIGRATION_REMAINING.md\"}",
+      "data": {
+        "input": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/go/MIGRATION_REMAINING.md\"}",
+        "input_summary": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/go/MIGRATION_REMAINING.md\"}",
+        "tool": "read_file",
+        "tool_name": "read_file",
+        "tool_use_id": "call_XcqfYiRkBfgcKV6AhS66PsmN"
+      }
+    },
+    {
+      "name": "tool_error",
+      "at": "2026-06-06T02:10:33Z",
+      "detail": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nError: stat file: stat /Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/go/MIGRATION_REMAINING.md: no such file or directory",
+      "data": {
+        "is_error": true,
+        "output": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nError: stat file: stat /Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/go/MIGRATION_REMAINING.md: no such file or directory",
+        "output_summary": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible. Error: stat file: stat /Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830...",
+        "tool": "read_file",
+        "tool_name": "read_file",
+        "tool_use_id": "call_XcqfYiRkBfgcKV6AhS66PsmN"
+      }
+    },
+    {
+      "name": "tool_use",
+      "at": "2026-06-06T02:10:38Z",
+      "detail": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md\"}",
+      "data": {
+        "input": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md\"}",
+        "input_summary": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md\"}",
+        "tool": "read_file",
+        "tool_name": "read_file",
+        "tool_use_id": "call_ukU6s5EQGA2iU8mWr1ZQO3ot"
+      }
+    },
+    {
+      "name": "tool_error",
+      "at": "2026-06-06T02:10:38Z",
+      "detail": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nError: read /Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md: path outside workspace: /Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md",
+      "data": {
+        "is_error": true,
+        "output": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nError: read /Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md: path outside workspace: /Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md",
+        "output_summary": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible. Error: read /Users/dev/autobytaste/taste-code/go/MIGRATION_REMAINING.md: path outside workspace:...",
+        "tool": "read_file",
+        "tool_name": "read_file",
+        "tool_use_id": "call_ukU6s5EQGA2iU8mWr1ZQO3ot"
+      }
+    },
+    {
+      "name": "tool_use",
+      "at": "2026-06-06T02:10:45Z",
+      "detail": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/CLAUDE.md\"}",
+      "data": {
+        "input": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/CLAUDE.md\"}",
+        "input_summary": "{\"limit\":200,\"offset\":0,\"path\":\"/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/CLAUDE.md\"}",
+        "tool": "read_file",
+        "tool_name": "read_file",
+        "tool_use_id": "call_epGWWp1Edo82LVUMPW5mcWHG"
+      }
+    },
+    {
+      "name": "tool_error",
+      "at": "2026-06-06T02:10:45Z",
+      "detail": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nError: stat file: stat /Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/CLAUDE.md: no such file or directory",
+      "data": {
+        "is_error": true,
+        "output": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nError: stat file: stat /Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830644/001/workspace/CLAUDE.md: no such file or directory",
+        "output_summary": "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible. Error: stat file: stat /Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMiss121830...",
+        "tool": "read_file",
+        "tool_name": "read_file",
+        "tool_use_id": "call_epGWWp1Edo82LVUMPW5mcWHG"
+      }
+    }
+  ],
+  "derivedState": ""
+}

@@ -1,0 +1,60 @@
+tmp/cccc
+dist/
+.tastecode-todos.json
+.sandbox-home/.cargo/.global-cache
+.tastecode/
+.sandbox-home/
+.sandbox-tmp/
+__pycache__/
+archive/
+.omx/
+.clawd-agents/
+# Claude Code local artifacts
+.claude/settings.local.json
+.claude/sessions/
+# Claw Code local artifacts
+.claw/settings.local.json
+.claw/sessions/
+.clawhip/
+status-help.txt
+reference/claurst
+
+# Flutter/Dart generated files and local environment
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# Flutter platform generated environment
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/Flutter/flutter_export_environment.sh
+**/Flutter/App.framework
+**/Flutter/Flutter.framework
+
+# CocoaPods/Xcode local state for Flutter macOS/iOS
+**/Pods/
+**/xcuserdata/
+**/DerivedData/
+**/*.xcuserstate
+**/*.xcscmblueprint
+# Local runtime/session artifacts
+.DS_Store
+.superpowers/
+go/.superpowers/
+
+# Local environment variables and secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+!.env.sample
+!**/.env.sample
+.worktrees
+.tools/

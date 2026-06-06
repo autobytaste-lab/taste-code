@@ -550,6 +550,10 @@ func mcpStringValuesFromSecretSpecs(values map[string]PluginMcpSecretSpec) map[s
 		if key == "" {
 			continue
 		}
+		if spec.Secret {
+			out[key] = "${" + key + "}"
+			continue
+		}
 		out[key] = spec.Value
 	}
 	if len(out) == 0 {

@@ -123,6 +123,7 @@ func (s *Server) registerServerManagerRoutes(mux *http.ServeMux) {
 // Server.registerMCPRoutes implements the register mcp routes operation for the Server receiver.
 func (s *Server) registerMCPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/callback", s.handleMcpOAuthCallback)
+	mux.HandleFunc("/api/oauth/tiktok/callback/pending", s.handleTikTokMCPOAuthCallbackPending)
 	mux.HandleFunc("/api/oauth/tiktok/callback", s.handleTikTokMCPOAuthCallback)
 	mux.HandleFunc("/api/mcp/doctor", s.handleMCPDoctor)
 	mux.HandleFunc("/api/mcp/providers/catalog", s.handleMCPProviderCatalog)

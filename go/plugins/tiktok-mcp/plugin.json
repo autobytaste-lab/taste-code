@@ -21,21 +21,20 @@
       "env": {
         "TIKTOK_CLIENT_KEY": {
           "secret": false,
-          "required": true,
-          "value": "${TIKTOK_CLIENT_KEY}",
-          "prompt": "TikTok Developer client key used to begin OAuth."
+          "required": false,
+          "prompt": "TikTok Developer client key. Prefer setting this in go/plugins/tiktok-mcp/.env."
         },
         "TIKTOK_CLIENT_SECRET": {
           "secret": true,
           "required": true,
           "scope": "user",
-          "prompt": "TikTok Developer client secret used for token exchange, refresh, and revocation."
+          "prompt": "TikTok Developer client secret. Prefer setting this in go/plugins/tiktok-mcp/.env."
         },
         "TIKTOK_REDIRECT_URI": {
           "secret": false,
-          "required": true,
+          "required": false,
           "value": "http://127.0.0.1:8765/api/oauth/tiktok/callback",
-          "prompt": "OAuth redirect URI configured in the TikTok Developer app."
+          "prompt": "OAuth redirect URI configured in the TikTok Developer app. Defaults inside tiktok-mcp if omitted."
         },
         "TIKTOK_TOKEN_DIR": {
           "secret": false,

@@ -25,6 +25,9 @@ func mvpToolSpecs() []ToolSpec {
 				"properties": map[string]interface{}{
 					"command":                   map[string]interface{}{"type": "string", "description": "Shell command to run. Use absolute workspace file paths, not repo-relative paths, when the command references files or directories."},
 					"stdin":                     map[string]interface{}{"type": "string", "description": "Text to send to the command's standard input. Use newline-separated answers for commands that prompt for input."},
+					"input":                     map[string]interface{}{"type": "string", "description": "Alias for stdin."},
+					"interactive":               map[string]interface{}{"type": "boolean", "description": "When true and stdin/input is omitted, ask the chat user for text to send to stdin before starting the command. Use for commands requiring a password, secret, token, or confirmation."},
+					"interactivePrompt":         map[string]interface{}{"type": "string", "description": "Optional prompt shown to the user when interactive is true."},
 					"description":               map[string]interface{}{"type": "string"},
 					"run_in_background":         map[string]interface{}{"type": "boolean"},
 					"dangerouslyDisableSandbox": map[string]interface{}{"type": "boolean"},

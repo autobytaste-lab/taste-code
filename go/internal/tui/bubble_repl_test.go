@@ -2497,6 +2497,35 @@ func TestExpandedToolDisplayLinesSummarizesSearchFilesWithoutZeroMatches(t *test
 	}
 }
 
+func TestBashToolOutputIsSummarizedWithoutRawOutput(t *testing.T) {
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "bash",
+		ToolInput: `{"command":"run-tests"}`,
+		Content:   `{"exitCode":0,"stdout":"stdout-line-one\nstdout-line-two\n","stderr":"stderr-line-one\n","durationMs":1250}`,
+	}
+
+	for _, tc := range []struct {
+		name       string
+		showOutput bool
+	}{
+		{name: "collapsed", showOutput: false},
+		{name: "expanded", showOutput: true},
+	} {
+		view := stripANSI(strings.Join(renderToolBlock(entry, 120, tc.showOutput), "\n"))
+		for _, want := range []string{"◆ bash", "$ run-tests", "exit 0", "1.2s", "stdout 2 lines", "stderr 1 line"} {
+			if !strings.Contains(view, want) {
+				t.Fatalf("%s bash output should include %q:\n%s", tc.name, want, view)
+			}
+		}
+		for _, unwanted := range []string{"stdout-line-one", "stdout-line-two", "stderr-line-one", "{"} {
+			if strings.Contains(view, unwanted) {
+				t.Fatalf("%s bash output should not include raw output %q:\n%s", tc.name, unwanted, view)
+			}
+		}
+	}
+}
+
 // TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow verifies the behavior covered by
 // bubble repl collapsed tool loop renders single aggregate row.
 func TestBubbleREPLCollapsedToolLoopRendersSingleAggregateRow(t *testing.T) {

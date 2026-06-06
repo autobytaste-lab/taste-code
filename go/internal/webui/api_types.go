@@ -567,6 +567,14 @@ type pluginMCPOAuthBeginResponse struct {
 	Auth             map[string]interface{} `json:"auth,omitempty"`
 }
 
+type tiktokMCPOAuthCallbackResponse struct {
+	Received bool   `json:"received"`
+	Code     string `json:"code,omitempty"`
+	State    string `json:"state,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Message  string `json:"message,omitempty"`
+}
+
 type pluginMCPGuideRequest struct {
 	Source          string                             `json:"source"`
 	ServerName      string                             `json:"serverName,omitempty"`

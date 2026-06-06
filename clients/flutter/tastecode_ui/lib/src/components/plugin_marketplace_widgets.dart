@@ -154,19 +154,16 @@ class _PluginGuideTextField extends StatelessWidget {
     required this.controller,
     required this.label,
     required this.hint,
-    this.obscureText = false,
   });
 
   final TextEditingController controller;
   final String label;
   final String hint;
-  final bool obscureText;
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
-      obscureText: obscureText,
       style: TextStyle(color: context.tcPalette.text, fontSize: 13),
       decoration: InputDecoration(
         labelText: label,
@@ -388,94 +385,30 @@ class _McpCustomRemoteDialog extends StatefulWidget {
 }
 
 class _TikTokMcpSetupInput {
-  const _TikTokMcpSetupInput({
-    required this.clientKey,
-    required this.clientSecret,
-    required this.redirectUri,
-    required this.scopes,
-    required this.tokenDir,
-  });
+  const _TikTokMcpSetupInput({required this.tokenDir});
 
-  final String clientKey;
-  final String clientSecret;
-  final String redirectUri;
-  final List<String> scopes;
   final String tokenDir;
 }
 
 class _TikTokMcpSetupDialog extends StatefulWidget {
-  const _TikTokMcpSetupDialog({
-    required this.initialRedirectUri,
-  });
-
-  final String initialRedirectUri;
+  const _TikTokMcpSetupDialog();
 
   @override
   State<_TikTokMcpSetupDialog> createState() => _TikTokMcpSetupDialogState();
 }
 
 class _TikTokMcpSetupDialogState extends State<_TikTokMcpSetupDialog> {
-  final _clientKeyController = TextEditingController();
-  final _clientSecretController = TextEditingController();
-  final _scopesController = TextEditingController(
-    text: 'user.info.basic,user.info.profile,user.info.stats,video.list',
-  );
-  late final TextEditingController _redirectUriController;
   final _tokenDirController = TextEditingController();
-  String _error = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _redirectUriController = TextEditingController(
-      text: widget.initialRedirectUri,
-    );
-  }
 
   @override
   void dispose() {
-    _clientKeyController.dispose();
-    _clientSecretController.dispose();
-    _scopesController.dispose();
-    _redirectUriController.dispose();
     _tokenDirController.dispose();
     super.dispose();
   }
 
   void _submit() {
-    final clientKey = _clientKeyController.text.trim();
-    final clientSecret = _clientSecretController.text.trim();
-    final redirectUri = _redirectUriController.text.trim();
-    final scopes = _parseTikTokScopes(_scopesController.text);
-    if (clientKey.isEmpty || clientSecret.isEmpty || redirectUri.isEmpty) {
-      setState(() {
-        _error = 'Client key, client secret, and redirect URI are required.';
-      });
-      return;
-    }
-    if (scopes.isEmpty) {
-      setState(() {
-        _error = 'At least one OAuth scope is required.';
-      });
-      return;
-    }
-    final parsedRedirect = Uri.tryParse(redirectUri);
-    if (parsedRedirect == null ||
-        !parsedRedirect.hasScheme ||
-        parsedRedirect.host.trim().isEmpty) {
-      setState(() {
-        _error = 'Redirect URI must be a complete http or https URL.';
-      });
-      return;
-    }
     Navigator.of(context).pop(
-      _TikTokMcpSetupInput(
-        clientKey: clientKey,
-        clientSecret: clientSecret,
-        redirectUri: redirectUri,
-        scopes: scopes,
-        tokenDir: _tokenDirController.text.trim(),
-      ),
+      _TikTokMcpSetupInput(tokenDir: _tokenDirController.text.trim()),
     );
   }
 
@@ -494,29 +427,24 @@ class _TikTokMcpSetupDialogState extends State<_TikTokMcpSetupDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _PluginGuideTextField(
-                controller: _clientKeyController,
-                label: 'TikTok client key',
-                hint: 'Client key from TikTok Developer app',
+              Text(
+                'TasteCode will use go/plugins/tiktok-mcp/.env for '
+                'TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, and '
+                'TIKTOK_REDIRECT_URI. TasteCode uses the required OAuth scopes automatically.',
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
               ),
-              const SizedBox(height: 10),
-              _PluginGuideTextField(
-                controller: _clientSecretController,
-                label: 'TikTok client secret',
-                hint: 'Client secret',
-                obscureText: true,
-              ),
-              const SizedBox(height: 10),
-              _PluginGuideTextField(
-                controller: _redirectUriController,
-                label: 'Redirect URI',
-                hint: widget.initialRedirectUri,
-              ),
-              const SizedBox(height: 10),
-              _PluginGuideTextField(
-                controller: _scopesController,
-                label: 'OAuth scopes',
-                hint: 'user.info.basic',
+              const SizedBox(height: 12),
+              Text(
+                'Scopes: ${_tiktokMcpDefaultScopes.join(', ')}',
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
               ),
               const SizedBox(height: 10),
               _PluginGuideTextField(
@@ -524,13 +452,6 @@ class _TikTokMcpSetupDialogState extends State<_TikTokMcpSetupDialog> {
                 label: 'Token directory',
                 hint: 'Optional; defaults to ~/.config/mcp-tiktok',
               ),
-              if (_error.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _error,
-                  style: const TextStyle(color: tcRed, fontSize: 12),
-                ),
-              ],
             ],
           ),
         ),
@@ -564,11 +485,13 @@ class _TikTokMcpCallbackDialog extends StatefulWidget {
     required this.opened,
     required this.authorizationUrl,
     required this.state,
+    required this.pollCallback,
   });
 
   final bool opened;
   final String authorizationUrl;
   final String state;
+  final Future<TikTokMcpOAuthCallbackResult> Function() pollCallback;
 
   @override
   State<_TikTokMcpCallbackDialog> createState() =>
@@ -576,35 +499,50 @@ class _TikTokMcpCallbackDialog extends StatefulWidget {
 }
 
 class _TikTokMcpCallbackDialogState extends State<_TikTokMcpCallbackDialog> {
-  final _callbackController = TextEditingController();
-  final _stateController = TextEditingController();
+  Timer? _pollTimer;
+  String _status = 'Waiting for TikTok redirect...';
   String _error = '';
 
   @override
   void initState() {
     super.initState();
-    _stateController.text = widget.state;
+    _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
+    unawaited(_poll());
   }
 
   @override
   void dispose() {
-    _callbackController.dispose();
-    _stateController.dispose();
+    _pollTimer?.cancel();
     super.dispose();
   }
 
-  void _submit() {
-    final parsed = _parseTikTokCallback(
-      _callbackController.text.trim(),
-      _stateController.text.trim(),
-    );
-    if (parsed == null) {
+  Future<void> _poll() async {
+    try {
+      final callback = await widget.pollCallback();
+      if (!mounted || !callback.received) {
+        return;
+      }
+      if (callback.error.isNotEmpty) {
+        setState(() {
+          _error = callback.message.isEmpty ? callback.error : callback.message;
+          _status = 'TikTok login failed.';
+        });
+        return;
+      }
+      if (callback.code.isNotEmpty) {
+        _pollTimer?.cancel();
+        Navigator.of(context).pop(
+          _TikTokMcpCallbackInput(code: callback.code, state: callback.state),
+        );
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
       setState(() {
-        _error = 'Paste the redirect URL or authorization code from TikTok.';
+        _error = error.toString();
       });
-      return;
     }
-    Navigator.of(context).pop(parsed);
   }
 
   @override
@@ -634,22 +572,34 @@ class _TikTokMcpCallbackDialogState extends State<_TikTokMcpCallbackDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
-              _PluginGuideTextField(
-                controller: _callbackController,
-                label: 'Redirect URL or code',
-                hint: 'https://.../callback?code=...&state=...',
+              Text(
+                widget.opened
+                    ? _status
+                    : 'Open the URL above, authorize TikTok, then TasteCode will finish automatically.',
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
               ),
               const SizedBox(height: 10),
-              _PluginGuideTextField(
-                controller: _stateController,
-                label: 'State',
-                hint: widget.state,
+              Text(
+                'No copy/paste is needed. Keep this dialog open while TikTok redirects back to TasteCode.',
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
               ),
-              if (_error.isNotEmpty) ...[
+              if (_error.trim().isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Text(
-                  _error,
-                  style: const TextStyle(color: tcRed, fontSize: 12),
+                  _error.trim(),
+                  style: const TextStyle(
+                    color: Color(0xffff6b6b),
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
                 ),
               ],
             ],
@@ -662,8 +612,8 @@ class _TikTokMcpCallbackDialogState extends State<_TikTokMcpCallbackDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _submit,
-          child: const Text('Complete login'),
+          onPressed: _poll,
+          child: const Text('Check now'),
         ),
       ],
     );
@@ -1844,6 +1794,13 @@ String _pluginMcpServerStateLabel(PluginMcpServerStatus server) {
   return state.replaceAll('_', ' ');
 }
 
+const _tiktokMcpDefaultScopes = <String>[
+  'user.info.basic',
+  'user.info.profile',
+  'user.info.stats',
+  'video.list',
+];
+
 bool _isTikTokMcpPlugin(PluginSummaryItem plugin) {
   final keys = {plugin.id, plugin.name}
       .map((value) => value.trim().toLowerCase())
@@ -1852,23 +1809,6 @@ bool _isTikTokMcpPlugin(PluginSummaryItem plugin) {
   return keys.contains('tiktok-mcp@bundled') ||
       keys.contains('tiktok-mcp') ||
       keys.contains('tiktok mcp');
-}
-
-String _defaultTikTokMcpRedirectUri(String runtimeBaseUrl) {
-  return 'http://127.0.0.1:8765/api/oauth/tiktok/callback';
-}
-
-List<String> _parseTikTokScopes(String value) {
-  final scopes = value
-      .split(RegExp(r'[\s,]+'))
-      .map((scope) => scope.trim())
-      .where((scope) => scope.isNotEmpty)
-      .toList();
-  final seen = <String>{};
-  return [
-    for (final scope in scopes)
-      if (seen.add(scope)) scope,
-  ];
 }
 
 PluginMcpServerStatus? _tiktokMcpServer(PluginSummaryItem plugin) {
@@ -1907,24 +1847,6 @@ String _tiktokMcpErrorMessage(Map<String, dynamic> payload, String fallback) {
     return message;
   }
   return fallback.trim().isEmpty ? 'TikTok MCP request failed.' : fallback;
-}
-
-_TikTokMcpCallbackInput? _parseTikTokCallback(String value, String state) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) {
-    return null;
-  }
-  var code = trimmed;
-  var parsedState = state.trim();
-  final uri = Uri.tryParse(trimmed);
-  if (uri != null && uri.queryParameters.isNotEmpty) {
-    code = uri.queryParameters['code']?.trim() ?? '';
-    parsedState = uri.queryParameters['state']?.trim() ?? parsedState;
-  }
-  if (code.isEmpty) {
-    return null;
-  }
-  return _TikTokMcpCallbackInput(code: code, state: parsedState);
 }
 
 class _PluginDetailMeta extends StatelessWidget {
@@ -2277,205 +2199,6 @@ class _PluginDetailPill extends StatelessWidget {
             fontSize: 10,
             height: 1.1,
             fontWeight: tcAppFontWeight,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _McpProviderHeroBanner extends StatelessWidget {
-  const _McpProviderHeroBanner({
-    required this.compact,
-    required this.customBusy,
-    required this.marketplaceBusy,
-    required this.onAddCustom,
-    required this.onOpenMarketplace,
-  });
-
-  final bool compact;
-  final bool customBusy;
-  final bool marketplaceBusy;
-  final VoidCallback? onAddCustom;
-  final VoidCallback? onOpenMarketplace;
-
-  @override
-  Widget build(BuildContext context) {
-    final actions = Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        _McpProviderHeroButton(
-          icon: Icons.storefront_outlined,
-          label: marketplaceBusy ? 'Loading' : 'Marketplace',
-          busy: marketplaceBusy,
-          onTap: onOpenMarketplace,
-        ),
-        _McpProviderHeroButton(
-          icon: Icons.add_link,
-          label: customBusy ? 'Adding' : 'Custom remote',
-          busy: customBusy,
-          onTap: onAddCustom,
-        ),
-      ],
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: SizedBox(
-        height: compact ? 168 : 182,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const CustomPaint(painter: _PluginAbstractBannerPainter()),
-            Container(color: const Color(0x33101016)),
-            Align(
-              alignment: Alignment.center,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xee17171d),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0x555c5c68)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x66000000),
-                            blurRadius: 18,
-                            offset: Offset(0, 10),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.hub_outlined,
-                            color: Color(0xffffa9a1),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 7),
-                          Flexible(
-                            child: Text.rich(
-                              const TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: 'MCP Providers ',
-                                    style: TextStyle(
-                                      color: Color(0xffffa9a1),
-                                      fontWeight: tcAppStrongFontWeight,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text:
-                                        'install remote tools, docs, search, data, and workflow servers',
-                                  ),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.92),
-                                fontSize: 13,
-                                height: 1.1,
-                                fontWeight: tcAppFontWeight,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    actions,
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              right: 24,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: List.generate(5, (index) {
-                    return Container(
-                      width: 7,
-                      height: 7,
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      decoration: BoxDecoration(
-                        color: index == 0
-                            ? const Color(0xff050505)
-                            : const Color(0x55111118),
-                        shape: BoxShape.circle,
-                      ),
-                    );
-                  }),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _McpProviderHeroButton extends StatelessWidget {
-  const _McpProviderHeroButton({
-    required this.icon,
-    required this.label,
-    required this.busy,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool busy;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: busy ? null : onTap,
-        child: SizedBox(
-          height: 34,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (busy)
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  Icon(icon, color: context.tcPalette.softGrey, size: 16),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Color(0xff242424),
-                    fontSize: 12,
-                    fontWeight: tcAppFontWeight,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
