@@ -178,8 +178,34 @@ String formatContextTokens(int tokens) {
 }
 
 String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
-  final prefix = message.turnDone ? 'Worked' : 'Working';
-  return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
+  if (!message.turnDone) {
+    return '* ${_assistantActiveTurnState(message)}';
+  }
+  return 'Worked for ${formatTurnDuration(message.elapsed(now))}';
+}
+
+String _assistantActiveTurnState(ChatMessage message) {
+  final elements = message.displayElements;
+  for (final element in elements.reversed) {
+    if (element.kind == ConversationElementKind.text &&
+        element.text.trim().isNotEmpty) {
+      return 'Answering';
+    }
+    if (element.kind == ConversationElementKind.tool) {
+      return (element.tool?.running ?? false) ? 'Running tool' : 'Using Tool';
+    }
+  }
+  final hasRunningTool = message.tools.values.any((tool) => tool.running);
+  if (hasRunningTool) {
+    return 'Running tool';
+  }
+  if (message.tools.isNotEmpty) {
+    return 'Using Tool';
+  }
+  if (message.text.trim().isNotEmpty) {
+    return 'Answering';
+  }
+  return 'Thinking';
 }
 
 String formatConversationMessageTimestamp(ChatMessage message) {

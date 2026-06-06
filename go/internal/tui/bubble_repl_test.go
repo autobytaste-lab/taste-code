@@ -275,6 +275,21 @@ func TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay(t *testing.T
 	if firstAssistant < 0 || tools < 0 || secondAssistant < 0 || !(firstAssistant < tools && tools < secondAssistant) {
 		t.Fatalf("view should render assistant -> tools -> assistant order:\n%s", view)
 	}
+
+	historyLines := strings.Split(stripANSI(strings.Join(model.renderHistoryLines(), "\n")), "\n")
+	secondAssistantLine := -1
+	for idx, line := range historyLines {
+		if strings.Contains(line, "summarize the issue.") {
+			secondAssistantLine = idx
+			break
+		}
+	}
+	if secondAssistantLine <= 0 {
+		t.Fatalf("history should include assistant after tool block:\n%s", strings.Join(historyLines, "\n"))
+	}
+	if strings.TrimSpace(historyLines[secondAssistantLine-1]) == "" {
+		t.Fatalf("tool block should not leave a blank line before following assistant message:\n%s", strings.Join(historyLines, "\n"))
+	}
 }
 
 // TestBubbleREPLStreamingFinalOutputDoesNotDuplicateLocalModelResponse verifies final output
@@ -468,6 +483,19 @@ func TestBubbleREPLErrorRendersInHistoryNotFooter(t *testing.T) {
 	view := stripANSI(model.View())
 	if !strings.Contains(view, errText) {
 		t.Fatalf("view should still render submit error in history:\n%s", view)
+	}
+}
+
+// TestBubbleREPLStreamingAssistantContentDoesNotShowWritingStatus verifies that live assistant
+// text streams directly without a separate writing status line.
+func TestBubbleREPLStreamingAssistantContentDoesNotShowWritingStatus(t *testing.T) {
+	entry := bubbleEntry{Role: "assistant", Content: "Hello from the stream", Streaming: true}
+	view := stripANSI(strings.Join(renderAssistantBlockWithFrame(entry, 80, 0), "\n"))
+	if strings.Contains(view, "Writing") {
+		t.Fatalf("streaming assistant content should not render writing status:\n%s", view)
+	}
+	if !strings.Contains(view, "Hello from the stream") {
+		t.Fatalf("streaming assistant content should still render message text:\n%s", view)
 	}
 }
 
@@ -944,8 +972,8 @@ func TestBubbleREPLStreamsAssistantDeltasBeforeSubmitDone(t *testing.T) {
 		t.Fatalf("streaming assistant entry = %#v, want live hello entry", model.history)
 	}
 	view := model.View()
-	if !strings.Contains(view, "Writing") || !strings.Contains(view, "hello") {
-		t.Fatalf("view should include live writing status and streamed delta before completion:\n%s", view)
+	if strings.Contains(view, "Writing") || !strings.Contains(view, "hello") {
+		t.Fatalf("view should include streamed delta without live writing status before completion:\n%s", view)
 	}
 
 	close(releaseDone)
@@ -1391,12 +1419,12 @@ func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 	}
 
 	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 0)
-	if !strings.Contains(strings.Join(lines, "\n"), "Writing") {
-		t.Fatalf("streaming assistant should show animated writing status, got %#v", lines)
+	if strings.Contains(strings.Join(lines, "\n"), "Writing") || !strings.Contains(strings.Join(lines, "\n"), "● hello") {
+		t.Fatalf("streaming assistant should render content directly without writing status, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
-	if strings.Contains(strings.Join(lines, "\n"), "Writing.") || strings.Contains(strings.Join(lines, "\n"), "Writing…") {
-		t.Fatalf("streaming assistant should not animate writing dots, got %#v", lines)
+	if strings.Contains(strings.Join(lines, "\n"), "Writing") {
+		t.Fatalf("streaming assistant should not render writing status, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
 	if strings.Contains(strings.Join(lines, "\n"), "✱ Cooked") {
@@ -1408,25 +1436,13 @@ func TestBubbleREPLProviderStatusStaysStaticAndTogglesMarker(t *testing.T) {
 	}
 }
 
-// TestBubbleREPLStreamingStatusStaysAboveFirstAssistantOutput verifies the behavior covered by
-// bubble repl streaming status stays above first assistant output.
-func TestBubbleREPLStreamingStatusStaysAboveFirstAssistantOutput(t *testing.T) {
+// TestBubbleREPLStreamingAssistantOutputRendersDirectly verifies that streamed assistant output
+// is shown directly without a separate writing status line.
+func TestBubbleREPLStreamingAssistantOutputRendersDirectly(t *testing.T) {
 	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "first output", Streaming: true}, 80, 0)
-	writingLine := -1
-	outputLine := -1
-	for i, line := range lines {
-		if writingLine < 0 && strings.Contains(line, "Writing") {
-			writingLine = i
-		}
-		if outputLine < 0 && strings.Contains(line, "first output") {
-			outputLine = i
-		}
-	}
-	if writingLine < 0 || outputLine < 0 {
-		t.Fatalf("streaming response should render writing status and output, got %#v", lines)
-	}
-	if writingLine >= outputLine {
-		t.Fatalf("writing status should stay above first output, got %#v", lines)
+	joined := strings.Join(lines, "\n")
+	if strings.Contains(joined, "Writing") || !strings.Contains(joined, "● first output") {
+		t.Fatalf("streaming response should render output directly without writing status, got %#v", lines)
 	}
 }
 
@@ -1440,8 +1456,8 @@ func TestBubbleREPLAssistantBulletStaysStaticWhileStreaming(t *testing.T) {
 	}
 
 	lines := renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello", Streaming: true}, 80, 1)
-	if !strings.Contains(strings.Join(lines, "\n"), streaming1+" ") || strings.Contains(strings.Join(lines, "\n"), streaming1+" hello") {
-		t.Fatalf("streaming response should use static bullet on status line only, got %#v", lines)
+	if !strings.Contains(strings.Join(lines, "\n"), "● hello") || strings.Contains(strings.Join(lines, "\n"), "Writing") {
+		t.Fatalf("streaming response should use static bullet on first content line without writing status, got %#v", lines)
 	}
 	lines = renderAssistantBlockWithFrame(bubbleEntry{Role: "assistant", Content: "hello"}, 80, 1)
 	if !strings.Contains(strings.Join(lines, "\n"), "● hello") {

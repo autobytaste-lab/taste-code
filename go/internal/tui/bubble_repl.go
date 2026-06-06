@@ -1691,7 +1691,11 @@ func (m bubbleREPLModel) renderHistoryLines() []string {
 			for j < len(m.history) && m.history[j].Role == "tool" && sameToolLoop(m.history[i], m.history[j]) {
 				j++
 			}
-			lines = append(lines, renderToolSectionWithFrame(m.history[i:j], max(20, m.width), m.showToolOutput, m.frame)...)
+			block := renderToolSectionWithFrame(m.history[i:j], max(20, m.width), m.showToolOutput, m.frame)
+			if j < len(m.history) && m.history[j].Role == "assistant" {
+				block = trimTrailingBlankLines(block)
+			}
+			lines = append(lines, block...)
 			i = j - 1
 		case "error":
 			lines = append(lines, renderErrorBlock(entry, max(20, m.width-4))...)

@@ -3401,13 +3401,45 @@ String formatContextTokens(int tokens) {
 
 String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
   if (!message.turnDone) {
-    final activity = message.activity.trim();
-    if (activity.isNotEmpty) {
-      return '${sentenceCase(activity)} for ${formatTurnDuration(message.elapsed(now))}';
+    return '* ${_assistantActiveTurnState(message)}';
+  }
+  return 'Worked for ${formatTurnDuration(message.elapsed(now))}';
+}
+
+String _assistantActiveTurnState(ChatMessage message) {
+  final elements = message.displayElements;
+  for (final element in elements.reversed) {
+    if (element.kind == ConversationElementKind.text &&
+        element.text.trim().isNotEmpty) {
+      return 'Answering';
+    }
+    if (element.kind == ConversationElementKind.tool) {
+      return (element.tool?.running ?? false) ? 'Running tool' : 'Using Tool';
     }
   }
-  final prefix = message.turnDone ? 'Worked' : 'Working';
-  return '$prefix for ${formatTurnDuration(message.elapsed(now))}';
+  final activity = message.activity.trim().toLowerCase();
+  if (activity.contains('answer') ||
+      activity.contains('respond') ||
+      activity.contains('response')) {
+    return 'Answering';
+  }
+  if (activity.contains('tool') ||
+      activity.contains('call') ||
+      activity.contains('run') ||
+      activity.contains('execute')) {
+    return 'Running tool';
+  }
+  final hasRunningTool = message.tools.values.any((tool) => tool.running);
+  if (hasRunningTool) {
+    return 'Running tool';
+  }
+  if (message.tools.isNotEmpty) {
+    return 'Using Tool';
+  }
+  if (message.text.trim().isNotEmpty) {
+    return 'Answering';
+  }
+  return 'Thinking';
 }
 
 String sentenceCase(String value) {
