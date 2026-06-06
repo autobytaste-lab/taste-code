@@ -192,10 +192,11 @@ func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fal
 		if message.Role != types.MessageRoleUser {
 			continue
 		}
-		text := strings.TrimSpace(message.TextContent())
-		if text != "" {
-			return compactHistoryText(text, 72)
+		if !persist.IsUserVisibleSummaryMessage(message) {
+			continue
 		}
+		text := strings.TrimSpace(message.TextContent())
+		return compactHistoryText(text, 72)
 	}
 	return strings.TrimSpace(fallback)
 }
@@ -989,6 +990,10 @@ func chatHistoryVisibleMessages(messages []types.ConversationMessage) []types.Co
 	canSupersedeLast := false
 	for _, message := range messages {
 		if message.Role != types.MessageRoleUser && message.Role != types.MessageRoleAssistant {
+			canSupersedeLast = false
+			continue
+		}
+		if !persist.IsUserVisibleSummaryMessage(message) {
 			canSupersedeLast = false
 			continue
 		}

@@ -90,7 +90,6 @@ class _ToolRowState extends State<_ToolRow> {
                           summary.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          showPulsingStar: true,
                           style: TextStyle(
                             fontSize: responsiveToolCallFontSize(context),
                             fontWeight: tcAppFontWeight,
@@ -358,7 +357,6 @@ class _ToolStatusIndicator extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  showPulsingStar: true,
                   style: TextStyle(
                     fontSize: responsiveToolCallFontSize(context),
                     fontWeight: tcAppFontWeight,

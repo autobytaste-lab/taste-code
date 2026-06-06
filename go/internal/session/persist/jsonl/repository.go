@@ -521,15 +521,13 @@ func sessionTitle(sess *sessionpkg.Session, fallback string) string {
 		return title
 	}
 	for _, msg := range sess.Messages {
-		if msg.Role == types.MessageRoleUser {
-			if text := strings.TrimSpace(msg.TextContent()); text != "" {
-				return compactText(text, 72)
-			}
+		if msg.Role == types.MessageRoleUser && persist.IsUserVisibleSummaryMessage(msg) {
+			return compactText(strings.TrimSpace(msg.TextContent()), 72)
 		}
 	}
 	for _, msg := range sess.Messages {
-		if text := strings.TrimSpace(msg.TextContent()); text != "" {
-			return compactText(text, 72)
+		if persist.IsUserVisibleSummaryMessage(msg) {
+			return compactText(strings.TrimSpace(msg.TextContent()), 72)
 		}
 	}
 	return fallback
@@ -545,8 +543,8 @@ func sessionPreview(sess *sessionpkg.Session) string {
 		if msg.Role != types.MessageRoleUser {
 			continue
 		}
-		if text := strings.TrimSpace(msg.TextContent()); text != "" {
-			return compactText(text, 160)
+		if persist.IsUserVisibleSummaryMessage(msg) {
+			return compactText(strings.TrimSpace(msg.TextContent()), 160)
 		}
 	}
 	return ""
@@ -560,6 +558,9 @@ func sessionRoleCounts(sess *sessionpkg.Session) (int, int) {
 	userCount := 0
 	assistantCount := 0
 	for _, message := range sess.Messages {
+		if !persist.IsUserVisibleSummaryMessage(message) {
+			continue
+		}
 		switch message.Role {
 		case types.MessageRoleUser:
 			userCount++
