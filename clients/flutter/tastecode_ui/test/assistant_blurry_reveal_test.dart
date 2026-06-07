@@ -130,7 +130,7 @@ Selected browser element context:
       ),
     );
 
-    expect(find.text('Thinking'), findsOneWidget);
+    expect(find.textContaining('Thinking', findRichText: true), findsOneWidget);
     expect(find.text('Writing…'), findsNothing);
     expect(find.byType(ShaderMask), findsOneWidget);
   });
@@ -292,6 +292,50 @@ Selected browser element context:
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
   });
 
+  testWidgets('streaming assistant text uses a single word reveal layer',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Complete assistant response.\n\n',
+            selectable: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(AssistantBlurryReveal), findsNothing);
+    expect(find.byType(ImageFiltered), findsWidgets);
+    expect(find.textContaining('Complete', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets(
+      'streaming to completed assistant text does not flash reveal again',
+      (tester) async {
+    Widget build({required bool selectable}) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Complete assistant response.\n\n',
+            selectable: selectable,
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(selectable: false));
+    expect(find.byType(AssistantBlurryReveal), findsNothing);
+
+    await tester.pumpWidget(build(selectable: true));
+
+    expect(find.byType(AssistantBlurryReveal), findsNothing);
+    expect(find.byType(ImageFiltered), findsNothing);
+    expect(find.textContaining('Complete assistant response.'), findsOneWidget);
+  });
+
   testWidgets('hidden incomplete streaming chunks do not restart reveal',
       (tester) async {
     Widget build(String rawText) {
@@ -345,7 +389,10 @@ Selected browser element context:
       build('Complete paragraph.\n\nHidden chunk is complete.\n\n'),
     );
     expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
-    expect(find.text('Complete paragraph.\n\nHidden chunk is complete.\n\n'),
+    expect(
+        find.textContaining(
+            'Complete paragraph.\n\nHidden chunk is complete.\n\n',
+            findRichText: true),
         findsOneWidget);
   });
 
@@ -363,8 +410,9 @@ Selected browser element context:
       ),
     );
 
-    expect(find.text('Partial paragraph'), findsNothing);
-    expect(find.text('Thinking'), findsOneWidget);
+    expect(find.textContaining('Partial paragraph', findRichText: true),
+        findsNothing);
+    expect(find.textContaining('Thinking', findRichText: true), findsOneWidget);
   });
 
   testWidgets('streaming placeholder is replaced by completed visible block',
@@ -382,15 +430,19 @@ Selected browser element context:
     }
 
     await tester.pumpWidget(build('Partial paragraph'));
-    expect(find.text('Thinking'), findsOneWidget);
-    expect(find.text('Partial paragraph'), findsNothing);
+    expect(find.textContaining('Thinking', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Partial paragraph', findRichText: true),
+        findsNothing);
 
     await tester.pumpWidget(build('Complete paragraph.\n\nHidden tail'));
     await tester.pump();
 
     expect(find.text('Writing…'), findsNothing);
-    expect(find.text('Complete paragraph.\n\n'), findsOneWidget);
-    expect(find.textContaining('Hidden tail'), findsNothing);
+    expect(find.textContaining('Complete', findRichText: true), findsOneWidget);
+    expect(
+        find.textContaining('paragraph.', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Hidden', findRichText: true), findsNothing);
+    expect(find.textContaining('tail', findRichText: true), findsNothing);
   });
 
   testWidgets('streaming placeholder follows later tool activity',
@@ -414,13 +466,16 @@ Selected browser element context:
     await tester.pump();
 
     final activity = find.byKey(const ValueKey('turn-activity-summary'));
-    final thinking = find.text('Thinking');
+    final thinking = find.textContaining('Thinking', findRichText: true);
 
     expect(activity, findsOneWidget);
     expect(thinking, findsNothing);
-    expect(find.text('Partial paragraph'), findsOneWidget);
+    final partial = find.textContaining('Partial', findRichText: true);
+    expect(partial, findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('Partial paragraph')).dy,
+        find.textContaining('paragraph', findRichText: true), findsOneWidget);
+    expect(
+      tester.getTopLeft(partial).dy,
       lessThan(tester.getTopLeft(activity).dy),
     );
   });
@@ -467,7 +522,8 @@ Selected browser element context:
     expect(find.text(''), findsOneWidget);
 
     await tester.pumpWidget(build('Partial sentence. Keeps growing'));
-    expect(find.text('Partial sentence. '), findsOneWidget);
+    expect(find.textContaining('Partial sentence. ', findRichText: true),
+        findsOneWidget);
     expect(find.textContaining('Keeps growing'), findsNothing);
   });
 }

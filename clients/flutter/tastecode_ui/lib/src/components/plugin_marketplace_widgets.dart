@@ -384,40 +384,15 @@ class _McpCustomRemoteDialog extends StatefulWidget {
   State<_McpCustomRemoteDialog> createState() => _McpCustomRemoteDialogState();
 }
 
-class _TikTokMcpSetupInput {
-  const _TikTokMcpSetupInput({required this.tokenDir});
-
-  final String tokenDir;
-}
-
-class _TikTokMcpSetupDialog extends StatefulWidget {
+class _TikTokMcpSetupDialog extends StatelessWidget {
   const _TikTokMcpSetupDialog();
-
-  @override
-  State<_TikTokMcpSetupDialog> createState() => _TikTokMcpSetupDialogState();
-}
-
-class _TikTokMcpSetupDialogState extends State<_TikTokMcpSetupDialog> {
-  final _tokenDirController = TextEditingController();
-
-  @override
-  void dispose() {
-    _tokenDirController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    Navigator.of(context).pop(
-      _TikTokMcpSetupInput(tokenDir: _tokenDirController.text.trim()),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: context.tcPalette.surface,
       title: Text(
-        'TikTok MCP setup',
+        'Connect TikTok to TasteCode',
         style: TextStyle(color: context.tcPalette.text),
       ),
       content: SizedBox(
@@ -428,29 +403,43 @@ class _TikTokMcpSetupDialogState extends State<_TikTokMcpSetupDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'TasteCode will use go/plugins/tiktok-mcp/.env for '
-                'TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, and '
-                'TIKTOK_REDIRECT_URI. TasteCode uses the required OAuth scopes automatically.',
+                'TasteCode will open TikTok in your browser so you can sign in '
+                'and say “yes” to connecting your account.',
                 style: TextStyle(
-                  color: context.tcPalette.muted,
-                  fontSize: 12,
-                  height: 1.35,
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  height: 1.4,
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Scopes: ${_tiktokMcpDefaultScopes.join(', ')}',
-                style: TextStyle(
-                  color: context.tcPalette.muted,
-                  fontSize: 12,
-                  height: 1.35,
-                ),
+              const SizedBox(height: 14),
+              const _TikTokMcpSetupStep(
+                icon: Icons.open_in_browser,
+                title: '1. We open TikTok for you',
+                body:
+                    'You will use the normal TikTok sign-in page in your browser.',
               ),
               const SizedBox(height: 10),
-              _PluginGuideTextField(
-                controller: _tokenDirController,
-                label: 'Token directory',
-                hint: 'Optional; defaults to ~/.config/mcp-tiktok',
+              const _TikTokMcpSetupStep(
+                icon: Icons.verified_user_outlined,
+                title: '2. You approve the connection',
+                body:
+                    'TikTok asks if TasteCode can connect. You stay in control and can cancel there.',
+              ),
+              const SizedBox(height: 10),
+              const _TikTokMcpSetupStep(
+                icon: Icons.check_circle_outline,
+                title: '3. TasteCode finishes automatically',
+                body:
+                    'After TikTok sends you back, TasteCode saves the login securely on this device.',
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'You do not need to choose folders, paste codes, or change any developer settings.',
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
               ),
             ],
           ),
@@ -458,12 +447,68 @@ class _TikTokMcpSetupDialogState extends State<_TikTokMcpSetupDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('Cancel'),
+          onPressed: () => Navigator.of(context).maybePop(false),
+          child: const Text('Not now'),
         ),
         FilledButton(
-          onPressed: _submit,
-          child: const Text('Enable and login'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Continue to TikTok'),
+        ),
+      ],
+    );
+  }
+}
+
+class _TikTokMcpSetupStep extends StatelessWidget {
+  const _TikTokMcpSetupStep({
+    required this.icon,
+    required this.title,
+    required this.body,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: context.tcPalette.blue.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: context.tcPalette.blue, size: 18),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  height: 1.25,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                body,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
