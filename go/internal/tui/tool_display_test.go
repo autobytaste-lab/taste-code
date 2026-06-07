@@ -100,3 +100,35 @@ func TestFormatLiveToolActionUnknownTool(t *testing.T) {
 		t.Fatalf("Action = %q, want empty for unknown tool", got.Action)
 	}
 }
+
+func TestSearchToolDisplayIsFriendly(t *testing.T) {
+	if got := displayToolName("rg"); got != "search" {
+		t.Fatalf("displayToolName(rg) = %q, want search", got)
+	}
+
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "rg",
+		ToolInput: `{"pattern":"ToolUseID","path":"go/internal/tui","output_mode":"content"}`,
+		Content: `{
+			"mode":"content",
+			"numFiles":6,
+			"numLines":120,
+			"appliedLimit":120,
+			"filenames":["a.go","b.go","c.go","d.go","e.go","f.go"],
+			"content":"go/internal/tui/bubble_repl.go: ToolUseID",
+			"note":"Search narrowed with intent=code. Use intent=all to include those paths."
+		}`,
+	}
+	view := stripANSI(strings.Join(renderToolBlock(entry, 100, true), "\n"))
+	for _, want := range []string{"◆ search ToolUseID", "Found 120 lines across 6 files."} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("friendly search view should contain %q:\n%s", want, view)
+		}
+	}
+	for _, hidden := range []string{"◆ rg", "applied limit", "content 120 lines", "filenames 6 items", "mode content", "Search narrowed", "intent=all"} {
+		if strings.Contains(view, hidden) {
+			t.Fatalf("search view leaked internal detail %q:\n%s", hidden, view)
+		}
+	}
+}

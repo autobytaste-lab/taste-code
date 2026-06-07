@@ -171,14 +171,19 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 	}
 	innerWidth := max(20, width-2)
 	lines := []string{renderToolLoopAggregateRow(entries, innerWidth, frame)}
-	if !showOutput {
+	groups := groupToolEntries(entries)
+	if !showOutput && !toolGroupsDefaultExpanded(groups) {
 		lines = append(lines, renderCollapsedToolPreviewRows(entries, innerWidth, frame)...)
 		lines = append(lines, "")
 		return lines
 	}
-	groups := groupToolEntries(entries)
 	for idx, group := range groups {
-		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, showOutput, frame, idx+1, len(groups)))
+		groupShowOutput := showOutput || toolGroupDefaultsExpanded(group)
+		if !groupShowOutput {
+			lines = append(lines, renderCollapsedToolPreviewRows(group.Entries, innerWidth, frame)...)
+			continue
+		}
+		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, groupShowOutput, frame, idx+1, len(groups)))
 		for _, line := range block {
 			lines = append(lines, "  "+line)
 		}
@@ -546,6 +551,33 @@ func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
 	}
 	flushExploring()
 	return groups
+}
+
+func toolGroupsDefaultExpanded(groups []toolEntryGroup) bool {
+	for _, group := range groups {
+		if toolGroupDefaultsExpanded(group) {
+			return true
+		}
+	}
+	return false
+}
+
+func toolGroupDefaultsExpanded(group toolEntryGroup) bool {
+	for _, entry := range group.Entries {
+		if isDefaultExpandedToolName(entry.ToolName) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDefaultExpandedToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "write_file", "create_file", "write", "edit_file", "notebook_edit", "edit":
+		return true
+	default:
+		return false
+	}
 }
 
 // renderToolGroupWithFrame implements the render tool group with frame operation.
@@ -1058,7 +1090,7 @@ func toolHeaderDetail(rawName string, entry bubbleEntry) string {
 		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
 	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit":
 		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
-	case "grep_search", "grep":
+	case "rg", "grep_search", "grep":
 		return firstToolHeaderString(input, output, "pattern", "query")
 	case "glob_search", "glob":
 		return firstToolHeaderString(input, output, "pattern", "path")
@@ -1873,18 +1905,9 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 		if lines := formatCountToolOutput(parsed, "numFiles", "files"); len(lines) > 0 {
 			return lines
 		}
-	case "grep_search", "grep":
-		matches := intField(parsed, "numMatches", "num_matches")
-		files := intField(parsed, "numFiles", "num_files")
-		lines := intField(parsed, "numLines", "num_lines")
-		if matches > 0 {
-			return []string{fmt.Sprintf("%s in %s", countLabel(matches, "match", "matches"), countLabel(files, "file", "files"))}
-		}
-		if files > 0 && lines > 0 {
-			return []string{fmt.Sprintf("%s in %s", countLabel(lines, "line", "lines"), countLabel(files, "file", "files"))}
-		}
-		if files > 0 {
-			return []string{fmt.Sprintf("%s with matches", countLabel(files, "file", "files"))}
+	case "rg", "grep_search", "grep":
+		if lines := formatSearchToolOutput(parsed); len(lines) > 0 {
+			return lines
 		}
 	}
 
@@ -1929,6 +1952,11 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		}
 		if parsed, ok := parseJSONMap(content); ok {
 			return formatTodoToolOutput(parsed)
+		}
+		return nil
+	case "rg", "grep_search", "grep":
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatSearchToolOutput(parsed)
 		}
 		return nil
 	case "video":

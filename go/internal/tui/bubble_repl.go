@@ -2310,12 +2310,6 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 		m.currentToolLoop = 0
 	}
 	idx := m.streamingAssistantIndex()
-	if idx < 0 && m.lastHistoryRole() == "tool" && m.trailingToolEntriesCompleted() && isAssistantContinuationDelta(delta) {
-		idx = m.latestAssistantBeforeTrailingToolsIndex()
-		if idx >= 0 {
-			m.history[idx].Streaming = true
-		}
-	}
 	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1

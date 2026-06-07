@@ -164,8 +164,8 @@ func displayToolName(name string) string {
 		return "write"
 	case "edit_file", "notebook_edit", "edit":
 		return "edit"
-	case "grep_search", "grep":
-		return "grep"
+	case "rg", "grep_search", "grep":
+		return "search"
 	case "glob_search", "glob":
 		return "glob"
 	case "web_search", "tool_search", "search":

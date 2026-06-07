@@ -932,6 +932,55 @@ func formatCountToolOutput(parsed map[string]interface{}, field string, label st
 	return []string{fmt.Sprintf("%d %s", count, label)}
 }
 
+func formatSearchToolOutput(parsed map[string]interface{}) []string {
+	matches := intField(parsed, "numMatches", "num_matches", "matches")
+	files := intField(parsed, "numFiles", "num_files", "files")
+	lines := intField(parsed, "numLines", "num_lines")
+	if matches > 0 {
+		if files > 0 {
+			return []string{fmt.Sprintf("Found %s in %s.", countLabel(matches, "match", "matches"), countLabel(files, "file", "files"))}
+		}
+		return []string{fmt.Sprintf("Found %s.", countLabel(matches, "match", "matches"))}
+	}
+	if files > 0 && lines > 0 {
+		return []string{fmt.Sprintf("Found %s across %s.", countLabel(lines, "line", "lines"), countLabel(files, "file", "files"))}
+	}
+	if files > 0 {
+		return []string{fmt.Sprintf("Found results in %s.", countLabel(files, "file", "files"))}
+	}
+	if lines > 0 {
+		return []string{fmt.Sprintf("Found %s.", countLabel(lines, "line", "lines"))}
+	}
+	if names := arrayField(parsed, "filenames", "fileNames", "file_names"); len(names) > 0 {
+		return []string{fmt.Sprintf("Found results in %s.", countLabel(len(names), "file", "files"))}
+	}
+	if content := strings.TrimSpace(firstStringField(parsed, "content")); content != "" {
+		return []string{firstNonEmptySearchContentLine(content)}
+	}
+	if note := strings.TrimSpace(firstStringField(parsed, "note", "summary", "message")); note != "" {
+		return []string{humanizeSearchToolNote(note)}
+	}
+	return nil
+}
+
+func firstNonEmptySearchContentLine(content string) string {
+	for _, line := range strings.Split(content, "\n") {
+		line = compactWhitespace(strings.TrimSpace(line))
+		if line != "" {
+			return line
+		}
+	}
+	return "Search completed."
+}
+
+func humanizeSearchToolNote(note string) string {
+	note = compactWhitespace(note)
+	if strings.Contains(strings.ToLower(note), "search narrowed") {
+		return "Search was narrowed to the relevant project files."
+	}
+	return note
+}
+
 // formatMarkdownToolOutput implements the format markdown tool output operation.
 func formatMarkdownToolOutput(parsed map[string]interface{}) []string {
 	markdown := markdownToolText(parsed)

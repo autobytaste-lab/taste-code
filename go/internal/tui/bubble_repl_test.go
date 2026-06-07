@@ -56,6 +56,44 @@ func TestMergeAssistantStreamAndFinalOutputExtendsContainedFinalPayloadSuffix(t 
 	}
 }
 
+// TestAppendStreamingAssistantAfterCompletedToolCreatesNewBubble verifies assistant text streamed
+// after a completed tool call is rendered as a new chat bubble after the tool block.
+func TestAppendStreamingAssistantAfterCompletedToolCreatesNewBubble(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 40
+	model.history = append(model.history,
+		bubbleEntry{Role: "user", Content: "use a tool"},
+		bubbleEntry{Role: "assistant", Content: "I will inspect it.", Duration: time.Second},
+		bubbleEntry{Role: "tool", ToolUseID: "tool-1", ToolName: "read_file", ToolInput: `{"path":"/tmp/a.txt"}`, Content: "read /tmp/a.txt", ToolLoopID: 1, Duration: time.Second},
+	)
+
+	model.appendStreamingAssistant("Here is the final answer.")
+
+	if len(model.history) != 4 {
+		t.Fatalf("history length = %d, want 4: %#v", len(model.history), model.history)
+	}
+	if model.history[3].Role != "assistant" || !strings.Contains(model.history[3].Content, "final answer") {
+		t.Fatalf("latest history entry should be a new assistant bubble after tools: %#v", model.history[3])
+	}
+	if strings.Contains(model.history[1].Content, "final answer") {
+		t.Fatalf("assistant text after tools should not be merged into pre-tool assistant: %#v", model.history[1])
+	}
+
+	view := stripANSI(model.View())
+	firstAssistant := strings.Index(view, "I will inspect it.")
+	toolBlock := strings.Index(view, "Tools done")
+	latestAssistant := strings.Index(view, "Here is the final answer.")
+	if firstAssistant < 0 || toolBlock < 0 || latestAssistant < 0 {
+		t.Fatalf("view missing expected assistant/tool content:\n%s", view)
+	}
+	if !(firstAssistant < toolBlock && toolBlock < latestAssistant) {
+		t.Fatalf("expected latest assistant after tool block, got positions first=%d tool=%d latest=%d:\n%s", firstAssistant, toolBlock, latestAssistant, view)
+	}
+}
+
 // TestBubbleREPLSubmitsInputAndRendersResponse verifies the behavior covered by bubble repl
 // submits input and renders response.
 func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {
@@ -674,9 +712,10 @@ func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	}
 }
 
-// TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall verifies the behavior covered by
-// bubble repl keeps assistant sentence together across tool call.
-func TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall(t *testing.T) {
+// TestBubbleREPLKeepsAssistantTextAfterToolInLatestBubble verifies text streamed after a
+// completed tool call stays below the tool display instead of being merged into the pre-tool
+// assistant bubble.
+func TestBubbleREPLKeepsAssistantTextAfterToolInLatestBubble(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
@@ -709,32 +748,24 @@ func TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall(t *testing.T) {
 			assistantEntries = append(assistantEntries, entry)
 		}
 	}
-	if len(assistantEntries) != 1 {
-		t.Fatalf("assistant entries = %d, want 1: %#v", len(assistantEntries), model.history)
+	if len(assistantEntries) != 2 {
+		t.Fatalf("assistant entries = %d, want 2: %#v", len(assistantEntries), model.history)
 	}
-	if assistantEntries[0].Content != "I'll inspect the file and then explain the result." {
-		t.Fatalf("assistant content = %q", assistantEntries[0].Content)
+	if assistantEntries[0].Content != "I'll inspect the file" {
+		t.Fatalf("pre-tool assistant content = %q", assistantEntries[0].Content)
+	}
+	if assistantEntries[1].Content != " and then explain the result." {
+		t.Fatalf("post-tool assistant content = %q", assistantEntries[1].Content)
 	}
 	plain := stripANSI(model.View())
-	if !strings.Contains(plain, "● I'll inspect the file and then explain the result.") {
-		t.Fatalf("view should show complete assistant sentence before tool section:\n%s", plain)
+	firstAssistant := strings.Index(plain, "I'll inspect the file")
+	toolBlock := strings.Index(plain, "Tools done")
+	latestAssistant := strings.Index(plain, "and then explain the result.")
+	if firstAssistant < 0 || toolBlock < 0 || latestAssistant < 0 {
+		t.Fatalf("view should show both assistant bubbles and tool block:\n%s", plain)
 	}
-	plainLines := strings.Split(plain, "\n")
-	assistantLine := -1
-	for i, line := range plainLines {
-		if strings.Contains(line, "● I'll inspect the file and then explain the result.") {
-			assistantLine = i
-			break
-		}
-	}
-	if assistantLine < 0 || assistantLine+1 >= len(plainLines) {
-		t.Fatalf("assistant line not found before tool block:\n%s", plain)
-	}
-	if strings.TrimSpace(plainLines[assistantLine+1]) == "" {
-		t.Fatalf("assistant and following tool block should not be separated by a blank line:\n%s", plain)
-	}
-	if !strings.Contains(plainLines[assistantLine+1], "◆ Tools") {
-		t.Fatalf("tool block should follow assistant message on the next line, got %q:\n%s", plainLines[assistantLine+1], plain)
+	if !(firstAssistant < toolBlock && toolBlock < latestAssistant) {
+		t.Fatalf("latest assistant should render after tool block, positions first=%d tool=%d latest=%d:\n%s", firstAssistant, toolBlock, latestAssistant, plain)
 	}
 }
 
@@ -761,6 +792,33 @@ func TestBubbleREPLColorsLiveEditFilename(t *testing.T) {
 	styledName := changedFileSummaryLineStyle.Render("bubble_repl_test.go")
 	if !strings.Contains(view, styledName) {
 		t.Fatalf("rendered edit action should color filename %q:\n%s", styledName, view)
+	}
+}
+
+func TestBubbleREPLWriteAndEditToolsDefaultToExpandedDisplay(t *testing.T) {
+	entries := []bubbleEntry{
+		{
+			Role:      "tool",
+			ToolName:  "write_file",
+			ToolInput: `{"path":"docs/guide.md","content":"alpha\nbeta"}`,
+			Content:   `{"path":"docs/guide.md"}`,
+		},
+		{
+			Role:      "tool",
+			ToolName:  "edit_file",
+			ToolInput: `{"path":"go/internal/tui/example.go","old_string":"old","new_string":"new"}`,
+			Content:   `{"filePath":"go/internal/tui/example.go","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+new"]}]}`,
+		},
+	}
+
+	plain := stripANSI(strings.Join(renderToolSectionWithFrame(entries, 120, false, 0), "\n"))
+	for _, want := range []string{"docs/guide.md  wrote 2 lines", "Code changes", "+  alpha", "+  beta", "go/internal/tui/example.go  updated with 1 hunks", "-    1 | old", "+    1 | new"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("collapsed section should default write/edit tools to expanded display and contain %q:\n%s", want, plain)
+		}
+	}
+	if strings.Contains(plain, "ctrl+o details") {
+		t.Fatalf("write/edit tools should not ask for ctrl+o details by default:\n%s", plain)
 	}
 }
 
@@ -1190,11 +1248,13 @@ func TestBubbleREPLCollapsedToolSectionShowsSummaryPreviewAndDiffStats(t *testin
 	for _, want := range []string{
 		"◆ Tools done",
 		"2 tools",
-		"◇ grep renderTool",
+		"◇ search renderTool",
 		"4 matches in 2 files",
-		"◇ write tool-ui.md",
-		"1 file +2 -0",
-		"docs/tool-ui.md wrote 2 lines",
+		"◆ write tool-ui.md",
+		"docs/tool-ui.md  wrote 2 lines",
+		"Code changes",
+		"+  one",
+		"+  two",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("collapsed tool section should include %q:\n%s", want, view)
@@ -2534,7 +2594,7 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	if !strings.Contains(plain, "◆ Tools done") ||
 		!strings.Contains(plain, "2 tools") ||
 		!strings.Contains(plain, "read README.md") ||
-		!strings.Contains(plain, "grep TODO") {
+		!strings.Contains(plain, "search TODO") {
 		t.Fatalf("read/search tools should render as one aggregate step:\n%s", view)
 	}
 	if strings.Contains(plain, "\n  ◆ read") || strings.Contains(plain, "\n  ◆ grep") {
@@ -2550,7 +2610,7 @@ func TestBubbleREPLGroupsConsecutiveToolCallsIntoSection(t *testing.T) {
 	model.showToolOutput = true
 	view = model.historyView()
 	plain = stripANSI(view)
-	if !strings.Contains(plain, "◆ Tools done") || !strings.Contains(plain, "◆ read README.md") || !strings.Contains(plain, "◆ grep TODO") {
+	if !strings.Contains(plain, "◆ Tools done") || !strings.Contains(plain, "◆ read README.md") || !strings.Contains(plain, "◆ search TODO") {
 		t.Fatalf("ctrl+o expanded view should show aggregate row and tool details:\n%s", view)
 	}
 }
@@ -2560,7 +2620,7 @@ func TestExpandedToolDisplayLinesSummarizesSearchFilesWithoutZeroMatches(t *test
 		ToolName: "grep_search",
 		Content:  `{"mode":"files_with_matches","numMatches":0,"numFiles":2}`,
 	}, true, 0)
-	if got := strings.Join(lines, "\n"); got != "2 files with matches" {
+	if got := strings.Join(lines, "\n"); got != "Found results in 2 files." {
 		t.Fatalf("search summary = %q; want files-with-matches summary", got)
 	}
 
@@ -2568,7 +2628,7 @@ func TestExpandedToolDisplayLinesSummarizesSearchFilesWithoutZeroMatches(t *test
 		ToolName: "grep_search",
 		Content:  `{"mode":"content","numFiles":1,"numLines":3}`,
 	}, true, 0)
-	if got := strings.Join(lines, "\n"); got != "3 lines in 1 file" {
+	if got := strings.Join(lines, "\n"); got != "Found 3 lines across 1 file." {
 		t.Fatalf("content search summary = %q; want line summary", got)
 	}
 }
