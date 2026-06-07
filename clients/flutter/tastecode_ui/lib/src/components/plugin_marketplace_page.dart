@@ -732,11 +732,11 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       await _toggleGenericPlugin(plugin);
       return;
     }
-    final setup = await showDialog<_TikTokMcpSetupInput>(
+    final shouldContinue = await showDialog<bool>(
       context: context,
       builder: (context) => const _TikTokMcpSetupDialog(),
     );
-    if (setup == null || !mounted || _busyId != null) {
+    if (shouldContinue != true || !mounted || _busyId != null) {
       return;
     }
     setState(() {
@@ -744,14 +744,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       _error = null;
     });
     try {
-      if (setup.tokenDir.trim().isNotEmpty) {
-        await widget.onSetPluginMcpValue(
-          pluginId: plugin.id,
-          serverName: server.declaredName,
-          key: 'TIKTOK_TOKEN_DIR',
-          value: setup.tokenDir.trim(),
-        );
-      }
       final plugins = await widget.onSetEnabled(plugin.id, true);
       if (!mounted) {
         return;

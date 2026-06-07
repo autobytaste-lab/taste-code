@@ -504,14 +504,18 @@ class _AssistantTextBlock extends StatelessWidget {
     } else {
       body = _StreamingAssistantText(text: renderText, style: style);
     }
+    final shouldBlurReveal = deferRichContent;
+    final revealedBody = shouldBlurReveal
+        ? AssistantBlurryReveal(
+            revealKey: revealKey,
+            textLength: renderText.length,
+            isStreaming: !selectable,
+            child: body,
+          )
+        : body;
     final reveal = _StreamingAnswerRevealFrame(
       isStreaming: !selectable,
-      child: AssistantBlurryReveal(
-        revealKey: revealKey,
-        textLength: renderText.length,
-        isStreaming: !selectable,
-        child: body,
-      ),
+      child: revealedBody,
     );
     if (artifactLinks.isEmpty) {
       return RepaintBoundary(child: reveal);
@@ -2074,6 +2078,7 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
         return Transform.translate(
           offset: Offset(0, translateY),
           child: Opacity(
+            key: const ValueKey('assistant-blurry-reveal-opacity'),
             opacity: opacity.clamp(0.0, 1.0),
             child: revealedChild,
           ),
@@ -2315,21 +2320,19 @@ class _StreamingAnswerRevealFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!isStreaming) {
-      return child;
-    }
     return Stack(
       clipBehavior: Clip.none,
       children: [
         child,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: -2,
-          child: IgnorePointer(
-            child: _StreamingAnswerGlow(color: context.tcPalette.surface),
+        if (isStreaming)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: -2,
+            child: IgnorePointer(
+              child: _StreamingAnswerGlow(color: context.tcPalette.surface),
+            ),
           ),
-        ),
       ],
     );
   }
