@@ -504,11 +504,14 @@ class _AssistantTextBlock extends StatelessWidget {
     } else {
       body = _StreamingAssistantText(text: renderText, style: style);
     }
-    final reveal = AssistantBlurryReveal(
-      revealKey: revealKey,
-      textLength: renderText.length,
+    final reveal = _StreamingAnswerRevealFrame(
       isStreaming: !selectable,
-      child: body,
+      child: AssistantBlurryReveal(
+        revealKey: revealKey,
+        textLength: renderText.length,
+        isStreaming: !selectable,
+        child: body,
+      ),
     );
     if (artifactLinks.isEmpty) {
       return RepaintBoundary(child: reveal);
@@ -2097,16 +2100,7 @@ class _StreamingAssistantText extends StatefulWidget {
 
 class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
   var _generation = 0;
-  var _previousLength = 0;
-  var _sections = const <String>[];
-  var _sectionRenderKeys = const <int>[];
-
-  @override
-  void initState() {
-    super.initState();
-    _previousLength = widget.text.length;
-    _rebuildSections(resetKeys: true);
-  }
+  var _newTextStart = 0;
 
   @override
   void didUpdateWidget(covariant _StreamingAssistantText oldWidget) {
@@ -2114,65 +2108,286 @@ class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
     if (widget.text == oldWidget.text) {
       return;
     }
-    final reset = widget.text.length < _previousLength ||
+    final reset = widget.text.length < oldWidget.text.length ||
         !widget.text.startsWith(oldWidget.text);
     if (reset) {
       _generation++;
+      _newTextStart = 0;
+    } else {
+      _newTextStart = oldWidget.text.length;
     }
-    _previousLength = widget.text.length;
-    _rebuildSections(resetKeys: reset);
-  }
-
-  void _rebuildSections({required bool resetKeys}) {
-    final nextSections = _streamingTextSections(widget.text);
-    if (resetKeys) {
-      _sectionRenderKeys = [
-        for (var index = 0; index < nextSections.length; index++)
-          _sectionKeyFor(index),
-      ];
-    } else if (_sectionRenderKeys.length < nextSections.length) {
-      _sectionRenderKeys = [
-        ..._sectionRenderKeys,
-        for (var index = _sectionRenderKeys.length;
-            index < nextSections.length;
-            index++)
-          _sectionKeyFor(index),
-      ];
-    } else if (_sectionRenderKeys.length > nextSections.length) {
-      _sectionRenderKeys =
-          _sectionRenderKeys.take(nextSections.length).toList(growable: false);
-    }
-    _sections = nextSections;
-  }
-
-  int _sectionKeyFor(int index) {
-    return Object.hash(_generation, index);
   }
 
   @override
   Widget build(BuildContext context) {
-    final sections = _sections;
-    if (sections.isEmpty) {
+    if (widget.text.isEmpty) {
       return const SizedBox.shrink();
     }
-    const animateSections = false;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
+    return _StreamingAssistantWordRevealText(
+      text: widget.text,
+      style: widget.style,
+      revealFromIndex: _newTextStart,
+      generation: _generation,
+    );
+  }
+}
+
+class _StreamingAssistantWordRevealText extends StatelessWidget {
+  const _StreamingAssistantWordRevealText({
+    required this.text,
+    required this.style,
+    required this.revealFromIndex,
+    required this.generation,
+  });
+
+  static const _maxAnimatedTrailingWords = 18;
+
+  final String text;
+  final TextStyle style;
+  final int revealFromIndex;
+  final int generation;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = _streamingRevealTokens(text);
+    if (tokens.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final animatedTokenIndexes = <int>{};
+    for (var index = tokens.length - 1;
+        index >= 0 && animatedTokenIndexes.length < _maxAnimatedTrailingWords;
+        index--) {
+      final token = tokens[index];
+      if (!token.isWord) {
+        continue;
+      }
+      if (token.end <= revealFromIndex) {
+        break;
+      }
+      animatedTokenIndexes.add(index);
+    }
+    var animatedOrder = 0;
+    final animatedOrders = <int, int>{};
+    for (var index = 0; index < tokens.length; index++) {
+      if (animatedTokenIndexes.contains(index)) {
+        animatedOrders[index] = animatedOrder++;
+      }
+    }
+    return Text.rich(
+      TextSpan(
+        style: style,
+        children: [
+          for (var index = 0; index < tokens.length; index++)
+            if (animatedOrders.containsKey(index))
+              WidgetSpan(
+                alignment: PlaceholderAlignment.baseline,
+                baseline: TextBaseline.alphabetic,
+                child: _StreamingRevealWord(
+                  key: ValueKey(
+                    'stream-word-$generation-$index-${tokens[index].start}-${tokens[index].text}',
+                  ),
+                  delay: Duration(
+                    milliseconds: math.min(animatedOrders[index]! * 13, 140),
+                  ),
+                  text: tokens[index].text,
+                  style: style,
+                ),
+              )
+            else
+              TextSpan(text: tokens[index].text),
+        ],
+      ),
+      softWrap: true,
+    );
+  }
+}
+
+class _StreamingRevealToken {
+  const _StreamingRevealToken({
+    required this.text,
+    required this.start,
+    required this.end,
+  });
+
+  final String text;
+  final int start;
+  final int end;
+
+  bool get isWord => text.trim().isNotEmpty;
+}
+
+List<_StreamingRevealToken> _streamingRevealTokens(String text) {
+  final tokens = <_StreamingRevealToken>[];
+  final matches = RegExp(r'\S+\s*|\s+').allMatches(text);
+  for (final match in matches) {
+    tokens.add(_StreamingRevealToken(
+      text: match.group(0) ?? '',
+      start: match.start,
+      end: match.end,
+    ));
+  }
+  return tokens;
+}
+
+class _StreamingRevealWord extends StatefulWidget {
+  const _StreamingRevealWord({
+    super.key,
+    required this.text,
+    required this.style,
+    required this.delay,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Duration delay;
+
+  @override
+  State<_StreamingRevealWord> createState() => _StreamingRevealWordState();
+}
+
+class _StreamingRevealWordState extends State<_StreamingRevealWord>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _delayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    );
+    if (widget.delay == Duration.zero) {
+      _controller.forward();
+    } else {
+      _delayTimer = Timer(widget.delay, () {
+        if (mounted) {
+          _controller.forward();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _delayTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final eased = Curves.easeOutExpo.transform(
+          _controller.value.clamp(0.0, 1.0),
+        );
+        final blur = (1 - eased) * 2.1;
+        final word = Transform.translate(
+          offset: Offset(0, (1 - eased) * 4.5),
+          child: Opacity(
+            opacity: (0.28 + eased * 0.72).clamp(0.0, 1.0),
+            child: child,
+          ),
+        );
+        if (blur <= 0.02) {
+          return word;
+        }
+        return ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          child: word,
+        );
+      },
+      child: Text(widget.text, style: widget.style),
+    );
+  }
+}
+
+class _StreamingAnswerRevealFrame extends StatelessWidget {
+  const _StreamingAnswerRevealFrame({
+    required this.child,
+    required this.isStreaming,
+  });
+
+  final Widget child;
+  final bool isStreaming;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isStreaming) {
+      return child;
+    }
+    return Stack(
+      clipBehavior: Clip.none,
       children: [
-        for (var index = 0; index < sections.length; index++)
-          _StreamingSectionContainer(
-            key: ValueKey(
-                'stream-text-section-$_generation-${_sectionRenderKeys[index]}'),
-            animate: animateSections,
-            delay: _streamingSectionDelay(index),
-            child: Text(
-              sections[index],
-              style: widget.style,
-              softWrap: true,
+        child,
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: -2,
+          child: IgnorePointer(
+            child: _StreamingAnswerGlow(color: context.tcPalette.surface),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StreamingAnswerGlow extends StatefulWidget {
+  const _StreamingAnswerGlow({required this.color});
+
+  final Color color;
+
+  @override
+  State<_StreamingAnswerGlow> createState() => _StreamingAnswerGlowState();
+}
+
+class _StreamingAnswerGlowState extends State<_StreamingAnswerGlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final opacity = ui.lerpDouble(
+                0.20, 0.38, Curves.easeInOut.transform(_controller.value)) ??
+            0.28;
+        return Opacity(opacity: opacity, child: child);
+      },
+      child: SizedBox(
+        height: 26,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                widget.color.withValues(alpha: 0),
+                widget.color.withValues(alpha: 0.92),
+              ],
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 }
