@@ -211,7 +211,8 @@ func TestPluginManagerMCPDescriptorImportsExposeDescriptors(t *testing.T) {
 				Args:         []string{"--stdio"},
 				StdioFraming: "line",
 				Env: map[string]PluginMcpSecretSpec{
-					"DEMO_TOKEN": {Required: true, Secret: true},
+					"CODEGRAPH_DATA_DIR": {Value: "${PLUGIN_DIR}/data"},
+					"DEMO_TOKEN":         {Required: true, Secret: true},
 				},
 			},
 		},
@@ -234,6 +235,16 @@ func TestPluginManagerMCPDescriptorImportsExposeDescriptors(t *testing.T) {
 	}
 	if imp.ServerConfig["stdio_framing"] != "line" {
 		t.Fatalf("descriptor stdio_framing = %#v, want line", imp.ServerConfig["stdio_framing"])
+	}
+	env, ok := imp.ServerConfig["env"].(map[string]string)
+	if !ok {
+		t.Fatalf("descriptor env = %#v, want string map", imp.ServerConfig["env"])
+	}
+	if got := env["CODEGRAPH_DATA_DIR"]; got != filepath.Join(dir, "data") {
+		t.Fatalf("CODEGRAPH_DATA_DIR = %q, want plugin data folder", got)
+	}
+	if got := env["DEMO_TOKEN"]; got != "${DEMO_TOKEN}" {
+		t.Fatalf("DEMO_TOKEN = %q, want env reference", got)
 	}
 	if imp.AuthStatus != "requires credentials: DEMO_TOKEN" {
 		t.Fatalf("AuthStatus = %q", imp.AuthStatus)

@@ -2,6 +2,7 @@ package mcpconnect
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
@@ -33,14 +34,40 @@ func resolveModuleRelativeServerConfig(cfg *mcppkg.ServerConfig, moduleRoot stri
 	}
 	cfg.Command = resolveModuleRelativePathEntry(moduleRoot, cfg.Command)
 	cfg.HeadersHelper = resolveModuleRelativeShellCommand(moduleRoot, cfg.HeadersHelper)
+	resolveModuleEnvPlaceholders(cfg, moduleRoot)
+}
+
+func resolveModuleEnvPlaceholders(cfg *mcppkg.ServerConfig, moduleRoot string) {
+	if cfg == nil || len(cfg.Env) == 0 || strings.TrimSpace(moduleRoot) == "" {
+		return
+	}
+	for key, value := range cfg.Env {
+		cfg.Env[key] = strings.ReplaceAll(value, "${PLUGIN_DIR}", strings.TrimSpace(moduleRoot))
+	}
 }
 
 func resolveModuleRelativePathEntry(moduleRoot, entry string) string {
-	entry = strings.TrimSpace(entry)
+	entry = expandModuleCommandPlaceholders(strings.TrimSpace(entry))
 	if entry == "" || isLiteralCommand(entry) || filepath.IsAbs(entry) {
 		return entry
 	}
 	return filepath.Join(moduleRoot, entry)
+}
+
+func expandModuleCommandPlaceholders(command string) string {
+	if command == "" {
+		return ""
+	}
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	replacer := strings.NewReplacer(
+		"${os}", runtime.GOOS,
+		"{{os}}", runtime.GOOS,
+		"${arch}", runtime.GOARCH,
+		"{{arch}}", runtime.GOARCH,
+		"${platform}", platform,
+		"{{platform}}", platform,
+	)
+	return replacer.Replace(command)
 }
 
 func resolveModuleRelativeShellCommand(moduleRoot, command string) string {

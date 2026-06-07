@@ -16,8 +16,8 @@
         "CODEGRAPH_DATA_DIR": {
           "secret": false,
           "required": false,
-          "value": "${HOME}/.tastecode/plugins/codegraph-mcp",
-          "prompt": "Directory used for the registry database and per-repo graph shards."
+          "value": "${PLUGIN_DIR}/data",
+          "prompt": "Directory used for the registry database and per-repo graph shards. Defaults to the plugin-owned data folder."
         },
         "CODEGRAPH_ALLOWED_ROOTS": {
           "secret": false,

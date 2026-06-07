@@ -339,6 +339,7 @@ func (pm *PluginManager) MCPDescriptorImports() []MCPDescriptorImport {
 		sort.Strings(names)
 		for _, name := range names {
 			cfg := MCPServerConfigFromPluginSpec(PluginMcpRuntimeServerName(rp.Metadata.ID, name), rp.McpServers[name])
+			resolvePluginEnvPlaceholders(&cfg, rp.Metadata.Root)
 			imports = append(imports, MCPDescriptorImport{
 				PluginID:     rp.Metadata.ID,
 				PluginName:   rp.Metadata.Name,
@@ -486,6 +487,23 @@ func pluginMCPAuthStatus(spec PluginMcpServerSpec) string {
 		return "no credentials required"
 	}
 	return "requires credentials: " + strings.Join(required, ", ")
+}
+
+func resolvePluginEnvPlaceholders(cfg *mcp.ServerConfig, pluginRoot string) {
+	if cfg == nil || len(cfg.Env) == 0 || strings.TrimSpace(pluginRoot) == "" {
+		return
+	}
+	for key, value := range cfg.Env {
+		cfg.Env[key] = resolvePluginEnvValue(pluginRoot, value)
+	}
+}
+
+func resolvePluginEnvValue(pluginRoot, value string) string {
+	pluginRoot = strings.TrimSpace(pluginRoot)
+	if pluginRoot == "" || !strings.Contains(value, "${PLUGIN_DIR}") {
+		return value
+	}
+	return strings.ReplaceAll(value, "${PLUGIN_DIR}", pluginRoot)
 }
 
 // resolvePluginRelativeMCPServerConfig implements the resolve plugin relative mcp server

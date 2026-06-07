@@ -2,6 +2,7 @@ package mcpconnect
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -19,19 +20,24 @@ func TestActiveServerConfigsResolvesTasteCodeModuleCommands(t *testing.T) {
 		Active:       true,
 		ServerConfig: map[string]any{
 			"type":          "stdio",
-			"command":       "./bin/demo-mcp",
-			"headersHelper": "./bin/headers --json",
+			"command":       "./bin/${platform}/demo-mcp",
+			"headersHelper": "./bin/${platform}/headers --json",
+			"env":           map[string]any{"CODEGRAPH_DATA_DIR": "${PLUGIN_DIR}/data"},
 		},
 	}})
 	if len(configs) != 1 {
 		t.Fatalf("len(configs) = %d", len(configs))
 	}
 	cfg := configs[0]
-	if cfg.Command != filepath.Join(root, "bin/demo-mcp") {
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	if cfg.Command != filepath.Join(root, "bin", platform, "demo-mcp") {
 		t.Fatalf("Command = %q", cfg.Command)
 	}
-	if cfg.HeadersHelper != filepath.Join(root, "bin/headers")+" --json" {
+	if cfg.HeadersHelper != filepath.Join(root, "bin", platform, "headers")+" --json" {
 		t.Fatalf("HeadersHelper = %q", cfg.HeadersHelper)
+	}
+	if cfg.Env["CODEGRAPH_DATA_DIR"] != filepath.Join(root, "data") {
+		t.Fatalf("CODEGRAPH_DATA_DIR = %q", cfg.Env["CODEGRAPH_DATA_DIR"])
 	}
 	if cfg.ProviderID != "demo@bundled:stdio" || cfg.DisplayName != "Demo: stdio" {
 		t.Fatalf("provider metadata = %q/%q", cfg.ProviderID, cfg.DisplayName)
