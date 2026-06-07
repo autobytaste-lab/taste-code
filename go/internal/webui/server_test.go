@@ -8347,3 +8347,32 @@ func TestTodosEndpointReadsBadgerSessionTodosForChatID(t *testing.T) {
 		t.Fatalf("source should be badger, got legacy path %q", body.Source)
 	}
 }
+
+// TestPluginMCPStatusResponseUsesDeclaredToolsWithoutDiscovery verifies the MCP plugin status
+// card lists manifest-declared tools before a live MCP manager has cached runtime discovery.
+func TestPluginMCPStatusResponseUsesDeclaredToolsWithoutDiscovery(t *testing.T) {
+	s := &Server{}
+	resp := s.pluginMCPStatusResponse(&pluginpkg.RegisteredPlugin{
+		Metadata: pluginpkg.PluginMetadata{ID: "codegraph-mcp@bundled"},
+		McpServers: map[string]pluginpkg.PluginMcpServerSpec{
+			"codegraph": {
+				Transport:  "stdio",
+				Command:    "./bin/codegraph-mcp",
+				SmokeTests: []pluginpkg.PluginMcpSmokeTestSpec{{Name: "status", Tool: "codegraph_status"}},
+				Tools: []pluginpkg.PluginMcpToolSpec{
+					{Name: "codegraph_status", Description: "Return status."},
+					{Name: "codegraph_references", Description: "Retrieve repository knowledge."},
+				},
+			},
+		},
+	})
+	if got, want := resp.Summary.ToolCount, 2; got != want {
+		t.Fatalf("tool count = %d, want %d: %+v", got, want, resp.Summary.Tools)
+	}
+	if strings.Join(resp.Summary.ToolNames, ",") != "codegraph_references,codegraph_status" {
+		t.Fatalf("tool names = %v", resp.Summary.ToolNames)
+	}
+	if len(resp.Servers) != 1 || len(resp.Servers[0].SmokeTests) != 1 {
+		t.Fatalf("unexpected servers/smoke tests: %+v", resp.Servers)
+	}
+}

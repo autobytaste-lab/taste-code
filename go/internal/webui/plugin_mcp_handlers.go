@@ -1645,9 +1645,13 @@ func (s *Server) pluginMCPStatusResponse(plugin *pluginpkg.RegisteredPlugin) plu
 			for _, tool := range cachedTools {
 				addTool(name, tool.RawName, tool.Tool.Description)
 			}
+		} else {
+			for _, tool := range spec.Tools {
+				addTool(name, tool.Name, tool.Description)
+			}
 		}
 		for _, smoke := range spec.SmokeTests {
-			if len(cachedTools) == 0 {
+			if len(cachedTools) == 0 && len(spec.Tools) == 0 {
 				addTool(name, smoke.Tool, smoke.Name)
 			}
 			server.SmokeTests = append(server.SmokeTests, pluginMCPSmokeDTO{Name: smoke.Name, Tool: smoke.Tool, State: pluginMCPStateReady})

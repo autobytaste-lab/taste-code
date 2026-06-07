@@ -221,6 +221,11 @@ type PluginMcpToolsetSpec struct {
 	Tools        []string `json:"tools,omitempty"`
 }
 
+type PluginMcpToolSpec struct {
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
 type PluginMcpServerSpec struct {
 	Transport       string                         `json:"transport,omitempty"`
 	Command         string                         `json:"command,omitempty"`
@@ -232,6 +237,7 @@ type PluginMcpServerSpec struct {
 	HeadersHelper   string                         `json:"headersHelper,omitempty"`
 	OAuth           *config.McpOAuthConfig         `json:"oauth,omitempty"`
 	SmokeTests      []PluginMcpSmokeTestSpec       `json:"smokeTests,omitempty"`
+	Tools           []PluginMcpToolSpec            `json:"tools,omitempty"`
 	Toolsets        []PluginMcpToolsetSpec         `json:"toolsets,omitempty"`
 	DefaultToolsets []string                       `json:"defaultToolsets,omitempty"`
 	ToolsetsSource  string                         `json:"toolsetsSource,omitempty"`
@@ -430,6 +436,7 @@ type PluginTool struct {
 	Args        []string
 	Permission  PermissionLevel
 	Root        string
+	BinRoot     string
 }
 
 // PluginTool.Execute implements the execute operation for the PluginTool receiver.
@@ -487,6 +494,9 @@ func (t *PluginTool) ExecuteJSONWithWorkspace(inputJSON string, workspace string
 			fmt.Sprintf("CLAWD_PLUGIN_ROOT=%s", t.Root),
 			fmt.Sprintf("TASTECODE_PLUGIN_ROOT=%s", t.Root),
 		)
+	}
+	if t.BinRoot != "" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("TASTECODE_PLUGIN_BIN_ROOT=%s", t.BinRoot))
 	}
 
 	start := time.Now()

@@ -2263,6 +2263,20 @@ func TestMcpServerManagerResolvesGitHubAliases(t *testing.T) {
 	}
 }
 
+func TestMcpServerManagerResolvesPluginDeclaredServerAlias(t *testing.T) {
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:    "codegraph-mcp_bundled__codegraph",
+		Command: "codegraph-mcp",
+	}}, 1000, 1000)
+
+	for _, alias := range []string{"codegraph", "codegraph-mcp", "codegraph_mcp"} {
+		got, ok := manager.ResolveServerName(alias)
+		if !ok || got != "codegraph-mcp_bundled__codegraph" {
+			t.Fatalf("ResolveServerName(%q) = %q, %v; want plugin runtime server, true", alias, got, ok)
+		}
+	}
+}
+
 // TestMcpServerManagerResolvesQualifiedToolServerAlias verifies the behavior covered by mcp
 // server manager resolves qualified tool server alias.
 func TestMcpServerManagerResolvesQualifiedToolServerAlias(t *testing.T) {

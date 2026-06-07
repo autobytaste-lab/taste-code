@@ -3469,3 +3469,54 @@ func TestFetchProviderModelsForEndpointCodexDefaultsBackendWithoutBaseURL(t *tes
 		t.Fatalf("models = %#v, want gpt-5.1-codex", models)
 	}
 }
+
+func TestOpenAIResponsesToolsPreserveOpenEndedArgumentSchemas(t *testing.T) {
+	desc := "Proxy MCP tool"
+	tools := openAIResponsesTools([]ToolDef{{
+		Name:        "mcp",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{
+			"type":"object",
+			"required":["server","tool"],
+			"properties":{
+				"server":{"type":"string"},
+				"tool":{"type":"string"},
+				"arguments":{"type":"object","additionalProperties":true}
+			},
+			"additionalProperties":false
+		}`),
+	}})
+	if len(tools) != 1 {
+		t.Fatalf("tools len = %d, want 1", len(tools))
+	}
+	tool := tools[0]
+	if _, strict := tool["strict"]; strict {
+		t.Fatalf("open-ended schema must not be sent as OpenAI Responses strict tool: %#v", tool)
+	}
+	params := tool["parameters"].(map[string]interface{})
+	props := params["properties"].(map[string]interface{})
+	arguments := props["arguments"].(map[string]interface{})
+	if arguments["additionalProperties"] != true {
+		t.Fatalf("arguments.additionalProperties = %#v, want true; params=%#v", arguments["additionalProperties"], params)
+	}
+}
+
+func TestOpenAIResponsesToolsKeepStrictForClosedSchemas(t *testing.T) {
+	tools := openAIResponsesTools([]ToolDef{{
+		Name: "closed_tool",
+		InputSchema: json.RawMessage(`{
+			"type":"object",
+			"properties":{"name":{"type":"string"}},
+			"required":["name"],
+			"additionalProperties":false
+		}`),
+	}})
+	tool := tools[0]
+	if tool["strict"] != true {
+		t.Fatalf("closed schema should keep strict=true: %#v", tool)
+	}
+	params := tool["parameters"].(map[string]interface{})
+	if params["additionalProperties"] != false {
+		t.Fatalf("parameters.additionalProperties = %#v, want false", params["additionalProperties"])
+	}
+}

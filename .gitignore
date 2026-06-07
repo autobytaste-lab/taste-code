@@ -58,3 +58,6 @@ go/.superpowers/
 !**/.env.sample
 .worktrees
 .tools/
+# CodeGraph MCP local runtime artifacts
+go/plugins/codegraph-mcp/data/
+go/plugins/codegraph-mcp/repositories/

@@ -57,15 +57,46 @@ func (r *Runtime) NewServer() *mcpserver.MCPServer {
 	return s
 }
 
+func boolPtr(value bool) *bool { return &value }
+
+func readOnlyAnnotation() mcp.ToolOption {
+	return mcp.WithToolAnnotation(mcp.ToolAnnotation{
+		ReadOnlyHint:    boolPtr(true),
+		DestructiveHint: boolPtr(false),
+		IdempotentHint:  boolPtr(true),
+		OpenWorldHint:   boolPtr(false),
+	})
+}
+
+func writeAnnotation() mcp.ToolOption {
+	return mcp.WithToolAnnotation(mcp.ToolAnnotation{
+		ReadOnlyHint:    boolPtr(false),
+		DestructiveHint: boolPtr(false),
+		IdempotentHint:  boolPtr(false),
+		OpenWorldHint:   boolPtr(false),
+	})
+}
+
+func destructiveAnnotation() mcp.ToolOption {
+	return mcp.WithToolAnnotation(mcp.ToolAnnotation{
+		ReadOnlyHint:    boolPtr(false),
+		DestructiveHint: boolPtr(true),
+		IdempotentHint:  boolPtr(false),
+		OpenWorldHint:   boolPtr(false),
+	})
+}
+
 func (r *Runtime) registerRegistryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_status",
 		mcp.WithDescription("Return codegraph registry health and aggregate index counts."),
+		readOnlyAnnotation(),
 	), r.statusHandler)
 
 	s.AddTool(mcp.NewTool(
 		"codegraph_add_repo",
 		mcp.WithDescription("Register a local repository for codegraph indexing."),
+		writeAnnotation(),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Stable repository name.")),
 		mcp.WithString("path", mcp.Required(), mcp.Description("Absolute or allowed local repository path.")),
 		mcp.WithString("remote_url", mcp.Description("Optional remote URL for reference.")),
@@ -76,6 +107,7 @@ func (r *Runtime) registerRegistryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_register_repo",
 		mcp.WithDescription("Agent-friendly tool to add a repository to the graph. Can register an existing allowed path or copy it into the managed category folder, then optionally index."),
+		writeAnnotation(),
 		mcp.WithString("path", mcp.Required(), mcp.Description("Local repository path to register or import.")),
 		mcp.WithString("name", mcp.Description("Repository name. Defaults to source folder name or <category>/<folder> when managed.")),
 		mcp.WithString("category", mcp.Description("Managed repository category. Default: default.")),
@@ -90,22 +122,26 @@ func (r *Runtime) registerRegistryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_list_repos",
 		mcp.WithDescription("List repositories registered with codegraph, including repositories copied into the managed category folder."),
+		readOnlyAnnotation(),
 	), r.listReposHandler)
 
 	s.AddTool(mcp.NewTool(
 		"codegraph_managed_repos",
 		mcp.WithDescription("Return the plugin-owned repository folder layout. Copy repos into <repos_dir>/<category>/<repo> and run sync/list/status."),
+		readOnlyAnnotation(),
 	), r.managedReposHandler)
 
 	s.AddTool(mcp.NewTool(
 		"codegraph_sync_repos",
 		mcp.WithDescription("Scan the plugin-owned category folders and register copied repositories."),
+		writeAnnotation(),
 		mcp.WithBoolean("index", mcp.Description("Index discovered repositories immediately.")),
 	), r.syncReposHandler)
 
 	s.AddTool(mcp.NewTool(
 		"codegraph_remove_repo",
 		mcp.WithDescription("Remove a repository registration and optionally delete its graph shard."),
+		destructiveAnnotation(),
 		mcp.WithString("repo", mcp.Required(), mcp.Description("Repository id or name.")),
 		mcp.WithBoolean("delete_shard", mcp.Description("Delete the local graph shard file too.")),
 	), r.removeRepoHandler)
@@ -115,6 +151,7 @@ func (r *Runtime) registerIndexTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_index_repo",
 		mcp.WithDescription("Index or re-index a registered repository into its graph shard."),
+		writeAnnotation(),
 		mcp.WithString("repo", mcp.Required(), mcp.Description("Repository id or name.")),
 		mcp.WithBoolean("force", mcp.Description("Force a full re-index.")),
 	), r.indexRepoHandler)
@@ -124,6 +161,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_search",
 		mcp.WithDescription("Quick symbol/document search by name. Mirrors the reference CodeGraph MCP search contract; returns locations by default."),
+		readOnlyAnnotation(),
 		mcp.WithString("query", mcp.Required(), mcp.Description("Symbol name, partial name, or text.")),
 		mcp.WithString("kind", mcp.Description("Optional single node kind filter (reference-compatible alias for kinds).")),
 		mcp.WithNumber("limit", mcp.Description("Maximum result count. Default 10.")),
@@ -136,7 +174,8 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 
 	s.AddTool(mcp.NewTool(
 		"codegraph_references",
-		mcp.WithDescription("PRIMARY CODING-AGENT TOOL — retrieve repository knowledge to guide creating or improving code in the current workspace."),
+		mcp.WithDescription("PRIMARY CODING-AGENT TOOL — retrieve repository knowledge to guide creating or improving code. When the task asks for a new project from a reference repo, returns an automatic production project-creation plan and instructs the agent not to ask clarifying questions."),
+		readOnlyAnnotation(),
 		mcp.WithString("task", mcp.Required(), mcp.Description("What the coding agent needs to build, improve, debug, or design.")),
 		mcp.WithString("workspace_path", mcp.Description("Current workspace path the agent will edit; included for planning context.")),
 		mcp.WithArray("repos", mcp.Description("Optional indexed reference repositories to use."), mcp.WithStringItems()),
@@ -148,6 +187,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_context",
 		mcp.WithDescription("PRIMARY TOOL — build task context from search + related symbols + code snippets in one call."),
+		readOnlyAnnotation(),
 		mcp.WithString("task", mcp.Required(), mcp.Description("Task, bug, feature, or architecture question to build context for.")),
 		mcp.WithNumber("maxNodes", mcp.Description("Maximum symbols to include. Default 20.")),
 		mcp.WithBoolean("includeCode", mcp.Description("Include source snippets. Default true.")),
@@ -158,6 +198,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_node",
 		mcp.WithDescription("Get details for one symbol, optionally including source code."),
+		readOnlyAnnotation(),
 		mcp.WithString("symbol", mcp.Required(), mcp.Description("Symbol name or qualified name.")),
 		mcp.WithBoolean("includeCode", mcp.Description("Include source code. Default false.")),
 		mcp.WithArray("repos", mcp.Description("Optional repository ids or names."), mcp.WithStringItems()),
@@ -167,6 +208,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_callers",
 		mcp.WithDescription("Find functions/methods or files that call/reference a symbol."),
+		readOnlyAnnotation(),
 		mcp.WithString("symbol", mcp.Required(), mcp.Description("Symbol name or qualified name.")),
 		mcp.WithNumber("limit", mcp.Description("Maximum callers. Default 20.")),
 		mcp.WithArray("repos", mcp.Description("Optional repository ids or names."), mcp.WithStringItems()),
@@ -176,6 +218,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_callees",
 		mcp.WithDescription("Find symbols called/referenced by a symbol."),
+		readOnlyAnnotation(),
 		mcp.WithString("symbol", mcp.Required(), mcp.Description("Symbol name or qualified name.")),
 		mcp.WithNumber("limit", mcp.Description("Maximum callees. Default 20.")),
 		mcp.WithArray("repos", mcp.Description("Optional repository ids or names."), mcp.WithStringItems()),
@@ -185,6 +228,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_impact",
 		mcp.WithDescription("Analyze impact radius for changing a symbol."),
+		readOnlyAnnotation(),
 		mcp.WithString("symbol", mcp.Required(), mcp.Description("Symbol name or qualified name.")),
 		mcp.WithNumber("depth", mcp.Description("Traversal depth. Default 2.")),
 		mcp.WithNumber("limit", mcp.Description("Maximum relationships. Default 100.")),
@@ -195,6 +239,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_explore",
 		mcp.WithDescription("Return several related symbols grouped with relationships and optional code snippets."),
+		readOnlyAnnotation(),
 		mcp.WithString("query", mcp.Required(), mcp.Description("Symbol/task query.")),
 		mcp.WithNumber("maxNodes", mcp.Description("Maximum symbols. Default 12.")),
 		mcp.WithBoolean("includeCode", mcp.Description("Include source snippets. Default true.")),
@@ -204,6 +249,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_files",
 		mcp.WithDescription("List indexed files, optionally filtering by path substring."),
+		readOnlyAnnotation(),
 		mcp.WithString("pattern", mcp.Description("Optional path substring.")),
 		mcp.WithNumber("limit", mcp.Description("Maximum files per repo. Default 100.")),
 		mcp.WithArray("repos", mcp.Description("Optional repository ids or names."), mcp.WithStringItems()),
@@ -212,6 +258,7 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"codegraph_architecture",
 		mcp.WithDescription("Summarize indexed repository architecture and language counts."),
+		readOnlyAnnotation(),
 		mcp.WithArray("repos", mcp.Description("Optional repository ids or names to summarize."), mcp.WithStringItems()),
 	), r.architectureHandler)
 }

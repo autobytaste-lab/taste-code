@@ -7,8 +7,10 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-type ErrorBody struct {
-	Error StructuredError `json:"error"`
+type ResultEnvelope struct {
+	OK     bool             `json:"ok"`
+	Result any              `json:"result,omitempty"`
+	Error  *StructuredError `json:"error,omitempty"`
 }
 
 type StructuredError struct {
@@ -18,6 +20,9 @@ type StructuredError struct {
 }
 
 func jsonResult(payload any, isError bool) (*mcp.CallToolResult, error) {
+	if !isError {
+		payload = ResultEnvelope{OK: true, Result: payload}
+	}
 	body, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -32,5 +37,6 @@ func errorResult(code, message string, details map[string]any) (*mcp.CallToolRes
 	if code == "" {
 		code = "error"
 	}
-	return jsonResult(ErrorBody{Error: StructuredError{Code: code, Message: message, Details: details}}, true)
+	err := StructuredError{Code: code, Message: message, Details: details}
+	return jsonResult(ResultEnvelope{OK: false, Error: &err}, true)
 }

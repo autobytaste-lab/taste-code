@@ -3,6 +3,7 @@ package plugintool
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/plugin"
 )
@@ -64,7 +65,27 @@ func commandPath(root, command string) string {
 	if filepath.IsAbs(command) {
 		return command
 	}
+	if binRoot := os.Getenv("TASTECODE_PLUGIN_BIN_ROOT"); strings.TrimSpace(binRoot) != "" {
+		if rel, ok := pluginBinRelativePath(command); ok {
+			return filepath.Clean(filepath.Join(binRoot, rel))
+		}
+	}
 	return filepath.Clean(filepath.Join(root, command))
+}
+
+func pluginBinRelativePath(command string) (string, bool) {
+	command = filepath.ToSlash(strings.TrimSpace(command))
+	for strings.HasPrefix(command, "./") {
+		command = strings.TrimPrefix(command, "./")
+	}
+	if command == "bin" || strings.HasPrefix(command, "../") || filepath.IsAbs(command) || !strings.HasPrefix(command, "bin/") {
+		return "", false
+	}
+	rel := strings.TrimPrefix(command, "bin/")
+	if rel == "" || strings.HasPrefix(rel, "../") || strings.Contains(rel, "/../") {
+		return "", false
+	}
+	return filepath.FromSlash(rel), true
 }
 
 func isFile(path string) bool {

@@ -112,6 +112,7 @@ func shouldSkipFile(name string) bool {
 }
 
 func languageForPath(path string) string {
+	lower := strings.ToLower(path)
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".go":
 		return "go"
@@ -121,10 +122,27 @@ func languageForPath(path string) string {
 		return "javascript"
 	case ".py":
 		return "python"
+	case ".c":
+		return "c"
+	case ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++":
+		return "cpp"
+	case ".sh", ".bash", ".zsh", ".ksh", ".fish":
+		return "shell"
+	case ".ps1", ".psm1", ".psd1":
+		return "powershell"
+	case ".bat", ".cmd":
+		return "cmd"
+	case ".term", ".terminal", ".command", ".run":
+		return "terminal-script"
 	case ".md", ".mdx":
 		return "markdown"
 	default:
-		return ""
+		switch filepath.Base(lower) {
+		case "bashrc", ".bashrc", "zshrc", ".zshrc", "profile", ".profile", "bash_profile", ".bash_profile", "zprofile", ".zprofile", "makefile":
+			return "shell"
+		default:
+			return ""
+		}
 	}
 }
 

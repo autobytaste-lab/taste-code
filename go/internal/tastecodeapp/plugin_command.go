@@ -94,6 +94,7 @@ func defaultPluginManagerConfig() *plugin.ManagerConfig {
 	return &plugin.ManagerConfig{
 		ConfigHome:     configHome,
 		InstallRoot:    filepath.Join(configHome, "plugins", "installed"),
+		BinRoot:        filepath.Join(configHome, "bin"),
 		EnabledPlugins: map[string]bool{},
 	}
 }

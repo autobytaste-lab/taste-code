@@ -28,8 +28,9 @@ go build -o plugins/codegraph-mcp/bin/codegraph-mcp ./plugins/codegraph-mcp
 
 ## Environment
 
-- `CODEGRAPH_DATA_DIR`: registry and shard location. The bundled plugin manifest sets this to `${PLUGIN_DIR}/data` so CodeGraph state stays inside the `codegraph-mcp` plugin folder; standalone runs default to the user config dir under `codegraph-mcp` when unset.
-- `CODEGRAPH_REPOS_DIR`: central folder where users/agents can copy repositories. Defaults to `$CODEGRAPH_DATA_DIR/repositories`.
+- `CODEGRAPH_DATA_DIR`: registry and shard location. Defaults to `${PLUGIN_DIR}/data` so CodeGraph state stays inside the `codegraph-mcp` plugin folder.
+- `CODEGRAPH_REPOS_DIR`: central folder where users/agents can copy repositories. Defaults to `${PLUGIN_DIR}/repositories`.
+- `CODEGRAPH_PLUGIN_DIR`: plugin folder used to resolve standalone defaults. The bundled plugin manifest sets this to `${PLUGIN_DIR}`.
 - `CODEGRAPH_ALLOWED_ROOTS`: optional path-list allowlist. `CODEGRAPH_REPOS_DIR` is always appended so managed repos are accepted.
 - `CODEGRAPH_MAX_FILE_BYTES`: default `1000000`
 - `CODEGRAPH_INDEX_CONCURRENCY`: default `2`
@@ -38,7 +39,7 @@ go build -o plugins/codegraph-mcp/bin/codegraph-mcp ./plugins/codegraph-mcp
 
 ## Managed repositories
 
-CodeGraph MCP owns a central repository folder inside the plugin data directory (`~/.tastecode/plugins/codegraph-mcp/repositories` by default). Users or agents can add repositories by copying/importing them into category folders:
+CodeGraph MCP owns a central repository folder at `${PLUGIN_DIR}/repositories` by default. Users or agents can add repositories by copying/importing them into category folders:
 
 ```text
 $CODEGRAPH_REPOS_DIR/
@@ -102,12 +103,26 @@ Example:
 It returns:
 
 - guidance for how the agent should use the references
+- an automatic production project-creation plan when the task asks for a new project based on a reference repo
 - relevant symbols/patterns
 - API/service-like references
 - files to inspect
 - related calls/usages
 - source snippets when requested
 - warnings for stale/missing shards
+
+#### Automatic new-project creation
+
+When the task indicates “create/scaffold/bootstrap a new project” from a reference repo, `codegraph_references` switches into project-creation mode. The response explicitly instructs the coding agent to:
+
+- create the project automatically without asking clarifying questions
+- infer conservative defaults from the indexed reference repositories
+- inspect architecture, entrypoints, config, tests, scripts, docs, and deployment patterns before writing files
+- produce a complete, production-leaning project rather than a thin skeleton
+- include README, configuration templates, runnable entrypoints, tests, verification commands, error handling, logging/observability hooks, `.gitignore`, and deployment/CI-ready scripts where appropriate
+- document assumptions instead of blocking on missing product details
+
+This mirrors the Superpower workflow quality bar — evidence-based planning, implementation, verification, debugging, and release readiness — but is optimized for autonomous project generation from trusted repository references.
 
 ## Supporting tools
 

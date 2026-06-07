@@ -9,18 +9,26 @@ import (
 )
 
 func NewConfigFromEnv(version string) (Config, error) {
+	pluginDir, err := codegraphPluginDir()
+	if err != nil {
+		return Config{}, err
+	}
+	if err := loadPluginDotEnv(pluginDir); err != nil {
+		return Config{}, err
+	}
+
 	dataDir := strings.TrimSpace(os.Getenv("CODEGRAPH_DATA_DIR"))
 	if dataDir == "" {
-		base, err := tastecodePluginsDir()
-		if err != nil {
-			return Config{}, err
-		}
-		dataDir = filepath.Join(base, "codegraph-mcp")
+		dataDir = pluginDir
+	} else {
+		dataDir = resolvePluginPath(pluginDir, dataDir)
 	}
 
 	reposDir := strings.TrimSpace(os.Getenv("CODEGRAPH_REPOS_DIR"))
 	if reposDir == "" {
-		reposDir = filepath.Join(dataDir, "repositories")
+		reposDir = filepath.Join(pluginDir, "repositories")
+	} else {
+		reposDir = resolvePluginPath(pluginDir, reposDir)
 	}
 
 	maxFileBytes := int64(1_000_000)
@@ -87,14 +95,25 @@ func splitPathList(raw string) []string {
 	return out
 }
 
-func tastecodePluginsDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err == nil && strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".tastecode", "plugins"), nil
+func resolvePluginPath(pluginDir, path string) string {
+	if filepath.IsAbs(path) || pluginDir == "" {
+		return path
 	}
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
+	return filepath.Join(pluginDir, path)
+}
+
+func codegraphPluginDir() (string, error) {
+	if dir := strings.TrimSpace(os.Getenv("CODEGRAPH_PLUGIN_DIR")); dir != "" {
+		return filepath.Abs(dir)
 	}
-	return filepath.Join(base, "tastecode", "plugins"), nil
+
+	configHome := strings.TrimSpace(os.Getenv("TASTECODE_CONFIG_HOME"))
+	if configHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		configHome = filepath.Join(home, ".tastecode")
+	}
+	return filepath.Abs(filepath.Join(configHome, "plugins", ServerName))
 }

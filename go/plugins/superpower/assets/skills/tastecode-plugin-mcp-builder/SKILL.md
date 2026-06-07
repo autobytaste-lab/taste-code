@@ -160,6 +160,20 @@ Bundled plugin manifests should follow the existing pattern:
 
 ## MCP Contract
 
+Anchor MCP integration decisions in the official MCP specification. Start from `https://modelcontextprotocol.io/sitemap.xml`, then fetch the relevant markdown page with a `.md` suffix, for example `https://modelcontextprotocol.io/specification/draft/basic/transports/stdio.md`. Prefer the current draft pages for new work unless the target runtime explicitly pins an older MCP version.
+
+Protocol baseline to preserve in every MCP design or review:
+
+- MCP is JSON-RPC 2.0. Discovery and invocation must use protocol methods such as `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, and `prompts/get`; do not invent plugin-tool facades for live MCP operations.
+- Architecture has a host, clients, and servers. Servers provide focused capabilities, while the host/client boundary enforces user consent, security policy, protocol version metadata, and capability negotiation.
+- Servers must advertise capabilities before clients rely on them. A server that exposes tools/resources/prompts must support the matching list/read/get/call methods and should emit list-changed notifications only when it actually supports dynamic changes.
+- Stdio transport is subprocess-based newline-delimited JSON-RPC in the current draft. The server reads JSON-RPC requests/notifications from stdin and writes JSON-RPC responses/notifications to stdout; logging must go to stderr. In TasteCode manifests, set `stdio_framing` explicitly when known.
+- Streamable HTTP sends each client JSON-RPC request/notification as an HTTP POST to the MCP endpoint. Responses may be plain JSON or SSE streams; clients must treat method/version/name metadata and HTTP headers consistently with the transport spec.
+- Tool definitions require stable names, descriptions, and `inputSchema` JSON Schema. Tool calls should return structured content/results; dangerous, write, posting, or privileged tools require clear user-intent gates and redaction rules.
+- Resource definitions expose URI-addressed context. If a provider supports resources, document both `resources/list` and `resources/read`, URI schemes, pagination/subscriptions if present, and safe handling for private file or remote content.
+- Prompt definitions expose reusable prompt templates through `prompts/list` and `prompts/get`. If a provider supports prompts, document required arguments and avoid treating prompt retrieval as a side-effecting tool call.
+- Security is part of the protocol contract: never log tokens, OAuth codes, full auth headers, generated secrets, private URLs, or sensitive resource contents beyond the task need.
+
 For every MCP integration, define:
 
 - Server name and aliases, if any.

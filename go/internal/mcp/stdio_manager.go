@@ -1178,6 +1178,14 @@ func (sm *McpServerManager) ResolveServerName(name string) (string, bool) {
 		}
 	}
 
+	for serverName := range sm.servers {
+		for _, aliasKey := range pluginRuntimeMcpServerAliasKeys(serverName) {
+			if aliasKey == normalizedRequested {
+				return serverName, true
+			}
+		}
+	}
+
 	if alias, ok := builtinMcpServerAliases()[normalizedRequested]; ok {
 		if _, exists := sm.servers[alias]; exists {
 			return alias, true
@@ -1265,6 +1273,39 @@ func builtinMcpServerAliases() map[string]string {
 func mcpServerAliasKey(name string) string {
 	key := strings.ToLower(normalizeNameForMCP(strings.TrimSpace(name)))
 	return strings.ReplaceAll(key, "-", "_")
+}
+
+// pluginRuntimeMcpServerAliasKeys returns model-facing aliases for plugin-owned
+// runtime server names. Plugin-owned servers are registered internally as
+// "<pluginID>__<declaredName>" (for example
+// "codegraph-mcp_bundled__codegraph"), but user/model-facing MCP calls often
+// use either the declared server name ("codegraph") or plugin name
+// ("codegraph-mcp").
+func pluginRuntimeMcpServerAliasKeys(name string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	pluginID, declaredName, ok := strings.Cut(name, "__")
+	if !ok {
+		return nil
+	}
+	aliases := make([]string, 0, 3)
+	if key := mcpServerAliasKey(declaredName); key != "" {
+		aliases = append(aliases, key)
+	}
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID != "" {
+		if key := mcpServerAliasKey(pluginID); key != "" {
+			aliases = append(aliases, key)
+		}
+		if before, _, hasOriginSuffix := strings.Cut(pluginID, "_"); hasOriginSuffix {
+			if key := mcpServerAliasKey(before); key != "" {
+				aliases = append(aliases, key)
+			}
+		}
+	}
+	return aliases
 }
 
 // isGitHubMcpAlias implements the is git hub mcp alias operation.

@@ -4,7 +4,11 @@
   "displayName": "Codegraph MCP",
   "version": "0.1.0",
   "description": "Plugin-owned Go stdio MCP server for local multi-repo code and documentation knowledge graphs.",
-  "permissions": ["read", "write", "execute"],
+  "permissions": [
+    "read",
+    "write",
+    "execute"
+  ],
   "defaultEnabled": false,
   "mcpServers": {
     "codegraph": {
@@ -16,8 +20,20 @@
         "CODEGRAPH_DATA_DIR": {
           "secret": false,
           "required": false,
-          "value": "${PLUGIN_DIR}/data",
-          "prompt": "Directory used for the registry database and per-repo graph shards. Defaults to the plugin-owned data folder."
+          "value": "${TASTECODE_CONFIG_HOME}/plugins/codegraph-mcp",
+          "prompt": "Directory used for the registry database and per-repo graph shards. Defaults to the plugin root."
+        },
+        "CODEGRAPH_REPOS_DIR": {
+          "secret": false,
+          "required": false,
+          "value": "${TASTECODE_CONFIG_HOME}/plugins/codegraph-mcp/repositories",
+          "prompt": "Directory used for plugin-managed repository copies. Defaults to the plugin-owned repositories folder."
+        },
+        "CODEGRAPH_PLUGIN_DIR": {
+          "secret": false,
+          "required": false,
+          "value": "${PLUGIN_DIR}",
+          "prompt": "Resolved CodeGraph plugin directory used for standalone defaults."
         },
         "CODEGRAPH_ALLOWED_ROOTS": {
           "secret": false,
@@ -49,16 +65,119 @@
           "name": "status",
           "tool": "codegraph_status",
           "input": {},
-          "expect": {"success": true, "nonEmpty": true}
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
         }
       ],
-      "defaultToolsets": ["repos", "index", "query", "architecture", "export"],
+      "defaultToolsets": [
+        "repos",
+        "index",
+        "query",
+        "architecture",
+        "export"
+      ],
       "toolsets": [
-        {"name": "repos", "description": "Add, list, inspect, and remove local repository registrations.", "default": true},
-        {"name": "index", "description": "Index registered repositories and inspect indexing status.", "default": true},
-        {"name": "query", "description": "Search and query repo graph shards.", "default": true},
-        {"name": "architecture", "description": "Summarize repository architecture and maps.", "default": true},
-        {"name": "export", "description": "Export graph or registry data.", "default": true}
+        {
+          "name": "repos",
+          "description": "Add, list, inspect, and remove local repository registrations.",
+          "default": true
+        },
+        {
+          "name": "index",
+          "description": "Index registered repositories and inspect indexing status.",
+          "default": true
+        },
+        {
+          "name": "query",
+          "description": "Search and query repo graph shards.",
+          "default": true
+        },
+        {
+          "name": "architecture",
+          "description": "Summarize repository architecture and maps.",
+          "default": true
+        },
+        {
+          "name": "export",
+          "description": "Export graph or registry data.",
+          "default": true
+        }
+      ],
+      "tools": [
+        {
+          "name": "codegraph_status",
+          "description": "Return codegraph registry health and aggregate index counts."
+        },
+        {
+          "name": "codegraph_add_repo",
+          "description": "Register a local repository for codegraph indexing."
+        },
+        {
+          "name": "codegraph_register_repo",
+          "description": "Agent-friendly tool to add a repository to the graph. Can register an existing allowed path or copy it into the managed category folder, then optionally index."
+        },
+        {
+          "name": "codegraph_list_repos",
+          "description": "List repositories registered with codegraph, including repositories copied into the managed category folder."
+        },
+        {
+          "name": "codegraph_managed_repos",
+          "description": "Return the plugin-owned repository folder layout. Copy repos into <repos_dir>/<category>/<repo> and run sync/list/status."
+        },
+        {
+          "name": "codegraph_sync_repos",
+          "description": "Scan the plugin-owned category folders and register copied repositories."
+        },
+        {
+          "name": "codegraph_remove_repo",
+          "description": "Remove a repository registration and optionally delete its graph shard."
+        },
+        {
+          "name": "codegraph_index_repo",
+          "description": "Index or re-index a registered repository into its graph shard."
+        },
+        {
+          "name": "codegraph_search",
+          "description": "Quick symbol/document search by name. Mirrors the reference CodeGraph MCP search contract; returns locations by default."
+        },
+        {
+          "name": "codegraph_references",
+          "description": "PRIMARY CODING-AGENT TOOL — retrieve repository knowledge to guide creating or improving code. When the task asks for a new project from a reference repo, returns an automatic production project-creation plan and instructs the agent not to ask clarifying questions."
+        },
+        {
+          "name": "codegraph_context",
+          "description": "PRIMARY TOOL — build task context from search + related symbols + code snippets in one call."
+        },
+        {
+          "name": "codegraph_node",
+          "description": "Get details for one symbol, optionally including source code."
+        },
+        {
+          "name": "codegraph_callers",
+          "description": "Find functions/methods or files that call/reference a symbol."
+        },
+        {
+          "name": "codegraph_callees",
+          "description": "Find symbols called/referenced by a symbol."
+        },
+        {
+          "name": "codegraph_impact",
+          "description": "Analyze impact radius for changing a symbol."
+        },
+        {
+          "name": "codegraph_explore",
+          "description": "Return several related symbols grouped with relationships and optional code snippets."
+        },
+        {
+          "name": "codegraph_files",
+          "description": "List indexed files, optionally filtering by path substring."
+        },
+        {
+          "name": "codegraph_architecture",
+          "description": "Summarize indexed repository architecture and language counts."
+        }
       ]
     }
   }

@@ -16,7 +16,7 @@ type Parser interface {
 }
 
 func DefaultParsers() []Parser {
-	return []Parser{NewGoParser(), NewScriptParser(), NewPythonParser(), NewMarkdownParser()}
+	return []Parser{NewGoParser(), NewScriptParser(), NewPythonParser(), NewCFamilyParser(), NewTerminalScriptParser(), NewMarkdownParser()}
 }
 
 func readFileForParse(file FileCandidate) ([]byte, string, error) {

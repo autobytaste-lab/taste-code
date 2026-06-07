@@ -1712,12 +1712,13 @@ func openAIResponsesTools(tools []ToolDef) []map[string]interface{} {
 func openAIResponsesToolsWithStrictMode(tools []ToolDef, strict bool) []map[string]interface{} {
 	result := make([]map[string]interface{}, 0, len(tools))
 	for _, tool := range tools {
+		toolStrict := strict && !schemaHasOpenAdditionalProperties(tool.InputSchema)
 		entry := map[string]interface{}{
 			"type":       "function",
 			"name":       tool.Name,
-			"parameters": normalizeOpenAIResponsesParametersWithStrictMode(tool.InputSchema, strict),
+			"parameters": normalizeOpenAIResponsesParametersWithStrictMode(tool.InputSchema, toolStrict),
 		}
-		if strict {
+		if toolStrict {
 			entry["strict"] = true
 		}
 		if tool.Description != nil {
@@ -1726,6 +1727,40 @@ func openAIResponsesToolsWithStrictMode(tools []ToolDef, strict bool) []map[stri
 		result = append(result, entry)
 	}
 	return result
+}
+
+func schemaHasOpenAdditionalProperties(schema json.RawMessage) bool {
+	if len(schema) == 0 {
+		return false
+	}
+	var decoded interface{}
+	if err := json.Unmarshal(schema, &decoded); err != nil {
+		return false
+	}
+	return schemaValueHasOpenAdditionalProperties(decoded)
+}
+
+func schemaValueHasOpenAdditionalProperties(value interface{}) bool {
+	obj, ok := value.(map[string]interface{})
+	if !ok {
+		if values, ok := value.([]interface{}); ok {
+			for _, item := range values {
+				if schemaValueHasOpenAdditionalProperties(item) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if open, ok := obj["additionalProperties"].(bool); ok && open {
+		return true
+	}
+	for _, child := range obj {
+		if schemaValueHasOpenAdditionalProperties(child) {
+			return true
+		}
+	}
+	return false
 }
 
 // openAIResponsesToolChoice implements the open ai responses tool choice operation.

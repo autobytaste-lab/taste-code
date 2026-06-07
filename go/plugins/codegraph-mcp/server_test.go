@@ -188,6 +188,71 @@ func TestReferencesHandlerReturnsCodingAgentReferences(t *testing.T) {
 	}
 }
 
+func TestReferencesHandlerAddsAutomaticProjectCreationPlan(t *testing.T) {
+	registry, err := OpenRegistry(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	addIndexedFixtureRepo(t, registry, "reference", "package main\n\nfunc main() { RunServer() }\n\nfunc RunServer() { Configure(); HealthCheck() }\nfunc Configure() {}\nfunc HealthCheck() {}\n")
+	runtime := NewRuntimeWithServices(Config{Version: "test", DataDir: t.TempDir(), MaxFileBytes: 1_000_000, IndexConcurrency: 1}, registry)
+
+	req := mcp.CallToolRequest{}
+	args := map[string]any{"task": "create a new project based on reference repo server", "workspace_path": "/tmp/new-product", "format": "json", "includeCode": true}
+	req.Params.Arguments = args
+	result, err := runtime.referencesHandler(context.Background(), req)
+	if err != nil || result.IsError {
+		t.Fatalf("referencesHandler result=%v err=%v text=%s", result, err, toolResultText(t, result))
+	}
+	var out ReferenceOutput
+	mustDecodeToolResult(t, result, &out)
+	if out.ProjectCreationPlan == nil {
+		t.Fatalf("expected project creation plan: %+v", out)
+	}
+	if out.ProjectCreationPlan.Mode != "automatic_reference_repo_project_creation" {
+		t.Fatalf("unexpected project creation mode: %+v", out.ProjectCreationPlan)
+	}
+	combined := strings.Join(append(out.Guidance, out.ProjectCreationPlan.DefinitionOfDone...), "\n")
+	if !strings.Contains(combined, "do not ask") && !strings.Contains(combined, "without user clarification") {
+		t.Fatalf("expected no-clarification guidance, got: %s", combined)
+	}
+	if !strings.Contains(strings.Join(out.ProjectCreationPlan.ProductionChecklist, "\n"), "README") {
+		t.Fatalf("expected production checklist, got: %+v", out.ProjectCreationPlan)
+	}
+
+	args["format"] = "markdown"
+	markdownResult, err := runtime.referencesHandler(context.Background(), req)
+	if err != nil || markdownResult.IsError {
+		t.Fatalf("referencesHandler markdown result=%v err=%v text=%s", markdownResult, err, toolResultText(t, markdownResult))
+	}
+	text := toolResultText(t, markdownResult)
+	if !strings.Contains(text, "Automatic production project creation plan") || !strings.Contains(text, "no-clarification policy") {
+		t.Fatalf("expected project creation markdown plan, got: %s", text)
+	}
+}
+
+func TestReferencesHandlerDoesNotAddProjectCreationPlanForImproveTask(t *testing.T) {
+	registry, err := OpenRegistry(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	addIndexedFixtureRepo(t, registry, "reference", "package main\n\nfunc ImproveServer() {}\n")
+	runtime := NewRuntimeWithServices(Config{Version: "test", DataDir: t.TempDir(), MaxFileBytes: 1_000_000, IndexConcurrency: 1}, registry)
+
+	req := mcp.CallToolRequest{}
+	req.Params.Arguments = map[string]any{"task": "improve current server using reference repo", "format": "json"}
+	result, err := runtime.referencesHandler(context.Background(), req)
+	if err != nil || result.IsError {
+		t.Fatalf("referencesHandler result=%v err=%v text=%s", result, err, toolResultText(t, result))
+	}
+	var out ReferenceOutput
+	mustDecodeToolResult(t, result, &out)
+	if out.ProjectCreationPlan != nil {
+		t.Fatalf("did not expect project creation plan for improve task: %+v", out.ProjectCreationPlan)
+	}
+}
+
 func TestRegisterRepoHandlerImportsManagedRepoAndIndexes(t *testing.T) {
 	dataDir := t.TempDir()
 	reposDir := filepath.Join(dataDir, "repositories")
@@ -321,8 +386,22 @@ func TestRuntimeHandlersIndexClonedZaloRepo(t *testing.T) {
 
 func mustDecodeToolResult(t *testing.T, result *mcp.CallToolResult, target any) {
 	t.Helper()
-	if err := json.Unmarshal([]byte(toolResultText(t, result)), target); err != nil {
-		t.Fatalf("decode tool result: %v\n%s", err, toolResultText(t, result))
+	text := toolResultText(t, result)
+	var envelope struct {
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(text), &envelope); err != nil {
+		t.Fatalf("decode tool result envelope: %v\n%s", err, text)
+	}
+	if !envelope.OK {
+		t.Fatalf("tool result envelope ok=false: %s", text)
+	}
+	if len(envelope.Result) == 0 {
+		t.Fatalf("tool result envelope missing result: %s", text)
+	}
+	if err := json.Unmarshal(envelope.Result, target); err != nil {
+		t.Fatalf("decode tool result payload: %v\n%s", err, text)
 	}
 }
 

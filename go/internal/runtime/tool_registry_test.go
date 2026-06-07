@@ -512,3 +512,22 @@ func TestWindowsTerminalPermissionRequirements(t *testing.T) {
 		t.Fatalf("windows_status permission = %s; want readonly", got)
 	}
 }
+
+func TestMcpToolSpecAllowsArbitraryArguments(t *testing.T) {
+	specs := mvpToolSpecsByName()
+	spec, ok := specs["mcp"]
+	if !ok {
+		t.Fatal("mcp tool spec not found")
+	}
+	props, ok := spec.InputSchema["properties"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("mcp properties missing or wrong type: %#v", spec.InputSchema["properties"])
+	}
+	arguments, ok := props["arguments"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("mcp arguments schema missing or wrong type: %#v", props["arguments"])
+	}
+	if arguments["additionalProperties"] != true {
+		t.Fatalf("mcp arguments.additionalProperties = %#v, want true", arguments["additionalProperties"])
+	}
+}

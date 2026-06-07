@@ -40,3 +40,15 @@ func TestMCPSetupPayloadReportsBinaryReadiness(t *testing.T) {
 		t.Fatalf("unexpected discovery info: %#v", payload.ToolDiscovery)
 	}
 }
+
+func TestMCPConfigPayloadUsesManagedPluginBinRootForBinCommands(t *testing.T) {
+	root := t.TempDir()
+	binRoot := filepath.Join(t.TempDir(), ".tastecode", "bin")
+	t.Setenv("TASTECODE_PLUGIN_BIN_ROOT", binRoot)
+	payload := MCPConfigPayload(root, MCPServerSpec{Name: "office-skills-mcp", Command: "./bin/tastecode-office-skills-mcp"})
+	server := payload.MCPServers["office-skills-mcp"]
+	want := filepath.Join(binRoot, "tastecode-office-skills-mcp")
+	if server.Command != want {
+		t.Fatalf("server command = %q, want managed bin command %q", server.Command, want)
+	}
+}

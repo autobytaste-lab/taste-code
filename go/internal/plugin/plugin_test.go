@@ -1727,3 +1727,122 @@ func TestBundledWindowsMCPManifestDirectUVXLaunch(t *testing.T) {
 		}
 	}
 }
+
+func TestPluginManagerInstallCopiesBinCommandsToManagedRoot(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source", "demo")
+	binDir := filepath.Join(source, "bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	toolBin := filepath.Join(binDir, "demo-tool")
+	mcpBin := filepath.Join(binDir, "demo-mcp")
+	if err := os.WriteFile(toolBin, []byte("#!/bin/sh\necho tool\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mcpBin, []byte("#!/bin/sh\necho mcp\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+		"name":"demo",
+		"version":"1.0.0",
+		"description":"demo",
+		"permissions":["execute"],
+		"tools":[{"name":"demo_tool","description":"demo","inputSchema":{"type":"object"},"command":"./bin/demo-tool"}],
+		"mcpServers":{"demo":{"transport":"stdio","command":"./bin/demo-mcp","smokeTests":[{"name":"list tools","tool":"__list_tools","expect":{"success":true}}]}}
+	}`
+	if err := os.WriteFile(filepath.Join(source, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := NewManagerConfig(filepath.Join(root, ".tastecode"))
+	mgr := NewPluginManagerWithConfig(cfg)
+	installed, err := mgr.InstallFromPath(source)
+	if err != nil {
+		t.Fatalf("InstallFromPath: %v", err)
+	}
+	wantTool := filepath.Join(cfg.BinRoot, "demo-tool")
+	wantMCP := filepath.Join(cfg.BinRoot, "demo-mcp")
+	if installed.Tools[0].Command != wantTool {
+		t.Fatalf("tool command = %q, want managed bin %q", installed.Tools[0].Command, wantTool)
+	}
+	if _, err := os.Stat(wantTool); err != nil {
+		t.Fatalf("managed tool binary missing: %v", err)
+	}
+	if _, err := os.Stat(wantMCP); err != nil {
+		t.Fatalf("managed MCP binary missing: %v", err)
+	}
+	configs := mgr.EnabledMCPServerConfigs()
+	if len(configs) != 0 {
+		t.Fatalf("disabled external plugin should not expose MCP configs by default")
+	}
+	installed.Active = true
+	configs = mgr.EnabledMCPServerConfigs()
+	if len(configs) != 1 || configs[0].Command != wantMCP {
+		t.Fatalf("MCP command = %#v, want %q", configs, wantMCP)
+	}
+}
+
+func TestPluginManagerUninstallRemovesManagedRootBinaries(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source", "demo")
+	if err := os.MkdirAll(filepath.Join(source, "bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "bin", "demo-tool"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name":"demo","version":"1.0.0","description":"demo","permissions":["execute"],"tools":[{"name":"demo_tool","description":"demo","inputSchema":{"type":"object"},"command":"./bin/demo-tool"}]}`
+	if err := os.WriteFile(filepath.Join(source, "plugin.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := NewManagerConfig(filepath.Join(root, ".tastecode"))
+	mgr := NewPluginManagerWithConfig(cfg)
+	if _, err := mgr.InstallFromPath(source); err != nil {
+		t.Fatalf("InstallFromPath: %v", err)
+	}
+	managed := filepath.Join(cfg.BinRoot, "demo-tool")
+	if _, err := os.Stat(managed); err != nil {
+		t.Fatalf("managed binary missing before uninstall: %v", err)
+	}
+	if _, err := mgr.Uninstall("demo"); err != nil {
+		t.Fatalf("Uninstall: %v", err)
+	}
+	if _, err := os.Stat(managed); !os.IsNotExist(err) {
+		t.Fatalf("managed binary should be removed, stat err=%v", err)
+	}
+}
+
+// TestPluginMcpServerSpecParsesDeclaredTools verifies manifests can declare the MCP tools a
+// plugin-owned server exposes so UI/status surfaces can show them before runtime discovery.
+func TestPluginMcpServerSpecParsesDeclaredTools(t *testing.T) {
+	var manifest PluginManifest
+	if err := json.Unmarshal([]byte(`{
+		"manifestVersion": 2,
+		"name": "demo",
+		"mcpServers": {
+			"demo": {
+				"transport": "stdio",
+				"command": "./demo-mcp",
+				"smokeTests": [{"name":"status","tool":"demo_status"}],
+				"tools": [
+					{"name":"demo_status","description":"Return server status."},
+					{"name":"demo_search","description":"Search indexed data."}
+				]
+			}
+		}
+	}`), &manifest); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	server := manifest.McpServers["demo"]
+	if len(server.Tools) != 2 {
+		t.Fatalf("declared tools = %+v, want 2", server.Tools)
+	}
+	if server.Tools[1].Name != "demo_search" || server.Tools[1].Description != "Search indexed data." {
+		t.Fatalf("unexpected declared tool: %+v", server.Tools[1])
+	}
+	if err := ValidatePluginMcpServers("demo@bundled", manifest.McpServers); err != nil {
+		t.Fatalf("ValidatePluginMcpServers rejected declared tools: %v", err)
+	}
+}

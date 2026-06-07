@@ -1,6 +1,7 @@
 package mcpconnect
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -41,9 +42,24 @@ func resolveModuleEnvPlaceholders(cfg *mcppkg.ServerConfig, moduleRoot string) {
 	if cfg == nil || len(cfg.Env) == 0 || strings.TrimSpace(moduleRoot) == "" {
 		return
 	}
+	configHome := tasteCodeConfigHome()
 	for key, value := range cfg.Env {
-		cfg.Env[key] = strings.ReplaceAll(value, "${PLUGIN_DIR}", strings.TrimSpace(moduleRoot))
+		replacer := strings.NewReplacer(
+			"${PLUGIN_DIR}", strings.TrimSpace(moduleRoot),
+			"${TASTECODE_CONFIG_HOME}", configHome,
+		)
+		cfg.Env[key] = replacer.Replace(value)
 	}
+}
+
+func tasteCodeConfigHome() string {
+	if home := strings.TrimSpace(os.Getenv("TASTECODE_CONFIG_HOME")); home != "" {
+		return home
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".tastecode")
+	}
+	return ""
 }
 
 func resolveModuleRelativePathEntry(moduleRoot, entry string) string {

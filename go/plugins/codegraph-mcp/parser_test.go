@@ -39,6 +39,91 @@ func TestPythonParserEmitsImportsClassesAndFunctions(t *testing.T) {
 	assertEdge(t, parsed.Edges, "IMPORTS")
 }
 
+func TestCFamilyParserEmitsIncludesStructsClassesAndFunctions(t *testing.T) {
+	candidate := writeCandidate(t, "src/native.cpp", "cpp", `#include <vector>
+#include "native.hpp"
+namespace app {
+struct Point {
+    int x;
+    void move(int dx) { x += dx; }
+};
+class Engine {
+public:
+    void start() { helper(); }
+};
+int helper() { return 1; }
+int main() { return helper(); }
+}
+`)
+	parsed, err := NewCFamilyParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	assertNode(t, parsed.Nodes, "namespace", "app")
+	assertNode(t, parsed.Nodes, "struct", "Point")
+	assertNode(t, parsed.Nodes, "class", "Engine")
+	assertNode(t, parsed.Nodes, "method", "move")
+	assertNode(t, parsed.Nodes, "function", "helper")
+	assertNode(t, parsed.Nodes, "function", "main")
+	assertEdge(t, parsed.Edges, "IMPORTS")
+	assertEdge(t, parsed.Edges, "CALLS")
+}
+
+func TestTerminalScriptParserEmitsShellFunctionsVariablesImportsAndCalls(t *testing.T) {
+	candidate := writeCandidate(t, "scripts/deploy.sh", "shell", `#!/usr/bin/env bash
+source ./lib.sh
+APP_NAME=demo
+deploy() {
+    echo "$APP_NAME"
+}
+deploy
+`)
+	parsed, err := NewTerminalScriptParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	assertNode(t, parsed.Nodes, "function", "deploy")
+	assertNode(t, parsed.Nodes, "variable", "APP_NAME")
+	assertEdge(t, parsed.Edges, "IMPORTS")
+	assertEdge(t, parsed.Edges, "CALLS")
+}
+
+func TestTerminalScriptParserEmitsPowerShellFunctionsVariablesAndImports(t *testing.T) {
+	candidate := writeCandidate(t, "scripts/setup.ps1", "powershell", `Import-Module ./tools.psm1
+$PackageName = "demo"
+function Install-App {
+    Write-Host $PackageName
+}
+Install-App
+`)
+	parsed, err := NewTerminalScriptParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	assertNode(t, parsed.Nodes, "function", "Install-App")
+	assertNode(t, parsed.Nodes, "variable", "PackageName")
+	assertEdge(t, parsed.Edges, "IMPORTS")
+	assertEdge(t, parsed.Edges, "CALLS")
+}
+
+func TestTerminalScriptParserEmitsCmdLabelsVariablesAndCalls(t *testing.T) {
+	candidate := writeCandidate(t, "scripts/build.cmd", "cmd", `@echo off
+set TARGET=app
+call setup.cmd
+:build
+echo %TARGET%
+goto build
+`)
+	parsed, err := NewTerminalScriptParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	assertNode(t, parsed.Nodes, "label", "build")
+	assertNode(t, parsed.Nodes, "variable", "TARGET")
+	assertEdge(t, parsed.Edges, "IMPORTS")
+	assertEdge(t, parsed.Edges, "CALLS")
+}
+
 func TestMarkdownParserEmitsDocumentSectionsAndMentions(t *testing.T) {
 	candidate := writeCandidate(t, "README.md", "markdown", "# Project\n\nSee `pkg/app.py` and Serve for details.\n\n## Usage\nRun it.\n")
 	parsed, err := NewMarkdownParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)

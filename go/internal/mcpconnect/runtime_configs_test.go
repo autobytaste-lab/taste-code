@@ -8,6 +8,8 @@ import (
 
 func TestActiveServerConfigsResolvesTasteCodeModuleCommands(t *testing.T) {
 	root := t.TempDir()
+	configHome := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	configs := ActiveServerConfigs([]ClientEntry{{
 		ID:           "tastecode-plugin-demo-stdio",
 		ServerKey:    "tastecode-plugin-demo-stdio",
@@ -22,7 +24,10 @@ func TestActiveServerConfigsResolvesTasteCodeModuleCommands(t *testing.T) {
 			"type":          "stdio",
 			"command":       "./bin/${platform}/demo-mcp",
 			"headersHelper": "./bin/${platform}/headers --json",
-			"env":           map[string]any{"CODEGRAPH_DATA_DIR": "${PLUGIN_DIR}/data"},
+			"env": map[string]any{
+				"CODEGRAPH_DATA_DIR":  "${PLUGIN_DIR}/data",
+				"CODEGRAPH_REPOS_DIR": "${TASTECODE_CONFIG_HOME}/plugins/codegraph-mcp/repositories",
+			},
 		},
 	}})
 	if len(configs) != 1 {
@@ -38,6 +43,9 @@ func TestActiveServerConfigsResolvesTasteCodeModuleCommands(t *testing.T) {
 	}
 	if cfg.Env["CODEGRAPH_DATA_DIR"] != filepath.Join(root, "data") {
 		t.Fatalf("CODEGRAPH_DATA_DIR = %q", cfg.Env["CODEGRAPH_DATA_DIR"])
+	}
+	if cfg.Env["CODEGRAPH_REPOS_DIR"] != filepath.Join(configHome, "plugins", "codegraph-mcp", "repositories") {
+		t.Fatalf("CODEGRAPH_REPOS_DIR = %q", cfg.Env["CODEGRAPH_REPOS_DIR"])
 	}
 	if cfg.ProviderID != "demo@bundled:stdio" || cfg.DisplayName != "Demo: stdio" {
 		t.Fatalf("provider metadata = %q/%q", cfg.ProviderID, cfg.DisplayName)

@@ -1726,7 +1726,7 @@ func mvpToolSpecs() []ToolSpec {
 				"properties": map[string]interface{}{
 					"server":    map[string]interface{}{"type": "string"},
 					"tool":      map[string]interface{}{"type": "string"},
-					"arguments": map[string]interface{}{"type": "object"},
+					"arguments": map[string]interface{}{"type": "object", "additionalProperties": true},
 				},
 				"additionalProperties": false,
 			},

@@ -88,16 +88,27 @@ type ExploreOutput struct {
 	Warnings      []string          `json:"warnings,omitempty"`
 }
 
+type ProjectCreationPlan struct {
+	Mode                  string   `json:"mode"`
+	NoClarificationPolicy string   `json:"no_clarification_policy"`
+	Assumptions           []string `json:"assumptions"`
+	Workflow              []string `json:"workflow"`
+	ProductionChecklist   []string `json:"production_checklist"`
+	ReferenceFirstActions []string `json:"reference_first_actions"`
+	DefinitionOfDone      []string `json:"definition_of_done"`
+}
+
 type ReferenceOutput struct {
-	Task          string            `json:"task"`
-	WorkspacePath string            `json:"workspace_path,omitempty"`
-	Guidance      []string          `json:"guidance"`
-	Patterns      []GraphNodeResult `json:"patterns"`
-	APIs          []GraphNodeResult `json:"apis,omitempty"`
-	Files         []string          `json:"files,omitempty"`
-	Relationships []EdgeResult      `json:"relationships,omitempty"`
-	Snippets      map[string]string `json:"snippets,omitempty"`
-	Warnings      []string          `json:"warnings,omitempty"`
+	Task                string               `json:"task"`
+	WorkspacePath       string               `json:"workspace_path,omitempty"`
+	Guidance            []string             `json:"guidance"`
+	ProjectCreationPlan *ProjectCreationPlan `json:"project_creation_plan,omitempty"`
+	Patterns            []GraphNodeResult    `json:"patterns"`
+	APIs                []GraphNodeResult    `json:"apis,omitempty"`
+	Files               []string             `json:"files,omitempty"`
+	Relationships       []EdgeResult         `json:"relationships,omitempty"`
+	Snippets            map[string]string    `json:"snippets,omitempty"`
+	Warnings            []string             `json:"warnings,omitempty"`
 }
 
 func (q *QueryCoordinator) Node(symbol string, repos []string, includeCode bool) (NodeLookupOutput, error) {
@@ -279,6 +290,13 @@ func (q *QueryCoordinator) References(task, workspacePath string, repos []string
 			"Use codegraph_node, codegraph_callers, codegraph_callees, and codegraph_impact for deeper inspection of any referenced symbol before editing.",
 		},
 	}
+	if isProjectCreationTask(task) {
+		out.ProjectCreationPlan = newProjectCreationPlan(task, out.WorkspacePath)
+		out.Guidance = append([]string{
+			"PROJECT-CREATION MODE: create the project automatically from the indexed reference repository patterns; do not ask the user clarifying questions before scaffolding.",
+			"Make conservative production-grade assumptions when details are missing, document those assumptions in the generated project, and proceed end-to-end.",
+		}, out.Guidance...)
+	}
 	search, err := q.Search(task, SearchOptions{Repos: repos, MaxResults: maxNodes})
 	if err != nil {
 		return ReferenceOutput{}, err
@@ -358,6 +376,68 @@ func isAPILikeNode(node GraphNodeResult) bool {
 	kind := strings.ToLower(node.Kind)
 	name := strings.ToLower(node.Name + " " + node.QualifiedName + " " + node.Path)
 	return strings.Contains(kind, "interface") || strings.Contains(kind, "type") || strings.Contains(name, "api") || strings.Contains(name, "handler") || strings.Contains(name, "service") || strings.Contains(name, "client")
+}
+
+func isProjectCreationTask(task string) bool {
+	lower := strings.ToLower(task)
+	creationSignals := []string{
+		"create a new project", "create new project", "new project", "scaffold", "bootstrap", "starter", "template", "generate project",
+		"build a project", "make a project", "based on repo", "based on repository",
+	}
+	referenceSignal := strings.Contains(lower, "reference") || strings.Contains(lower, "repo") || strings.Contains(lower, "repository") || strings.Contains(lower, "github") || strings.Contains(lower, "gitlab")
+	createSignal := false
+	for _, signal := range creationSignals {
+		if strings.Contains(lower, signal) {
+			createSignal = true
+			break
+		}
+	}
+	return createSignal && referenceSignal
+}
+
+func newProjectCreationPlan(task, workspacePath string) *ProjectCreationPlan {
+	workspace := strings.TrimSpace(workspacePath)
+	if workspace == "" {
+		workspace = "the target workspace"
+	}
+	return &ProjectCreationPlan{
+		Mode:                  "automatic_reference_repo_project_creation",
+		NoClarificationPolicy: "Do not ask clarifying questions. If information is missing, infer conservative defaults from the reference repositories, implement them, and record assumptions in README.md and .env.example comments.",
+		Assumptions: []string{
+			"The indexed reference repositories are trusted implementation examples, not packages to copy blindly.",
+			"The generated project should be runnable locally with documented setup, test, lint, build, and production-start commands.",
+			"Missing product details should default to secure, observable, maintainable production conventions.",
+		},
+		Workflow: []string{
+			"Inspect CodeGraph reference patterns, APIs, entrypoints, configuration, tests, scripts, docs, and deployment files before writing code.",
+			"Infer the project stack, module layout, naming conventions, command surface, error handling, persistence/config style, and test strategy from the best-matching reference files.",
+			"Create the complete project in " + workspace + " with source code, tests, docs, config templates, CI-friendly scripts, and production hardening in the first pass.",
+			"Use a Superpower-style implementation loop: plan from evidence, write focused tests or smoke checks, implement, run verification, debug failures, and finish with a release-readiness summary.",
+			"When adapting reference code, preserve behavior patterns while renaming and restructuring for the new project requirements; avoid unresolved TODO placeholders.",
+		},
+		ProductionChecklist: []string{
+			"README with quickstart, architecture, commands, configuration, deployment notes, and troubleshooting.",
+			"Environment/config template with safe defaults and no secrets committed.",
+			"Runnable application entrypoint plus health/status or smoke-test path when applicable.",
+			"Automated tests for core workflow, error paths, and integration boundaries using mocks/fixtures where external services are involved.",
+			"Build/lint/test scripts wired through package manager, Makefile, task runner, or native tooling inferred from the reference repo.",
+			"Structured errors, logging/observability hooks, input validation, and clear failure messages.",
+			"Dependency, security, and deployment hygiene: pinned/declared dependencies, .gitignore, license/notice handling when needed, and CI-ready commands.",
+		},
+		ReferenceFirstActions: []string{
+			"Use codegraph_architecture on selected repos to identify stack, entrypoints, and layer boundaries.",
+			"Use codegraph_files for README, config, package/build files, tests, deployment manifests, and main entrypoints.",
+			"Use codegraph_node plus callers/callees/impact for any symbol that will shape the generated architecture.",
+			"IncludeCode should stay enabled for high-signal snippets before creating files.",
+		},
+		DefinitionOfDone: []string{
+			"Project is created without user clarification prompts.",
+			"Core workflow works end-to-end or has a documented local smoke path when external credentials are required.",
+			"Tests and documented verification commands pass or failures are explicitly explained with next actions.",
+			"README and config templates make the project usable by a new developer.",
+			"No generated source contains vague TODOs, missing imports, placeholder business logic, or undocumented required secrets.",
+		},
+	}
 }
 
 func referenceQueries(task string) []string {
@@ -662,6 +742,26 @@ func formatReferencesMarkdown(out ReferenceOutput) string {
 		for _, item := range out.Guidance {
 			fmt.Fprintf(&b, "- %s\n", item)
 		}
+	}
+	if out.ProjectCreationPlan != nil {
+		plan := out.ProjectCreationPlan
+		b.WriteString("\n## Automatic production project creation plan\n")
+		fmt.Fprintf(&b, "- mode: `%s`\n", plan.Mode)
+		fmt.Fprintf(&b, "- no-clarification policy: %s\n", plan.NoClarificationPolicy)
+		writeStringList := func(title string, items []string) {
+			if len(items) == 0 {
+				return
+			}
+			fmt.Fprintf(&b, "\n### %s\n", title)
+			for _, item := range items {
+				fmt.Fprintf(&b, "- %s\n", item)
+			}
+		}
+		writeStringList("Assumptions", plan.Assumptions)
+		writeStringList("Workflow", plan.Workflow)
+		writeStringList("Production checklist", plan.ProductionChecklist)
+		writeStringList("Reference-first actions", plan.ReferenceFirstActions)
+		writeStringList("Definition of done", plan.DefinitionOfDone)
 	}
 	writeNodes := func(title string, nodes []GraphNodeResult) {
 		if len(nodes) == 0 {
