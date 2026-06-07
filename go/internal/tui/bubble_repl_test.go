@@ -410,11 +410,14 @@ func TestBubbleREPLShowsThinkingImmediatelyAfterSubmit(t *testing.T) {
 	if !strings.Contains(view, "Thinking") {
 		t.Fatalf("view should show thinking immediately after submit:\n%s", view)
 	}
+	if got := strings.Count(view, "* Thinking"); got != 1 {
+		t.Fatalf("view should show exactly one live thinking status, got %d:\n%s", got, view)
+	}
 	if strings.Contains(view, "Writing") {
 		t.Fatalf("view should not show duplicate writing spinner before assistant content arrives:\n%s", view)
 	}
-	if status := stripANSI(model.activeMainContentStatus()); strings.TrimSpace(status) != "" {
-		t.Fatalf("active status should be suppressed while the assistant placeholder renders thinking, got %q", status)
+	if status := stripANSI(model.activeMainContentStatus()); strings.TrimSpace(status) != "* Thinking" {
+		t.Fatalf("active status should always show thinking while a conversation is running, got %q", status)
 	}
 	if !model.hasStreamingAssistant() {
 		t.Fatal("submit should create a streaming assistant placeholder")
@@ -471,6 +474,12 @@ func TestBubbleREPLStreamingAssistantStartsNewBlockAfterToolDisplay(t *testing.T
 	}
 
 	view := stripANSI(model.View())
+	if status := strings.TrimSpace(stripANSI(model.activeMainContentStatus())); status != "* Thinking" {
+		t.Fatalf("active status should remain thinking while tool event is running, got %q", status)
+	}
+	if !strings.Contains(view, "* Thinking") {
+		t.Fatalf("view should keep the active thinking line visible during tool events:\n%s", view)
+	}
 	if !strings.Contains(view, "Working: Reading files") {
 		t.Fatalf("view should show human-readable live tool action:\n%s", view)
 	}
@@ -864,15 +873,12 @@ func TestBubbleREPLShowsToolExecutionSpinnerWhenToolStarts(t *testing.T) {
 	model = next.(bubbleREPLModel)
 
 	view := model.View()
-	if strings.Contains(view, "Thinking") {
-		t.Fatalf("empty thinking placeholder should be removed after tool starts:\n%s", view)
-	}
-	if !strings.Contains(view, "Exploring") {
-		t.Fatalf("running tool section should show an animated phase spinner:\n%s", view)
+	if !strings.Contains(view, "Thinking") {
+		t.Fatalf("active thinking line should remain visible after tool starts:\n%s", view)
 	}
 	plain := stripANSI(view)
 	if !strings.Contains(plain, "◆ Working:") || !strings.Contains(plain, "Reading files") {
-		t.Fatalf("tool should be visible after replacing placeholder:\n%s", view)
+		t.Fatalf("tool should be visible while thinking remains active:\n%s", view)
 	}
 }
 
@@ -3417,8 +3423,12 @@ func TestBubbleREPLAnimatedPhaseLabelsForThinkingAndTools(t *testing.T) {
 		t.Fatalf("running grep phase = %q, want Exploring", phase)
 	}
 	view := model.View()
-	if !strings.Contains(view, "Exploring") {
-		t.Fatalf("view should show exploring phase:\n%s", view)
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "* Thinking") {
+		t.Fatalf("view should keep thinking phase visible while tool runs:\n%s", view)
+	}
+	if !strings.Contains(plain, "Working: Searching project") {
+		t.Fatalf("view should still show running search tool details:\n%s", view)
 	}
 }
 

@@ -1977,18 +1977,7 @@ func (m bubbleREPLModel) activeMainContentStatus() string {
 	if !m.busy || m.askPrompt != nil {
 		return ""
 	}
-	// The streaming assistant entry renders its own live status line. When it is
-	// still empty, that line is the initial "Thinking" placeholder; once content
-	// arrives, it becomes the assistant streaming status. Suppress the separate
-	// active main-content status in both cases so submitting chat input does not
-	// show duplicate spinners such as "Thinking" and "Writing" at the same time.
-	if m.hasStreamingAssistant() {
-		return ""
-	}
-	if phase := m.activePhaseLabel(); phase != "" {
-		return renderActiveMainContentStatusLine(phase, m.frame, activeMainContentStatusSuffix(m), m.width)
-	}
-	return ""
+	return renderActiveMainContentStatusLine("Thinking", m.frame, activeMainContentStatusSuffix(m), m.width)
 }
 
 // activeMainContentStatusSuffix implements the active main content status suffix operation.

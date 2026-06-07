@@ -244,10 +244,11 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	content := normalizeAssistantDisplayContent(entry.Content)
 	if content == "" {
 		if entry.Streaming && entry.Finish == "" {
-			return []string{
-				animatedPhaseLabel("Thinking", frame),
-				"",
-			}
+			// Empty streaming assistant entries are placeholders used to keep turn
+			// state while the model has not produced content yet. The live status line
+			// rendered by activeMainContentStatus is the single visible "Thinking"
+			// indicator; rendering one here too duplicates "* Thinking" in the TUI.
+			return nil
 		}
 		return nil
 	}
