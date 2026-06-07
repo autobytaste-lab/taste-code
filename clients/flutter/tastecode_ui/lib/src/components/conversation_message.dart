@@ -447,10 +447,24 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = attachment.path.trim();
-    final file = !kIsWeb && path.isNotEmpty ? io.File(path) : null;
-    final exists = file?.existsSync() ?? false;
+    final previewPath = attachment.previewPath.trim();
+    final displayPath = path.isNotEmpty ? path : previewPath;
+    final primaryFile = !kIsWeb && path.isNotEmpty ? io.File(path) : null;
+    final primaryExists = primaryFile?.existsSync() ?? false;
+    final fallbackFile = !kIsWeb &&
+            !primaryExists &&
+            previewPath.isNotEmpty &&
+            previewPath != path
+        ? io.File(previewPath)
+        : null;
+    final fallbackExists = fallbackFile?.existsSync() ?? false;
+    final file =
+        primaryExists ? primaryFile! : (fallbackExists ? fallbackFile! : null);
+    final exists = file != null;
+    final openPath =
+        primaryExists ? path : (fallbackExists ? previewPath : displayPath);
     final label =
-        attachment.name.trim().isEmpty ? path : attachment.name.trim();
+        attachment.name.trim().isEmpty ? displayPath : attachment.name.trim();
     return Container(
       width: 190,
       decoration: BoxDecoration(
@@ -466,14 +480,14 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
         children: [
           InkWell(
             onTap: exists
-                ? () => onOpenArtifact(path, ArtifactOpenAction.finder)
+                ? () => onOpenArtifact(openPath, ArtifactOpenAction.finder)
                 : null,
             child: SizedBox(
               width: double.infinity,
               height: 128,
               child: exists
                   ? Image.file(
-                      file!,
+                      file,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) =>
                           _UserMessageAttachmentFallback(

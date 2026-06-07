@@ -183,6 +183,14 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     if (typedInput.isEmpty && attachments.isEmpty) {
       return;
     }
+    final mentionedSkills = _skillsMentionedInInput(typedInput);
+    for (final skill in mentionedSkills) {
+      if (!chat.activeSkills.any((existing) => existing.id == skill.id)) {
+        chat.activeSkills.add(
+          skill.toActiveRef(primary: chat.activeSkills.isEmpty),
+        );
+      }
+    }
     final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
     final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
     final featureManagerMode = _uiMode == TasteCodeUIMode.featureManager;
@@ -255,6 +263,26 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
                       : typedInput,
       attachments: attachments,
     );
+  }
+
+  List<SkillCatalogEntry> _skillsMentionedInInput(String input) {
+    final mentions = RegExp(r'(^|\s)@([A-Za-z0-9_.-]+)')
+        .allMatches(input)
+        .map((match) => _normalizeSkillMention(match.group(2) ?? ''))
+        .where((mention) => mention.isNotEmpty)
+        .toSet();
+    if (mentions.isEmpty || _skills.isEmpty) {
+      return const [];
+    }
+    return _skills.where((skill) {
+      final aliases = <String>{
+        _normalizeSkillMention(skill.mentionName),
+        _normalizeSkillMention(skill.slug),
+        _normalizeSkillMention(skill.name),
+        _normalizeSkillMention(skill.id),
+      }..remove('');
+      return aliases.any(mentions.contains);
+    }).toList(growable: false);
   }
 
   Future<void> _queueInputForActiveChat({

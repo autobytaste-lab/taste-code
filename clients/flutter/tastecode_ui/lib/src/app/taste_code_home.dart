@@ -73,7 +73,7 @@ class _WorkforceSubscriptionScope {
 class _TasteCodeHomeState extends State<TasteCodeHome>
     with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  final _inputController = TextEditingController();
+  final _inputController = _SkillMentionTextEditingController();
   final _sidebarSearchController = TextEditingController();
   final _scrollController = ScrollController();
   final _focusNode = FocusNode();
