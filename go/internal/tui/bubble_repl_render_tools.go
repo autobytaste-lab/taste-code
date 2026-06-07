@@ -170,20 +170,26 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 		return nil
 	}
 	innerWidth := max(20, width-2)
-	lines := []string{renderToolLoopAggregateRow(entries, innerWidth, frame)}
+	lines := []string{renderToolLoopAggregateRow(entries, innerWidth, frame, showOutput)}
 	groups := groupToolEntries(entries)
 	if !showOutput && !toolGroupsDefaultExpanded(groups) {
-		lines = append(lines, renderCollapsedToolPreviewRows(entries, innerWidth, frame)...)
 		lines = append(lines, "")
 		return lines
 	}
 	for idx, group := range groups {
-		groupShowOutput := showOutput || toolGroupDefaultsExpanded(group)
-		if !groupShowOutput {
-			lines = append(lines, renderCollapsedToolPreviewRows(group.Entries, innerWidth, frame)...)
-			continue
+		renderGroup := group
+		groupShowOutput := showOutput
+		if !showOutput {
+			if !toolGroupDefaultsExpanded(group) {
+				continue
+			}
+			renderGroup = defaultExpandedToolGroup(group)
+			if len(renderGroup.Entries) == 0 {
+				continue
+			}
+			groupShowOutput = true
 		}
-		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, groupShowOutput, frame, idx+1, len(groups)))
+		block := trimTrailingBlankLines(renderToolGroupWithFrame(renderGroup, innerWidth, groupShowOutput, frame, idx+1, len(groups)))
 		for _, line := range block {
 			lines = append(lines, "  "+line)
 		}
@@ -232,6 +238,102 @@ func renderCollapsedToolPreviewRows(entries []bubbleEntry, width int, frame int)
 		}
 	}
 	return lines
+}
+
+// renderCollapsedRelevantToolPreviewRows renders compact, safe per-tool rows for the tools where
+// the target is useful in compact mode: searching, reading, writing, and editing. Other tools stay
+// behind ctrl+o so commands, raw output, and unknown plugin data do not leak into compact mode.
+func renderCollapsedRelevantToolPreviewRows(entries []bubbleEntry, width int, frame int) []string {
+	var lines []string
+	for _, entry := range entries {
+		row := collapsedRelevantToolPreviewText(entry)
+		if row == "" {
+			continue
+		}
+		if status := collapsedToolStatus(entry); status != "" {
+			row += "  ·  " + status
+		}
+		if diff := collapsedToolDifferenceSummary(entry); diff != "" {
+			row += "  ·  " + diff
+		}
+		if entry.Running && !entry.IsError {
+			row = runningToolCallRevealText(row, frame)
+		} else if entry.IsError {
+			row = toolErrorHeaderStyle.Render(row)
+		} else {
+			row = toolDoneDetailStyle.Render(row)
+		}
+		lines = append(lines, "  "+fitLine(row, max(1, width-2)))
+	}
+	return lines
+}
+
+// collapsedRelevantToolPreviewText returns a plain-English compact row for tools whose target is
+// useful and safe to show in compact mode.
+func collapsedRelevantToolPreviewText(entry bubbleEntry) string {
+	input, _ := parseJSONMap(entry.ToolInput)
+	output, _ := parseJSONMap(entry.Content)
+	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	case "read_file", "read":
+		if path := compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path", "filename", "filepath")); path != "" {
+			return "◇ Reading file " + path
+		}
+		return "◇ Reading file"
+	case "write_file", "create_file", "write":
+		if path := compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path", "filename", "filepath")); path != "" {
+			return "◇ Writing file " + path
+		}
+		return "◇ Writing file"
+	case "edit_file", "notebook_edit", "edit":
+		if path := compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path", "filename", "filepath")); path != "" {
+			return "◇ Editing file " + path
+		}
+		return "◇ Editing file"
+	case "rg", "grep_search", "grep":
+		query := firstToolHeaderString(input, output, "pattern", "query")
+		path := firstToolHeaderString(input, output, "path", "cwd", "directory", "dir")
+		if query != "" && path != "" {
+			return "◇ Searching project for \"" + compactLiveToolValue(query) + "\" in " + compactLiveToolValue(path)
+		}
+		if query != "" {
+			return "◇ Searching project for \"" + compactLiveToolValue(query) + "\""
+		}
+		if path != "" {
+			return "◇ Searching project in " + compactLiveToolValue(path)
+		}
+		return "◇ Searching project"
+	case "glob_search", "glob":
+		pattern := firstToolHeaderString(input, output, "pattern", "query")
+		path := firstToolHeaderString(input, output, "path", "cwd", "directory", "dir")
+		if pattern != "" && path != "" {
+			return "◇ Searching project for " + compactLiveToolValue(pattern) + " in " + compactLiveToolValue(path)
+		}
+		if pattern != "" {
+			return "◇ Searching project for " + compactLiveToolValue(pattern)
+		}
+		if path != "" {
+			return "◇ Searching project in " + compactLiveToolValue(path)
+		}
+		return "◇ Searching project"
+	default:
+		return ""
+	}
+}
+
+// renderCollapsedRunningToolPreviewRows renders only active tool calls in the compact view. This
+// keeps completed turns summarized as one safe aggregate line, while still revealing the pending
+// call before it executes/finishes.
+func renderCollapsedRunningToolPreviewRows(entries []bubbleEntry, width int, frame int) []string {
+	var running []bubbleEntry
+	for _, entry := range entries {
+		if entry.Running && !entry.IsError {
+			running = append(running, entry)
+		}
+	}
+	if len(running) == 0 {
+		return nil
+	}
+	return renderCollapsedToolPreviewRows(running, width, frame)
 }
 
 // renderCollapsedToolPreviewRow implements a compact one-tool preview row.
@@ -374,11 +476,12 @@ type toolLoopAggregateSummary struct {
 	Phase       string
 	Detail      string
 	DetailEntry *bubbleEntry
+	ErrorReason string
 }
 
 // buildToolLoopAggregateSummary implements the build tool loop aggregate summary operation.
 func buildToolLoopAggregateSummary(entries []bubbleEntry) toolLoopAggregateSummary {
-	summary := toolLoopAggregateSummary{Total: len(entries), Status: "done", Phase: "Tools"}
+	summary := toolLoopAggregateSummary{Total: len(entries), Status: "done", Phase: "Working"}
 	if len(entries) == 0 {
 		return summary
 	}
@@ -415,72 +518,131 @@ func buildToolLoopAggregateSummary(entries []bubbleEntry) toolLoopAggregateSumma
 	}
 	if detail := aggregateToolDetail(entries, summary); detail != "" {
 		summary.Detail = detail
+		summary.ErrorReason = detail
 	}
 	return summary
 }
 
-// aggregateToolPhase implements the aggregate tool phase operation.
+// aggregateToolPhase returns the compact, non-technical activity phrase for a tool loop.
 func aggregateToolPhase(entry bubbleEntry, status string) string {
-	return "Tools"
+	switch compactToolCategory(entry.ToolName) {
+	case "read":
+		return "Reading files"
+	case "edit":
+		return "Editing files"
+	case "search":
+		return "Searching project"
+	case "check":
+		return "Running checks"
+	case "task":
+		return "Updating task list"
+	case "agent":
+		return "Coordinating agents"
+	case "workflow":
+		return "Running workflow"
+	default:
+		return "Working"
+	}
 }
 
-// aggregateToolDetail implements the aggregate tool detail operation.
-func aggregateToolDetail(entries []bubbleEntry, summary toolLoopAggregateSummary) string {
-	if summary.DetailEntry != nil {
-		if detail := aggregateToolEntryLabel(*summary.DetailEntry); detail != "" {
-			if summary.Status == "running" && isBashToolName(summary.DetailEntry.ToolName) {
-				return detail
-			}
-			if summary.Status == "error" {
-				return detail
-			}
-		}
-	}
-	labels := make([]string, 0, min(3, len(entries)))
-	for _, entry := range entries {
-		label := aggregateToolEntryLabel(entry)
-		if label == "" {
-			continue
-		}
-		labels = append(labels, label)
-		if len(labels) == 3 {
-			break
-		}
-	}
-	if len(labels) == 0 {
+func compactToolCategory(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "read_file", "read", "read_mcp_resource", "list_mcp_resources":
+		return "read"
+	case "write_file", "create_file", "write", "edit_file", "notebook_edit", "edit":
+		return "edit"
+	case "rg", "grep_search", "grep", "glob_search", "glob", "web_search", "tool_search", "search":
+		return "search"
+	case "bash", "run_shell_command", "shell", "powershell":
+		return "check"
+	case "todo_write", "todowrite", "todo":
+		return "task"
+	case "team_create", "team_get", "team_list", "team_status", "team_orchestrate", "team_cleanup", "team_delete", "agent", "task_create", "autonomous":
+		return "agent"
+	case "superpower", "gsd":
+		return "workflow"
+	default:
 		return ""
 	}
-	detail := strings.Join(labels, ", ")
-	if extra := len(entries) - len(labels); extra > 0 {
-		detail += fmt.Sprintf(", +%d", extra)
-	}
-	return detail
 }
 
-// aggregateToolEntryLabel implements the aggregate tool entry label operation.
-func aggregateToolEntryLabel(entry bubbleEntry) string {
-	name := displayToolName(entry.ToolName)
-	if entry.Running && isBashToolName(entry.ToolName) {
-		if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
-			return "Executing " + detail
+// aggregateToolDetail returns only compact-safe error detail. Normal compact rows intentionally
+// avoid paths, commands, tool names, and result previews.
+func aggregateToolDetail(entries []bubbleEntry, summary toolLoopAggregateSummary) string {
+	if summary.Status != "error" || summary.DetailEntry == nil {
+		return ""
+	}
+	return compactToolErrorReason(*summary.DetailEntry)
+}
+
+func compactToolErrorReason(entry bubbleEntry) string {
+	if !entry.IsError {
+		return ""
+	}
+	for _, candidate := range compactToolErrorReasonCandidates(entry.Content) {
+		if candidate = sanitizeCompactToolReason(candidate); candidate != "" {
+			return candidate
 		}
-		return "Executing"
 	}
-	if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
-		return strings.TrimSpace(name + " " + detail)
+	return ""
+}
+
+func compactToolErrorReasonCandidates(content string) []string {
+	content = strings.TrimSpace(content)
+	if content == "" || len(content) > 4096 {
+		return nil
 	}
-	return name
+	if parsed, ok := parseJSONMap(content); ok {
+		keys := []string{"error", "stderr", "message", "reason"}
+		candidates := make([]string, 0, len(keys))
+		for _, key := range keys {
+			if value, ok := parsed[key]; ok {
+				candidates = append(candidates, fmt.Sprint(value))
+			}
+		}
+		return candidates
+	}
+	return []string{content}
+}
+
+func sanitizeCompactToolReason(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if idx := strings.Index(reason, "\n"); idx >= 0 {
+		reason = strings.TrimSpace(reason[:idx])
+	}
+	reason = compactWhitespace(reason)
+	if reason == "" || len(reason) > 160 {
+		return ""
+	}
+	lower := strings.ToLower(reason)
+	unsafeTerms := []string{"token", "secret", "api_key", "apikey", "password", "authorization", "bearer ", "private key"}
+	for _, term := range unsafeTerms {
+		if strings.Contains(lower, term) {
+			return ""
+		}
+	}
+	if strings.Contains(reason, "{") || strings.Contains(reason, "}") || strings.Contains(reason, "[") || strings.Contains(reason, "]") {
+		return ""
+	}
+	return fitLine(reason, 96)
 }
 
 // renderToolLoopAggregateRow implements the render tool loop aggregate row operation.
-func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) string {
+func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int, showOutput bool) string {
 	summary := buildToolLoopAggregateSummary(entries)
 	glyph := "◆"
 	glyphStyle := toolDoneHeaderStyle
 	nameStyle := toolDoneHeaderStyle
 	metaStyle := toolDoneMetaStyle
-	label := defaultString(summary.Phase, "Tools")
-	status := " " + summary.Status
+	label := defaultString(summary.Phase, "Working")
+	statusLabel := summary.Status
+	if summary.Status == "done" {
+		statusLabel = "Done"
+	} else if summary.Status == "error" {
+		statusLabel = "Problem"
+	} else if summary.Status == "running" {
+		statusLabel = "Working"
+	}
 	if summary.Status == "running" {
 		glyphStyle = toolHeaderStyle
 		nameStyle = toolHeaderStyle
@@ -500,15 +662,18 @@ func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) str
 	}
 	line := ""
 	if summary.Status == "running" {
-		line = glyph + " " + defaultString(summary.Phase, "Tools") + status
+		line = glyph + " " + statusLabel + ": " + defaultString(summary.Phase, "Working")
 		if len(parts) > 0 {
 			line += "  ·  " + strings.Join(parts, "  ·  ")
 		}
 		return fitLine(runningToolCallRevealText(line, frame), max(1, width))
 	}
-	line = glyphStyle.Render(glyph) + " " + nameStyle.Render(label) + metaStyle.Render(status)
+	line = glyphStyle.Render(glyph) + " " + nameStyle.Render(statusLabel+": "+label)
 	if len(parts) > 0 {
 		line += metaStyle.Render("  ·  " + strings.Join(parts, "  ·  "))
+	}
+	if summary.ErrorReason != "" {
+		line += metaStyle.Render("  ·  " + summary.ErrorReason)
 	}
 	return fitLine(line, max(1, width))
 }
@@ -516,9 +681,9 @@ func renderToolLoopAggregateRow(entries []bubbleEntry, width int, frame int) str
 // toolCountLabel implements the tool count label operation.
 func toolCountLabel(count int) string {
 	if count == 1 {
-		return "1 tool"
+		return "1 step"
 	}
-	return fmt.Sprintf("%d tools", count)
+	return fmt.Sprintf("%d steps", count)
 }
 
 func countLabel(count int, singular string, plural string) string {
@@ -564,6 +729,9 @@ func toolGroupsDefaultExpanded(groups []toolEntryGroup) bool {
 
 func toolGroupDefaultsExpanded(group toolEntryGroup) bool {
 	for _, entry := range group.Entries {
+		if entry.Running {
+			continue
+		}
 		if isDefaultExpandedToolName(entry.ToolName) {
 			return true
 		}
@@ -571,9 +739,20 @@ func toolGroupDefaultsExpanded(group toolEntryGroup) bool {
 	return false
 }
 
+func defaultExpandedToolGroup(group toolEntryGroup) toolEntryGroup {
+	filtered := toolEntryGroup{Exploring: group.Exploring}
+	for _, entry := range group.Entries {
+		if entry.Running || !isDefaultExpandedToolName(entry.ToolName) {
+			continue
+		}
+		filtered.Entries = append(filtered.Entries, entry)
+	}
+	return filtered
+}
+
 func isDefaultExpandedToolName(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "write_file", "create_file", "write", "edit_file", "notebook_edit", "edit":
+	case "read_file", "read", "write_file", "create_file", "write", "edit_file", "notebook_edit", "edit":
 		return true
 	default:
 		return false
@@ -621,9 +800,9 @@ func toolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup) string {
 		}
 		return fmt.Sprintf("%s  %d", label, len(groups))
 	}
-	label := "Tools"
+	label := "Steps"
 	if len(entries) == 1 {
-		label = "Tool"
+		label = "Step"
 	}
 	return fmt.Sprintf("%s  %d", label, len(entries))
 }
@@ -848,9 +1027,6 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 		if meta := toolHeaderMeta(entry, index, total); meta != "" {
 			header += "  ·  " + meta
 		}
-		if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
-			header += "  ·  ctrl+o details"
-		}
 		header = runningToolCallRevealText(header, frame)
 	} else {
 		header = glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
@@ -859,9 +1035,6 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 		}
 		if meta := toolHeaderMeta(entry, index, total); meta != "" {
 			header += metaStyle.Render("  ·  " + meta)
-		}
-		if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
-			header += mutedStyle.Render("  ·  ctrl+o details")
 		}
 	}
 	header = fitLine(header, max(1, width))
@@ -1746,6 +1919,30 @@ func askUserQuestionGradientColor(frame int) lipgloss.Color {
 
 const toolOutputPreviewLineLimit = 8
 
+const repairableToolFailureAdvisory = "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible."
+const repairableToolFailureAdvisoryPrefix = "Tool execution failed. Diagnose the failure and retry with a corrected tool call"
+
+// hideRepairableToolFailureAdvisoryLines removes the provider-facing repair instruction from TUI
+// tool output while keeping concrete stdout/stderr/error details visible for the user.
+func hideRepairableToolFailureAdvisoryLines(lines []string) []string {
+	if len(lines) == 0 {
+		return nil
+	}
+	filtered := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if isRepairableToolFailureAdvisoryLine(line) {
+			continue
+		}
+		filtered = append(filtered, line)
+	}
+	return filtered
+}
+
+func isRepairableToolFailureAdvisoryLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return trimmed == repairableToolFailureAdvisory || strings.HasPrefix(trimmed, repairableToolFailureAdvisoryPrefix)
+}
+
 // toolDetailsHiddenInCollapsedRow implements the tool details hidden in collapsed row operation.
 func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
 	if entry.Role != "tool" || entry.Running || entry.IsError {
@@ -1772,7 +1969,7 @@ func preparedToolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame in
 	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
 		return nil
 	}
-	raw := toolOutputDisplayLines(entry, showOutput, frame)
+	raw := hideRepairableToolFailureAdvisoryLines(toolOutputDisplayLines(entry, showOutput, frame))
 	if len(raw) == 0 {
 		return nil
 	}

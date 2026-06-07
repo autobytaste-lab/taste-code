@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -67,10 +68,10 @@ var (
 	workforceStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
 	workforceHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
 	workforceAgentStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	askToolHeaderStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	askToolHeaderAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	askToolStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	taskToolHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	taskToolHeaderAltStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	taskToolStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	taskToolAltStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
 	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#B9FBC0")).Background(lipgloss.Color("#123D24"))
 	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD6D6")).Background(lipgloss.Color("#4A1518"))
 	diffAddBgColor                = lipgloss.Color("#123D24")
@@ -90,6 +91,125 @@ var (
 	changedFileSummaryAddStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#00A847"))
 	changedFileSummaryRemoveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#D01B1B"))
 )
+
+// applyBubbleREPLTheme updates the package-level styles used by the compact
+// Bubble REPL renderer. The renderer is intentionally style-global because many
+// small helper functions compose output without carrying model state; refresh
+// these styles when the TUI model is created so configured light themes do not
+// render near-white text on light terminals.
+func applyBubbleREPLTheme(name string) {
+	theme := ForTheme(resolveBubbleREPLThemeName(name))
+	primary := lipglossColor(theme.TextPrimary)
+	secondary := lipglossColor(theme.TextSecondary)
+	accent := lipglossColor(theme.Strong)
+	info := lipglossColor(theme.Info)
+	success := lipglossColor(theme.Success)
+	warning := lipglossColor(theme.Warning)
+	errorColor := lipglossColor(theme.Error)
+	border := lipglossColor(theme.Border)
+	heading := lipglossColor(theme.Heading)
+	emphasis := lipglossColor(theme.Emphasis)
+	inlineCode := lipglossColor(theme.InlineCode)
+	quote := lipglossColor(theme.Quote)
+
+	appStyle = lipgloss.NewStyle().Foreground(primary)
+	titleStyle = lipgloss.NewStyle().Foreground(primary)
+	mutedStyle = lipgloss.NewStyle().Foreground(secondary)
+	accentStyle = lipgloss.NewStyle().Foreground(accent)
+	robotBodyPixelStyle = lipgloss.NewStyle().Foreground(accent)
+	robotDarkPixelStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#050505"))
+	promptBandStyle = lipgloss.NewStyle().Foreground(primary)
+	responseStyle = lipgloss.NewStyle().Foreground(primary)
+	streamBulletStyle = lipgloss.NewStyle().Foreground(info)
+	doneBulletStyle = lipgloss.NewStyle().Foreground(secondary)
+	errorStyle = lipgloss.NewStyle().Foreground(errorColor)
+	ruleStyle = lipgloss.NewStyle().Foreground(border)
+	inputStyle = lipgloss.NewStyle().Foreground(primary)
+	slashSuggestionHelpStyle = lipgloss.NewStyle().Foreground(info)
+	slashSuggestionStyle = lipgloss.NewStyle().Foreground(primary)
+	slashSuggestionSelectedStyle = lipgloss.NewStyle().Foreground(accent)
+	queueHeaderStyle = lipgloss.NewStyle().Foreground(accent)
+	queueItemStyle = lipgloss.NewStyle().Foreground(primary)
+	statusArrowStyle = lipgloss.NewStyle().Foreground(accent)
+	sessionFooterStyle = lipgloss.NewStyle().Foreground(emphasis)
+	providerStatusStyle = lipgloss.NewStyle().Foreground(info)
+	providerDoneStatusStyle = lipgloss.NewStyle().Foreground(success)
+	superpowerStatusStyle = lipgloss.NewStyle().Foreground(emphasis)
+	contextOKStyle = lipgloss.NewStyle().Foreground(success)
+	contextWarnStyle = lipgloss.NewStyle().Foreground(warning)
+	contextDangerStyle = lipgloss.NewStyle().Foreground(errorColor)
+	guideLabelStyle = lipgloss.NewStyle().Foreground(info)
+	guideCommandStyle = lipgloss.NewStyle().Foreground(accent)
+	markdownHeadingStyle = lipgloss.NewStyle().Foreground(heading).Bold(true)
+	markdownBulletStyle = lipgloss.NewStyle().Foreground(emphasis)
+	markdownNumberedStyle = lipgloss.NewStyle().Foreground(accent)
+	markdownTaskPendingStyle = lipgloss.NewStyle().Foreground(warning)
+	markdownTaskDoneStyle = lipgloss.NewStyle().Foreground(success)
+	markdownQuoteStyle = lipgloss.NewStyle().Foreground(quote).Italic(true)
+	markdownCodeStyle = lipgloss.NewStyle().Foreground(inlineCode)
+	markdownCodeHeaderStyle = lipgloss.NewStyle().Foreground(accent)
+	markdownCodeKeywordStyle = lipgloss.NewStyle().Foreground(info).Bold(true)
+	markdownCodeStringStyle = lipgloss.NewStyle().Foreground(accent)
+	markdownCodeCommentStyle = lipgloss.NewStyle().Foreground(secondary).Italic(true)
+	markdownCodeNumberStyle = lipgloss.NewStyle().Foreground(emphasis)
+	toolStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolHeaderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolDoneHeaderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolDoneDetailStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolDoneBodyStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolDoneMetaStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolErrorHeaderStyle = lipgloss.NewStyle().Foreground(errorColor)
+	toolHeaderDetailStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolSectionHeaderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolParallelStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	toolParallelDoneStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	todoSummaryLineStyle = lipgloss.NewStyle().Foreground(emphasis)
+	todoPendingLineStyle = lipgloss.NewStyle().Foreground(warning)
+	todoActiveLineStyle = lipgloss.NewStyle().Foreground(info)
+	todoDoneLineStyle = lipgloss.NewStyle().Foreground(success)
+	todoMetaLineStyle = lipgloss.NewStyle().Foreground(secondary)
+	todoTipLineStyle = lipgloss.NewStyle().Foreground(accent)
+	workforceStatusStyle = lipgloss.NewStyle().Foreground(info)
+	workforceHeaderStyle = lipgloss.NewStyle().Foreground(info)
+	workforceAgentStyle = lipgloss.NewStyle().Foreground(primary)
+	taskToolHeaderStyle = lipgloss.NewStyle().Foreground(secondary)
+	taskToolHeaderAltStyle = lipgloss.NewStyle().Foreground(secondary)
+	taskToolStyle = lipgloss.NewStyle().Foreground(secondary)
+	taskToolAltStyle = lipgloss.NewStyle().Foreground(secondary)
+	diffAddStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#B9FBC0")).Background(lipgloss.Color("#123D24"))
+	diffRemoveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD6D6")).Background(lipgloss.Color("#4A1518"))
+	diffAddBgColor = lipgloss.Color("#123D24")
+	diffRemoveBgColor = lipgloss.Color("#4A1518")
+	diffMetaStyle = lipgloss.NewStyle().Foreground(secondary)
+	diffContextStyle = lipgloss.NewStyle().Foreground(secondary)
+	bashPromptLineStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	bashMetaLineStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	bashSuccessLineStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	bashErrorLineStyle = lipgloss.NewStyle().Foreground(errorColor)
+	bashOutputLineStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	bashMutedLineStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	compactDiffMetaStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	compactDiffContextStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
+	changedFileSummaryHeaderStyle = lipgloss.NewStyle().Foreground(accent)
+	changedFileSummaryLineStyle = lipgloss.NewStyle().Foreground(primary)
+	changedFileSummaryAddStyle = lipgloss.NewStyle().Foreground(success)
+	changedFileSummaryRemoveStyle = lipgloss.NewStyle().Foreground(errorColor)
+}
+
+// resolveBubbleREPLThemeName implements the resolve bubble repl theme name operation.
+func resolveBubbleREPLThemeName(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "auto":
+		return DefaultThemeName
+	default:
+		return strings.ToLower(strings.TrimSpace(name))
+	}
+}
+
+// lipglossColor implements the lipgloss color operation.
+func lipglossColor(color RgbColor) lipgloss.Color {
+	return lipgloss.Color(fmt.Sprintf("#%02X%02X%02X", color.R, color.G, color.B))
+}
 
 // renderUserBlock implements the render user block operation.
 func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []string {

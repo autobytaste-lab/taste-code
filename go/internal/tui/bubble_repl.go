@@ -410,6 +410,7 @@ func bubbleREPLProgramOptions() []tea.ProgramOption {
 
 // newBubbleREPLModel implements the new bubble repl model operation.
 func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLSubmit) bubbleREPLModel {
+	applyBubbleREPLTheme(cfg.Theme)
 	return bubbleREPLModel{
 		ctx:              ctx,
 		cfg:              cfg,
