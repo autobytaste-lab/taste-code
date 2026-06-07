@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -100,6 +101,44 @@ func TestBubbleREPLStaticHistoryCacheSurvivesAnimationFrame(t *testing.T) {
 	second := model.historyLines()
 	if &first[0] != &second[0] {
 		t.Fatal("static history should reuse cached rendered lines across animation frames")
+	}
+}
+
+func TestCoalesceBubbleStreamDeltaBatchesAdjacentText(t *testing.T) {
+	ctx := context.Background()
+	ch := make(chan tea.Msg, 4)
+	ch <- bubbleStreamDeltaMsg{Text: "b"}
+	ch <- bubbleStreamDeltaMsg{Text: "c"}
+	ch <- bubbleStreamFinishMsg{Reason: "stop"}
+
+	msg := coalesceBubbleStreamDelta(ctx, ch, bubbleStreamDeltaMsg{Text: "a"})
+	batch, ok := msg.(bubbleStreamBatchMsg)
+	if !ok {
+		t.Fatalf("coalesced msg type = %T, want bubbleStreamBatchMsg", msg)
+	}
+	if batch.Text != "abc" {
+		t.Fatalf("coalesced text = %q, want abc", batch.Text)
+	}
+	if finish, ok := batch.Next.(bubbleStreamFinishMsg); !ok || finish.Reason != "stop" {
+		t.Fatalf("next event = %#v, want finish stop", batch.Next)
+	}
+}
+
+func TestBubbleREPLStreamingTailExcerptPreservesLatestText(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	longPrefix := strings.Repeat("old output line\n", 1400)
+	model.history = []bubbleEntry{{Role: "assistant", Content: longPrefix + "latest visible answer", Streaming: true, RevealStart: utf8.RuneCountInString(longPrefix), RevealEnd: utf8.RuneCountInString(longPrefix + "latest")}}
+	model.trimLeadingStreamingAssistantForTail()
+	if !strings.Contains(model.history[0].Content, "latest visible answer") {
+		t.Fatalf("tail excerpt lost latest content")
+	}
+	if !strings.Contains(stripANSI(model.history[0].Content), "earlier assistant output hidden") {
+		t.Fatalf("tail excerpt should include hidden-output notice: %q", stripANSI(model.history[0].Content))
+	}
+	if strings.Contains(model.history[0].Content, longPrefix) {
+		t.Fatalf("tail excerpt should not keep the full old prefix")
 	}
 }
 

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 )
@@ -258,10 +259,11 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	if markdownFormatted {
 		content = markdownDisplayContent(content)
 	}
+	rawContent := entry.Content
 	entry.Content = content
 	var lines []string
 	contentWidth := max(1, width-2)
-	wrapped := wrapAssistantDisplaySegments(entry, content, contentWidth, frame, markdownFormatted)
+	wrapped := wrapAssistantDisplaySegments(entry, rawContent, content, contentWidth, frame, markdownFormatted)
 	for i, line := range wrapped {
 		if i == 0 {
 			lines = append(lines, assistantBullet(entry, frame)+" "+line)
@@ -302,14 +304,11 @@ func renderAssistantTextLineWithMarkdown(line string, markdownFormatted bool) st
 }
 
 // wrapAssistantDisplaySegments implements the wrap assistant display segments operation.
-func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, frame int, markdownFormatted bool) []string {
+func wrapAssistantDisplaySegments(entry bubbleEntry, rawContent string, content string, width int, frame int, markdownFormatted bool) []string {
 	if width <= 0 {
 		width = 80
 	}
-	trimmedRunes := []rune(content)
-	trimDelta := len([]rune(entry.Content)) - len(trimmedRunes)
-	freshStart := max(0, entry.RevealStart-trimDelta)
-	freshEnd := max(freshStart, entry.RevealEnd-trimDelta)
+	freshStart, freshEnd := assistantRevealRangeForDisplay(entry, rawContent, content)
 	freshAge := frame - entry.RevealFrame
 	animateFresh := entry.Streaming && entry.Finish == "" && freshEnd > freshStart && freshAge >= 0 && freshAge < assistantRevealAnimationFrames()
 
@@ -338,6 +337,39 @@ func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, 
 		position += len(paragraphRunes) + 1
 	}
 	return out
+}
+
+// assistantRevealRangeForDisplay translates reveal indexes recorded against the raw streamed
+// assistant buffer into indexes for the normalized display buffer. Markdown rendering can remove
+// markers (for example "- " -> "• ") or fence lines, and if we keep raw indexes the fresh range
+// may land past the displayed text. That makes live markdown answers appear to stop revealing
+// intermittently even though the full content is present in history.
+func assistantRevealRangeForDisplay(entry bubbleEntry, rawContent string, displayContent string) (int, int) {
+	rawContent = normalizeAssistantDisplayContent(rawContent)
+	displayContent = normalizeAssistantDisplayContent(displayContent)
+	if rawContent == displayContent {
+		return clampRevealRange(entry.RevealStart, entry.RevealEnd, utf8.RuneCountInString(displayContent))
+	}
+	rawRunes := []rune(rawContent)
+	if len(rawRunes) == 0 {
+		return 0, 0
+	}
+	start := min(max(0, entry.RevealStart), len(rawRunes))
+	end := min(max(start, entry.RevealEnd), len(rawRunes))
+	prefixDisplay := markdownDisplayContent(string(rawRunes[:start]))
+	freshDisplay := markdownDisplayContent(string(rawRunes[start:end]))
+	freshStart := utf8.RuneCountInString(prefixDisplay)
+	freshEnd := freshStart + utf8.RuneCountInString(freshDisplay)
+	return clampRevealRange(freshStart, freshEnd, utf8.RuneCountInString(displayContent))
+}
+
+func clampRevealRange(start, end, limit int) (int, int) {
+	if limit < 0 {
+		limit = 0
+	}
+	start = min(max(0, start), limit)
+	end = min(max(start, end), limit)
+	return start, end
 }
 
 // renderAssistantDisplayRunes implements the render assistant display runes operation.

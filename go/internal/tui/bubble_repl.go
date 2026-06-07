@@ -283,6 +283,7 @@ type bubbleHistoryRenderCache struct {
 const (
 	bubbleHistoryTailRenderEntrySeed = 16
 	bubbleHistoryTailRenderMaxPasses = 8
+	bubbleStreamingTailRenderRunes   = 12000
 )
 
 type bubbleRightPanelTab int
@@ -342,6 +343,11 @@ type bubbleResponseMsg struct {
 
 type bubbleStreamDeltaMsg struct {
 	Text string
+}
+
+type bubbleStreamBatchMsg struct {
+	Text string
+	Next tea.Msg
 }
 
 type bubbleStreamFinishMsg struct {
@@ -502,6 +508,15 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.appendStreamingAssistant(msg.Text)
 		m.scrollAfterHistoryChange()
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
+	case bubbleStreamBatchMsg:
+		if msg.Text != "" {
+			if m.lastHistoryRole() == "tool" {
+				m.currentToolLoop = 0
+			}
+			m.appendStreamingAssistant(msg.Text)
+			m.scrollAfterHistoryChange()
+		}
+		return m, func() tea.Msg { return msg.Next }
 	case bubbleSubmitDoneMsg:
 		m.busy = false
 		m.status = "ready"
@@ -1390,9 +1405,42 @@ func waitBubbleStreamCmd(ctx context.Context, streamCh <-chan tea.Msg) tea.Cmd {
 			if !ok {
 				return nil
 			}
+			if delta, ok := msg.(bubbleStreamDeltaMsg); ok {
+				return coalesceBubbleStreamDelta(ctx, streamCh, delta)
+			}
 			return msg
 		}
 	}
+}
+
+// coalesceBubbleStreamDelta drains immediately available adjacent text deltas into one UI
+// update. Providers often emit tiny token fragments faster than a terminal can repaint; batching
+// them here keeps the assistant display smooth without adding latency when a non-text event is
+// next in the stream.
+func coalesceBubbleStreamDelta(ctx context.Context, streamCh <-chan tea.Msg, first bubbleStreamDeltaMsg) tea.Msg {
+	var b strings.Builder
+	b.WriteString(first.Text)
+	for b.Len() < 4096 {
+		select {
+		case <-ctx.Done():
+			return bubbleStreamDeltaMsg{Text: b.String()}
+		case msg, ok := <-streamCh:
+			if !ok {
+				return bubbleStreamDeltaMsg{Text: b.String()}
+			}
+			delta, ok := msg.(bubbleStreamDeltaMsg)
+			if !ok {
+				return bubbleStreamBatchMsg{Text: b.String(), Next: msg}
+			}
+			if delta.Text == "" {
+				continue
+			}
+			b.WriteString(delta.Text)
+		default:
+			return bubbleStreamDeltaMsg{Text: b.String()}
+		}
+	}
+	return bubbleStreamDeltaMsg{Text: b.String()}
 }
 
 // bubbleAnimationTickCmd implements the bubble animation tick cmd operation.
@@ -1751,12 +1799,57 @@ func (m bubbleREPLModel) renderHistoryLinesFrom(start int) []string {
 	}
 	tail := m
 	tail.history = m.history[start:]
+	tail.trimLeadingStreamingAssistantForTail()
 	if m.turnSummaryIndex >= start {
 		tail.turnSummaryIndex = m.turnSummaryIndex - start
 	} else {
 		tail.turnSummaryIndex = -1
 	}
 	return tail.renderHistoryLines()
+}
+
+// trimLeadingStreamingAssistantForTail limits live tail rendering to the recent portion of a very
+// large streaming answer. The full transcript is still kept in history and used when the user
+// scrolls away from the bottom; this only avoids repeatedly markdown-formatting megabytes of
+// already off-screen assistant text while following the live tail.
+func (m *bubbleREPLModel) trimLeadingStreamingAssistantForTail() {
+	if len(m.history) == 0 {
+		return
+	}
+	entry := m.history[0]
+	if entry.Role != "assistant" || !entry.Streaming || entry.Finish != "" {
+		return
+	}
+	if utf8.RuneCountInString(entry.Content) <= bubbleStreamingTailRenderRunes {
+		return
+	}
+	excerpt := tailRuneExcerpt(entry.Content, bubbleStreamingTailRenderRunes)
+	if excerpt == entry.Content {
+		return
+	}
+	trimmedRunes := utf8.RuneCountInString(entry.Content) - utf8.RuneCountInString(excerpt)
+	entry.Content = mutedStyle.Render("… earlier assistant output hidden while streaming …") + "\n" + excerpt
+	entry.RevealStart = max(0, entry.RevealStart-trimmedRunes)
+	entry.RevealEnd = max(entry.RevealStart, entry.RevealEnd-trimmedRunes)
+	m.history[0] = entry
+}
+
+// tailRuneExcerpt returns a line-friendly suffix of s containing at most maxRunes runes.
+func tailRuneExcerpt(s string, maxRunes int) string {
+	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	start := len(runes) - maxRunes
+	for start < len(runes) && runes[start] != '\n' {
+		start++
+	}
+	if start >= len(runes) {
+		start = len(runes) - maxRunes
+	} else if start < len(runes)-1 {
+		start++
+	}
+	return string(runes[start:])
 }
 
 // bubbleREPLModel.renderHistoryLines renders the full conversation transcript.
