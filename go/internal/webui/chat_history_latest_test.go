@@ -110,6 +110,62 @@ func TestChatHistoryVisibleMessagesKeepsToolSeparatedAssistantMessages(t *testin
 	}
 }
 
+func TestChatHistoryHidesCompactionContinuationMessages(t *testing.T) {
+	continuation := "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion."
+	sess := sessionpkg.New()
+	sess.SessionID = "compacted-history"
+	if err := sess.PushMessage(types.NewUserText(continuation)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.PushMessage(types.NewUserText("actual follow-up prompt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("actual answer")})); err != nil {
+		t.Fatal(err)
+	}
+
+	dto, ok := chatHistoryDTOFromSession(persist.SessionSummary{ID: sess.SessionID}, sess)
+	if !ok {
+		t.Fatal("expected chat history dto")
+	}
+	if dto.Title != "actual follow-up prompt" || dto.Preview != "actual follow-up prompt" {
+		t.Fatalf("dto title/preview = %q/%q, want actual follow-up prompt", dto.Title, dto.Preview)
+	}
+	if dto.UserCount != 1 || dto.MessageCount != 2 {
+		t.Fatalf("counts = user %d messages %d, want 1/2", dto.UserCount, dto.MessageCount)
+	}
+
+	messages := chatMessagesFromSession(sess)
+	if len(messages) != 2 {
+		t.Fatalf("messages length = %d, want 2: %#v", len(messages), messages)
+	}
+	if messages[0].Role != "user" || messages[0].Text != "actual follow-up prompt" {
+		t.Fatalf("first visible message = %#v, want actual user prompt", messages[0])
+	}
+}
+
+func TestProjectChatHistoryFromFileSkipsCompactionContinuationPrompt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "compacted.jsonl")
+	content := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion."}]}}
+{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"real prompt"}]}}
+{"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"real answer"}]}}
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dto, ok := projectChatHistoryFromFile(path)
+	if !ok {
+		t.Fatal("expected project history from file")
+	}
+	if dto.Title != "real prompt" || dto.Preview != "real prompt" {
+		t.Fatalf("dto title/preview = %q/%q, want real prompt", dto.Title, dto.Preview)
+	}
+	if dto.UserCount != 1 || dto.MessageCount != 2 {
+		t.Fatalf("counts = user %d messages %d, want 1/2", dto.UserCount, dto.MessageCount)
+	}
+}
+
 // TestChatHistoryDTOFromSummaryRejectsAssistantOnlyPreview verifies the behavior covered by chat
 // history dto from summary rejects assistant only preview.
 func TestChatHistoryDTOFromSummaryRejectsAssistantOnlyPreview(t *testing.T) {

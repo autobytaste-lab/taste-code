@@ -59,7 +59,10 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 		}
 		role := _stringFromAny(message["role"])
 		text := strings.TrimSpace(messageTextContent(message))
-		if role == "" {
+		if role == "" || text == "" {
+			continue
+		}
+		if role == "user" && persist.IsCompactionContinuationText(text) {
 			continue
 		}
 		switch role {

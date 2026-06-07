@@ -52,7 +52,7 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 
 // isPairingPath implements the is pairing path operation.
 func isPairingPath(path string) bool {
-	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status" || strings.HasPrefix(path, "/api/auth/")
+	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status" || path == "/api/openclaw/manifest" || strings.HasPrefix(path, "/api/auth/")
 }
 
 // Server.requiresPairingAuth implements the requires pairing auth operation for the Server receiver.

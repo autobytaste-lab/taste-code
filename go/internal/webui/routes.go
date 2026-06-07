@@ -9,6 +9,7 @@ import (
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	s.registerCoreRoutes(mux)
+	s.registerOpenClawRoutes(mux)
 	s.registerAuthRoutes(mux)
 	s.registerSettingsRoutes(mux)
 	s.registerTailnetRoutes(mux)
@@ -25,6 +26,12 @@ func (s *Server) routes() http.Handler {
 	s.registerTerminalRoutes(mux)
 	s.registerAdminRoutes(mux)
 	return mux
+}
+
+// Server.registerOpenClawRoutes implements OpenClaw control/discovery routes.
+func (s *Server) registerOpenClawRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/openclaw/manifest", s.handleOpenClawManifest)
+	mux.HandleFunc("/api/openclaw/control", s.handleOpenClawControl)
 }
 
 // Server.registerCoreRoutes implements the register core routes operation for the Server receiver.

@@ -576,6 +576,15 @@ bool isExecutionTool(RuntimeTool tool) {
   return simplifyToolName(tool.name) == 'terminal';
 }
 
+bool isBashToolCall(RuntimeTool tool) {
+  final name = tool.name.trim().toLowerCase();
+  return name == 'bash' ||
+      name.endsWith('.bash') ||
+      name.endsWith('/bash') ||
+      name.contains('bash tool') ||
+      name.contains('bash_tool');
+}
+
 bool isFileChangeTool(RuntimeTool tool) {
   final simple = simplifyToolName(tool.name);
   if (simple == 'edit' ||
@@ -1576,6 +1585,92 @@ List<ToolFriendlyDetail> buildToolFriendlyDetails(RuntimeTool tool) {
     add('summary', summary.title);
   }
   return details;
+}
+
+List<ToolFriendlyDetail> humanReadableToolDetails(RuntimeTool tool) {
+  return buildToolFriendlyDetails(tool).map((detail) {
+    return ToolFriendlyDetail(
+      label: _humanReadableToolDetailLabel(detail.label),
+      value: _humanReadableToolDetailValue(detail.value),
+      isError: detail.isError,
+    );
+  }).toList();
+}
+
+String _humanReadableToolDetailLabel(String label) {
+  final normalized = label.trim().toLowerCase();
+  return switch (normalized) {
+    'command' => 'Ran',
+    'folder' => 'In folder',
+    'file' => 'File',
+    'target' => 'Target',
+    'search' => 'Searched for',
+    'query' => 'Searched for',
+    'range' => 'Part read',
+    'result' => 'Result',
+    'stdout' => 'Output',
+    'stderr' => 'Problem',
+    'error' => 'Problem',
+    'install' => 'Setup',
+    'changes' => 'Changes',
+    'content' => 'New text',
+    'old string' => 'Replaced',
+    'new string' => 'With',
+    'patch' => 'Changes',
+    'todos' => 'Plan',
+    'summary' => 'Summary',
+    'objective' => 'Goal',
+    'prompt' => 'Request',
+    'url' => 'Website',
+    'action' => 'Action',
+    _ => _titleCaseWords(label.replaceAll('_', ' ').replaceAll('-', ' ')),
+  };
+}
+
+String _humanReadableToolDetailValue(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  final decoded = _decodeToolMap(trimmed);
+  if (decoded.isNotEmpty) {
+    for (final key in const [
+      'user_report',
+      'userReport',
+      'summary',
+      'message',
+      'status',
+      'result',
+      'output',
+    ]) {
+      final text = _friendlyToolValue(decoded[key]).trim();
+      if (text.isNotEmpty) {
+        return text;
+      }
+    }
+    final friendly = _friendlyToolValue(decoded);
+    if (friendly.trim().isNotEmpty && friendly != '${decoded.length} fields') {
+      return friendly.trim();
+    }
+    return '${decoded.length} ${decoded.length == 1 ? 'item' : 'items'}';
+  }
+  return trimmed
+      .replaceAll(RegExp(r'\bstdout\b', caseSensitive: false), 'output')
+      .replaceAll(RegExp(r'\bstderr\b', caseSensitive: false), 'problem')
+      .replaceAll(RegExp(r'\bexit_code\b', caseSensitive: false), 'exit code')
+      .replaceAll(
+          RegExp(r'\breturn_code\b', caseSensitive: false), 'return code');
+}
+
+String _titleCaseWords(String value) {
+  return value
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty)
+      .map((word) => word.length == 1
+          ? word.toUpperCase()
+          : '${word.substring(0, 1).toUpperCase()}${word.substring(1).toLowerCase()}')
+      .join(' ');
 }
 
 void _addFriendlyKnownFields(
@@ -3400,46 +3495,11 @@ String formatContextTokens(int tokens) {
 }
 
 String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
+  final durationText = formatTurnDuration(message.elapsed(now));
   if (!message.turnDone) {
-    return '* ${_assistantActiveTurnState(message)}';
+    return 'Working for $durationText';
   }
-  return 'Worked for ${formatTurnDuration(message.elapsed(now))}';
-}
-
-String _assistantActiveTurnState(ChatMessage message) {
-  final elements = message.displayElements;
-  for (final element in elements.reversed) {
-    if (element.kind == ConversationElementKind.text &&
-        element.text.trim().isNotEmpty) {
-      return 'Answering';
-    }
-    if (element.kind == ConversationElementKind.tool) {
-      return (element.tool?.running ?? false) ? 'Running tool' : 'Using Tool';
-    }
-  }
-  final activity = message.activity.trim().toLowerCase();
-  if (activity.contains('answer') ||
-      activity.contains('respond') ||
-      activity.contains('response')) {
-    return 'Answering';
-  }
-  if (activity.contains('tool') ||
-      activity.contains('call') ||
-      activity.contains('run') ||
-      activity.contains('execute')) {
-    return 'Running tool';
-  }
-  final hasRunningTool = message.tools.values.any((tool) => tool.running);
-  if (hasRunningTool) {
-    return 'Running tool';
-  }
-  if (message.tools.isNotEmpty) {
-    return 'Using Tool';
-  }
-  if (message.text.trim().isNotEmpty) {
-    return 'Answering';
-  }
-  return 'Thinking';
+  return 'Worked for $durationText';
 }
 
 String sentenceCase(String value) {
