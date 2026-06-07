@@ -229,6 +229,17 @@ graph LR
 - Other arguments pass through to `acpx`, for example `tastecode acpx codex sessions new` and `tastecode acpx codex "fix the tests"`.
 - Command resolution prefers `TASTECODE_ACPX_BIN` or `ACPX_BIN`, then `acpx` on `PATH`, then `npx -y acpx@latest`.
 
+### OpenClaw Runtime Control
+
+The Web runtime also exposes a small OpenClaw-facing control contract:
+
+- `GET /api/openclaw/manifest` advertises the control version, pairing flow, supported actions, and event stream shape.
+- `POST /api/openclaw/control` accepts `{"action":"status"}` for runtime status.
+- `POST /api/openclaw/control` accepts `{"action":"prompt","input":"...","chatId":"...","workspaceRoot":"..."}` and streams the same NDJSON events as `/api/turn`.
+- `POST /api/openclaw/control` accepts `{"action":"stop","chatId":"..."}` and forwards to the existing turn stop path.
+
+When the runtime is public or pairing auth is forced, OpenClaw must use the same bearer token issued by `/api/pairing` and `/api/pairing/verify`.
+
 ### Session Resume
 
 Resume flows load JSONL session state through `internal/session` or runtime session-control helpers, reconstruct conversation messages, preserve metadata, and continue the conversation with the configured model/provider.

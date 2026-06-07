@@ -267,6 +267,32 @@ class VoiceTranscription {
   final String model;
 }
 
+class TikTokMcpOAuthCallbackResult {
+  const TikTokMcpOAuthCallbackResult({
+    required this.received,
+    required this.code,
+    required this.state,
+    required this.error,
+    required this.message,
+  });
+
+  factory TikTokMcpOAuthCallbackResult.fromJson(Map<String, Object?> json) {
+    return TikTokMcpOAuthCallbackResult(
+      received: json['received'] == true,
+      code: _string(json['code']).trim(),
+      state: _string(json['state']).trim(),
+      error: _string(json['error']).trim(),
+      message: _string(json['message']).trim(),
+    );
+  }
+
+  final bool received;
+  final String code;
+  final String state;
+  final String error;
+  final String message;
+}
+
 class TasteCodeApi implements RuntimeApiClient {
   TasteCodeApi({
     required String baseUrl,
@@ -1023,6 +1049,25 @@ class TasteCodeApi implements RuntimeApiClient {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return PluginMcpOAuthBeginResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<TikTokMcpOAuthCallbackResult> fetchTikTokMcpOAuthCallback({
+    required String state,
+    bool consume = false,
+  }) async {
+    final uri = _uri('/api/oauth/tiktok/callback/pending').replace(
+      queryParameters: {
+        'state': state,
+        if (consume) 'consume': 'true',
+      },
+    );
+    final response = await _client.get(uri);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return TikTokMcpOAuthCallbackResult.fromJson(
       _jsonMap(jsonDecode(response.body)),
     );
   }

@@ -15,10 +15,17 @@ Build:
 go build -o plugins/tiktok-mcp/bin/tiktok-mcp ./plugins/tiktok-mcp
 ```
 
-Required environment:
+Plugin-local configuration:
 
-- `TIKTOK_CLIENT_KEY`
-- `TIKTOK_REDIRECT_URI`, defaults to `http://localhost:3000/callback`
+Create `go/plugins/tiktok-mcp/.env` from `.env.example` and set:
+
+```env
+TIKTOK_CLIENT_KEY=your_tiktok_client_key
+TIKTOK_CLIENT_SECRET=your_tiktok_client_secret
+TIKTOK_REDIRECT_URI=http://127.0.0.1:8765/api/oauth/tiktok/callback
+```
+
+The MCP binary loads this file itself. You do not need to put these values in the workspace root `.env`.
 
 Optional environment:
 

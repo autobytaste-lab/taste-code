@@ -2869,7 +2869,7 @@ func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, curren
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	emitted := currentText.String()
+	emitted := strings.TrimRight(currentText.String(), "\n")
 	if emitted == text {
 		return
 	}

@@ -180,6 +180,8 @@ func ServerConfigFromEntry(entry ClientEntry) (mcppkg.ServerConfig, bool) {
 		cfg.Transport = firstEntryString(entry.ServerConfig, "type", "transport")
 		cfg.Command = firstEntryString(entry.ServerConfig, "command")
 		cfg.Args = entryStringSlice(entry.ServerConfig["args"])
+		cfg.Env = entryStringMap(entry.ServerConfig["env"])
+		cfg.StdioFraming = firstEntryString(entry.ServerConfig, "stdio_framing", "stdioFraming")
 		cfg.URL = firstEntryString(entry.ServerConfig, "url")
 		cfg.Headers = entryStringMap(entry.ServerConfig["headers"])
 		cfg.HeadersHelper = firstEntryString(entry.ServerConfig, "headers_helper", "headersHelper")

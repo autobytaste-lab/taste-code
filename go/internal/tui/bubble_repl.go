@@ -1768,13 +1768,21 @@ func (m bubbleREPLModel) renderHistoryLines() []string {
 		case "user":
 			lines = append(lines, renderUserBlock(entry, max(20, m.width-4), m.width)...)
 		case "assistant":
-			lines = append(lines, renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)...)
+			block := renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)
+			if i+1 < len(m.history) && m.history[i+1].Role == "tool" {
+				block = trimTrailingBlankLines(block)
+			}
+			lines = append(lines, block...)
 		case "tool":
 			j := i + 1
 			for j < len(m.history) && m.history[j].Role == "tool" && sameToolLoop(m.history[i], m.history[j]) {
 				j++
 			}
-			lines = append(lines, renderToolSectionWithFrame(m.history[i:j], max(20, m.width), m.showToolOutput, m.frame)...)
+			block := renderToolSectionWithFrame(m.history[i:j], max(20, m.width), m.showToolOutput, m.frame)
+			if j < len(m.history) && m.history[j].Role == "assistant" {
+				block = trimTrailingBlankLines(block)
+			}
+			lines = append(lines, block...)
 			i = j - 1
 		case "error":
 			lines = append(lines, renderErrorBlock(entry, max(20, m.width-4))...)
@@ -1902,7 +1910,7 @@ func activeMainContentStatusSuffix(m bubbleREPLModel) string {
 
 // renderActiveMainContentStatusLine implements the render active main content status line operation.
 func renderActiveMainContentStatusLine(phase string, frame int, suffix string, width int) string {
-	label := "  " + animatedPhaseLabel(phase, frame)
+	label := animatedPhaseLabel(phase, frame)
 	labelWidth := visibleRuneLen(label)
 	if suffix == "" {
 		// Keep the phase label intact even when Bubble Tea reports a very narrow
@@ -2385,12 +2393,6 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 		m.currentToolLoop = 0
 	}
 	idx := m.streamingAssistantIndex()
-	if idx < 0 && m.lastHistoryRole() == "tool" && m.trailingToolEntriesCompleted() && isAssistantContinuationDelta(delta) {
-		idx = m.latestAssistantBeforeTrailingToolsIndex()
-		if idx >= 0 {
-			m.history[idx].Streaming = true
-		}
-	}
 	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1
@@ -2474,10 +2476,14 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 	content := strings.TrimRight(tool.Output, "\n")
 	running := tool.Running
 	if strings.TrimSpace(content) == "" {
-		if strings.TrimSpace(tool.Input) != "" {
-			content = "running with " + summarizeToolInput(tool.Input)
-		} else if running {
-			content = "running"
+		if running {
+			if summary := FormatLiveToolAction(tool); summary.Known && strings.TrimSpace(summary.Action) != "" {
+				content = summary.Action
+			} else if strings.TrimSpace(tool.Input) != "" {
+				content = "running with " + summarizeToolInput(tool.Input)
+			} else {
+				content = "running"
+			}
 		} else {
 			content = ""
 		}

@@ -636,7 +636,7 @@ class _AssistantTurnStatusLine extends StatelessWidget {
         );
       },
       child: Row(
-        key: ValueKey(active),
+        key: ValueKey(label),
         mainAxisSize: MainAxisSize.min,
         children: [
           if (active) ...[
@@ -668,8 +668,6 @@ class _AssistantThinkingLine extends StatelessWidget {
     return const Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _AnimatedDots(color: _muted),
-        SizedBox(width: 8),
         Text(
           'Preparing response',
           style: TextStyle(

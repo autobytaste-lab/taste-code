@@ -23,6 +23,12 @@ type BashCommandInput struct {
 	Command string  `json:"command"`
 	Stdin   *string `json:"stdin,omitempty"`
 	Input   *string `json:"input,omitempty"`
+	// Interactive asks the chat/user interface for stdin before starting the
+	// command when stdin/input was not already supplied. This keeps shell
+	// execution deterministic while allowing commands that prompt for a password,
+	// token, or other one-line secret to receive user-provided input.
+	Interactive       *bool   `json:"interactive,omitempty"`
+	InteractivePrompt *string `json:"interactivePrompt,omitempty"`
 	// Timeout and IdleTimeoutMs are accepted for compatibility with older
 	// provider/tool schemas, but foreground execution intentionally ignores
 	// them. The caller's context is the only automatic cancellation mechanism.

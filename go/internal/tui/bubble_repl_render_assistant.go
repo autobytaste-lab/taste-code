@@ -124,7 +124,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	if content == "" {
 		if entry.Streaming && entry.Finish == "" {
 			return []string{
-				assistantBullet(entry, frame) + " " + animatedPhaseLabel("Thinking", frame),
+				animatedPhaseLabel("Thinking", frame),
 				"",
 			}
 		}
@@ -140,15 +140,10 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	}
 	entry.Content = content
 	var lines []string
-	statusRenderedFirst := entry.Streaming && entry.Finish == ""
-	if statusRenderedFirst {
-		lines = append(lines, renderAssistantStreamingStatusLine(entry, frame))
-		lines = append(lines, "")
-	}
 	contentWidth := max(1, width-2)
 	wrapped := wrapAssistantDisplaySegments(entry, content, contentWidth, frame, markdownFormatted)
 	for i, line := range wrapped {
-		if i == 0 && !statusRenderedFirst {
+		if i == 0 {
 			lines = append(lines, assistantBullet(entry, frame)+" "+line)
 			continue
 		}

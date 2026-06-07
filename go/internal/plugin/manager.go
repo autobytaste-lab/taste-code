@@ -500,7 +500,7 @@ func resolvePluginRelativeMCPServerConfig(cfg *mcp.ServerConfig, pluginRoot stri
 
 // resolvePluginRelativePathEntry implements the resolve plugin relative path entry operation.
 func resolvePluginRelativePathEntry(pluginRoot, entry string) string {
-	entry = strings.TrimSpace(entry)
+	entry = ExpandPluginCommandPlaceholders(strings.TrimSpace(entry))
 	if entry == "" || isLiteralPluginCommand(entry) {
 		return entry
 	}
@@ -548,6 +548,10 @@ func mcpStringValuesFromSecretSpecs(values map[string]PluginMcpSecretSpec) map[s
 	for key, spec := range values {
 		key = strings.TrimSpace(key)
 		if key == "" {
+			continue
+		}
+		if spec.Secret {
+			out[key] = "${" + key + "}"
 			continue
 		}
 		out[key] = spec.Value
@@ -1023,7 +1027,8 @@ func findManifestPath(dir string) string {
 
 // resolveEntry resolves a relative path entry against the plugin root.
 func resolveEntry(root, entry string) string {
-	if strings.HasPrefix(entry, "./") || strings.HasPrefix(entry, "/") {
+	entry = ExpandPluginCommandPlaceholders(strings.TrimSpace(entry))
+	if strings.HasPrefix(entry, "./") || filepath.IsAbs(entry) {
 		return entry
 	}
 	return filepath.Join(root, entry)

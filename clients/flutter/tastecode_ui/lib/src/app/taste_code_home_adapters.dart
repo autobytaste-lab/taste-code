@@ -87,6 +87,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
         arguments: arguments ?? const {},
       ),
       onBeginMcpOAuth: _api.beginPluginMcpOAuth,
+      onFetchTikTokMcpOAuthCallback: _api.fetchTikTokMcpOAuthCallback,
       onFetchMcpProviders: _loadMcpProviders,
       onFetchMcpDoctor: _api.fetchMcpDoctor,
       onFetchMcpProviderCatalog: _api.fetchMcpProviderCatalog,

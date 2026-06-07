@@ -740,6 +740,9 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 		bashInput.Command = normalizeAssistantBashPathOperands(bashInput.Command, t.baseDir)
 		bashInput.Command = "cd " + shellQuote(t.baseDir) + " && " + bashInput.Command
 	}
+	if _, err := t.prepareInteractiveBashStdin(ctx, &bashInput); err != nil {
+		return "", err
+	}
 	output, err := tools.ExecuteBash(ctx, bashInput)
 	if err != nil {
 		result, _ := toJSON(output)
@@ -756,6 +759,58 @@ func (t *toolExecutor) handleBash(ctx context.Context, input string) (string, er
 		return result, err
 	}
 	return result, nil
+}
+
+// toolExecutor.prepareInteractiveBashStdin prompts the active chat UI for stdin when the
+// bash call explicitly asks for interactive input and did not already provide stdin.
+func (t *toolExecutor) prepareInteractiveBashStdin(ctx context.Context, input *tools.BashCommandInput) (bool, error) {
+	if t == nil || input == nil || input.Interactive == nil || !*input.Interactive {
+		return false, nil
+	}
+	if input.Stdin != nil || input.Input != nil {
+		return false, nil
+	}
+	if t.askUserQuestion == nil {
+		return false, fmt.Errorf("bash interactive input requested but no chat prompt handler is available; provide stdin/input explicitly")
+	}
+	question := strings.TrimSpace(derefString(input.InteractivePrompt))
+	if question == "" {
+		question = "The bash command is requesting interactive input (for example a password, secret, token, or confirmation). Enter the text to send to stdin."
+	}
+	payload, _ := toJSON(map[string]interface{}{"question": question})
+	answerJSON, err := t.askUserQuestion(ctx, payload)
+	if err != nil {
+		return false, err
+	}
+	stdin := extractAskUserAnswer(answerJSON)
+	if stdin != "" && !strings.HasSuffix(stdin, "\n") {
+		stdin += "\n"
+	}
+	input.Stdin = &stdin
+	input.Interactive = nil
+	return true, nil
+}
+
+func extractAskUserAnswer(answer string) string {
+	answer = strings.TrimSpace(answer)
+	if answer == "" {
+		return ""
+	}
+	var decoded struct {
+		Answer string `json:"answer"`
+	}
+	if err := json.Unmarshal([]byte(answer), &decoded); err == nil && decoded.Answer != "" {
+		return decoded.Answer
+	}
+	return answer
+}
+
+func mustMarshalBashInput(input tools.BashCommandInput) string {
+	data, err := json.Marshal(input)
+	if err != nil {
+		return input.Command
+	}
+	return string(data)
 }
 
 // normalizeAssistantBashPathOperands implements the normalize assistant bash path operands operation.

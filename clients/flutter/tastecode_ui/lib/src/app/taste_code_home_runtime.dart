@@ -61,6 +61,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _skills = skills;
+        _inputController.skills = skills;
         _skillsLoading = false;
         if (_selectedSkill != null &&
             !skills.any((skill) => skill.id == _selectedSkill!.id)) {

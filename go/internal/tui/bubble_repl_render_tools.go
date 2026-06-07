@@ -171,14 +171,19 @@ func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput boo
 	}
 	innerWidth := max(20, width-2)
 	lines := []string{renderToolLoopAggregateRow(entries, innerWidth, frame)}
-	if !showOutput {
+	groups := groupToolEntries(entries)
+	if !showOutput && !toolGroupsDefaultExpanded(groups) {
 		lines = append(lines, renderCollapsedToolPreviewRows(entries, innerWidth, frame)...)
 		lines = append(lines, "")
 		return lines
 	}
-	groups := groupToolEntries(entries)
 	for idx, group := range groups {
-		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, showOutput, frame, idx+1, len(groups)))
+		groupShowOutput := showOutput || toolGroupDefaultsExpanded(group)
+		if !groupShowOutput {
+			lines = append(lines, renderCollapsedToolPreviewRows(group.Entries, innerWidth, frame)...)
+			continue
+		}
+		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, groupShowOutput, frame, idx+1, len(groups)))
 		for _, line := range block {
 			lines = append(lines, "  "+line)
 		}
@@ -273,6 +278,12 @@ func collapsedToolStatus(entry bubbleEntry) string {
 // row. It avoids duplicating the header detail and keeps screenshots/read/search/team outputs
 // discoverable while preserving the detailed ctrl+o view.
 func collapsedToolPreviewText(entry bubbleEntry, frame int, width int) string {
+	if entry.Running {
+		summary := FormatLiveToolAction(BubbleREPLToolBlock{Name: entry.ToolName, Input: entry.ToolInput, Running: true})
+		if summary.Known && strings.TrimSpace(summary.Action) != "" {
+			return fitLine(summary.Action, max(1, width))
+		}
+	}
 	if isBashToolName(entry.ToolName) && !entry.Running {
 		if _, ok := parseJSONMap(entry.Content); !ok {
 			return ""
@@ -540,6 +551,33 @@ func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
 	}
 	flushExploring()
 	return groups
+}
+
+func toolGroupsDefaultExpanded(groups []toolEntryGroup) bool {
+	for _, group := range groups {
+		if toolGroupDefaultsExpanded(group) {
+			return true
+		}
+	}
+	return false
+}
+
+func toolGroupDefaultsExpanded(group toolEntryGroup) bool {
+	for _, entry := range group.Entries {
+		if isDefaultExpandedToolName(entry.ToolName) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDefaultExpandedToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "write_file", "create_file", "write", "edit_file", "notebook_edit", "edit":
+		return true
+	default:
+		return false
+	}
 }
 
 // renderToolGroupWithFrame implements the render tool group with frame operation.
@@ -842,6 +880,8 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 			lines = append(lines, errorStyle.Render(rendered))
 		} else if askWaiting {
 			lines = append(lines, askUserQuestionLineStyle(frame).Render(rendered))
+		} else if styled := renderRunningFileToolActionLine(entry, rendered); styled != "" {
+			lines = append(lines, styled)
 		} else if isFileChangeTool(name) {
 			lines = append(lines, renderToolDiffLine(rendered, !showOutput, width))
 		} else if isBashToolName(rawName) {
@@ -858,6 +898,37 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 	}
 	lines = append(lines, "")
 	return lines
+}
+
+// renderRunningFileToolActionLine colors the file name in live file-tool action sentences such
+// as "Editing bubble_repl_test.go" while leaving stored history text plain.
+func renderRunningFileToolActionLine(entry bubbleEntry, line string) string {
+	if !entry.Running || entry.IsError || !isFileChangeTool(entry.ToolName) {
+		return ""
+	}
+	summary := FormatLiveToolAction(BubbleREPLToolBlock{Name: entry.ToolName, Input: entry.ToolInput, Running: true})
+	if !summary.Known || strings.TrimSpace(summary.Action) == "" || strings.TrimSpace(line) != summary.Action {
+		return ""
+	}
+	return colorLiveToolActionFilename(line)
+}
+
+// colorLiveToolActionFilename colors only the final filename/path token in a live file action.
+func colorLiveToolActionFilename(line string) string {
+	trimmedRight := strings.TrimRight(line, " \t")
+	trailing := line[len(trimmedRight):]
+	tokenStart := strings.LastIndexAny(trimmedRight, " \t") + 1
+	if tokenStart <= 0 || tokenStart >= len(trimmedRight) {
+		return toolStyle.Render(line)
+	}
+	filenameStart := tokenStart
+	if slash := strings.LastIndexAny(trimmedRight[tokenStart:], "/\\"); slash >= 0 {
+		filenameStart = tokenStart + slash + 1
+	}
+	if filenameStart >= len(trimmedRight) {
+		return toolStyle.Render(line)
+	}
+	return toolStyle.Render(trimmedRight[:filenameStart]) + changedFileSummaryLineStyle.Render(trimmedRight[filenameStart:]) + toolStyle.Render(trailing)
 }
 
 // isBashToolName implements the is bash tool name operation.
@@ -1019,7 +1090,7 @@ func toolHeaderDetail(rawName string, entry bubbleEntry) string {
 		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
 	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit":
 		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
-	case "grep_search", "grep":
+	case "rg", "grep_search", "grep":
 		return firstToolHeaderString(input, output, "pattern", "query")
 	case "glob_search", "glob":
 		return firstToolHeaderString(input, output, "pattern", "path")
@@ -1370,7 +1441,7 @@ func animatedPhaseLabel(phase string, frame int) string {
 		phase = "Thinking"
 	}
 	label := revealText(phase, frame, runningRevealPalette())
-	if strings.EqualFold(phase, "Thinking") {
+	if strings.EqualFold(phase, "Thinking") || strings.EqualFold(phase, "Running") {
 		return revealText("*", frame, runningRevealPalette()) + " " + label
 	}
 	return label
@@ -1834,18 +1905,9 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 		if lines := formatCountToolOutput(parsed, "numFiles", "files"); len(lines) > 0 {
 			return lines
 		}
-	case "grep_search", "grep":
-		matches := intField(parsed, "numMatches", "num_matches")
-		files := intField(parsed, "numFiles", "num_files")
-		lines := intField(parsed, "numLines", "num_lines")
-		if matches > 0 {
-			return []string{fmt.Sprintf("%s in %s", countLabel(matches, "match", "matches"), countLabel(files, "file", "files"))}
-		}
-		if files > 0 && lines > 0 {
-			return []string{fmt.Sprintf("%s in %s", countLabel(lines, "line", "lines"), countLabel(files, "file", "files"))}
-		}
-		if files > 0 {
-			return []string{fmt.Sprintf("%s with matches", countLabel(files, "file", "files"))}
+	case "rg", "grep_search", "grep":
+		if lines := formatSearchToolOutput(parsed); len(lines) > 0 {
+			return lines
 		}
 	}
 
@@ -1890,6 +1952,11 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		}
 		if parsed, ok := parseJSONMap(content); ok {
 			return formatTodoToolOutput(parsed)
+		}
+		return nil
+	case "rg", "grep_search", "grep":
+		if parsed, ok := parseJSONMap(content); ok {
+			return formatSearchToolOutput(parsed)
 		}
 		return nil
 	case "video":

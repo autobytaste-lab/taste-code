@@ -253,6 +253,46 @@ func TestClientStreamsNativeLMStudioChatEndToolCall(t *testing.T) {
 	}
 }
 
+// TestClientStreamsNativeLMStudioChatEndPreservesOutputItemOrder verifies native LM Studio
+// final payloads keep assistant/tool/assistant order even when output_text is also present.
+func TestClientStreamsNativeLMStudioChatEndPreservesOutputItemOrder(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/chat" {
+			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output_text":"I will inspect. Done.","output":[{"type":"message","content":"I will inspect."},{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}},{"type":"message","content":" Done."}],"stats":{"input_tokens":1,"total_output_tokens":2}}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL+"/v1")
+	events := collectNativeLMStudioEvents(t, client, lmStudioToolOptions("read_file"))
+
+	var ordered []string
+	for _, event := range events {
+		switch event.Type {
+		case types.EventTextDelta:
+			ordered = append(ordered, "text:"+event.TextDelta)
+		case types.EventToolUse:
+			ordered = append(ordered, "tool:"+event.ToolName+":"+event.ToolInput)
+		}
+	}
+	want := []string{
+		"text:I will inspect.",
+		`tool:read_file:{"path":"README.md"}`,
+		"text: Done.",
+	}
+	if len(ordered) != len(want) {
+		t.Fatalf("ordered events = %#v, want %#v", ordered, want)
+	}
+	for i := range want {
+		if ordered[i] != want[i] {
+			t.Fatalf("ordered events = %#v, want %#v", ordered, want)
+		}
+	}
+}
+
 // TestClientStreamsNativeLMStudioChat verifies the behavior covered by client streams native
 // lm studio chat.
 func TestClientStreamsNativeLMStudioChat(t *testing.T) {
@@ -391,6 +431,88 @@ func TestFetchProviderModelsForNativeLMStudioEndpoint(t *testing.T) {
 	}
 	if len(models) != 1 || models[0] != "local/model-a" {
 		t.Fatalf("models = %#v, want local/model-a", models)
+	}
+}
+
+// TestIncrementalLMStudioStreamTextHandlesCumulativeAndOverlappingFrames verifies LM Studio
+// native streams only emit not-yet-rendered text when the provider sends cumulative snapshots or
+// replays an overlap at chunk boundaries.
+func TestIncrementalLMStudioStreamTextHandlesCumulativeAndOverlappingFrames(t *testing.T) {
+	tests := []struct {
+		name     string
+		emitted  string
+		incoming string
+		want     string
+	}{
+		{"true delta first chunk", "", "Let me grab ", "Let me grab "},
+		{"cumulative snapshot suffix", "Let me grab ", "Let me grab the rest", "the rest"},
+		{"duplicate cumulative snapshot", "Let me grab the rest", "Let me grab the rest", ""},
+		{"contained replayed phrase", "Let me grab the rest of the truncated files:\n", "the truncated files:", ""},
+		{"overlapping replayed prefix", "Let me grab the rest of ", "the rest of the truncated files:", "the truncated files:"},
+		{"normal short repeated word delta remains", "hello ", "the ", "the "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := incrementalLMStudioStreamText(tt.emitted, tt.incoming); got != tt.want {
+				t.Fatalf("delta = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestClientStreamsNativeLMStudioChatDedupesOverlappingMessageDeltas verifies a native LM
+// Studio stream that replays text at message.delta boundaries does not duplicate assistant lines.
+func TestClientStreamsNativeLMStudioChatDedupesOverlappingMessageDeltas(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/chat" {
+			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab the rest of "}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"the rest of the truncated files:\n"}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"the truncated files:\n"}`+"\n\n")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Let me grab the rest of the truncated files:\n"}]}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL+"/v1")
+	events := collectNativeLMStudioEvents(t, client, SendOptions{MaxTokens: 32})
+
+	want := "Let me grab the rest of the truncated files:\n"
+	if got := textFromEvents(events); got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
+// TestClientStreamsNativeLMStudioChatDedupesCumulativeSnapshots verifies cumulative native LM
+// Studio message.delta frames append only their new suffix.
+func TestClientStreamsNativeLMStudioChatDedupesCumulativeSnapshots(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/chat" {
+			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab "}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab the rest"}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab the rest"}`+"\n\n")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Let me grab the rest"}]}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	client := newNativeLMStudioTestClient(t, server.URL+"/v1")
+	events := collectNativeLMStudioEvents(t, client, SendOptions{MaxTokens: 32})
+
+	want := "Let me grab the rest"
+	if got := textFromEvents(events); got != want {
+		t.Fatalf("text = %q, want %q", got, want)
 	}
 }
 
@@ -985,4 +1107,75 @@ func stopReasonEvent(events []types.AssistantEvent) string {
 		}
 	}
 	return ""
+}
+
+// TestProcessLMStudioChatFrameCumulativeMessageDeltas verifies that native LM Studio
+// streams that send cumulative message.delta content snapshots are normalized to
+// append-only deltas before reaching the UI.
+func TestProcessLMStudioChatFrameCumulativeMessageDeltas(t *testing.T) {
+	events := make(chan types.AssistantEvent, 8)
+	var currentText strings.Builder
+	var currentReasoning strings.Builder
+	stopReasonEmitted := false
+	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
+	emittedToolCalls := make(map[string]struct{})
+
+	frames := []string{
+		`{"type":"message.delta","content":"Hel"}`,
+		`{"type":"message.delta","content":"Hello"}`,
+		`{"type":"message.delta","content":"Hello"}`,
+		`{"type":"message.delta","content":"Hello world"}`,
+	}
+	for _, frame := range frames {
+		if err := processLMStudioChatFrame(frame, "", events, &currentText, &currentReasoning, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
+			t.Fatalf("processLMStudioChatFrame error: %v", err)
+		}
+	}
+	close(events)
+
+	var got strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			got.WriteString(event.TextDelta)
+		}
+	}
+	if got.String() != "Hello world" {
+		t.Fatalf("streamed text = %q, want %q", got.String(), "Hello world")
+	}
+	if currentText.String() != "Hello world" {
+		t.Fatalf("currentText = %q, want %q", currentText.String(), "Hello world")
+	}
+}
+
+// TestProcessLMStudioChatFrameTokenMessageDeltas verifies true token deltas still
+// pass through unchanged.
+func TestProcessLMStudioChatFrameTokenMessageDeltas(t *testing.T) {
+	events := make(chan types.AssistantEvent, 8)
+	var currentText strings.Builder
+	var currentReasoning strings.Builder
+	stopReasonEmitted := false
+	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
+	emittedToolCalls := make(map[string]struct{})
+
+	frames := []string{
+		`{"type":"message.delta","content":"Hel"}`,
+		`{"type":"message.delta","content":"lo"}`,
+		`{"type":"message.delta","content":" world"}`,
+	}
+	for _, frame := range frames {
+		if err := processLMStudioChatFrame(frame, "", events, &currentText, &currentReasoning, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
+			t.Fatalf("processLMStudioChatFrame error: %v", err)
+		}
+	}
+	close(events)
+
+	var got strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			got.WriteString(event.TextDelta)
+		}
+	}
+	if got.String() != "Hello world" {
+		t.Fatalf("streamed text = %q, want %q", got.String(), "Hello world")
+	}
 }

@@ -48,6 +48,39 @@ func TestBuildAssistantMessagePersistsReasoningBlock(t *testing.T) {
 	}
 }
 
+func TestExecuteToolUsesEmitsToolUseBeforeToolResult(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmp, "example.txt"), []byte("evidence"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rt := &ConversationRuntime{
+		session:      session.New(),
+		toolExecutor: NewToolExecutor(tmp),
+	}
+
+	var events []types.AssistantEvent
+	results, err := rt.executeToolUses(context.Background(), []types.AssistantEvent{
+		types.NewToolUseEvent("toolu_1", "read_file", `{"path":"example.txt"}`),
+	}, NewHookAbortSignal(), func(event types.AssistantEvent) {
+		events = append(events, event)
+	})
+	if err != nil {
+		t.Fatalf("executeToolUses error: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	if len(events) != 2 {
+		t.Fatalf("events = %#v, want tool use then tool result", events)
+	}
+	if events[0].Type != types.EventToolUse || events[0].ToolUseID != "toolu_1" || events[0].ToolName != "read_file" {
+		t.Fatalf("first event = %#v, want tool_use start", events[0])
+	}
+	if events[1].Type != types.EventToolResult || events[1].ToolUseID != "toolu_1" || events[1].ToolName != "read_file" {
+		t.Fatalf("second event = %#v, want tool_result", events[1])
+	}
+}
+
 // newConversationTestClient implements the new conversation test client operation.
 func newConversationTestClient(t *testing.T, baseURL string) *api.Client {
 	t.Helper()
@@ -1063,6 +1096,10 @@ func TestRuntimeDefaultToolDefinitionsUseCompactCoreSet(t *testing.T) {
 		"rg",
 		"todo_write",
 		"tool_search",
+		"mcp",
+		"list_mcp_resources",
+		"read_mcp_resource",
+		"mcp_auth",
 		"codebase_explore",
 		"autonomous",
 		"team_create",

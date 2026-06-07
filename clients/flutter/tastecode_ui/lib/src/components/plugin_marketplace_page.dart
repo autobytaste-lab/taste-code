@@ -32,6 +32,7 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.onSetPluginMcpValue,
     required this.onCallPluginMcpTool,
     required this.onBeginMcpOAuth,
+    required this.onFetchTikTokMcpOAuthCallback,
     required this.onFetchMcpProviders,
     required this.onFetchMcpDoctor,
     required this.onFetchMcpProviderCatalog,
@@ -86,6 +87,10 @@ class _PluginMarketplacePage extends StatefulWidget {
     required String pluginId,
     required String serverName,
   }) onBeginMcpOAuth;
+  final Future<TikTokMcpOAuthCallbackResult> Function({
+    required String state,
+    bool consume,
+  }) onFetchTikTokMcpOAuthCallback;
   final Future<McpProvidersResponse> Function() onFetchMcpProviders;
   final Future<McpDoctorResponse> Function() onFetchMcpDoctor;
   final Future<McpMarketplaceCatalog> Function() onFetchMcpProviderCatalog;
@@ -727,13 +732,11 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       await _toggleGenericPlugin(plugin);
       return;
     }
-    final setup = await showDialog<_TikTokMcpSetupInput>(
+    final shouldContinue = await showDialog<bool>(
       context: context,
-      builder: (context) => _TikTokMcpSetupDialog(
-        initialRedirectUri: _defaultTikTokMcpRedirectUri(widget.runtimeBaseUrl),
-      ),
+      builder: (context) => const _TikTokMcpSetupDialog(),
     );
-    if (setup == null || !mounted || _busyId != null) {
+    if (shouldContinue != true || !mounted || _busyId != null) {
       return;
     }
     setState(() {
@@ -741,32 +744,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       _error = null;
     });
     try {
-      await widget.onSetPluginMcpValue(
-        pluginId: plugin.id,
-        serverName: server.declaredName,
-        key: 'TIKTOK_CLIENT_KEY',
-        value: setup.clientKey,
-      );
-      await widget.onSetPluginMcpValue(
-        pluginId: plugin.id,
-        serverName: server.declaredName,
-        key: 'TIKTOK_CLIENT_SECRET',
-        value: setup.clientSecret,
-      );
-      await widget.onSetPluginMcpValue(
-        pluginId: plugin.id,
-        serverName: server.declaredName,
-        key: 'TIKTOK_REDIRECT_URI',
-        value: setup.redirectUri,
-      );
-      if (setup.tokenDir.trim().isNotEmpty) {
-        await widget.onSetPluginMcpValue(
-          pluginId: plugin.id,
-          serverName: server.declaredName,
-          key: 'TIKTOK_TOKEN_DIR',
-          value: setup.tokenDir.trim(),
-        );
-      }
       final plugins = await widget.onSetEnabled(plugin.id, true);
       if (!mounted) {
         return;
@@ -787,7 +764,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       if (authenticated) {
         showTasteCodeToast(context, 'TikTok MCP enabled');
       } else {
-        await _beginTikTokMcpLogin(enabledPlugin, enabledServer, setup.scopes);
+        await _beginTikTokMcpLogin(enabledPlugin, enabledServer);
       }
     } catch (error) {
       if (!mounted) {
@@ -848,14 +825,13 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   Future<void> _beginTikTokMcpLogin(
     PluginSummaryItem plugin,
     PluginMcpServerStatus server,
-    List<String> scopes,
   ) async {
     final init = await widget.onCallPluginMcpTool(
       pluginId: plugin.id,
       serverName: server.declaredName,
       toolName: 'tiktok_oauth_init',
-      arguments: {
-        'scopes': scopes.isEmpty ? const ['user.info.basic'] : scopes,
+      arguments: const {
+        'scopes': _tiktokMcpDefaultScopes,
       },
     );
     final payload = init.result.jsonText;
@@ -871,10 +847,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     }
     final callback = await showDialog<_TikTokMcpCallbackInput>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => _TikTokMcpCallbackDialog(
         opened: opened,
         authorizationUrl: authorizationUrl,
         state: state,
+        pollCallback: () => widget.onFetchTikTokMcpOAuthCallback(
+          state: state,
+          consume: true,
+        ),
       ),
     );
     if (callback == null || !mounted) {

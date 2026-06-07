@@ -184,6 +184,22 @@ class _Composer extends StatelessWidget {
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
                 builder: (context, value, _) {
+                  final mention = _skillMentionGuideQuery(value);
+                  if (mention != null) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _SkillMentionGuidePopup(
+                        query: mention.query,
+                        skills: skills,
+                        activeSkills: activeSkills,
+                        loading: skillsLoading,
+                        mobileLayout: false,
+                        onRefreshSkills: onRefreshSkills,
+                        onSelectSkill: (skill) =>
+                            _insertSkillMention(mention, skill),
+                      ),
+                    );
+                  }
                   final query = _slashCommandGuideQuery(value);
                   if (query == null) {
                     return const SizedBox.shrink();
@@ -322,6 +338,23 @@ class _Composer extends StatelessWidget {
     focusNode.requestFocus();
   }
 
+  void _insertSkillMention(
+      _SkillMentionGuideQuery mention, SkillCatalogEntry skill) {
+    final value = controller.value;
+    final text = value.text;
+    final start = mention.start.clamp(0, text.length);
+    final end = mention.end.clamp(start, text.length);
+    final token = '@${skill.mentionName} ';
+    final next = text.replaceRange(start, end, token);
+    final cursor = start + token.length;
+    controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+    onAddSkillToChat(skill);
+    focusNode.requestFocus();
+  }
+
   Widget _buildMobileComposer(BuildContext context, Color composerBorder) {
     final palette = context.tcPalette;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -364,6 +397,22 @@ class _Composer extends StatelessWidget {
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
             builder: (context, value, _) {
+              final mention = _skillMentionGuideQuery(value);
+              if (mention != null) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _SkillMentionGuidePopup(
+                    query: mention.query,
+                    skills: skills,
+                    activeSkills: activeSkills,
+                    loading: skillsLoading,
+                    mobileLayout: true,
+                    onRefreshSkills: onRefreshSkills,
+                    onSelectSkill: (skill) =>
+                        _insertSkillMention(mention, skill),
+                  ),
+                );
+              }
               final query = _slashCommandGuideQuery(value);
               if (query == null) {
                 return const SizedBox.shrink();

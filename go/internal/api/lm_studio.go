@@ -435,18 +435,18 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 		if text == "" {
 			text = textFromUntypedProviderContent(frame["delta"])
 		}
-		if text != "" {
-			events <- types.NewTextDeltaEvent(text)
-			currentText.WriteString(text)
+		if delta := incrementalLMStudioStreamText(currentText.String(), text); delta != "" {
+			events <- types.NewTextDeltaEvent(delta)
+			currentText.WriteString(delta)
 		}
 	case "reasoning.delta":
 		text := textFromUntypedProviderContent(frame["content"])
 		if text == "" {
 			text = textFromUntypedProviderContent(frame["delta"])
 		}
-		if text != "" {
-			events <- types.NewReasoningDeltaEvent(text)
-			currentReasoning.WriteString(text)
+		if delta := incrementalLMStudioStreamText(currentReasoning.String(), text); delta != "" {
+			events <- types.NewReasoningDeltaEvent(delta)
+			currentReasoning.WriteString(delta)
 		}
 	case "prompt_processing.start", "prompt_processing.progress":
 		events <- types.AssistantEvent{Type: types.EventPromptProcessing}
@@ -475,6 +475,60 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 		return fmt.Errorf("provider stream error")
 	}
 	return nil
+}
+
+// incrementalLMStudioStreamText normalizes native LM Studio text stream frames.
+// Some LM Studio builds emit true token deltas, while others emit cumulative
+// content snapshots in message.delta/reasoning.delta frames. A few builds can
+// also replay a small amount of already-emitted text at chunk boundaries (for
+// example, emitted="Let me grab " incoming="grab the rest"). The UI appends
+// every AssistantEvent text delta it receives, so each provider frame must be
+// reduced to only the not-yet-emitted suffix to avoid duplicated assistant text.
+func incrementalLMStudioStreamText(emitted, incoming string) string {
+	if strings.TrimSpace(incoming) == "" {
+		return ""
+	}
+	if emitted == "" {
+		return incoming
+	}
+	if incoming == emitted {
+		return ""
+	}
+	if strings.HasPrefix(incoming, emitted) {
+		return strings.TrimPrefix(incoming, emitted)
+	}
+	if len(incoming) >= 8 && strings.Contains(emitted, incoming) {
+		return ""
+	}
+	if overlap := lmStudioTextOverlapSuffixPrefix(emitted, incoming); overlap >= 8 {
+		return incoming[overlap:]
+	}
+	return incoming
+}
+
+// lmStudioTextOverlapSuffixPrefix returns the longest byte length for which the suffix of left
+// is the prefix of right. LM Studio stream text is UTF-8, and overlap candidates are advanced by
+// range indexes so we only return valid rune boundaries.
+func lmStudioTextOverlapSuffixPrefix(left, right string) int {
+	maxLen := len(left)
+	if len(right) < maxLen {
+		maxLen = len(right)
+	}
+	best := 0
+	for i := range right {
+		if i == 0 || i > maxLen {
+			continue
+		}
+		if strings.HasSuffix(left, right[:i]) {
+			best = i
+		}
+	}
+	if maxLen == len(right) || maxLen == len(left) {
+		if strings.HasSuffix(left, right[:maxLen]) {
+			best = maxLen
+		}
+	}
+	return best
 }
 
 // processLMStudioNativeToolCallFrame implements the process lm studio native tool call frame
@@ -617,15 +671,17 @@ func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, cur
 	if len(result) == 0 {
 		return
 	}
-	if text := textFromUntypedProviderContent(result["output_text"]); text != "" {
-		emitOpenAIResponsesCompletedText(events, currentText, text)
-	}
+	emittedOrderedText := false
 	if items, ok := result["output"].([]interface{}); ok {
 		for _, rawItem := range items {
 			item, _ := rawItem.(map[string]interface{})
 			switch strings.TrimSpace(textFromUntypedProviderContent(item["type"])) {
 			case "message", "":
-				emitOpenAIResponsesCompletedText(events, currentText, lmStudioOutputItemText(item))
+				text := lmStudioOutputItemText(item)
+				if strings.TrimSpace(text) != "" {
+					emitOpenAIResponsesCompletedText(events, currentText, text)
+					emittedOrderedText = true
+				}
 			case "reasoning":
 				if currentReasoning.Len() == 0 {
 					if text := lmStudioOutputItemText(item); text != "" {
@@ -636,6 +692,16 @@ func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, cur
 			case "function_call", "tool_call":
 				emitOpenAIResponsesFunctionCallItem(events, uint32(len(toolCalls)), item, toolCalls, emittedToolCalls)
 			}
+		}
+	}
+	if !emittedOrderedText {
+		// Native LM Studio may include both an aggregate output_text and an ordered output
+		// item list. When tools are interleaved with assistant messages, output_text flattens
+		// the assistant text and loses the provider's item order, which makes the TUI render
+		// assistant text before/after the wrong tool block. Only use it as a fallback when no
+		// ordered message item supplied text.
+		if text := textFromUntypedProviderContent(result["output_text"]); text != "" {
+			emitOpenAIResponsesCompletedText(events, currentText, text)
 		}
 	}
 	flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)

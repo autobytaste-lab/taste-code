@@ -207,7 +207,7 @@ class _CompactToolDetail extends StatelessWidget {
     final rawDiff = extractToolRawDiff(tool, workspacePath: workspacePath);
     final diffFiles = parseReviewDiffFiles(rawDiff).take(3).toList();
     final hasDiffPreview = diffFiles.isNotEmpty;
-    final details = buildToolFriendlyDetails(tool)
+    final details = humanReadableToolDetails(tool)
         .where((detail) =>
             !hasDiffPreview ||
             !const {'content', 'old string', 'new string', 'patch'}

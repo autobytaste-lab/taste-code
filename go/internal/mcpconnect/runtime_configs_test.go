@@ -38,6 +38,32 @@ func TestActiveServerConfigsResolvesTasteCodeModuleCommands(t *testing.T) {
 	}
 }
 
+func TestServerConfigFromEntryPreservesEnvAndStdioFraming(t *testing.T) {
+	cfg, ok := ServerConfigFromEntry(ClientEntry{
+		ID:        "tastecode-plugin-tiktok-mcp-tiktok",
+		ServerKey: "tastecode-plugin-tiktok-mcp-tiktok",
+		ServerConfig: map[string]any{
+			"type":          "stdio",
+			"command":       "./bin/tiktok-mcp",
+			"args":          []any{"--verbose"},
+			"env":           map[string]any{"TIKTOK_CLIENT_SECRET": "${TIKTOK_CLIENT_SECRET}"},
+			"stdio_framing": "line",
+		},
+	})
+	if !ok {
+		t.Fatal("ServerConfigFromEntry returned ok=false")
+	}
+	if cfg.StdioFraming != "line" {
+		t.Fatalf("StdioFraming = %q", cfg.StdioFraming)
+	}
+	if cfg.Env["TIKTOK_CLIENT_SECRET"] != "${TIKTOK_CLIENT_SECRET}" {
+		t.Fatalf("Env = %#v", cfg.Env)
+	}
+	if len(cfg.Args) != 1 || cfg.Args[0] != "--verbose" {
+		t.Fatalf("Args = %#v", cfg.Args)
+	}
+}
+
 func TestActiveServerConfigsSkipsInactiveAndCredentialBlockedEntries(t *testing.T) {
 	entries := []ClientEntry{
 		{ID: "inactive", ServerKey: "inactive", Active: false, ServerConfig: map[string]any{"type": "http", "url": "https://inactive.test/mcp"}},

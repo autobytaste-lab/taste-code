@@ -447,7 +447,6 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   collapsedLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  showPulsingStar: true,
                   style: TextStyle(
                     fontSize: responsiveToolCallFontSize(context),
                     fontWeight: tcAppFontWeight,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -163,6 +164,47 @@ func runRepositoryContract(t *testing.T, open func(*testing.T, string) (persist.
 	}
 	if len(summaries) != 1 || summaries[0].ID != created.Handle.ID || !summaries[0].Active || summaries[0].MessageCount != 2 {
 		t.Fatalf("unexpected summaries: %#v", summaries)
+	}
+
+	compacted, err := repo.Create(ctx, persist.CreateSessionRequest{SessionID: "compacted-session", WorkspaceRoot: workspace})
+	if err != nil {
+		t.Fatalf("Create compacted: %v", err)
+	}
+	continuation := "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nEarlier summary"
+	if err := repo.AppendMessage(ctx, compacted.Handle, types.NewUserText(continuation)); err != nil {
+		t.Fatalf("Append continuation: %v", err)
+	}
+	if err := repo.AppendMessage(ctx, compacted.Handle, types.NewUserText("real visible request")); err != nil {
+		t.Fatalf("Append visible request: %v", err)
+	}
+	compactedSummaries, err := repo.List(ctx, persist.ListSessionsQuery{WorkspaceRoot: workspace})
+	if err != nil {
+		t.Fatalf("List compacted: %v", err)
+	}
+	var compactedSummary *persist.SessionSummary
+	for i := range compactedSummaries {
+		if compactedSummaries[i].ID == compacted.Handle.ID {
+			compactedSummary = &compactedSummaries[i]
+			break
+		}
+	}
+	if compactedSummary == nil {
+		t.Fatalf("missing compacted summary in %#v", compactedSummaries)
+	}
+	if got := compactedSummary.Title; got != "real visible request" {
+		t.Fatalf("compacted title = %q, want visible user message", got)
+	}
+	if got := compactedSummary.Preview; got != "real visible request" {
+		t.Fatalf("compacted preview = %q, want visible user message", got)
+	}
+	if got := compactedSummary.UserMessageCount; got != 1 {
+		t.Fatalf("compacted user count = %d, want 1", got)
+	}
+	if strings.Contains(compactedSummary.Title, "This session is being continued") || strings.Contains(compactedSummary.Preview, "This session is being continued") {
+		t.Fatalf("compacted summary leaked continuation notice: %#v", compactedSummary)
+	}
+	if err := repo.Delete(ctx, compacted.Handle); err != nil {
+		t.Fatalf("Delete compacted: %v", err)
 	}
 	latest, err := repo.Load(ctx, persist.SessionRef{Alias: "latest"})
 	if err != nil {

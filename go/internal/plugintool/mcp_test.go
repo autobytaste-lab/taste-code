@@ -3,6 +3,8 @@ package plugintool
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/plugin"
 )
 
 func TestMCPConfigPayloadUsesAbsoluteCommandPath(t *testing.T) {
@@ -12,6 +14,16 @@ func TestMCPConfigPayloadUsesAbsoluteCommandPath(t *testing.T) {
 	want := filepath.Join(root, "bin", "tastecode-office-skills-mcp")
 	if server.Type != "stdio" || server.Command != want || len(server.Args) != 0 {
 		t.Fatalf("server = %#v, want command %q", server, want)
+	}
+}
+
+func TestMCPConfigPayloadExpandsPlatformCommandPlaceholder(t *testing.T) {
+	root := t.TempDir()
+	payload := MCPConfigPayload(root, MCPServerSpec{Name: "office-skills-mcp", Command: "./bin/${platform}/tastecode-office-skills-mcp"})
+	server := payload.MCPServers["office-skills-mcp"]
+	want := filepath.Join(root, "bin", plugin.PluginCommandPlatform(), "tastecode-office-skills-mcp")
+	if server.Command != want {
+		t.Fatalf("server command = %q, want %q", server.Command, want)
 	}
 }
 

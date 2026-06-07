@@ -2600,15 +2600,6 @@ String _friendlyAgentActivityStatusLabel(_FriendlyWorkforceAgentDisplay agent) {
   ])) {
     return 'Editing';
   }
-  if (_containsAny(activity, const [
-    'write',
-    'writing',
-    'draft',
-    'composing',
-    'generating',
-  ])) {
-    return 'Writing';
-  }
   if (_containsAny(activity, const ['plan', 'planning'])) {
     return 'Planning';
   }
@@ -2653,7 +2644,6 @@ String _friendlyAgentPanelStatusDetail(_FriendlyWorkforceAgentDisplay agent) {
       return 'Answering now';
     case 'Tool call':
     case 'Editing':
-    case 'Writing':
     case 'Reviewing':
     case 'Planning':
     case 'Searching':

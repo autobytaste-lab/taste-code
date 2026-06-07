@@ -1,0 +1,26 @@
+Analyzing tastecode_ui...                                       
+
+warning • The declaration '_hasLaterConversationText' isn't referenced • lib/src/components/conversation_markdown.dart:288:6 • unused_element
+warning • The declaration '_AssistantMarkdownBlockKind' isn't referenced • lib/src/components/conversation_markdown.dart:1857:6 • unused_element
+warning • The value of the field 'none' isn't used • lib/src/components/conversation_markdown.dart:1858:3 • unused_field
+warning • The value of the field 'paragraph' isn't used • lib/src/components/conversation_markdown.dart:1859:3 • unused_field
+warning • The value of the field 'list' isn't used • lib/src/components/conversation_markdown.dart:1860:3 • unused_field
+warning • The value of the field 'blockquote' isn't used • lib/src/components/conversation_markdown.dart:1861:3 • unused_field
+warning • The value of the field 'table' isn't used • lib/src/components/conversation_markdown.dart:1862:3 • unused_field
+warning • The value of the field 'fence' isn't used • lib/src/components/conversation_markdown.dart:1863:3 • unused_field
+warning • The declaration '_McpProviderList' isn't referenced • lib/src/components/mcp_provider_widgets.dart:3:7 • unused_element
+warning • The declaration '_McpProviderReadinessBanner' isn't referenced • lib/src/components/mcp_provider_widgets.dart:792:7 • unused_element
+warning • The declaration '_SettingsCategoryHeader' isn't referenced • lib/src/components/sidebar_settings.dart:141:7 • unused_element
+warning • The declaration '_settingsDisplayRow' isn't referenced • lib/src/components/sidebar_settings.dart:1717:10 • unused_element
+warning • The declaration '_settingsSwitchRow' isn't referenced • lib/src/components/sidebar_settings.dart:1755:10 • unused_element
+warning • The declaration '_SettingsCompactSaveButton' isn't referenced • lib/src/components/sidebar_settings.dart:3848:7 • unused_element
+   info • 'window' is deprecated and shouldn't be used. Use WidgetTester.platformDispatcher or WidgetTester.view instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:12:13 • deprecated_member_use
+   info • 'physicalSizeTestValue' is deprecated and shouldn't be used. Use WidgetTester.view.physicalSize instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:12:20 • deprecated_member_use
+   info • 'window' is deprecated and shouldn't be used. Use WidgetTester.platformDispatcher or WidgetTester.view instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:13:13 • deprecated_member_use
+   info • 'devicePixelRatioTestValue' is deprecated and shouldn't be used. Use WidgetTester.view.devicePixelRatio instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:13:20 • deprecated_member_use
+   info • 'window' is deprecated and shouldn't be used. Use WidgetTester.platformDispatcher or WidgetTester.view instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:18:13 • deprecated_member_use
+   info • 'clearPhysicalSizeTestValue' is deprecated and shouldn't be used. Use WidgetTester.view.resetPhysicalSize() instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:18:20 • deprecated_member_use
+   info • 'window' is deprecated and shouldn't be used. Use WidgetTester.platformDispatcher or WidgetTester.view instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:19:13 • deprecated_member_use
+   info • 'clearDevicePixelRatioTestValue' is deprecated and shouldn't be used. Use WidgetTester.view.resetDevicePixelRatio() instead. Deprecated to prepare for the upcoming multi-window support. This feature was deprecated after v3.9.0-0.1.pre • test/desktop_workforce_stream_integration_test.dart:19:20 • deprecated_member_use
+
+22 issues found. (ran in 2.1s)
